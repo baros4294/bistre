@@ -60,6 +60,30 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           presentation: 'searchable_dropdown',
           slashVerb: '/locale',
         ),
+        _choiceRow(
+          'clock_format',
+          'appearance.clock_format',
+          'general',
+          'general.language',
+          'settings.clock_format.label',
+          s.clockFormat,
+          const [
+            EngineSettingChoice(
+              value: '24h',
+              labelKey: 'settings.clock_format.24h',
+            ),
+            EngineSettingChoice(
+              value: '12h',
+              labelKey: 'settings.clock_format.12h',
+            ),
+            EngineSettingChoice(
+              value: 'system',
+              labelKey: 'settings.clock_format.system',
+            ),
+          ],
+          presentation: 'segmented',
+          slashVerb: '/clock-format',
+        ),
       ]),
       _sec('general.behavior', 'general', 'settings.prefs.behavior_heading', [
         _toggleRow(
@@ -871,6 +895,14 @@ EngineSettingMutationResult applyStubSettingMutation(
       s = s.copyWith(providerStatelessDefault: raw! as bool);
     case 'mask_window_title':
       s = s.copyWith(maskWindowTitleAndNotifications: raw! as bool);
+    case 'clock_format':
+      final v = (raw! as String).trim();
+      if (v != '24h' && v != '12h' && v != 'system') {
+        throw StateError(
+          'diag.validation.invalid_input:setting_invalid_clock_format',
+        );
+      }
+      s = s.copyWith(clockFormat: v);
     case 'trust_preset':
       s = s.copyWith(trustPreset: raw! as String);
     case 'keep_awake_while_running':

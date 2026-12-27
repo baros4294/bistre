@@ -76,25 +76,44 @@ pub(crate) const fn wakes_housekeeping(event: &EngineEvent) -> bool {
         EngineEvent::RunStarted { .. }
             | EngineEvent::RunFinished { .. }
             | EngineEvent::RunStateChanged { .. }
+            | EngineEvent::BackgroundTaskUpdated { .. }
     )
 }
 
-/// Whether an active-scoped daemon has nothing to stay for: no app is attached, no Linux tray icon
-/// is active, and either no work is live or the user turned off "keep running while a run is
-/// active". Unreadable settings keep it running (the default), so a broken file never ends a run.
-pub(crate) fn is_idle(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct HousekeepingState {
+    has_active_work: bool,
+    idle: bool,
+}
+
+fn evaluate_housekeeping_state(
     engine: &InProcessEngine,
     apps: &AttachedApps,
     active_scoped: bool,
     tray_active: bool,
-) -> bool {
-    if !active_scoped || apps.any() || tray_active {
-        return false;
+    need_work_when_not_idle: bool,
+) -> HousekeepingState {
+    let can_be_idle = active_scoped && !apps.any() && !tray_active;
+    if !can_be_idle && !need_work_when_not_idle {
+        return HousekeepingState {
+            has_active_work: false,
+            idle: false,
+        };
     }
-    if engine.active_work_count() == 0 {
-        return true;
+    let has_active_work = engine.active_work_summary().is_active();
+    if !can_be_idle {
+        return HousekeepingState {
+            has_active_work,
+            idle: false,
+        };
     }
-    match engine.storage().load_settings() {
+    if !has_active_work {
+        return HousekeepingState {
+            has_active_work: false,
+            idle: true,
+        };
+    }
+    let idle = match engine.storage().load_settings() {
         Ok(settings) => !settings.daemon_keep_alive_when_active,
         Err(err) => {
             tracing::warn!(
@@ -103,7 +122,24 @@ pub(crate) fn is_idle(
             );
             false
         }
+    };
+    HousekeepingState {
+        has_active_work,
+        idle,
     }
+}
+
+/// Whether an active-scoped daemon has nothing to stay for: no app is attached, no Linux tray icon
+/// is active, and either no work is live or the user turned off "keep running while a run is
+/// active". Unreadable settings keep it running (the default), so a broken file never ends a run.
+#[cfg(test)]
+pub(crate) fn is_idle(
+    engine: &InProcessEngine,
+    apps: &AttachedApps,
+    active_scoped: bool,
+    tray_active: bool,
+) -> bool {
+    evaluate_housekeeping_state(engine, apps, active_scoped, tray_active, false).idle
 }
 
 async fn run_due_cron_jobs(
@@ -164,16 +200,19 @@ struct HousekeepingLoop {
     cron_wake: Arc<Notify>,
     cron_epoch: fn() -> u64,
     initial_delay: Duration,
+    #[cfg(test)]
+    idle_wait_override: Option<Duration>,
 }
 
 impl HousekeepingLoop {
-    async fn is_idle_async(&mut self) -> bool {
+    async fn evaluate_state_async(&mut self, check_work_when_not_idle: bool) -> HousekeepingState {
         let tray = *self.tray_active.borrow_and_update();
-        if !self.active_scoped || self.apps.any() || tray {
-            return false;
-        }
-        if self.engine.active_work_count() == 0 {
-            return true;
+        let can_be_idle = self.active_scoped && !self.apps.any() && !tray;
+        if !can_be_idle && !check_work_when_not_idle {
+            return HousekeepingState {
+                has_active_work: false,
+                idle: false,
+            };
         }
         let (eng, apps, scoped) = (
             Arc::clone(&self.engine),
@@ -181,16 +220,26 @@ impl HousekeepingLoop {
             self.active_scoped,
         );
         match bistre_core::task_spawn::spawn_blocking_erased(move || {
-            is_idle(&eng, &apps, scoped, tray)
+            evaluate_housekeeping_state(&eng, &apps, scoped, tray, check_work_when_not_idle)
         })
         .await
         {
-            Ok(idle) => idle,
+            Ok(state) => state,
             Err(err) => {
-                tracing::warn!(error = %err, "idle check blocking read failed; keeping work alive");
-                false
+                tracing::warn!(
+                    error = %err,
+                    "housekeeping state blocking read failed; keeping work alive"
+                );
+                HousekeepingState {
+                    has_active_work: true,
+                    idle: false,
+                }
             }
         }
+    }
+
+    async fn is_idle_async(&mut self) -> bool {
+        self.evaluate_state_async(false).await.idle
     }
 }
 
@@ -214,7 +263,9 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
             needs_cron_poll = false;
         }
         let activity_ms = ctx.apps.last_activity_ms();
-        if last_reclaimed_activity_ms != Some(activity_ms) && ctx.engine.active_work_count() == 0 {
+        let should_reclaim = last_reclaimed_activity_ms != Some(activity_ms);
+        let state = ctx.evaluate_state_async(should_reclaim).await;
+        if should_reclaim && !state.has_active_work {
             if let Err(err) =
                 bistre_core::EngineClient::reclaim_idle_memory(ctx.engine.as_ref()).await
             {
@@ -228,8 +279,23 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
         let until_cron = cached_next_cron_ms.map_or(MAX_SCHEDULE_SLEEP, |due| {
             Duration::from_millis(u64::try_from(due.saturating_sub(now_ms)).unwrap_or(0))
         });
-        let idle = ctx.is_idle_async().await;
-        let deadline = tokio::time::Instant::now() + housekeeping_wait(until_cron, idle);
+        let idle = state.idle;
+        let wait_dur = {
+            #[cfg(test)]
+            {
+                if idle {
+                    ctx.idle_wait_override
+                        .unwrap_or_else(|| housekeeping_wait(until_cron, true))
+                } else {
+                    housekeeping_wait(until_cron, false)
+                }
+            }
+            #[cfg(not(test))]
+            {
+                housekeeping_wait(until_cron, idle)
+            }
+        };
+        let deadline = tokio::time::Instant::now() + wait_dur;
         match wait_housekeeping_wake(deadline, &mut ctx, &tray_changed, wake_epoch).await {
             Wake::Closed => break,
             Wake::Deadline => {
@@ -281,6 +347,8 @@ pub(crate) fn spawn_housekeeping_task(
         cron_wake: bistre_core::cron::cron_wake_notify(),
         cron_epoch: bistre_core::cron::cron_wake_epoch,
         initial_delay: Duration::from_millis(500),
+        #[cfg(test)]
+        idle_wait_override: None,
     }))
 }
 

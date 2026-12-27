@@ -1,10 +1,17 @@
-//! Binary RPC dispatch for the 34 secondary engine DTO RPCs returning `BinaryRpcPayload::RpcBytes`.
+//! Flat table-driven binary RPC dispatch for the 38 secondary engine DTO RPCs
+//! returning `BinaryRpcPayload::RpcBytes`.
+//!
+//! Each handler is a non-generic [`BinRpcHandler`] function pointer reusing
+//! `bin_rpc` future wrappers (`finish_bin`, `finish_bin_slice`, `finish_bin_opt`)
+//! and `engine_rpc` per-argument deserializers (`split_param_array_str`,
+//! `parse_param_at`).
 
 use bistre_protocol::{
-    BinaryRpcPayload, BistreResult, ContextMentionRequest, CronJobRecord, RewindMode, RewindTarget,
-    SearchNodesFilter, SubagentControlRequest, SubagentInspectMode,
+    ContextMentionRequest, CronJobRecord, RewindMode, RewindTarget, SearchNodesFilter,
+    SubagentControlRequest, SubagentInspectMode,
 };
 
+use super::bin_rpc::{BinRpcHandler, finish_bin, finish_bin_opt, finish_bin_slice, parse_bin_args};
 use super::bin_rpc_codecs::{
     encode_rpc_bytes, encode_rpc_opt_bytes, write_chat_files, write_context_breakdown,
     write_inspected_request, write_model_catalog_map, write_opt_model_catalog_info,
@@ -21,428 +28,94 @@ use super::bin_rpc_codecs_harness::{
     write_skill_state_entry, write_staged_install, write_subagent_control_result,
     write_subagent_transcript_slice, write_thread_grounding,
 };
-use crate::EngineClient;
 use crate::mcp::McpServerConfig;
-use crate::tool_spill::err_invalid;
 
-fn parse_params<T: serde::de::DeserializeOwned>(params_json: &str) -> BistreResult<T> {
-    serde_json::from_str(params_json).map_err(|_| err_invalid("rpc_params"))
-}
-
-macro_rules! parse_or_ret {
-    ($params:expr, $ty:ty) => {
-        match parse_params::<$ty>($params) {
-            Ok(v) => v,
-            Err(e) => return Some(Err(e)),
-        }
+macro_rules! extra_bin_entry {
+    ($method:ident ($($arg:ident : $ty:ty),* $(,)?) => $write:ident) => {
+        (
+            stringify!($method),
+            (|engine, params| {
+                parse_bin_args!(params; $($arg : $ty),*);
+                Ok(finish_bin(engine.$method($($arg),*), |v| {
+                    encode_rpc_bytes(v, $write)
+                }))
+            }) as BinRpcHandler,
+        )
+    };
+    (slice $method:ident ($($arg:ident : $ty:ty),* $(,)?) => $write:ident) => {
+        (
+            stringify!($method),
+            (|engine, params| {
+                parse_bin_args!(params; $($arg : $ty),*);
+                Ok(finish_bin_slice(engine.$method($($arg),*), |v| {
+                    encode_rpc_bytes(v, $write)
+                }))
+            }) as BinRpcHandler,
+        )
+    };
+    (opt $method:ident ($($arg:ident : $ty:ty),* $(,)?) => $write:ident) => {
+        (
+            stringify!($method),
+            (|engine, params| {
+                parse_bin_args!(params; $($arg : $ty),*);
+                Ok(finish_bin_opt(engine.$method($($arg),*), |v| {
+                    encode_rpc_opt_bytes(v, $write)
+                }))
+            }) as BinRpcHandler,
+        )
     };
 }
 
-pub(super) async fn dispatch_extra_binary_rpcs(
-    engine: &dyn EngineClient,
-    method: &str,
-    params_json: &str,
-) -> Option<BistreResult<BinaryRpcPayload>> {
-    if let Some(res) = dispatch_storage_and_catalog(engine, method, params_json).await {
-        return Some(res);
-    }
-    if let Some(res) = dispatch_thread_and_context(engine, method, params_json).await {
-        return Some(res);
-    }
-    if let Some(res) = dispatch_subagent_and_rewind(engine, method, params_json).await {
-        return Some(res);
-    }
-    dispatch_harness_extra(engine, method, params_json).await
-}
+pub(super) const EXTRA_BINARY_RPC_HANDLERS: &[(&str, BinRpcHandler)] = &[
+    // Storage & catalog (8)
+    extra_bin_entry!(storage_stats() => write_storage_stats),
+    extra_bin_entry!(restore_database(src: String) => write_restore_database_result),
+    extra_bin_entry!(slice list_storage_files() => write_storage_files),
+    extra_bin_entry!(check_for_updates(feed_url: Option<String>) => write_update_check),
+    extra_bin_entry!(install_staged_update() => write_staged_install),
+    extra_bin_entry!(opt lookup_model_catalog_info(pid: String, mid: String) => write_opt_model_catalog_info),
+    extra_bin_entry!(resolve_provider_model_catalog(pid: String, mids: Vec<String>) => write_model_catalog_map),
+    extra_bin_entry!(slice fetch_provider_models(pid: String) => write_provider_models),
+    // Thread & context (11)
+    extra_bin_entry!(opt raw_exchange(req_id: String) => write_opt_raw_exchange),
+    extra_bin_entry!(slice list_chat_files(tid: String) => write_chat_files),
+    extra_bin_entry!(context_breakdown(tid: String, leaf: String, draft: String) => write_context_breakdown),
+    extra_bin_entry!(prune_thread_context(tid: String, keep: u32, target: Option<u64>) => write_prune_result),
+    extra_bin_entry!(inspect_next_request(tid: String, draft: String) => write_inspected_request),
+    extra_bin_entry!(slice list_unread_done_summary() => write_unread_done_entries),
+    extra_bin_entry!(resolve_context_mentions(tid: String, mentions: Vec<ContextMentionRequest>) => write_resolve_context_response),
+    extra_bin_entry!(slice search_nodes(q: String, tid: Option<String>, lim: u32) => write_search_hits),
+    extra_bin_entry!(slice search_nodes_filtered(q: String, tid: Option<String>, lim: u32, filter: SearchNodesFilter) => write_search_hits),
+    extra_bin_entry!(opt load_draft(tid: String) => write_opt_draft_text),
+    extra_bin_entry!(slice list_thread_grounding(tid: String) => write_thread_grounding),
+    // Subagent, rewind & skill state (6)
+    extra_bin_entry!(preview_rewind(tid: String, root: String, target: RewindTarget) => write_rewind_preview),
+    extra_bin_entry!(execute_rewind(tid: String, root: String, target: RewindTarget, mode: RewindMode, ov: Vec<String>, sk: Vec<String>) => write_rewind_execution_result),
+    extra_bin_entry!(list_subagent_transcript(id: String, cursor: Option<u32>, mode: SubagentInspectMode, range: Option<(u32, u32)>, max_chars: Option<u32>) => write_subagent_transcript_slice),
+    extra_bin_entry!(control_subagent(req: SubagentControlRequest) => write_subagent_control_result),
+    extra_bin_entry!(slice list_skills_state(tid: Option<String>) => write_skill_state_entries),
+    extra_bin_entry!(set_skill_enabled(slug: String, enabled: bool, tid: Option<String>) => write_skill_state_entry),
+    // Harness, power, hooks & MCP (6)
+    extra_bin_entry!(power_guard_status() => write_power_guard_status),
+    extra_bin_entry!(set_android_power_state(fgs: bool, unres: bool) => write_power_guard_status),
+    extra_bin_entry!(opt workspace_hooks_status(root: String) => write_opt_workspace_hooks_status),
+    extra_bin_entry!(slice pending_tool_approvals() => write_pending_tool_approvals),
+    extra_bin_entry!(discover_mcp_server(server: McpServerConfig) => write_mcp_discovery_report),
+    extra_bin_entry!(search_mcp_registry(query: String, cursor: Option<String>) => write_mcp_registry_page),
+    // Memory, skills & cron (7)
+    extra_bin_entry!(slice list_memory_entries(scope: Option<String>) => write_memory_entries),
+    extra_bin_entry!(upsert_memory_entry(id: Option<String>, scope: String, scope_id: String, key: String, content: String, pinned: bool) => write_memory_entry),
+    extra_bin_entry!(slice list_app_skills() => write_skill_index_entries),
+    extra_bin_entry!(save_reply_as_skill(tid: String, nid: String) => write_skill_index_entry),
+    extra_bin_entry!(slice discover_skills(tid: Option<String>) => write_skill_index_entries),
+    extra_bin_entry!(slice list_cron_jobs() => write_cron_jobs),
+    extra_bin_entry!(upsert_cron_job(job: CronJobRecord) => write_cron_job),
+];
 
-async fn dispatch_storage_and_catalog(
-    engine: &dyn EngineClient,
-    method: &str,
-    params_json: &str,
-) -> Option<BistreResult<BinaryRpcPayload>> {
-    match method {
-        "storage_stats" => Some(
-            engine
-                .storage_stats()
-                .await
-                .and_then(|v| encode_rpc_bytes(&v, write_storage_stats)),
-        ),
-        "restore_database" => {
-            let (src,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .restore_database(src)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_restore_database_result)),
-            )
-        }
-        "list_storage_files" => Some(
-            engine
-                .list_storage_files()
-                .await
-                .and_then(|v| encode_rpc_bytes(v.as_slice(), write_storage_files)),
-        ),
-        "check_for_updates" => {
-            let (feed_url,) = parse_or_ret!(params_json, (Option<String>,));
-            Some(
-                engine
-                    .check_for_updates(feed_url)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_update_check)),
-            )
-        }
-        "install_staged_update" => Some(
-            engine
-                .install_staged_update()
-                .await
-                .and_then(|v| encode_rpc_bytes(&v, write_staged_install)),
-        ),
-        "lookup_model_catalog_info" => {
-            let (pid, mid) = parse_or_ret!(params_json, (String, String));
-            Some(
-                engine
-                    .lookup_model_catalog_info(pid, mid)
-                    .await
-                    .and_then(|v| encode_rpc_opt_bytes(v.as_ref(), write_opt_model_catalog_info)),
-            )
-        }
-        "resolve_provider_model_catalog" => {
-            let (pid, mids) = parse_or_ret!(params_json, (String, Vec<String>));
-            Some(
-                engine
-                    .resolve_provider_model_catalog(pid, mids)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_model_catalog_map)),
-            )
-        }
-        "fetch_provider_models" => {
-            let (pid,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .fetch_provider_models(pid)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(v.as_slice(), write_provider_models)),
-            )
-        }
-        _ => None,
-    }
-}
-
-async fn dispatch_thread_and_context(
-    engine: &dyn EngineClient,
-    method: &str,
-    params_json: &str,
-) -> Option<BistreResult<BinaryRpcPayload>> {
-    match method {
-        "raw_exchange" => {
-            let (req_id,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .raw_exchange(req_id)
-                    .await
-                    .and_then(|v| encode_rpc_opt_bytes(v.as_ref(), write_opt_raw_exchange)),
-            )
-        }
-        "list_chat_files" => {
-            let (tid,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .list_chat_files(tid)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(v.as_slice(), write_chat_files)),
-            )
-        }
-        "context_breakdown" => {
-            let (tid, leaf, draft) = parse_or_ret!(params_json, (String, String, String));
-            Some(
-                engine
-                    .context_breakdown(tid, leaf, draft)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_context_breakdown)),
-            )
-        }
-        "prune_thread_context" => {
-            let (tid, keep, target) = parse_or_ret!(params_json, (String, u32, Option<u64>));
-            Some(
-                engine
-                    .prune_thread_context(tid, keep, target)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_prune_result)),
-            )
-        }
-        "inspect_next_request" => {
-            let (tid, draft) = parse_or_ret!(params_json, (String, String));
-            Some(
-                engine
-                    .inspect_next_request(tid, draft)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_inspected_request)),
-            )
-        }
-        "list_unread_done_summary" => Some(
-            engine
-                .list_unread_done_summary()
-                .await
-                .and_then(|v| encode_rpc_bytes(v.as_slice(), write_unread_done_entries)),
-        ),
-        "resolve_context_mentions" => {
-            let (tid, mentions) = parse_or_ret!(params_json, (String, Vec<ContextMentionRequest>));
-            Some(
-                engine
-                    .resolve_context_mentions(tid, mentions)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_resolve_context_response)),
-            )
-        }
-        "search_nodes" => {
-            let (q, tid, lim) = parse_or_ret!(params_json, (String, Option<String>, u32));
-            Some(
-                engine
-                    .search_nodes(q, tid, lim)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(v.as_slice(), write_search_hits)),
-            )
-        }
-        "search_nodes_filtered" => {
-            let (q, tid, lim, filter) = parse_or_ret!(
-                params_json,
-                (String, Option<String>, u32, SearchNodesFilter)
-            );
-            Some(
-                engine
-                    .search_nodes_filtered(q, tid, lim, filter)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(v.as_slice(), write_search_hits)),
-            )
-        }
-        "load_draft" => {
-            let (tid,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .load_draft(tid)
-                    .await
-                    .and_then(|v| encode_rpc_opt_bytes(v.as_ref(), write_opt_draft_text)),
-            )
-        }
-        "list_thread_grounding" => {
-            let (tid,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine
-                    .list_thread_grounding(tid)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(v.as_slice(), write_thread_grounding)),
-            )
-        }
-        _ => None,
-    }
-}
-
-async fn dispatch_subagent_and_rewind(
-    engine: &dyn EngineClient,
-    method: &str,
-    params_json: &str,
-) -> Option<BistreResult<BinaryRpcPayload>> {
-    match method {
-        "preview_rewind" => {
-            let (tid, root, target) = parse_or_ret!(params_json, (String, String, RewindTarget));
-            Some(
-                engine
-                    .preview_rewind(tid, root, target)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_rewind_preview)),
-            )
-        }
-        "execute_rewind" => {
-            let (tid, root, target, mode, ov, sk) = parse_or_ret!(
-                params_json,
-                (
-                    String,
-                    String,
-                    RewindTarget,
-                    RewindMode,
-                    Vec<String>,
-                    Vec<String>,
-                )
-            );
-            Some(
-                engine
-                    .execute_rewind(tid, root, target, mode, ov, sk)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_rewind_execution_result)),
-            )
-        }
-        "list_subagent_transcript" => {
-            let (id, cursor, mode, range, max_chars) = parse_or_ret!(
-                params_json,
-                (
-                    String,
-                    Option<u32>,
-                    SubagentInspectMode,
-                    Option<(u32, u32)>,
-                    Option<u32>,
-                )
-            );
-            Some(
-                engine
-                    .list_subagent_transcript(id, cursor, mode, range, max_chars)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_subagent_transcript_slice)),
-            )
-        }
-        "control_subagent" => {
-            let (req,) = parse_or_ret!(params_json, (SubagentControlRequest,));
-            Some(
-                engine
-                    .control_subagent(req)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_subagent_control_result)),
-            )
-        }
-        "list_skills_state" => {
-            let (tid,) = parse_or_ret!(params_json, (Option<String>,));
-            Some(
-                engine
-                    .list_skills_state(tid)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(v.as_slice(), write_skill_state_entries)),
-            )
-        }
-        "set_skill_enabled" => {
-            let (slug, enabled, tid) = parse_or_ret!(params_json, (String, bool, Option<String>));
-            Some(
-                engine
-                    .set_skill_enabled(slug, enabled, tid)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_skill_state_entry)),
-            )
-        }
-        _ => None,
-    }
-}
-
-async fn dispatch_harness_extra(
-    engine: &dyn EngineClient,
-    method: &str,
-    params_json: &str,
-) -> Option<BistreResult<BinaryRpcPayload>> {
-    match method {
-        "power_guard_status" => Some(
-            engine
-                .power_guard_status()
-                .await
-                .and_then(|v| encode_rpc_bytes(&v, write_power_guard_status)),
-        ),
-        "set_android_power_state" => {
-            let (fgs, unres) = parse_or_ret!(params_json, (bool, bool));
-            Some(
-                engine
-                    .set_android_power_state(fgs, unres)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_power_guard_status)),
-            )
-        }
-        "workspace_hooks_status" => {
-            let (root,) = parse_or_ret!(params_json, (String,));
-            Some(
-                engine.workspace_hooks_status(root).await.and_then(|v| {
-                    encode_rpc_opt_bytes(v.as_ref(), write_opt_workspace_hooks_status)
-                }),
-            )
-        }
-        "pending_tool_approvals" => Some(
-            engine
-                .pending_tool_approvals()
-                .await
-                .and_then(|v| encode_rpc_bytes(v.as_slice(), write_pending_tool_approvals)),
-        ),
-        "discover_mcp_server" => {
-            let (server,) = parse_or_ret!(params_json, (McpServerConfig,));
-            Some(
-                engine
-                    .discover_mcp_server(server)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_mcp_discovery_report)),
-            )
-        }
-        "search_mcp_registry" => {
-            let (query, cursor) = parse_or_ret!(params_json, (String, Option<String>));
-            Some(
-                engine
-                    .search_mcp_registry(query, cursor)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_mcp_registry_page)),
-            )
-        }
-        _ => dispatch_memory_skill_cron(engine, method, params_json).await,
-    }
-}
-
-async fn dispatch_memory_skill_cron(
-    engine: &dyn EngineClient,
-    method: &str,
-    params_json: &str,
-) -> Option<BistreResult<BinaryRpcPayload>> {
-    match method {
-        "list_memory_entries" => {
-            let (scope,) = parse_or_ret!(params_json, (Option<String>,));
-            Some(
-                engine
-                    .list_memory_entries(scope)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(v.as_slice(), write_memory_entries)),
-            )
-        }
-        "upsert_memory_entry" => {
-            let (id, scope, scope_id, key, content, pinned) = parse_or_ret!(
-                params_json,
-                (Option<String>, String, String, String, String, bool)
-            );
-            Some(
-                engine
-                    .upsert_memory_entry(id, scope, scope_id, key, content, pinned)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_memory_entry)),
-            )
-        }
-        "list_app_skills" => Some(
-            engine
-                .list_app_skills()
-                .await
-                .and_then(|v| encode_rpc_bytes(v.as_slice(), write_skill_index_entries)),
-        ),
-        "save_reply_as_skill" => {
-            let (tid, nid) = parse_or_ret!(params_json, (String, String));
-            Some(
-                engine
-                    .save_reply_as_skill(tid, nid)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_skill_index_entry)),
-            )
-        }
-        "discover_skills" => {
-            let (tid,) = parse_or_ret!(params_json, (Option<String>,));
-            Some(
-                engine
-                    .discover_skills(tid)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(v.as_slice(), write_skill_index_entries)),
-            )
-        }
-        "list_cron_jobs" => Some(
-            engine
-                .list_cron_jobs()
-                .await
-                .and_then(|v| encode_rpc_bytes(v.as_slice(), write_cron_jobs)),
-        ),
-        "upsert_cron_job" => {
-            let (job,) = parse_or_ret!(params_json, (CronJobRecord,));
-            Some(
-                engine
-                    .upsert_cron_job(job)
-                    .await
-                    .and_then(|v| encode_rpc_bytes(&v, write_cron_job)),
-            )
-        }
-        _ => None,
-    }
+#[cfg(test)]
+pub(crate) fn extra_binary_rpc_handler_names() -> Vec<&'static str> {
+    EXTRA_BINARY_RPC_HANDLERS
+        .iter()
+        .map(|&(name, _)| name)
+        .collect()
 }

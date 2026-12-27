@@ -58,34 +58,21 @@ impl<'de> Deserialize<'de> for NetworkHostScope {
 }
 
 impl NetworkHostScope {
-    /// Normalizes a hostname to lowercase ASCII without trailing dots or path/port delimiters.
+    /// Normalizes a hostname, WHATWG numeric IPv4 literal, or bare/bracketed IPv6 literal
+    /// through the shared `bistre-protocol::url_parse` host normalizer.
     pub fn normalize_host(raw: &str) -> Option<String> {
-        let trimmed = raw.trim().trim_end_matches('.').to_ascii_lowercase();
-        let valid = !trimmed.is_empty()
-            && !trimmed.contains(['/', '\\', ':', '?', '#', '@'])
-            && !trimmed.chars().any(|c| c.is_whitespace() || c.is_control());
-        valid.then_some(trimmed)
+        crate::url_parse::normalize_host(raw)
     }
 
     /// Extracts and normalizes the hostname from an `http://` or `https://` URL.
     pub fn extract_url_host(raw_url: &str) -> Option<String> {
-        let trimmed = raw_url.trim();
-        let after_scheme = trimmed
-            .strip_prefix("https://")
-            .or_else(|| trimmed.strip_prefix("http://"))
-            .or_else(|| {
-                let (scheme, rest) = trimmed.split_once("://")?;
-                let lower = scheme.to_ascii_lowercase();
-                (lower == "https" || lower == "http").then_some(rest)
-            })?;
-        let authority = after_scheme.split(['/', '?', '#']).next()?;
-        let host_port = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
-        let host = if let Some(rest) = host_port.strip_prefix('[') {
-            rest.split(']').next()?
-        } else {
-            host_port.split(':').next()?
+        let Ok(parsed) = crate::url_parse::Url::parse(raw_url.trim()) else {
+            return None;
         };
-        Self::normalize_host(host)
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return None;
+        }
+        Self::normalize_host(parsed.host_str()?)
     }
 
     /// Builds a normalized allowlist scope from raw host strings.
@@ -117,9 +104,13 @@ impl NetworkHostScope {
     pub fn is_subset_of(&self, parent: &Self) -> bool {
         match (self, parent) {
             (Self::DenyAll, _) | (Self::AnyPublic | Self::AllowList(_), Self::AnyPublic) => true,
-            (Self::AllowList(child), Self::AllowList(par)) => child
-                .iter()
-                .all(|h| Self::normalize_host(h).is_some_and(|n| par.contains(&n))),
+            (Self::AllowList(child), Self::AllowList(par)) => {
+                let norm_par: BTreeSet<String> =
+                    par.iter().filter_map(|h| Self::normalize_host(h)).collect();
+                child
+                    .iter()
+                    .all(|h| Self::normalize_host(h).is_some_and(|n| norm_par.contains(&n)))
+            }
             (Self::AllowList(_) | Self::AnyPublic, Self::DenyAll)
             | (Self::AnyPublic, Self::AllowList(_)) => false,
         }

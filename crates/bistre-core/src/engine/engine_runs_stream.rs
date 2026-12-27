@@ -334,6 +334,7 @@ impl DurableRun<'_> {
             self.pending_retry_err = Some(err.clone());
             return RunEvent::stream_failed(err.key, err.detail_code, Some(wait_ms));
         }
+        self.resume_paused = false;
         if let Some(partial) = self.accumulated_res.take() {
             let reason = self.commit_partial_on_err(
                 state,

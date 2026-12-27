@@ -212,19 +212,18 @@ List<Widget> _buildNavigationOverlays(
         SubagentOverlayCoordinator.openConflictSheet(context, liveRun),
       ),
     ),
-  if (ctrl.commandPaletteOpen)
-    CommandPalette(
-      controller: ctrl,
-      onTriggerFindInChat: onTriggerFindInChat,
-      onTriggerSearch: onTriggerSearch,
-      onToggleSidebar: onToggleSidebar,
-      onTriggerExport: () => unawaited(
-        pushBistreModal(
-          context,
-          (c) => ThreadExportSheet(controller: ctrl, onClose: c),
-        ),
+  CommandPaletteHost(
+    controller: ctrl,
+    onTriggerFindInChat: onTriggerFindInChat,
+    onTriggerSearch: onTriggerSearch,
+    onToggleSidebar: onToggleSidebar,
+    onTriggerExport: () => unawaited(
+      pushBistreModal(
+        context,
+        (c) => ThreadExportSheet(controller: ctrl, onClose: c),
       ),
     ),
+  ),
   if (ctrl.prefs.globalSearchOpen)
     GlobalSearchModal(
       controller: ctrl,

@@ -348,3 +348,65 @@ fn structural_capability_and_sandbox_invariants_hold() -> Result<(), Box<dyn std
     );
     Ok(())
 }
+
+#[test]
+fn build_network_hosts_gates_search_and_reserves_any_public_for_web_fetch()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::HashMap;
+
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("hosts.sqlite"))?;
+    let broker = ToolApprovalBroker::try_new()?;
+    let now_ms = 1_700_000_000_000;
+
+    let mint_scope = |perms: HashMap<String, ToolPermission>, ep: Option<&str>| {
+        let catalog = ActiveToolCatalog {
+            trust_preset: TrustPreset::GuidedCraft,
+            permissions: perms,
+            web_search_endpoint: ep.map(str::to_owned),
+            ..ActiveToolCatalog::default()
+        };
+        broker
+            .mint_turn_capability(&storage, &catalog, "t1", "r1", "turn:1".to_owned(), now_ms)
+            .map(|tok| tok.claims().network_hosts.clone())
+    };
+
+    // Both web_fetch and web_search Off -> DenyAll even with stale "auto" endpoint.
+    let both_off = HashMap::from([
+        ("web_fetch".to_owned(), ToolPermission::Off),
+        ("web_search".to_owned(), ToolPermission::Off),
+    ]);
+    assert_eq!(
+        mint_scope(both_off, Some("auto"))?,
+        NetworkHostScope::DenyAll
+    );
+
+    // web_fetch enabled -> AnyPublic regardless of search endpoint.
+    let fetch_on = HashMap::from([("web_search".to_owned(), ToolPermission::Off)]);
+    assert_eq!(mint_scope(fetch_on, None)?, NetworkHostScope::AnyPublic);
+
+    // web_fetch Off + web_search enabled -> exact resolved host, never AnyPublic.
+    let search_only = HashMap::from([
+        ("web_fetch".to_owned(), ToolPermission::Off),
+        ("web_search".to_owned(), ToolPermission::Allow),
+    ]);
+    for (ep, expected) in [
+        ("", "html.duckduckgo.com"),
+        ("AUTO", "html.duckduckgo.com"),
+        ("DuckDuckGo", "html.duckduckgo.com"),
+        (
+            "SEARXNG:https://search.example.com/api",
+            "search.example.com",
+        ),
+        ("searxng:https://[2001:DB8::1]/search", "[2001:db8::1]"),
+    ] {
+        let scope = mint_scope(search_only.clone(), Some(ep))?;
+        assert_ne!(scope, NetworkHostScope::AnyPublic, "endpoint={ep}");
+        assert_eq!(
+            scope,
+            NetworkHostScope::allow_hosts([expected]),
+            "endpoint={ep}"
+        );
+    }
+    Ok(())
+}

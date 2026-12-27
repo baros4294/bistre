@@ -262,6 +262,36 @@ pub struct InProcessEngine {
     boot_housekeeping: engine::engine_queries::BootHousekeepingGate,
 }
 
+/// Unified snapshot of live and durable work that keeps an active-scoped daemon alive.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ActiveWorkSummary {
+    pub active_runs: u32,
+    pub durable_runs: u32,
+    pub live_background_tasks: u32,
+    pub enabled_cron_jobs: u32,
+}
+
+impl ActiveWorkSummary {
+    /// Combined active work count; uses `active_runs.max(durable_runs)` so the `DidResume`
+    /// handoff between SQLite `Running` and worker registration never drops to 0.
+    #[must_use]
+    pub const fn total(&self) -> u32 {
+        let runs = if self.active_runs >= self.durable_runs {
+            self.active_runs
+        } else {
+            self.durable_runs
+        };
+        runs.saturating_add(self.live_background_tasks)
+            .saturating_add(self.enabled_cron_jobs)
+    }
+
+    /// Whether any live or durable work is currently keeping the daemon active.
+    #[must_use]
+    pub const fn is_active(&self) -> bool {
+        self.total() > 0
+    }
+}
+
 impl std::fmt::Debug for InProcessEngine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("InProcessEngine")
@@ -461,7 +491,7 @@ impl InProcessEngine {
 
     /// Returns the lazily initialized `BackgroundTaskManager`.
     #[cfg(feature = "desktop-host")]
-    pub(crate) fn bg_tasks(&self) -> &Arc<BackgroundTaskManager> {
+    pub fn bg_tasks(&self) -> &Arc<BackgroundTaskManager> {
         self.bg_tasks.get_or_init(|| {
             Arc::new(BackgroundTaskManager::new(
                 self.data_dir.clone(),
@@ -498,17 +528,36 @@ impl InProcessEngine {
         );
     }
 
-    /// Returns the number of active runs plus enabled scheduled jobs (active-scoped daemon lifecycle check).
-    pub fn active_work_count(&self) -> u32 {
-        let running = self.active_runs.load(Ordering::SeqCst);
-        let enabled_crons = match self.storage.count_enabled_cron_jobs() {
-            Ok(n) => n,
+    /// Captures a unified snapshot of live runs, live background tasks, durable active or parked
+    /// runs, and enabled scheduled jobs.
+    pub fn active_work_summary(&self) -> ActiveWorkSummary {
+        let active_runs = self.active_runs.load(Ordering::SeqCst);
+        #[cfg(feature = "desktop-host")]
+        let live_background_tasks = self.bg_tasks_if_init().map_or(0, |bg| bg.live_task_count());
+        #[cfg(not(feature = "desktop-host"))]
+        let live_background_tasks = 0;
+        let durable = match self.storage.durable_work_counts() {
+            Ok(counts) => counts,
             Err(err) => {
-                tracing::warn!(key = err.key.as_key(), "failed to count enabled cron jobs");
-                0
+                tracing::warn!(
+                    key = err.key.as_key(),
+                    "failed to query durable work counts"
+                );
+                bistre_storage::DurableWorkCounts::default()
             }
         };
-        running.saturating_add(enabled_crons)
+        ActiveWorkSummary {
+            active_runs,
+            durable_runs: durable.active_or_parked_runs,
+            live_background_tasks,
+            enabled_cron_jobs: durable.enabled_cron_jobs,
+        }
+    }
+
+    /// Returns the unified count of active runs, live background tasks, parked durable runs,
+    /// and enabled scheduled jobs (active-scoped daemon lifecycle check).
+    pub fn active_work_count(&self) -> u32 {
+        self.active_work_summary().total()
     }
 
     /// Returns direct access to the canonical `StorageHandle` for daemon/service hooks.

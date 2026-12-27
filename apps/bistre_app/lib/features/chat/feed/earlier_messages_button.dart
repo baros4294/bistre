@@ -82,79 +82,89 @@ Widget buildPassageBranchPager(
   required ValueChanged<int> onDelta,
   bool comparing = false,
   VoidCallback? onToggleCompare,
-}) => DecoratedBox(
-  decoration: BoxDecoration(
-    color: comparing
-        ? (theme.reducedEffects
-              ? theme.bgSurface
-              : BistreHsv.blendOver(
-                  theme.accentBrass.withValues(
-                    alpha: theme.isDark ? 0.16 : 0.10,
-                  ),
-                  theme.bgSurface,
-                ))
-        : null,
-    border: comparing && theme.reducedEffects
-        ? Border.all(color: theme.borderControl)
-        : null,
-    borderRadius: BistreRadius.chip,
-  ),
-  child: BistreSpacing.xy(2, 1).pad(
-    bistreRow([
-      BistreIconButton(
-        icon: BistreUiIcon.chevronStart,
-        size: 12,
-        dimension: 24,
-        semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
-        onPressed: index > 0 ? () => onDelta(-1) : null,
-      ),
-      BistreSpacing.sym(4).pad(
-        InkText.caption(
-          l10n.t(L10nKey.chatBranchIndicator, {
-            'current': index + 1,
-            'total': total,
-          }),
-          color: comparing ? theme.accentBrass : theme.inkSecondary,
-          fontWeight: comparing ? FontWeight.w600 : FontWeight.w500,
-          singleLine: true,
-          tabularFigures: true,
-          textDirection: TextDirection.ltr,
+}) {
+  final hairline = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
+  final borderColor = comparing
+      ? (theme.reducedEffects
+            ? theme.borderControl
+            : theme.accentBrass.withValues(alpha: theme.isDark ? 0.42 : 0.30))
+      : const Color(0x00000000);
+  return DecoratedBox(
+    key: const ValueKey<String>('passage_branch_pager'),
+    decoration: BoxDecoration(
+      color: comparing
+          ? (theme.reducedEffects
+                ? theme.bgSurface
+                : BistreHsv.blendOver(
+                    theme.accentBrass.withValues(
+                      alpha: theme.isDark ? 0.16 : 0.10,
+                    ),
+                    theme.bgSurface,
+                  ))
+          : null,
+      border: Border.all(color: borderColor),
+      borderRadius: BistreRadius.chip,
+    ),
+    child: BistreSpacing.xy(2, 1).pad(
+      bistreRow([
+        BistreIconButton(
+          icon: BistreUiIcon.chevronStart,
+          size: 12,
+          dimension: 24,
+          semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
+          onPressed: index > 0 ? () => onDelta(-1) : null,
         ),
-      ),
-      BistreIconButton(
-        icon: BistreUiIcon.chevronEnd,
-        size: 12,
-        dimension: 24,
-        semanticsLabel: l10n.t(L10nKey.chatBranchNext),
-        onPressed: index + 1 < total ? () => onDelta(1) : null,
-      ),
-      if (onToggleCompare != null) ...[
-        BistreSpacing.sym(2).pad(
-          ColoredBox(
-            color: theme.reducedEffects
-                ? theme.borderControl
-                : theme.borderHairline,
-            child: const SizedBox(width: 1, height: 12),
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: BistreSpacing.sym(4).pad(
+            InkText.caption(
+              l10n.t(L10nKey.chatBranchIndicator, {
+                'current': index + 1,
+                'total': total,
+              }),
+              color: comparing ? theme.accentBrass : theme.inkSecondary,
+              fontWeight: comparing ? FontWeight.w600 : FontWeight.w500,
+              singleLine: true,
+              tabularFigures: true,
+              textDirection: TextDirection.ltr,
+            ),
           ),
         ),
         BistreIconButton(
-          icon: BistreUiIcon.branchTree,
+          icon: BistreUiIcon.chevronEnd,
           size: 12,
           dimension: 24,
-          active: comparing,
-          toggled: comparing,
-          color: comparing ? theme.accentBrass : theme.inkMuted,
-          semanticsLabel: l10n.t(
-            comparing
-                ? L10nKey.chatBranchCompareClose
-                : L10nKey.chatBranchCompare,
-          ),
-          onPressed: onToggleCompare,
+          semanticsLabel: l10n.t(L10nKey.chatBranchNext),
+          onPressed: index + 1 < total ? () => onDelta(1) : null,
         ),
-      ],
-    ]),
-  ),
-);
+        if (onToggleCompare != null) ...[
+          BistreSpacing.sym(2).pad(
+            ColoredBox(
+              color: hairline,
+              child: const SizedBox(width: 1, height: 14),
+            ),
+          ),
+          BistreIconButton(
+            icon: BistreUiIcon.branchTree,
+            size: 12,
+            dimension: 24,
+            active: comparing,
+            toggled: comparing,
+            color: comparing ? theme.accentBrass : theme.inkMuted,
+            semanticsLabel: l10n.t(
+              comparing
+                  ? L10nKey.chatBranchCompareClose
+                  : L10nKey.chatBranchCompare,
+            ),
+            onPressed: onToggleCompare,
+          ),
+        ],
+      ]),
+    ),
+  );
+}
 
 (BistreUiIcon, L10nKey) _excludeAction(bool excluded) => excluded
     ? (BistreUiIcon.eye, L10nKey.chatActionIncludeContext)

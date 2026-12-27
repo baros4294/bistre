@@ -28,6 +28,7 @@ impl SettingId {
         match self {
             Self::UserDisplayName => "user_display_name",
             Self::Locale => "locale",
+            Self::ClockFormat => "clock_format",
             Self::SendOnEnter => "send_on_enter",
             Self::AutoCollapseThinking => "auto_collapse_thinking",
             Self::ConfirmBeforeRegenerating => "confirm_before_regenerating",
@@ -102,6 +103,7 @@ impl SettingId {
         match raw {
             "user_display_name" => Self::UserDisplayName,
             "locale" => Self::Locale,
+            "clock_format" => Self::ClockFormat,
             "send_on_enter" => Self::SendOnEnter,
             "auto_collapse_thinking" => Self::AutoCollapseThinking,
             "confirm_before_regenerating" => Self::ConfirmBeforeRegenerating,

@@ -196,6 +196,7 @@ mod snippet_markdown;
 mod text_utils;
 pub mod token_count_wire;
 pub mod token_estimate;
+pub mod url_parse;
 pub use default_models::DefaultModelsPrefs;
 pub use queries::{
     AttachmentRef, BootSnapshot, CheckpointMetadata, CheckpointStats, LiveAttachmentRefs,

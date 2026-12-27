@@ -188,5 +188,8 @@ strip = true
 
 [profile.bench-callgrind]
 inherits = "release"
-debug = true
+debug = "line-tables-only"
 strip = false
+
+[profile.bench-callgrind.package."*"]
+debug = false

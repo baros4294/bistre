@@ -6,11 +6,14 @@
 //!
 //! Every search result payload is wrapped with `wrap_untrusted`.
 
+use std::fmt;
 use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NetworkHostScope, ToolRiskTier};
 use http::header::HeaderMap;
-use serde_json::Value;
+use serde::Deserialize;
+use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde_json::value::RawValue;
 
 use crate::http_clients::loopback_client;
 use crate::net::is_loopback_url;
@@ -225,52 +228,121 @@ async fn fetch_search_body(
     Ok(String::from_utf8_lossy(&fetched.body).into_owned())
 }
 
-fn parse_json_hits(raw: &str, limit: usize) -> Vec<SearchHit> {
-    let Ok(val) = serde_json::from_str::<Value>(raw) else {
-        return Vec::new();
+#[derive(Deserialize)]
+struct RawSearchHit<'a> {
+    #[serde(borrow, default)]
+    title: Option<&'a RawValue>,
+    #[serde(borrow, default)]
+    url: Option<&'a RawValue>,
+    #[serde(borrow, default)]
+    link: Option<&'a RawValue>,
+    #[serde(borrow, default)]
+    content: Option<&'a RawValue>,
+    #[serde(borrow, default)]
+    snippet: Option<&'a RawValue>,
+    #[serde(borrow, default)]
+    description: Option<&'a RawValue>,
+}
+
+fn raw_json_str(raw: Option<&RawValue>) -> Option<String> {
+    match serde_json::from_str::<String>(raw?.get()) {
+        Ok(s) => Some(s),
+        Err(_) => None,
+    }
+}
+
+fn decode_search_hit(raw: &RawValue) -> Option<SearchHit> {
+    let Ok(item) = serde_json::from_str::<RawSearchHit<'_>>(raw.get()) else {
+        return None;
     };
-    let arr = val
-        .get("results")
-        .or_else(|| val.get("items"))
-        .and_then(Value::as_array)
-        .or_else(|| val.as_array());
-    let Some(items) = arr else {
-        return Vec::new();
-    };
-    let mut hits = Vec::with_capacity(items.len().min(limit));
-    for item in items {
-        let title = item
-            .get("title")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_owned();
-        let url = item
-            .get("url")
-            .or_else(|| item.get("link"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_owned();
-        let snippet = item
-            .get("content")
-            .or_else(|| item.get("snippet"))
-            .or_else(|| item.get("description"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_owned();
-        if !url.is_empty() {
-            hits.push(SearchHit {
-                title: if title.is_empty() { url.clone() } else { title },
-                url,
-                snippet,
-            });
-            if hits.len() >= limit {
-                break;
+    let url = raw_json_str(item.url)
+        .or_else(|| raw_json_str(item.link))
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    if url.is_empty() {
+        return None;
+    }
+    let title = raw_json_str(item.title)
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let snippet = raw_json_str(item.content)
+        .or_else(|| raw_json_str(item.snippet))
+        .or_else(|| raw_json_str(item.description))
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    Some(SearchHit {
+        title: if title.is_empty() { url.clone() } else { title },
+        url,
+        snippet,
+    })
+}
+
+struct SearchHitsSeed {
+    limit: usize,
+}
+
+impl<'de> DeserializeSeed<'de> for SearchHitsSeed {
+    type Value = Vec<SearchHit>;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for SearchHitsSeed {
+    type Value = Vec<SearchHit>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a search results array or object")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let mut hits = Vec::with_capacity(self.limit);
+        while let Some(raw) = seq.next_element::<&'de RawValue>()? {
+            if hits.len() < self.limit
+                && let Some(hit) = decode_search_hit(raw)
+            {
+                hits.push(hit);
             }
         }
+        Ok(hits)
     }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut results_raw: Option<&'de RawValue> = None;
+        let mut items_raw: Option<&'de RawValue> = None;
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "results" => results_raw = Some(map.next_value()?),
+                "items" => items_raw = Some(map.next_value()?),
+                _ => {
+                    let _ignored = map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        let chosen = results_raw.or(items_raw);
+        let Some(arr_raw) = chosen else {
+            return Ok(Vec::new());
+        };
+        let mut de = serde_json::Deserializer::from_str(arr_raw.get());
+        let Ok(hits) = (Self { limit: self.limit }).deserialize(&mut de) else {
+            return Ok(Vec::new());
+        };
+        Ok(hits)
+    }
+}
+
+fn parse_json_hits(raw: &str, limit: usize) -> Vec<SearchHit> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let mut de = serde_json::Deserializer::from_str(raw);
+    let Ok(hits) = (SearchHitsSeed { limit }).deserialize(&mut de) else {
+        return Vec::new();
+    };
     hits
 }
 

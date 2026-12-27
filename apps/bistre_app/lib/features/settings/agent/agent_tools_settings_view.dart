@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -20,6 +21,7 @@ import '../shell/android_setup_modals.dart';
 import '../shell/schema_settings_sheet.dart';
 import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart';
+import '../shell/settings_ledger_widgets.dart' show SettingsRubricRow;
 import '../shell/settings_rows.dart';
 import '../shell/settings_search.dart' show SettingsDisclosureIds;
 import 'agent_sleep_section.dart';
@@ -54,10 +56,16 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   late BistreThemeData _t;
   late BistreLocalizationController _l;
   final FocusNode _mcpAddBtnFocus = FocusNode();
+  final TextEditingController _folderSearchCtrl = TextEditingController();
+  final FocusNode _folderSearchFocus = FocusNode();
 
   bool _registryOpen = false, _discoveringIdBusy = false;
+  String _folderQuery = '';
+  FuzzySearchIndex<String>? _folderIndex;
+  int _folderIndexSig = 0;
 
   final _mcpOutcomes = <String, McpDiscoveryOutcome>{};
+  final _mcpCheckedAtMs = <String, int>{};
 
   @override
   FolioController get hubController => widget.controller;
@@ -155,6 +163,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   void dispose() {
     disposeHub();
     _mcpAddBtnFocus.dispose();
+    _folderSearchCtrl.dispose();
+    _folderSearchFocus.dispose();
     super.dispose();
   }
 
@@ -219,6 +229,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         report: outcome.report ?? prev?.report,
         failure: outcome.report != null ? null : outcome.failure,
       );
+      _mcpCheckedAtMs[server.id] = DateTime.now().millisecondsSinceEpoch;
     });
   }
 
@@ -344,43 +355,66 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     );
   }
 
+  List<String> _filterFolders(List<String> folders) {
+    if (_folderQuery.trim().isEmpty) return folders;
+    final sig = Object.hashAll(folders);
+    if (_folderIndex == null || _folderIndexSig != sig) {
+      _folderIndexSig = sig;
+      _folderIndex = FuzzySearchIndex<String>(
+        folders,
+        fieldsOf: (f) => <String>[f],
+      );
+    }
+    return _folderIndex!.search(_folderQuery);
+  }
+
   Widget _buildWorkspaceFolderRow(String folder) {
     final ctrl = widget.controller;
     final active = ctrl.workspaceRootPath.trim() == folder.trim();
-    return (const EdgeInsetsDirectional.only(bottom: 6)).pad(
-      bistreRow([
-        PressableArea(
-          label: folder,
-          selected: active,
-          onPressed: () => unawaited(
-            ctrl.threadWorkspaceController.setActiveWorkspaceFolder(folder),
+    return SettingsRubricRow(
+      rubricColor: active
+          ? _t.accentBrass
+          : _t.accentBrass.withValues(alpha: 0),
+      padding: BistreSpacing.steb(12, 8, BistreSpacing.s4, 8),
+      child: bistreRow([
+        AdaptiveTapTarget(
+          compact: true,
+          child: PressableArea(
+            label: folder,
+            selected: active,
+            onPressed: () => unawaited(
+              ctrl.threadWorkspaceController.setActiveWorkspaceFolder(folder),
+            ),
+            child: bistreRow([
+              active
+                  ? const BistreIcon.accent(BistreUiIcon.folder, size: 13)
+                  : BistreUiIcon.folder.glyph(13, _t.inkMuted),
+              const SizedBox(width: 8),
+              OwnDirection(
+                text: folder,
+                child: InkText(
+                  folder,
+                  role: InkTextRole.codeBlock,
+                  color: active ? _t.inkPrimary : _t.inkSecondary,
+                  singleLine: true,
+                ),
+              ).exp,
+              if (active) ...[
+                const SizedBox(width: 6),
+                const BistreIcon.accent(BistreUiIcon.check, size: 12),
+              ],
+            ], max: true),
           ),
-          child: bistreRow([
-            active
-                ? const BistreIcon.accent(BistreUiIcon.folder, size: 13)
-                : BistreUiIcon.folder.glyph(13, _t.inkMuted),
-            const SizedBox(width: 8),
-            OwnDirection(
-              text: folder,
-              child: InkText(
-                folder,
-                role: InkTextRole.codeBlock,
-                color: active ? _t.inkPrimary : _t.inkSecondary,
-                singleLine: true,
-              ),
-            ).exp,
-            if (active) ...[
-              const SizedBox(width: 6),
-              const BistreIcon.accent(BistreUiIcon.check, size: 12),
-            ],
-          ], max: true),
         ).exp,
-        bistreCloseButton(
-          _l.t(L10nKey.settingsAgentRemoveFolder, {'folder': folder}),
-          () => unawaited(
-            ctrl.threadWorkspaceController.removeWorkspaceFolder(folder),
+        AdaptiveTapTarget(
+          compact: true,
+          child: bistreCloseButton(
+            _l.t(L10nKey.settingsAgentRemoveFolder, {'folder': folder}),
+            () => unawaited(
+              ctrl.threadWorkspaceController.removeWorkspaceFolder(folder),
+            ),
+            size: 12,
           ),
-          size: 12,
         ),
       ], max: true),
     );
@@ -388,6 +422,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
 
   List<Widget> _buildWorkspaceTab() {
     final tr = _l.t, ctrl = widget.controller;
+    final allFolders = ctrl.threadWorkspaceController.workspaceFolders;
+    final filteredFolders = _filterFolders(allFolders);
     final leftCol = bistreColumn([
       SchemaSettingsSheet(
         controller: ctrl,
@@ -397,32 +433,48 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         anchorKey: 'agent.workspace_dir',
         title: tr(L10nKey.settingsAgentWorkspaceDir),
         children: [
-          const EdgeInsetsDirectional.all(16).pad(
-            bistreColumn([
-              if (ctrl
-                  .threadWorkspaceController
-                  .activeGitBranch
-                  .isNotEmpty) ...[
-                SettingsStatusIndicator(
-                  label: ctrl.threadWorkspaceController.activeGitBranch,
-                ),
-                const SizedBox(height: 8),
-              ],
-              if (ctrl.threadWorkspaceController.workspaceFolders.isEmpty)
-                InkText.compact(
-                  tr(L10nKey.settingsAgentNoFolders),
-                  color: _t.inkMuted,
-                )
-              else
-                for (final folder
-                    in ctrl.threadWorkspaceController.workspaceFolders)
-                  _buildWorkspaceFolderRow(folder),
-              const SizedBox(height: 10),
-              bistreWrap(
-                [
-                  EngravedButton(
-                    label:
-                        ctrl.threadWorkspaceController.workspaceFolders.isEmpty
+          if (ctrl.threadWorkspaceController.activeGitBranch.isNotEmpty)
+            BistreSpacing.xy(BistreSpacing.s4, 10).pad(
+              SettingsStatusIndicator(
+                label: ctrl.threadWorkspaceController.activeGitBranch,
+              ).align(AlignmentDirectional.centerStart),
+            ),
+          if (allFolders.length > 4)
+            BistreSpacing.xy(BistreSpacing.s4, 10).pad(
+              QuillInput(
+                key: const Key('workspace_folder_search_input'),
+                controller: _folderSearchCtrl,
+                focusNode: _folderSearchFocus,
+                placeholder: tr(L10nKey.settingsAgentFilterFolders),
+                semanticsLabel: tr(L10nKey.settingsAgentFilterFolders),
+                maxLines: 1,
+                inset: true,
+                submitOnEnter: false,
+                onChanged: (v) => setState(() => _folderQuery = v),
+                onSubmitted: () {},
+              ),
+            ),
+          if (allFolders.isEmpty)
+            BistreSpacing.xy(BistreSpacing.s4, 14).pad(
+              InkText.compact(
+                tr(L10nKey.settingsAgentNoFolders),
+                color: _t.inkMuted,
+              ),
+            )
+          else if (filteredFolders.isEmpty)
+            BistreSpacing.xy(BistreSpacing.s4, 12).pad(
+              InkText.compact(tr(L10nKey.commonNoMatches), color: _t.inkMuted),
+            )
+          else
+            for (final folder in filteredFolders)
+              _buildWorkspaceFolderRow(folder),
+          BistreSpacing.xy(BistreSpacing.s4, 12).pad(
+            bistreWrap(
+              [
+                AdaptiveTapTarget(
+                  compact: true,
+                  child: EngravedButton(
+                    label: allFolders.isEmpty
                         ? tr(L10nKey.settingsAgentChooseFolder)
                         : tr(L10nKey.settingsAgentAddFolder),
                     compact: true,
@@ -437,11 +489,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       }
                     },
                   ),
-                  if (ctrl
-                      .threadWorkspaceController
-                      .workspaceFolders
-                      .isNotEmpty)
-                    BistreTwoPressConfirmButton.labeled(
+                ),
+                if (allFolders.isNotEmpty)
+                  AdaptiveTapTarget(
+                    compact: true,
+                    child: BistreTwoPressConfirmButton.labeled(
                       key: const Key('agent_workspace_folders_clear'),
                       label: tr(L10nKey.settingsProfileAvatarClear),
                       confirmLabel: tr(
@@ -449,22 +501,17 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                       ),
                       confirmSemanticsLabel: tr(
                         L10nKey.settingsAgentWorkspaceClearConfirm,
-                        {
-                          'count': ctrl
-                              .threadWorkspaceController
-                              .workspaceFolders
-                              .length,
-                        },
+                        {'count': allFolders.length},
                       ),
                       onConfirmed: () => unawaited(
                         ctrl.threadWorkspaceController.clearWorkspaceFolders(),
                       ),
                     ),
-                ],
-                spacing: 8,
-                runSpacing: 6,
-              ),
-            ], start: true),
+                  ),
+              ],
+              spacing: 8,
+              runSpacing: 6,
+            ),
           ),
         ],
       ),
@@ -528,6 +575,8 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                     ? BistreDropdown<String>(
                         key: ValueKey('tool_perm_dropdown_$tool'),
                         semanticsLabel: tr(name),
+                        searchable: true,
+                        reduceMotionOverride: ctrl.reduceMotionOverride,
                         selected: ctrl.threadWorkspaceController
                             .toolPermissionFor(tool),
                         onSelected: (v) => unawaited(
@@ -568,6 +617,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     McpDirectoryWorkspace(
       controller: widget.controller,
       outcomes: _mcpOutcomes,
+      checkedAtMs: _mcpCheckedAtMs,
       discoveringBusy: _discoveringIdBusy,
       registryOpen: _registryOpen,
       addBtnFocus: _mcpAddBtnFocus,

@@ -380,8 +380,8 @@ class TestPruneCaches(unittest.TestCase):
         self.assertEqual(plan["delete_ids"], [202, 203])
         self.assertEqual(plan["total_after"], 700 * MIB)
 
-    def test_seven_point_five_gib_headroom_enforced(self) -> None:
-        self.assertEqual(prune_caches.TARGET_BYTES, int(7.5 * GIB))
+    def test_eight_point_six_gib_headroom_enforced(self) -> None:
+        self.assertEqual(prune_caches.TARGET_BYTES, int(8.6 * GIB))
         self.assertEqual(prune_caches.HARD_CAP_BYTES, int(9.5 * GIB))
         caches = [
             make_cache(
@@ -399,21 +399,73 @@ class TestPruneCaches(unittest.TestCase):
             make_cache(
                 303,
                 "v0-rust-rust-lint-linux-v1-ubuntu-24.04-11111111-22222222",
-                1800 * MIB,
+                2000 * MIB,
                 last_accessed_at="2026-12-21T00:00:00Z",
             ),
             make_cache(
                 304,
                 "v0-rust-rust-fortress-v4-windows-2025-33333333-44444444",
-                1800 * MIB,
+                1900 * MIB,
                 last_accessed_at="2026-12-25T00:00:00Z",
             ),
         ]
-        # Total is 8700 MiB (~8.50 GiB): below old 9.0 GiB target, above new 7.5 GiB target.
-        # Oldest active non-SDK entry (303) must be evicted; SDK caches (301, 302) stay protected.
+        # Total is 9000 MiB (~8.79 GiB): above 8.6 GiB target, below 9.5 GiB hard cap.
+        # Oldest active non-protected entry (303) must be evicted; SDK caches (301, 302) stay protected.
         plan = prune_caches.plan_prune(caches)
         self.assertEqual(plan["delete_ids"], [303])
         self.assertLessEqual(plan["total_after"], prune_caches.TARGET_BYTES)
+
+    def test_protected_tool_caches_survive_target_trimming_until_hard_cap(self) -> None:
+        protected_keys = (
+            "mold-valgrind-debs-v1-Linux-ubuntu-24.04",
+            "mold-debs-v1-Linux-ubuntu-24.04",
+            "bistre-tool-bin-v1-Linux-1.100.0-" + "a" * 64,
+            "mingw-debs-v1-Linux-ubuntu-24.04",
+            "ci-security-tools-v1-Linux-actionlint-1.7.12-zizmor-1.33.1",
+        )
+        for key in protected_keys:
+            self.assertTrue(prune_caches.is_protected_cache(key), key)
+
+        caches = [
+            make_cache(401, protected_keys[0], 40 * MIB, last_accessed_at="2026-12-19T00:00:00Z"),
+            make_cache(402, protected_keys[1], 20 * MIB, last_accessed_at="2026-12-19T01:00:00Z"),
+            make_cache(403, protected_keys[2], 30 * MIB, last_accessed_at="2026-12-19T02:00:00Z"),
+            make_cache(404, protected_keys[3], 60 * MIB, last_accessed_at="2026-12-19T03:00:00Z"),
+            make_cache(405, protected_keys[4], 25 * MIB, last_accessed_at="2026-12-19T04:00:00Z"),
+            make_cache(
+                406,
+                "flutter-Linux-x64-stable-3.50.1-" + "2" * 40,
+                5500 * MIB,
+                last_accessed_at="2026-12-20T00:00:00Z",
+            ),
+            make_cache(
+                407,
+                "v0-rust-rust-lint-linux-v1-ubuntu-24.04-11111111-22222222",
+                1700 * MIB,
+                last_accessed_at="2026-12-21T00:00:00Z",
+            ),
+            make_cache(
+                408,
+                "v0-rust-rust-callgrind-v1-ubuntu-24.04-deadbeef-12345678",
+                1700 * MIB,
+                last_accessed_at="2026-12-25T00:00:00Z",
+            ),
+        ]
+        # Total is 9075 MiB (~8.86 GiB) > 8.6 GiB target: protected tool caches (401..405) have the
+        # oldest timestamps, but non-protected 407 must be evicted first.
+        plan = prune_caches.plan_prune(caches)
+        self.assertEqual(plan["delete_ids"], [407])
+        self.assertLessEqual(plan["total_after"], prune_caches.TARGET_BYTES)
+
+        # Exceeding HARD_CAP_BYTES (9.5 GiB) with only protected caches evicts oldest protected entry.
+        over_cap = [
+            make_cache(501, protected_keys[0], 500 * MIB, last_accessed_at="2026-12-19T00:00:00Z"),
+            make_cache(502, "flutter-Linux-x64-stable-3.50.1-" + "2" * 40, 5 * GIB, last_accessed_at="2026-12-20T00:00:00Z"),
+            make_cache(503, "flutter-Windows-x64-stable-3.50.1-" + "1" * 40, 5 * GIB, last_accessed_at="2026-12-21T00:00:00Z"),
+        ]
+        hard_plan = prune_caches.plan_prune(over_cap)
+        self.assertEqual(hard_plan["delete_ids"], [501, 502])
+        self.assertLessEqual(hard_plan["total_after"], prune_caches.HARD_CAP_BYTES)
 
 
 if __name__ == "__main__":

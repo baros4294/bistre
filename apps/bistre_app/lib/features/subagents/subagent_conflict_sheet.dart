@@ -144,7 +144,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
       reduceMotionOverride: widget.reduceMotionOverride,
       onClose: widget.onClose,
       liveAnnouncement: err,
-      headerMeta: _buildHeaderMeta(t, l, files.length),
+      headerMetaItems: _buildHeaderMetaItems(t, l, files.length),
+      headerUtilities: _buildHeaderUtilities(l),
       files: items,
       selectedFilePath: selectedPath,
       onSelectFile: (p) => setState(() => _selectedFilePath = p),
@@ -181,12 +182,11 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     );
   }
 
-  Widget _buildHeaderMeta(
+  List<Widget> _buildHeaderMetaItems(
     BistreThemeData t,
     BistreLocalizationController l,
     int fileCount,
   ) {
-    final wt = widget.details.worktreePath?.trim() ?? '';
     final status = localizeSubagentCheckStatus(l, widget.details.testStatus);
     final rawStatus = widget.details.testStatus.trim().toLowerCase();
     final (statusShape, statusColor) = switch (rawStatus) {
@@ -207,45 +207,53 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
             ? (BistreStatusShape.ring, t.inkSecondary)
             : (BistreStatusShape.dot, t.statusWarn),
     };
-    return bistreWrap(
-      [
-        KeyedSubtree(
-          key: const Key('subagent_conflict_status_label'),
-          child: bistreRow([
-            BistreStatusMark(shape: statusShape, color: statusColor, size: 9),
-            InkText.caption(
-              l.t(L10nKey.subagentConflictTestStatus, {'status': status}),
-              color: statusColor,
-              fontWeight: FontWeight.w500,
-              singleLine: true,
-            ),
-          ], spacing: 6),
-        ),
-        InkText.caption(
-          l.t(L10nKey.subagentConflictFilesChanged, {'count': fileCount}),
-          color: t.inkSecondary,
-          tabularFigures: true,
-        ),
-        if (wt.isNotEmpty)
-          BistreIconButton(
-            key: const Key('subagent_conflict_copy_diag'),
-            icon: BistreUiIcon.copy,
-            size: 13,
-            dimension: 26,
-            semanticsLabel: l.t(L10nKey.subagentConflictWorktreePath),
-            onPressed: () => unawaited(
-              Clipboard.setData(
-                ClipboardData(
-                  text: 'sub_run=${widget.details.subRunId}\nworktree=$wt',
-                ),
+    return <Widget>[
+      KeyedSubtree(
+        key: const Key('subagent_conflict_status_label'),
+        child: bistreRow([
+          BistreStatusMark(shape: statusShape, color: statusColor, size: 9),
+          InkText.caption(
+            l.t(L10nKey.subagentConflictTestStatus, {'status': status}),
+            color: statusColor,
+            fontWeight: FontWeight.w500,
+            singleLine: true,
+          ),
+        ], spacing: 6),
+      ),
+      InkText.caption(
+        l.t(L10nKey.subagentConflictFilesChanged, {'count': fileCount}),
+        color: t.inkSecondary,
+        tabularFigures: true,
+      ),
+    ];
+  }
+
+  List<Widget> _buildHeaderUtilities(BistreLocalizationController l) {
+    final wt = widget.details.worktreePath?.trim() ?? '';
+    return <Widget>[
+      EngravedButton(
+        key: const Key('subagent_conflict_inspect'),
+        label: l.t(L10nKey.subagentActionInspect),
+        compact: true,
+        quiet: true,
+        onPressed: _busy ? null : widget.onInspect,
+      ),
+      if (wt.isNotEmpty)
+        BistreIconButton(
+          key: const Key('subagent_conflict_copy_diag'),
+          icon: BistreUiIcon.copy,
+          size: 13,
+          dimension: 26,
+          semanticsLabel: l.t(L10nKey.subagentConflictWorktreePath),
+          onPressed: () => unawaited(
+            Clipboard.setData(
+              ClipboardData(
+                text: 'sub_run=${widget.details.subRunId}\nworktree=$wt',
               ),
             ),
           ),
-      ],
-      spacing: 8,
-      runSpacing: 6,
-      center: true,
-    );
+        ),
+    ];
   }
 
   Widget _actionsBar(BistreLocalizationController l) {
@@ -256,38 +264,27 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
           primary: pri,
           onPressed: _busy ? null : fn,
         );
-    return bistreWrap(
-      [
-        BistreTwoPressConfirmButton.labeled(
-          key: const Key('subagent_conflict_discard'),
-          label: l.t(L10nKey.subagentConflictDiscard),
-          confirmLabel: l.t(L10nKey.subagentConflictDiscardConfirm),
-          icon: BistreUiIcon.trash,
-          dangerHint: true,
-          enabled: !_busy,
-          onConfirmed: () => _act(widget.onDiscardAndGc, true),
-        ),
-        bistreWrap(
-          [
-            btn(L10nKey.subagentActionInspect, widget.onInspect),
-            btn(
-              L10nKey.subagentConflictContinueResolve,
-              () => _act(widget.onContinueToResolve, true),
-            ),
-            btn(
-              L10nKey.subagentConflictApply,
-              () => _act(_applyOnce),
-              pri: true,
-            ),
-          ],
-          spacing: 8,
-          alignment: WrapAlignment.end,
-        ),
-      ],
-      spacing: 12,
-      runSpacing: 8,
-      alignment: WrapAlignment.spaceBetween,
-      center: true,
+    return DiffReviewWorkbenchFooter(
+      leading: BistreTwoPressConfirmButton.labeled(
+        key: const Key('subagent_conflict_discard'),
+        label: l.t(L10nKey.subagentConflictDiscard),
+        confirmLabel: l.t(L10nKey.subagentConflictDiscardConfirm),
+        icon: BistreUiIcon.trash,
+        dangerHint: true,
+        enabled: !_busy,
+        onConfirmed: () => _act(widget.onDiscardAndGc, true),
+      ),
+      trailing: bistreWrap(
+        [
+          btn(
+            L10nKey.subagentConflictContinueResolve,
+            () => _act(widget.onContinueToResolve, true),
+          ),
+          btn(L10nKey.subagentConflictApply, () => _act(_applyOnce), pri: true),
+        ],
+        spacing: 8,
+        alignment: WrapAlignment.end,
+      ),
     );
   }
 }
