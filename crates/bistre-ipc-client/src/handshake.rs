@@ -410,7 +410,7 @@ where
 async fn unix_endpoint_is_blocked(endpoint: &str) -> bool {
     use std::os::unix::fs::FileTypeExt as _;
     let path = PathBuf::from(endpoint);
-    match tokio::task::spawn_blocking(move || std::fs::symlink_metadata(&path)).await {
+    match crate::task_spawn::spawn_blocking_erased(move || std::fs::symlink_metadata(&path)).await {
         Ok(Ok(meta)) => !meta.file_type().is_socket(),
         Ok(Err(err)) if err.kind() == std::io::ErrorKind::NotFound => false,
         Ok(Err(err)) => {

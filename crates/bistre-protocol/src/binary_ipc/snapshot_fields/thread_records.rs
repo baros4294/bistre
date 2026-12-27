@@ -16,20 +16,63 @@ use super::{
     write_len, write_opt_i32, write_opt_i64,
 };
 
+pub(crate) fn write_steering_message(
+    w: &mut BinWriter<'_>,
+    s: &SteeringMessage,
+) -> BistreResult<()> {
+    w.write_str(&s.id)?;
+    w.write_str(&s.thread_id)?;
+    w.write_opt_str(s.run_id.as_deref())?;
+    w.write_str(&s.content)?;
+    w.write_str(&s.attachments_json)?;
+    w.write_str(&s.status)?;
+    w.write_u8(encode_steering_lane(s.lane));
+    w.write_i64(s.created_at_ms);
+    Ok(())
+}
+
+pub(crate) fn read_steering_message(r: &mut BinReader<'_>) -> BistreResult<SteeringMessage> {
+    Ok(SteeringMessage {
+        id: r.read_string()?,
+        thread_id: r.read_string()?,
+        run_id: r.read_opt_string()?,
+        content: r.read_string()?,
+        attachments_json: r.read_string()?,
+        status: r.read_string()?,
+        lane: decode_steering_lane(r.read_u8()?)?,
+        created_at_ms: r.read_i64()?,
+    })
+}
+
+pub(crate) fn write_opt_steering_message(
+    w: &mut BinWriter<'_>,
+    opt: Option<&SteeringMessage>,
+) -> BistreResult<()> {
+    let Some(s) = opt else {
+        w.write_u8(0);
+        return Ok(());
+    };
+    w.write_u8(1);
+    write_steering_message(w, s)
+}
+
+pub(crate) fn read_opt_steering_message(
+    r: &mut BinReader<'_>,
+) -> BistreResult<Option<SteeringMessage>> {
+    match r.read_u8()? {
+        0 => Ok(None),
+        1 => Ok(Some(read_steering_message(r)?)),
+        _ => Err(decode_err()),
+    }
+}
+
 pub(crate) fn write_steering_messages(
     w: &mut BinWriter<'_>,
     items: &[SteeringMessage],
 ) -> BistreResult<()> {
     write_len(w, items.len())?;
     for s in items {
-        w.write_str(&s.id)?;
-        w.write_str(&s.thread_id)?;
-        w.write_opt_str(s.run_id.as_deref())?;
-        w.write_str(&s.content)?;
-        w.write_str(&s.attachments_json)?;
-        w.write_str(&s.status)?;
-        w.write_u8(encode_steering_lane(s.lane));
-        w.write_i64(s.created_at_ms);
+        write_steering_message(w, s)?;
     }
     Ok(())
 }
@@ -38,16 +81,7 @@ pub(crate) fn read_steering_messages(r: &mut BinReader<'_>) -> BistreResult<Vec<
     let count = r.read_count()?;
     let mut out = Vec::with_capacity(count.min(256));
     for _ in 0..count {
-        out.push(SteeringMessage {
-            id: r.read_string()?,
-            thread_id: r.read_string()?,
-            run_id: r.read_opt_string()?,
-            content: r.read_string()?,
-            attachments_json: r.read_string()?,
-            status: r.read_string()?,
-            lane: decode_steering_lane(r.read_u8()?)?,
-            created_at_ms: r.read_i64()?,
-        });
+        out.push(read_steering_message(r)?);
     }
     Ok(out)
 }
@@ -154,24 +188,69 @@ pub(crate) fn read_todos(r: &mut BinReader<'_>) -> BistreResult<Vec<TodoItemReco
     Ok(out)
 }
 
+/// Encodes a single [`BackgroundTaskRecord`] into `w` using the canonical binary wire layout.
+pub fn write_background_task(w: &mut BinWriter<'_>, b: &BackgroundTaskRecord) -> BistreResult<()> {
+    w.write_str(&b.id)?;
+    w.write_str(&b.thread_id)?;
+    w.write_opt_str(b.run_id.as_deref())?;
+    w.write_str(&b.label)?;
+    w.write_str(&b.command)?;
+    w.write_u8(encode_background_task_status(b.status));
+    w.write_bool(b.is_daemon);
+    write_opt_i32(w, b.exit_code);
+    w.write_str(&b.output_tail)?;
+    w.write_opt_str(b.output_overflow_path.as_deref())?;
+    w.write_i64(b.started_at_ms);
+    write_opt_i64(w, b.finished_at_ms);
+    Ok(())
+}
+
+pub(crate) fn read_background_task(r: &mut BinReader<'_>) -> BistreResult<BackgroundTaskRecord> {
+    Ok(BackgroundTaskRecord {
+        id: r.read_string()?,
+        thread_id: r.read_string()?,
+        run_id: r.read_opt_string()?,
+        label: r.read_string()?,
+        command: r.read_string()?,
+        status: decode_background_task_status(r.read_u8()?)?,
+        is_daemon: r.read_bool()?,
+        exit_code: read_opt_i32(r)?,
+        output_tail: r.read_string()?,
+        output_overflow_path: r.read_opt_string()?,
+        started_at_ms: r.read_i64()?,
+        finished_at_ms: read_opt_i64(r)?,
+    })
+}
+
+pub(crate) fn write_opt_background_task(
+    w: &mut BinWriter<'_>,
+    opt: Option<&BackgroundTaskRecord>,
+) -> BistreResult<()> {
+    let Some(b) = opt else {
+        w.write_u8(0);
+        return Ok(());
+    };
+    w.write_u8(1);
+    write_background_task(w, b)
+}
+
+pub(crate) fn read_opt_background_task(
+    r: &mut BinReader<'_>,
+) -> BistreResult<Option<BackgroundTaskRecord>> {
+    match r.read_u8()? {
+        0 => Ok(None),
+        1 => Ok(Some(read_background_task(r)?)),
+        _ => Err(decode_err()),
+    }
+}
+
 pub(crate) fn write_background_tasks(
     w: &mut BinWriter<'_>,
     items: &[BackgroundTaskRecord],
 ) -> BistreResult<()> {
     write_len(w, items.len())?;
     for b in items {
-        w.write_str(&b.id)?;
-        w.write_str(&b.thread_id)?;
-        w.write_opt_str(b.run_id.as_deref())?;
-        w.write_str(&b.label)?;
-        w.write_str(&b.command)?;
-        w.write_u8(encode_background_task_status(b.status));
-        w.write_bool(b.is_daemon);
-        write_opt_i32(w, b.exit_code);
-        w.write_str(&b.output_tail)?;
-        w.write_opt_str(b.output_overflow_path.as_deref())?;
-        w.write_i64(b.started_at_ms);
-        write_opt_i64(w, b.finished_at_ms);
+        write_background_task(w, b)?;
     }
     Ok(())
 }
@@ -182,20 +261,7 @@ pub(crate) fn read_background_tasks(
     let count = r.read_count()?;
     let mut out = Vec::with_capacity(count.min(256));
     for _ in 0..count {
-        out.push(BackgroundTaskRecord {
-            id: r.read_string()?,
-            thread_id: r.read_string()?,
-            run_id: r.read_opt_string()?,
-            label: r.read_string()?,
-            command: r.read_string()?,
-            status: decode_background_task_status(r.read_u8()?)?,
-            is_daemon: r.read_bool()?,
-            exit_code: read_opt_i32(r)?,
-            output_tail: r.read_string()?,
-            output_overflow_path: r.read_opt_string()?,
-            started_at_ms: r.read_i64()?,
-            finished_at_ms: read_opt_i64(r)?,
-        });
+        out.push(read_background_task(r)?);
     }
     Ok(out)
 }
@@ -298,15 +364,10 @@ pub(crate) fn read_chat_files(r: &mut BinReader<'_>) -> BistreResult<Vec<ChatFil
     Ok(out)
 }
 
-pub(crate) fn write_opt_thread_summary(
+pub(crate) fn write_thread_node_summary(
     w: &mut BinWriter<'_>,
-    opt: Option<&ThreadNodeSummary>,
+    s: &ThreadNodeSummary,
 ) -> BistreResult<()> {
-    let Some(s) = opt else {
-        w.write_u8(0);
-        return Ok(());
-    };
-    w.write_u8(1);
     w.write_str(&s.thread_id)?;
     w.write_u64(s.total_nodes);
     w.write_u64(s.user_turns);
@@ -319,22 +380,38 @@ pub(crate) fn write_opt_thread_summary(
     Ok(())
 }
 
+pub(crate) fn read_thread_node_summary(r: &mut BinReader<'_>) -> BistreResult<ThreadNodeSummary> {
+    Ok(ThreadNodeSummary {
+        thread_id: r.read_string()?,
+        total_nodes: r.read_u64()?,
+        user_turns: r.read_u64()?,
+        assistant_turns: r.read_u64()?,
+        pinned_count: r.read_u64()?,
+        total_input_tokens: r.read_u64()?,
+        total_output_tokens: r.read_u64()?,
+        settled_cost_micros: MoneyMicros::from_micros(r.read_i64()?),
+        history_rev: r.read_i64()?,
+    })
+}
+
+pub(crate) fn write_opt_thread_summary(
+    w: &mut BinWriter<'_>,
+    opt: Option<&ThreadNodeSummary>,
+) -> BistreResult<()> {
+    let Some(s) = opt else {
+        w.write_u8(0);
+        return Ok(());
+    };
+    w.write_u8(1);
+    write_thread_node_summary(w, s)
+}
+
 pub(crate) fn read_opt_thread_summary(
     r: &mut BinReader<'_>,
 ) -> BistreResult<Option<ThreadNodeSummary>> {
     match r.read_u8()? {
         0 => Ok(None),
-        1 => Ok(Some(ThreadNodeSummary {
-            thread_id: r.read_string()?,
-            total_nodes: r.read_u64()?,
-            user_turns: r.read_u64()?,
-            assistant_turns: r.read_u64()?,
-            pinned_count: r.read_u64()?,
-            total_input_tokens: r.read_u64()?,
-            total_output_tokens: r.read_u64()?,
-            settled_cost_micros: MoneyMicros::from_micros(r.read_i64()?),
-            history_rev: r.read_i64()?,
-        })),
+        1 => Ok(Some(read_thread_node_summary(r)?)),
         _ => Err(decode_err()),
     }
 }

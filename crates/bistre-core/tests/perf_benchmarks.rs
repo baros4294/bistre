@@ -225,7 +225,7 @@ fn spawn_local_ipc_once(
     stop_rx: watch::Receiver<bool>,
     ready_tx: tokio::sync::oneshot::Sender<()>,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+    bistre_core::task_spawn::spawn_erased(async move {
         #[cfg(windows)]
         {
             use tokio::net::windows::named_pipe::ServerOptions;

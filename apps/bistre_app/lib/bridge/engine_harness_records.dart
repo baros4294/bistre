@@ -20,17 +20,6 @@ class EngineCheckpoint {
   final String id, threadId, filePath, preHashBlake3, postHashBlake3;
   final String? runId, nodeId;
   final int createdAtMs, preImageBytes;
-
-  EngineCheckpoint.fromJson(Map<String, Object?> m)
-    : id = jsonStr(m, 'id'),
-      threadId = jsonStr(m, 'thread_id'),
-      filePath = jsonStr(m, 'file_path'),
-      preHashBlake3 = jsonStr(m, 'before_blake3'),
-      postHashBlake3 = jsonStr(m, 'after_blake3'),
-      createdAtMs = jsonInt(m, 'created_at_ms'),
-      preImageBytes = jsonInt(m, 'pre_image_bytes'),
-      runId = m['run_id'] as String?,
-      nodeId = m['node_id'] as String?;
 }
 
 class EngineMcpServerConfig {
@@ -428,17 +417,6 @@ class EngineThreadSummary {
   final String threadId;
   final int totalNodes, userTurns, assistantTurns, pinnedCount;
   final int totalInputTokens, totalOutputTokens, settledCostMicros, historyRev;
-
-  EngineThreadSummary.fromJson(Map<String, Object?> m)
-    : threadId = jsonStr(m, 'thread_id'),
-      totalNodes = jsonInt(m, 'total_nodes'),
-      userTurns = jsonInt(m, 'user_turns'),
-      assistantTurns = jsonInt(m, 'assistant_turns'),
-      pinnedCount = jsonInt(m, 'pinned_count'),
-      totalInputTokens = jsonInt(m, 'total_input_tokens'),
-      totalOutputTokens = jsonInt(m, 'total_output_tokens'),
-      settledCostMicros = jsonInt(m, 'settled_cost_micros'),
-      historyRev = jsonInt(m, 'history_rev');
 }
 
 /// Compact node entry for tree navigation overlays without full bodies or metadata.
@@ -454,11 +432,4 @@ class EngineTreeOutlineNode {
   final String id, role, preview;
   final String? parentId;
   final int createdAtMs;
-
-  EngineTreeOutlineNode.fromJson(Map<String, Object?> m)
-    : id = jsonStr(m, 'id'),
-      parentId = m['parent_id'] as String?,
-      role = jsonStr(m, 'role', 'user'),
-      preview = jsonStr(m, 'preview'),
-      createdAtMs = jsonInt(m, 'created_at_ms');
 }

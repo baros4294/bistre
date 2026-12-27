@@ -531,7 +531,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let addr = listener.local_addr()?;
         let port = addr.port();
-        let server = tokio::spawn(async move {
+        let server = crate::task_spawn::spawn_erased(async move {
             for _ in 0..3 {
                 let Ok((mut sock, _)) = listener.accept().await else {
                     break;

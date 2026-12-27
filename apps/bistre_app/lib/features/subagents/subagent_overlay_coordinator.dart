@@ -356,7 +356,7 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
     final seq = ++_conflictSeq;
     final ctrl = widget.controller, id = effectiveSubRunId(run);
     var (diff, files, wt) = ('', const <String>[], run.worktreePath);
-    String? previewErrorKey;
+    L10nKey? previewErrorKey;
     try {
       if (!run.isReviewPending) {
         diff = await ctrl.gateway.getSubagentConflictDiff(id);
@@ -371,7 +371,7 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
       }
     } catch (e) {
       ctrl.noteNonFatal('subagent_worktree_preview', e);
-      previewErrorKey = subagentDiagKey(e).key;
+      previewErrorKey = subagentDiagKey(e);
     }
     if (!mounted || seq != _conflictSeq) return;
     final l10n = BistreLocalizations.of(context);

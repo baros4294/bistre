@@ -188,7 +188,7 @@ where
             return Err(ota_integrity("ota_payload_too_large"));
         }
         hasher.update(&chunk);
-        file = tokio::task::spawn_blocking(move || {
+        file = crate::task_spawn::spawn_blocking_erased(move || {
             file.write_all(&chunk)
                 .map_err(|_| err_internal("ota_staging_write"))?;
             Ok::<File, BistreError>(file)
@@ -262,7 +262,7 @@ async fn fail_stage(
         total_bytes,
         phase: "failed",
     });
-    if tokio::task::spawn_blocking(move || cleanup_partial_file(&partial_path))
+    if crate::task_spawn::spawn_blocking_erased(move || cleanup_partial_file(&partial_path))
         .await
         .is_err()
     {
@@ -286,7 +286,7 @@ where
             Ok(parts) => parts,
             Err(err) => return Err((0, err)),
         };
-    let synced = tokio::task::spawn_blocking(move || {
+    let synced = crate::task_spawn::spawn_blocking_erased(move || {
         open_file
             .sync_all()
             .map_err(|_| err_internal("ota_staging_write"))
@@ -336,10 +336,11 @@ where
     });
 
     let (dir_owned, ver_owned) = (data_dir.to_path_buf(), check.latest_version.clone());
-    let (artifact_path, partial_path, file) =
-        tokio::task::spawn_blocking(move || prepare_partial_file(&dir_owned, &ver_owned))
-            .await
-            .map_err(|_| err_internal("ota_staging_dir"))??;
+    let (artifact_path, partial_path, file) = crate::task_spawn::spawn_blocking_erased(move || {
+        prepare_partial_file(&dir_owned, &ver_owned)
+    })
+    .await
+    .map_err(|_| err_internal("ota_staging_dir"))??;
 
     let written = match stream_and_verify_partial(
         &mut resp,
@@ -368,7 +369,7 @@ where
         manifest_json: check.manifest_json.clone(),
         manifest_sig: check.manifest_sig.clone(),
     };
-    let commit_res = tokio::task::spawn_blocking(move || {
+    let commit_res = crate::task_spawn::spawn_blocking_erased(move || {
         rename_with_sharing_retry_sync(&partial_path, &artifact_path)
             .map_err(|_| err_internal("ota_staging_write"))?;
         write_staged_receipt_record(&commit_dir, &receipt)

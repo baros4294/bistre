@@ -290,7 +290,7 @@ impl SubagentCancelGuard {
         let mirror = if initial == RunStopReason::None {
             let parent_c = Arc::clone(parent);
             let child_c = Arc::clone(&child);
-            Some(tokio::spawn(async move {
+            Some(crate::task_spawn::spawn_erased(async move {
                 crate::providers::until_cancelled(&parent_c).await;
                 child_c.trigger(parent_c.load());
             }))

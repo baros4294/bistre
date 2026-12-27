@@ -165,7 +165,7 @@ async fn gemini_upload_polls_processing_until_active_and_openai_uploads_file_id(
     let polls = Arc::new(AtomicUsize::new(0));
     let polls_clone = Arc::clone(&polls);
 
-    let srv = tokio::spawn(async move {
+    let srv = crate::task_spawn::spawn_erased(async move {
         for _ in 0..4 {
             let Ok((mut sock, _)) = listener.accept().await else {
                 break;
@@ -492,7 +492,7 @@ async fn spawn_anthropic_files_mock(
     let base = format!("http://{}", listener.local_addr()?);
     let uploads = Arc::new(AtomicUsize::new(0));
     let uploads_srv = Arc::clone(&uploads);
-    let handle = tokio::spawn(async move {
+    let handle = crate::task_spawn::spawn_erased(async move {
         for (status, body) in responses {
             let Ok((mut sock, _)) = listener.accept().await else {
                 break;

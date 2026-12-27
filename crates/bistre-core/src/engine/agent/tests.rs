@@ -395,7 +395,7 @@ async fn active_run_guard_panic_cleans_up() -> Result<(), Box<dyn std::error::Er
         .run_registry
         .done_receiver(&thread_id)
         .ok_or("missing done_rx")?;
-    let handle = tokio::spawn(async move {
+    let handle = crate::task_spawn::spawn_erased(async move {
         let _guard = guard;
         std::panic::resume_unwind(Box::new("simulated worker panic"));
     });
@@ -438,7 +438,7 @@ async fn active_run_guard_abort_cleans_up() -> Result<(), Box<dyn std::error::Er
         .ok_or("missing done_rx")?;
     let started = std::sync::Arc::new(tokio::sync::Notify::new());
     let started_tx = std::sync::Arc::clone(&started);
-    let mut set = tokio::task::JoinSet::new();
+    let mut set = crate::task_spawn::ErasedJoinSet::new();
     set.spawn(async move {
         let _guard = guard;
         started_tx.notify_one();
@@ -578,7 +578,7 @@ async fn teardown_sqlite_write_barrier_blocks_overlapping_workers()
 
     let engine_for_stop = std::sync::Arc::clone(&engine);
     let tid_for_stop = thread_id.clone();
-    let stop_task = tokio::spawn(async move {
+    let stop_task = crate::task_spawn::spawn_erased(async move {
         engine_for_stop.stop_previous_run(&tid_for_stop).await;
     });
     tokio::task::yield_now().await;
@@ -642,7 +642,7 @@ async fn abort_preserves_resumable_parked_statuses() -> Result<(), Box<dyn std::
         )?;
         let started = std::sync::Arc::new(tokio::sync::Notify::new());
         let started_tx = std::sync::Arc::clone(&started);
-        let mut set = tokio::task::JoinSet::new();
+        let mut set = crate::task_spawn::ErasedJoinSet::new();
         set.spawn(async move {
             let _guard = guard;
             started_tx.notify_one();

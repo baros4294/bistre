@@ -299,7 +299,9 @@ impl Drop for SttReservation {
             }
         };
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            drop(handle.spawn_blocking(release));
+            drop(crate::task_spawn::spawn_blocking_on_erased(
+                &handle, release,
+            ));
         } else {
             release();
         }

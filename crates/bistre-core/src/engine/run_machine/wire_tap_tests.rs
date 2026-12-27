@@ -66,7 +66,7 @@ async fn spawn_raw_http_server(
 ) -> TestResult<(String, tokio::task::JoinHandle<()>)> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
-    let handle = tokio::spawn(async move {
+    let handle = crate::task_spawn::spawn_erased(async move {
         let Ok((mut sock, _)) = listener.accept().await else {
             return;
         };
@@ -224,7 +224,7 @@ async fn pre_output_idle_timeout_records_and_replays_identically() -> TestResult
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
-    let handle = tokio::spawn(async move {
+    let handle = crate::task_spawn::spawn_erased(async move {
         let Ok((mut sock, _)) = listener.accept().await else {
             return;
         };
@@ -292,7 +292,7 @@ async fn pre_output_idle_timeout_records_and_replays_identically() -> TestResult
 async fn pre_output_sse_parse_error_records_and_replays_identically() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
-    let handle = tokio::spawn(async move {
+    let handle = crate::task_spawn::spawn_erased(async move {
         let Ok((mut sock, _)) = listener.accept().await else {
             return;
         };

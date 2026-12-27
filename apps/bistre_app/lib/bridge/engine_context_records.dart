@@ -389,20 +389,6 @@ class EngineBackgroundTask {
     this.finishedAtMs,
   });
 
-  EngineBackgroundTask.fromJson(Map<String, Object?> m)
-    : id = jsonStr(m, 'id'),
-      threadId = jsonStr(m, 'thread_id'),
-      runId = m['run_id'] as String?,
-      label = jsonStr(m, 'label'),
-      command = jsonStr(m, 'command'),
-      status = jsonStr(m, 'status', 'failed'),
-      isDaemon = jsonBool(m, 'is_daemon'),
-      exitCode = jsonOptInt(m, 'exit_code'),
-      outputTail = jsonStr(m, 'output_tail'),
-      outputOverflowPath = m['output_overflow_path'] as String?,
-      startedAtMs = jsonInt(m, 'started_at_ms'),
-      finishedAtMs = jsonOptInt(m, 'finished_at_ms');
-
   final String id, threadId, label, command, status, outputTail;
   final String? runId, outputOverflowPath;
   final bool isDaemon;

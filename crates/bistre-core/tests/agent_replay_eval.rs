@@ -199,7 +199,7 @@ async fn run_approval_case(
     write_workspace_files(env.ws_path()?, &fx.workspace_files)?;
     let mut approve_rx = env.engine.subscribe_events();
     let (eng_clone, tid) = (Arc::clone(&env.engine), env.thread_id.clone());
-    let responder = tokio::spawn(async move {
+    let responder = bistre_core::task_spawn::spawn_erased_value(async move {
         let mut saw_waiting = false;
         while let Ok(ev) = approve_rx.recv().await {
             if let EngineEvent::ToolApprovalRequested {
@@ -957,7 +957,7 @@ async fn eval_waiting_tasks_state_ownership() -> EvalResult {
     .await?;
     let mut watch_rx = env.engine.subscribe_events();
     let (eng_clone, tid) = (Arc::clone(&env.engine), env.thread_id.clone());
-    let killer = tokio::spawn(async move {
+    let killer = bistre_core::task_spawn::spawn_erased_value(async move {
         let mut saw_wait = false;
         while let Ok(ev) = watch_rx.recv().await {
             if let EngineEvent::RunStateChanged { run } = &ev

@@ -35,7 +35,7 @@ async fn inline_chunked_frames_roundtrip_persistent() -> TestResult {
     let (mut tx, mut rx) = tokio::io::duplex(256 * 1024);
     let large_clone = large.clone();
     let small_clone = small.clone();
-    let writer = tokio::spawn(async move {
+    let writer = bistre_ipc_client::task_spawn::spawn_erased_value(async move {
         write_ipc_frame(&mut tx, &small_clone).await?;
         write_ipc_frame(&mut tx, &large_clone).await?;
         write_ipc_frame(&mut tx, &small_clone).await

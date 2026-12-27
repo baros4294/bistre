@@ -103,7 +103,7 @@ impl IpcRawClient {
             reconnect_wake: Arc::clone(&reconnect_wake),
             follower: Mutex::new(None),
         });
-        let follower = tokio::spawn(follow_events_deferred(
+        let follower = crate::task_spawn::spawn_erased(follow_events_deferred(
             boot_cursor,
             FollowConfig {
                 endpoint,

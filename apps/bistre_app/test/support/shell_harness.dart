@@ -1,6 +1,10 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:bistre_app/l10n/l10n_catalogs.g.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/main.dart';
 import 'package:bistre_app/platform/font_manager.dart';
@@ -194,9 +198,29 @@ Future<void> pumpFrames(WidgetTester tester, [int count = 3]) async {
   }
 }
 
-/// Returns a localization controller backed by the compile-time `const` catalogs.
-BistreLocalizationController loadShellCatalogs() =>
-    BistreLocalizationController();
+Map<String, BistreLocaleCatalog>? _cachedShellCatalogs;
+
+/// Reads a compressed binary locale asset from disk for deterministic tests.
+Uint8List readLocaleAssetBytesForTest(String assetPath) {
+  final direct = File(assetPath);
+  if (direct.existsSync()) return direct.readAsBytesSync();
+  return File('apps/bistre_app/$assetPath').readAsBytesSync();
+}
+
+/// Returns a localization controller with `en` plus pre-decoded lazy binary catalogs.
+BistreLocalizationController loadShellCatalogs() {
+  final catalogs = _cachedShellCatalogs ??= <String, BistreLocaleCatalog>{
+    'en': kEnglishLocaleCatalog,
+    for (final code in kLazyLocaleAssets)
+      code: decodeLocaleCatalogBinGz(
+        code,
+        readLocaleAssetBytesForTest('assets/l10n/$code.bin.gz'),
+      ),
+  };
+  return BistreLocalizationController(
+    catalogs: Map<String, BistreLocaleCatalog>.of(catalogs),
+  );
+}
 
 /// Scrolls the active vertical page scrollable (excluding text-field internals) until [finder]
 /// is built and visible inside a lazy `ListView` / `CustomScrollView`, then settles.

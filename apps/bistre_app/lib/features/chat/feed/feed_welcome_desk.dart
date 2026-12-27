@@ -52,6 +52,12 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
   double? _lastMinHeight;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _cached = null;
+  }
+
+  @override
   void didUpdateWidget(covariant _FolioWelcomeDesk oldWidget) {
     super.didUpdateWidget(oldWidget);
     _cached = null;
@@ -59,9 +65,12 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
 
   @override
   Widget build(BuildContext context) {
+    final centerEmpty = ViewportLayoutScope.tallEnoughToCenterEmptyOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final minHeight = (constraints.maxHeight - BistreSpacing.s32).clamp(
+        final pad = widget.isPhone ? BistreSpacing.s16 : BistreSpacing.s24;
+        final vPad = widget.needsSetup ? pad * 2 : pad + BistreSpacing.s24;
+        final minHeight = (constraints.maxHeight - vPad).clamp(
           0.0,
           double.infinity,
         );
@@ -76,7 +85,6 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
         _lastCompact = compact;
         _lastShowStarters = showStarters;
         _lastMinHeight = minHeight;
-        final pad = widget.isPhone ? BistreSpacing.s16 : BistreSpacing.s24;
         final content = widget.needsSetup
             ? ProviderQuickSetupCard(
                 key: const ValueKey('first_run_setup_card'),
@@ -100,7 +108,7 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
               : BistreSpacing.steb(0, pad, 0, BistreSpacing.s24),
           child: content
               .align(
-                widget.needsSetup
+                widget.needsSetup || !centerEmpty
                     ? AlignmentDirectional.center
                     : AlignmentDirectional.bottomCenter,
               )

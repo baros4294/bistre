@@ -57,6 +57,7 @@ class FolioFeedScrollCoordinator {
   );
   final ValueNotifier<bool> showJumpToLatest = ValueNotifier<bool>(false);
   final ValueNotifier<bool> completionNotice = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> hasScrolledTop = ValueNotifier<bool>(false);
 
   bool _autoFollow = true;
   bool _pendingAppendFollow = false;
@@ -110,6 +111,7 @@ class FolioFeedScrollCoordinator {
     scrollController.dispose();
     showJumpToLatest.dispose();
     completionNotice.dispose();
+    hasScrolledTop.dispose();
   }
 
   void _syncPosition(List<EngineRenderRow> rows) {
@@ -189,6 +191,7 @@ class FolioFeedScrollCoordinator {
       _pendingBottomAnchor = false;
       _anchorAtBottom();
     } else {
+      hasScrolledTop.value = false;
       _pendingBottomAnchor = threadId != null;
     }
   }
@@ -255,9 +258,10 @@ class FolioFeedScrollCoordinator {
   }
 
   void _onScrollPositionChanged() {
-    if (_programmaticScroll && !showJumpToLatest.value) return;
     if (!scrollController.hasClients) return;
     final pos = scrollController.position;
+    hasScrolledTop.value = pos.pixels > 1.0;
+    if (_programmaticScroll && !showJumpToLatest.value) return;
     showJumpToLatest.value = pos.maxScrollExtent - pos.pixels > 120;
     // Following resumes only when a scroll ends near the bottom (idle, below) or on
     // Jump to latest, never mid-drag, so a slow upward drag is not pulled back down.
@@ -272,6 +276,7 @@ class FolioFeedScrollCoordinator {
     final m = notification.metrics;
     _lastViewport = m.viewportDimension;
     _lastMaxExtent = m.maxScrollExtent;
+    hasScrolledTop.value = m.pixels > 1.0;
     if (_pendingAppendFollow && m.maxScrollExtent - m.pixels <= 0.5) {
       _pendingAppendFollow = false;
     }

@@ -304,7 +304,7 @@ async fn effective_attachment_size(dir: &Path, att: &StoredAttachment) -> u64 {
     let Some(path) = resolve_blob_path(dir, att) else {
         return fallback;
     };
-    match tokio::task::spawn_blocking(move || match std::fs::metadata(&path) {
+    match crate::task_spawn::spawn_blocking_erased(move || match std::fs::metadata(&path) {
         Ok(m) if m.is_file() => Some(m.len()),
         _ => None,
     })
