@@ -471,3 +471,117 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
     );
   }
 }
+
+/// GPU-composited VSYNC continuity transition for thread switches and shell destinations.
+/// Starts settled (`1.0`) on initial mount so cold-start frames never flash blank, and runs
+/// a crisp `FadeTransition` + micro-offset `SlideTransition` only when [transitionKey] changes.
+class FolioSwitchTransition extends StatefulWidget {
+  const FolioSwitchTransition({
+    super.key,
+    required this.transitionKey,
+    required this.child,
+    this.beginOffset = const Offset(0, 0.012),
+    this.beginOpacity = 0.0,
+    this.duration,
+    this.reduceMotionOverride = false,
+  });
+
+  final Object? transitionKey;
+  final Widget child;
+  final Offset beginOffset;
+  final double beginOpacity;
+  final Duration? duration;
+  final bool reduceMotionOverride;
+
+  @override
+  State<FolioSwitchTransition> createState() => _FolioSwitchTransitionState();
+}
+
+class _FolioSwitchTransitionState extends State<FolioSwitchTransition>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    value: 1.0,
+    duration: widget.duration ?? BistreMotion.micro,
+  );
+  late final Animation<double> _curved = CurvedAnimation(
+    parent: _controller,
+    curve: BistreMotion.easeOut,
+  );
+  late Animation<Offset> _slide = _buildSlide();
+  late Animation<double> _opacity = _buildOpacity();
+
+  Animation<Offset> _buildSlide() => Tween<Offset>(
+    begin: widget.beginOffset,
+    end: Offset.zero,
+  ).animate(_curved);
+
+  Animation<double> _buildOpacity() =>
+      Tween<double>(begin: widget.beginOpacity, end: 1.0).animate(_curved);
+
+  @override
+  void didUpdateWidget(covariant FolioSwitchTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.beginOffset != widget.beginOffset) _slide = _buildSlide();
+    if (oldWidget.beginOpacity != widget.beginOpacity) {
+      _opacity = _buildOpacity();
+    }
+    if (oldWidget.transitionKey == widget.transitionKey) return;
+    final reduced = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    if (reduced) {
+      _controller
+        ..stop()
+        ..value = 1.0;
+      return;
+    }
+    _controller
+      ..duration = widget.duration ?? BistreMotion.micro
+      ..forward(from: 0.0).ignore();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_controller.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
+      _controller
+        ..stop()
+        ..value = 1.0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    )) {
+      return widget.child;
+    }
+    Widget layer = widget.child;
+    if (widget.beginOffset != Offset.zero) {
+      layer = SlideTransition(
+        position: _slide,
+        textDirection: Directionality.maybeOf(context),
+        child: layer,
+      );
+    }
+    return FadeTransition(
+      opacity: _opacity,
+      alwaysIncludeSemantics: true,
+      child: layer,
+    );
+  }
+}

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart' show EngineSearchHit;
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -95,7 +96,10 @@ Widget buildBootStateGate(
       ? (BootState.failed, ctrl.lastDiagnosticKey, ctrl.lastDiagnosticDetail)
       : (ctrl.bootState, null, null),
   builder: (context, boot, _) => switch (boot.$1) {
-    BootState.loading => ColoredBox(color: BistreTheme.of(context).bgCanvas),
+    BootState.loading => _buildBootLoadingSurface(
+      context,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+    ),
     BootState.failed => BootFailedPage(
       diagnosticKey: boot.$2,
       diagnosticDetail: boot.$3,
@@ -110,6 +114,42 @@ Widget buildBootStateGate(
     BootState.ready => readyBuilder(context),
   },
 );
+
+Widget _buildBootLoadingSurface(
+  BuildContext context, {
+  required bool reduceMotionOverride,
+}) {
+  final theme = BistreTheme.of(context);
+  return ColoredBox(
+    color: theme.bgCanvas,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: BistreSpacing.s16,
+      children: [
+        bistrePanel(
+          theme.bgElevated,
+          radius: BistreRadius.sheet,
+          border: theme.reducedEffects
+              ? theme.borderControl
+              : theme.borderHairline,
+          padding: const EdgeInsetsDirectional.all(14),
+          child: const EngravedIcon(
+            assetPath: 'assets/icons/bistre_icon.vec',
+            semanticsLabel: '',
+            size: 28,
+          ),
+        ),
+        SizedBox(
+          width: 120,
+          child: FolioProgressBar(
+            progress: null,
+            reduceMotionOverride: reduceMotionOverride,
+          ),
+        ),
+      ],
+    ).centered,
+  );
+}
 
 /// Leaf-scoped modal and drawer overlay layer for `FolioShellScreen`.
 Widget buildFolioModalOverlays({
