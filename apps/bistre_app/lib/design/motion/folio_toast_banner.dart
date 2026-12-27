@@ -215,47 +215,48 @@ class _FolioToastBannerState extends State<FolioToastBanner>
         widget.expiryWarning && widget.expiryWarningLabel != null
         ? '${widget.message}. ${widget.expiryWarningLabel!}'
         : null;
+    final reduced = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    if (reduced && !widget.visible) return const SizedBox.shrink();
+    final Widget surface = Semantics(
+      liveRegion: true,
+      label: warningLabel,
+      child: MouseRegion(
+        onEnter: (_) => _setHover(true),
+        onExit: (_) => _setHover(false),
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onFocusChange: (focused) {
+            _focused = focused;
+            _syncPaused();
+          },
+          child: FolioSurface(
+            key: const Key('folio_toast_surface'),
+            tone: FolioTone.elevated,
+            padding: BistreSpacing.steb(14, 8, 10, 8),
+            borderRadius: hasExtend ? 24 : 999,
+            boxShadow: theme.floatingShadow,
+            child: _buildBody(theme, hasExtend: hasExtend),
+          ).constrain(maxWidth: 560),
+        ),
+      ),
+    );
+    final Widget content = reduced
+        ? surface
+        : FadeTransition(
+            opacity: _opacity,
+            alwaysIncludeSemantics: true,
+            child: SlideTransition(position: _slide, child: surface),
+          );
     return BistreSpacing.only(
           b: safe.bottom + bottomInset,
           s: safe.start + BistreSpacing.s16,
           e: safe.end + BistreSpacing.s16,
         )
-        .pad(
-          IgnorePointer(
-            ignoring: !widget.visible,
-            child: FadeTransition(
-              opacity: _opacity,
-              alwaysIncludeSemantics: true,
-              child: SlideTransition(
-                position: _slide,
-                child: Semantics(
-                  liveRegion: true,
-                  label: warningLabel,
-                  child: MouseRegion(
-                    onEnter: (_) => _setHover(true),
-                    onExit: (_) => _setHover(false),
-                    child: Focus(
-                      canRequestFocus: false,
-                      skipTraversal: true,
-                      onFocusChange: (focused) {
-                        _focused = focused;
-                        _syncPaused();
-                      },
-                      child: FolioSurface(
-                        key: const Key('folio_toast_surface'),
-                        tone: FolioTone.elevated,
-                        padding: BistreSpacing.steb(14, 8, 10, 8),
-                        borderRadius: hasExtend ? 24 : 999,
-                        boxShadow: theme.floatingShadow,
-                        child: _buildBody(theme, hasExtend: hasExtend),
-                      ).constrain(maxWidth: 560),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        )
+        .pad(IgnorePointer(ignoring: !widget.visible, child: content))
         .align(AlignmentDirectional.bottomCenter);
   }
 }
