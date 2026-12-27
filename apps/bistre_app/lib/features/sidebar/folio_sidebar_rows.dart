@@ -15,7 +15,8 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
 
-export 'folio_sidebar_thread_tile.dart' show ThreadListTile;
+export 'folio_sidebar_thread_tile.dart'
+    show SidebarPinMark, SidebarPinMarkPainter, ThreadListTile;
 
 List<ContextMenuEntry> buildThreadContextMenuEntries({
   required BistreLocalizationController l10n,

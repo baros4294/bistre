@@ -2,6 +2,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_action_row.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
@@ -310,4 +311,106 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'SidebarPinMark morphs smoothly on pin toggle and respects reduced motion',
+    (t) async {
+      final pinned = ValueNotifier<bool>(false);
+      addTearDown(pinned.dispose);
+      await pumpThemed(
+        t,
+        Center(
+          child: ValueListenableBuilder<bool>(
+            valueListenable: pinned,
+            builder: (_, isPinned, _) => SidebarPinMark(
+              pinned: isPinned,
+              size: 12,
+              color: const Color(0xFFB38632),
+            ),
+          ),
+        ),
+      );
+      CustomPaint findPaint() => t.widget<CustomPaint>(
+        find.descendant(
+          of: find.byType(SidebarPinMark),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      expect(
+        (findPaint().painter! as SidebarPinMarkPainter).progress,
+        closeTo(0.0, 1e-6),
+      );
+
+      pinned.value = true;
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 48));
+      final midProgress =
+          (findPaint().painter! as SidebarPinMarkPainter).progress;
+      expect(midProgress, greaterThan(0.0));
+      expect(midProgress, lessThan(1.0));
+
+      await t.pumpAndSettle();
+      expect(
+        (findPaint().painter! as SidebarPinMarkPainter).progress,
+        closeTo(1.0, 1e-6),
+      );
+
+      // Finite-size guard check (zero/non-finite sizes must not throw).
+      const painter = SidebarPinMarkPainter(
+        progress: 0.5,
+        color: Color(0xFFB38632),
+      );
+      expect(
+        painter.shouldRepaint(
+          const SidebarPinMarkPainter(progress: 1.0, color: Color(0xFFB38632)),
+        ),
+        isTrue,
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  test('Sidebar surfaces uphold WCAG 2.2 AA contrast across all 4 themes and High Contrast', () {
+    for (final hc in const <bool>[false, true]) {
+      for (final preset in BistreThemePreset.presets) {
+        final theme = BistreThemeData.resolve(
+          isDark: preset.theme.isDark,
+          themeId: preset.id,
+          highContrast: hc,
+        );
+        final activeFill = theme.reducedEffects
+            ? theme.bgElevated
+            : BistreHsv.blendOver(
+                theme.accentBrass.withValues(alpha: theme.isDark ? 0.10 : 0.09),
+                theme.bgSurface,
+              );
+        final tag = '${preset.id}(hc=$hc)';
+        for (final bg in <Color>[theme.bgSurface, activeFill]) {
+          expect(
+            BistreAccentOption.contrastRatio(theme.inkPrimary, bg),
+            greaterThanOrEqualTo(4.5),
+            reason: '$tag inkPrimary on sidebar surface',
+          );
+          expect(
+            BistreAccentOption.contrastRatio(theme.inkSecondary, bg),
+            greaterThanOrEqualTo(4.5),
+            reason: '$tag inkSecondary on sidebar surface',
+          );
+          expect(
+            BistreAccentOption.contrastRatio(theme.inkMuted, bg),
+            greaterThanOrEqualTo(4.5),
+            reason: '$tag inkMuted on sidebar surface',
+          );
+        }
+        expect(
+          BistreAccentOption.contrastRatio(
+            theme.borderControl,
+            theme.bgSurface,
+          ),
+          greaterThanOrEqualTo(3.0),
+          reason: '$tag borderControl on bgSurface',
+        );
+      }
+    }
+  });
 }

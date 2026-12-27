@@ -157,7 +157,8 @@ Widget sidebarSectionHeader(
   BistreSpacing.steb(10, isFirst ? 6 : 0, 10, 5).pad(
     bistreRow(
       [
-        if (isPinnedGroup) BistreUiIcon.pinFilled.glyph(10, theme.accentBrass),
+        if (isPinnedGroup)
+          SidebarPinMark(pinned: true, size: 10, color: theme.accentBrass),
         InkText(
           label,
           role: InkTextRole.sectionEyebrow,
@@ -314,7 +315,7 @@ Widget _buildPinnedNodeTile(
       padding: BistreSpacing.steb(10, 7, 10, 7),
       child: bistreRow(
         [
-          const BistreIcon.accent(BistreUiIcon.pinFilled, size: 11),
+          SidebarPinMark(pinned: true, size: 12, color: theme.accentBrass),
           InkText.caption(
             node.content.replaceAll('\n', ' ').trim(),
             color: theme.inkPrimary,

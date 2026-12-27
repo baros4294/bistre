@@ -484,7 +484,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
         child: BistreSpacing.xy(10, 6).pad(
           bistreRow([
             BistreUiIcon.search.glyph(
-              13,
+              14,
               _filterFocused ? theme.accentBrass : theme.inkSecondary,
             ),
             const SizedBox(width: 8),
@@ -544,6 +544,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
       );
     }
 
+    final now = ctrl.now();
+    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false;
+
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
         if (notification.metrics.extentAfter < 240 &&
@@ -587,6 +590,8 @@ class _FolioSidebarState extends State<FolioSidebar> {
                 thread,
                 subtitle: sidebarAssistantSubtitle(ctrl, thread),
                 inPinnedGroup: inPinnedGroup,
+                now: now,
+                use24Hour: use24Hour,
               ),
           };
         },
@@ -601,6 +606,8 @@ class _FolioSidebarState extends State<FolioSidebar> {
     EngineThread thread, {
     String? subtitle,
     bool inPinnedGroup = false,
+    DateTime? now,
+    bool? use24Hour,
   }) {
     final isSelected = ctrl.activeThread?.id == thread.id;
     if (_renamingThreadId == thread.id) {
@@ -647,12 +654,14 @@ class _FolioSidebarState extends State<FolioSidebar> {
     }
 
     final isConfirmingDelete = _pendingDeleteThreadId == thread.id;
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false;
+    final resolved24Hour =
+        use24Hour ??
+        (MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false);
     final timestampLabel = formatSidebarTimestamp(
       thread.updatedAtMs,
-      now: ctrl.now(),
+      now: now ?? ctrl.now(),
       l10n: l10n,
-      use24Hour: use24Hour,
+      use24Hour: resolved24Hour,
     );
     return ThreadListTile(
       thread: thread,

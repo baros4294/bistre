@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -10,8 +11,8 @@ import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/controls/press_feedback.dart';
 import '../../design/overlays/context_menu.dart';
-import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
+import '../../design/primitives/tap_target_expander.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -118,9 +119,11 @@ class _ThreadListTileState extends State<ThreadListTile> {
     return BistreSpacing.only(s: 6, e: 2).pad(
       bistreRow([
         if (showPin)
-          BistreUiIcon.pinFilled.glyph(
-            10,
-            theme.accentBrass.withValues(alpha: 0.85),
+          SidebarPinMark(
+            pinned: true,
+            size: 10,
+            color: theme.accentBrass.withValues(alpha: 0.88),
+            reduceMotionOverride: widget.reduceMotionOverride,
           ),
         if (ts != null && ts.isNotEmpty)
           InkText.caption(
@@ -177,15 +180,13 @@ class _ThreadListTileState extends State<ThreadListTile> {
     if (isTouchPlatform) return overflowBtn;
     final isPinned = widget.thread.isPinned;
     return bistreRow([
-      BistreIconButton(
-        icon: isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-        size: 12,
-        dimension: 24,
+      _QuickPinActionButton(
+        pinned: isPinned,
         color: isPinned ? theme.accentBrass : theme.inkMuted,
         semanticsLabel: l10n.t(
           isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,
         ),
-        deferChrome: true,
+        reduceMotionOverride: widget.reduceMotionOverride,
         onPressed: widget.onTogglePin,
       ),
       overflowBtn,
@@ -218,7 +219,7 @@ class _ThreadListTileState extends State<ThreadListTile> {
                   ? theme.bgElevated
                   : BistreHsv.blendOver(
                       theme.accentBrass.withValues(
-                        alpha: theme.isDark ? 0.14 : 0.09,
+                        alpha: theme.isDark ? 0.10 : 0.09,
                       ),
                       theme.bgSurface,
                     );
@@ -270,11 +271,14 @@ class _ThreadListTileState extends State<ThreadListTile> {
                           ),
                         RestAccessibleActions(
                           visible: showActions,
-                          child: _QuietActionReveal(
-                            visible: showActions,
-                            reduceMotionOverride: widget.reduceMotionOverride,
-                            child: _buildActions(theme, l10n, showActions),
-                          ),
+                          child: showActions
+                              ? _QuietActionReveal(
+                                  visible: true,
+                                  reduceMotionOverride:
+                                      widget.reduceMotionOverride,
+                                  child: _buildActions(theme, l10n, true),
+                                )
+                              : _buildActions(theme, l10n, false),
                         ),
                         if (!showActions && restingMeta != null) restingMeta,
                       ], max: true),
@@ -465,8 +469,216 @@ class _QuietActionRevealState extends State<_QuietActionReveal>
   }
 }
 
-/// Sidebar run-state mark pairing geometric [BistreStatusMark] with a bounded
-/// GPU-composited VSYNC activation pulse when a thread begins streaming.
+/// Quiet `24x24` desktop quick-pin control pairing [SidebarPinMark] with tonal
+/// hover/focus chrome (`deferChrome` resting feel, zero nested borders).
+class _QuickPinActionButton extends StatelessWidget {
+  const _QuickPinActionButton({
+    required this.pinned,
+    required this.color,
+    required this.semanticsLabel,
+    required this.reduceMotionOverride,
+    required this.onPressed,
+  });
+
+  final bool pinned, reduceMotionOverride;
+  final Color color;
+  final String semanticsLabel;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return BistreInteractive(
+      semanticsLabel: semanticsLabel,
+      onTap: onPressed,
+      builder: (_, hovered, focused) => SizedBox.square(
+        dimension: 24,
+        child: DecoratedBox(
+          decoration: bistreBox(
+            color: hovered ? theme.hoverTint : null,
+            radius: BistreRadius.chip,
+            borderColor: focused
+                ? theme.accentBrass
+                : (hovered && theme.reducedEffects
+                      ? theme.borderControl
+                      : null),
+            borderWidth: focused ? 1.5 : 1,
+          ),
+          child: Center(
+            child: SidebarPinMark(
+              pinned: pinned,
+              size: 12,
+              color: hovered && !pinned ? theme.inkPrimary : color,
+              reduceMotionOverride: reduceMotionOverride,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Timeless, pixel-aligned architectural pin vector mark for sidebar headers,
+/// resting badges, and quick-pin actions. Morphs smoothly between tilted
+/// outline (unpinned) and upright filled (pinned) via bounded VSYNC motion.
+class SidebarPinMark extends StatefulWidget {
+  const SidebarPinMark({
+    super.key,
+    required this.pinned,
+    required this.color,
+    this.size = 12,
+    this.reduceMotionOverride = false,
+  });
+
+  final bool pinned, reduceMotionOverride;
+  final Color color;
+  final double size;
+
+  @override
+  State<SidebarPinMark> createState() => _SidebarPinMarkState();
+}
+
+class _SidebarPinMarkState extends State<SidebarPinMark>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _ctrl;
+  CurvedAnimation? _curved;
+
+  @override
+  void didUpdateWidget(covariant SidebarPinMark oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pinned == widget.pinned) return;
+    final target = widget.pinned ? 1.0 : 0.0;
+    if (BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    )) {
+      _ctrl?.stop();
+      _ctrl?.value = target;
+      return;
+    }
+    var ctrl = _ctrl;
+    if (ctrl == null) {
+      ctrl = _ctrl = AnimationController(
+        vsync: this,
+        value: oldWidget.pinned ? 1.0 : 0.0,
+        duration: BistreMotion.micro,
+        reverseDuration: BistreMotion.leaving,
+      );
+      _curved = CurvedAnimation(
+        parent: ctrl,
+        curve: BistreMotion.easeOut,
+        reverseCurve: BistreMotion.easeIn,
+      );
+    }
+    unawaited(widget.pinned ? ctrl.forward() : ctrl.reverse());
+  }
+
+  @override
+  void dispose() {
+    _curved?.dispose();
+    _ctrl?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctrl = _ctrl;
+    if (ctrl == null) {
+      return SizedBox.square(
+        dimension: widget.size,
+        child: CustomPaint(
+          painter: SidebarPinMarkPainter(
+            progress: widget.pinned ? 1.0 : 0.0,
+            color: widget.color,
+          ),
+        ),
+      );
+    }
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: ctrl,
+        builder: (_, _) => SizedBox.square(
+          dimension: widget.size,
+          child: CustomPaint(
+            painter: SidebarPinMarkPainter(
+              progress: _curved!.value,
+              color: widget.color,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Custom vector painter for [SidebarPinMark] with consistent `1.4 px` optical
+/// stroke weight, crisp pixel-aligned geometry, and balanced negative space.
+@visibleForTesting
+class SidebarPinMarkPainter extends CustomPainter {
+  const SidebarPinMarkPainter({required this.progress, required this.color});
+
+  /// Normalized pin morph progress: `0.0` (unpinned tilted outline) to `1.0`
+  /// (pinned upright filled silhouette).
+  final double progress;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.width.isFinite || !size.height.isFinite || size.isEmpty) return;
+    final t = progress.clamp(0.0, 1.0);
+    final s = size.shortestSide;
+    final cx = size.width * 0.5;
+    final cy = size.height * 0.5;
+    final strokeWidth = (s * 0.12).clamp(1.25, 1.55);
+
+    canvas.save();
+    canvas.translate(cx, cy);
+    // Subtle purposeful tilt: 24 deg unpinned -> 0 deg locked upright when pinned.
+    canvas.rotate((1.0 - t) * (24.0 * math.pi / 180.0));
+    final settleScale = 1.0 - 0.06 * math.sin(t * math.pi);
+    canvas.scale(settleScale);
+    canvas.translate(-cx, -cy);
+
+    // Architectural pin head: crisp cap + tapered body with balanced negative space.
+    final head = Path()
+      ..moveTo(cx - s * 0.24, s * 0.15)
+      ..lineTo(cx + s * 0.24, s * 0.15)
+      ..lineTo(cx + s * 0.17, s * 0.44)
+      ..lineTo(cx + s * 0.30, s * 0.59)
+      ..lineTo(cx - s * 0.30, s * 0.59)
+      ..lineTo(cx - s * 0.17, s * 0.44)
+      ..close();
+
+    if (t > 0.01) {
+      canvas.drawPath(
+        head,
+        Paint()
+          ..color = color.withValues(alpha: color.a * (0.88 * t))
+          ..style = PaintingStyle.fill
+          ..isAntiAlias = true,
+      );
+    }
+
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..isAntiAlias = true;
+
+    canvas.drawPath(head, stroke);
+    canvas.drawLine(Offset(cx, s * 0.59), Offset(cx, s * 0.88), stroke);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(SidebarPinMarkPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.color != color;
+}
+
+/// Sidebar run-state mark pairing pixel-aligned `10 px` [BistreStatusMark]
+/// with a bounded GPU-composited VSYNC state-change morph (zero idle tickers).
 class _ThreadRunMark extends StatefulWidget {
   const _ThreadRunMark({
     required this.state,
@@ -483,10 +695,12 @@ class _ThreadRunMark extends StatefulWidget {
 class _ThreadRunMarkState extends State<_ThreadRunMark>
     with SingleTickerProviderStateMixin {
   AnimationController? _pulse;
+  CurvedAnimation? _curved;
   Animation<double>? _scale;
+  Animation<double>? _opacity;
 
-  void _triggerEntrance() {
-    if (widget.state != ThreadRunState.running ||
+  void _triggerMorph() {
+    if (widget.state == ThreadRunState.idle ||
         BistreMotion.shouldReduceMotion(
           context,
           reduceMotionOverride: widget.reduceMotionOverride,
@@ -497,23 +711,26 @@ class _ThreadRunMarkState extends State<_ThreadRunMark>
     }
     final ctrl = _pulse ??= AnimationController(
       vsync: this,
-      duration: BistreMotion.arriving,
+      duration: BistreMotion.micro,
     );
-    _scale ??= Tween<double>(
-      begin: 0.72,
-      end: 1.0,
-    ).animate(CurvedAnimation(parent: ctrl, curve: BistreMotion.easeOut));
+    final curved = _curved ??= CurvedAnimation(
+      parent: ctrl,
+      curve: BistreMotion.easeOut,
+    );
+    _scale ??= Tween<double>(begin: 0.76, end: 1.0).animate(curved);
+    _opacity ??= Tween<double>(begin: 0.45, end: 1.0).animate(curved);
     unawaited(ctrl.forward(from: 0.0));
   }
 
   @override
   void didUpdateWidget(covariant _ThreadRunMark oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.state != widget.state) _triggerEntrance();
+    if (oldWidget.state != widget.state) _triggerMorph();
   }
 
   @override
   void dispose() {
+    _curved?.dispose();
     _pulse?.dispose();
     super.dispose();
   }
@@ -548,16 +765,17 @@ class _ThreadRunMarkState extends State<_ThreadRunMark>
     final mark = BistreStatusMark(
       shape: shape,
       color: color,
-      size: 9,
+      size: 10,
       semanticsLabel: key == null ? '' : l10n.t(key),
     );
-    final animating =
-        widget.state == ThreadRunState.running &&
-        (_pulse?.isAnimating ?? false);
+    final animating = _pulse?.isAnimating ?? false;
     return BistreSpacing.sym(6).pad(
       animating
           ? RepaintBoundary(
-              child: ScaleTransition(scale: _scale!, child: mark),
+              child: FadeTransition(
+                opacity: _opacity!,
+                child: ScaleTransition(scale: _scale!, child: mark),
+              ),
             )
           : mark,
     );
