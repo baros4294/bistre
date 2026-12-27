@@ -102,7 +102,20 @@ def assemble_webp(
                 old.unlink()
             indices = [
                 int(n_frames * frac)
-                for frac in (0.02, 0.14, 0.28, 0.42, 0.56, 0.68, 0.78, 0.86, 0.93)
+                for frac in (
+                    0.01,
+                    0.09,
+                    0.18,
+                    0.27,
+                    0.36,
+                    0.45,
+                    0.55,
+                    0.64,
+                    0.73,
+                    0.82,
+                    0.90,
+                    0.96,
+                )
             ]
             for idx in indices:
                 clamped = max(0, min(n_frames - 1, idx))
