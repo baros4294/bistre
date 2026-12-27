@@ -7751,6 +7751,34 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.clock_format.12h": {
+      "message": "12-hour",
+      "context": "Clock format option: 12-hour AM/PM clock",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "settings.clock_format.24h": {
+      "message": "24-hour",
+      "context": "Clock format option: 24-hour clock",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "settings.clock_format.label": {
+      "message": "Time format",
+      "context": "Settings General row label for clock format preference",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.clock_format.system": {
+      "message": "System",
+      "context": "Clock format option: follow operating system clock preference",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
     "settings.data.storage_hub_hint": {
       "message": "Export, local folder, backup, diagnostics",
       "context": "Subtitle on the Storage hub row in Data settings",
