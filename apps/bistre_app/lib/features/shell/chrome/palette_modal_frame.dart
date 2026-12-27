@@ -120,14 +120,25 @@ class PaletteModalFrame extends StatelessWidget {
   ) {
     final row = _buildSearchRow(theme, l10n);
     if (flushHeader) {
-      return BistreSpacing.xy(16, 11).pad(
-        trailing == null
-            ? row
-            : bistreRow([
-                row.exp,
-                const SizedBox(width: 8),
-                trailing!,
-              ], max: true),
+      final wellColor = theme.reducedEffects
+          ? theme.bgSurface
+          : theme.recessedSurfaceOn(
+              theme.bgElevated,
+              lightDepth: 0.04,
+              darkDepth: 0.24,
+            );
+      return ColoredBox(
+        key: const ValueKey<String>('palette_search_well'),
+        color: wellColor,
+        child: BistreSpacing.xy(16, 11).pad(
+          trailing == null
+              ? row
+              : bistreRow([
+                  row.exp,
+                  const SizedBox(width: 8),
+                  trailing!,
+                ], max: true),
+        ),
       );
     }
     final searchBox = ListenableBuilder(
@@ -136,13 +147,10 @@ class PaletteModalFrame extends StatelessWidget {
         final focused = queryFocus.hasFocus;
         final soft = !theme.reducedEffects;
         final fill = soft
-            ? BistreHsv.blendOver(
-                theme.bgSurface.withValues(
-                  alpha: focused
-                      ? (theme.isDark ? 0.34 : 0.42)
-                      : (theme.isDark ? 0.56 : 0.68),
-                ),
+            ? theme.recessedSurfaceOn(
                 theme.bgElevated,
+                lightDepth: focused ? 0.03 : 0.045,
+                darkDepth: focused ? 0.18 : 0.28,
               )
             : theme.bgElevated;
         final border = focused
@@ -200,7 +208,7 @@ class PaletteModalFrame extends StatelessWidget {
               child: bistrePanel(
                 null,
                 radius: BistreRadius.sheet,
-                boxShadow: folioFloatingShadows(theme),
+                boxShadow: paletteElevatedShadows(theme),
                 child: ClipRRect(
                   borderRadius: BistreRadius.sheet,
                   child: FolioSurface(
@@ -216,11 +224,10 @@ class PaletteModalFrame extends StatelessWidget {
                         ColoredBox(
                           color: theme.reducedEffects
                               ? theme.bgSurface
-                              : BistreHsv.blendOver(
-                                  theme.bgSurface.withValues(
-                                    alpha: theme.isDark ? 0.42 : 0.52,
-                                  ),
+                              : theme.recessedSurfaceOn(
                                   theme.bgElevated,
+                                  lightDepth: 0.035,
+                                  darkDepth: 0.22,
                                 ),
                           child: BistreSpacing.xy(14, 8).pad(
                             bistreRow(
