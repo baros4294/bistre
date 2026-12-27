@@ -348,15 +348,24 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                 label: const RepaintBoundary(child: CodeLangLabel()),
                 actions: [
                   if (isSvg) ...[
-                    InkChip(
+                    EngravedButton(
                       label: _previewSvg
                           ? l10n.t(L10nKey.chatSvgSource)
                           : l10n.t(L10nKey.chatSvgPreview),
-                      tooltip: _previewSvg
+                      semanticsLabel: _previewSvg
                           ? l10n.t(L10nKey.chatSvgSourceHint)
                           : l10n.t(L10nKey.chatSvgPreviewHint),
-                      selected: _previewSvg,
-                      onSelected: () =>
+                      compact: true,
+                      borderless: true,
+                      quiet: true,
+                      icon: _previewSvg
+                          ? BistreUiIcon.code
+                          : BistreUiIcon.diagram,
+                      iconSize: 12,
+                      iconColor: _previewSvg
+                          ? theme.accentWax
+                          : theme.accentBrass,
+                      onPressed: () =>
                           setState(() => _previewSvg = !_previewSvg),
                     ),
                     const SizedBox(width: 2),

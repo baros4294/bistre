@@ -20,6 +20,7 @@ import '../feed_paging_test.dart' as s04;
 import '../feed_reveal_nav_rail_test.dart' as s10;
 import '../markdown/markdown_parser_scaling_test.dart' as s02;
 import '../markdown/markdown_selection_copy_test.dart' as s01;
+import '../markdown/wave61_diagram_citation_craft_test.dart' as s33;
 import '../settings/settings_full_width_layout_test.dart' as s22;
 import '../settings/settings_providers_test.dart' as s06;
 import '../settings/settings_search_focus_test.dart' as s11;
@@ -69,6 +70,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
     'design/wave52_focus_shortcuts_reduced_motion_audit_test.dart',
     s32.main,
   ),
+  ShardSuite('markdown/wave61_diagram_citation_craft_test.dart', s33.main),
 ];
 
 void main() => runShard(shard3Suites);

@@ -336,6 +336,7 @@ enum L10nKey {
   chatMermaidA11ySummary,
   chatMermaidCopySource,
   chatMermaidDiagramTitle,
+  chatMermaidExpand,
   chatMermaidKindEr,
   chatMermaidKindFlowchartLr,
   chatMermaidKindFlowchartTd,

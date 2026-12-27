@@ -2792,6 +2792,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.mermaid.expand": {
+      "message": "توسيع المخطط",
+      "context": "Action button to open a rendered diagram or SVG in the fullscreen viewer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "chat.mermaid.kind_er": {
       "message": "علاقات الكيانات",
       "context": "Diagram type label: entity-relationship diagram",
