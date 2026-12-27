@@ -422,6 +422,7 @@ class _FolioToastOverlayHostState extends State<_FolioToastOverlayHost> {
         final topId = _retained.last.message.id;
         return FolioToastStack(
           clearHeader: clearComposer,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
           children: [
             for (final slot in _retained)
               FolioToastBanner(

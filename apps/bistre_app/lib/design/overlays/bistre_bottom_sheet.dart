@@ -21,6 +21,7 @@ class BistreBottomSheet extends StatefulWidget {
     this.header,
     this.footer,
     this.showDivider = false,
+    this.recessedHeader = false,
     this.maxHeight,
     this.detents,
     this.initialDetentIndex = 0,
@@ -33,7 +34,10 @@ class BistreBottomSheet extends StatefulWidget {
   final VoidCallback? onDismiss;
   final Widget child;
   final Widget? header, footer;
-  final bool showDivider, reduceMotionOverride, registerInPopoverRegistry;
+  final bool showDivider,
+      recessedHeader,
+      reduceMotionOverride,
+      registerInPopoverRegistry;
   final double? maxHeight;
   final List<double>? detents;
   final int initialDetentIndex;
@@ -190,8 +194,11 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
             _dragOffset.value >= threshold);
     if (shouldDismiss) {
       _dismissing = true;
+      final inModalRoute = ModalRoute.of(context) is BistreModalRoute;
       widget.onDismiss?.call();
-      _springTo(sheetH, velocity: math.max(0.0, vy));
+      if (!inModalRoute) {
+        _springTo(sheetH, velocity: math.max(0.0, vy));
+      }
       return;
     }
     _springTo(0.0, velocity: vy);
@@ -376,20 +383,38 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
                   child: NotificationListener<ScrollNotification>(
                     onNotification: _handleScrollNotification,
                     child: bistreColumn([
-                      _buildGrabHandle(theme),
+                      if (widget.recessedHeader && widget.header != null) ...[
+                        DecoratedBox(
+                          key: const Key('bistre_sheet_recessed_header'),
+                          decoration: BoxDecoration(
+                            color: theme.reducedEffects
+                                ? theme.bgElevated
+                                : theme.recessedSurfaceOn(
+                                    theme.bgElevated,
+                                    lightDepth: 0.035,
+                                  ),
+                          ),
+                          child: bistreColumn([
+                            _buildGrabHandle(theme),
+                            widget.header!,
+                          ]),
+                        ),
+                        const FolioDivider(),
+                      ] else ...[
+                        _buildGrabHandle(theme),
+                        if (widget.header != null) ...[
+                          BistreSpacing.steb(16, 2, 16, 10).pad(widget.header!),
+                          if (widget.showDivider) const FolioDivider(),
+                        ],
+                      ],
                       Padding(
                         padding: widget.padding,
-                        child: bistreColumn([
-                          if (widget.header != null) widget.header!,
-                          if (widget.showDivider && widget.header != null)
-                            const FolioDivider(),
-                          widget.child.flexible,
-                          if (widget.footer != null) ...[
-                            if (widget.showDivider) const FolioDivider(),
-                            widget.footer!,
-                          ],
-                        ], spacing: BistreSpacing.s12),
+                        child: widget.child,
                       ).flexible,
+                      if (widget.footer != null) ...[
+                        if (widget.showDivider) const FolioDivider(),
+                        BistreSpacing.steb(16, 10, 16, 12).pad(widget.footer!),
+                      ],
                     ]),
                   ),
                 ),
