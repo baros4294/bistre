@@ -20,7 +20,7 @@ Widget buildAgentRemovableListRow(
   String? subtitle,
   required String removeLabel,
   required VoidCallback onRemove,
-}) => (const EdgeInsetsDirectional.only(bottom: 6)).pad(
+}) => BistreSpacing.xy(BistreSpacing.s4, 10).pad(
   bistreRow([
     BistreIcon.accent(icon, size: 13),
     const SizedBox(width: 8),
@@ -34,11 +34,14 @@ Widget buildAgentRemovableListRow(
           child: InkText(s, role: r, color: c, singleLine: true),
         ),
     ], start: true).exp,
-    bistreCloseButton(removeLabel, onRemove, size: 12),
+    AdaptiveTapTarget(
+      compact: true,
+      child: bistreCloseButton(removeLabel, onRemove, size: 12),
+    ),
   ], max: true),
 );
 
-/// Settings card listing locally saved workspace-scoped shell command prefixes.
+/// Settings ledger listing locally saved workspace-scoped shell command prefixes.
 class ShellPrefixAllowlistCard extends StatelessWidget {
   const ShellPrefixAllowlistCard({super.key, required this.controller});
 
@@ -72,28 +75,32 @@ class ShellPrefixAllowlistCard extends StatelessWidget {
       anchorKey: 'agent.shell_allowlist',
       title: l.t(L10nKey.settingsAgentShellAllowlistTitle),
       children: [
-        (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
-          rows.isEmpty
-              ? FolioEmptyState.compact(
-                  icon: BistreUiIcon.terminal,
-                  title: l.t(L10nKey.settingsAgentShellAllowlistEmpty),
-                )
-              : bistreColumn([
-                  ...rows,
-                  const SizedBox(height: 4),
-                  BistreTwoPressConfirmButton.labeled(
-                    key: const Key('shell_allowlist_clear_all'),
-                    label: l.t(L10nKey.settingsAgentShellAllowlistClear),
-                    confirmLabel: l.t(
-                      L10nKey.settingsAgentShellAllowlistClearConfirm,
-                    ),
-                    icon: BistreUiIcon.trash,
-                    onConfirmed: () => unawaited(
-                      c.threadWorkspaceController.clearShellPrefixAllowlist(),
-                    ),
-                  ),
-                ], start: true),
-        ),
+        if (rows.isEmpty)
+          BistreSpacing.xy(BistreSpacing.s4, 14).pad(
+            FolioEmptyState.compact(
+              icon: BistreUiIcon.terminal,
+              title: l.t(L10nKey.settingsAgentShellAllowlistEmpty),
+            ),
+          )
+        else ...[
+          ...rows,
+          BistreSpacing.xy(BistreSpacing.s4, 10).pad(
+            AdaptiveTapTarget(
+              compact: true,
+              child: BistreTwoPressConfirmButton.labeled(
+                key: const Key('shell_allowlist_clear_all'),
+                label: l.t(L10nKey.settingsAgentShellAllowlistClear),
+                confirmLabel: l.t(
+                  L10nKey.settingsAgentShellAllowlistClearConfirm,
+                ),
+                icon: BistreUiIcon.trash,
+                onConfirmed: () => unawaited(
+                  c.threadWorkspaceController.clearShellPrefixAllowlist(),
+                ),
+              ),
+            ).align(AlignmentDirectional.centerStart),
+          ),
+        ],
       ],
     );
   }

@@ -767,11 +767,6 @@ void main() {
                       ),
                     ],
                   ),
-                  ThemePresetChoices(
-                    activePresetId: 'night',
-                    l10n: BistreLocalizations.of(context),
-                    onSelectPreset: (_) {},
-                  ),
                 ],
               ),
             ),
@@ -782,7 +777,6 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(checkIconsIn(find.byType(AccentSwatchPill).first), findsOneWidget);
-      expect(checkIconsIn(find.byType(ThemePresetChoices)), findsOneWidget);
     },
   );
 

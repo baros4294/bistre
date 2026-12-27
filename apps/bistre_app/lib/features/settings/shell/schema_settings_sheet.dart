@@ -12,6 +12,8 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../appearance/appearance_settings_rows.dart'
+    show appearanceThemeSwatchForId;
 import 'schema_settings_controls.dart';
 import 'settings_rows.dart';
 import 'settings_search.dart' show SettingsPlatformEnv, settingsPlatformMatches;
@@ -259,7 +261,9 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
           BistreDropdownOption(
             value: opt.value,
             label: _choiceLabel(l10n, opt),
-            leading: _kIcons[opt.icon]?.glyph(14, theme.inkSecondary),
+            leading: row.id == 'theme'
+                ? appearanceThemeSwatchForId(opt.value)
+                : _kIcons[opt.icon]?.glyph(14, theme.inkSecondary),
             badge: isSearchable && row.id == 'locale'
                 ? opt.value.toUpperCase()
                 : null,

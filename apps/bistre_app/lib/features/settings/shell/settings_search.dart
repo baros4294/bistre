@@ -127,12 +127,6 @@ final List<SettingsSearchEntry> _kUiOnlyEntries = List.unmodifiable([
   _ui(
     _app,
     'appearance',
-    'appearance.theme_presets',
-    L10nKey.settingsAppearanceThemePresets,
-  ),
-  _ui(
-    _app,
-    'appearance',
     'appearance.prose_font',
     L10nKey.settingsAppearanceProseFont,
   ),

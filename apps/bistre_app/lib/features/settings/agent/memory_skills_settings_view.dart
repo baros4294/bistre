@@ -5,7 +5,9 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -40,6 +42,11 @@ class MemorySkillsSettingsView extends StatefulWidget {
 }
 
 class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
+  final TextEditingController _skillSearchCtrl = TextEditingController();
+  final FocusNode _skillSearchFocus = FocusNode();
+  String _skillQuery = '';
+  FuzzySearchIndex<EngineSkillIndex>? _skillIndex;
+  int _skillIndexSig = 0;
   String? _expandedSkillPath;
   String _expandedSkillBody = '';
 
@@ -49,6 +56,28 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
     unawaited(
       widget.controller.memoryCronController.refreshMemorySkillsAndCron(),
     );
+  }
+
+  @override
+  void dispose() {
+    _skillSearchCtrl.dispose();
+    _skillSearchFocus.dispose();
+    super.dispose();
+  }
+
+  List<EngineSkillIndex> _filterSkills(List<EngineSkillIndex> skills) {
+    if (_skillQuery.trim().isEmpty) return skills;
+    final sig = Object.hashAll([
+      for (final s in skills) Object.hash(s.path, s.name, s.description),
+    ]);
+    if (_skillIndex == null || _skillIndexSig != sig) {
+      _skillIndexSig = sig;
+      _skillIndex = FuzzySearchIndex<EngineSkillIndex>(
+        skills,
+        fieldsOf: (s) => <String>[s.name, s.description, s.path],
+      );
+    }
+    return _skillIndex!.search(_skillQuery);
   }
 
   Future<void> _toggleSkill(EngineSkillIndex skill) async {
@@ -69,8 +98,6 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
     });
   }
 
-  static const _pad16 = EdgeInsetsDirectional.all(BistreSpacing.s16);
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
@@ -78,7 +105,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
         ctrl = widget.controller;
     final memories = ctrl.memoryCronController.memoryEntries,
         skills = ctrl.memoryCronController.discoveredSkills,
-        jobs = ctrl.memoryCronController.cronJobs;
+        filteredSkills = _filterSkills(skills),
+        jobs = ctrl.memoryCronController.cronJobs,
+        reduceMotion = ctrl.reduceMotionOverride;
 
     final sec = widget.section;
     final content = bistreColumn([
@@ -121,8 +150,23 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
               ? ''
               : l10n.t(L10nKey.skillsTitle),
           children: [
+            if (skills.length > 3)
+              BistreSpacing.xy(BistreSpacing.s4, 10).pad(
+                QuillInput(
+                  key: const Key('workspace_skills_search_input'),
+                  controller: _skillSearchCtrl,
+                  focusNode: _skillSearchFocus,
+                  placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
+                  semanticsLabel: l10n.t(L10nKey.settingsSearchPlaceholder),
+                  maxLines: 1,
+                  inset: true,
+                  submitOnEnter: false,
+                  onChanged: (v) => setState(() => _skillQuery = v),
+                  onSubmitted: () {},
+                ),
+              ),
             if (skills.isEmpty)
-              _pad16.pad(
+              BistreSpacing.xy(BistreSpacing.s4, 14).pad(
                 FolioEmptyState.compact(
                   icon: BistreUiIcon.code,
                   title: l10n.t(L10nKey.skillsEmpty),
@@ -138,40 +182,58 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                   },
                 ),
               )
+            else if (filteredSkills.isEmpty)
+              BistreSpacing.xy(BistreSpacing.s4, 12).pad(
+                InkText.compact(
+                  l10n.t(L10nKey.commonNoMatches),
+                  color: theme.inkMuted,
+                ),
+              )
             else
-              for (final sk in skills)
-                BistreSpacing.xy(BistreSpacing.s16, 14).pad(
+              for (final sk in filteredSkills)
+                BistreSpacing.xy(BistreSpacing.s4, 12).pad(
                   bistreColumn([
                     Row(
                       spacing: 12,
                       children: [
-                        PressFeedback(
-                          pressScale: kRowPressScale,
-                          hoverScale: 1,
-                          child: PressableArea(
-                            label: joinSemanticsLabel(sk.name, sk.description),
-                            expanded: _expandedSkillPath == sk.path,
-                            onPressed: () => unawaited(_toggleSkill(sk)),
-                            child: Row(
-                              spacing: 8,
-                              children: [
-                                bistreColumn(
-                                  [
-                                    InkText.label(sk.name),
-                                    if (sk.description.isNotEmpty)
-                                      InkText.caption(
-                                        sk.description,
-                                        color: theme.inkSecondary,
-                                      ),
-                                  ],
-                                  spacing: 2,
-                                  start: true,
-                                ).exp,
-                                (_expandedSkillPath == sk.path
-                                        ? BistreUiIcon.chevronUp
-                                        : BistreUiIcon.chevronDown)
-                                    .glyph(13, theme.inkMuted),
-                              ],
+                        AdaptiveTapTarget(
+                          compact: true,
+                          child: PressFeedback(
+                            pressScale: kRowPressScale,
+                            hoverScale: 1,
+                            child: PressableArea(
+                              label: joinSemanticsLabel(
+                                sk.name,
+                                sk.description,
+                              ),
+                              expanded: _expandedSkillPath == sk.path,
+                              onPressed: () => unawaited(_toggleSkill(sk)),
+                              child: Row(
+                                spacing: 8,
+                                children: [
+                                  bistreColumn(
+                                    [
+                                      InkText.label(sk.name),
+                                      if (sk.description.isNotEmpty)
+                                        InkText.caption(
+                                          sk.description,
+                                          color: theme.inkSecondary,
+                                        ),
+                                    ],
+                                    spacing: 2,
+                                    start: true,
+                                  ).exp,
+                                  VSyncDisclosureChevron(
+                                    open: _expandedSkillPath == sk.path,
+                                    vertical: true,
+                                    size: 12,
+                                    color: _expandedSkillPath == sk.path
+                                        ? theme.accentBrass
+                                        : theme.inkMuted,
+                                    reduceMotionOverride: reduceMotion,
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ).exp,
@@ -182,6 +244,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                       open:
                           _expandedSkillPath == sk.path &&
                           _expandedSkillBody.isNotEmpty,
+                      reduceMotionOverride: reduceMotion,
                       child: bistreColumn([
                         BistreSpacing.xy(0, 8).pad(const FolioDivider()),
                         SingleChildScrollView(
