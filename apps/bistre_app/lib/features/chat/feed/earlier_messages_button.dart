@@ -83,7 +83,12 @@ Widget buildPassageBranchPager(
   bool comparing = false,
   VoidCallback? onToggleCompare,
 }) => bistrePanel(
-  theme.bgSurface.withValues(alpha: theme.isDark ? 0.72 : 0.78),
+  comparing
+      ? BistreHsv.blendOver(
+          theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.10),
+          theme.bgSurface,
+        )
+      : theme.bgSurface.withValues(alpha: theme.isDark ? 0.72 : 0.78),
   radius: BistreRadius.full,
   border: comparing ? theme.accentBrass : theme.borderHairline,
   padding: BistreSpacing.xy(4, 1),

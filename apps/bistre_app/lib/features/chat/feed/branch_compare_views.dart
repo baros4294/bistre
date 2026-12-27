@@ -70,7 +70,15 @@ class BranchDiffHighlightView extends StatelessWidget {
         ),
       );
     }
-    return bistreColumn(children, start: true);
+    return bistrePanel(
+      theme.isDark ? theme.bgCanvas : theme.bgElevated,
+      radius: BistreRadius.control,
+      border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
+      child: ClipRRect(
+        borderRadius: BistreRadius.control,
+        child: bistreColumn(children, start: true),
+      ),
+    );
   }
 }
 
@@ -399,49 +407,78 @@ class BranchPaneHeader extends StatelessWidget {
     });
     final meta = formatBranchMeta(context, l10n, summary);
 
-    if (inlineLayout) {
-      return bistreRow(
-        [
-          if (isActive) bistreDot(theme.accentBrass, 6),
-          Text.rich(
-            TextSpan(
-              children: <InlineSpan>[
+    final headerBg = isActive
+        ? BistreHsv.blendOver(
+            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
+            theme.bgSurface,
+          )
+        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.65);
+    final borderColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final content = inlineLayout
+        ? bistreRow(
+            [
+              if (isActive) bistreDot(theme.accentBrass, 6),
+              Text.rich(
                 TextSpan(
-                  text: title,
-                  style: BistreTypography.labelStrong(
-                    theme.inkPrimary,
-                    config: theme.typography,
-                  ),
-                ),
-                if (meta.isNotEmpty)
-                  TextSpan(
-                    text: '  $meta',
-                    style: BistreTypography.captionMeta(
-                      theme.inkMuted,
-                      config: theme.typography,
+                  children: <InlineSpan>[
+                    TextSpan(
+                      text: title,
+                      style: BistreTypography.labelStrong(
+                        isActive ? theme.accentBrass : theme.inkPrimary,
+                        config: theme.typography,
+                      ),
                     ),
-                  ),
-              ],
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ).exp,
-        ],
-        spacing: 6,
-        max: true,
-      ).constrain(minHeight: 28);
-    }
+                    if (meta.isNotEmpty)
+                      TextSpan(
+                        text: '  $meta',
+                        style: BistreTypography.captionMeta(
+                          theme.inkMuted,
+                          config: theme.typography,
+                        ),
+                      ),
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ).exp,
+            ],
+            spacing: 6,
+            max: true,
+          )
+        : bistreWrap(
+            [
+              if (isActive) bistreDot(theme.accentBrass, 6),
+              InkText.label(
+                title,
+                color: isActive ? theme.accentBrass : theme.inkPrimary,
+              ),
+              if (meta.isNotEmpty) InkText.caption(meta, color: theme.inkMuted),
+            ],
+            spacing: 6,
+            runSpacing: 2,
+            center: true,
+          );
 
-    return bistreWrap(
-      [
-        if (isActive) bistreDot(theme.accentBrass, 6),
-        InkText.label(title, color: theme.inkPrimary),
-        if (meta.isNotEmpty) InkText.caption(meta, color: theme.inkMuted),
-      ],
-      spacing: 6,
-      runSpacing: 2,
-      center: true,
-    ).constrain(minHeight: 28);
+    return ClipRRect(
+      borderRadius: BistreRadius.chip,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: headerBg,
+          border: BorderDirectional(
+            start: BorderSide(
+              color: isActive ? theme.accentBrass : borderColor,
+              width: isActive ? 2.5 : 1,
+            ),
+            top: BorderSide(color: borderColor),
+            end: BorderSide(color: borderColor),
+            bottom: BorderSide(color: borderColor),
+          ),
+        ),
+        child: BistreSpacing.xy(10, 5).pad(content).constrain(minHeight: 28),
+      ),
+    );
   }
 }
 
