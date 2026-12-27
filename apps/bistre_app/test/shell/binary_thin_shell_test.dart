@@ -121,8 +121,8 @@ void main() {
       expect(proj.items.single.score, -12);
 
       final cmpWriter = BinWriter()
-        ..writeU8(1)
-        ..writeU32(1)
+        ..writeU8(2)
+        ..writeU32(2)
         ..writeString('u1')
         ..writeU32(1)
         ..writeU32(0)
@@ -133,6 +133,7 @@ void main() {
         ..writeString('assistant')
         ..writeString('test-chat-model')
         ..writeString('Preview')
+        ..writeI64(1735689600000)
         ..writeU32(3)
         ..writeU64(150)
         ..writeU32(12)
@@ -141,11 +142,17 @@ void main() {
         ..writeU32(1)
         ..writeU32(2)
         ..writeU32(3)
-        ..writeI64(-5);
+        ..writeI64(-5)
+        ..writeU32(1)
+        ..writeU8(1)
+        ..writeString('added line');
       final frame = BranchCompareFrame.decodeBytes(cmpWriter.takeBytes());
       expect(frame.parentKey, 'u1');
       expect(frame.wordDelta, -5);
       expect(frame.siblings.single.isCompared, isTrue);
+      expect(frame.siblings.single.createdAtMs, 1735689600000);
+      expect(frame.diffRows.single.kind, BranchDiffRowKind.added);
+      expect(frame.diffRows.single.text, 'added line');
 
       expect(
         () =>
@@ -239,7 +246,11 @@ void main() {
     expect(cmp.parentKey, 'u1');
     expect(cmp.compareIndex, 0);
     expect(cmp.unchangedLines, 1);
+    expect(cmp.addedLines, 1);
+    expect(cmp.removedLines, 2);
     expect(cmp.wordDelta, -2);
+    expect(cmp.siblings.first.createdAtMs, 1000);
+    expect(cmp.diffRows.length, 4);
     expect(
       bridge.queryActionStreamBin(Uint8List.fromList(const <int>[99])),
       isEmpty,

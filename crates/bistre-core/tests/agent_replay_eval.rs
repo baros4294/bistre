@@ -635,14 +635,19 @@ async fn eval_indeterminate_retry_keeps_dangling() -> EvalResult {
     assert_eq!(resolved.status, RunStatus::Running);
     let (cancelled, failed, _) = wait_for_run_finished(&mut rx, &env.thread_id).await?;
     assert!(!cancelled && !failed);
-    let stored_tools = env
+    let stored_tools: Vec<_> = env
         .engine
         .storage()
         .list_nodes(&env.thread_id)?
         .into_iter()
         .filter(|n| n.role == NodeRole::Tool)
-        .count();
-    assert_eq!(stored_tools, 0);
+        .collect();
+    assert_eq!(stored_tools.len(), 1);
+    assert!(stored_tools.first().is_some_and(|n| {
+        n.provider_meta_json
+            .as_deref()
+            .is_some_and(|m| m.contains("\"call_retry_1\""))
+    }));
     env.shutdown().await
 }
 

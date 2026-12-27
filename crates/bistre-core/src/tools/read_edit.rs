@@ -1,7 +1,7 @@
 //! Capability-scoped workspace file read and hash-anchored edit tools.
 
 use std::io::Read as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
@@ -216,6 +216,7 @@ struct EditRequest<'a> {
     run_id: Option<&'a str>,
     node_id: Option<&'a str>,
     rel_path: &'a str,
+    checkpoint_path: &'a str,
     target_text: &'a str,
     replacement_text: &'a str,
     expected_hash: Option<&'a str>,
@@ -267,7 +268,7 @@ fn edit_file_confined(req: &EditRequest<'_>) -> BistreResult<(ToolExecutionOutpu
         req.thread_id.to_owned(),
         req.run_id.map(str::to_owned),
         req.node_id.map(str::to_owned),
-        req.rel_path.to_owned(),
+        req.checkpoint_path.to_owned(),
         before_digest,
         after_digest.clone(),
         pre_bytes,
@@ -341,6 +342,7 @@ pub(crate) fn tool_edit_with_mode(
     expected_hash: Option<&str>,
     replace_all: bool,
 ) -> BistreResult<ToolExecutionOutput> {
+    let checkpoint_path = crate::agent_context::root_qualified_path(&[], workspace_root, rel_path);
     let (out, _) = edit_file_confined(&EditRequest {
         storage,
         workspace_root,
@@ -348,6 +350,7 @@ pub(crate) fn tool_edit_with_mode(
         run_id,
         node_id,
         rel_path,
+        checkpoint_path: &checkpoint_path,
         target_text,
         replacement_text,
         expected_hash,
@@ -365,6 +368,7 @@ pub(crate) fn tool_edit_with_mode(
 pub(crate) fn run_workspace_edit(
     storage: &StorageHandle,
     read_ledger: &ReadLedger,
+    roots: &[PathBuf],
     root: &Path,
     thread_id: &str,
     run_id: Option<&str>,
@@ -384,6 +388,7 @@ pub(crate) fn run_workspace_edit(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let expected_hash = args.get("expected_hash").and_then(Value::as_str);
+    let checkpoint_path = crate::agent_context::root_qualified_path(roots, root, rel);
     let (out, after_digest) = edit_file_confined(&EditRequest {
         storage,
         workspace_root: root,
@@ -391,6 +396,7 @@ pub(crate) fn run_workspace_edit(
         run_id,
         node_id,
         rel_path: rel,
+        checkpoint_path: &checkpoint_path,
         target_text: target,
         replacement_text: replacement,
         expected_hash,

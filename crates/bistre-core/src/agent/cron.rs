@@ -10,9 +10,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use bistre_protocol::{BistreResult, CronJobRecord, RunStatus, lock_or_recover};
+use bistre_protocol::{BistreResult, CronJobRecord, EngineEvent, RunStatus, lock_or_recover};
 use bistre_storage::StorageHandle;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, broadcast};
 
 use crate::agent::RunApprovalPolicy;
 use crate::{BoxFuture, InProcessEngine};
@@ -183,11 +183,11 @@ async fn prune_cron_worktrees_logged(
     }
 }
 
-fn reconcile_single_cron_job(storage: &StorageHandle, job_id: &str, thread_id: &str) {
+fn reconcile_single_cron_job(storage: &StorageHandle, job_id: &str, thread_id: &str) -> bool {
     let status = match storage.list_agent_runs(Some(thread_id), false, 1) {
         Ok(runs) => match runs.first() {
-            Some(run) if !is_active_run_status(run.status) => terminal_cron_status_for_run(run),
-            Some(_) => "failed:run_did_not_settle".to_owned(),
+            Some(run) if is_active_run_status(run.status) => return false,
+            Some(run) => terminal_cron_status_for_run(run),
             None => "failed:run_missing".to_owned(),
         },
         Err(err) => {
@@ -203,6 +203,23 @@ fn reconcile_single_cron_job(storage: &StorageHandle, job_id: &str, thread_id: &
         "could not persist terminal cron status",
     );
     release_cron_claim(storage, job_id);
+    true
+}
+
+async fn try_settle_cron_job(storage: &Arc<StorageHandle>, job_id: &str, thread_id: &str) -> bool {
+    let storage_for_status = Arc::clone(storage);
+    let (jid, tid) = (job_id.to_owned(), thread_id.to_owned());
+    match crate::task_spawn::spawn_blocking_erased(move || {
+        reconcile_single_cron_job(&storage_for_status, &jid, &tid)
+    })
+    .await
+    {
+        Ok(settled) => settled,
+        Err(err) => {
+            tracing::warn!(%err, "cron settlement task join failed");
+            false
+        }
+    }
 }
 
 /// Polls and atomically claims due cron jobs under [`MisfirePolicy::CoalesceOne`], returning
@@ -321,6 +338,7 @@ impl InProcessEngine {
             "could not persist started cron run id",
         )
         .await;
+        let events_rx = self.events_tx.subscribe();
         self.send_with_stored_attachments_inner(
             thread.id.clone(),
             None,
@@ -332,30 +350,33 @@ impl InProcessEngine {
             },
         )
         .await?;
-        self.spawn_cron_completion_watcher(job.id.clone(), thread.id.clone());
+        self.spawn_cron_settlement_watcher(job.id.clone(), thread.id.clone(), events_rx);
         Ok(thread.id)
     }
 
-    fn spawn_cron_completion_watcher(&self, job_id: String, thread_id: String) {
-        let done_rx = self.run_registry.done_receiver(&thread_id);
+    fn spawn_cron_settlement_watcher(
+        &self,
+        job_id: String,
+        thread_id: String,
+        mut events_rx: broadcast::Receiver<EngineEvent>,
+    ) {
         let storage = Arc::clone(&self.storage);
         let data_dir = self.data_dir.clone();
         self.spawn_tracked_run_task(async move {
-            if let Some(mut rx) = done_rx
-                && rx.wait_for(|done| *done).await.is_err()
-            {
-                tracing::debug!("cron run_done watch sender dropped before completion signal");
-            }
-            let storage_for_status = Arc::clone(&storage);
-            let (jid, tid) = (job_id.clone(), thread_id.clone());
-            if crate::task_spawn::spawn_blocking_erased(move || {
-                reconcile_single_cron_job(&storage_for_status, &jid, &tid);
-            })
-            .await
-            .is_err()
-            {
-                tracing::warn!("cron completion status reconciliation task failed");
-                release_cron_claim(&storage, &job_id);
+            let mut settled = try_settle_cron_job(&storage, &job_id, &thread_id).await;
+            while !settled {
+                match events_rx.recv().await {
+                    Ok(EngineEvent::RunStateChanged { run })
+                        if run.thread_id == thread_id && !is_active_run_status(run.status) =>
+                    {
+                        settled = try_settle_cron_job(&storage, &job_id, &thread_id).await;
+                    }
+                    Ok(_) => {}
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        settled = try_settle_cron_job(&storage, &job_id, &thread_id).await;
+                    }
+                    Err(broadcast::error::RecvError::Closed) => return,
+                }
             }
             prune_cron_worktrees_logged(
                 &storage,

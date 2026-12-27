@@ -146,6 +146,60 @@ void registerSubagentOverlayTests() {
   );
 
   testWidgets(
+    'SubagentConflictSheet parses multi-file unifiedDiff into per-file sections and hides raw /tmp path',
+    (t) async {
+      const multiDiff =
+          'diff --git a/src/alpha.rs b/src/alpha.rs\n'
+          '--- a/src/alpha.rs\n+++ b/src/alpha.rs\n@@ -1 +1 @@\n-old_alpha\n+new_alpha\n'
+          'diff --git a/src/beta.rs b/src/beta.rs\n'
+          '--- a/src/beta.rs\n+++ b/src/beta.rs\n@@ -1 +1 @@\n-old_beta\n+new_beta\n';
+      final sections = parseUnifiedDiffSections(multiDiff);
+      expect(sections.keys, containsAll(['src/alpha.rs', 'src/beta.rs']));
+      expect(sections['src/beta.rs'], contains('new_beta'));
+
+      const details = SubagentConflictDetails(
+        subRunId: 'sub-multi',
+        unifiedDiff: multiDiff,
+        filesChanged: ['src/alpha.rs', 'src/beta.rs'],
+        testStatus: 'conflict_preserved',
+        worktreePath: '/tmp/bistre-wt-secret',
+      );
+      await pumpThemed(
+        t,
+        SubagentConflictSheet(
+          details: details,
+          onApply: () async => const EngineWorktreeConflictResult(
+            subRunId: 'sub-multi',
+            status: 'applied',
+            applied: true,
+            discarded: false,
+            message: '',
+          ),
+          onInspect: () {},
+          onContinueToResolve: () async {},
+          onDiscardAndGc: () async {},
+          onClose: () {},
+        ),
+        size: const Size(1100, 720),
+      );
+      await pumpFrames(t, 6);
+
+      expect(find.textContaining('/tmp/bistre-wt-secret'), findsNothing);
+      expect(find.textContaining('new_alpha'), findsOneWidget);
+      expect(find.textContaining('new_beta'), findsNothing);
+
+      await t.tap(find.text('beta.rs'));
+      await pumpFrames(t, 12);
+      expect(find.textContaining('new_beta'), findsOneWidget);
+      expect(find.textContaining('new_alpha'), findsNothing);
+
+      await t.tap(find.byKey(const ValueKey<String>('tool_diff_mode_toggle')));
+      await pumpFrames(t, 6);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'SubagentLiveDrawer shows skeletons, inline index and step errors with retry, and pinned control errors',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
@@ -422,7 +476,6 @@ void registerSubagentOverlayTests() {
       final allowLbl = l10n.t(L10nKey.toolAlwaysAllowPrefix, {
         'prefix': 'cargo test',
       });
-      expect(find.text(allowLbl), findsOneWidget);
 
       await t.tap(find.text(l10n.t(L10nKey.toolComment)).first);
       await pumpFrames(t, 4);
@@ -433,6 +486,9 @@ void registerSubagentOverlayTests() {
       );
       await t.enterText(input, '  Run unit tests only  ');
       await pumpFrames(t, 4);
+      await t.tap(find.byKey(const Key('tool_approval_scope_trigger')).first);
+      await pumpFrames(t, 4);
+      expect(find.text(allowLbl), findsOneWidget);
       await t.tap(find.text(allowLbl));
       await pumpFrames(t, 4);
 

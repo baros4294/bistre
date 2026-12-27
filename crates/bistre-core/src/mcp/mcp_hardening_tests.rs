@@ -19,7 +19,7 @@ use crate::mcp::client::{
 use crate::mcp::mcp_cancel::CancellationToken;
 use crate::mcp::mcp_era::{
     HttpEra, MAX_HTTP_ERAS, auth_epoch, bump_auth_epoch, cached_http_era, http_era_key,
-    remember_http_era, wrap_mcp_result,
+    install_http_era, wrap_mcp_result,
 };
 use crate::mcp::mcp_listen::{StreamEnd, listen_once};
 use crate::mcp::mcp_stdio::{
@@ -614,6 +614,6 @@ fn lru_eviction_drops_oldest_at_cap() {
     let before = auth_epoch(&smoke_id);
     bump_auth_epoch(&smoke_id);
     assert_eq!(auth_epoch(&smoke_id), before + 1);
-    remember_http_era(&smoke_key, &smoke_id, HttpEra::Modern);
+    install_http_era(&smoke_key, &smoke_id, HttpEra::Modern);
     assert_eq!(cached_http_era(&smoke_key), Some(HttpEra::Modern));
 }

@@ -355,3 +355,71 @@ fn wait_state_events_own_phase_status_transitions() {
         }]
     );
 }
+
+#[test]
+fn hydrated_tool_batch_dispatches_execute_before_invoke_llm() {
+    let mut state = RunMachineState::new(test_config(RunKind::Primary, 8, 2));
+    state.hydrate_tool_batch(HydratedToolBatch {
+        assistant_node_id: "asst-1".to_owned(),
+        calls: vec![sample_call("c1", "read")],
+    });
+    assert_eq!(state.phase, RunPhase::ExecutingTools);
+    assert_eq!(state.status, RunStatus::Running);
+
+    let (next, effects) = AgentRunMachine::step(state, RunEvent::ResumeToolBatch);
+    assert_eq!(next.phase, RunPhase::ExecutingTools);
+    assert!(next.pending_tool_batch.is_none());
+    assert_eq!(
+        effects,
+        vec![RunEffect::ExecuteToolBatch {
+            assistant_node_id: "asst-1".to_owned(),
+            calls: vec![sample_call("c1", "read")],
+        }]
+    );
+
+    let (after_tools, after_fx) = AgentRunMachine::step(
+        next,
+        RunEvent::ToolBatchCompleted(ToolBatchResult {
+            any_succeeded: true,
+            all_failed: false,
+            cancelled: false,
+            waiting_for_user: false,
+            steered: false,
+        }),
+    );
+    assert_eq!(after_tools.phase, RunPhase::Preparing);
+    assert_eq!(after_tools.step_index, 1);
+    assert_eq!(after_fx, Vec::new());
+}
+
+#[test]
+fn hydrated_backoff_wait_dispatches_wait_and_transitions_to_preparing() {
+    let mut state = RunMachineState::new(test_config(RunKind::Primary, 8, 2));
+    state.hydrate_backoff_wait(1_700_060_000);
+    assert_eq!(state.phase, RunPhase::BackoffWait);
+    assert_eq!(state.status, RunStatus::BackoffWait);
+
+    let (waiting, wait_fx) =
+        AgentRunMachine::step(state, RunEvent::ResumeBackoff { wait_ms: 60_000 });
+    assert_eq!(waiting.phase, RunPhase::BackoffWait);
+    assert!(waiting.pending_backoff_until_ms.is_none());
+    assert_eq!(
+        wait_fx,
+        vec![RunEffect::WaitBackoff {
+            wait_ms: 60_000,
+            retry_attempt: 0,
+        }]
+    );
+
+    let (ready, ready_fx) = AgentRunMachine::step(waiting, RunEvent::BackoffElapsed);
+    assert_eq!(ready.phase, RunPhase::Preparing);
+    assert_eq!(ready.status, RunStatus::Running);
+    assert_eq!(
+        ready_fx,
+        vec![RunEffect::TransitionStatus {
+            from: RunStatus::BackoffWait,
+            to: RunStatus::Running,
+            error_key: None,
+        }]
+    );
+}

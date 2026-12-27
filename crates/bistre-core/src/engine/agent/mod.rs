@@ -2,6 +2,7 @@
 //! (split out of `engine_impl.rs`; `EngineClient` delegates to them).
 
 mod power;
+mod resume_hydration;
 mod run_guard;
 mod runs;
 #[cfg(test)]
@@ -20,7 +21,7 @@ use crate::{
 };
 use bistre_protocol::lock_or_recover;
 
-pub(crate) use runs::resolve_latest_branch_node;
+pub(crate) use resume_hydration::resolve_latest_branch_node;
 
 impl InProcessEngine {
     super::engine_impl::async_methods! {

@@ -44,13 +44,10 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Close settings'), findsNothing);
-        expect(
-          find.byType(ToolDiffViewer, skipOffstage: false),
-          findsNWidgets(2),
-        );
+        expect(find.byType(ToolDiffViewer), findsOneWidget);
         expect(find.text(s.t(L10nKey.rewindConflictWarning)), findsOneWidget);
 
-        await tapVisible(t, _key('rewind_action_both'));
+        await tapVisible(t, _key('rewind_confirm_action'));
         await _settle(t);
         final first = gw.callsTo('executeRewind').single;
         expect(first.args['mode'], EngineRewindMode.codeAndConversation);
@@ -67,7 +64,9 @@ void main() {
         expect(find.byType(TurnRewindOverlay), findsOneWidget);
 
         await tapVisible(t, _btn(s.t(L10nKey.rewindConflictOverwrite)));
-        await tapVisible(t, _key('rewind_action_code_only'));
+        await tapVisible(t, _key('rewind_scope_code'));
+        await pumpFrames(t, 2);
+        await tapVisible(t, _key('rewind_confirm_action'));
         await _settle(t);
         final second = gw.callsTo('executeRewind').last;
         expect(second.args['mode'], EngineRewindMode.codeOnly);
@@ -75,7 +74,9 @@ void main() {
 
         s.controller.openRewindMenu();
         await _settle(t);
-        await tapVisible(t, _key('rewind_action_conversation_only'));
+        await tapVisible(t, _key('rewind_scope_conversation'));
+        await pumpFrames(t, 2);
+        await tapVisible(t, _key('rewind_confirm_action'));
         await _settle(t);
         final third = gw.callsTo('executeRewind').last;
         expect(third.args['mode'], EngineRewindMode.conversationOnly);
@@ -247,25 +248,23 @@ void main() {
         expect(find.text(s.t(L10nKey.rewindNoFileChanges)), findsNothing);
         expect(s.controller.lastDiagnosticKey, isNull);
 
-        for (final id in [
-          'rewind_action_conversation_only',
-          'rewind_action_code_only',
-          'rewind_action_both',
-        ]) {
-          expect(t.widget<EngravedButton>(_key(id)).onPressed, isNull);
-        }
+        expect(
+          t.widget<EngravedButton>(_key('rewind_confirm_action')).onPressed,
+          isNull,
+        );
+        expect(
+          t.widget<EngravedButton>(_key('rewind_scope_code')).onPressed,
+          isNull,
+        );
 
         failPreview = false;
         await tapVisible(t, _key('rewind_preview_retry'));
         await _settle(t);
 
         expect(_key('rewind_preview_error'), findsNothing);
+        expect(find.byType(ToolDiffViewer), findsOneWidget);
         expect(
-          find.byType(ToolDiffViewer, skipOffstage: false),
-          findsNWidgets(2),
-        );
-        expect(
-          t.widget<EngravedButton>(_key('rewind_action_both')).onPressed,
+          t.widget<EngravedButton>(_key('rewind_confirm_action')).onPressed,
           isNotNull,
         );
       });
@@ -292,7 +291,7 @@ void main() {
         s.controller.openRewindMenu();
         await _settle(t);
 
-        await tapVisible(t, _key('rewind_action_both'));
+        await tapVisible(t, _key('rewind_confirm_action'));
         await _settle(t);
 
         expect(find.byType(TurnRewindOverlay), findsOneWidget);
@@ -301,7 +300,7 @@ void main() {
         expect(_key('rewind_submitting_indicator'), findsNothing);
         expect(s.controller.lastDiagnosticKey, isNull);
         expect(
-          t.widget<EngravedButton>(_key('rewind_action_both')).onPressed,
+          t.widget<EngravedButton>(_key('rewind_confirm_action')).onPressed,
           isNotNull,
         );
 
@@ -335,7 +334,7 @@ void main() {
           greaterThanOrEqualTo(72),
         );
         expect(
-          t.widget<EngravedButton>(_key('rewind_action_both')).onPressed,
+          t.widget<EngravedButton>(_key('rewind_confirm_action')).onPressed,
           isNull,
         );
 
@@ -343,16 +342,16 @@ void main() {
         await _settle(t);
         expect(_key('rewind_preview_loading'), findsNothing);
 
-        await tapVisible(t, _key('rewind_action_both'));
+        await tapVisible(t, _key('rewind_confirm_action'));
         await pumpFrames(t);
         expect(_key('rewind_submitting_indicator'), findsOneWidget);
         expect(find.byType(FolioProgressBar), findsOneWidget);
         expect(
-          t.widget<EngravedButton>(_key('rewind_action_both')).onPressed,
+          t.widget<EngravedButton>(_key('rewind_confirm_action')).onPressed,
           isNull,
         );
 
-        await t.tap(_key('rewind_action_both'), warnIfMissed: false);
+        await t.tap(_key('rewind_confirm_action'), warnIfMissed: false);
         await pumpFrames(t, 2);
         expect(gw.callsTo('executeRewind'), hasLength(1));
 
@@ -381,11 +380,11 @@ void main() {
         final railRect = t.getRect(_key('rewind_turn_rail'));
         final diffRect = t.getRect(_key('rewind_diff_pane'));
         expect(railRect.right, lessThan(diffRect.left));
-        expect(find.byType(ToolDiffViewer), findsNWidgets(2));
+        expect(find.byType(ToolDiffViewer), findsOneWidget);
 
         await t.drag(_key('rewind_turn_rail'), const Offset(0, -300));
         await pumpFrames(t, 4);
-        expect(find.byType(ToolDiffViewer), findsNWidgets(2));
+        expect(find.byType(ToolDiffViewer), findsOneWidget);
         expect(t.takeException(), isNull);
       });
     },
@@ -401,6 +400,10 @@ void main() {
         s.controller.openRewindMenu();
         await _settle(t);
 
+        expect(_key('workbench_narrow_rail_toggle'), findsOneWidget);
+        await tapVisible(t, _key('workbench_narrow_rail_toggle'));
+        await pumpFrames(t, 4);
+
         final railRect = t.getRect(_key('rewind_turn_rail'));
         final diffRect = t.getRect(_key('rewind_diff_pane'));
         expect(railRect.bottom, lessThan(diffRect.top));
@@ -413,13 +416,57 @@ void main() {
           ),
           findsNothing,
         );
-        expect(find.byType(ToolDiffViewer), findsWidgets);
+        expect(find.byType(ToolDiffViewer), findsOneWidget);
         expect(t.takeException(), isNull);
 
         await t.drag(_key('rewind_turn_rail'), const Offset(0, -120));
         await pumpFrames(t);
         await t.drag(_key('rewind_diff_pane'), const Offset(0, -120));
         await pumpFrames(t);
+        expect(t.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'single-turn rewind collapses turn into header, supports 100+ file fuzzy search and split toggle',
+    (t) async {
+      final files = List<EngineRewindFilePreview>.generate(
+        105,
+        (i) => EngineRewindFilePreview(
+          filePath: 'crates/pkg/src/mod_$i.rs',
+          action: EngineRewindFileAction.restore,
+          diffText:
+              '--- a/crates/pkg/src/mod_$i.rs\n+++ b/crates/pkg/src/mod_$i.rs\n@@ -1 +1 @@\n-old_$i\n+new_$i\n',
+        ),
+        growable: false,
+      );
+      final gw = seedTripGateway()
+        ..on<EngineRewindPreview>(
+          'previewRewind',
+          (_) => EngineRewindPreview(files: files),
+        );
+      await withShell(t, gw: gw, (s) async {
+        await s.controller.selectThread(gw.threads.first.id);
+        await pumpFrames(t, 6);
+        s.controller.openRewindMenu();
+        await _settle(t);
+
+        expect(_key('rewind_collapsed_turn_pill'), findsOneWidget);
+        expect(_key('rewind_turn_rail'), findsNothing);
+        expect(_key('rewind_file_search'), findsOneWidget);
+
+        await t.enterText(_key('rewind_file_search'), 'mod_99');
+        await pumpFrames(t, 4);
+        expect(find.text('mod_99.rs'), findsOneWidget);
+        await t.testTextInput.receiveAction(TextInputAction.done);
+        await _settle(t);
+        expect(find.textContaining('new_99'), findsOneWidget);
+
+        await tapVisible(t, _key('tool_diff_mode_toggle'));
+        await _settle(t);
+        expect(find.text(s.t(L10nKey.toolDiffOriginal)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.toolDiffModified)), findsOneWidget);
         expect(t.takeException(), isNull);
       });
     },

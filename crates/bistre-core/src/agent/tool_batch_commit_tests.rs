@@ -773,3 +773,71 @@ async fn tool_batch_rejects_missing_forged_expired_revoked_and_out_of_scope_capa
     assert!(!run_once(valid_cat, read_call).await.any_succeeded);
     Ok(())
 }
+
+#[tokio::test]
+async fn openai_completed_unparseable_tool_call_reaches_tool_batch_invalid_args()
+-> Result<(), Box<dyn std::error::Error>> {
+    use bistre_protocol::ProviderDialect;
+
+    let bad_args = r#"{"path":"file_1.txt"#;
+    let mut state = crate::wire_stream::StreamState::default();
+    for frame in [
+        r#"{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_bad","call_id":"call_bad_e2e","name":"read"}}"#,
+        &json!({
+            "type": "response.output_item.done",
+            "output_index": 0,
+            "item": {
+                "type": "function_call",
+                "id": "fc_bad",
+                "call_id": "call_bad_e2e",
+                "status": "completed",
+                "name": "read",
+                "arguments": bad_args,
+            }
+        })
+        .to_string(),
+        &json!({
+            "type": "response.completed",
+            "response": {
+                "id": "resp_bad_e2e",
+                "status": "completed",
+                "output": [{
+                    "type": "function_call",
+                    "id": "fc_bad",
+                    "call_id": "call_bad_e2e",
+                    "status": "completed",
+                    "name": "read",
+                    "arguments": bad_args,
+                }]
+            }
+        })
+        .to_string(),
+    ] {
+        state.handle_payload(ProviderDialect::OpenAi, frame, &mut |_| {}, &mut |_| {});
+    }
+    state.finalize(ProviderDialect::OpenAi);
+    assert!(!state.out.dropped_incomplete_tool_calls);
+    assert_eq!(state.out.tool_calls.len(), 1);
+
+    let fx = BatchFixture::open()?;
+    let policy = RunApprovalPolicy::load(&fx.engine.storage, &fx.run_id);
+    let batch = fx
+        .run_batch(&fx.run_id, &state.out.tool_calls, &policy)
+        .await?;
+    assert!(!batch.any_succeeded);
+    assert!(batch.all_failed);
+
+    let nodes = fx.engine.storage.list_nodes(&fx.thread_id)?;
+    let tool_node = nodes
+        .iter()
+        .find(|n| n.role == NodeRole::Tool)
+        .ok_or("expected NodeRole::Tool for InvalidArgs")?;
+    assert!(
+        tool_node
+            .content
+            .contains("Tool arguments are not valid JSON"),
+        "expected model-visible JSON error, got: {}",
+        tool_node.content
+    );
+    Ok(())
+}

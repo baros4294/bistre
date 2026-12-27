@@ -3939,3 +3939,66 @@ mod tests {
         "expected unrelated *_in_place and #[cfg(test)] to pass, got: {findings:?}"
     );
 }
+
+#[test]
+fn release_prepare_infers_bump_from_conventional_commits() {
+    use crate::version::{ReleaseBump, infer_release_bump};
+
+    let maintenance = vec![
+        "chore(deps): bump serde".to_owned(),
+        "docs: clarify setup".to_owned(),
+        "ci: tighten workflow cache".to_owned(),
+        "test(core): add deterministic proof".to_owned(),
+    ];
+    assert_eq!(infer_release_bump(&maintenance), None);
+
+    let patch_only = vec![
+        "chore: tidy".to_owned(),
+        "perf(core): cache tool schemas".to_owned(),
+        "refactor(protocol): simplify codec".to_owned(),
+        "fix(ui): clamp popover".to_owned(),
+    ];
+    assert_eq!(infer_release_bump(&patch_only), Some(ReleaseBump::Patch));
+
+    let with_feat = vec![
+        "fix(core): race guard".to_owned(),
+        "feat(ui): add release train status".to_owned(),
+        "docs: update guide".to_owned(),
+    ];
+    assert_eq!(infer_release_bump(&with_feat), Some(ReleaseBump::Minor));
+}
+
+#[test]
+fn release_prepare_renders_and_prepends_changelog_without_em_dash() {
+    use crate::version::{prepend_changelog_section, render_changelog_section};
+
+    let em = char::from_u32(0x2014).unwrap_or('-');
+    let subjects = vec![
+        format!("feat(ui): polish composer {em} fast path (#772)"),
+        "fix(core): eliminate auto-resume race (#790)".to_owned(),
+        "perf(dag): zero-clone branch fold (#785)".to_owned(),
+        "refactor(core): split dispatch (#780)".to_owned(),
+        "chore(guards): tighten checks (#793)".to_owned(),
+    ];
+    let section = render_changelog_section("v2.9.0", &subjects);
+    assert!(section.starts_with("## v2.9.0\n"));
+    assert!(section.contains("### Added\n\n- polish composer - fast path (#772)"));
+    assert!(section.contains("### Fixed\n\n- eliminate auto-resume race (#790)"));
+    assert!(
+        section
+            .contains("### Internal\n\n- zero-clone branch fold (#785)\n- split dispatch (#780)")
+    );
+    assert!(!section.contains("tighten checks"));
+    assert!(!section.contains(em));
+
+    let existing = "# Changelog\n\nIntro line.\n\n## v2.8.0\n\n### Added\n\n- Old item\n";
+    let updated = prepend_changelog_section(existing, "v2.9.0", &section);
+    assert!(updated.contains("## v2.9.0"));
+    assert!(updated.contains("## v2.8.0"));
+    assert!(updated.find("## v2.9.0") < updated.find("## v2.8.0"));
+
+    // Re-running with the same tag replaces the section idempotently.
+    let replaced = prepend_changelog_section(&updated, "v2.9.0", &section);
+    assert_eq!(replaced, updated);
+    assert_eq!(replaced.matches("## v2.9.0").count(), 1);
+}

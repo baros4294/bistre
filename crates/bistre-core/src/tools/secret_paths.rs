@@ -58,22 +58,37 @@ pub fn is_suspicious_short_name(win_clean_lower: &str) -> bool {
             .any(|p| p.starts_with(clean_prefix) || clean_prefix.starts_with(p))
 }
 
-/// Normalizes a workspace-relative path for `ReadLedger` comparison: trims whitespace, folds `\`
-/// to `/`, drops leading/intermediate `.` and empty segments, and folds ASCII case on Windows.
+/// Normalizes a workspace-relative path for storage, display, and confined I/O: trims whitespace,
+/// folds `\` to `/`, and drops leading/intermediate `.` and empty segments while preserving
+/// original path casing on all platforms.
 #[must_use]
-pub fn normalize_rel(rel_path: &str) -> String {
-    let joined = rel_path
+pub fn normalize_rel_display(rel_path: &str) -> String {
+    rel_path
         .trim()
         .replace('\\', "/")
         .split('/')
         .filter(|seg| !seg.is_empty() && *seg != ".")
         .collect::<Vec<_>>()
-        .join("/");
-    if cfg!(windows) {
-        joined.to_ascii_lowercase()
+        .join("/")
+}
+
+/// Normalizes a workspace-relative path into a comparison key with explicit case-folding control
+/// (`case_insensitive = true` models Windows path-key semantics on any host OS).
+#[must_use]
+pub(crate) fn normalize_rel_key_with_case_fold(rel_path: &str, case_insensitive: bool) -> String {
+    let display = normalize_rel_display(rel_path);
+    if case_insensitive {
+        display.to_ascii_lowercase()
     } else {
-        joined
+        display
     }
+}
+
+/// Normalizes a workspace-relative path for `ReadLedger` comparison: trims whitespace, folds `\`
+/// to `/`, drops leading/intermediate `.` and empty segments, and folds ASCII case on Windows.
+#[must_use]
+pub fn normalize_rel(rel_path: &str) -> String {
+    normalize_rel_key_with_case_fold(rel_path, cfg!(windows))
 }
 
 /// Returns `true` when `raw` attempts traversal, uses Windows NT/UNC/ADS/device names, or targets
@@ -274,9 +289,6 @@ fn is_forbidden_secret_glob(seg: &str) -> bool {
     }
     let pat = seg.as_bytes();
     if seg.starts_with('.') {
-        if glob_literal_count(seg) < 2 {
-            return false;
-        }
         return FORBIDDEN_SECRET_DIRS
             .iter()
             .copied()
@@ -308,11 +320,13 @@ fn is_forbidden_secret_glob(seg: &str) -> bool {
 
 fn any_slash_segment_forbidden(path_like: &str) -> bool {
     path_like.split('/').any(|seg| {
-        let before_ads = seg.split(':').next().unwrap_or(seg);
-        let clean = before_ads.trim_end_matches(['.', ' ']).to_ascii_lowercase();
         !matches!(seg, "" | "." | "..")
-            && !clean.is_empty()
-            && (is_forbidden_secret_segment(&clean) || is_forbidden_secret_glob(&clean))
+            && seg.split(':').any(|part| {
+                let clean = part.trim_end_matches(['.', ' ']).to_ascii_lowercase();
+                !matches!(part, "" | "." | "..")
+                    && !clean.is_empty()
+                    && (is_forbidden_secret_segment(&clean) || is_forbidden_secret_glob(&clean))
+            })
     })
 }
 
@@ -359,7 +373,7 @@ pub(crate) fn token_path_candidates(token: &str) -> impl Iterator<Item = &str> {
 /// Returns `true` when shell command `cmd` references a blocked credential store substring or
 /// targets a forbidden secret directory, filename, key extension, or 8.3 short-name alias.
 #[must_use]
-pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
+pub fn shell_command_targets_secret_path(cmd: &str) -> bool {
     const BLOCKED: &str =
         "bistre_vault bistre.sqlite vault.bin id_rsa id_ed25519 cryptunprotectdata";
     let lower = cmd.to_ascii_lowercase();
@@ -367,9 +381,9 @@ pub(crate) fn shell_command_targets_secret_path(cmd: &str) -> bool {
         .split_ascii_whitespace()
         .any(|needle| lower.contains(needle))
         || cmd
-            .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&'))
+            .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&' | '<' | '>'))
             .any(|raw_tok| {
-                let tok = raw_tok.trim_matches([',', '(', ')', '{', '}', '<', '>']);
+                let tok = raw_tok.trim_matches([',', '(', ')', '{', '}']);
                 if token_path_candidates(tok).any(has_forbidden_secret_segment) {
                     return true;
                 }

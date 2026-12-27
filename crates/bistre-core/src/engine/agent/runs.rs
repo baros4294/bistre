@@ -1,16 +1,17 @@
 //! Durable agent run spawning, auto-resume, stopping, and shutdown draining.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use super::resume_hydration::{
+    cancel_parked_runs_for_thread, fail_auto_resume_async, fail_auto_resume_with,
+    prepare_auto_resume_blocking,
+};
 use super::run_guard::{
     AsyncPendingRunRollbackGuard, PendingRunRollbackGuard, RunWorkerInput,
     rollback_pending_run_async, run_worker_task,
 };
-use crate::{
-    AgentRunRecord, BistreResult, EngineEvent, InProcessEngine, NodeRecord, Uuid, agent, broadcast,
-};
+use crate::{AgentRunRecord, BistreResult, InProcessEngine, Uuid, agent};
 use bistre_protocol::lock_or_recover;
 
 impl InProcessEngine {
@@ -245,30 +246,15 @@ impl InProcessEngine {
     }
 
     /// Cancels a live worker on `thread_id` (setting `UserCancel`), or if no worker is live,
-    /// transitions any `SleepPaused` durable run on that thread to `Cancelled`.
+    /// transitions any parked `SleepPaused`, `BackoffWait`, or `IndeterminateHalt` run to
+    /// `Cancelled`, clearing `retry_after_ms` and failing unfinished tool intents.
     pub(crate) fn cancel_active_run_inner(&self, thread_id: &str) -> BistreResult<bool> {
         self.bg_tasks.kill_thread_tasks(thread_id);
         if self.run_registry.cancel_and_wake(thread_id) {
             return Ok(true);
         }
-        let mut cancelled_any = false;
-        for run in self.storage.list_agent_runs(Some(thread_id), true, 10)? {
-            if run.status == bistre_protocol::RunStatus::SleepPaused {
-                crate::run_machine::transitions::transition_agent_run_emitting(
-                    &self.storage,
-                    &self.events_tx,
-                    Some(thread_id.to_owned()),
-                    &run.id,
-                    crate::AgentRunUpdate {
-                        status: Some(bistre_protocol::RunStatus::Cancelled),
-                        ..crate::AgentRunUpdate::default()
-                    },
-                    true,
-                )?;
-                cancelled_any = true;
-            }
-        }
-        Ok(cancelled_any)
+        let now_ms = self.engine_now_unix_ms();
+        cancel_parked_runs_for_thread(&self.storage, &self.events_tx, thread_id, now_ms)
     }
 
     /// Cancels a run still going in `thread_id` and waits, at most
@@ -336,99 +322,5 @@ impl InProcessEngine {
         self.spawn_tracked_run_task(run_worker_task(guard, input));
 
         Ok(pending_id)
-    }
-}
-
-fn prepare_auto_resume_blocking(
-    deps: &crate::engine::execution_target::ExecutionTargetDeps,
-    run_id: &str,
-    thread_id: &str,
-) -> BistreResult<(
-    crate::engine::engine_queries::PreparedTurn,
-    AgentRunRecord,
-    String,
-    crate::run_machine::interpreter::RunMachineHydration,
-)> {
-    let durable_run = deps
-        .storage
-        .get_agent_run(run_id)?
-        .ok_or_else(|| crate::BistreError::new(crate::DiagnosticKey::StorageNotFound))?;
-    let turn = deps.prepare_thread_turn(thread_id, (None, None))?;
-    let nodes = deps.storage.list_nodes(thread_id)?;
-    let parent_node_id = resolve_latest_branch_node(&nodes, durable_run.root_node_id.as_deref())
-        .ok_or_else(|| crate::tool_spill::err_not_found("missing_root_node_for_auto_resume"))?;
-    let hydration = crate::run_machine::interpreter::RunMachineHydration::from_run(
-        &deps.storage,
-        &durable_run,
-    )?;
-    Ok((turn, durable_run, parent_node_id, hydration))
-}
-
-async fn fail_auto_resume_async(
-    storage: Arc<bistre_storage::StorageHandle>,
-    events_tx: broadcast::Sender<EngineEvent>,
-    run_id: String,
-    thread_id: String,
-    err: crate::BistreError,
-) {
-    if let Err(join_err) = crate::off_worker::blocking(move || {
-        fail_auto_resume_with(&storage, &events_tx, &run_id, &thread_id, &err);
-        Ok(())
-    })
-    .await
-    {
-        crate::events::warn_err(
-            &join_err,
-            "failed to offload auto-resume failure transition",
-        );
-    }
-}
-
-pub(crate) fn resolve_latest_branch_node(
-    nodes: &[NodeRecord],
-    root_id: Option<&str>,
-) -> Option<String> {
-    let Some(root) = root_id else {
-        return nodes.last().map(|n| n.id.clone());
-    };
-    let mut reachable = HashSet::new();
-    reachable.insert(root);
-    let mut latest = root.to_owned();
-    for node in nodes {
-        if node
-            .parent_id
-            .as_deref()
-            .is_some_and(|parent| reachable.contains(parent))
-        {
-            reachable.insert(node.id.as_str());
-            latest.clone_from(&node.id);
-        }
-    }
-    Some(latest)
-}
-
-fn fail_auto_resume_with(
-    storage: &bistre_storage::StorageHandle,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    run_id: &str,
-    thread_id: &str,
-    err: &crate::BistreError,
-) {
-    if let Err(tx_err) = crate::run_machine::transitions::transition_agent_run_emitting(
-        storage,
-        events_tx,
-        Some(thread_id.to_owned()),
-        run_id,
-        crate::AgentRunUpdate {
-            status: Some(bistre_protocol::RunStatus::Failed),
-            error_key: Some(Some(err.key.as_key().to_owned())),
-            ..crate::AgentRunUpdate::default()
-        },
-        true,
-    ) {
-        crate::events::warn_err(
-            &tx_err,
-            "failed to transition unspawnable auto-resumed run to Failed",
-        );
     }
 }

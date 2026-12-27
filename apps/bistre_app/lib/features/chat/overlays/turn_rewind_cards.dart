@@ -4,9 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_status_mark.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -15,8 +13,6 @@ import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/folio_controller_base.dart';
 import '../../shell/controller/kv_persistence_helper.dart'
     show copyRedactedDiagnostic;
-import '../timeline/tool_timeline_view.dart';
-import 'turn_rewind_counts.dart';
 
 /// Tracks Esc presses on an empty composer to cancel streaming or open rewind on double-Esc.
 final class EmptyComposerEscapeTracker {
@@ -99,156 +95,167 @@ Widget buildRewindErrorBanner(
   );
 }
 
-Widget buildRewindTurnRow(
+/// Flush top bar inside the diff stage when the selected file has an external conflict.
+Widget buildRewindConflictBar(
   BistreThemeData t,
-  BistreLocalizationController l,
-  RewindTurnEntry entry,
-  bool selected,
-  VoidCallback? onTap, {
-  int? fileCountOverride,
-}) {
-  final accent = selected ? t.accentBrass : t.inkMuted;
-  final count = fileCountOverride ?? entry.fileCount;
-  final filesLabel = count > 0
-      ? l.t(L10nKey.rewindFilesCount, {'count': '$count'})
-      : null;
-  final selectedFill = BistreHsv.blendOver(
-    t.accentBrass.withValues(alpha: t.isDark ? 0.16 : 0.09),
-    t.bgElevated,
-  );
-  return BistreSpacing.only(b: 4).pad(
-    BistreInteractive(
-      onTap: onTap,
-      semanticsLabel: joinSemanticsLabel(entry.summary, filesLabel),
-      selected: selected,
-      builder: (_, hov, _) => bistrePanel(
-        selected ? selectedFill : (hov ? t.hoverTint : t.bgElevated),
-        radius: BistreRadius.card,
-        border: selected ? t.accentBrass : t.borderHairline,
-        child: BistreSpacing.xy(10, 8).pad(
-          bistreRow(
-            [
-              if (selected)
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: t.accentBrass,
-                    borderRadius: BistreRadius.full,
-                  ),
-                  child: const SizedBox(width: 3, height: 16),
-                ),
-              BistreUiIcon.rewind.glyph(13, accent),
-              InkText.compact(
-                entry.summary,
-                color: selected ? t.inkPrimary : t.inkSecondary,
-                fontWeight: selected ? FontWeight.w600 : null,
-                singleLine: true,
-              ).exp,
-              if (filesLabel != null)
-                InkText.caption(
-                  filesLabel,
-                  color: accent,
-                  tabularFigures: true,
-                ),
-            ],
-            spacing: 8,
-            max: true,
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-Widget buildRewindFileCard(
-  BistreThemeData t,
-  BistreLocalizationController l,
-  EngineRewindFilePreview file,
-  bool overwrite,
-  ValueChanged<bool> onToggle,
-) {
-  final (key, color) = switch (file.action) {
-    EngineRewindFileAction.restore => (
-      L10nKey.rewindActionRestore,
-      t.accentBrass,
-    ),
-    EngineRewindFileAction.delete => (L10nKey.rewindActionDelete, t.statusErr),
-    EngineRewindFileAction.recreate => (
-      L10nKey.rewindActionRecreate,
-      t.statusOk,
-    ),
-  };
-  final callId = 'rewind:${file.filePath}';
-  final counts = !file.isBinary && file.diffText.isNotEmpty
-      ? memoizedDiffLineCounts(callId, file.diffText)
-      : null;
-  final hasCounts = counts != null && (counts.added > 0 || counts.removed > 0);
-  return BistreSpacing.only(b: 8).pad(
-    FolioSurface(
-      child: bistreColumn([
-        bistreRow(
-          [
-            bistreRow([
-              BistreUiIcon.document.glyph(13, color),
-              InkText.label(
-                file.filePath,
-                singleLine: true,
-                textDirection: TextDirection.ltr,
-              ).flexible,
-              if (hasCounts) buildDiffLineCountsBadge(t, l, counts),
-            ], spacing: 6).exp,
-            bistrePanel(
-              BistreHsv.blendOver(
-                color.withValues(alpha: t.isDark ? 0.16 : 0.10),
-                t.bgSurface,
-              ),
-              radius: BistreRadius.full,
-              padding: BistreSpacing.xy(8, 2),
-              child: InkText.caption(
-                l.t(key),
-                color: color,
-                fontWeight: FontWeight.w600,
-              ),
+  BistreLocalizationController l, {
+  required bool overwrite,
+  required ValueChanged<bool> onToggle,
+}) => ColoredBox(
+  key: const ValueKey<String>('rewind_conflict_bar'),
+  color: BistreHsv.blendOver(
+    t.statusErr.withValues(alpha: t.isDark ? 0.14 : 0.07),
+    t.bgCanvas,
+  ),
+  child: BistreSpacing.xy(14, 8).pad(
+    bistreWrap(
+      [
+        bistreRow([
+          bistreDot(t.statusErr, 7),
+          InkText.caption(
+            l.t(L10nKey.rewindConflictWarning),
+            color: t.statusErr,
+            fontWeight: FontWeight.w600,
+          ).flexible,
+        ], spacing: 6),
+        bistreRow([
+          for (final (lbl, sel, add) in [
+            (L10nKey.rewindConflictSkip, !overwrite, false),
+            (L10nKey.rewindConflictOverwrite, overwrite, true),
+          ])
+            EngravedButton(
+              label: l.t(lbl),
+              compact: true,
+              primary: sel,
+              selected: sel,
+              inMutuallyExclusiveGroup: true,
+              onPressed: () => onToggle(add),
             ),
-          ],
-          spacing: 8,
-          max: true,
-        ),
-        if (file.hasExternalConflict)
-          bistreWrap(
-            [
-              InkText.caption(
-                l.t(L10nKey.rewindConflictWarning),
-                color: t.statusErr,
-              ),
-              for (final (lbl, prim, add) in [
-                (L10nKey.rewindConflictSkip, !overwrite, false),
-                (L10nKey.rewindConflictOverwrite, overwrite, true),
-              ])
-                EngravedButton(
-                  label: l.t(lbl),
-                  compact: true,
-                  primary: prim,
-                  selected: prim,
-                  inMutuallyExclusiveGroup: true,
-                  onPressed: () => onToggle(add),
-                ),
-            ],
-            spacing: 8,
-            runSpacing: 6,
-            center: true,
-          ),
-        if (file.isBinary)
-          InkText.caption(l.t(L10nKey.rewindBinaryDiffNote), color: t.inkMuted)
-        else if (file.diffText.isNotEmpty)
-          ToolDiffViewer(
-            diffText: file.diffText,
-            callId: callId,
-            filePath: file.filePath,
-            maxHeight: 200,
-            showHeader: false,
-            showModeToggle: false,
-          ),
-      ], spacing: 8),
+        ], spacing: 6),
+      ],
+      spacing: 10,
+      runSpacing: 6,
+      alignment: WrapAlignment.spaceBetween,
+      center: true,
     ),
+  ),
+);
+
+/// Visual blast-radius scope selector paired with a single primary confirm action.
+Widget buildRewindBlastRadiusFooter(
+  BistreThemeData t,
+  BistreLocalizationController l, {
+  required EngineRewindMode selectedMode,
+  required ValueChanged<EngineRewindMode> onSelectMode,
+  required int turnsAffected,
+  required int filesAffected,
+  required int conflictCount,
+  required int overwriteCount,
+  required bool hasFiles,
+  required bool canAct,
+  required VoidCallback onConfirm,
+}) {
+  final effectiveTurns = selectedMode == EngineRewindMode.codeOnly
+      ? 0
+      : turnsAffected;
+  final effectiveFiles = selectedMode == EngineRewindMode.conversationOnly
+      ? 0
+      : filesAffected;
+  final confirmLabelKey = switch (selectedMode) {
+    EngineRewindMode.conversationOnly => L10nKey.rewindRestoreConversation,
+    EngineRewindMode.codeOnly => L10nKey.rewindRestoreCode,
+    EngineRewindMode.codeAndConversation => L10nKey.rewindRestoreBoth,
+  };
+  final chips = <(EngineRewindMode, String, L10nKey, bool)>[
+    (
+      EngineRewindMode.conversationOnly,
+      'rewind_scope_conversation',
+      L10nKey.rewindRestoreConversation,
+      true,
+    ),
+    (
+      EngineRewindMode.codeOnly,
+      'rewind_scope_code',
+      L10nKey.rewindRestoreCode,
+      hasFiles,
+    ),
+    (
+      EngineRewindMode.codeAndConversation,
+      'rewind_scope_both',
+      L10nKey.rewindRestoreBoth,
+      true,
+    ),
+  ];
+
+  final radiusParts = <String>[
+    if (effectiveTurns > 0)
+      l.t(L10nKey.chatBranchCompareTurns, {'count': '$effectiveTurns'}),
+    if (effectiveFiles > 0)
+      l.t(L10nKey.rewindFilesCount, {'count': '$effectiveFiles'}),
+  ];
+  final conflictNote = effectiveFiles > 0 && conflictCount > 0
+      ? '$overwriteCount/$conflictCount ${l.t(L10nKey.rewindConflictOverwrite).toLowerCase()}'
+      : null;
+
+  return bistreWrap(
+    [
+      bistreWrap(
+        [
+          bistrePanel(
+            t.bgSurface,
+            radius: BistreRadius.control,
+            border: t.borderHairline,
+            padding: const EdgeInsetsDirectional.all(2),
+            child: bistreWrap(
+              [
+                for (final (mode, key, lbl, enabled) in chips)
+                  EngravedButton(
+                    key: ValueKey<String>(key),
+                    label: l.t(lbl),
+                    compact: true,
+                    primary: selectedMode == mode,
+                    selected: selectedMode == mode,
+                    inMutuallyExclusiveGroup: true,
+                    onPressed: enabled ? () => onSelectMode(mode) : null,
+                  ),
+              ],
+              spacing: 4,
+              runSpacing: 4,
+              center: true,
+            ),
+          ),
+          if (radiusParts.isNotEmpty)
+            bistrePanel(
+              t.bgSurface,
+              radius: BistreRadius.full,
+              border: t.borderHairline,
+              padding: BistreSpacing.xy(10, 4),
+              child: bistreRow([
+                bistreDot(overwriteCount > 0 ? t.statusErr : t.accentBrass, 6),
+                InkText.caption(
+                  l.joinMeta([...radiusParts, ?conflictNote]),
+                  color: t.inkSecondary,
+                  singleLine: true,
+                  tabularFigures: true,
+                ).flexible,
+              ], spacing: 6),
+            ),
+        ],
+        spacing: 8,
+        runSpacing: 6,
+        center: true,
+      ),
+      EngravedButton(
+        key: const ValueKey<String>('rewind_confirm_action'),
+        label: l.t(confirmLabelKey),
+        compact: true,
+        primary: true,
+        onPressed: canAct ? onConfirm : null,
+      ),
+    ],
+    spacing: 12,
+    runSpacing: 8,
+    alignment: WrapAlignment.spaceBetween,
+    center: true,
   );
 }

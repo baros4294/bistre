@@ -10,6 +10,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'prompt_tag_picker.dart';
 
 void _focusNextFrame(State s, FocusNode? n) =>
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -122,6 +123,7 @@ class PromptEditorDialog extends StatefulWidget {
     super.key,
     this.initial,
     this.initialBody = '',
+    this.availableTags = const <String>[],
     required this.onSave,
     required this.onCancel,
     this.reduceMotionOverride = false,
@@ -129,6 +131,7 @@ class PromptEditorDialog extends StatefulWidget {
 
   final EnginePromptTemplate? initial;
   final String initialBody;
+  final List<String> availableTags;
   final Future<bool> Function(EnginePromptTemplate) onSave;
   final VoidCallback onCancel;
   final bool reduceMotionOverride;
@@ -139,12 +142,13 @@ class PromptEditorDialog extends StatefulWidget {
 
 class _PromptEditorDialogState extends State<PromptEditorDialog> {
   late final _title = TextEditingController(text: widget.initial?.title ?? '');
-  late final _tags = TextEditingController(
-    text: widget.initial?.tags.join(', ') ?? '',
-  );
   late final _body = TextEditingController(
     text: widget.initial?.body ?? widget.initialBody,
   );
+  late List<String> _selectedTags = <String>[
+    for (final t in widget.initial?.tags ?? const <String>[])
+      if (t.trim().isNotEmpty) t.trim().toLowerCase(),
+  ];
   final _focus = List<FocusNode>.generate(3, (_) => FocusNode());
   bool _saving = false, _saveFailed = false;
 
@@ -156,13 +160,29 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
 
   @override
   void dispose() {
-    for (final ChangeNotifier n in [_title, _tags, _body, ..._focus])
+    for (final ChangeNotifier n in [_title, _body, ..._focus]) {
       n.dispose();
+    }
     super.dispose();
   }
 
   bool get _canSave =>
       _title.text.trim().isNotEmpty && _body.text.trim().isNotEmpty;
+
+  void _insertVariablePlaceholder() {
+    const token = '{{variable}}';
+    final text = _body.text;
+    final sel = _body.selection;
+    final start = sel.isValid && sel.start >= 0 ? sel.start : text.length;
+    final end = sel.isValid && sel.end >= 0 ? sel.end : text.length;
+    final updated = text.replaceRange(start, end, token);
+    _body.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection(baseOffset: start + 2, extentOffset: start + 10),
+    );
+    _focus[2].requestFocus();
+    setState(() {});
+  }
 
   Future<void> _submit() async {
     if (!_canSave || _saving) return;
@@ -176,7 +196,7 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
           title: _title.text.trim(),
           body: _body.text.trim(),
           tags: {
-            for (final t in _tags.text.split(','))
+            for (final t in _selectedTags)
               if (t.trim().isNotEmpty) t.trim().toLowerCase(),
           }.toList(growable: false),
           scope: base?.scope ?? 'user',
@@ -186,6 +206,48 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
     } finally {
       if (mounted) setState(() => (_saving = false, _saveFailed = !ok));
     }
+  }
+
+  Widget _buildVariableRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    List<String> detectedVars,
+  ) {
+    if (detectedVars.isEmpty) {
+      return EngravedButton(
+        key: const Key('prompt_editor_insert_var_btn'),
+        label: '{{variable}}',
+        icon: BistreUiIcon.plus,
+        compact: true,
+        semanticsLabel: l10n.t(L10nKey.composerPromptsInsertVariable),
+        onPressed: _saving ? null : _insertVariablePlaceholder,
+      ).align(AlignmentDirectional.centerStart);
+    }
+    return KeyedSubtree(
+      key: const Key('prompt_editor_var_chips'),
+      child: bistreWrap(
+        [
+          for (final v in detectedVars)
+            bistrePanel(
+              BistreHsv.blendOver(
+                theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.10),
+                theme.bgSurface,
+              ),
+              radius: BistreRadius.full,
+              border: theme.borderHairline,
+              padding: BistreSpacing.xy(8, 2),
+              child: InkText.caption(
+                '{{$v}}',
+                color: theme.accentBrass,
+                fontWeight: FontWeight.w600,
+                textDirection: TextDirection.ltr,
+              ),
+            ),
+        ],
+        spacing: 6,
+        runSpacing: 6,
+      ),
+    );
   }
 
   @override
@@ -208,25 +270,35 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
       onPrimary: _canSave && !_saving ? () => unawaited(_submit()) : null,
       reduceMotionOverride: widget.reduceMotionOverride,
       fields: [
-        _labeledField(
-          theme,
-          inputKey: const Key('prompt_editor_title_input'),
-          label: l10n.t(L10nKey.composerPromptsTitleLabel),
-          placeholder: l10n.t(L10nKey.composerPromptsTitleHint),
-          controller: _title,
-          focusNode: _focus[0],
-          onChanged: (_) => setState(() {}),
-          onSubmitted: _focus[1].requestFocus,
-        ),
-        _labeledField(
-          theme,
-          inputKey: const Key('prompt_editor_tags_input'),
-          label: l10n.t(L10nKey.composerPromptsTagsLabel),
-          placeholder: l10n.t(L10nKey.composerPromptsTagsHint),
-          controller: _tags,
-          focusNode: _focus[1],
-          onSubmitted: _focus[2].requestFocus,
-        ),
+        bistreColumn([
+          _labeledField(
+            theme,
+            inputKey: const Key('prompt_editor_title_input'),
+            label: l10n.t(L10nKey.composerPromptsTitleLabel),
+            placeholder: l10n.t(L10nKey.composerPromptsTitleHint),
+            controller: _title,
+            focusNode: _focus[0],
+            onChanged: (_) => setState(() {}),
+            onSubmitted: _focus[1].requestFocus,
+          ),
+          bistreColumn([
+            InkText.label(
+              l10n.t(L10nKey.composerPromptsTagsLabel),
+              color: theme.inkSecondary,
+            ),
+            PromptTagPicker(
+              key: const Key('prompt_editor_tags_picker'),
+              selectedTags: _selectedTags,
+              availableTags: widget.availableTags,
+              semanticsLabel: l10n.t(L10nKey.composerPromptsTagsLabel),
+              placeholder: l10n.t(L10nKey.composerPromptsTagsHint),
+              focusNode: _focus[1],
+              reduceMotionOverride: widget.reduceMotionOverride,
+              onChanged: (next) => setState(() => _selectedTags = next),
+            ),
+          ], spacing: BistreSpacing.s4),
+        ], spacing: BistreSpacing.s12),
+        const FolioDivider(),
         bistreColumn([
           _labeledField(
             theme,
@@ -241,42 +313,8 @@ class _PromptEditorDialogState extends State<PromptEditorDialog> {
             onChanged: (_) => setState(() {}),
             onSubmitted: () => unawaited(_submit()),
           ),
-          InkText.caption(
-            l10n.t(L10nKey.composerPromptsVarHint, {
-              'token': l10n.isolate('{{variable}}'),
-            }),
-            key: const Key('prompt_editor_var_hint'),
-            color: theme.inkMuted,
-          ),
-          if (detectedVars.isNotEmpty)
-            KeyedSubtree(
-              key: const Key('prompt_editor_var_chips'),
-              child: bistreWrap(
-                [
-                  for (final v in detectedVars)
-                    bistrePanel(
-                      BistreHsv.blendOver(
-                        theme.accentBrass.withValues(
-                          alpha: theme.isDark ? 0.16 : 0.10,
-                        ),
-                        theme.bgSurface,
-                      ),
-                      radius: BistreRadius.full,
-                      border: theme.borderHairline,
-                      padding: BistreSpacing.xy(8, 2),
-                      child: InkText.caption(
-                        '{{$v}}',
-                        color: theme.accentBrass,
-                        fontWeight: FontWeight.w600,
-                        textDirection: TextDirection.ltr,
-                      ),
-                    ),
-                ],
-                spacing: 6,
-                runSpacing: 6,
-              ),
-            ),
-        ], spacing: 6),
+          _buildVariableRow(theme, l10n, detectedVars),
+        ], spacing: BistreSpacing.s8),
         if (_saveFailed)
           KeyedSubtree(
             key: const Key('prompt_editor_error_banner'),

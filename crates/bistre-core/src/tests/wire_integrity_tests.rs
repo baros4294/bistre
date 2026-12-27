@@ -560,3 +560,216 @@ async fn speculative_compat_ladder_caches_only_confirmed_winning_heal()
     assert_eq!(outcome.applied_heals, ["heal_use_max_completion_tokens"]);
     Ok(())
 }
+
+#[test]
+fn fast_delta_fallback_preserves_grounding_signatures_ids_and_usage() {
+    let mut gem_classic = StreamState::default();
+    let classic_frame = r#"{"candidates":[{"content":{"parts":[{"text":"answer"}]},"groundingMetadata":{"webSearchQueries":["rust"],"groundingChunks":[{"web":{"uri":"https://rust-lang.org/","title":"Rust"}}]}}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":3,"totalTokenCount":8}}"#;
+    gem_classic.handle_payload(
+        ProviderDialect::GoogleGemini,
+        classic_frame,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    gem_classic.finalize(ProviderDialect::GoogleGemini);
+    assert_eq!(gem_classic.out.full_text, "answer");
+    assert_eq!(gem_classic.out.usage.web_searches, 1);
+    assert_eq!(gem_classic.out.usage.input_tokens, 5);
+    assert_eq!(gem_classic.out.grounding.len(), 1);
+
+    let mut gem_int = StreamState::default();
+    for frame in [
+        r#"{"event_type":"step.delta","interaction_id":"int_chain_1","delta":{"type":"thought","thought":"plan","thought_signature":"sig_int_1"}}"#,
+        r#"{"event_type":"step.delta","usage_metadata":{"total_input_tokens":7,"total_output_tokens":4},"delta":{"type":"text","text":"done"}}"#,
+    ] {
+        gem_int.handle_payload(
+            ProviderDialect::GoogleGemini,
+            frame,
+            &mut |_| {},
+            &mut |_| {},
+        );
+    }
+    gem_int.finalize(ProviderDialect::GoogleGemini);
+    assert_eq!(
+        gem_int.out.provider_response_id.as_deref(),
+        Some("int_chain_1")
+    );
+    assert_eq!(gem_int.out.usage.input_tokens, 7);
+    assert!(gem_int.out.reasoning_blocks.iter().any(|b| matches!(
+        b,
+        ReasoningBlock::GeminiThought {
+            signature: Some(s),
+            ..
+        } if s == "sig_int_1"
+    )));
+
+    let mut anth = StreamState::default();
+    let anth_frame = r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"cited","citations":[{"type":"web_search_result_location","url":"https://example.org/doc","title":"Doc","cited_text":"quote"}]}}"#;
+    anth.handle_payload(
+        ProviderDialect::Anthropic,
+        anth_frame,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    anth.finalize(ProviderDialect::Anthropic);
+    assert_eq!(anth.out.full_text, "cited");
+    assert_eq!(anth.out.grounding.len(), 1);
+
+    let mut custom = StreamState::default();
+    let custom_frame = r#"{"choices":[{"index":0,"delta":{"content":"hi","annotations":[{"type":"url_citation","url":"https://docs.example/ref","title":"Ref"}]}}]}"#;
+    custom.handle_payload(
+        ProviderDialect::CustomOpenAi,
+        custom_frame,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    custom.finalize(ProviderDialect::CustomOpenAi);
+    assert_eq!(custom.out.full_text, "hi");
+    assert_eq!(custom.out.grounding.len(), 1);
+}
+
+#[test]
+fn openai_completed_unparseable_tool_calls_preserve_once_and_incomplete_drops() {
+    let bad_args = r#"{"path":"unterminated"#;
+
+    // 1. output_item.done followed by response.completed repeating the same call: preserved once.
+    let mut both = StreamState::default();
+    for frame in [
+        r#"{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_bad_1","name":"read"}}"#,
+        &json!({
+            "type": "response.output_item.done",
+            "output_index": 0,
+            "item": {
+                "type": "function_call",
+                "id": "fc_1",
+                "call_id": "call_bad_1",
+                "status": "completed",
+                "name": "read",
+                "arguments": bad_args,
+            }
+        })
+        .to_string(),
+        &json!({
+            "type": "response.completed",
+            "response": {
+                "id": "resp_1",
+                "status": "completed",
+                "output": [{
+                    "type": "function_call",
+                    "id": "fc_1",
+                    "call_id": "call_bad_1",
+                    "status": "completed",
+                    "name": "read",
+                    "arguments": bad_args,
+                }]
+            }
+        })
+        .to_string(),
+    ] {
+        both.handle_payload(ProviderDialect::OpenAi, frame, &mut |_| {}, &mut |_| {});
+    }
+    both.finalize(ProviderDialect::OpenAi);
+    assert!(!both.out.dropped_incomplete_tool_calls);
+    assert_eq!(both.out.tool_calls.len(), 1);
+    assert_eq!(
+        both.out
+            .tool_calls
+            .first()
+            .map(|c| c.arguments_json.as_str()),
+        Some(bad_args)
+    );
+
+    // 2. response.completed-only stream preserves unparseable completed function_call once.
+    let mut completed_only = StreamState::default();
+    let comp_frame = json!({
+        "type": "response.completed",
+        "response": {
+            "id": "resp_2",
+            "status": "completed",
+            "output": [{
+                "type": "function_call",
+                "id": "fc_2",
+                "call_id": "call_bad_2",
+                "status": "completed",
+                "name": "read",
+                "arguments": bad_args,
+            }]
+        }
+    })
+    .to_string();
+    completed_only.handle_payload(
+        ProviderDialect::OpenAi,
+        &comp_frame,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    completed_only.finalize(ProviderDialect::OpenAi);
+    assert!(!completed_only.out.dropped_incomplete_tool_calls);
+    assert_eq!(completed_only.out.tool_calls.len(), 1);
+    assert_eq!(
+        completed_only
+            .out
+            .tool_calls
+            .first()
+            .map(|c| c.arguments_json.as_str()),
+        Some(bad_args)
+    );
+
+    // 3. status: "incomplete" item is dropped even if response.completed arrives.
+    let mut incomplete = StreamState::default();
+    for frame in [
+        r#"{"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_3","call_id":"call_inc","name":"read"}}"#,
+        &json!({
+            "type": "response.function_call_arguments.delta",
+            "output_index": 0,
+            "delta": bad_args,
+        })
+        .to_string(),
+        &json!({
+            "type": "response.completed",
+            "response": {
+                "id": "resp_3",
+                "status": "completed",
+                "output": [{
+                    "type": "function_call",
+                    "id": "fc_3",
+                    "call_id": "call_inc",
+                    "status": "incomplete",
+                    "name": "read",
+                    "arguments": bad_args,
+                }]
+            }
+        })
+        .to_string(),
+    ] {
+        incomplete.handle_payload(ProviderDialect::OpenAi, frame, &mut |_| {}, &mut |_| {});
+    }
+    incomplete.finalize(ProviderDialect::OpenAi);
+    assert!(incomplete.out.dropped_incomplete_tool_calls);
+    assert_eq!(incomplete.out.tool_calls.len(), 0);
+
+    // 4. Valid non-object JSON arguments are still dropped with dropped_incomplete_tool_calls.
+    let mut non_obj = StreamState::default();
+    let non_obj_frame = json!({
+        "type": "response.output_item.done",
+        "output_index": 0,
+        "item": {
+            "type": "function_call",
+            "id": "fc_4",
+            "call_id": "call_arr",
+            "status": "completed",
+            "name": "read",
+            "arguments": "[1,2,3]",
+        }
+    })
+    .to_string();
+    non_obj.handle_payload(
+        ProviderDialect::OpenAi,
+        &non_obj_frame,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    non_obj.finalize(ProviderDialect::OpenAi);
+    assert!(non_obj.out.dropped_incomplete_tool_calls);
+    assert_eq!(non_obj.out.tool_calls.len(), 0);
+}

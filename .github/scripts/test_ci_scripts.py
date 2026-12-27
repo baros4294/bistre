@@ -53,6 +53,14 @@ def _make_valid_manifest(
             "sha256": _sha256_bytes(payload),
             "size_bytes": len(payload),
         }
+    sbom_lines: list[str] = []
+    for sbom_name in verify_release_manifest.expected_sbom_filenames(tag):
+        sbom_payload = json.dumps({"bomFormat": "CycloneDX", "specVersion": "1.5", "components": []}).encode("utf-8")
+        (dist_dir / sbom_name).write_bytes(sbom_payload)
+        sbom_lines.append(f"{_sha256_bytes(sbom_payload)}  {sbom_name}")
+    (dist_dir / verify_release_manifest.SBOM_CHECKSUMS_FILENAME).write_text(
+        "\n".join(sbom_lines) + "\n", encoding="utf-8"
+    )
     return {
         "format": 2,
         "semver": tag.lstrip("v"),
@@ -328,19 +336,23 @@ class CiPlannerTests(unittest.TestCase):
         plan_job = ci_text.split("  plan:\n", 1)[1].split("  guard-and-lint:\n", 1)[0]
         self.assertIn("android_clippy: ${{ steps.plan.outputs.android_clippy }}", plan_job)
 
-        rust_lint_job = ci_text.split("  rust-lint:\n", 1)[1].split("  rust-test:\n", 1)[0]
-        self.assertIn("needs.plan.outputs.android_clippy == 'true'", rust_lint_job)
-        self.assertIn("x86_64-linux-android", rust_lint_job)
-        self.assertIn("x86_64-linux-android29-clang", rust_lint_job)
-        self.assertIn("AR_x86_64_linux_android", rust_lint_job)
-        self.assertIn("CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER", rust_lint_job)
-        self.assertIn("provision-android-sdk.sh", rust_lint_job)
+        rust_lint_android_job = ci_text.split("  rust-lint-android:\n", 1)[1].split("  rust-lint-windows:\n", 1)[0]
+        self.assertIn("if: needs.plan.outputs.android_clippy == 'true'", rust_lint_android_job)
+        self.assertIn("components: clippy", rust_lint_android_job)
+        self.assertIn("target: x86_64-linux-android", rust_lint_android_job)
+        self.assertIn("cache-shared-key: rust-lint-android-v1-ubuntu-24.04", rust_lint_android_job)
+        self.assertIn("android-sdk-v3-", rust_lint_android_job)
+        self.assertNotIn("actions/cache/save@", rust_lint_android_job)
+        self.assertIn("x86_64-linux-android29-clang", rust_lint_android_job)
+        self.assertIn("AR_x86_64_linux_android", rust_lint_android_job)
+        self.assertIn("CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER", rust_lint_android_job)
+        self.assertIn("provision-android-sdk.sh", rust_lint_android_job)
         self.assertIn(
             "cargo clippy --locked --target x86_64-linux-android -p bistre-crypto -p bistre-core -p bistre-ffi --features bistre-ffi/in-process-engine -- -D warnings",
-            rust_lint_job,
+            rust_lint_android_job,
         )
-        self.assertIn('run_par_gate "clippy_android" "Android Rust Clippy (x86_64)"', rust_lint_job)
-        self.assertIn('emit_par "clippy_android"', rust_lint_job)
+        self.assertIn('run_par_gate "clippy_android" "Android Rust Clippy (x86_64)"', rust_lint_android_job)
+        self.assertIn('emit_par "clippy_android"', rust_lint_android_job)
 
         emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
         self.assertNotIn("Run Clippy for Android code paths (x86_64)", emu_job)
@@ -728,6 +740,32 @@ class VerifyReleaseManifestTests(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, pattern):
                     verify_release_manifest.verify_pre_sign(mpath, dist, "v2.8.0", "baros4294/bistre", now_ms=now_ms)
 
+    def test_verify_pre_sign_fails_closed_when_sbom_or_checksum_missing(self) -> None:
+        now_ms = 1_700_000_000_000
+        for remove_name in (
+            *verify_release_manifest.expected_sbom_filenames("v2.8.0"),
+            verify_release_manifest.SBOM_CHECKSUMS_FILENAME,
+        ):
+            with tempfile.TemporaryDirectory() as td:
+                root = pathlib.Path(td)
+                dist = root / "dist"
+                dist.mkdir()
+                mpath = root / "manifest.json"
+                mpath.write_text(json.dumps(_make_valid_manifest(dist)), encoding="utf-8")
+                (dist / remove_name).unlink()
+                with self.assertRaisesRegex(SystemExit, "missing from dist/"):
+                    verify_release_manifest.verify_pre_sign(mpath, dist, "v2.8.0", "baros4294/bistre", now_ms=now_ms)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            dist = root / "dist"
+            dist.mkdir()
+            mpath = root / "manifest.json"
+            mpath.write_text(json.dumps(_make_valid_manifest(dist)), encoding="utf-8")
+            (dist / "bistre-v2.8.0-daemon.cdx.json").write_text('{"tampered": true}', encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "SBOM sha256 mismatch"):
+                verify_release_manifest.verify_pre_sign(mpath, dist, "v2.8.0", "baros4294/bistre", now_ms=now_ms)
+
     def test_verify_post_sign_stub_minisign_args_and_failure(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
@@ -789,6 +827,26 @@ def _extract_yaml_block(workflow_text: str, key: str) -> dict[str, str]:
     return entries
 
 
+def _make_stub_pr(
+    number: int,
+    head_ref: str = "stitch/test-pr",
+    head_sha: str = "abc1234",
+    author: str = "bot",
+    draft: bool = False,
+    state: str = "open",
+    base_ref: str = "main",
+    head_repo: str = "baros4294/bistre",
+) -> dict[str, object]:
+    return {
+        "number": number,
+        "state": state,
+        "draft": draft,
+        "base": {"ref": base_ref},
+        "head": {"ref": head_ref, "sha": head_sha, "repo": {"full_name": head_repo}},
+        "user": {"login": author},
+    }
+
+
 def _run_automerge_with_stub_gh(
     script: str,
     automerge_token: str,
@@ -798,7 +856,15 @@ def _run_automerge_with_stub_gh(
     api_checks_outcomes: list[tuple[int, str]] | None = None,
     workflow_run_outcomes: list[tuple[int, str]] | None = None,
     head_ref: str = "stitch/test-pr",
+    author: str = "bot",
+    token_owner: str = "baros4294",
     check: bool = True,
+    input_pr: str = "42",
+    event_name: str = "workflow_dispatch",
+    pulls_passes: list[list[list[dict[str, object]]]] | None = None,
+    check_runs_by_sha: dict[str, int] | None = None,
+    merge_outcomes_by_pr: dict[str, list[tuple[int, str]]] | None = None,
+    max_passes: int | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
@@ -807,9 +873,12 @@ def _run_automerge_with_stub_gh(
         outcomes_path.write_text(
             json.dumps({
                 "pr_merge": merge_outcomes or [],
+                "pr_merge_by_pr": merge_outcomes_by_pr or {},
                 "api_pull": api_pull_outcomes or [],
                 "api_checks": api_checks_outcomes or [],
                 "workflow_run": workflow_run_outcomes or [],
+                "pulls_passes": pulls_passes or [],
+                "check_runs_by_sha": check_runs_by_sha or {},
             }),
             encoding="utf-8",
         )
@@ -827,31 +896,58 @@ def _run_automerge_with_stub_gh(
             "        'automerge_token': os.environ.get('AUTOMERGE_TOKEN'),\n"
             "        'fallback_token': os.environ.get('GITHUB_FALLBACK_TOKEN'),\n"
             "    }) + '\\n')\n"
-            "def pop_outcome(key):\n"
+            "def pop_outcome(key, subkey=None):\n"
             "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
-            "    queue = data.get(key, [])\n"
+            "    if subkey is not None:\n"
+            "        bucket = data.get(key, {})\n"
+            "        queue = bucket.get(subkey, [])\n"
+            "    else:\n"
+            "        queue = data.get(key, [])\n"
             "    if not queue:\n"
             "        return\n"
             "    rc, msg = queue.pop(0)\n"
-            "    data[key] = queue\n"
+            "    if subkey is not None:\n"
+            "        bucket[subkey] = queue\n"
+            "        data[key] = bucket\n"
+            "    else:\n"
+            "        data[key] = queue\n"
             "    outcomes_path.write_text(json.dumps(data), encoding='utf-8')\n"
             "    if msg:\n"
             "        (sys.stderr if rc else sys.stdout).write(msg + '\\n')\n"
             "    if rc:\n"
             "        sys.exit(rc)\n"
-            "if args[:1] == ['api'] and '/pulls/42' in args[1]:\n"
+            "api_path = next((a for a in args[1:] if not a.startswith('-')), '') if args[:1] == ['api'] else ''\n"
+            "if args[:1] == ['api'] and '/pulls/42' in api_path:\n"
             "    pop_outcome('api_pull')\n"
             "    print(json.dumps({\n"
             "        'number': 42, 'state': 'open', 'draft': False,\n"
             "        'base': {'ref': 'main'},\n"
             f"        'head': {{'ref': {head_ref!r}, 'sha': 'abc1234', 'repo': {{'full_name': 'baros4294/bistre'}}}},\n"
-            "        'user': {'login': 'bot'},\n"
+            f"        'user': {{'login': {author!r}}},\n"
             "    }))\n"
-            "elif args[:1] == ['api'] and '/check-runs' in args[1]:\n"
+            "elif args[:1] == ['api'] and '/pulls?' in api_path:\n"
+            "    pop_outcome('api_pull')\n"
+            "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    passes = data.get('pulls_passes', [])\n"
+            "    pages = passes.pop(0) if passes else [[]]\n"
+            "    data['pulls_passes'] = passes\n"
+            "    outcomes_path.write_text(json.dumps(data), encoding='utf-8')\n"
+            "    for page in pages:\n"
+            "        print(json.dumps(page))\n"
+            "elif args[:2] == ['api', 'user']:\n"
+            f"    print({token_owner!r})\n"
+            "elif args[:1] == ['api'] and '/check-runs' in api_path:\n"
             "    pop_outcome('api_checks')\n"
-            "    print('1')\n"
+            "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    sha = api_path.split('/commits/', 1)[1].split('/check-runs', 1)[0]\n"
+            "    print(str(data.get('check_runs_by_sha', {}).get(sha, 1)))\n"
             "elif args[:2] == ['pr', 'merge']:\n"
-            "    pop_outcome('pr_merge')\n"
+            "    pr_id = args[2] if len(args) > 2 else ''\n"
+            "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    if pr_id in data.get('pr_merge_by_pr', {}):\n"
+            "        pop_outcome('pr_merge_by_pr', pr_id)\n"
+            "    else:\n"
+            "        pop_outcome('pr_merge')\n"
             "elif args[:2] == ['workflow', 'run']:\n"
             "    pop_outcome('workflow_run')\n",
             encoding="utf-8",
@@ -864,11 +960,13 @@ def _run_automerge_with_stub_gh(
             "GITHUB_FALLBACK_TOKEN": fallback_token,
             "AUTOMERGE_RETRY_DELAY_SECONDS": "0",
             "REPO": "baros4294/bistre",
-            "EVENT_NAME": "workflow_dispatch",
-            "INPUT_PR": "42",
+            "EVENT_NAME": event_name,
+            "INPUT_PR": input_pr,
             "RUN_SHA": "",
             "RUN_BRANCH": "",
         }
+        if max_passes is not None:
+            env["AUTOMERGE_MAX_PASSES"] = str(max_passes)
         proc = subprocess.run(["bash", "-c", script], env=env, check=check, capture_output=True, text=True)
         calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
         return proc, calls
@@ -1016,6 +1114,164 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertEqual(rejected_proc.returncode, 0)
         self.assertIn("is not in automerge allowlist; skipping.", rejected_proc.stdout)
         self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in rejected_calls))
+
+    def test_automerge_drains_burst_fifo_across_pages_and_dispatches_ci_once(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        page1 = [
+            _make_stub_pr(105, "dependabot/cargo/serde-1.0", "sha105", author="dependabot[bot]"),
+            _make_stub_pr(102, "stitch/draft-pr", "sha102", draft=True),
+            _make_stub_pr(101, "stitch/first-pr", "sha101"),
+            _make_stub_pr(104, "stitch/fork-pr", "sha104", head_repo="other/bistre"),
+        ]
+        page2 = [
+            _make_stub_pr(106, "feature/manual", "sha106"),
+            _make_stub_pr(107, "stitch/pending-ci", "sha107"),
+            _make_stub_pr(103, "chore/sync-goldens-a1b2c3d", "sha103"),
+        ]
+        proc, calls = _run_automerge_with_stub_gh(
+            script,
+            "",
+            "ghs_fallback_token",
+            input_pr="",
+            event_name="workflow_run",
+            pulls_passes=[[page1, page2], [[]]],
+            check_runs_by_sha={"sha107": 0},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        list_calls = [c["args"] for c in calls if c["args"][:1] == ["api"] and any("/pulls?" in a for a in c["args"])]
+        self.assertEqual(len(list_calls), 2)
+        self.assertTrue(all("--paginate" in args for args in list_calls))
+        merged = [(c["args"][2], c["args"][-1]) for c in calls if c["args"][:2] == ["pr", "merge"]]
+        self.assertEqual(merged, [("101", "sha101"), ("103", "sha103"), ("105", "sha105")])
+        reviews = [c["args"][2] for c in calls if c["args"][:2] == ["pr", "review"]]
+        self.assertEqual(reviews, ["105"])
+        ci_dispatches = [c["args"] for c in calls if c["args"][:2] == ["workflow", "run"]]
+        self.assertEqual(ci_dispatches, [["workflow", "run", "ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]])
+
+    def test_automerge_isolates_per_pr_conflict_and_merges_remaining(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        pr_conflict = _make_stub_pr(201, "stitch/conflicted", "sha201")
+        pr_ok_1 = _make_stub_pr(202, "stitch/healthy-1", "sha202")
+        pr_ok_2 = _make_stub_pr(203, "stitch/healthy-2", "sha203")
+
+        proc, calls = _run_automerge_with_stub_gh(
+            script,
+            "",
+            "ghs_fallback_token",
+            input_pr="",
+            event_name="workflow_run",
+            pulls_passes=[[[pr_conflict, pr_ok_1, pr_ok_2]], [[pr_conflict]]],
+            merge_outcomes_by_pr={
+                "201": [(1, "GraphQL: Pull Request is not mergeable (mergePullRequest)")],
+            },
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("#201", proc.stderr)
+        merge_prs = [c["args"][2] for c in calls if c["args"][:2] == ["pr", "merge"]]
+        self.assertEqual(merge_prs, ["201", "202", "203"])
+        ci_dispatches = [c["args"] for c in calls if c["args"][:2] == ["workflow", "run"]]
+        self.assertEqual(len(ci_dispatches), 1)
+
+    def test_automerge_trailing_requery_merges_newly_arrived_pr(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        pr1 = _make_stub_pr(301, "stitch/pass1", "sha301")
+        pr2 = _make_stub_pr(302, "stitch/not-green-yet", "sha302")
+        pr3 = _make_stub_pr(303, "stitch/arrived-pass2", "sha303")
+
+        proc, calls = _run_automerge_with_stub_gh(
+            script,
+            "ghp_custom_token",
+            "ghs_fallback_token",
+            input_pr="",
+            event_name="workflow_run",
+            pulls_passes=[[[pr1, pr2]], [[pr3]], [[]]],
+            check_runs_by_sha={"sha302": 0},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        merge_prs = [c["args"][2] for c in calls if c["args"][:2] == ["pr", "merge"]]
+        self.assertEqual(merge_prs, ["301", "303"])
+        self.assertFalse(any(c["args"][:2] == ["workflow", "run"] for c in calls))
+
+    def test_trigger_automerge_dispatches_queue_drain_without_pr_number(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        trigger_idx = ci_text.index("  trigger-automerge:")
+        trigger_block = ci_text[trigger_idx:]
+        self.assertIn('gh workflow run automerge.yml --repo "$REPO" --ref main', trigger_block)
+        self.assertNotIn('-f "pr_number=', trigger_block)
+
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+        proc, calls = _run_automerge_with_stub_gh(
+            script,
+            "",
+            "ghs_fallback_token",
+            input_pr="",
+            event_name="workflow_dispatch",
+            pulls_passes=[[[]]],
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in calls))
+        self.assertFalse(any(c["args"][:2] == ["workflow", "run"] for c in calls))
+
+    def test_automerge_accepts_release_train_branch_for_bot_and_token_owner(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        bot_proc, bot_calls = _run_automerge_with_stub_gh(
+            script, "", "ghs_fallback_token", head_ref="chore/release-train", author="github-actions[bot]"
+        )
+        self.assertEqual(bot_proc.returncode, 0)
+        self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in bot_calls))
+
+        owner_proc, owner_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token", head_ref="chore/release-train", author="baros4294", token_owner="baros4294"
+        )
+        self.assertEqual(owner_proc.returncode, 0)
+        self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in owner_calls))
+
+        stranger_proc, stranger_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token", head_ref="chore/release-train", author="untrusted-user", token_owner="baros4294"
+        )
+        self.assertEqual(stranger_proc.returncode, 0)
+        self.assertIn("is not in automerge allowlist; skipping.", stranger_proc.stdout)
+        self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in stranger_calls))
+
+    def test_release_train_and_cyclonedx_sbom_workflows_enforce_invariants(self) -> None:
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertIn("  sbom-cyclonedx:\n", release_text)
+        sbom_job = release_text.split("  sbom-cyclonedx:\n", 1)[1].split("  prepare-ota-manifest:\n", 1)[0]
+        self.assertIn("needs: [ci]", sbom_job)
+        self.assertIn("contents: read", sbom_job)
+        self.assertIn("id-token: write", sbom_job)
+        self.assertIn("attestations: write", sbom_job)
+        self.assertNotIn("${{ secrets.", sbom_job)
+        self.assertIn("bistre-ffi:bistre-sbom-default:engine-ipc:20", sbom_job)
+        self.assertIn("bistre-ffi:bistre-sbom-android:engine-android:50", sbom_job)
+        self.assertIn("bistre-daemon:bistre-sbom-default:daemon:50", sbom_job)
+        self.assertIn("sha256sums-sbom.txt", sbom_job)
+        self.assertIn("actions/attest-build-provenance@", sbom_job)
+        self.assertIn("name: bistre-sbom", sbom_job)
+
+        prepare_ota_job = release_text.split("  prepare-ota-manifest:\n", 1)[1].split("  sign-and-publish:\n", 1)[0]
+        self.assertIn("sbom-cyclonedx", prepare_ota_job)
+
+        train_text = (REPO_ROOT / ".github/workflows/release-train.yml").read_text(encoding="utf-8")
+        self.assertNotIn("\u2014", train_text)
+        self.assertIn("permissions: {}", train_text)
+        self.assertIn("schedule:", train_text)
+        self.assertIn("workflow_dispatch:", train_text)
+        self.assertIn("workflow_run:", train_text)
+        self.assertIn('RELEASE_BRANCH="chore/release-train"', train_text)
+        self.assertIn("bistre-tool release-prepare", train_text)
+        self.assertIn("AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}", train_text)
+        self.assertIn("gh workflow run ci.yml", train_text)
 
 
 class AndroidEmulatorPerfTests(unittest.TestCase):
@@ -2241,8 +2497,8 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                 prefix_writers.setdefault(prefix, []).append(job)
 
         self.assertEqual(prefix_writers.get("bistre-tool-bin-v1-"), ["guard-and-lint"])
-        self.assertEqual(prefix_writers.get("bistre-ffi-debug-v2-"), ["flutter-test"])
-        self.assertEqual(prefix_writers.get("mingw-debs-v1-"), ["rust-lint"])
+        self.assertEqual(prefix_writers.get("bistre-ffi-debug-v2-"), ["rust-test"])
+        self.assertEqual(prefix_writers.get("mingw-debs-v1-"), ["rust-lint-windows-cross"])
         self.assertEqual(prefix_writers.get("mold-valgrind-debs-v1-"), ["rust-bench-stress"])
 
         for prefix, writers in prefix_writers.items():
@@ -2346,26 +2602,50 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertNotIn("crates/bistre-storage/**", expected_hash_inputs)
         self.assertNotIn("crates/bistre-daemon/**", expected_hash_inputs)
 
+        plan_job = ci_text.split("  plan:\n", 1)[1].split("  guard-and-lint:\n", 1)[0]
+        rust_test_job = ci_text.split("  rust-test:\n", 1)[1].split("  ffi-roundtrip:\n", 1)[0]
+        build_ffi_job = ci_text.split("  build-ffi-debug:\n", 1)[1].split("  flutter-test:\n", 1)[0]
         flutter_test_job = ci_text.split("  flutter-test:\n", 1)[1].split("  flutter-goldens:\n", 1)[0]
         flutter_goldens_job = ci_text.split("  flutter-goldens:\n", 1)[1].split("  flutter-desktop:\n", 1)[0]
+        ci_gate_job = ci_text.split("  ci-gate:\n", 1)[1].split("  prune-caches:\n", 1)[0]
+
+        key_pattern = (
+            r"key:\s*bistre-ffi-debug-v2-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*env\.RUST_VERSION\s*\}\}-\$\{\{\s*hashFiles\(([^)]+)\)\s*\}\}"
+        )
+
+        # plan probes bistre-ffi-debug-v2 read-only when flutter is planned and exposes ffi_cache_hit.
+        self.assertIn("ffi_cache_hit:", plan_job)
+        self.assertIn("if: steps.plan.outputs.flutter == 'true'", plan_job)
+        self.assertIn("lookup-only: true", plan_job)
+        self.assertNotIn("actions/cache/save@", plan_job)
+
+        # rust-test Linux shard 1 is the sole writer of bistre-ffi-debug-v2 on non-PR main runs.
+        self.assertIn("lookup-only: true", rust_test_job)
+        self.assertIn("needs.plan.outputs.pr_scoped_dispatch != 'true'", rust_test_job)
+        self.assertIn("cargo build --locked -p bistre-ffi", rust_test_job)
+        self.assertIn("actions/cache/save@", rust_test_job)
+        self.assertIn(
+            'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"',
+            rust_test_job,
+        )
+
         for job_name, job_text, expected_key_count in (
-            ("flutter-test", flutter_test_job, 2),
+            ("plan", plan_job, 1),
+            ("rust-test", rust_test_job, 2),
+            ("flutter-test", flutter_test_job, 1),
             ("flutter-goldens", flutter_goldens_job, 1),
         ):
             self.assertIn(
                 "path: target/debug/libbistre_ffi.so",
                 job_text,
-                f"{job_name} must provision target/debug/libbistre_ffi.so for parseMarkdownAstJsonOrNull",
+                f"{job_name} must reference target/debug/libbistre_ffi.so",
             )
             self.assertNotIn(
                 "bistre-ffi-debug-v1-",
                 job_text,
                 f"{job_name} must retire broad bistre-ffi-debug-v1- cache key",
             )
-            key_matches = re.findall(
-                r"key:\s*bistre-ffi-debug-v2-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*env\.RUST_VERSION\s*\}\}-\$\{\{\s*hashFiles\(([^)]+)\)\s*\}\}",
-                job_text,
-            )
+            key_matches = re.findall(key_pattern, job_text)
             self.assertEqual(
                 len(key_matches),
                 expected_key_count,
@@ -2379,36 +2659,71 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                     expected_hash_inputs,
                     f"{job_name} bistre-ffi-debug-v2 hashFiles must match bistre-ffi default Linux workspace deps",
                 )
-            self.assertIn(
-                "cargo build --locked -p bistre-ffi",
+
+        # build-ffi-debug compiles libbistre_ffi.so once on cache miss and uploads a 1-day artifact.
+        self.assertIn("needs: [plan]", build_ffi_job)
+        self.assertIn(
+            "if: needs.plan.outputs.flutter == 'true' && needs.plan.outputs.ffi_cache_hit != 'true'",
+            build_ffi_job,
+        )
+        self.assertIn("key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04", build_ffi_job)
+        self.assertIn("cache-shared-key: rust-fortress-v4-ubuntu-24.04", build_ffi_job)
+        self.assertIn('cache-save-if: "false"', build_ffi_job)
+        self.assertIn(
+            'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"',
+            build_ffi_job,
+        )
+        self.assertIn("cargo build --locked -p bistre-ffi", build_ffi_job)
+        self.assertIn("actions/upload-artifact@", build_ffi_job)
+        self.assertIn("name: bistre-ffi-debug-linux", build_ffi_job)
+        self.assertIn("path: target/debug/libbistre_ffi.so", build_ffi_job)
+        self.assertIn("retention-days: 1", build_ffi_job)
+        self.assertNotIn("actions/cache/save@", build_ffi_job)
+
+        # flutter-test and flutter-goldens fan out from build-ffi-debug or restore cache with no Rust fallback.
+        for job_name, job_text in (
+            ("flutter-test", flutter_test_job),
+            ("flutter-goldens", flutter_goldens_job),
+        ):
+            self.assertIn("needs: [plan, build-ffi-debug]", job_text)
+            self.assertIn("needs.build-ffi-debug.result == 'success'", job_text)
+            self.assertIn("needs.build-ffi-debug.result == 'skipped'", job_text)
+            self.assertIn("actions/download-artifact@", job_text)
+            self.assertIn("name: bistre-ffi-debug-linux", job_text)
+            self.assertNotIn(
+                "./.github/actions/setup-rust",
                 job_text,
-                f"{job_name} must build libbistre_ffi.so on cache miss",
+                f"{job_name} must not install Rust toolchain fallback",
             )
-            self.assertIn(
-                "cache-shared-key: rust-fortress-v4-ubuntu-24.04",
+            self.assertNotIn(
+                "cargo build",
                 job_text,
-                f"{job_name} must reuse rust-fortress-v4-ubuntu-24.04 read-only on cache miss",
+                f"{job_name} must not compile libbistre_ffi.so inline",
             )
-            self.assertIn(
-                'cache-save-if: "false"',
+            self.assertNotIn(
+                "mold-debs-v1-",
                 job_text,
-                f"{job_name} must keep fallback Rust cargo cache read-only",
+                f"{job_name} must not install mold fallback",
             )
-            self.assertIn(
-                'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"',
+            self.assertNotIn(
+                "rust-fortress-v4-ubuntu-24.04",
                 job_text,
-                f"{job_name} must align mold linker flags with rust-fortress-v4-ubuntu-24.04",
-            )
-            self.assertIn(
-                "key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04",
-                job_text,
-                f"{job_name} must restore cached mold packages on cache miss",
+                f"{job_name} must not restore Rust cargo cache fallback",
             )
 
         self.assertIn('BISTRE_EXCLUDE_FFI: "1"', flutter_test_job)
         self.assertIn("--exclude-tags ffi", flutter_test_job)
 
-        ffi_roundtrip_job = ci_text.split("  ffi-roundtrip:\n", 1)[1].split("  flutter-test:\n", 1)[0]
+        # ci-gate enforces and summarizes build-ffi-debug when planned.
+        self.assertIn("- build-ffi-debug", ci_gate_job)
+        self.assertIn(
+            "PLAN_BUILD_FFI_DEBUG: ${{ needs.plan.outputs.flutter == 'true' && needs.plan.outputs.ffi_cache_hit != 'true' }}",
+            ci_gate_job,
+        )
+        self.assertIn('optional build-ffi-debug "$PLAN_BUILD_FFI_DEBUG" "$RES_BUILD_FFI_DEBUG"', ci_gate_job)
+        self.assertIn('("build-ffi-debug", os.environ.get("PLAN_BUILD_FFI_DEBUG") == "true"', ci_gate_job)
+
+        ffi_roundtrip_job = ci_text.split("  ffi-roundtrip:\n", 1)[1].split("  build-ffi-debug:\n", 1)[0]
         self.assertIn("ffi_roundtrip_test.dart", ffi_roundtrip_job)
 
     def test_prune_caches_and_release_workflow_cache_hygiene(self) -> None:
@@ -2444,40 +2759,93 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
 
     def test_ci_workflow_optimizations_preserve_gates(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        rust_lint_job = ci_text.split("  rust-lint:\n", 1)[1].split("  rust-test:\n", 1)[0]
-        self.assertIn("components: ${{ runner.os == 'Linux' && 'rustfmt,clippy' || 'clippy' }}", rust_lint_job)
-        self.assertIn("if: runner.os == 'Linux'", rust_lint_job)
-        self.assertIn("cache-shared-key: rust-lint-v3-${{ matrix.os }}", rust_lint_job)
-        self.assertIn('cache-workspace-crates: "false"', rust_lint_job)
-        self.assertIn("key: mingw-debs-v1-${{ runner.os }}-ubuntu-24.04", rust_lint_job)
-        self.assertIn("path: ~/.cache/bistre-mingw-debs", rust_lint_job)
-        self.assertIn('sudo dpkg -i "${mingw_dir}/"*.deb', rust_lint_job)
-        self.assertIn("WARM_WINDOWS_CROSS_CACHE:", rust_lint_job)
+        self.assertNotIn("  rust-lint:\n", ci_text)
+        self.assertNotIn("rust-lint-v3-", ci_text)
+
+        rust_lint_linux_job = ci_text.split("  rust-lint-linux:\n", 1)[1].split("  rust-lint-windows-cross:\n", 1)[0]
+        self.assertIn("if: needs.plan.outputs.rust_linux == 'true'", rust_lint_linux_job)
+        self.assertIn("runs-on: ubuntu-24.04", rust_lint_linux_job)
+        self.assertIn("components: rustfmt,clippy", rust_lint_linux_job)
+        self.assertIn("cache-shared-key: rust-lint-linux-v1-ubuntu-24.04", rust_lint_linux_job)
+        self.assertIn('cache-workspace-crates: "false"', rust_lint_linux_job)
+        self.assertIn("install-tools: cargo-deny@0.22.0", rust_lint_linux_job)
+        self.assertIn('run_par_gate "rust_fmt" "Rust Format"', rust_lint_linux_job)
+        self.assertIn('run_par_gate "cargo_deny" "Cargo Deny"', rust_lint_linux_job)
+        self.assertIn('run_par_gate "crate_bounds" "Crate Boundaries"', rust_lint_linux_job)
+        self.assertIn('run_par_gate "ffi_iso" "FFI Isolation Gate"', rust_lint_linux_job)
+        self.assertIn('run_par_gate "clippy_ws" "Clippy (Workspace)"', rust_lint_linux_job)
+        self.assertIn('run_par_gate "clippy_ffi" "Clippy (FFI In-Process)"', rust_lint_linux_job)
+        self.assertIn('run_par_gate "heavy_tests_check" "Heavy Tests Check"', rust_lint_linux_job)
+        self.assertIn("cargo check --locked --tests", rust_lint_linux_job)
+        self.assertIn('emit_par "heavy_tests_check"', rust_lint_linux_job)
+        self.assertIn("not impacted", rust_lint_linux_job)
+        self.assertNotIn("mingw-debs", rust_lint_linux_job)
+        self.assertNotIn("x86_64-pc-windows-gnu", rust_lint_linux_job)
+        self.assertNotIn("x86_64-linux-android", rust_lint_linux_job)
+        self.assertNotIn("android-sdk-v3", rust_lint_linux_job)
+
+        rust_lint_win_cross_job = ci_text.split("  rust-lint-windows-cross:\n", 1)[1].split("  rust-lint-android:\n", 1)[0]
+        self.assertIn("runs-on: ubuntu-24.04", rust_lint_win_cross_job)
+        self.assertIn("components: clippy", rust_lint_win_cross_job)
+        self.assertIn("target: x86_64-pc-windows-gnu", rust_lint_win_cross_job)
+        self.assertIn("cache-shared-key: rust-lint-win-cross-v1-ubuntu-24.04", rust_lint_win_cross_job)
+        self.assertIn('cache-workspace-crates: "false"', rust_lint_win_cross_job)
+        self.assertIn("key: mingw-debs-v1-${{ runner.os }}-ubuntu-24.04", rust_lint_win_cross_job)
+        self.assertIn("path: ~/.cache/bistre-mingw-debs", rust_lint_win_cross_job)
+        self.assertIn('sudo dpkg -i "${mingw_dir}/"*.deb', rust_lint_win_cross_job)
+        self.assertIn("WARM_WINDOWS_CROSS_CACHE:", rust_lint_win_cross_job)
         self.assertIn(
             "cargo check --locked --target x86_64-pc-windows-gnu --workspace --all-targets",
-            rust_lint_job,
+            rust_lint_win_cross_job,
         )
         self.assertIn(
             "cargo check --locked --target x86_64-pc-windows-gnu -p bistre-ffi --all-targets --features in-process-engine",
-            rust_lint_job,
+            rust_lint_win_cross_job,
         )
-        self.assertIn('run_par_gate "heavy_tests_check" "Heavy Tests Check"', rust_lint_job)
-        self.assertIn("cargo check --locked --tests", rust_lint_job)
-        self.assertIn('emit_par "heavy_tests_check"', rust_lint_job)
-        self.assertIn("not impacted", rust_lint_job)
-        self.assertIn("Linux only", rust_lint_job)
-        self.assertIn("x86_64-pc-windows-gnu", rust_lint_job)
-        self.assertIn("needs.plan.outputs.rust_windows != 'true'", rust_lint_job)
-        self.assertIn("gcc-mingw-w64-x86-64-win32", rust_lint_job)
+        self.assertIn("needs.plan.outputs.rust_windows != 'true'", rust_lint_win_cross_job)
+        self.assertIn("gcc-mingw-w64-x86-64-win32", rust_lint_win_cross_job)
         self.assertIn(
             'cargo clippy --locked --target x86_64-pc-windows-gnu "${clippy_pkg_args[@]}" --all-targets -- -D warnings',
-            rust_lint_job,
+            rust_lint_win_cross_job,
         )
-        save_if_line = next(
-            line for line in rust_lint_job.splitlines() if "cache-save-if:" in line
-        )
-        self.assertIn("github.ref == 'refs/heads/main'", save_if_line)
-        self.assertNotIn("pull_request", save_if_line)
+        self.assertIn('run_par_gate "clippy_win_ffi"', rust_lint_win_cross_job)
+
+        rust_lint_android_job = ci_text.split("  rust-lint-android:\n", 1)[1].split("  rust-lint-windows:\n", 1)[0]
+        self.assertIn("runs-on: ubuntu-24.04", rust_lint_android_job)
+        self.assertIn("cache-shared-key: rust-lint-android-v1-ubuntu-24.04", rust_lint_android_job)
+        self.assertIn('cache-workspace-crates: "false"', rust_lint_android_job)
+
+        rust_lint_windows_job = ci_text.split("  rust-lint-windows:\n", 1)[1].split("  rust-test:\n", 1)[0]
+        self.assertIn("if: needs.plan.outputs.rust_windows == 'true'", rust_lint_windows_job)
+        self.assertIn("runs-on: windows-2025", rust_lint_windows_job)
+        self.assertIn("components: clippy", rust_lint_windows_job)
+        self.assertIn("cache-shared-key: rust-lint-windows-v1-windows-2025", rust_lint_windows_job)
+        self.assertIn('cache-workspace-crates: "false"', rust_lint_windows_job)
+        self.assertIn('run_par_gate "clippy_ws" "Clippy (Workspace)"', rust_lint_windows_job)
+        self.assertIn('run_par_gate "clippy_ffi" "Clippy (FFI In-Process)"', rust_lint_windows_job)
+
+        for job_label, job_text in (
+            ("rust-lint-linux", rust_lint_linux_job),
+            ("rust-lint-windows-cross", rust_lint_win_cross_job),
+            ("rust-lint-android", rust_lint_android_job),
+            ("rust-lint-windows", rust_lint_windows_job),
+        ):
+            save_if_line = next(
+                line for line in job_text.splitlines() if "cache-save-if:" in line
+            )
+            self.assertIn("github.ref == 'refs/heads/main'", save_if_line, job_label)
+            self.assertNotIn("pull_request", save_if_line, job_label)
+
+        ci_gate_job = ci_text.split("  ci-gate:\n", 1)[1].split("  prune-caches:\n", 1)[0]
+        for lint_job in (
+            "rust-lint-linux",
+            "rust-lint-windows-cross",
+            "rust-lint-android",
+            "rust-lint-windows",
+        ):
+            self.assertIn(f"- {lint_job}\n", ci_gate_job)
+            self.assertIn(f"optional {lint_job} ", ci_gate_job)
+            self.assertIn(f'("{lint_job}",', ci_gate_job)
 
         rust_test_job = ci_text.split("  rust-test:\n", 1)[1].split("  ffi-roundtrip:\n", 1)[0]
         self.assertNotIn("Compile Heavy Tests", rust_test_job)

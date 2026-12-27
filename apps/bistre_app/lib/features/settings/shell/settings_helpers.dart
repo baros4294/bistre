@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_settings_section.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -363,6 +364,13 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
   final FocusNode subpageHeadingFocus = FocusNode();
   P? activeSubpage;
   int _hubNavSeq = -1;
+  int _hubTransitionGen = 0;
+  bool _hubNavBack = false;
+
+  /// Horizontal slide offset for GPU-composited subpage transitions (zero on initial mount).
+  Offset get hubTransitionOffset => _hubTransitionGen == 0
+      ? Offset.zero
+      : (_hubNavBack ? const Offset(-0.04, 0) : const Offset(0.04, 0));
 
   FolioController get hubController;
   SettingsTab get hubTab;
@@ -379,14 +387,22 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
 
   void openSubpage(P page) {
     if (activeSubpage == page) return;
-    setState(() => activeSubpage = page);
+    setState(() {
+      _hubNavBack = false;
+      _hubTransitionGen++;
+      activeSubpage = page;
+    });
     scrollHubTop();
     restoreFocusNextFrame(subpageHeadingFocus);
   }
 
   void closeSubpage() {
     if (activeSubpage == null) return;
-    setState(() => activeSubpage = null);
+    setState(() {
+      _hubNavBack = true;
+      _hubTransitionGen++;
+      activeSubpage = null;
+    });
     scrollHubTop();
   }
 
@@ -410,7 +426,11 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
     if (fromInit) {
       activeSubpage = next;
     } else if (mounted) {
-      setState(() => activeSubpage = next);
+      setState(() {
+        _hubNavBack = false;
+        _hubTransitionGen++;
+        activeSubpage = next;
+      });
       if (anc == null) scrollHubTop();
     }
   }
@@ -455,33 +475,49 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
     double bottom = 36,
   }) {
     final l10n = BistreLocalizations.of(context), page = activeSubpage;
+    final spacing = isPhoneWidth(context) || textScaleOf(context) >= 1.5
+        ? 14.0
+        : 20.0;
+    final pageChildren = page == null
+        ? [
+            BistreSettingsSection(
+              title: l10n.t(hubTitle),
+              children: [
+                for (final (k, icon, label, hint, target) in items)
+                  SettingsDrilldownRow(
+                    key: ValueKey<String>(k),
+                    icon: icon,
+                    label: l10n.t(label),
+                    description: l10n.t(hint),
+                    onTap: () => openSubpage(target),
+                  ),
+              ],
+            ),
+          ]
+        : [
+            SettingsSubpageHeader(
+              title: l10n.t(items.firstWhere((e) => e.$5 == page).$3),
+              onBack: closeSubpage,
+              headingFocusNode: subpageHeadingFocus,
+            ),
+            ...buildPage(page),
+          ];
     return buildHubScrollView(
       context,
       bottom: bottom,
-      children: page == null
-          ? [
-              BistreSettingsSection(
-                title: l10n.t(hubTitle),
-                children: [
-                  for (final (k, icon, label, hint, target) in items)
-                    SettingsDrilldownRow(
-                      key: ValueKey<String>(k),
-                      icon: icon,
-                      label: l10n.t(label),
-                      description: l10n.t(hint),
-                      onTap: () => openSubpage(target),
-                    ),
-                ],
-              ),
-            ]
-          : [
-              SettingsSubpageHeader(
-                title: l10n.t(items.firstWhere((e) => e.$5 == page).$3),
-                onBack: closeSubpage,
-                headingFocusNode: subpageHeadingFocus,
-              ),
-              ...buildPage(page),
-            ],
+      children: [
+        FolioFadeSlide(
+          key: ValueKey<(SettingsTab, P?, int)>((
+            hubTab,
+            page,
+            _hubTransitionGen,
+          )),
+          beginOffset: hubTransitionOffset,
+          fade: _hubTransitionGen > 0,
+          reduceMotionOverride: hubController.reduceMotionOverride,
+          child: bistreColumn(pageChildren, spacing: spacing, max: true),
+        ),
+      ],
     );
   }
 }

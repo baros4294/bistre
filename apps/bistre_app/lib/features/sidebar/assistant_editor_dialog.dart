@@ -368,49 +368,67 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
       for (final p in widget.controller.providers)
         BistreDropdownOption<String>(value: p.id, label: p.name),
     ];
+    final providerField = bistreColumn([
+      InkText.label(
+        l10n.t(L10nKey.settingsAssistantsDefaultProvider),
+        color: theme.inkSecondary,
+      ),
+      BistreDropdown<String>(
+        key: const Key('assistant_editor_provider_dropdown'),
+        expand: true,
+        alignStart: true,
+        formField: true,
+        searchable: true,
+        semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
+        options: providerOptions,
+        selected: _providerId,
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
+        onSelected: (v) {
+          if (v == _providerId) return;
+          setState(() {
+            _providerId = v;
+            _model.clear();
+          });
+        },
+      ),
+    ], spacing: BistreSpacing.s4);
+    final modelField = bistreColumn([
+      InkText.label(
+        l10n.t(L10nKey.settingsAssistantsDefaultModel),
+        color: theme.inkSecondary,
+      ),
+      ModelPickerField(
+        key: const Key('assistant_editor_model_input'),
+        controller: widget.controller,
+        providerId: _providerId,
+        textController: _model,
+        focusNode: _focus[3],
+        formField: true,
+        placeholder: l10n.t(L10nKey.settingsAssistantsUseGlobalDefault),
+        semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
+        onSelectedModel: (_) => setState(() {}),
+      ),
+    ], spacing: BistreSpacing.s4);
     return bistreColumn([
-      bistreColumn([
-        InkText.label(
-          l10n.t(L10nKey.settingsAssistantsDefaultProvider),
-          color: theme.inkSecondary,
-        ),
-        BistreDropdown<String>(
-          key: const Key('assistant_editor_provider_dropdown'),
-          expand: true,
-          alignStart: true,
-          formField: true,
-          searchable: true,
-          semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
-          options: providerOptions,
-          selected: _providerId,
-          reduceMotionOverride: widget.controller.reduceMotionOverride,
-          onSelected: (v) {
-            if (v == _providerId) return;
-            setState(() {
-              _providerId = v;
-              _model.clear();
-            });
-          },
-        ),
-      ], spacing: BistreSpacing.s4),
-      bistreColumn([
-        InkText.label(
-          l10n.t(L10nKey.settingsAssistantsDefaultModel),
-          color: theme.inkSecondary,
-        ),
-        ModelPickerField(
-          key: const Key('assistant_editor_model_input'),
-          controller: widget.controller,
-          providerId: _providerId,
-          textController: _model,
-          focusNode: _focus[3],
-          formField: true,
-          placeholder: l10n.t(L10nKey.settingsAssistantsUseGlobalDefault),
-          semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultModel),
-          onSelectedModel: (_) => setState(() {}),
-        ),
-      ], spacing: BistreSpacing.s4),
-      const FolioDivider(),
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final stack =
+              isPhoneWidth(context) ||
+              constraints.maxWidth < BistreBreakpoints.compactHeight ||
+              textScaleOf(context) >= kHeaderStackTextScale;
+          return stack
+              ? bistreColumn([
+                  providerField,
+                  modelField,
+                ], spacing: BistreSpacing.s12)
+              : bistreRow(
+                  [providerField.exp, modelField.exp],
+                  spacing: BistreSpacing.s12,
+                  max: true,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                );
+        },
+      ),
       _buildSamplingDisclosure(theme, l10n),
     ], spacing: BistreSpacing.s12);
   }
@@ -559,25 +577,30 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
       footer: _buildFooter(l10n),
       child: SingleChildScrollView(
         child: bistreColumn([
-          _field(
-            theme,
-            inputKey: const Key('assistant_editor_name_input'),
-            label: l10n.t(L10nKey.settingsAssistantsNameLabel),
-            placeholder: l10n.t(L10nKey.settingsAssistantsNamePlaceholder),
-            controller: _name,
-            focusNode: _focus[0],
-            errorText: _nameError(l10n),
-            onSubmitted: _focus[1].requestFocus,
-          ),
-          _field(
-            theme,
-            inputKey: const Key('assistant_editor_subtitle_input'),
-            label: l10n.t(L10nKey.settingsAssistantsSubtitleLabel),
-            placeholder: l10n.t(L10nKey.settingsAssistantsSubtitlePlaceholder),
-            controller: _subtitle,
-            focusNode: _focus[1],
-            onSubmitted: _focus[2].requestFocus,
-          ),
+          bistreColumn([
+            _field(
+              theme,
+              inputKey: const Key('assistant_editor_name_input'),
+              label: l10n.t(L10nKey.settingsAssistantsNameLabel),
+              placeholder: l10n.t(L10nKey.settingsAssistantsNamePlaceholder),
+              controller: _name,
+              focusNode: _focus[0],
+              errorText: _nameError(l10n),
+              onSubmitted: _focus[1].requestFocus,
+            ),
+            _field(
+              theme,
+              inputKey: const Key('assistant_editor_subtitle_input'),
+              label: l10n.t(L10nKey.settingsAssistantsSubtitleLabel),
+              placeholder: l10n.t(
+                L10nKey.settingsAssistantsSubtitlePlaceholder,
+              ),
+              controller: _subtitle,
+              focusNode: _focus[1],
+              onSubmitted: _focus[2].requestFocus,
+            ),
+          ], spacing: BistreSpacing.s12),
+          const FolioDivider(),
           _field(
             theme,
             inputKey: const Key('assistant_editor_prompt_input'),
@@ -589,7 +612,8 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
             maxLines: 8,
             submitOnEnter: false,
           ),
-          FolioSurface(child: _buildModelSection(theme, l10n)),
+          const FolioDivider(),
+          _buildModelSection(theme, l10n),
           if (_saveFailed)
             KeyedSubtree(
               key: const Key('assistant_editor_error_banner'),
@@ -605,7 +629,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
                 onDismiss: () => setState(() => _saveFailed = false),
               ),
             ),
-        ], spacing: BistreSpacing.s12),
+        ], spacing: BistreSpacing.s16),
       ),
     );
   }

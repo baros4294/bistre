@@ -17,7 +17,7 @@ use crate::mcp::client::{
 };
 use crate::mcp::http_transport::{McpHeaderSpec, mcp_headers, validate_remote_mcp_url};
 use crate::mcp_era::{
-    HttpEra, MAX_MCP_TOOLS_PER_SERVER, auth_epoch, cached_http_era, http_era_key, remember_http_era,
+    HttpEra, MAX_MCP_TOOLS_PER_SERVER, auth_epoch, cached_http_era, http_era_key, install_http_era,
 };
 use crate::test_support::{MockServer, Scripted, ScriptedBody};
 
@@ -340,7 +340,7 @@ async fn remote_url_rejects_loopback_and_token_rotation_evicts_sessions() -> Tes
         .set_mcp_token(cfg.id.clone(), "old-token-1".to_owned())
         .await?;
     let era_key = http_era_key(&cfg);
-    remember_http_era(
+    install_http_era(
         &era_key,
         &cfg.id,
         HttpEra::Legacy {
@@ -847,5 +847,526 @@ async fn vault_bearer_rotation_and_revocation_apply_per_request() -> TestResult 
             None,
         ]
     );
+    Ok(())
+}
+
+struct CapturedHttpReq {
+    method: String,
+    headers: BTreeMap<String, String>,
+    body: Vec<u8>,
+}
+
+impl CapturedHttpReq {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .get(&name.to_ascii_lowercase())
+            .map(String::as_str)
+    }
+
+    fn tool_name(&self) -> Option<String> {
+        let Ok(text) = std::str::from_utf8(&self.body) else {
+            return None;
+        };
+        let Ok(val) = serde_json::from_str::<Value>(text) else {
+            return None;
+        };
+        val.pointer("/params/name")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RecordedDelete {
+    session_id: Option<String>,
+    authorization: Option<String>,
+    body_len: usize,
+    has_content_type: bool,
+}
+
+async fn read_http_req(sock: &mut tokio::net::TcpStream) -> Option<CapturedHttpReq> {
+    use tokio::io::AsyncReadExt;
+
+    let mut raw = Vec::new();
+    let mut chunk = [0_u8; 2048];
+    let header_end = loop {
+        let Ok(n) = sock.read(&mut chunk).await else {
+            return None;
+        };
+        if n == 0 {
+            return None;
+        }
+        if let Some(slice) = chunk.get(..n) {
+            raw.extend_from_slice(slice);
+        }
+        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos + 4;
+        }
+    };
+    let Ok(head) = std::str::from_utf8(raw.get(..header_end)?) else {
+        return None;
+    };
+    let mut lines = head.split("\r\n");
+    let method = lines.next()?.split_whitespace().next()?.to_owned();
+    let mut headers = BTreeMap::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
+        }
+    }
+    let content_len = match headers.get("content-length").map(|v| v.parse::<usize>()) {
+        Some(Ok(n)) => n,
+        _ => 0,
+    };
+    while raw.len() < header_end + content_len {
+        let Ok(n) = sock.read(&mut chunk).await else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
+        if let Some(slice) = chunk.get(..n) {
+            raw.extend_from_slice(slice);
+        }
+    }
+    let body = raw
+        .get(header_end..header_end.saturating_add(content_len).min(raw.len()))
+        .unwrap_or_default()
+        .to_vec();
+    Some(CapturedHttpReq {
+        method,
+        headers,
+        body,
+    })
+}
+
+async fn write_http_resp(
+    sock: &mut tokio::net::TcpStream,
+    status: u16,
+    extra_headers: &[(&str, &str)],
+    body: &[u8],
+) {
+    use tokio::io::AsyncWriteExt;
+
+    let mut head = format!(
+        "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nConnection: close\r\n",
+        body.len()
+    );
+    for (k, v) in extra_headers {
+        head.push_str(k);
+        head.push_str(": ");
+        head.push_str(v);
+        head.push_str("\r\n");
+    }
+    head.push_str("\r\n");
+    if sock.write_all(head.as_bytes()).await.is_err()
+        || (!body.is_empty() && sock.write_all(body).await.is_err())
+    {
+        return;
+    }
+    drop(sock.shutdown().await);
+}
+
+#[tokio::test]
+async fn stale_parallel_call_ok_or_rpc_error_never_overwrites_renewed_session() -> TestResult {
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let _shared = crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK.read().await;
+    let transport = McpHttpTransport::new();
+    let init_bytes = serde_json::to_vec(
+        &json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":MCP_PROTOCOL_2025}}),
+    )?;
+    let ok_bytes = serde_json::to_vec(
+        &json!({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"ok"}]}}),
+    )?;
+    let rpc_err_bytes = serde_json::to_vec(
+        &json!({"jsonrpc":"2.0","id":3,"error":{"code":-32000,"message":"tool failed"}}),
+    )?;
+
+    for (label, call_a_body, expect_ok) in [
+        ("cas-ok", ok_bytes.clone(), true),
+        ("cas-rpc-err", rpc_err_bytes, false),
+    ] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let base = format!("http://{}", listener.local_addr()?);
+        let call_a_arrived = Arc::new(Notify::new());
+        let release_call_a = Arc::new(Notify::new());
+        let arrived_s = Arc::clone(&call_a_arrived);
+        let release_s = Arc::clone(&release_call_a);
+        let init_s = init_bytes.clone();
+        let ok_s = ok_bytes.clone();
+
+        let srv = crate::task_spawn::spawn_erased(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let arrived = Arc::clone(&arrived_s);
+                let release = Arc::clone(&release_s);
+                let init = init_s.clone();
+                let ok = ok_s.clone();
+                let a_body = call_a_body.clone();
+                crate::task_spawn::spawn_erased(async move {
+                    let Some(req) = read_http_req(&mut sock).await else {
+                        return;
+                    };
+                    let tool = req.tool_name();
+                    match (
+                        req.header("mcp-method"),
+                        tool.as_deref(),
+                        req.header("mcp-session-id"),
+                    ) {
+                        (Some("tools/call"), Some("call_a"), Some("S1")) => {
+                            arrived.notify_one();
+                            release.notified().await;
+                            write_http_resp(
+                                &mut sock,
+                                200,
+                                &[("Content-Type", "application/json")],
+                                &a_body,
+                            )
+                            .await;
+                        }
+                        (Some("tools/call"), Some("call_b"), Some("S1")) => {
+                            write_http_resp(&mut sock, 404, &[], b"").await;
+                        }
+                        (Some("initialize"), _, _) => {
+                            write_http_resp(
+                                &mut sock,
+                                200,
+                                &[
+                                    ("Content-Type", "application/json"),
+                                    ("Mcp-Session-Id", "S2"),
+                                ],
+                                &init,
+                            )
+                            .await;
+                        }
+                        (Some("notifications/initialized"), _, _) => {
+                            write_http_resp(&mut sock, 202, &[], b"").await;
+                        }
+                        (Some("tools/call"), Some("call_b"), Some("S2")) => {
+                            write_http_resp(
+                                &mut sock,
+                                200,
+                                &[("Content-Type", "application/json")],
+                                &ok,
+                            )
+                            .await;
+                        }
+                        _ => write_http_resp(&mut sock, 500, &[], b"").await,
+                    }
+                });
+            }
+        });
+
+        let cfg = http_cfg(label, &base);
+        let era_key = http_era_key(&cfg);
+        let s1 = HttpEra::Legacy {
+            session_id: Some("S1".to_owned()),
+            protocol_version: MCP_PROTOCOL_2025.to_owned(),
+        };
+        let s2 = HttpEra::Legacy {
+            session_id: Some("S2".to_owned()),
+            protocol_version: MCP_PROTOCOL_2025.to_owned(),
+        };
+        install_http_era(&era_key, &cfg.id, s1);
+
+        let t_a = transport.clone();
+        let cfg_a = cfg.clone();
+        let call_a = crate::task_spawn::spawn_erased_value(async move {
+            call_mcp_tool_rich(&t_a, &cfg_a, None, "call_a", &json!({}), None).await
+        });
+        call_a_arrived.notified().await;
+
+        let out_b = call_mcp_tool_rich(&transport, &cfg, None, "call_b", &json!({}), None).await?;
+        assert_eq!(out_b.text, "ok");
+        assert_eq!(cached_http_era(&era_key), Some(s2.clone()));
+
+        release_call_a.notify_one();
+        let res_a = call_a.await?;
+        assert_eq!(res_a.is_ok(), expect_ok);
+        assert_eq!(cached_http_era(&era_key), Some(s2));
+        srv.abort();
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn stale_parallel_call_error_never_evicts_or_deletes_renewed_session() -> TestResult {
+    use std::sync::{Arc, Mutex};
+    use tokio::sync::Notify;
+
+    let _shared = crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK.read().await;
+    let transport = McpHttpTransport::new();
+    let init_bytes = serde_json::to_vec(
+        &json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":MCP_PROTOCOL_2025}}),
+    )?;
+    let ok_bytes = serde_json::to_vec(
+        &json!({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"ok"}]}}),
+    )?;
+    let dropped_sse =
+        b"id: evt-1\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n";
+
+    for (label, use_sse_expire) in [("cas-http-500", false), ("cas-sse-404", true)] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let base = format!("http://{}", listener.local_addr()?);
+        let call_a_arrived = Arc::new(Notify::new());
+        let release_call_a = Arc::new(Notify::new());
+        let deletes: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
+        let arrived_s = Arc::clone(&call_a_arrived);
+        let release_s = Arc::clone(&release_call_a);
+        let deletes_s = Arc::clone(&deletes);
+        let init_s = init_bytes.clone();
+        let ok_s = ok_bytes.clone();
+
+        let srv = crate::task_spawn::spawn_erased(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let arrived = Arc::clone(&arrived_s);
+                let release = Arc::clone(&release_s);
+                let dels = Arc::clone(&deletes_s);
+                let init = init_s.clone();
+                let ok = ok_s.clone();
+                crate::task_spawn::spawn_erased(async move {
+                    let Some(req) = read_http_req(&mut sock).await else {
+                        return;
+                    };
+                    if req.method == "DELETE" {
+                        bistre_protocol::lock_or_recover(&dels, "test_deletes")
+                            .push(req.header("mcp-session-id").map(str::to_owned));
+                        write_http_resp(&mut sock, 204, &[], b"").await;
+                        return;
+                    }
+                    if req.method == "GET" {
+                        write_http_resp(&mut sock, 404, &[], b"").await;
+                        return;
+                    }
+                    let tool = req.tool_name();
+                    match (
+                        req.header("mcp-method"),
+                        tool.as_deref(),
+                        req.header("mcp-session-id"),
+                    ) {
+                        (Some("tools/call"), Some("call_a"), Some("S1")) => {
+                            arrived.notify_one();
+                            release.notified().await;
+                            if use_sse_expire {
+                                write_http_resp(
+                                    &mut sock,
+                                    200,
+                                    &[("Content-Type", "text/event-stream")],
+                                    dropped_sse,
+                                )
+                                .await;
+                            } else {
+                                write_http_resp(&mut sock, 500, &[], b"boom").await;
+                            }
+                        }
+                        (Some("tools/call"), Some("call_b"), Some("S1")) => {
+                            write_http_resp(&mut sock, 404, &[], b"").await;
+                        }
+                        (Some("initialize"), _, _) => {
+                            write_http_resp(
+                                &mut sock,
+                                200,
+                                &[
+                                    ("Content-Type", "application/json"),
+                                    ("Mcp-Session-Id", "S2"),
+                                ],
+                                &init,
+                            )
+                            .await;
+                        }
+                        (Some("notifications/initialized"), _, _) => {
+                            write_http_resp(&mut sock, 202, &[], b"").await;
+                        }
+                        (Some("tools/call"), Some("call_b"), Some("S2")) => {
+                            write_http_resp(
+                                &mut sock,
+                                200,
+                                &[("Content-Type", "application/json")],
+                                &ok,
+                            )
+                            .await;
+                        }
+                        _ => write_http_resp(&mut sock, 500, &[], b"").await,
+                    }
+                });
+            }
+        });
+
+        let cfg = http_cfg(label, &base);
+        let era_key = http_era_key(&cfg);
+        let s1 = HttpEra::Legacy {
+            session_id: Some("S1".to_owned()),
+            protocol_version: MCP_PROTOCOL_2025.to_owned(),
+        };
+        let s2 = HttpEra::Legacy {
+            session_id: Some("S2".to_owned()),
+            protocol_version: MCP_PROTOCOL_2025.to_owned(),
+        };
+        install_http_era(&era_key, &cfg.id, s1);
+
+        let t_a = transport.clone();
+        let cfg_a = cfg.clone();
+        let call_a = crate::task_spawn::spawn_erased_value(async move {
+            call_mcp_tool_rich(&t_a, &cfg_a, None, "call_a", &json!({}), None).await
+        });
+        call_a_arrived.notified().await;
+
+        let out_b = call_mcp_tool_rich(&transport, &cfg, None, "call_b", &json!({}), None).await?;
+        assert_eq!(out_b.text, "ok");
+
+        release_call_a.notify_one();
+        assert!(call_a.await?.is_err());
+        assert_eq!(cached_http_era(&era_key), Some(s2));
+        let recorded = bistre_protocol::lock_or_recover(&deletes, "test_deletes").clone();
+        assert!(
+            recorded.is_empty(),
+            "stale error must not send DELETE: {recorded:?}"
+        );
+        srv.abort();
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn concurrent_discovery_serializes_initialize_and_deletes_superseded_session() -> TestResult {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    let _shared = crate::mcp::mcp_support::HTTP_ERAS_TEST_LOCK.read().await;
+    let transport = McpHttpTransport::new();
+    let init_bytes = serde_json::to_vec(
+        &json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":MCP_PROTOCOL_2025}}),
+    )?;
+    let list_bytes =
+        serde_json::to_vec(&json!({"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"alpha"}]}}))?;
+    let ok_bytes = serde_json::to_vec(
+        &json!({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"ok"}]}}),
+    )?;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let base = format!("http://{}", listener.local_addr()?);
+    let in_flight_init = Arc::new(AtomicUsize::new(0));
+    let max_concurrent_init = Arc::new(AtomicUsize::new(0));
+    let init_seq = Arc::new(AtomicUsize::new(0));
+    let deletes: Arc<Mutex<Vec<RecordedDelete>>> = Arc::new(Mutex::new(Vec::new()));
+
+    let in_flight_s = Arc::clone(&in_flight_init);
+    let max_init_s = Arc::clone(&max_concurrent_init);
+    let seq_s = Arc::clone(&init_seq);
+    let deletes_s = Arc::clone(&deletes);
+    let srv = crate::task_spawn::spawn_erased(async move {
+        while let Ok((mut sock, _)) = listener.accept().await {
+            let in_flight = Arc::clone(&in_flight_s);
+            let max_init = Arc::clone(&max_init_s);
+            let seq = Arc::clone(&seq_s);
+            let dels = Arc::clone(&deletes_s);
+            let init = init_bytes.clone();
+            let list = list_bytes.clone();
+            let ok = ok_bytes.clone();
+            crate::task_spawn::spawn_erased(async move {
+                let Some(req) = read_http_req(&mut sock).await else {
+                    return;
+                };
+                if req.method == "DELETE" {
+                    bistre_protocol::lock_or_recover(&dels, "test_deletes").push(RecordedDelete {
+                        session_id: req.header("mcp-session-id").map(str::to_owned),
+                        authorization: req.header("authorization").map(str::to_owned),
+                        body_len: req.body.len(),
+                        has_content_type: req.header("content-type").is_some(),
+                    });
+                    write_http_resp(&mut sock, 204, &[], b"").await;
+                    return;
+                }
+                match req.header("mcp-method") {
+                    Some("server/discover") => write_http_resp(&mut sock, 404, &[], b"").await,
+                    Some("initialize") => {
+                        let active = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                        max_init.fetch_max(active, Ordering::SeqCst);
+                        for _ in 0..8 {
+                            tokio::task::yield_now().await;
+                        }
+                        let id = seq.fetch_add(1, Ordering::SeqCst) + 1;
+                        let sid = format!("S{id}");
+                        in_flight.fetch_sub(1, Ordering::SeqCst);
+                        write_http_resp(
+                            &mut sock,
+                            200,
+                            &[
+                                ("Content-Type", "application/json"),
+                                ("Mcp-Session-Id", &sid),
+                            ],
+                            &init,
+                        )
+                        .await;
+                    }
+                    Some("notifications/initialized") => {
+                        write_http_resp(&mut sock, 202, &[], b"").await;
+                    }
+                    Some("tools/list") => {
+                        write_http_resp(
+                            &mut sock,
+                            200,
+                            &[("Content-Type", "application/json")],
+                            &list,
+                        )
+                        .await;
+                    }
+                    Some("tools/call") => {
+                        write_http_resp(
+                            &mut sock,
+                            200,
+                            &[("Content-Type", "application/json")],
+                            &ok,
+                        )
+                        .await;
+                    }
+                    _ => write_http_resp(&mut sock, 500, &[], b"").await,
+                }
+            });
+        }
+    });
+
+    let cfg = http_cfg("disc-serial", &base);
+    let era_key = http_era_key(&cfg);
+    let empty_args = json!({});
+    let (disc1, call1) = tokio::join!(
+        discover_http_mcp_server_with_auth(&transport, &cfg, Some("tok-disc")),
+        call_mcp_tool_rich(
+            &transport,
+            &cfg,
+            Some("tok-disc"),
+            "alpha",
+            &empty_args,
+            None
+        ),
+    );
+    assert_eq!(disc1?.tools.len(), 1);
+    assert_eq!(call1?.text, "ok");
+    assert_eq!(max_concurrent_init.load(Ordering::SeqCst), 1);
+
+    // A second discovery opens a fresh session and sends a bodiless DELETE for the superseded one.
+    let before = cached_http_era(&era_key);
+    let disc2 = discover_http_mcp_server_with_auth(&transport, &cfg, Some("tok-disc")).await?;
+    assert_eq!(disc2.tools.len(), 1);
+    assert_eq!(max_concurrent_init.load(Ordering::SeqCst), 1);
+    let after = cached_http_era(&era_key);
+    assert_ne!(after, before);
+
+    let recorded = bistre_protocol::lock_or_recover(&deletes, "test_deletes").clone();
+    let expected_sid = match before {
+        Some(HttpEra::Legacy { session_id, .. }) => session_id,
+        _ => None,
+    };
+    assert_eq!(
+        recorded,
+        vec![RecordedDelete {
+            session_id: expected_sid,
+            authorization: Some("Bearer tok-disc".to_owned()),
+            body_len: 0,
+            has_content_type: false,
+        }]
+    );
+    srv.abort();
     Ok(())
 }

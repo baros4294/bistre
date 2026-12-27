@@ -24,9 +24,9 @@ use super::mcp_support::{
     mcp_err,
 };
 use crate::mcp_era::{
-    HttpEra, MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, cached_http_era, forget_http_era,
-    http_init_lock, init_params, parse_init_version, probe_verdict, remember_http_era,
-    with_modern_meta,
+    HttpEra, MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, cached_http_era_with_generation,
+    forget_http_era_if_generation, http_init_lock, init_params, install_http_era,
+    parse_init_version, probe_verdict, update_http_era_if_generation, with_modern_meta,
 };
 
 /// Bounded non-streaming header/body timeout for `initialize` and `tools/list`.
@@ -85,6 +85,7 @@ pub(super) struct McpSession<'a> {
     pub(super) protocol_version: String,
     /// `2026-07-28`: `_meta` on every request, no session.
     pub(super) modern: bool,
+    pub(super) era_generation: Option<u64>,
 }
 
 impl fmt::Debug for McpSession<'_> {
@@ -102,6 +103,7 @@ impl fmt::Debug for McpSession<'_> {
             )
             .field("protocol_version", &self.protocol_version)
             .field("modern", &self.modern)
+            .field("era_generation", &self.era_generation)
             .finish()
     }
 }
@@ -125,6 +127,7 @@ impl<'a> McpSession<'a> {
             session_id: None,
             protocol_version: String::new(),
             modern: false,
+            era_generation: None,
         }
     }
 
@@ -185,21 +188,31 @@ impl<'a> McpSession<'a> {
     }
 
     pub(super) async fn ensure_ready(&mut self) -> BistreResult<()> {
-        if let Some(era) = cached_http_era(&self.era_key) {
-            self.resume(era);
+        if let Some((era, generation)) = cached_http_era_with_generation(&self.era_key) {
+            self.resume(era, Some(generation));
             return Ok(());
         }
         let _guard = self.lock_init().await?;
-        if let Some(era) = cached_http_era(&self.era_key) {
-            self.resume(era);
+        if let Some((era, generation)) = cached_http_era_with_generation(&self.era_key) {
+            self.resume(era, Some(generation));
             return Ok(());
         }
         self.open().await?;
-        remember_http_era(&self.era_key, self.server_id, self.era());
+        let installed = install_http_era(&self.era_key, self.server_id, self.era());
+        self.era_generation = Some(installed.generation);
         Ok(())
     }
 
-    pub(super) fn resume(&mut self, era: HttpEra) {
+    pub(super) async fn open_and_install(&mut self) -> BistreResult<Option<HttpEra>> {
+        let _guard = self.lock_init().await?;
+        self.open().await?;
+        let installed = install_http_era(&self.era_key, self.server_id, self.era());
+        self.era_generation = Some(installed.generation);
+        Ok(installed.replaced)
+    }
+
+    pub(super) fn resume(&mut self, era: HttpEra, generation: Option<u64>) {
+        self.era_generation = generation;
         match era {
             HttpEra::Modern => {
                 self.modern = true;
@@ -209,6 +222,7 @@ impl<'a> McpSession<'a> {
                 session_id,
                 protocol_version,
             } => {
+                self.modern = false;
                 self.session_id = session_id;
                 self.protocol_version = protocol_version;
             }
@@ -236,19 +250,25 @@ impl<'a> McpSession<'a> {
 
     async fn renew_legacy_session(&mut self, stale_id: &str) -> BistreResult<()> {
         let _guard = self.lock_init().await?;
-        if let Some(HttpEra::Legacy {
-            session_id: Some(fresh),
-            protocol_version,
-        }) = cached_http_era(&self.era_key)
+        if let Some((
+            HttpEra::Legacy {
+                session_id: Some(fresh),
+                protocol_version,
+            },
+            generation,
+        )) = cached_http_era_with_generation(&self.era_key)
             && fresh != stale_id
         {
+            self.modern = false;
             self.session_id = Some(fresh);
             self.protocol_version = protocol_version;
+            self.era_generation = Some(generation);
             return Ok(());
         }
         self.session_id = None;
         self.initialize().await?;
-        remember_http_era(&self.era_key, self.server_id, self.era());
+        let installed = install_http_era(&self.era_key, self.server_id, self.era());
+        self.era_generation = Some(installed.generation);
         Ok(())
     }
 
@@ -403,12 +423,36 @@ impl<'a> McpSession<'a> {
     }
 
     pub(super) async fn close(&mut self) {
-        if self.session_id.is_none() {
+        let Some(sid) = self.session_id.take() else {
             return;
+        };
+        self.delete_legacy_session(&sid, &self.protocol_version)
+            .await;
+    }
+
+    pub(super) async fn close_superseded_era(&self, old_era: HttpEra) {
+        if let HttpEra::Legacy {
+            session_id: Some(old_sid),
+            protocol_version,
+        } = old_era
+            && self.session_id.as_deref() != Some(old_sid.as_str())
+        {
+            self.delete_legacy_session(&old_sid, &protocol_version)
+                .await;
         }
+    }
+
+    async fn delete_legacy_session(&self, session_id: &str, protocol_version: &str) {
         let bearer = self.resolve_bearer().await;
-        let headers = self.build_headers("session/close", None, bearer.as_deref(), false, None);
-        self.session_id = None;
+        let spec = McpHeaderSpec {
+            method: "session/close",
+            tool_name: None,
+            session_id: Some(session_id),
+            protocol_version,
+            has_json_body: false,
+            last_event_id: None,
+        };
+        let headers = mcp_headers(self.url, bearer.as_deref(), &spec);
         if let Some(h) = crate::events::ok_or_warn(headers, "mcp session close skipped")
             && let Err(err) = self.transport.delete(self.url, h).await
         {
@@ -416,21 +460,31 @@ impl<'a> McpSession<'a> {
         }
     }
 
+    fn update_cached_era(&mut self) {
+        if let Some(expected) = self.era_generation
+            && let Some(updated) =
+                update_http_era_if_generation(&self.era_key, expected, self.era())
+        {
+            self.era_generation = Some(updated);
+        }
+    }
+
+    async fn evict_cached_era_and_close(&mut self) {
+        if let Some(expected) = self.era_generation
+            && forget_http_era_if_generation(&self.era_key, expected)
+        {
+            self.era_generation = None;
+            self.close().await;
+        }
+    }
+
     pub(super) async fn settle(&mut self, answer: BistreResult<Value>) -> BistreResult<Value> {
         match &answer {
-            Ok(_) => remember_http_era(&self.era_key, self.server_id, self.era()),
-            Err(err) if is_expired_session_error(err) => {
-                forget_http_era(&self.era_key);
-                self.close().await;
-            }
-            Err(err) if is_rpc_answer(err) => {
-                remember_http_era(&self.era_key, self.server_id, self.era());
-            }
+            Ok(_) => self.update_cached_era(),
+            Err(err) if is_expired_session_error(err) => self.evict_cached_era_and_close().await,
+            Err(err) if is_rpc_answer(err) => self.update_cached_era(),
             Err(err) if is_transient_or_single_call_error(err) => {}
-            Err(_) => {
-                forget_http_era(&self.era_key);
-                self.close().await;
-            }
+            Err(_) => self.evict_cached_era_and_close().await,
         }
         answer
     }

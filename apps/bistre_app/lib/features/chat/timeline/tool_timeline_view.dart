@@ -423,6 +423,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
     bool split,
     bool showSplitToggle,
     double rowExtent,
+    double viewportWidth,
   ) {
     final frame = memoizedDiffFrame(widget.callId, widget.diffText);
     final explicitPath = widget.filePath?.trim() ?? '';
@@ -460,23 +461,31 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
         ? const <int?>[]
         : _computeUnifiedLineNumbers(unifiedLines);
     final itemCount = split ? splitRows.length : unifiedLines.length;
+    final hPad = widget.frameless ? 0.0 : 6.0;
+    final minLineWidth = math.max(0.0, viewportWidth - hPad * 2);
     final listBody = !split && widget.horizontalScroll
         ? SingleChildScrollView(
+            padding: widget.frameless ? BistreSpacing.symV(4) : EdgeInsets.zero,
             child: FocusableHorizontalScroller(
               fadeColor: theme.bgCanvas,
-              padding: const EdgeInsetsDirectional.all(6),
-              borderRadius: BistreRadius.control,
-              child: IntrinsicWidth(
-                child: bistreColumn([
-                  for (var i = 0; i < unifiedLines.length; i++)
-                    _diffLine(
-                      unifiedLines[i].text,
-                      unifiedLines[i].kind,
-                      theme,
-                      lineNumber: lineNos[i],
-                      unwrapped: true,
-                    ),
-                ], max: true),
+              padding: EdgeInsetsDirectional.all(hPad),
+              borderRadius: widget.frameless
+                  ? BorderRadius.zero
+                  : BistreRadius.control,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minWidth: minLineWidth),
+                child: IntrinsicWidth(
+                  child: bistreColumn([
+                    for (var i = 0; i < unifiedLines.length; i++)
+                      _diffLine(
+                        unifiedLines[i].text,
+                        unifiedLines[i].kind,
+                        theme,
+                        lineNumber: lineNos[i],
+                        unwrapped: true,
+                      ),
+                  ], max: true),
+                ),
               ),
             ),
           )
@@ -519,26 +528,37 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
       itemCount * rowExtent + 8.0,
     );
     final cardBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
+    final body = bistreColumn([
+      if (showHeader)
+        _buildCardHeader(
+          theme,
+          l10n,
+          split,
+          filePath: effectivePath,
+          showSplitToggle: showSplitToggle,
+        ),
+      SizedBox(height: viewportHeight, child: inner),
+    ]);
+    if (widget.frameless) {
+      final dividerColor = theme.reducedEffects
+          ? theme.borderControl
+          : theme.borderHairline;
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.bgCanvas.withValues(alpha: theme.isDark ? 0.65 : 0.55),
+          border: Border(
+            top: BorderSide(color: dividerColor),
+            bottom: BorderSide(color: dividerColor),
+          ),
+        ),
+        child: body,
+      );
+    }
     return bistrePanel(
       cardBg,
       radius: BistreRadius.control,
-      border: widget.frameless && !theme.reducedEffects
-          ? null
-          : (theme.reducedEffects ? theme.borderControl : theme.borderHairline),
-      child: ClipRRect(
-        borderRadius: BistreRadius.control,
-        child: bistreColumn([
-          if (showHeader)
-            _buildCardHeader(
-              theme,
-              l10n,
-              split,
-              filePath: effectivePath,
-              showSplitToggle: showSplitToggle,
-            ),
-          SizedBox(height: viewportHeight, child: inner),
-        ]),
-      ),
+      border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
+      child: ClipRRect(borderRadius: BistreRadius.control, child: body),
     );
   }
 
@@ -564,6 +584,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
           split,
           canSplit && widget.showModeToggle && !widget.fillHeight,
           rowExtent,
+          constraints.maxWidth.isFinite ? constraints.maxWidth : 0,
         );
         return widget.fillHeight ? bistreColumn([body], max: true) : body;
       },

@@ -28,6 +28,7 @@ import '../support/shell_harness.dart';
 import 'control_contrast_cases.dart';
 import 'surface_craft_guards_cases.dart';
 import 'typography_tabular_scaling_cases.dart';
+import 'wave11_modals_approvals_craft_cases.dart';
 import 'wave6_dialogs_overlays_craft_cases.dart';
 import 'wave7_popover_onboarding_craft_cases.dart';
 import 'wave8_settings_conflict_toast_craft_cases.dart';
@@ -699,4 +700,5 @@ void main() {
   registerWave6DialogsOverlaysCraftCases();
   registerWave7PopoverOnboardingCraftCases();
   registerWave8SettingsConflictToastCraftCases();
+  registerWave11ModalsApprovalsCraftCases();
 }

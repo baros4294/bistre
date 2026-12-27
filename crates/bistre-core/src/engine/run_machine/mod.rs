@@ -27,7 +27,8 @@ pub use crate::replay_policy::{StoredToolCall, TurnOriginMeta};
 pub use crate::wire_stream::StreamOutcome;
 pub use bistre_protocol::finish::FinishKind;
 pub use bistre_protocol::run_machine::{
-    AgentRunMachine, ContinuationPlan, ContinuationTier, IncompleteReason, MAX_AUTO_CONTINUATIONS,
-    RunEffect, RunEvent, RunKind, RunMachineConfig, RunMachineState, RunPhase, StreamHopResult,
-    ToolBatchResult, ToolReplaySafety, classify_tool_replay_safety, llm_step_idempotency_key,
+    AgentRunMachine, ContinuationPlan, ContinuationTier, HydratedToolBatch, IncompleteReason,
+    MAX_AUTO_CONTINUATIONS, RunEffect, RunEvent, RunKind, RunMachineConfig, RunMachineState,
+    RunPhase, StreamHopResult, ToolBatchResult, ToolReplaySafety, classify_tool_replay_safety,
+    llm_step_idempotency_key,
 };

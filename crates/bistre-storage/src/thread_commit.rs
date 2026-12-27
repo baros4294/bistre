@@ -208,22 +208,26 @@ impl StorageHandle {
             commit.thread_id.clone(),
             Uuid::now_v7().to_string(),
         );
-        let (result, logged) = self.write_node_change_tx(move |tx| {
-            let node = persist_turn_node(tx, &commit, new_id.clone())?;
-            let (run, logged) =
-                finalize_turn_in_tx(tx, &commit.run_id, &node, &commit.finalization, now_ms)?;
-            Ok((AtomicCommitResult { node, run }, logged))
+        let shared = std::sync::Arc::clone(&self.shared);
+        let result = self.write_node_change(move |conn| {
+            let (result, logged) = crate::run_tx(conn, |tx| {
+                let node = persist_turn_node(tx, &commit, new_id.clone())?;
+                let (run, logged) =
+                    finalize_turn_in_tx(tx, &commit.run_id, &node, &commit.finalization, now_ms)?;
+                Ok((AtomicCommitResult { node, run }, logged))
+            })?;
+            for (cursor, ev) in logged {
+                publish_cursor_event(
+                    &shared.latest_cursor,
+                    &shared.event_ring,
+                    cursor,
+                    Some(thread_id.clone()),
+                    &ev,
+                    now_ms,
+                );
+            }
+            Ok(result)
         })?;
-        for (cursor, ev) in logged {
-            publish_cursor_event(
-                &self.shared.latest_cursor,
-                &self.shared.event_ring,
-                cursor,
-                Some(thread_id.clone()),
-                &ev,
-                now_ms,
-            );
-        }
         crate::fail_point_bail!("turn_commit_after_commit");
         Ok(result)
     }

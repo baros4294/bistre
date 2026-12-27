@@ -11,7 +11,7 @@ use crate::engine::run_machine::{
 use crate::events::{emit_logged, note_write};
 use crate::provider_backoff::ProviderBackoff;
 use crate::replay_policy::StoredToolCall;
-use crate::{DiagnosticKey, EngineEvent, Uuid, agent};
+use crate::{EngineEvent, Uuid, agent};
 
 impl DurableRun<'_> {
     pub(super) async fn sync_ui_step(&mut self, step_index: u32) {
@@ -91,12 +91,28 @@ impl DurableRun<'_> {
         assistant_node_id: String,
         calls: Vec<StoredToolCall>,
     ) -> RunEvent {
-        let Some((tool_catalog, estimated_input_tokens, ctx_window)) = self.pending_tool_ctx.take()
-        else {
-            return RunEvent::StepFailed {
-                error_key: DiagnosticKey::InternalError,
-                detail_code: Some("missing_tool_catalog".to_owned()),
+        let (tool_catalog, estimated_input_tokens, ctx_window, hydrated_replay) =
+            match self.pending_tool_ctx.take() {
+                Some((catalog, est, win)) => (catalog, est, win, false),
+                None => match self.ensure_turn_snapshot().await {
+                    Ok(snap) => {
+                        let mut catalog = snap.base_catalog.clone();
+                        let ctx_window = snap.ctx_window;
+                        self.mint_catalog_capability(&mut catalog, state.step_index);
+                        (catalog, 0, ctx_window, true)
+                    }
+                    Err((err, detail)) => {
+                        return RunEvent::StepFailed {
+                            error_key: err.key,
+                            detail_code: detail.or(err.detail_code),
+                        };
+                    }
+                },
             };
+        let initial_parent_id = if hydrated_replay {
+            self.current_parent_id.as_str()
+        } else {
+            assistant_node_id.as_str()
         };
         let next_step = state.step_index.saturating_add(1);
         self.record_turn_meter(next_step, estimated_input_tokens, ctx_window, state);
@@ -118,7 +134,7 @@ impl DurableRun<'_> {
                 run_policy: &self.run_policy,
                 run_stepper: Some(&stepper),
             };
-            let batch = crate::agent_tools::execute_tool_batch(
+            let batch = crate::agent_tools::execute_tool_batch_from_parent(
                 self.storage,
                 self.services,
                 self.events_tx,
@@ -126,7 +142,7 @@ impl DurableRun<'_> {
                 &tool_catalog,
                 self.thread_id,
                 self.run_id,
-                &assistant_node_id,
+                (&assistant_node_id, initial_parent_id),
                 &mut run_step_seq,
                 &calls,
                 &helper_ctx,
@@ -328,6 +344,12 @@ impl DurableRun<'_> {
 impl RunEffectAdapter for DurableRun<'_> {
     fn is_cancelled(&self) -> bool {
         self.stop_signal.is_stopped()
+    }
+
+    fn hydrated_backoff_wait_ms(&self, state: &RunMachineState) -> Option<u64> {
+        let retry_after_ms = state.pending_backoff_until_ms?;
+        let remaining = retry_after_ms.saturating_sub(self.services.now_unix_ms());
+        Some(u64::try_from(remaining.max(0)).unwrap_or(0))
     }
 
     async fn handle_effect(

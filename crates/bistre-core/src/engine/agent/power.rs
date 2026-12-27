@@ -4,13 +4,20 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::engine_runs::utc_day_start_unix_ms;
 use crate::events::emit;
 use crate::{BistreResult, EngineEvent, InProcessEngine, SystemPowerEvent, agent, broadcast};
 
 const SUSPEND_QUIESCE_TIMEOUT: Duration = Duration::from_secs(2);
+const MS_PER_DAY: i64 = 86_400_000;
 
 impl InProcessEngine {
+    pub(super) fn engine_now_unix_ms(&self) -> i64 {
+        self.replay
+            .clock
+            .as_ref()
+            .map_or_else(crate::turn_context::utc_now_unix_ms, |c| c.now_unix_ms())
+    }
+
     pub(super) async fn notify_power_event_inner(
         &self,
         event: SystemPowerEvent,
@@ -21,8 +28,9 @@ impl InProcessEngine {
             self.events_tx.clone(),
         );
         let live_threads = self.live_worker_threads();
+        let now_ms = self.engine_now_unix_ms();
         let actions = crate::off_worker::blocking(move || {
-            reconcile_power_event_parts(&power, &storage, &events_tx, event, &live_threads)
+            reconcile_power_event_parts(&power, &storage, &events_tx, event, &live_threads, now_ms)
         })
         .await?;
         if matches!(
@@ -38,12 +46,14 @@ impl InProcessEngine {
     /// `PowerCoordinator::subscribe()` so OS watcher tasks never feed back into themselves.
     pub fn reconcile_power_event(&self, event: SystemPowerEvent) -> BistreResult<u32> {
         let live_threads = self.live_worker_threads();
+        let now_ms = self.engine_now_unix_ms();
         let actions = reconcile_power_event_parts(
             &self.power,
             &self.storage,
             &self.events_tx,
             event,
             &live_threads,
+            now_ms,
         )?;
         if matches!(
             event,
@@ -100,8 +110,15 @@ impl InProcessEngine {
 
     async fn finish_power_reconcile_async(&self, actions: &[agent::RecoveryAction]) -> u32 {
         for action in actions {
-            if let agent::RecoveryAction::AutoResume { run_id, thread_id } = action {
-                self.resume_auto_resumed_run_async(run_id, thread_id).await;
+            match action {
+                agent::RecoveryAction::AutoResume { run_id, thread_id }
+                | agent::RecoveryAction::WaitUntil {
+                    run_id, thread_id, ..
+                } => {
+                    self.resume_auto_resumed_run_async(run_id, thread_id).await;
+                }
+                agent::RecoveryAction::BlockedByWalletShield { .. }
+                | agent::RecoveryAction::IndeterminateHalt { .. } => {}
             }
         }
         emit(
@@ -115,8 +132,15 @@ impl InProcessEngine {
 
     fn finish_power_reconcile(&self, actions: &[agent::RecoveryAction]) -> u32 {
         for action in actions {
-            if let agent::RecoveryAction::AutoResume { run_id, thread_id } = action {
-                self.resume_auto_resumed_run(run_id, thread_id);
+            match action {
+                agent::RecoveryAction::AutoResume { run_id, thread_id }
+                | agent::RecoveryAction::WaitUntil {
+                    run_id, thread_id, ..
+                } => {
+                    self.resume_auto_resumed_run(run_id, thread_id);
+                }
+                agent::RecoveryAction::BlockedByWalletShield { .. }
+                | agent::RecoveryAction::IndeterminateHalt { .. } => {}
             }
         }
         emit(
@@ -171,16 +195,19 @@ fn reconcile_power_event_parts(
     events_tx: &broadcast::Sender<EngineEvent>,
     event: SystemPowerEvent,
     live_worker_threads: &HashSet<String>,
+    now_ms: i64,
 ) -> BistreResult<Vec<agent::RecoveryAction>> {
     power.record_system_event(event);
     let settings = storage.load_settings()?;
-    let spent = storage.sum_wallet_spend_since_micros(utc_day_start_unix_ms())?;
-    agent::handle_power_event(
+    let day_start = now_ms - now_ms.rem_euclid(MS_PER_DAY);
+    let spent = storage.sum_wallet_spend_since_micros(day_start)?;
+    agent::handle_power_event_at(
         storage,
         &settings,
         events_tx,
         event,
         spent,
         live_worker_threads,
+        now_ms,
     )
 }

@@ -323,6 +323,35 @@ fn branch_compare_binary_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
     let decoded_frame = decode_branch_compare_frame(&encode_branch_compare_frame(&frame)?)?;
     assert_eq!(decoded_frame, frame);
     assert_eq!(decoded_frame.word_delta, -2);
+    assert_eq!(
+        decoded_frame.siblings.first().map(|s| s.created_at_ms),
+        Some(1_700_000_000_100)
+    );
+    assert_eq!(decoded_frame.diff_rows.len(), 4);
+
+    let many_req = BranchCompareRequest {
+        parent_key: "u-many".to_owned(),
+        active_index: 70,
+        compare_index: Some(5),
+        siblings: (0..72)
+            .map(|i| BranchSiblingInput {
+                id: format!("b-{i}"),
+                role: "assistant".to_owned(),
+                model_id: "test-chat-model".to_owned(),
+                content: format!("Sibling {i}\n"),
+                created_at_ms: 1_700_000_000_000 + i64::from(i),
+                descendant_count: 1,
+                input_tokens: 10,
+                output_tokens: 10,
+            })
+            .collect(),
+    };
+    let decoded_many = decode_branch_compare_request(&encode_branch_compare_request(&many_req)?)?;
+    assert_eq!(decoded_many.siblings.len(), 72);
+    let many_frame = project_branch_compare(&many_req);
+    let decoded_many_frame =
+        decode_branch_compare_frame(&encode_branch_compare_frame(&many_frame)?)?;
+    assert_eq!(decoded_many_frame.siblings.len(), 72);
     Ok(())
 }
 
@@ -372,9 +401,11 @@ fn action_stream_and_branch_compare_malformed_inputs_fail_closed()
         .get(..cmp_bytes.len().saturating_sub(1))
         .ok_or("cmp_bytes non-empty")?;
     assert!(decode_branch_compare_request(&[]).is_err());
+    assert!(decode_branch_compare_request(&[1, 0, 0, 0, 0]).is_err());
     assert!(decode_branch_compare_request(cmp_trunc).is_err());
     assert!(decode_branch_compare_request(&cmp_trailing).is_err());
-    assert!(decode_branch_compare_frame(&[2, 1, 0, 0, 0]).is_err());
+    assert!(decode_branch_compare_frame(&[1, 1, 0, 0, 0]).is_err());
+    assert!(decode_branch_compare_frame(&[99, 2, 0, 0, 0]).is_err());
     Ok(())
 }
 

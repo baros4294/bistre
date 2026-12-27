@@ -268,11 +268,8 @@ void main() {
         expect(announcer, findsOneWidget);
         _live(tester, announcer, expectedBanner);
 
-        for (final key in const [
-          L10nKey.toolApproveOnce,
-          L10nKey.toolDeny,
-          L10nKey.toolStop,
-        ]) {
+        _noLive(tester, find.byKey(const Key('tool_approval_primary_btn')));
+        for (final key in const [L10nKey.toolDeny, L10nKey.toolStop]) {
           _noLive(tester, _btn(l10n, key));
         }
       });
