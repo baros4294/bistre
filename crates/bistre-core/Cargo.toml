@@ -26,6 +26,7 @@ desktop-host = [
     "bistre-crypto/minisign",
     "bistre-crypto/cap-fs",
     "dep:cap-std",
+    "dep:regex-lite",
 ]
 failpoints = ["bistre-storage/failpoints"]
 heavy-tests = []
@@ -66,7 +67,7 @@ bytes.workspace = true
 cap-std = { workspace = true, optional = true }
 flate2.workspace = true
 http.workspace = true
-regex-lite.workspace = true
+regex-lite = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "sync", "time"] }
