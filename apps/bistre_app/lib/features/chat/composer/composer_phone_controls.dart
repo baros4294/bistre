@@ -142,9 +142,7 @@ class _ComposerCircleActionState extends State<ComposerCircleAction> {
                 decoration: BoxDecoration(
                   color: bg,
                   shape: BoxShape.circle,
-                  border: focused && !isPrimary
-                      ? Border.all(color: theme.accentBrass, width: 2)
-                      : isDanger
+                  border: isDanger
                       ? Border.all(
                           color: theme.statusErr.withValues(
                             alpha: theme.reducedEffects ? 1.0 : 0.45,
@@ -153,14 +151,14 @@ class _ComposerCircleActionState extends State<ComposerCircleAction> {
                       : !isPrimary
                       ? Border.all(color: outline)
                       : null,
-                  boxShadow: !isPrimary
-                      ? null
-                      : focused
+                  boxShadow: enabled && focused
                       ? dualFocusRingShadows(
                           theme,
-                          baseShadows: theme.cardShadow,
+                          baseShadows: isPrimary
+                              ? theme.cardShadow
+                              : const <BoxShadow>[],
                         )
-                      : theme.cardShadow,
+                      : (isPrimary ? theme.cardShadow : null),
                 ),
                 child: BistreMorphIcon(
                   widget.icon,
@@ -222,8 +220,8 @@ class _ComposerGhostChipState extends State<ComposerGhostChip> {
         expanded: widget.expanded,
         pressScale: 0.96,
         hoverScale: 1.012,
-        showDefaultFocusRing: false,
-        builder: (_, hovered, focused) {
+        focusBorderRadius: 10,
+        builder: (_, hovered, _) {
           final openFill = theme.reducedEffects
               ? theme.hoverTint
               : BistreHsv.blendOver(
@@ -245,9 +243,7 @@ class _ComposerGhostChipState extends State<ComposerGhostChip> {
               : hovered
               ? theme.hoverTint
               : null;
-          final Border? border = focused
-              ? Border.all(color: theme.accentBrass, width: 2)
-              : isOpen
+          final Border? border = isOpen
               ? Border.all(color: theme.accentBrass)
               : (hovered || _pressed) && theme.reducedEffects
               ? Border.all(color: theme.borderControl)
@@ -388,6 +384,20 @@ class _ComposerActionMorphState extends State<_ComposerActionMorph>
       weight: 72,
     ),
   ]).animate(_ctrl);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_ctrl.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
+      _ctrl
+        ..stop()
+        ..value = 1.0;
+    }
+  }
 
   @override
   void didUpdateWidget(covariant _ComposerActionMorph oldWidget) {

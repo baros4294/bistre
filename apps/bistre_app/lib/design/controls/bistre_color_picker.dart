@@ -10,6 +10,7 @@ import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_color_picker_painters.dart';
+import 'bistre_focus_ring.dart';
 import 'press_feedback.dart';
 
 /// Anchored compact color picker popover button (`268 px` wide, zero layout shift).
@@ -315,24 +316,28 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     required Size size,
     required CustomPainter bg,
     required CustomPainter fg,
-  }) => bistrePanel(
-    null,
-    radius: BistreRadius.circular(radius),
-    border: focused ? theme.accentBrass : theme.borderControl,
-    borderWidth: focused ? 2 : 1,
-    child: ClipRRect(
-      borderRadius: BistreRadius.concentric(radius, innerInset),
-      child: SizedBox(
-        width: size.width,
-        height: size.height,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            RepaintBoundary(
-              child: CustomPaint(size: size, painter: bg),
-            ),
-            CustomPaint(size: size, painter: fg),
-          ],
+  }) => BistreFocusWithinRing(
+    hasFocusWithin: focused,
+    borderRadius: BistreRadius.circular(radius),
+    inset: false,
+    child: bistrePanel(
+      null,
+      radius: BistreRadius.circular(radius),
+      border: theme.borderControl,
+      child: ClipRRect(
+        borderRadius: BistreRadius.concentric(radius, innerInset),
+        child: SizedBox(
+          width: size.width,
+          height: size.height,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              RepaintBoundary(
+                child: CustomPaint(size: size, painter: bg),
+              ),
+              CustomPaint(size: size, painter: fg),
+            ],
+          ),
         ),
       ),
     ),
