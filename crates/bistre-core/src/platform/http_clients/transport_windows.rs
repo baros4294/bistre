@@ -137,7 +137,7 @@ fn expected_body_len(method: &Method, status: StatusCode, headers: &HeaderMap) -
 fn is_loopback_literal(host: &str) -> bool {
     host.trim_matches(['[', ']'])
         .parse::<IpAddr>()
-        .is_ok_and(IpAddr::is_loopback)
+        .is_ok_and(|ip| ip.is_loopback())
 }
 
 fn configure_winhttp_request(
