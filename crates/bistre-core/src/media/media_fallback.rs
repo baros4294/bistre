@@ -354,7 +354,7 @@ async fn reserve_and_transcribe(
 }
 
 fn read_cached_transcript(path: &Path) -> Option<String> {
-    match std::fs::read_to_string(path) {
+    match bistre_protocol::read_bounded_to_string(path, MAX_TRANSCRIPT_BYTES) {
         Ok(cached) if !cached.trim().is_empty() => Some(cached),
         Ok(_) => None,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,

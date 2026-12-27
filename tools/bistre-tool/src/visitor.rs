@@ -20,6 +20,7 @@ use crate::checks::{
     is_debug_assert_macro, is_direct_critical_call, is_hardcoded_model_literal, is_secret_field,
     is_without_rowid_large_table, path_to_string, tokens_contain_ffi_path,
 };
+use crate::fs_read_checks::{check_unbounded_fs_read_call, check_unbounded_fs_read_use};
 
 const HINT_FILE_NAME: u8 = 1 << 0;
 const HINT_STORE: u8 = 1 << 1;
@@ -117,6 +118,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
     fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
         if self.is_prod() && !has_cfg_test(&node.attrs) {
             check_async_blocking_use(self.rel, &node.tree, "", self.findings);
+            check_unbounded_fs_read_use(self.rel, &node.tree, "", self.findings);
         }
         visit::visit_item_use(self, node);
     }
@@ -298,6 +300,12 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
             }
             if self.is_prod() {
                 check_async_blocking_call(self.rel, &callee, ep.span().start().line, self.findings);
+                check_unbounded_fs_read_call(
+                    self.rel,
+                    &callee,
+                    ep.span().start().line,
+                    self.findings,
+                );
             }
             if self.is_prod()
                 && (callee == "literal_choice" || callee.ends_with("::literal_choice"))

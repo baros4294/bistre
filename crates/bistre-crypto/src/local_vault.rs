@@ -14,6 +14,9 @@ use crate::{
 #[cfg(windows)]
 use crate::{dpapi, dpapi_protect_bytes, dpapi_unprotect_bytes};
 
+/// Maximum local vault JSON size (4 MiB) before failing closed as corrupt.
+const MAX_VAULT_FILE_BYTES: usize = 4 * 1024 * 1024;
+
 /// How [`LocalSecretVault`] protects entries at rest (interior-mutable state machine).
 #[derive(Debug)]
 pub enum VaultProtection {
@@ -323,13 +326,17 @@ impl LocalSecretVault {
     }
 
     fn read_map_classified(&self) -> MapRead {
-        let raw = match std::fs::read_to_string(&self.vault_path) {
-            Ok(raw) => raw,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                return MapRead::Ok(BTreeMap::new());
-            }
-            Err(_) => return MapRead::IoErr,
-        };
+        let raw =
+            match bistre_protocol::read_bounded_to_string(&self.vault_path, MAX_VAULT_FILE_BYTES) {
+                Ok(raw) => raw,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    return MapRead::Ok(BTreeMap::new());
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::InvalidData => {
+                    return MapRead::CorruptJson;
+                }
+                Err(_) => return MapRead::IoErr,
+            };
         if raw.trim().is_empty() {
             return MapRead::Ok(BTreeMap::new());
         }

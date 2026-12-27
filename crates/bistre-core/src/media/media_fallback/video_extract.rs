@@ -1,5 +1,6 @@
 //! Bounded `ffmpeg` keyframe and audio track extraction for `media_fallback.rs`.
 
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 #[cfg(feature = "desktop-host")]
 use std::time::Duration;
@@ -13,6 +14,8 @@ use crate::process_util::{no_window_command, run_bounded};
 
 const MAX_VIDEO_KEYFRAMES: usize = 6;
 const MAX_TOTAL_KEYFRAME_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_EXTRACTED_AUDIO_BYTES: u64 = 8 * 1024 * 1024;
+const HASH_STREAM_BUF_BYTES: usize = 16 * 1024;
 #[cfg(feature = "desktop-host")]
 const FFMPEG_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -98,27 +101,72 @@ async fn run_ffmpeg_bounded(
     }
 }
 
+/// Streams `path` in fixed chunks into `blake3::Hasher` up to `max_bytes` so extracted media
+/// artifacts are never loaded wholly into RAM. Fails closed on non-regular, empty, or oversized
+/// files.
+fn hash_file_streaming_bounded(path: &Path, max_bytes: u64) -> std::io::Result<(u64, String)> {
+    let file = std::fs::File::open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "extracted media artifact is not a regular file",
+        ));
+    }
+    let mut reader = file.take(max_bytes.saturating_add(1));
+    let mut hasher = blake3::Hasher::new();
+    let mut buf = [0_u8; HASH_STREAM_BUF_BYTES];
+    let mut total: u64 = 0;
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        total = total.saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
+        if total > max_bytes {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("extracted media artifact exceeds {max_bytes}-byte limit"),
+            ));
+        }
+        if let Some(chunk) = buf.get(..n) {
+            hasher.update(chunk);
+        }
+    }
+    if total == 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "extracted media artifact is empty",
+        ));
+    }
+    Ok((total, hasher.finalize().to_hex().to_string()))
+}
+
 fn build_cached_attachment(
     data_dir: &Path,
     path: &Path,
     id_prefix: &str,
     name: String,
     mime_type: &str,
+    max_bytes: u64,
 ) -> Option<StoredAttachment> {
-    let meta = match std::fs::metadata(path) {
-        Ok(m) if m.is_file() && m.len() > 0 => m,
-        _ => return None,
-    };
-    let (Ok(rel), Ok(bytes)) = (path.strip_prefix(data_dir), std::fs::read(path)) else {
+    let Ok(rel) = path.strip_prefix(data_dir) else {
         return None;
     };
-    let hash = blake3::hash(&bytes).to_hex().to_string();
+    let (size_bytes, hash) = match hash_file_streaming_bounded(path, max_bytes) {
+        Ok(res) => res,
+        Err(err) => {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                tracing::debug!(error = %err, "extracted media artifact skipped");
+            }
+            return None;
+        }
+    };
     Some(StoredAttachment {
         id: format!("{id_prefix}{}", hash.get(..8).unwrap_or(&hash)),
         name,
         mime_type: mime_type.to_owned(),
         blob_rel_path: rel.to_string_lossy().replace('\\', "/"),
-        size_bytes: meta.len(),
+        size_bytes,
         blake3_hex: hash,
     })
 }
@@ -228,6 +276,7 @@ fn read_cached_keyframes(
             &format!("kf_{idx}_"),
             format!("{video_name}_frame_{:02}.jpg", idx + 1),
             "image/jpeg",
+            MAX_TOTAL_KEYFRAME_BYTES,
         ) else {
             continue;
         };
@@ -262,6 +311,7 @@ pub(super) async fn extract_video_audio_cached(
             "va_",
             audio_name_owned,
             "audio/mpeg",
+            MAX_EXTRACTED_AUDIO_BYTES,
         ) {
             return Some(CacheLookup::Hit(existing));
         }
@@ -292,6 +342,7 @@ pub(super) async fn extract_video_audio_cached(
             "va_",
             audio_name,
             "audio/mpeg",
+            MAX_EXTRACTED_AUDIO_BYTES,
         )
     })
     .await
@@ -326,5 +377,41 @@ mod test_hook {
 
     pub(super) fn current_override() -> Option<PathBuf> {
         bistre_protocol::lock_or_recover(&OVERRIDE, "ffmpeg_override").clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn streaming_blake3_matches_direct_hash_and_rejects_oversized_or_empty()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let payload: Vec<u8> = (0..(HASH_STREAM_BUF_BYTES + 123))
+            .map(|i| u8::try_from(i % 251).unwrap_or(0))
+            .collect();
+        let file = dir.path().join("frame_01.jpg");
+        bistre_protocol::atomic_write_bytes(&file, &payload)?;
+
+        let expected_hash = blake3::hash(&payload).to_hex().to_string();
+        let (size, actual_hash) = hash_file_streaming_bounded(&file, payload.len() as u64)?;
+        assert_eq!(size, payload.len() as u64);
+        assert_eq!(actual_hash, expected_hash);
+
+        let oversized = hash_file_streaming_bounded(&file, (payload.len() - 1) as u64).err();
+        assert_eq!(
+            oversized.map(|e| e.kind()),
+            Some(std::io::ErrorKind::InvalidData)
+        );
+
+        let empty = dir.path().join("empty.jpg");
+        bistre_protocol::atomic_write_bytes(&empty, b"")?;
+        let empty_err = hash_file_streaming_bounded(&empty, 1024).err();
+        assert_eq!(
+            empty_err.map(|e| e.kind()),
+            Some(std::io::ErrorKind::InvalidData)
+        );
+        Ok(())
     }
 }
