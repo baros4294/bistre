@@ -101,10 +101,10 @@ class CodeWrapScope extends InheritedNotifier<CodeWrapOverrides> {
       super.updateShouldNotify(oldWidget);
 }
 
-enum CodeBodyAspect { label, lineCount, completed, tail, activeLine, svg }
+enum CodeBodyAspect { label, lineCount, completed, tail, svg }
 
 /// Fine-grained `InheritedModel` isolating header label, line count, completed chunks,
-/// pending/closed tail lines, active typing line, and SVG preview.
+/// tail lines, and SVG preview.
 class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
   const CodeBodyScope({
     super.key,
@@ -114,22 +114,15 @@ class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
     required this.resetVersion,
     required this.completedChunks,
     required this.tailVersion,
-    required this.pendingLines,
     required this.tailWidget,
-    required this.activeLineVersion,
-    required this.activeLineWidget,
     required this.svgCode,
     required super.child,
   });
 
   final String langLabel, svgCode;
-  final int lineCount,
-      completedVersion,
-      resetVersion,
-      tailVersion,
-      activeLineVersion;
-  final List<Widget> completedChunks, pendingLines;
-  final Widget? tailWidget, activeLineWidget;
+  final int lineCount, completedVersion, resetVersion, tailVersion;
+  final List<Widget> completedChunks;
+  final Widget? tailWidget;
 
   @override
   bool updateShouldNotify(CodeBodyScope oldWidget) =>
@@ -138,7 +131,6 @@ class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
       completedVersion != oldWidget.completedVersion ||
       resetVersion != oldWidget.resetVersion ||
       tailVersion != oldWidget.tailVersion ||
-      activeLineVersion != oldWidget.activeLineVersion ||
       svgCode != oldWidget.svgCode;
 
   @override
@@ -155,8 +147,6 @@ class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
               resetVersion != oldWidget.resetVersion)) ||
       (dependencies.contains(CodeBodyAspect.tail) &&
           tailVersion != oldWidget.tailVersion) ||
-      (dependencies.contains(CodeBodyAspect.activeLine) &&
-          activeLineVersion != oldWidget.activeLineVersion) ||
       (dependencies.contains(CodeBodyAspect.svg) &&
           svgCode != oldWidget.svgCode);
 
@@ -220,14 +210,8 @@ class CodeChunkColumn extends StatelessWidget {
           child: const LineSelection(
             appendOrder: true,
             slotOrder: 1,
-            child: _LiveTailCodeChunk(),
+            child: _TailCodeChunk(),
           ),
-        ),
-      ),
-      RepaintBoundary(
-        child: Semantics(
-          container: true,
-          child: const LineSelection(slotOrder: 2, child: _ActiveCodeLine()),
         ),
       ),
     ], start: true),
@@ -305,50 +289,29 @@ class _CompletedCodeChunksState extends State<_CompletedCodeChunks> {
       );
 }
 
-class _LiveTailCodeChunk extends StatelessWidget {
-  const _LiveTailCodeChunk();
-
-  @override
-  Widget build(BuildContext context) {
-    final scope = CodeBodyScope.of(context, CodeBodyAspect.tail);
-    if (scope.pendingLines.isNotEmpty) {
-      return _CodeChunkStack(
-        completedCount: scope.pendingLines.length,
-        batchVersion: scope.completedVersion,
-        textScaler: MediaQuery.textScalerOf(context),
-        children: List<Widget>.of(scope.pendingLines, growable: false),
-      );
-    }
-    return scope.tailWidget ?? const SizedBox.shrink();
-  }
-}
-
-class _ActiveCodeLine extends StatelessWidget {
-  const _ActiveCodeLine();
+class _TailCodeChunk extends StatelessWidget {
+  const _TailCodeChunk();
 
   @override
   Widget build(BuildContext context) =>
-      CodeBodyScope.of(context, CodeBodyAspect.activeLine).activeLineWidget ??
+      CodeBodyScope.of(context, CodeBodyAspect.tail).tailWidget ??
       const SizedBox.shrink();
 }
 
 class _CodeChunkStack extends MultiChildRenderObjectWidget {
   const _CodeChunkStack({
     required this.completedCount,
-    this.batchVersion = 0,
     required this.textScaler,
     required super.children,
   });
 
   final int completedCount;
-  final int batchVersion;
   final TextScaler textScaler;
 
   @override
   _RenderCodeChunkStack createRenderObject(BuildContext context) =>
       _RenderCodeChunkStack(
         completedCount: completedCount,
-        batchVersion: batchVersion,
         textScaler: textScaler,
       );
 
@@ -356,41 +319,33 @@ class _CodeChunkStack extends MultiChildRenderObjectWidget {
   void updateRenderObject(
     BuildContext context,
     _RenderCodeChunkStack renderObject,
-  ) => renderObject.update(completedCount, batchVersion, textScaler);
+  ) => renderObject.update(completedCount, textScaler);
 }
 
 /// Vertical code-chunk stack that caches prefix geometry across monotonically appended
-/// completed chunks, reducing steady-state streaming `performLayout` from O(chunks) to O(1).
+/// completed chunks, reducing steady-state layout from O(chunks) to O(1).
 class _RenderCodeChunkStack extends BistreMultiChildRenderBox {
   _RenderCodeChunkStack({
     required int completedCount,
-    required int batchVersion,
     required TextScaler textScaler,
   }) : _completedCount = completedCount,
-       _batchVersion = batchVersion,
        _textScaler = textScaler;
 
   int _completedCount;
-  int _batchVersion;
   TextScaler _textScaler;
   BoxConstraints? _lastConstraints;
   int _cachedPrefixCount = 0;
   RenderBox? _lastPrefixChild;
   double _cachedPrefixHeight = 0, _cachedPrefixMaxWidth = 0;
 
-  void update(int completedCount, int batchVersion, TextScaler textScaler) {
-    if (_completedCount == completedCount &&
-        _batchVersion == batchVersion &&
-        _textScaler == textScaler) {
+  void update(int completedCount, TextScaler textScaler) {
+    if (_completedCount == completedCount && _textScaler == textScaler) {
       return;
     }
-    if (completedCount < _cachedPrefixCount ||
-        _batchVersion != batchVersion ||
-        _textScaler != textScaler) {
+    if (completedCount < _cachedPrefixCount || _textScaler != textScaler) {
       _invalidatePrefix();
     }
     _completedCount = completedCount;
-    _batchVersion = batchVersion;
     _textScaler = textScaler;
     markNeedsLayout();
   }

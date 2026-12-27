@@ -18,8 +18,8 @@ const DEFAULT_RENDER_PROJECTION_LIMIT: usize = 80;
 macro_rules! with_render_rpc_table {
     ($callback:ident) => {
         $callback! {
-            Reply Idempotent fn get_thread_render_projection(request: bistre_protocol::RenderProjectionRequest) -> bistre_protocol::RenderProjection;
-            Reply Idempotent fn unfold_branch(request: bistre_protocol::UnfoldBranchRequest) -> bistre_protocol::UnfoldBranchResponse;
+            Reply Idempotent Bin fn get_thread_render_projection(request: bistre_protocol::RenderProjectionRequest) -> bistre_protocol::RenderProjection;
+            Reply Idempotent Bin fn unfold_branch(request: bistre_protocol::UnfoldBranchRequest) -> bistre_protocol::UnfoldBranchResponse;
         }
     };
 }

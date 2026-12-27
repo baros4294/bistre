@@ -8,7 +8,7 @@ import '../overlays/popover_placement.dart';
 import '../theme/bistre_theme.dart';
 import 'disclosure_reveal.dart' show CriticallyDampedSpringSimulation;
 
-/// Standard Flutter desktop sidebar dock (zero custom spring physics or layout animations).
+/// Adaptive desktop docked / narrow overlay sidebar host driven by critically damped spring physics.
 class SidebarDock extends StatefulWidget {
   const SidebarDock({
     super.key,
@@ -687,7 +687,7 @@ class InteractiveSidebarController {
   }
 }
 
-/// Mobile push-slide drawer using standard `AnimationController` curves (no spring physics).
+/// Mobile push-slide drawer with critically damped 60/120 Hz VSYNC touch-drag and velocity-flick detents.
 class InteractiveSidebarHost extends StatefulWidget {
   const InteractiveSidebarHost({
     super.key,
@@ -740,6 +740,17 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     super.initState();
     widget.controller._state = this;
     _anim.addListener(_syncState);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_anim.isAnimating && _reduced) {
+      _dragging = false;
+      _anim
+        ..stop()
+        ..value = _openState ? 1.0 : 0.0;
+    }
   }
 
   @override
@@ -860,16 +871,23 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     final chatLayer = RepaintBoundary(child: widget.child);
     final scrimLayer = _isFullyClosed
         ? const SizedBox.shrink()
-        : overlayDismissBackdrop(
-            context,
-            onDismiss: closeInteractive,
-            child: reduced
-                ? ColoredBox(color: theme.scrim)
-                : FadeTransition(
-                    opacity: _anim,
-                    child: ColoredBox(color: theme.scrim),
-                  ),
+        : RepaintBoundary(
+            child: overlayDismissBackdrop(
+              context,
+              onDismiss: closeInteractive,
+              child: reduced
+                  ? ColoredBox(color: theme.scrim)
+                  : FadeTransition(
+                      opacity: _anim,
+                      child: ColoredBox(color: theme.scrim),
+                    ),
+            ),
           );
+    final safePad = MediaQuery.paddingOf(context);
+    final startBezel = math.max(
+      _kBezelPx,
+      (rtl ? safePad.right : safePad.left) + 24.0,
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final drawerW = math.min(
@@ -884,7 +902,7 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                   final fromStart = rtl
                       ? constraints.maxWidth - d.localPosition.dx
                       : d.localPosition.dx;
-                  _dragAllowed = _anim.value > 0.0 || fromStart <= _kBezelPx;
+                  _dragAllowed = _anim.value > 0.0 || fromStart <= startBezel;
                 }
               : null,
           onHorizontalDragUpdate: enabled
@@ -921,6 +939,17 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                   );
                 }
               : null,
+          onHorizontalDragCancel: enabled
+              ? () {
+                  if (!_dragging) return;
+                  _dragging = false;
+                  _animateTo(
+                    _anim.value >= InteractiveSidebarHost.settleOpenThreshold
+                        ? 1.0
+                        : 0.0,
+                  );
+                }
+              : null,
           child: ClipRect(
             child: Stack(
               fit: StackFit.expand,
@@ -949,15 +978,25 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                           ? null
                           : theme.floatingShadow,
                     ),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        excludeInertSubtree(
-                          excluding: _openState,
-                          child: chatLayer,
-                        ),
-                        scrimLayer,
-                      ],
+                    child: DecoratedBox(
+                      position: DecorationPosition.foreground,
+                      decoration: BoxDecoration(
+                        border: _isFullyClosed
+                            ? null
+                            : BorderDirectional(
+                                start: BorderSide(color: edgeColor),
+                              ),
+                      ),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          excludeInertSubtree(
+                            excluding: _openState,
+                            child: chatLayer,
+                          ),
+                          scrimLayer,
+                        ],
+                      ),
                     ),
                   ),
                   builder: (_, cachedChat) => Transform.translate(

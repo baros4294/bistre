@@ -57,6 +57,10 @@ class HeaderPressable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final tightPhone =
+        isPhoneWidth(context) &&
+        (MediaQuery.sizeOf(context).width <= 360 ||
+            textScaleOf(context) >= 1.5);
     return HoverHint(
       message: onPressed != null ? semanticsLabel : '',
       child: BistreInteractive(
@@ -70,7 +74,7 @@ class HeaderPressable extends StatelessWidget {
         builder: (_, hovered, _) => bistrePanel(
           hovered && onPressed != null ? theme.hoverTint : null,
           radius: BistreRadius.chip,
-          padding: BistreSpacing.xy(6, 3),
+          padding: BistreSpacing.xy(tightPhone ? 2 : 6, 3),
           child: Align(
             alignment: AlignmentDirectional.centerStart,
             widthFactor: 1,

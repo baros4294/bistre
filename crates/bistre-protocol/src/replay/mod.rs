@@ -217,9 +217,10 @@ impl ReplayBundle {
     /// Serializes this verified bundle to pretty JSON after checking integrity.
     pub fn to_verified_json(&self) -> BistreResult<String> {
         self.verify_integrity()?;
-        serde_json::to_string_pretty(self).map_err(|_| {
+        let compact = serde_json::to_vec(self).map_err(|_| {
             crate::BistreError::with_detail(DiagnosticKey::InternalError, "replay_bundle_encode")
-        })
+        })?;
+        Ok(crate::indent_compact_json(&compact))
     }
 
     /// Parses a JSON fixture and immediately verifies its BLAKE3 content hash.
