@@ -1458,13 +1458,6 @@
         }
       }
     },
-    "chat.context_estimate_hint": {
-      "message": "Được đếm trên thiết bị này, sau khi rút gọn.",
-      "context": "Footnote of the context breakdown popover",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
-    },
     "chat.context_gauge.of_limit": {
       "message": "Đã dùng {used} trên {limit} token",
       "context": "Screen-reader label of the composer token gauge (conversation limit known)",

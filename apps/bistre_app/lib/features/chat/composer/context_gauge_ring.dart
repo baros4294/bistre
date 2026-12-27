@@ -19,8 +19,32 @@ import 'composer_popover_anchor.dart';
 import 'context_breakdown_popover.dart';
 import 'context_mcp_page.dart';
 
-/// Compact radial conversation-limit gauge (`docs/UI_DESIGN.md`) that opens a breakdown
-/// of what fills the conversation context window.
+/// Semantic fill threshold tier shared between [ContextGaugeRing] and [ContextBreakdownPanel].
+enum ContextFillLevel { calm, caution, critical }
+
+/// Resolves the threshold tier for a normalized [fraction] (`0.0..1.0`) and [overLimit] flag.
+ContextFillLevel contextFillLevelFor(
+  double fraction, {
+  bool overLimit = false,
+}) {
+  if (overLimit || fraction >= 0.90) return ContextFillLevel.critical;
+  if (fraction >= 0.75) return ContextFillLevel.caution;
+  return ContextFillLevel.calm;
+}
+
+/// Maps [ContextFillLevel] to WCAG AA semantic ink on elevated/composer surfaces.
+Color contextThresholdInk(
+  BistreThemeData theme,
+  ContextFillLevel level, {
+  required bool emphasized,
+}) => switch (level) {
+  ContextFillLevel.critical => theme.statusErr,
+  ContextFillLevel.caution => theme.statusWarn,
+  ContextFillLevel.calm => emphasized ? theme.inkSecondary : theme.inkMuted,
+};
+
+/// Compact radial conversation-limit gauge (`docs/UI_DESIGN.md`) that opens an editorial
+/// breakdown inspector of what fills the conversation context window.
 ///
 /// [usage] comes from core (`context_breakdown`): what the next request sends, after any
 /// compaction or context pin, so the gauge never counts text the model will not see. Opening
@@ -42,7 +66,7 @@ class ContextGaugeRing extends StatefulWidget {
     this.skillsState = const <EngineSkillStateEntry>[],
   });
 
-  /// The provider said this chat is over its limit: the ring is full and red whatever the
+  /// The provider said this chat is over its limit: the ring is full and crimson whatever the
   /// local count says, so the ring and the error notice agree.
   final bool overLimit;
 
@@ -68,16 +92,65 @@ class ContextGaugeRing extends StatefulWidget {
   State<ContextGaugeRing> createState() => _ContextGaugeRingState();
 }
 
-class _ContextGaugeRingState extends State<ContextGaugeRing> {
+class _ContextGaugeRingState extends State<ContextGaugeRing>
+    with SingleTickerProviderStateMixin {
   final FolioOverlayController _popover = FolioOverlayController();
   final LayerLink _link = LayerLink();
+  late final AnimationController _arcController = AnimationController(
+    vsync: this,
+    duration: BistreMotion.travelling,
+  );
+  late Animation<double> _arcAnimation;
   EngineContextBreakdown? _withDraft;
   int _loadSeq = 0;
+
+  double get _targetFraction {
+    if (widget.overLimit) return 1.0;
+    final limit = widget.usage.limitTokens ?? widget.limitTokens;
+    return _fraction(widget.usage.totalSent, limit);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _arcAnimation = AlwaysStoppedAnimation<double>(_targetFraction);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (BistreMotion.shouldReduceMotion(context) &&
+        _arcController.isAnimating) {
+      _arcController.stop();
+      _arcAnimation = AlwaysStoppedAnimation<double>(_targetFraction);
+    }
+  }
 
   @override
   void didUpdateWidget(covariant ContextGaugeRing oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.usage != widget.usage) _withDraft = null;
+    final next = _targetFraction;
+    if ((next - _arcAnimation.value).abs() < 1e-5 &&
+        !_arcController.isAnimating) {
+      return;
+    }
+    if (BistreMotion.shouldReduceMotion(context)) {
+      _arcController.stop();
+      _arcAnimation = AlwaysStoppedAnimation<double>(next);
+      return;
+    }
+    final begin = _arcAnimation.value;
+    _arcAnimation = Tween<double>(begin: begin, end: next).animate(
+      CurvedAnimation(parent: _arcController, curve: Curves.easeOutCubic),
+    );
+    _arcController.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _arcController.dispose();
+    super.dispose();
   }
 
   void _hidePopover() => _popover.hide();
@@ -132,13 +205,14 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
     final l10n = BistreLocalizations.of(context);
     final used = widget.usage.totalSent;
     final limit = widget.usage.limitTokens ?? widget.limitTokens;
-    final fraction = widget.overLimit ? 1.0 : _fraction(used, limit);
+    final fraction = _targetFraction;
+    final level = contextFillLevelFor(fraction, overLimit: widget.overLimit);
     final segments = contextSentSegments(theme, widget.usage);
-    final fallbackFill = widget.overLimit || fraction >= 0.9
-        ? theme.statusErr
-        : fraction >= 0.75
-        ? theme.statusWarn
-        : theme.contextSegmentColor('messages');
+    final fallbackFill = switch (level) {
+      ContextFillLevel.critical => theme.statusErr,
+      ContextFillLevel.caution => theme.statusWarn,
+      ContextFillLevel.calm => theme.contextSegmentColor('messages'),
+    };
     final usedStr = l10n.compactCount(used);
     final limitStr = limit == null ? null : l10n.compactCount(limit);
     final label = limitStr == null
@@ -148,15 +222,12 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
             'limit': limitStr,
           });
     final ring = RepaintBoundary(
-      // The fill eases to a new value (DESIGN §6: counters ease, never snap).
-      child: TweenAnimationBuilder<double>(
-        tween: Tween<double>(end: fraction),
-        duration: BistreMotion.travellingDuration(context),
-        curve: BistreMotion.easeOut,
-        builder: (context, value, _) => CustomPaint(
+      child: AnimatedBuilder(
+        animation: _arcAnimation,
+        builder: (_, _) => CustomPaint(
           size: Size.square(widget.size),
           painter: ContextGaugePainter(
-            fraction: value,
+            fraction: _arcAnimation.value,
             track: theme.contextRingTrack,
             fallbackFill: fallbackFill,
             overLimit: widget.overLimit,
@@ -194,19 +265,37 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
             expanded: isOpen,
             pressScale: 0.96,
             hoverScale: 1.012,
-            builder: (_, hovered, _) => bistrePanel(
-              hovered ? theme.hoverTint : null,
-              radius: BistreRadius.control,
-              child: bistreRow([
-                ring,
-                if (widget.showLabel && displayLabel != null)
-                  InkText.caption(
-                    displayLabel,
-                    color: hovered ? theme.inkSecondary : theme.inkMuted,
-                    tabularFigures: true,
-                  ),
-              ], spacing: 6),
-            ),
+            builder: (_, hovered, _) {
+              final bg = isOpen
+                  ? theme.bgSurface
+                  : hovered
+                  ? theme.hoverTint
+                  : null;
+              final border = isOpen
+                  ? (theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.borderHairline)
+                  : null;
+              return bistrePanel(
+                bg,
+                radius: BistreRadius.control,
+                border: border,
+                padding: BistreSpacing.xy(4, 2),
+                child: bistreRow([
+                  ring,
+                  if (widget.showLabel && displayLabel != null)
+                    InkText.caption(
+                      displayLabel,
+                      color: contextThresholdInk(
+                        theme,
+                        level,
+                        emphasized: hovered || isOpen,
+                      ),
+                      tabularFigures: true,
+                    ),
+                ], spacing: 6),
+              );
+            },
           ),
         ),
       ),
@@ -222,21 +311,22 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
       onDismiss: _hidePopover,
       preferredWidth: 360,
       minWidth: 300,
-      preferredMaxHeight: 420 * scale.clamp(1.0, 1.45),
+      preferredMaxHeight: 440 * scale.clamp(1.0, 1.45),
       minAboveBeforeFlip: 260,
       alignStart: false,
       scrollable: true,
       padding: EdgeInsetsDirectional.fromSTEB(
+        16,
         14,
-        12,
-        14,
-        scale >= 1.5 ? 20 : 16,
+        16,
+        scale >= 1.5 ? 18 : 14,
       ),
       child: ContextBreakdownPanel(
         breakdown: _withDraft ?? widget.usage,
         limitTokens: widget.limitTokens,
         sessionSpendMicros: widget.sessionSpendMicros,
         uploadedFilesCount: widget.uploadedFilesCount,
+        overLimit: widget.overLimit,
         onClose: _hidePopover,
         onShorten: widget.onShorten,
         onOpenPrices: widget.onOpenPrices,
@@ -249,8 +339,9 @@ class _ContextGaugeRingState extends State<ContextGaugeRing> {
   }
 }
 
-/// Paints the segmented context gauge ring using a recessed cool-slate track and the
-/// canonical category colors shared with [ContextBreakdownPanel].
+/// Paints the segmented context gauge ring using a recessed track and the canonical category
+/// colors shared with [ContextBreakdownPanel], with crisp antialiased cap geometry and zero
+/// `saveLayer` or blur glow effects.
 class ContextGaugePainter extends CustomPainter {
   const ContextGaugePainter({
     required this.fraction,
@@ -268,7 +359,7 @@ class ContextGaugePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (!size.isFinite || size.isEmpty) return;
-    final stroke = (size.width * 0.16).clamp(2.2, 2.8);
+    final stroke = (size.width * 0.165).clamp(2.2, 2.9);
     final arcRect = (Offset.zero & size).deflate(stroke / 2);
     final radius = arcRect.width / 2;
     final paint = Paint()
@@ -295,12 +386,15 @@ class ContextGaugePainter extends CustomPainter {
       return;
     }
     paint.strokeCap = active.length == 1 ? StrokeCap.round : StrokeCap.butt;
+    const microGap = 0.022;
     var start = -math.pi / 2;
     for (final s in active) {
-      final sweep = math.pi * 2 * vis * (s.tokens / total);
-      if (sweep <= 0) continue;
-      canvas.drawArc(arcRect, start, sweep, false, paint..color = s.color);
-      start += sweep;
+      final rawSweep = math.pi * 2 * vis * (s.tokens / total);
+      if (rawSweep <= 0) continue;
+      final hasGap = active.length > 1 && rawSweep > microGap * 2.5;
+      final drawSweep = hasGap ? rawSweep - microGap : rawSweep;
+      canvas.drawArc(arcRect, start, drawSweep, false, paint..color = s.color);
+      start += rawSweep;
     }
   }
 
