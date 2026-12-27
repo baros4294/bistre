@@ -56,6 +56,8 @@ pub(super) fn is_rpc_bin_method(method: &str) -> bool {
             | "get_background_task_output"
             | "get_thread_goal"
             | "set_thread_goal"
+            | "list_agent_runs"
+            | "resolve_indeterminate_run"
     )
 }
 
@@ -100,7 +102,8 @@ fn extract_record_payload(method: &str, payload: BinaryRpcPayload) -> Option<Vec
         | ("list_todos_for_branch", P::TodosBytes(b))
         | ("list_background_tasks", P::BackgroundTasksBytes(b))
         | ("get_background_task_output", P::OptBackgroundTaskBytes(b))
-        | ("get_thread_goal" | "set_thread_goal", P::OptGoalBytes(b)) => Some(b),
+        | ("get_thread_goal" | "set_thread_goal", P::OptGoalBytes(b))
+        | ("resolve_indeterminate_run", P::AgentRunBytes(b)) => Some(b),
         _ => None,
     }
 }
@@ -140,6 +143,12 @@ pub(super) fn extract_rpc_bin_payload(
         ("list_threads", Some(BinaryRpcPayload::ThreadsBytes(bytes))) => {
             if let Ok(threads) = bistre_protocol::decode_thread_summaries(&bytes) {
                 crate::api::hydrate_shell_reducers_threads(&threads);
+            }
+            Ok(bytes)
+        }
+        ("list_agent_runs", Some(BinaryRpcPayload::AgentRunsBytes(bytes))) => {
+            if let Ok(runs) = bistre_protocol::decode_projected_agent_runs(&bytes) {
+                crate::api::hydrate_shell_reducers_runs(&runs);
             }
             Ok(bytes)
         }

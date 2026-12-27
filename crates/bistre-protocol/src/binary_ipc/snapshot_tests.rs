@@ -396,28 +396,12 @@ fn boot_snapshot_binary_roundtrip_and_projection_parity() -> Result<(), Box<dyn 
     resp.encode_binary(&mut wire)?;
     let wire_decoded = DaemonRpcResponse::decode_binary(&wire)?;
     assert_eq!(wire_decoded, resp);
-
-    let json: serde_json::Value = serde_json::from_str(&wire_decoded.into_payload_json()?)?;
     assert_eq!(
-        json.pointer("/providers/0/dialect"),
-        Some(&serde_json::json!("openai"))
-    );
-    assert_eq!(
-        json.pointer("/providers/0/requires_api_key"),
-        Some(&serde_json::json!(true))
-    );
-    assert_eq!(
-        json.pointer("/providers/1/is_local"),
-        Some(&serde_json::json!(true))
-    );
-    assert_eq!(
-        json.pointer("/providers/1/requires_api_key"),
-        Some(&serde_json::json!(false))
-    );
-    assert_eq!(json.pointer("/active_nodes"), Some(&serde_json::json!([])));
-    assert_eq!(
-        json.pointer("/active_goal/objective"),
-        Some(&serde_json::json!("Ship v2"))
+        wire_decoded
+            .into_payload_json()
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("rpc_bin_required".to_owned())
     );
     Ok(())
 }
@@ -449,16 +433,12 @@ fn thread_snapshot_binary_roundtrip_and_framing() -> Result<(), Box<dyn std::err
     resp.encode_binary(&mut wire)?;
     let wire_decoded = DaemonRpcResponse::decode_binary(&wire)?;
     assert_eq!(wire_decoded, resp);
-
-    let json: serde_json::Value = serde_json::from_str(&wire_decoded.into_payload_json()?)?;
-    assert_eq!(json.pointer("/thread_id"), Some(&serde_json::json!("t-1")));
     assert_eq!(
-        json.pointer("/goal/status"),
-        Some(&serde_json::json!("waiting_tasks"))
-    );
-    assert_eq!(
-        json.pointer("/grounding/0/sources/0/title"),
-        Some(&serde_json::json!("Example Doc"))
+        wire_decoded
+            .into_payload_json()
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("rpc_bin_required".to_owned())
     );
     Ok(())
 }
