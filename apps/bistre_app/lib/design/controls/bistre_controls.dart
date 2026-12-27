@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
+import 'bistre_focus_ring.dart';
 import 'bistre_haptics.dart';
 
 export 'bistre_action_row.dart';
@@ -244,35 +245,47 @@ class _BistreSliderState extends State<BistreSlider>
                   onHorizontalDragEnd: (_) => _finishDrag(commit: true),
                   onHorizontalDragCancel: () => _finishDrag(commit: false),
                   child: RepaintBoundary(
-                    child: CustomPaint(
-                      size: Size(trackW, 30),
-                      painter: BistreSliderPainter(
-                        animation: _animFrac,
-                        dragFraction: _dragFraction,
-                        isRtl: isRtl,
-                        unset: widget.unset,
-                        thumbScale: _dragging
-                            ? 1.15
-                            : (_hovered || _focused ? 1.08 : 1.0),
-                        trackColor: theme.bgSurface,
-                        trackBorder: theme.borderControl,
-                        fillColor: theme.accentBrass,
-                        thumbFill: widget.unset
-                            ? theme.bgCanvas
-                            : theme.bgElevated,
-                        thumbBorder: _focused || _dragging || _hovered
-                            ? theme.accentBrass
-                            : widget.unset
-                            ? theme.inkMuted
-                            : theme.inkSecondary,
-                        thumbBorderWidth: _focused || _dragging ? 2.2 : 1.6,
-                        shadow: widget.unset || theme.cardShadow.isEmpty
-                            ? null
-                            : theme.cardShadow.first,
-                        focusHaloColor: _focused
-                            ? dualFocusHaloColor(theme)
-                            : null,
-                      ),
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: BistreFocusModality.pointerSuppressed,
+                      builder: (context, _, _) {
+                        final showFocus =
+                            _focused && !BistreFocusModality.isSuppressed;
+                        return CustomPaint(
+                          size: Size(trackW, 30),
+                          painter: BistreSliderPainter(
+                            animation: _animFrac,
+                            dragFraction: _dragFraction,
+                            isRtl: isRtl,
+                            unset: widget.unset,
+                            thumbScale: _dragging
+                                ? 1.15
+                                : (_hovered || showFocus ? 1.08 : 1.0),
+                            trackColor: theme.bgSurface,
+                            trackBorder: theme.borderControl,
+                            fillColor: theme.accentBrass,
+                            thumbFill: widget.unset
+                                ? theme.bgCanvas
+                                : theme.bgElevated,
+                            thumbBorder: showFocus || _dragging || _hovered
+                                ? theme.accentBrass
+                                : widget.unset
+                                ? theme.inkMuted
+                                : theme.inkSecondary,
+                            thumbBorderWidth: showFocus || _dragging
+                                ? 2.2
+                                : 1.6,
+                            shadow: widget.unset || theme.cardShadow.isEmpty
+                                ? null
+                                : theme.cardShadow.first,
+                            focusHaloColor: showFocus
+                                ? dualFocusHaloColor(theme)
+                                : null,
+                            focusRingColor: showFocus
+                                ? focusRingColor(theme)
+                                : null,
+                          ),
+                        );
+                      },
                     ),
                   ),
                 );
@@ -302,6 +315,7 @@ class BistreSliderPainter extends CustomPainter {
     required this.thumbBorderWidth,
     required this.shadow,
     this.focusHaloColor,
+    this.focusRingColor,
   }) : super(repaint: animation);
 
   static const double _thumbSize = 16.0, _trackHeight = 4.0;
@@ -317,7 +331,7 @@ class BistreSliderPainter extends CustomPainter {
   final double thumbScale, thumbBorderWidth;
   final Color trackColor, trackBorder, fillColor, thumbFill, thumbBorder;
   final BoxShadow? shadow;
-  final Color? focusHaloColor;
+  final Color? focusHaloColor, focusRingColor;
 
   /// Horizontal center of the painted thumb inside a track of [width] logical pixels.
   double thumbCenterXForWidth(double width) {
@@ -368,7 +382,7 @@ class BistreSliderPainter extends CustomPainter {
         ..drawCircle(
           center,
           radius + kDualFocusInnerWidth + kDualFocusOuterWidth,
-          Paint()..color = fillColor,
+          Paint()..color = focusRingColor ?? fillColor,
         )
         ..drawCircle(
           center,
@@ -398,5 +412,6 @@ class BistreSliderPainter extends CustomPainter {
       old.thumbBorder != thumbBorder ||
       old.thumbBorderWidth != thumbBorderWidth ||
       old.shadow != shadow ||
-      old.focusHaloColor != focusHaloColor;
+      old.focusHaloColor != focusHaloColor ||
+      old.focusRingColor != focusRingColor;
 }

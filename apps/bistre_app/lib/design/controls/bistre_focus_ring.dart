@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -175,6 +177,10 @@ class _BistreFocusRingState extends State<BistreFocusRing>
             borderRadius: widget.borderRadius,
             boxShadow: dualFocusRingShadows(theme),
           );
+    final innerRadius = _deflateBorderRadius(
+      widget.borderRadius,
+      kDualFocusOuterWidth,
+    );
     final Widget ringBox = widget.inset
         ? DecoratedBox(
             decoration: ringDecoration,
@@ -182,7 +188,7 @@ class _BistreFocusRingState extends State<BistreFocusRing>
               padding: const EdgeInsetsDirectional.all(kDualFocusOuterWidth),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: widget.borderRadius,
+                  borderRadius: innerRadius,
                   border: Border.all(color: dualFocusHaloColor(theme)),
                 ),
               ),
@@ -212,4 +218,44 @@ class _BistreFocusRingState extends State<BistreFocusRing>
             ],
     );
   }
+}
+
+BorderRadius _deflateBorderRadius(BorderRadius radius, double inset) =>
+    BorderRadius.all(
+      Radius.elliptical(
+        math.max(0.0, radius.topLeft.x - inset),
+        math.max(0.0, radius.topLeft.y - inset),
+      ),
+    );
+
+/// Renders an inset keyboard-only [BistreFocusRing] whenever a subtree has
+/// focus within and pointer modality is not suppressing focus indicators.
+class BistreFocusWithinRing extends StatelessWidget {
+  const BistreFocusWithinRing({
+    super.key,
+    required this.hasFocusWithin,
+    required this.borderRadius,
+    required this.child,
+    this.inset = true,
+    this.reduceMotionOverride = false,
+  });
+
+  final bool hasFocusWithin;
+  final BorderRadius borderRadius;
+  final Widget child;
+  final bool inset;
+  final bool reduceMotionOverride;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+    valueListenable: BistreFocusModality.pointerSuppressed,
+    builder: (context, _, child) => BistreFocusRing(
+      focused: hasFocusWithin && !BistreFocusModality.isSuppressed,
+      borderRadius: borderRadius,
+      inset: inset,
+      reduceMotionOverride: reduceMotionOverride,
+      child: child!,
+    ),
+    child: child,
+  );
 }

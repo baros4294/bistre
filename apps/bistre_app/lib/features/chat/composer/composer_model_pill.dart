@@ -74,9 +74,9 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
             expanded: open,
             pressScale: 0.97,
             hoverScale: 1.012,
-            showDefaultFocusRing: false,
+            focusBorderRadius: 10,
             onTap: _popoverCtrl.toggle,
-            builder: (_, hovered, focused) {
+            builder: (_, hovered, _) {
               final openFill = theme.reducedEffects
                   ? theme.hoverTint
                   : BistreHsv.blendOver(
@@ -100,9 +100,7 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                   : hovered
                   ? theme.hoverTint
                   : null;
-              final Border? border = focused
-                  ? Border.all(color: theme.accentBrass, width: 2)
-                  : open
+              final Border? border = open
                   ? Border.all(color: theme.accentBrass)
                   : (hovered || _pressed) && theme.reducedEffects
                   ? Border.all(color: theme.borderControl)
