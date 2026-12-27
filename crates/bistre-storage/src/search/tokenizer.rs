@@ -92,7 +92,26 @@ pub(crate) fn extract_cjk_tokens(text: &str) -> String {
     out
 }
 
-/// Builds a quoted FTS5 `nodes_fts_cjk` query and residual exact-substring `LIKE` verification
+/// Extracts deduplicated CJK unigrams and adjacent bigrams across both memory `key` and `content`,
+/// keeping a non-CJK boundary between them so no cross-field bigrams are synthesized.
+pub(crate) fn extract_memory_cjk_tokens(key: &str, content: &str) -> String {
+    let key_has_non_ascii = key.bytes().any(|b| b >= 0x80);
+    let content_has_non_ascii = content.bytes().any(|b| b >= 0x80);
+    match (key_has_non_ascii, content_has_non_ascii) {
+        (false, false) => String::new(),
+        (true, false) => extract_cjk_tokens(key),
+        (false, true) => extract_cjk_tokens(content),
+        (true, true) => {
+            let mut combined = String::with_capacity(key.len().saturating_add(content.len()) + 1);
+            combined.push_str(key);
+            combined.push('\n');
+            combined.push_str(content);
+            extract_cjk_tokens(&combined)
+        }
+    }
+}
+
+/// Builds a quoted FTS5 `nodes_fts_cjk` / `memory_entries_fts_cjk` query and residual exact-substring `LIKE` verification
 /// terms for CJK / mixed queries. Returns `None` when no indexable CJK tokens exist.
 pub(crate) fn build_cjk_fts_query(terms: &[String]) -> Option<(String, Vec<&str>)> {
     let (mut tokens, mut verify) = (Vec::new(), Vec::new());

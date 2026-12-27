@@ -16,8 +16,9 @@ use bistre_protocol::{
 use crate::StorageHandle;
 
 pub(crate) use maintenance::{
-    delete_fts_for_doomed_nodes_in_tx, delete_fts_for_thread_in_tx, rebuild_stale_search_index,
-    sync_node_cjk_insert,
+    clear_memory_cjk_in_tx, delete_fts_for_doomed_nodes_in_tx, delete_fts_for_thread_in_tx,
+    delete_memory_cjk_for_thread_in_tx, delete_memory_cjk_row, rebuild_stale_search_index,
+    sync_memory_cjk_upsert, sync_node_cjk_insert,
 };
 #[cfg(test)]
 pub(crate) use sql_builder::build_scan_query;

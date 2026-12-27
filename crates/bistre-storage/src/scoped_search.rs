@@ -152,13 +152,22 @@ impl StorageHandle {
             return scan();
         }
         if trimmed.chars().any(is_cjk_char) {
-            return scan();
+            let res = match build_cjk_fts_query(&terms) {
+                Some((fq, verify)) => {
+                    run_memory_fts_search(&conn, MemoryFtsIndex::Cjk, &fq, &verify, filter, lim)
+                }
+                None => scan(),
+            };
+            return self.or_scan_on_fts_corrupt(res, scan);
         }
         let fts_q = sanitize_fts_or_query(&trimmed);
         if fts_q.is_empty() {
             return scan();
         }
-        self.or_scan_on_fts_corrupt(run_memory_fts_search(&conn, &fts_q, filter, lim), scan)
+        self.or_scan_on_fts_corrupt(
+            run_memory_fts_search(&conn, MemoryFtsIndex::Word, &fts_q, &[], filter, lim),
+            scan,
+        )
     }
 }
 
@@ -291,22 +300,56 @@ pub(crate) fn append_memory_filter(q: &mut SqlQuery, p: &str, filter: MemoryScop
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum MemoryFtsIndex {
+    Word,
+    Cjk,
+}
+
+pub(crate) fn build_memory_fts_query(
+    index: MemoryFtsIndex,
+    fts_query: &str,
+    verify_terms: &[&str],
+    filter: MemoryScopeFilter<'_>,
+    limit: i64,
+    hybrid_select: bool,
+) -> SqlQuery {
+    let (prefix, order) = match (index, hybrid_select) {
+        (MemoryFtsIndex::Word, false) => (
+            "SELECT m.id, m.scope, m.scope_id, m.key, m.content, m.source_thread_id, m.pinned, m.updated_at_ms FROM memory_entries_fts f JOIN memory_entries m ON m.rowid = f.rowid WHERE memory_entries_fts MATCH ?1",
+            " ORDER BY bm25(memory_entries_fts) ASC, m.pinned DESC, m.updated_at_ms DESC LIMIT ?",
+        ),
+        (MemoryFtsIndex::Cjk, false) => (
+            "SELECT m.id, m.scope, m.scope_id, m.key, m.content, m.source_thread_id, m.pinned, m.updated_at_ms FROM memory_entries_fts_cjk CROSS JOIN memory_entries m ON m.rowid = memory_entries_fts_cjk.rowid WHERE memory_entries_fts_cjk MATCH ?1",
+            " ORDER BY memory_entries_fts_cjk.rank ASC, m.pinned DESC, m.updated_at_ms DESC LIMIT ?",
+        ),
+        (MemoryFtsIndex::Word, true) => (
+            "SELECT m.id, m.scope, m.key, m.content, m.source_thread_id, m.pinned, m.updated_at_ms, bm25(memory_entries_fts) FROM memory_entries_fts f JOIN memory_entries m ON m.rowid = f.rowid WHERE memory_entries_fts MATCH ?1",
+            " ORDER BY bm25(memory_entries_fts) ASC, m.pinned DESC, m.updated_at_ms DESC LIMIT ?",
+        ),
+        (MemoryFtsIndex::Cjk, true) => (
+            "SELECT m.id, m.scope, m.key, m.content, m.source_thread_id, m.pinned, m.updated_at_ms, memory_entries_fts_cjk.rank FROM memory_entries_fts_cjk CROSS JOIN memory_entries m ON m.rowid = memory_entries_fts_cjk.rowid WHERE memory_entries_fts_cjk MATCH ?1",
+            " ORDER BY memory_entries_fts_cjk.rank ASC, m.pinned DESC, m.updated_at_ms DESC LIMIT ?",
+        ),
+    };
+    let mut q = SqlQuery::new(prefix);
+    q.bind.push(Value::Text(fts_query.to_owned()));
+    append_memory_filter(&mut q, "m.", filter);
+    append_memory_like_terms(&mut q, "m.", verify_terms.iter().copied());
+    q.int(order, limit);
+    q
+}
+
 fn run_memory_fts_search(
     conn: &Connection,
+    index: MemoryFtsIndex,
     fts_query: &str,
+    verify_terms: &[&str],
     filter: MemoryScopeFilter<'_>,
     limit: i64,
 ) -> BistreResult<Vec<MemoryEntryRecord>> {
-    let mut q = SqlQuery::new(
-        "SELECT m.id, m.scope, m.scope_id, m.key, m.content, m.source_thread_id, m.pinned, m.updated_at_ms FROM memory_entries_fts f JOIN memory_entries m ON m.rowid = f.rowid WHERE memory_entries_fts MATCH ?1",
-    );
-    q.bind.push(Value::Text(fts_query.to_owned()));
-    append_memory_filter(&mut q, "m.", filter);
-    q.int(
-        " ORDER BY bm25(memory_entries_fts) ASC, m.pinned DESC, m.updated_at_ms DESC LIMIT ?",
-        limit,
-    );
-    q.query(conn, map_memory_row)
+    build_memory_fts_query(index, fts_query, verify_terms, filter, limit, false)
+        .query(conn, map_memory_row)
 }
 
 fn search_memory_entries_by_scan(
@@ -319,7 +362,7 @@ fn search_memory_entries_by_scan(
         "SELECT id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms FROM memory_entries WHERE 1=1",
     );
     append_memory_filter(&mut q, "", filter);
-    append_memory_like_terms(&mut q, terms);
+    append_memory_like_terms(&mut q, "", terms.iter().map(String::as_str));
     q.int(" ORDER BY pinned DESC, updated_at_ms DESC LIMIT ?", limit);
     q.query(conn, map_memory_row)
 }

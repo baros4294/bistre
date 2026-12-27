@@ -148,6 +148,7 @@ impl StorageHandle {
             .map_err(|_| err_detail(DiagnosticKey::InternalError, "serialize_settings"))?;
         self.write_node_change_tx(move |tx| {
             exec_batch(tx, RESET_SQL)?;
+            crate::search::clear_memory_cjk_in_tx(tx)?;
             exec_cached(
                 tx,
                 "UPDATE threads SET assistant_id = ?1",
