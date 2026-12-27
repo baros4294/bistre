@@ -27,7 +27,7 @@ pub(crate) use outcome::{
     is_openai_hosted_tool_type,
 };
 pub(super) use outcome::{AnthropicBlockAcc, DecodedFrame};
-pub(crate) use tool_args::normalize_tool_args;
+pub(crate) use tool_args::{is_valid_json, is_valid_json_object, normalize_tool_args};
 
 #[cfg(test)]
 use crate::finish::FinishKind;
