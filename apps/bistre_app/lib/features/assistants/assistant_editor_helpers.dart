@@ -1,6 +1,8 @@
-/// Pure parsing, token-estimation, and system-aware timestamp helpers for the
+/// Pure parsing, token-estimation, and timestamp helpers for the
 /// Assistant & Persona Editor.
 library;
+
+import '../../l10n/bistre_localizations.dart';
 
 /// Formats integer milli-units (`700 -> '0.7'`, `1000 -> '1'`, `null -> ''`).
 String formatAssistantMilli(int? milli) {
@@ -34,21 +36,12 @@ int estimateAssistantPromptTokens(String text) {
   return (trimmed.length + 3) ~/ 4;
 }
 
-/// Formats an epoch-millisecond timestamp using system 24-hour preference.
+/// Formats an epoch-millisecond timestamp using [BistreLocalizationController].
 String formatAssistantCreatedTimestamp(
   int createdAtMs, {
-  required bool use24Hour,
-}) {
-  final dt = DateTime.fromMillisecondsSinceEpoch(createdAtMs).toLocal();
-  final y = dt.year.toString().padLeft(4, '0');
-  final mo = dt.month.toString().padLeft(2, '0');
-  final d = dt.day.toString().padLeft(2, '0');
-  final min = dt.minute.toString().padLeft(2, '0');
-  if (use24Hour) {
-    final h = dt.hour.toString().padLeft(2, '0');
-    return '$y-$mo-$d $h:$min';
-  }
-  final period = dt.hour >= 12 ? 'PM' : 'AM';
-  final h12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
-  return '$y-$mo-$d $h12:$min $period';
-}
+  required BistreLocalizationController l10n,
+  bool? use24Hour,
+}) => l10n.formatIsoDateTime(
+  DateTime.fromMillisecondsSinceEpoch(createdAtMs).toLocal(),
+  use24Hour: use24Hour,
+);

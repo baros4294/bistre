@@ -122,6 +122,7 @@ class FolioController extends FolioControllerBase
     required super.gateway,
     required super.defaultThreadTitle,
     super.onLocaleSynced,
+    super.onClockFormatSynced,
     super.translateKey,
     super.isDevEnvironment,
     super.clock,

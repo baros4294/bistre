@@ -300,14 +300,14 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
           ];
           if (items.isEmpty) continue;
           if (widget.wrapInSection) {
-            final pres = sec.rows.length == 1
+            final firstPres = sec.rows.isNotEmpty
                 ? sec.rows.first.control.presentation
                 : '';
             final omitHeading =
-                items.length == 1 &&
-                sec.rows.length == 1 &&
+                sec.rows.isNotEmpty &&
                 sec.rows.first.labelKey == sec.titleKey &&
-                (pres == 'segmented' || pres == 'searchable_dropdown');
+                (firstPres == 'segmented' ||
+                    firstPres == 'searchable_dropdown');
             widgets.add(
               BistreSettingsSection(
                 anchorKey: sec.id == 'trust.prices' ? 'trust.prices' : null,

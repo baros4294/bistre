@@ -139,6 +139,7 @@ Future<void> main(List<String> args) async {
         );
       }
     },
+    onClockFormatSynced: l10nController.setClockFormat,
     isDevEnvironment: kDebugMode,
   );
 

@@ -332,6 +332,14 @@ pub struct AppSettings {
     #[setting(ui_key = "trust.mask_titles")]
     #[serde(default)]
     pub mask_window_title_and_notifications: bool,
+    /// Clock time format: `24h` (default), `12h`, or `system`.
+    #[setting(ui_key = "appearance.clock_format")]
+    #[serde(default = "default_clock_format")]
+    pub clock_format: String,
+}
+
+pub(crate) fn default_clock_format() -> String {
+    "24h".to_owned()
 }
 
 pub(crate) const fn default_auto_compact_at_percent() -> u8 {
@@ -389,6 +397,7 @@ impl Default for AppSettings {
             android_keep_ready: false,
             disabled_thinking_levels: Vec::new(),
             mask_window_title_and_notifications: false,
+            clock_format: default_clock_format(),
         }
     }
 }

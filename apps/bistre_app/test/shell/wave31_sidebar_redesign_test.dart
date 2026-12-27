@@ -169,6 +169,8 @@ void main() {
             _thread('t2', 'Afternoon notes', updatedAt: afternoonMs),
           ]);
         await withShell(t, gw: gw, clock: () => now, (s) async {
+          s.l10n.setClockFormat('system');
+          await t.pump();
           if (use24h) {
             expect(find.text('14:05'), findsOneWidget);
             expect(find.textContaining('PM'), findsNothing);
