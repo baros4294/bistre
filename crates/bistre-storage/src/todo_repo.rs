@@ -17,7 +17,19 @@ use crate::durability::err_detail;
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, now_unix_ms, query_all, query_opt};
 
-const TODO_SELECT: &str = "SELECT id, thread_id, title, details, status, priority, position, created_at_node_id, completed_at_node_id, proof_links_json, created_at_ms, updated_at_ms FROM todo_items";
+macro_rules! todo_select_sql {
+    ($suffix:literal) => {
+        concat!(
+            "SELECT id, thread_id, title, details, status, priority, position, created_at_node_id, completed_at_node_id, proof_links_json, created_at_ms, updated_at_ms FROM todo_items",
+            $suffix
+        )
+    };
+}
+
+const LIST_TODOS_SQL: &str =
+    todo_select_sql!(" WHERE thread_id = ?1 ORDER BY position ASC, created_at_ms ASC, id ASC");
+const TODO_BY_ID_SQL: &str = todo_select_sql!(" WHERE id = ?1");
+const TODO_BY_ID_AND_THREAD_SQL: &str = todo_select_sql!(" WHERE id = ?1 AND thread_id = ?2");
 
 fn map_todo_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TodoItemRecord> {
     let status_raw: String = row.get(4)?;
@@ -69,10 +81,7 @@ fn verify_anchor_in_thread(
 }
 
 fn list_todos_on(conn: &Connection, thread_id: &str) -> BistreResult<Vec<TodoItemRecord>> {
-    let sql = format!(
-        "{TODO_SELECT} WHERE thread_id = ?1 ORDER BY position ASC, created_at_ms ASC, id ASC"
-    );
-    query_all(conn, &sql, [thread_id], map_todo_row)
+    query_all(conn, LIST_TODOS_SQL, [thread_id], map_todo_row)
 }
 
 impl StorageHandle {
@@ -133,8 +142,7 @@ impl StorageHandle {
 
     /// Loads a single todo item by primary key `id`.
     pub fn get_todo(&self, id: &str) -> BistreResult<Option<TodoItemRecord>> {
-        let sql = format!("{TODO_SELECT} WHERE id = ?1");
-        query_opt(&*self.open_reader()?, &sql, [id], map_todo_row)
+        query_opt(&*self.open_reader()?, TODO_BY_ID_SQL, [id], map_todo_row)
     }
 
     fn update_todo_inner(
@@ -147,11 +155,14 @@ impl StorageHandle {
         let thread_id = thread_id.map(str::to_owned);
         self.write_tx(move |tx| {
             let mut item = if let Some(tid) = thread_id.as_deref() {
-                let sql = format!("{TODO_SELECT} WHERE id = ?1 AND thread_id = ?2");
-                query_opt(tx, &sql, params![&id, tid], map_todo_row)?
+                query_opt(
+                    tx,
+                    TODO_BY_ID_AND_THREAD_SQL,
+                    params![&id, tid],
+                    map_todo_row,
+                )?
             } else {
-                let sql = format!("{TODO_SELECT} WHERE id = ?1");
-                query_opt(tx, &sql, [&id], map_todo_row)?
+                query_opt(tx, TODO_BY_ID_SQL, [&id], map_todo_row)?
             }
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             if let Some(title) = patch.title {

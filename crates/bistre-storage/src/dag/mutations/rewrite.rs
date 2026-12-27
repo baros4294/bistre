@@ -6,7 +6,7 @@ use bistre_protocol::{BistreResult, DagNode, DiagnosticKey, NodeId, NodePayload}
 use rusqlite::{Transaction, params};
 
 use super::super::{
-    SELECT_DAG_NODE, decode_dag_node_with_parents, load_thread_edges_map, map_raw_node_row,
+    decode_dag_node_with_parents, load_thread_edges_map, map_raw_node_row, select_dag_node_sql,
 };
 use super::temp_tables::populate_temp_ids;
 use super::verify::{PostRewriteStore, compute_folded_span_count, verify_rewritten_dag};
@@ -14,6 +14,9 @@ use crate::durability::{err_detail, not_found};
 use crate::node_lookup::SnapshotConn;
 use crate::thread_repo::exec_cached;
 use crate::{MAX_BRANCH_DEPTH, query_all, query_opt};
+
+const SELECT_DESCENDANT_NODES_SQL: &str =
+    select_dag_node_sql!(" WHERE thread_id = ?1 AND id IN (SELECT id FROM desc_node_ids)");
 
 pub(super) struct RewriteOutcome {
     pub(super) rewritten: Vec<DagNode>,
@@ -85,9 +88,12 @@ pub(super) fn load_toposorted_descendants(
         "desc_node_ids",
         descendant_ids.iter().map(String::as_str),
     )?;
-    let select_sql =
-        format!("{SELECT_DAG_NODE} WHERE thread_id = ?1 AND id IN (SELECT id FROM desc_node_ids)");
-    let rows = query_all(tx, &select_sql, [thread_id], map_raw_node_row)?;
+    let rows = query_all(
+        tx,
+        SELECT_DESCENDANT_NODES_SQL,
+        [thread_id],
+        map_raw_node_row,
+    )?;
     exec_cached(tx, "DELETE FROM desc_node_ids", [])?;
     let mut nodes_by_id: HashMap<String, DagNode> = HashMap::with_capacity(rows.len());
     for row in rows {

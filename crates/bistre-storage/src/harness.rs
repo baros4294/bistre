@@ -4,8 +4,7 @@
 use bistre_protocol::{
     AgentRunRecord, BistreError, BistreResult, CronJobRecord, CursorEventRecord, DiagnosticKey,
     EngineEvent, EventStreamCursor, MemoryEntryRecord, MoneyMicros, RunStatus, RunStepKind,
-    RunStepRecord, SteeringLane, SteeringMessage, ThreadMode, ToolRiskTier, UnattendedPolicy,
-    WorkspaceCheckpointRecord,
+    RunStepRecord, ThreadMode, ToolRiskTier, UnattendedPolicy, WorkspaceCheckpointRecord,
 };
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -13,18 +12,43 @@ use std::sync::atomic::Ordering;
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 
-use crate::durability::err_detail;
 pub(crate) use crate::harness_recovery::map_agent_run_row;
 use crate::{StorageHandle, now_unix_ms, thread_repo::exec_cached};
 
 pub(crate) const MAX_RETAINED_EVENT_LOG_ROWS: i64 = 4096;
 
-pub(crate) const AGENT_RUN_SELECT: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs";
-pub(crate) const ACTIVE_RUN_STATUS_SQL: &str = "status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')";
-pub(crate) const LIST_AGENT_RUNS_ALL_SQL: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs ORDER BY updated_at_ms DESC LIMIT ?1";
-pub(crate) const LIST_AGENT_RUNS_ACTIVE_SQL: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs WHERE status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt') ORDER BY updated_at_ms DESC LIMIT ?1";
-pub(crate) const LIST_AGENT_RUNS_BY_THREAD_SQL: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs WHERE thread_id = ?1 ORDER BY updated_at_ms DESC LIMIT ?2";
-pub(crate) const LIST_AGENT_RUNS_ACTIVE_BY_THREAD_SQL: &str = "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs WHERE thread_id = ?1 AND status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt') ORDER BY updated_at_ms DESC LIMIT ?2";
+macro_rules! agent_run_select_sql {
+    ($suffix:literal) => {
+        concat!(
+            "SELECT id, thread_id, parent_run_id, root_node_id, mode, status, step_index, max_steps, unattended_policy, worktree_path, retry_after_ms, last_heartbeat_ms, partial_text_buffer, partial_thinking_buffer, cost_micros, error_key, created_at_ms, updated_at_ms, spawn_depth, sub_run_id, worktree_owner, held_by, stop_reason, base_commit_sha, conflict_diff, profile_name FROM agent_runs",
+            $suffix
+        )
+    };
+}
+pub(crate) use agent_run_select_sql;
+
+macro_rules! active_run_status_sql {
+    () => {
+        "status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')"
+    };
+}
+pub(crate) use active_run_status_sql;
+
+pub(crate) const AGENT_RUN_BY_ID_SQL: &str = agent_run_select_sql!(" WHERE id = ?1");
+pub(crate) const LIST_AGENT_RUNS_ALL_SQL: &str =
+    agent_run_select_sql!(" ORDER BY updated_at_ms DESC LIMIT ?1");
+pub(crate) const LIST_AGENT_RUNS_ACTIVE_SQL: &str = concat!(
+    agent_run_select_sql!(" WHERE "),
+    active_run_status_sql!(),
+    " ORDER BY updated_at_ms DESC LIMIT ?1"
+);
+pub(crate) const LIST_AGENT_RUNS_BY_THREAD_SQL: &str =
+    agent_run_select_sql!(" WHERE thread_id = ?1 ORDER BY updated_at_ms DESC LIMIT ?2");
+pub(crate) const LIST_AGENT_RUNS_ACTIVE_BY_THREAD_SQL: &str = concat!(
+    agent_run_select_sql!(" WHERE thread_id = ?1 AND "),
+    active_run_status_sql!(),
+    " ORDER BY updated_at_ms DESC LIMIT ?2"
+);
 
 pub use bistre_protocol::storage_dto::{
     AgentRunUpdate, CreateAgentRunParams, MAX_INLINE_STEP_OUTPUT_BYTES, spill_step_output,
@@ -240,61 +264,6 @@ impl StorageHandle {
         crate::query_all(&*self.open_reader()?, sql, [run_id], map_run_step_row)
     }
 
-    /// Enqueues a mid-stream user steering or follow-up message persisted in SQLite WAL.
-    pub fn enqueue_steering_message(
-        &self,
-        thread_id: String,
-        run_id: Option<String>,
-        content: &str,
-        attachments_json: String,
-        lane: SteeringLane,
-    ) -> BistreResult<SteeringMessage> {
-        let clean = content.trim().to_owned();
-        let trimmed_att = attachments_json.trim();
-        let has_payload = !trimmed_att.is_empty() && trimmed_att != "[]";
-        if clean.is_empty() && !has_payload {
-            return Err(err_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_steering_message",
-            ));
-        }
-        let now = now_unix_ms();
-        let msg = SteeringMessage {
-            id: Uuid::now_v7().to_string(),
-            thread_id,
-            run_id,
-            content: clean,
-            attachments_json,
-            status: "pending".to_owned(),
-            lane,
-            created_at_ms: now,
-        };
-        self.write(move |conn| {
-            exec_cached(
-                conn,
-                "INSERT INTO steering_queue (id, thread_id, run_id, content, attachments_json, status, lane, created_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?7)",
-                params![msg.id, msg.thread_id, msg.run_id, msg.content, msg.attachments_json, msg.lane.as_str(), now],
-            )?;
-            Ok(msg)
-        })
-    }
-
-    /// Lists pending steering messages for a thread in FIFO order.
-    pub fn list_pending_steering(&self, thread_id: &str) -> BistreResult<Vec<SteeringMessage>> {
-        crate::steering_repo::pending_steering_on(&*self.open_reader()?, thread_id, None)
-    }
-
-    /// Atomically pops all pending steering messages for a thread and marks them `injected`.
-    pub fn drain_pending_steering(&self, thread_id: String) -> BistreResult<Vec<SteeringMessage>> {
-        self.write_tx(move |tx| crate::steering_repo::drain_steering_on(tx, &thread_id, None))
-    }
-
-    /// Cancels and removes a pending steering message before it is injected.
-    pub fn delete_steering_message(&self, steering_id: String) -> BistreResult<()> {
-        let sql = "UPDATE steering_queue SET status = 'cancelled' WHERE id = ?1";
-        self.write_exec(sql, [steering_id]).map(|_| ())
-    }
-
     /// Appends an `EngineEvent` into the bounded monotonic `engine_events_log` table and returns its cursor.
     pub fn append_engine_event_log(
         &self,
@@ -390,8 +359,7 @@ impl StorageHandle {
 }
 
 fn load_agent_run(conn: &Connection, id: &str) -> BistreResult<Option<AgentRunRecord>> {
-    let sql = format!("{AGENT_RUN_SELECT} WHERE id = ?1");
-    crate::query_opt(conn, &sql, [id], map_agent_run_row)
+    crate::query_opt(conn, AGENT_RUN_BY_ID_SQL, [id], map_agent_run_row)
 }
 
 fn map_run_step_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunStepRecord> {
@@ -409,19 +377,6 @@ fn map_run_step_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunStepRecord> 
         duration_ms: row.get(10)?,
         created_at_ms: row.get(11)?,
         completed_at_ms: row.get(12)?,
-    })
-}
-
-pub(crate) fn map_steering_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteeringMessage> {
-    Ok(SteeringMessage {
-        id: row.get(0)?,
-        thread_id: row.get(1)?,
-        run_id: row.get(2)?,
-        content: row.get(3)?,
-        attachments_json: row.get(4)?,
-        status: row.get(5)?,
-        lane: SteeringLane::parse(&row.get::<_, String>(6)?),
-        created_at_ms: row.get(7)?,
     })
 }
 

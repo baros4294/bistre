@@ -273,7 +273,14 @@ fn load_masked_tool_ids(conn: &Connection, thread_id: &str) -> BistreResult<Hash
     }
 }
 
-const HYBRID_NODE_SELECT: &str = "SELECT n.id, n.thread_id, n.role, n.content, n.provider_meta_json, n.payload_json, n.created_at_ms, COALESCE(t.title, ''), COALESCE(t.workspace_id, ''), t.is_pinned";
+macro_rules! hybrid_node_select_sql {
+    ($suffix:literal) => {
+        concat!(
+            "SELECT n.id, n.thread_id, n.role, n.content, n.provider_meta_json, n.payload_json, n.created_at_ms, COALESCE(t.title, ''), COALESCE(t.workspace_id, ''), t.is_pinned",
+            $suffix
+        )
+    };
+}
 
 fn map_raw_node_candidate(
     r: &rusqlite::Row<'_>,
@@ -302,9 +309,16 @@ fn query_hybrid_nodes_fts(
     scope: &ScopedHistoryQuery<'_>,
     limit: i64,
 ) -> BistreResult<Vec<RawNodeCandidate>> {
-    let mut q = SqlQuery::new(format!(
-        "{HYBRID_NODE_SELECT}, h.hit_rank FROM (SELECT {fts}.rowid AS hit_rowid, {fts}.rank AS hit_rank FROM {fts} CROSS JOIN nodes nf ON nf.rowid = {fts}.rowid CROSS JOIN threads t ON t.id = nf.thread_id WHERE {fts} MATCH ?1"
-    ));
+    let prefix = if fts == "nodes_fts_cjk" {
+        hybrid_node_select_sql!(
+            ", h.hit_rank FROM (SELECT nodes_fts_cjk.rowid AS hit_rowid, nodes_fts_cjk.rank AS hit_rank FROM nodes_fts_cjk CROSS JOIN nodes nf ON nf.rowid = nodes_fts_cjk.rowid CROSS JOIN threads t ON t.id = nf.thread_id WHERE nodes_fts_cjk MATCH ?1"
+        )
+    } else {
+        hybrid_node_select_sql!(
+            ", h.hit_rank FROM (SELECT nodes_fts.rowid AS hit_rowid, nodes_fts.rank AS hit_rank FROM nodes_fts CROSS JOIN nodes nf ON nf.rowid = nodes_fts.rowid CROSS JOIN threads t ON t.id = nf.thread_id WHERE nodes_fts MATCH ?1"
+        )
+    };
+    let mut q = SqlQuery::new(prefix);
     q.bind.push(Value::Text(fts_query.to_owned()));
     append_scope_predicates(&mut q, "nf", scope);
     append_like_terms(&mut q, "nf", verify_terms.iter().copied());
@@ -322,8 +336,8 @@ fn scan_hybrid_nodes(
     scope: &ScopedHistoryQuery<'_>,
     limit: i64,
 ) -> BistreResult<Vec<RawNodeCandidate>> {
-    let mut q = SqlQuery::new(format!(
-        "{HYBRID_NODE_SELECT} FROM nodes n CROSS JOIN threads t ON t.id = n.thread_id WHERE 1=1"
+    let mut q = SqlQuery::new(hybrid_node_select_sql!(
+        " FROM nodes n CROSS JOIN threads t ON t.id = n.thread_id WHERE 1=1"
     ));
     append_like_terms(&mut q, "n", terms.iter().map(String::as_str));
     append_scope_predicates(&mut q, "n", scope);
