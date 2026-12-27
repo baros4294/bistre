@@ -1,5 +1,5 @@
 //! AST guard forbidding hot-path `serde_json::from_str::<Value>` and
-//! `serde_json::from_slice::<Value>` DOM parsing in guarded context and attachment modules.
+//! `serde_json::from_slice::<Value>` DOM parsing in guarded context, attachment, and protocol modules.
 
 use syn::spanned::Spanned;
 
@@ -12,6 +12,8 @@ const FIX_HINT: &str = "Deserialize into a minimal typed `#[derive(Deserialize)]
 fn is_guarded_file(rel: &str) -> bool {
     rel.starts_with("crates/bistre-core/src/context/")
         || rel == "crates/bistre-core/src/media/attachment_storage.rs"
+        || rel == "crates/bistre-protocol/src/stage_handoff.rs"
+        || rel == "crates/bistre-protocol/src/hybrid_search.rs"
 }
 
 fn is_serde_json_parse_callee(callee: &str) -> bool {
