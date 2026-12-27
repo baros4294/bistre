@@ -304,7 +304,13 @@ class _DiagramLightboxOverlayState extends State<DiagramLightboxOverlay>
                                     padding: const EdgeInsetsDirectional.all(
                                       24,
                                     ),
-                                    child: widget.canvasBuilder(context, true),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: widget.canvasBuilder(
+                                        context,
+                                        true,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
