@@ -13,7 +13,6 @@
 //! - A video job is kept until it is fetched or the provider fails it (`media_jobs`): after a
 //!   stop or a restart, Try again on the same message fetches that job, unbilled again.
 
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -27,10 +26,12 @@ use serde_json::json;
 use tokio::sync::broadcast;
 
 use super::media_gen_dispatch::{build_request, generate};
+pub(crate) use super::media_gen_http::store_generated;
+use super::media_gen_http::{cleanup_created_blobs, store_generated_tracked};
 use crate::credentials::{KeyRing, resolve_base_url};
 use crate::engine_runs::StreamServices;
 use crate::events::{emit_logged, note_write};
-use crate::media_wire::{GeneratedMedia, MediaPick, extension_for};
+use crate::media_wire::{GeneratedMedia, MediaPick};
 use crate::registry::{Modality, ModelRates};
 
 /// Longest one image, speech, or status request may take.
@@ -112,27 +113,35 @@ pub(crate) async fn run(
     turn: &MediaTurn<'_>,
     route: MediaRoute,
 ) -> (bool, Option<String>, MoneyMicros) {
+    let run_id = turn.run_id.to_owned();
+    let model = turn.model.to_owned();
+    let req_id = format!("{}:media:0", turn.run_id);
+    let step_input =
+        json!({ "model": turn.model, "provider": turn.provider.id, "route": format!("{route:?}") })
+            .to_string();
     let step = note_write(
         "run_step_record",
-        turn.storage.record_run_step(
-            turn.run_id.to_owned(),
-            0,
-            RunStepKind::LlmCall,
-            turn.model.to_owned(),
-            ToolRiskTier::Tier0ReadOnly,
-            format!("{}:media:0", turn.run_id),
-            "running".to_owned(),
-            json!({ "model": turn.model, "provider": turn.provider.id, "route": format!("{route:?}") })
-                .to_string(),
-            "{}".to_owned(),
-            0,
-            None,
-        ),
+        crate::off_worker::off_worker(turn.storage, move |store| {
+            store.record_run_step(
+                run_id,
+                0,
+                RunStepKind::LlmCall,
+                model,
+                ToolRiskTier::Tier0ReadOnly,
+                req_id,
+                "running".to_owned(),
+                step_input,
+                "{}".to_owned(),
+                0,
+                None,
+            )
+        })
+        .await,
     );
     let started = std::time::Instant::now();
     let outcome = produce(turn, route).await;
     if route == MediaRoute::Video {
-        note_video_job_end(turn, &outcome);
+        note_video_job_end(turn, &outcome).await;
     }
     let (status, cancelled, failed, cost) = match outcome {
         Ok(Produced::Done(cost)) => ("completed", false, None, cost),
@@ -143,14 +152,15 @@ pub(crate) async fn run(
         }
     };
     if let Some(st) = step {
+        let step_id = st.id;
+        let status = status.to_owned();
+        let elapsed_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
         note_write(
             "run_step_complete",
-            turn.storage.complete_run_step(
-                st.id,
-                status.to_owned(),
-                "{}".to_owned(),
-                i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
-            ),
+            crate::off_worker::off_worker(turn.storage, move |store| {
+                store.complete_run_step(step_id, status, "{}".to_owned(), elapsed_ms)
+            })
+            .await,
         );
     }
     (cancelled, failed, cost)
@@ -165,7 +175,7 @@ type Failure = (BistreError, MoneyMicros);
 
 /// A fetched job, or one the provider failed, is dropped; a stopped or broken one is kept
 /// as booked, since its cost was just settled, for Try again to fetch.
-fn note_video_job_end(turn: &MediaTurn<'_>, outcome: &Result<Produced, Failure>) {
+async fn note_video_job_end(turn: &MediaTurn<'_>, outcome: &Result<Produced, Failure>) {
     let resolved = match outcome {
         Ok(Produced::Done(_)) => true,
         Ok(Produced::Stopped(_)) => false,
@@ -174,11 +184,15 @@ fn note_video_job_end(turn: &MediaTurn<'_>, outcome: &Result<Produced, Failure>)
             .as_deref()
             .is_some_and(|d| d.starts_with("media_job_failed")),
     };
-    let noted = if resolved {
-        crate::media_jobs::forget(turn.storage, turn.parent_id)
-    } else {
-        crate::media_jobs::mark_booked(turn.storage, turn.parent_id)
-    };
+    let parent_id = turn.parent_id.to_owned();
+    let noted = crate::off_worker::off_worker(turn.storage, move |store| {
+        if resolved {
+            crate::media_jobs::forget(store, &parent_id)
+        } else {
+            crate::media_jobs::mark_booked(store, &parent_id)
+        }
+    })
+    .await;
     note_write("video_job_record", noted);
 }
 
@@ -196,23 +210,57 @@ fn estimate_cost(
     }
 }
 
-fn settle_reservation(
+async fn settle_reservation(
     reservation: &mut Option<crate::wallet::SpendReservation>,
     run_id: &str,
     cost: MoneyMicros,
     status: &str,
 ) {
-    if let Some(r) = reservation.take()
-        && let Err(err) = r.settle_for_request(
-            Some(format!("{run_id}:media:0")),
-            cost,
-            0,
-            0,
-            status.to_owned(),
-        )
+    let Some(r) = reservation.take() else {
+        return;
+    };
+    let req_id = format!("{run_id}:media:0");
+    let status = status.to_owned();
+    if let Err(err) =
+        crate::off_worker::blocking(move || r.settle_for_request(Some(req_id), cost, 0, 0, status))
+            .await
     {
         tracing::error!(key = err.key.as_key(), "wallet spend record failed");
     }
+}
+
+async fn release_reservation(reservation: &mut Option<crate::wallet::SpendReservation>) {
+    let Some(r) = reservation.take() else {
+        return;
+    };
+    if let Err(err) = crate::off_worker::blocking(move || {
+        drop(r);
+        Ok(())
+    })
+    .await
+    {
+        tracing::error!(
+            key = err.key.as_key(),
+            "wallet reservation release task failed"
+        );
+    }
+}
+
+async fn load_resumable_video_job(
+    turn: &MediaTurn<'_>,
+    route: MediaRoute,
+) -> BistreResult<Option<crate::media_jobs::VideoJob>> {
+    if route != MediaRoute::Video {
+        return Ok(None);
+    }
+    let parent_id = turn.parent_id.to_owned();
+    let provider_id = turn.provider.id.clone();
+    let model = turn.model.to_owned();
+    let now_ms = crate::turn_context::utc_now_unix_ms();
+    crate::off_worker::off_worker(turn.storage, move |store| {
+        crate::media_jobs::resumable(store, &parent_id, &provider_id, &model, now_ms)
+    })
+    .await
 }
 
 async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Failure> {
@@ -221,21 +269,14 @@ async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Fa
         .map_err(|e| (e, MoneyMicros::ZERO))?;
     let estimate = estimate_cost(turn, route, &request);
     // A kept job was booked when it was cut off: fetching it reserves nothing more.
-    let resumed = if route == MediaRoute::Video {
-        crate::media_jobs::resumable(
-            turn.storage,
-            turn.parent_id,
-            &turn.provider.id,
-            turn.model,
-            crate::turn_context::utc_now_unix_ms(),
-        )
-        .map_err(|e| (e, MoneyMicros::ZERO))?
-    } else {
-        None
-    };
+    let resumed = load_resumable_video_job(turn, route)
+        .await
+        .map_err(|e| (e, MoneyMicros::ZERO))?;
     let mut reservation = match resumed {
         Some(_) => None,
-        None => reserve(turn, estimate).map_err(|e| (e, MoneyMicros::ZERO))?,
+        None => reserve(turn, estimate)
+            .await
+            .map_err(|e| (e, MoneyMicros::ZERO))?,
     };
     let booked = resumed.as_ref().map_or_else(
         || estimate.unwrap_or(MoneyMicros::ZERO),
@@ -252,13 +293,17 @@ async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Fa
     match result {
         None => {
             if was_sent {
-                settle_reservation(&mut reservation, turn.run_id, sent_cost, "cancelled");
+                settle_reservation(&mut reservation, turn.run_id, sent_cost, "cancelled").await;
+            } else {
+                release_reservation(&mut reservation).await;
             }
             Ok(Produced::Stopped(sent_cost))
         }
         Some(Err(err)) => {
             if was_sent {
-                settle_reservation(&mut reservation, turn.run_id, sent_cost, "unconfirmed");
+                settle_reservation(&mut reservation, turn.run_id, sent_cost, "unconfirmed").await;
+            } else {
+                release_reservation(&mut reservation).await;
             }
             Err((err, sent_cost))
         }
@@ -273,11 +318,11 @@ async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Fa
                     } else {
                         "estimated"
                     };
-                    settle_reservation(&mut reservation, turn.run_id, cost, status);
+                    settle_reservation(&mut reservation, turn.run_id, cost, status).await;
                     Ok(Produced::Done(cost))
                 }
                 Err(err) => {
-                    settle_reservation(&mut reservation, turn.run_id, cost, "unconfirmed");
+                    settle_reservation(&mut reservation, turn.run_id, cost, "unconfirmed").await;
                     Err((err, cost))
                 }
             }
@@ -304,7 +349,7 @@ pub(crate) fn load_media_pick(storage: &StorageHandle) -> MediaPick {
     }
 }
 
-fn reserve(
+async fn reserve(
     turn: &MediaTurn<'_>,
     estimate: Option<MoneyMicros>,
 ) -> BistreResult<Option<crate::wallet::SpendReservation>> {
@@ -315,76 +360,22 @@ fn reserve(
         crate::turn_context::unpriced_allowed(turn.services, turn.thread_id)
             .then_some(MoneyMicros::ZERO)
     });
-    crate::wallet::SpendReservation::reserve_capped(
-        turn.storage,
-        Some(turn.thread_id),
-        turn.provider.id.clone(),
-        turn.model.to_owned(),
-        estimate,
-        SpendPurpose::Chat,
-    )
-    .map(Some)
-}
-
-fn store_generated_tracked(
-    data_dir: &Path,
-    media: Vec<GeneratedMedia>,
-) -> BistreResult<(Vec<StoredAttachment>, Vec<PathBuf>)> {
-    let mut stored = Vec::with_capacity(media.len());
-    let mut created_paths = Vec::new();
-    for m in media {
-        let blake3_hex = blake3::hash(&m.bytes).to_hex().to_string();
-        let name = format!(
-            "{}.{}",
-            blake3_hex.get(..12).unwrap_or_default(),
-            extension_for(&m.mime_type)
-        );
-        match crate::attachments::store_attachment_bytes_hashed(
-            data_dir,
-            name,
-            m.mime_type,
-            &m.bytes,
-            blake3_hex,
-        ) {
-            Ok(blob) => {
-                if let Some(path) = blob.created_path {
-                    created_paths.push(path);
-                }
-                stored.push(blob.attachment);
-            }
-            Err(err) => {
-                for path in created_paths {
-                    crate::forensic_cleanup::remove_file_if_present(&path, "media_gen_orphan");
-                }
-                return Err(err);
-            }
-        }
-    }
-    Ok((stored, created_paths))
-}
-
-/// Stores generated files as attachments named by their content hash.
-pub(crate) fn store_generated(
-    data_dir: &Path,
-    media: Vec<GeneratedMedia>,
-) -> BistreResult<Vec<StoredAttachment>> {
-    store_generated_tracked(data_dir, media).map(|(atts, _)| atts)
-}
-
-async fn cleanup_created_blobs(paths: Vec<PathBuf>) {
-    if paths.is_empty() {
-        return;
-    }
-    if let Err(err) = crate::off_worker::blocking(move || {
-        for path in paths {
-            crate::forensic_cleanup::remove_file_if_present(&path, "media_gen_orphan");
-        }
-        Ok(())
+    let storage = Arc::clone(turn.storage);
+    let thread_id = turn.thread_id.to_owned();
+    let provider_id = turn.provider.id.clone();
+    let model = turn.model.to_owned();
+    crate::off_worker::blocking(move || {
+        crate::wallet::SpendReservation::reserve_capped(
+            &storage,
+            Some(&thread_id),
+            provider_id,
+            model,
+            estimate,
+            SpendPurpose::Chat,
+        )
+        .map(Some)
     })
     .await
-    {
-        tracing::warn!(key = err.key.as_key(), "media orphan cleanup task failed");
-    }
 }
 
 async fn persist_and_commit_reply(
@@ -396,14 +387,14 @@ async fn persist_and_commit_reply(
     let data_dir = turn.services.data_dir.clone();
     let (stored, created_paths) =
         crate::off_worker::blocking(move || store_generated_tracked(&data_dir, media)).await?;
-    if let Err(err) = commit_reply(turn, &stored, cost, cost_known) {
+    if let Err(err) = commit_reply(turn, &stored, cost, cost_known).await {
         cleanup_created_blobs(created_paths).await;
         return Err(err);
     }
     Ok(())
 }
 
-fn commit_reply(
+async fn commit_reply(
     turn: &MediaTurn<'_>,
     attachments: &[StoredAttachment],
     cost: MoneyMicros,
@@ -418,20 +409,27 @@ fn commit_reply(
     };
     let req_id = format!("{}:media:0", turn.run_id);
     let meta = json!({ "provider_id": turn.provider.id, "provider_name": turn.provider.name, "icon_slug": turn.provider.icon_slug, "model_id": turn.model, "cost_micros": cost.as_micros(), "cost_known": cost_known, "request_id": req_id, "run_id": turn.run_id, "origin": origin, "attachments": attachments });
-    let node = turn.storage.append_node(
-        turn.thread_id.to_owned(),
-        Some(turn.parent_id.to_owned()),
-        NodeRole::Assistant,
-        String::new(),
-        Some(meta.to_string()),
-    )?;
-    emit_logged(
-        turn.storage,
-        turn.events_tx,
-        Some(turn.thread_id.to_owned()),
-        EngineEvent::NodeCommitted { node },
-    );
-    Ok(())
+    let thread_id = turn.thread_id.to_owned();
+    let parent_id = turn.parent_id.to_owned();
+    let meta_json = meta.to_string();
+    let events_tx = turn.events_tx.clone();
+    crate::off_worker::off_worker(turn.storage, move |store| {
+        let node = store.append_node(
+            thread_id.clone(),
+            Some(parent_id),
+            NodeRole::Assistant,
+            String::new(),
+            Some(meta_json),
+        )?;
+        emit_logged(
+            store,
+            &events_tx,
+            Some(thread_id),
+            EngineEvent::NodeCommitted { node },
+        );
+        Ok(())
+    })
+    .await
 }
 
 #[cfg(test)]

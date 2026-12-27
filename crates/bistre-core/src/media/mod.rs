@@ -19,5 +19,6 @@ pub(crate) use bistre_protocol::mime_sniff;
 pub(crate) mod office_text;
 pub(crate) mod pcm_audio;
 pub mod remote_cleanup;
+pub(crate) mod remote_cleanup_drain;
 pub(crate) mod stt_billing;
 pub(crate) mod voice;

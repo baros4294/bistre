@@ -4,9 +4,13 @@
 //! Enforces HTTPS-by-default on every same-origin provider endpoint and routes
 //! third-party media URLs strictly through credential-free `PublicWebTransport`.
 
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderProfile};
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderProfile, StoredAttachment,
+};
 use bistre_storage::StorageHandle;
 use http::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::Value;
@@ -15,7 +19,7 @@ use super::media_gen::{MEDIA_REQUEST_TIMEOUT, MediaTurn};
 use crate::credentials::{KeyRing, apply_auth_header, is_key_failover_status};
 use crate::custom_headers::CustomHeader;
 use crate::http_clients::HttpResponse;
-use crate::media_wire::{GeneratedMedia, MAX_MEDIA_BYTES, MediaRef};
+use crate::media_wire::{GeneratedMedia, MAX_MEDIA_BYTES, MediaRef, extension_for};
 use crate::providers::AuthMode;
 use crate::url_parse::Url;
 
@@ -179,13 +183,24 @@ async fn send_media_response(
     Err(BistreError::new(DiagnosticKey::ProviderNotConfigured))
 }
 
+async fn load_media_http_config(
+    storage: &Arc<StorageHandle>,
+    provider: &ProviderProfile,
+) -> BistreResult<MediaHttpConfig> {
+    let provider = provider.clone();
+    crate::off_worker::off_worker(storage, move |store| {
+        MediaHttpConfig::load(store, &provider)
+    })
+    .await
+}
+
 async fn send_media_request(
     turn: &MediaTurn<'_>,
     url: &str,
     body: MediaReqBody<'_>,
     timeout: Duration,
 ) -> BistreResult<Value> {
-    let cfg = MediaHttpConfig::load(turn.storage, turn.provider)?;
+    let cfg = load_media_http_config(turn.storage, turn.provider).await?;
     let resp = send_media_response(turn, &cfg, url, body, timeout, "connect").await?;
     parse_json_response(resp, timeout).await
 }
@@ -279,7 +294,7 @@ pub(super) async fn download_all(
     base: &str,
     refs: Vec<MediaRef>,
 ) -> BistreResult<Vec<GeneratedMedia>> {
-    let cfg = MediaHttpConfig::load(turn.storage, turn.provider)?;
+    let cfg = load_media_http_config(turn.storage, turn.provider).await?;
     let mut files = Vec::with_capacity(refs.len());
     let mut total = 0_usize;
     for r in refs {
@@ -319,4 +334,65 @@ pub(super) async fn download_all(
         ));
     }
     Ok(files)
+}
+
+pub(super) fn store_generated_tracked(
+    data_dir: &Path,
+    media: Vec<GeneratedMedia>,
+) -> BistreResult<(Vec<StoredAttachment>, Vec<PathBuf>)> {
+    let mut stored = Vec::with_capacity(media.len());
+    let mut created_paths = Vec::new();
+    for m in media {
+        let blake3_hex = blake3::hash(&m.bytes).to_hex().to_string();
+        let name = format!(
+            "{}.{}",
+            blake3_hex.get(..12).unwrap_or_default(),
+            extension_for(&m.mime_type)
+        );
+        match crate::attachments::store_attachment_bytes_hashed(
+            data_dir,
+            name,
+            m.mime_type,
+            &m.bytes,
+            blake3_hex,
+        ) {
+            Ok(blob) => {
+                if let Some(path) = blob.created_path {
+                    created_paths.push(path);
+                }
+                stored.push(blob.attachment);
+            }
+            Err(err) => {
+                for path in created_paths {
+                    crate::forensic_cleanup::remove_file_if_present(&path, "media_gen_orphan");
+                }
+                return Err(err);
+            }
+        }
+    }
+    Ok((stored, created_paths))
+}
+
+/// Stores generated files as attachments named by their content hash.
+pub(crate) fn store_generated(
+    data_dir: &Path,
+    media: Vec<GeneratedMedia>,
+) -> BistreResult<Vec<StoredAttachment>> {
+    store_generated_tracked(data_dir, media).map(|(atts, _)| atts)
+}
+
+pub(super) async fn cleanup_created_blobs(paths: Vec<PathBuf>) {
+    if paths.is_empty() {
+        return;
+    }
+    if let Err(err) = crate::off_worker::blocking(move || {
+        for path in paths {
+            crate::forensic_cleanup::remove_file_if_present(&path, "media_gen_orphan");
+        }
+        Ok(())
+    })
+    .await
+    {
+        tracing::warn!(key = err.key.as_key(), "media orphan cleanup task failed");
+    }
 }
