@@ -10206,6 +10206,81 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "sidebar.bulk.archive": {
+      "message": "Archive",
+      "context": "Bulk action bar button to archive selected chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.bulk.clear": {
+      "message": "Clear selection",
+      "context": "Bulk action bar button to clear selected chats and exit selection mode",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.bulk.confirm_delete": {
+      "message": "Confirm delete",
+      "context": "Inline confirmation button to permanently delete selected chats",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.bulk.delete": {
+      "message": "Delete",
+      "context": "Bulk action bar button to delete selected chats",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "sidebar.bulk.exit": {
+      "message": "Done selecting",
+      "context": "Sidebar header toggle tooltip when bulk selection mode is active",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.bulk.pin": {
+      "message": "Pin",
+      "context": "Bulk action bar button to pin selected chats",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "sidebar.bulk.selected_count": {
+      "message": "{count} selected",
+      "context": "Tabular count of selected chats in the sidebar bulk action bar",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {
+        "count": {
+          "type": "string",
+          "example": "3"
+        }
+      }
+    },
+    "sidebar.bulk.toggle": {
+      "message": "Select chats",
+      "context": "Sidebar header button to enter bulk selection mode",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.bulk.unarchive": {
+      "message": "Unarchive",
+      "context": "Bulk action bar button to unarchive selected chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.bulk.unpin": {
+      "message": "Unpin",
+      "context": "Bulk action bar button to unpin selected chats",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "sidebar.clear_all": {
       "message": "Clear all",
       "context": "Quiet sidebar button to clear all conversations",
@@ -10237,6 +10312,13 @@
       "context": "Filter box inside left sidebar",
       "tone": "calm_editorial",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "sidebar.group.archived": {
+      "message": "Archived",
+      "context": "Sidebar section header for archived chats",
+      "tone": "calm_editorial",
+      "max_chars": 24,
       "placeholders": {}
     },
     "sidebar.group.older": {
@@ -10306,6 +10388,41 @@
       "message": "Replying",
       "context": "Spoken label of the small dot on a chat in the sidebar: this chat is replying right now",
       "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.scope.active": {
+      "message": "Active",
+      "context": "Sidebar scope dropdown option showing active non-archived chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.scope.all": {
+      "message": "All chats",
+      "context": "Sidebar scope dropdown option showing both active and archived chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.scope.archived": {
+      "message": "Archived",
+      "context": "Sidebar scope dropdown option showing only archived chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.scope.label": {
+      "message": "Filter chats",
+      "context": "Semantics label for the sidebar vertical scope filter dropdown",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.scope.pinned": {
+      "message": "Pinned",
+      "context": "Sidebar scope dropdown option showing only pinned chats",
+      "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
@@ -11238,6 +11355,13 @@
         }
       }
     },
+    "thread.archive": {
+      "message": "Archive chat",
+      "context": "Context menu action to archive a chat",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "thread.cancel": {
       "message": "Cancel",
       "context": "Cancel action",
@@ -11294,10 +11418,31 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "thread.select": {
+      "message": "Select chat",
+      "context": "Context menu action to select a chat for bulk actions",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "thread.unarchive": {
+      "message": "Unarchive chat",
+      "context": "Context menu action to restore an archived chat",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "thread.unpin": {
       "message": "Unpin chat",
       "context": "Unpin chat from top of sidebar",
       "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "toast.archived": {
+      "message": "Archived",
+      "context": "Toast confirmation after archiving one or more chats",
+      "tone": "calm_editorial",
       "max_chars": 24,
       "placeholders": {}
     },
@@ -11646,6 +11791,13 @@
       "context": "Toast shown after translating a message into a new version.",
       "tone": "calm_editorial",
       "max_chars": 60,
+      "placeholders": {}
+    },
+    "toast.unarchived": {
+      "message": "Unarchived",
+      "context": "Toast confirmation after restoring archived chats",
+      "tone": "calm_editorial",
+      "max_chars": 24,
       "placeholders": {}
     },
     "toast.undo": {

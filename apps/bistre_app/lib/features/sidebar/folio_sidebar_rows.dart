@@ -20,18 +20,35 @@ export 'folio_sidebar_thread_tile.dart'
 List<ContextMenuEntry> buildThreadContextMenuEntries({
   required BistreLocalizationController l10n,
   required bool isPinned,
+  bool isArchived = false,
   required VoidCallback onTogglePin,
+  VoidCallback? onToggleArchive,
+  VoidCallback? onSelectThread,
   required VoidCallback onRename,
   required VoidCallback onRegenerateTitle,
   required VoidCallback onRequestDelete,
   required bool isGeneratingTitle,
   required bool isConfirmingDelete,
 }) => <ContextMenuEntry>[
+  if (onSelectThread != null)
+    ContextMenuEntry(
+      icon: BistreUiIcon.check,
+      label: l10n.t(L10nKey.threadSelect),
+      onSelected: onSelectThread,
+    ),
   ContextMenuEntry(
     icon: isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
     label: l10n.t(isPinned ? L10nKey.threadUnpin : L10nKey.threadPin),
     onSelected: onTogglePin,
   ),
+  if (onToggleArchive != null)
+    ContextMenuEntry(
+      icon: BistreUiIcon.folder,
+      label: l10n.t(
+        isArchived ? L10nKey.threadUnarchive : L10nKey.threadArchive,
+      ),
+      onSelected: onToggleArchive,
+    ),
   ContextMenuEntry(
     icon: BistreUiIcon.edit,
     label: l10n.t(L10nKey.threadRename),

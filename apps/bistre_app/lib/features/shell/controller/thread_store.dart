@@ -30,6 +30,9 @@ class ThreadStore extends ChangeNotifier {
   /// Initial sidebar thread page hydrated at boot; older threads paginate on scroll/search.
   static const int kBootThreadsPageSize = 20;
 
+  /// KV metadata key storing archived thread IDs for the sidebar.
+  static const String kArchivedThreadsKvKey = 'sidebar.archived_thread_ids';
+
   /// Incremental page size when paginating older sidebar threads.
   static const int kThreadsPageSize = 40;
 
@@ -39,9 +42,26 @@ class ThreadStore extends ChangeNotifier {
   final Set<String> defaultTitles;
 
   List<EngineThread> threads = const [];
+  Set<String> archivedThreadIds = <String>{};
+  int archivedRevision = 0;
+  final Map<String, String> threadSnippets = <String, String>{};
+  int snippetsRevision = 0;
   int totalThreadCount = 0;
   bool loadingMoreThreads = false;
   bool get hasMoreThreads => threads.length < totalThreadCount;
+
+  bool isThreadArchived(String threadId) =>
+      archivedThreadIds.contains(threadId);
+
+  void setThreadSnippet(String threadId, String raw) {
+    if (threadId.isEmpty) return;
+    final clean = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (clean.isEmpty) return;
+    final clipped = clean.length > 160 ? clean.substring(0, 160) : clean;
+    if (threadSnippets[threadId] == clipped) return;
+    threadSnippets[threadId] = clipped;
+    snippetsRevision++;
+  }
 
   EngineThread? activeThread;
   List<EngineTodoItemRecord> activeTodos = const <EngineTodoItemRecord>[];
@@ -393,6 +413,7 @@ class ThreadStore extends ChangeNotifier {
       oldestNodeId: cur.oldestNodeId ?? node.id,
     );
     renderProjectionKey = null;
+    setThreadSnippet(tid, node.content);
   }
 
   static int? _snapshotSpendMicros(
@@ -508,6 +529,17 @@ class ThreadStore extends ChangeNotifier {
         renderProjection != null && renderProjection.threadId == thread.id
         ? renderProjection
         : EngineRenderProjection.empty;
+    if (this.renderProjection.rows.isNotEmpty) {
+      for (var i = this.renderProjection.rows.length - 1; i >= 0; i--) {
+        final body = this.renderProjection.rows[i].body.trim();
+        if (body.isNotEmpty) {
+          setThreadSnippet(thread.id, body);
+          break;
+        }
+      }
+    } else if (draft != null && draft.trim().isNotEmpty) {
+      setThreadSnippet(thread.id, draft);
+    }
     selectedChildIndex.clear();
     branchSelectionVersion++;
     lastProjectedBranchVersion = branchSelectionVersion;
