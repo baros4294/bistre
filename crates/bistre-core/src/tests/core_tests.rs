@@ -258,12 +258,31 @@ async fn wallet_shield_enforces_daily_cap_and_unlimited_bypasses_and_ota_checks_
     Ok(())
 }
 
-#[tokio::test]
-async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_precedence()
--> TestResult {
-    let dir = tempdir()?;
-    let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
-
+async fn seed_resumable_power_thread(
+    engine: &InProcessEngine,
+) -> Result<(ThreadSummary, String, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let hold_server = tokio::spawn(async move {
+        let mut sockets = Vec::new();
+        while let Ok((socket, _)) = listener.accept().await {
+            sockets.push(socket);
+        }
+    });
+    let provider = engine
+        .create_provider(
+            "Hold Mock".to_owned(),
+            ProviderDialect::CustomOpenAi,
+            format!("http://{addr}/v1"),
+            "test-chat-model".to_owned(),
+            String::new(),
+            String::new(),
+            None,
+        )
+        .await?;
+    let mut settings = engine.load_settings().await?;
+    settings.active_provider_id = provider.id;
+    engine.save_settings(settings).await?;
     let thread = engine
         .create_thread(
             None,
@@ -273,11 +292,27 @@ async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_pr
             None,
         )
         .await?;
+    let root = engine.storage().append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "resume me".to_owned(),
+        None,
+    )?;
+    Ok((thread, root.id, hold_server))
+}
+
+#[tokio::test]
+async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_precedence()
+-> TestResult {
+    let dir = tempdir()?;
+    let engine = InProcessEngine::open_for_test(dir.path(), http_clients::provider_client()?)?;
+    let (thread, root_id, hold_server) = seed_resumable_power_thread(&engine).await?;
 
     let run1 = Some(engine.storage().create_agent_run(CreateAgentRunParams {
         thread_id: thread.id.clone(),
         parent_run_id: None,
-        root_node_id: None,
+        root_node_id: Some(root_id.clone()),
         mode: ThreadMode::Act,
         max_steps: 20,
         unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
@@ -286,13 +321,14 @@ async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_pr
     let run2 = Some(engine.storage().create_agent_run(CreateAgentRunParams {
         thread_id: thread.id.clone(),
         parent_run_id: None,
-        root_node_id: None,
+        root_node_id: Some(root_id),
         mode: ThreadMode::Act,
         max_steps: 20,
         unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
         worktree_path: None,
     })?);
     let (Some(run1), Some(run2)) = (run1, run2) else {
+        hold_server.abort();
         return Ok(());
     };
     let status_of = |id: &str| -> BistreResult<Option<RunStatus>> {
@@ -346,19 +382,21 @@ async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_pr
     let mut settings = engine.load_settings().await?;
     settings.wallet_daily_ceiling_micros = Some(MoneyMicros::ZERO);
     assert!(engine.save_settings(settings).await.is_ok());
-    assert!(
-        engine
-            .notify_power_event(SystemPowerEvent::WillSuspend)
-            .await
-            .is_ok()
+    let suspend_res = engine
+        .notify_power_event(SystemPowerEvent::WillSuspend)
+        .await;
+    assert!(suspend_res.is_ok(), "WillSuspend failed: {suspend_res:?}");
+    let resume_res = engine.notify_power_event(SystemPowerEvent::DidResume).await;
+    assert!(resume_res.is_ok(), "DidResume failed: {resume_res:?}");
+    let final_run1 = engine.storage().get_agent_run(&run1.id)?;
+    assert_eq!(
+        final_run1.as_ref().map(|r| r.status),
+        Some(RunStatus::Failed)
     );
-    assert!(
-        engine
-            .notify_power_event(SystemPowerEvent::DidResume)
-            .await
-            .is_ok()
+    assert_eq!(
+        final_run1.and_then(|r| r.error_key),
+        Some(DiagnosticKey::WalletCeilingExceeded.as_key().to_owned())
     );
-    assert_eq!(status_of(&run1.id)?, Some(RunStatus::Failed));
 
     // Verify backoff watchdog respects Retry-After and stops once total budget expires.
     assert!(agent::compute_backoff_wait_ms(0, Some(12), 0, 60, 0).is_some_and(|ms| ms >= 12_000));
@@ -373,6 +411,7 @@ async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_pr
         .filter_map(|seed| agent::compute_backoff_wait_ms(1, None, 0, 300, seed))
         .collect();
     assert!(waits.len() > 1, "{waits:?}");
+    hold_server.abort();
     assert!(engine.shutdown().await.is_ok());
     Ok(())
 }

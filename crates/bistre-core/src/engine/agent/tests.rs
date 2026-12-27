@@ -871,3 +871,53 @@ fn agent_production_submodules_stay_within_sloc_budget() -> Result<(), Box<dyn s
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn unspawnable_auto_resume_fails_synchronously_without_racing_reconcile()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let thread = engine
+        .create_thread(
+            None,
+            "Unspawnable resume".to_owned(),
+            bistre_protocol::ThreadMode::Act,
+            None,
+            None,
+        )
+        .await?;
+    let run = engine
+        .storage
+        .create_agent_run(crate::CreateAgentRunParams {
+            thread_id: thread.id,
+            parent_run_id: None,
+            root_node_id: None,
+            mode: bistre_protocol::ThreadMode::Act,
+            max_steps: 5,
+            unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+            worktree_path: None,
+        })?;
+    engine
+        .notify_power_event(SystemPowerEvent::WillSuspend)
+        .await?;
+    let resumed = engine
+        .notify_power_event(SystemPowerEvent::DidResume)
+        .await?;
+    assert_eq!(resumed, 1);
+    let stored = engine
+        .storage
+        .get_agent_run(&run.id)?
+        .ok_or("missing run row")?;
+    assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
+    let second_suspend = engine
+        .notify_power_event(SystemPowerEvent::WillSuspend)
+        .await?;
+    assert_eq!(second_suspend, 0);
+    let second_resume = engine
+        .notify_power_event(SystemPowerEvent::DidResume)
+        .await?;
+    assert_eq!(second_resume, 0);
+    engine.shutdown().await?;
+    Ok(())
+}

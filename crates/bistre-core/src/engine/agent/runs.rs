@@ -1,7 +1,6 @@
 //! Durable agent run spawning, auto-resume, stopping, and shutdown draining.
 
 use std::collections::HashSet;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::run_guard::ActiveRunGuard;
@@ -144,13 +143,7 @@ impl InProcessEngine {
                 }
             }
             Err(err) => {
-                let storage = Arc::clone(&self.storage);
-                let events_tx = self.events_tx.clone();
-                let rid = run_id.to_owned();
-                let tid = thread_id.to_owned();
-                self.spawn_tracked_run_task(async move {
-                    fail_auto_resume_with(&storage, &events_tx, &rid, &tid, &err);
-                });
+                fail_auto_resume_with(&self.storage, &self.events_tx, run_id, thread_id, &err);
             }
         }
     }
