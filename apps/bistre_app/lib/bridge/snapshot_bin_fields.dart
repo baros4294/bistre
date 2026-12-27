@@ -135,6 +135,7 @@ EngineSettings readSettingsBin(BinReader r) => EngineSettings(
   androidKeepReady: r.readBool(),
   disabledThinkingLevels: r.readStrings(),
   maskWindowTitleAndNotifications: r.readBool(),
+  clockFormat: r.readString(),
 );
 
 EngineProvider readProviderBin(BinReader r) => EngineProvider(

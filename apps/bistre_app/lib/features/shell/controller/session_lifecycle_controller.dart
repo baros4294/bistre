@@ -159,6 +159,7 @@ class SessionLifecycleController {
     _folio.sidebarOpenNotifier.value = _prefs.sidebarOpen;
     if (l10nReady != null) await l10nReady;
     await _folio.onLocaleSynced?.call(_prefs.settings.locale);
+    _folio.onClockFormatSynced?.call(_prefs.settings.clockFormat);
     _cat.providers = snap.providers;
     _cat.assistants = snap.assistants;
     _ts.threads = snap.threads;

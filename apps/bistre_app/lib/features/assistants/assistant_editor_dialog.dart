@@ -356,13 +356,9 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
     final showCreated = _isEdit && createdMs > 0;
     final showUnsaved = _hasUnsavedChanges;
     if (!showCreated && !showUnsaved) return null;
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
     final createdText = showCreated
         ? l10n.t(L10nKey.settingsAssistantsCreatedAt, {
-            'time': formatAssistantCreatedTimestamp(
-              createdMs,
-              use24Hour: use24Hour,
-            ),
+            'time': formatAssistantCreatedTimestamp(createdMs, l10n: l10n),
           })
         : '';
 

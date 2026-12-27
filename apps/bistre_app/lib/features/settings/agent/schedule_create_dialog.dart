@@ -160,13 +160,11 @@ class _AddScheduleDialogState extends State<AddScheduleDialog> {
       );
     }
     final now = DateTime.now();
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
     final readable = scheduleInWords(
       l,
       expr,
       timezone: formatLocalTimezoneLabel(now),
       utcOffset: now.timeZoneOffset,
-      use24Hour: use24Hour,
     );
     if (readable == expr) {
       return InkText.caption(

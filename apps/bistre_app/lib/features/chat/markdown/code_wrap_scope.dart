@@ -162,10 +162,10 @@ class CodeLangLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final label = CodeBodyScope.of(context, CodeBodyAspect.label).langLabel;
-    return InkText.caption(
+    return InkText(
       label,
-      color: theme.inkPrimary,
-      fontWeight: FontWeight.w500,
+      role: InkTextRole.sectionEyebrow,
+      color: theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary,
       singleLine: true,
       tabularFigures: true,
     );

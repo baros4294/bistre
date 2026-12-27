@@ -279,7 +279,6 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     EngineMemoryEntry entry,
     DateTime now,
     BistreLocalizationController l,
-    bool use24Hour,
   ) => MemoryLedgerRow(
     entry: entry,
     rowPadding: widget.rowPadding,
@@ -289,12 +288,7 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     editController: _editCtrl,
     editFocus: _editFocus,
     placeholder: widget.placeholder,
-    timestampLabel: formatMemoryTimestamp(
-      entry.updatedAtMs,
-      now: now,
-      l10n: l,
-      use24Hour: use24Hour,
-    ),
+    timestampLabel: formatMemoryTimestamp(entry.updatedAtMs, now: now, l10n: l),
     onCopy: () => unawaited(widget.controller.copyText(entry.content)),
     onTogglePin: () =>
         widget.controller.memoryCronController.toggleMemoryPinned(entry),
@@ -308,7 +302,6 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
     final now = widget.controller.now();
     final showSearch =
         _ordered.length >= _kSearchThreshold || _query.isNotEmpty;
@@ -348,14 +341,14 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
               separatorBuilder: (_, _) => widget.withDividers
                   ? const FolioDivider()
                   : const SizedBox.shrink(),
-              itemBuilder: (_, i) => _buildRow(visible[i], now, l, use24Hour),
+              itemBuilder: (_, i) => _buildRow(visible[i], now, l),
             ),
           ),
         )
       else
         for (var i = 0; i < visible.length; i++) ...[
           if (widget.withDividers && i > 0) const FolioDivider(),
-          _buildRow(visible[i], now, l, use24Hour),
+          _buildRow(visible[i], now, l),
         ],
     ]);
   }

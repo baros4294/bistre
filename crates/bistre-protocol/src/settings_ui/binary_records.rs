@@ -76,6 +76,7 @@ pub(super) fn write_app_settings(w: &mut BinWriter<'_>, s: &AppSettings) -> Bist
         w.write_str(lvl)?;
     }
     w.write_bool(s.mask_window_title_and_notifications);
+    w.write_str(&s.clock_format)?;
     Ok(())
 }
 
@@ -121,6 +122,7 @@ pub(super) fn read_app_settings(r: &mut BinReader<'_>) -> BistreResult<AppSettin
         android_keep_ready: r.read_bool()?,
         disabled_thinking_levels: read_string_vec(r, 16)?,
         mask_window_title_and_notifications: r.read_bool()?,
+        clock_format: r.read_string()?,
     })
 }
 

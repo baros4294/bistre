@@ -339,6 +339,7 @@ EngineSettings _readAppSettings(BinReader r) => EngineSettings(
   androidKeepReady: r.readBool(),
   disabledThinkingLevels: r.readStrings(),
   maskWindowTitleAndNotifications: r.readBool(),
+  clockFormat: r.readString(),
 );
 
 /// Decodes a binary [UiDisplayPrefs] payload shared by settings mutations and `boot_snapshot`.

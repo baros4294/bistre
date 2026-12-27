@@ -551,3 +551,67 @@ fn slider_unit_keys_use_plain_unit_suffix_not_interpolation_template() {
     }
     assert_eq!(saw_px, 2);
 }
+
+#[test]
+fn clock_format_projection_mutations_and_slash_verb() -> Result<(), Box<dyn std::error::Error>> {
+    let defaults = AppSettings::default();
+    assert_eq!(defaults.clock_format, "24h");
+    let from_empty: AppSettings = serde_json::from_str("{}")?;
+    assert_eq!(from_empty.clock_format, "24h");
+
+    let proj = project_settings(&defaults, &UiPrefsRecord::default());
+    let row = proj
+        .sections
+        .iter()
+        .find(|sec| sec.id == "general.language")
+        .and_then(|sec| sec.rows.iter().find(|r| r.id == SettingId::ClockFormat))
+        .ok_or("missing ClockFormat row in general.language")?;
+    assert_eq!(row.anchor_key, "appearance.clock_format");
+    assert_eq!(row.slash_verb.as_deref(), Some("/clock-format"));
+    assert!(row.description_key.is_none());
+    let ControlSpec::SegmentedChoice {
+        value,
+        choices,
+        presentation,
+    } = &row.control
+    else {
+        return Err("ClockFormat row must be SegmentedChoice".into());
+    };
+    assert_eq!(value, "24h");
+    assert_eq!(*presentation, ChoicePresentation::Segmented);
+    let choice_vals: Vec<&str> = choices.iter().map(|c| c.value.as_str()).collect();
+    assert_eq!(choice_vals, vec!["24h", "12h", "system"]);
+
+    let (mut s, mut u) = (AppSettings::default(), UiPrefsRecord::default());
+    for valid in ["12h", "system", "24h"] {
+        let parsed =
+            parse_slash_setting(&format!("/clock-format {valid}")).ok_or("known verb")??;
+        assert_eq!(
+            parsed,
+            SettingMutation {
+                id: SettingId::ClockFormat,
+                value: SettingValue::Text(valid.to_owned()),
+            }
+        );
+        apply_setting_mutation_in_memory(&mut s, &mut u, &parsed)?;
+        assert_eq!(s.clock_format, valid);
+    }
+
+    for invalid_val in ["", "24", "12", "iso", "military"] {
+        let before = s.clock_format.clone();
+        let res = apply_setting_mutation_in_memory(
+            &mut s,
+            &mut u,
+            &SettingMutation {
+                id: SettingId::ClockFormat,
+                value: SettingValue::Text(invalid_val.to_owned()),
+            },
+        );
+        assert!(
+            res.is_err(),
+            "invalid clock_format `{invalid_val}` must fail"
+        );
+        assert_eq!(s.clock_format, before);
+    }
+    Ok(())
+}

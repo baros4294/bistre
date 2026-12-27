@@ -147,7 +147,7 @@ String? formatSidebarTimestamp(
   int updatedAtMs, {
   required DateTime now,
   required BistreLocalizationController l10n,
-  bool use24Hour = true,
+  bool? use24Hour,
 }) {
   if (updatedAtMs < 1000000000) return null;
   final todayStart = DateTime(now.year, now.month, now.day);
