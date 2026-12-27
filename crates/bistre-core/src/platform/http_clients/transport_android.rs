@@ -47,12 +47,11 @@ pub fn register_android_jvm(vm_ptr: *mut JavaVM) -> bool {
 #[must_use]
 pub fn android_jstring_to_string(env_ptr: *mut JNIEnv, raw: jstring) -> Option<String> {
     let env = JniEnv::from_raw(env_ptr)?;
-    match env.jstring_to_string(raw) {
-        Ok(s) => Some(s),
-        Err(_) => {
-            clear_pending_exception(&env);
-            None
-        }
+    if let Ok(s) = env.jstring_to_string(raw) {
+        Some(s)
+    } else {
+        clear_pending_exception(&env);
+        None
     }
 }
 
@@ -291,8 +290,8 @@ fn build_header_arrays<'local>(
     let vals = env.new_object_array(count, str_cls.as_raw(), empty.as_raw())?;
     for (idx, (k, v)) in headers.iter().enumerate() {
         let idx_i32 = i32::try_from(idx).map_err(|_| JniError::LengthOverflow)?;
-        let jk = env.new_string(*k)?;
-        let jv = env.new_string(*v)?;
+        let jk = env.new_string(k)?;
+        let jv = env.new_string(v)?;
         env.set_object_array_element(names.as_raw(), idx_i32, jk.as_raw())?;
         env.set_object_array_element(vals.as_raw(), idx_i32, jv.as_raw())?;
     }
@@ -455,12 +454,11 @@ fn throwable_class_name(env: &JniEnv<'_>, throwable: jobject) -> String {
             env.call_object_method(cls.as_raw(), c"getName", c"()Ljava/lang/String;", &[])
         })
         .and_then(|name| env.jstring_to_string(name.as_raw()));
-    match res {
-        Ok(name) => name,
-        Err(_) => {
-            clear_pending_exception(env);
-            "java.lang.Throwable".to_owned()
-        }
+    if let Ok(name) = res {
+        name
+    } else {
+        clear_pending_exception(env);
+        "java.lang.Throwable".to_owned()
     }
 }
 
