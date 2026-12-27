@@ -67,7 +67,7 @@ async fn wire_prepare_for_sleep_delivers_power_events() -> Result<(), Box<dyn st
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let (client_stream, mut server) = tokio::net::UnixStream::pair()?;
-    let server_task = tokio::spawn(async move {
+    let server_task = bistre_core::task_spawn::spawn_erased_value(async move {
         let mut buf = [0_u8; 512];
         let mut acc = Vec::new();
         while !acc.ends_with(b"\r\n") {
@@ -163,7 +163,7 @@ async fn wire_prepare_for_sleep_delivers_power_events() -> Result<(), Box<dyn st
     let mut rx = coordinator.subscribe();
     let conn = DbusConn::connect_stream(client_stream, false).await?;
     let (stop_tx, mut stop_rx) = watch::channel(false);
-    let watcher = tokio::spawn(async move {
+    let watcher = bistre_core::task_spawn::spawn_erased(async move {
         watch_prepare_for_sleep_on_conn(conn, coordinator, &mut stop_rx).await;
     });
 
@@ -193,7 +193,7 @@ async fn wire_inhibit_receives_scm_rights_fd() -> Result<(), Box<dyn std::error:
     };
 
     let (client_stream, mut server) = tokio::net::UnixStream::pair()?;
-    let server_task = tokio::spawn(async move {
+    let server_task = bistre_core::task_spawn::spawn_erased_value(async move {
         let mut buf = [0_u8; 512];
         let mut acc = Vec::new();
         while !acc.ends_with(b"\r\n") {

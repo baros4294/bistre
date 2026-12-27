@@ -94,8 +94,8 @@ pub(super) fn spawn_counting_test_server(
             .create(&ep)
             .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
         opts.first_pipe_instance(false);
-        let task = tokio::spawn(async move {
-            let mut conns = tokio::task::JoinSet::new();
+        let task = crate::task_spawn::spawn_erased(async move {
+            let mut conns = crate::task_spawn::ErasedJoinSet::new();
             loop {
                 let connected = tokio::select! {
                     biased;
@@ -128,8 +128,8 @@ pub(super) fn spawn_counting_test_server(
         crate::ipc_client::prepare_unix_socket_dir(&ep)?;
         let listener = tokio::net::UnixListener::bind(&ep)
             .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
-        let task = tokio::spawn(async move {
-            let mut conns = tokio::task::JoinSet::new();
+        let task = crate::task_spawn::spawn_erased(async move {
+            let mut conns = crate::task_spawn::ErasedJoinSet::new();
             loop {
                 let accepted_stream = tokio::select! {
                     biased;
@@ -181,7 +181,7 @@ fn spawn_drop_mutating_server(
             .create(&ep)
             .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
         opts.first_pipe_instance(false);
-        Ok(tokio::spawn(async move {
+        Ok(crate::task_spawn::spawn_erased(async move {
             loop {
                 if server.connect().await.is_err() {
                     return;
@@ -193,7 +193,7 @@ fn spawn_drop_mutating_server(
                 let eng = Arc::clone(&engine);
                 let apps = Arc::clone(&apps);
                 let seen = Arc::clone(&seen);
-                tokio::spawn(async move {
+                crate::task_spawn::spawn_erased(async move {
                     handle_drop_on_mutating(&eng, &mut conn, &apps, &seen).await;
                 });
             }
@@ -204,12 +204,12 @@ fn spawn_drop_mutating_server(
         crate::ipc_client::prepare_unix_socket_dir(&ep)?;
         let listener = tokio::net::UnixListener::bind(&ep)
             .map_err(|_| BistreError::new(DiagnosticKey::DaemonUnavailable))?;
-        Ok(tokio::spawn(async move {
+        Ok(crate::task_spawn::spawn_erased(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
                 let eng = Arc::clone(&engine);
                 let apps = Arc::clone(&apps);
                 let seen = Arc::clone(&seen);
-                tokio::spawn(async move {
+                crate::task_spawn::spawn_erased(async move {
                     handle_drop_on_mutating(&eng, &mut stream, &apps, &seen).await;
                 });
             }
@@ -383,7 +383,9 @@ async fn single_flight_relaunch_spawns_daemon_once_across_concurrent_callers() -
         let mut handles = Vec::new();
         for _ in 0..6 {
             let client = Arc::clone(&ipc);
-            handles.push(tokio::spawn(async move { client.health().await }));
+            handles.push(crate::task_spawn::spawn_erased_value(async move {
+                client.health().await
+            }));
         }
         for h in handles {
             let res = h.await??;
@@ -458,7 +460,7 @@ async fn protocol_version_mismatch_fails_fast_and_attached_apps_wakes_all_waiter
     let (mut client, server) = tokio::io::duplex(4096);
     let eng_srv = Arc::clone(&engine);
     let apps_srv = Arc::clone(&apps);
-    let srv_task = tokio::spawn(async move {
+    let srv_task = crate::task_spawn::spawn_erased(async move {
         serve_ipc_connection(eng_srv.as_ref(), server, &apps_srv).await;
     });
     // Send a legacy protocol_version (0) request: server must reject immediately.
@@ -484,7 +486,7 @@ async fn protocol_version_mismatch_fails_fast_and_attached_apps_wakes_all_waiter
     let (mut c2, s2) = tokio::io::duplex(4096);
     let eng_srv2 = Arc::clone(&engine);
     let apps_srv2 = Arc::clone(&apps);
-    let srv_task2 = tokio::spawn(async move {
+    let srv_task2 = crate::task_spawn::spawn_erased(async move {
         serve_ipc_connection(eng_srv2.as_ref(), s2, &apps_srv2).await;
     });
     let good_req = DaemonRpcRequest {
@@ -537,7 +539,7 @@ async fn attached_unary_rpc_burst_advances_activity_without_waking_waiters() -> 
     let (mut ev_client, ev_server) = tokio::io::duplex(4096);
     let eng_ev = Arc::clone(&engine);
     let apps_ev = Arc::clone(&apps);
-    let ev_task = tokio::spawn(async move {
+    let ev_task = crate::task_spawn::spawn_erased(async move {
         serve_ipc_connection(eng_ev.as_ref(), ev_server, &apps_ev).await;
     });
     let sub_req = DaemonRpcRequest {
@@ -562,7 +564,7 @@ async fn attached_unary_rpc_burst_advances_activity_without_waking_waiters() -> 
     let (mut mux_client, mux_server) = tokio::io::duplex(64 * 1024);
     let eng_mux = Arc::clone(&engine);
     let apps_mux = Arc::clone(&apps);
-    let mux_task = tokio::spawn(async move {
+    let mux_task = crate::task_spawn::spawn_erased(async move {
         serve_ipc_connection(eng_mux.as_ref(), mux_server, &apps_mux).await;
     });
     let open_req = DaemonRpcRequest {
@@ -615,7 +617,7 @@ async fn version_probe_answers_across_protocol_skew_without_touching_idle_timer(
     let (mut client, server) = tokio::io::duplex(4096);
     let eng_srv = Arc::clone(&engine);
     let apps_srv = Arc::clone(&apps);
-    let srv_task = tokio::spawn(async move {
+    let srv_task = crate::task_spawn::spawn_erased(async move {
         serve_ipc_connection(eng_srv.as_ref(), server, &apps_srv).await;
     });
     let probe_req = DaemonRpcRequest {

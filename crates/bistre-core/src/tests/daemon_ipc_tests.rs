@@ -42,7 +42,7 @@ type TestStream = tokio::net::UnixStream;
 fn spawn_test_listener<F, Fut>(
     endpoint: &str,
     handler: F,
-) -> std::io::Result<tokio::task::JoinHandle<std::io::Result<()>>>
+) -> std::io::Result<crate::task_spawn::ErasedJoinHandle<std::io::Result<()>>>
 where
     F: Fn(TestStream) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = ()> + Send + 'static,
@@ -58,8 +58,8 @@ where
         tokio::net::UnixListener::bind(endpoint)?
     };
     let handler = Arc::new(handler);
-    Ok(tokio::spawn(async move {
-        let mut conns = tokio::task::JoinSet::new();
+    Ok(crate::task_spawn::spawn_erased_value(async move {
+        let mut conns = crate::task_spawn::ErasedJoinSet::new();
         loop {
             #[cfg(windows)]
             let stream = {
@@ -82,7 +82,7 @@ fn serve(
     engine: Arc<InProcessEngine>,
     endpoint: &str,
     apps: Arc<AttachedApps>,
-) -> std::io::Result<tokio::task::JoinHandle<std::io::Result<()>>> {
+) -> std::io::Result<crate::task_spawn::ErasedJoinHandle<std::io::Result<()>>> {
     spawn_test_listener(endpoint, move |stream| {
         let (engine, apps) = (Arc::clone(&engine), Arc::clone(&apps));
         async move {
@@ -419,7 +419,7 @@ async fn transcribe_dictation_audio_decodes_base64_and_rejects_bad_params() -> T
 
 type CapturedRpc = (usize, bistre_protocol::DaemonRpcRequest);
 type CaptureServer = (
-    tokio::task::JoinHandle<std::io::Result<()>>,
+    crate::task_spawn::ErasedJoinHandle<std::io::Result<()>>,
     tokio::sync::oneshot::Receiver<CapturedRpc>,
 );
 
@@ -530,7 +530,7 @@ async fn open_raw_event_stream(
 
     let (mut client, server) = tokio::io::duplex(256 * 1024);
     let apps = Arc::new(AttachedApps::default());
-    let server_task = tokio::spawn(async move {
+    let server_task = crate::task_spawn::spawn_erased(async move {
         serve_ipc_connection(engine.as_ref(), server, &apps).await;
     });
     let req = DaemonRpcRequest {
@@ -769,7 +769,7 @@ async fn call_raw_daemon_rpc(
     use bistre_protocol::{DaemonRpcRequest, DaemonRpcResponse, IPC_PROTOCOL_VERSION};
 
     let (mut client, server_side) = tokio::io::duplex(256 * 1024);
-    let task = tokio::spawn(async move {
+    let task = crate::task_spawn::spawn_erased(async move {
         serve_ipc_connection(engine.as_ref(), server_side, &apps).await;
     });
     let req = DaemonRpcRequest {
@@ -997,7 +997,7 @@ async fn ipc_mux_boot_fails_closed_on_protocol_or_core_version_mismatch() -> Tes
     let apps = Arc::new(AttachedApps::default());
 
     let (mut client_proto, server_proto) = tokio::io::duplex(64 * 1024);
-    let srv_proto = tokio::spawn({
+    let srv_proto = crate::task_spawn::spawn_erased({
         let (engine, apps) = (Arc::clone(&engine), Arc::clone(&apps));
         async move { serve_ipc_connection(engine.as_ref(), server_proto, &apps).await }
     });
@@ -1023,7 +1023,7 @@ async fn ipc_mux_boot_fails_closed_on_protocol_or_core_version_mismatch() -> Tes
     srv_proto.await?;
 
     let (mut client_ver, server_ver) = tokio::io::duplex(64 * 1024);
-    let srv_ver = tokio::spawn({
+    let srv_ver = crate::task_spawn::spawn_erased({
         let (engine, apps) = (Arc::clone(&engine), Arc::clone(&apps));
         async move { serve_ipc_connection(engine.as_ref(), server_ver, &apps).await }
     });

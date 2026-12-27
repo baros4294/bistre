@@ -87,7 +87,7 @@ impl StartupLock {
 
     /// Acquires `StartupLock` off Tokio's async worker threads (`rust-async-blocking`).
     pub async fn acquire_async(data_dir: PathBuf) -> BistreResult<Self> {
-        tokio::task::spawn_blocking(move || Self::acquire(&data_dir))
+        crate::task_spawn::spawn_blocking_erased(move || Self::acquire(&data_dir))
             .await
             .map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::InternalError, "startup_lock_join")
@@ -276,7 +276,7 @@ pub(crate) async fn probe_daemon_health_with_target(
 pub(crate) async fn writer_lock_is_free(data_dir: &Path) -> bool {
     let dir = data_dir.to_path_buf();
     matches!(
-        tokio::task::spawn_blocking(move || WriterLock::try_acquire(&dir)).await,
+        crate::task_spawn::spawn_blocking_erased(move || WriterLock::try_acquire(&dir)).await,
         Ok(Ok(Some(_)))
     )
 }

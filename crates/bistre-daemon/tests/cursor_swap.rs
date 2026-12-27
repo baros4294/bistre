@@ -204,7 +204,7 @@ async fn data_wipe_restart_resets_client_cursor() -> TestResult {
     let (tx, _rx) = broadcast::channel(32);
     let (seq_tx, mut seq_rx) = broadcast::channel(32);
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
-    let follower = tokio::spawn(follow_events(
+    let follower = bistre_core::task_spawn::spawn_erased(follow_events(
         first,
         FollowConfig {
             endpoint: endpoint.clone(),

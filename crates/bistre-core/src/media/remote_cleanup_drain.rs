@@ -171,7 +171,7 @@ pub(crate) fn spawn_startup_drain(
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
         return;
     };
-    handle.spawn(async move {
+    crate::task_spawn::spawn_on_erased(&handle, async move {
         let now = crate::turn_context::utc_now_unix_ms();
         match drain_pending_remote_deletions(&storage, &vault, preseeded_http, now).await {
             Ok(count) if count > 0 => {

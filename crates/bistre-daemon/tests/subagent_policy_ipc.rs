@@ -34,7 +34,7 @@ impl SseMockServer {
         let queue = Arc::new(Mutex::new(VecDeque::from(responses)));
         let recorded = Arc::new(Mutex::new(Vec::new()));
         let rec_clone = Arc::clone(&recorded);
-        let task = tokio::spawn(async move {
+        let task = bistre_core::task_spawn::spawn_erased(async move {
             while let Ok((mut sock, _)) = listener.accept().await {
                 let mut buf = Vec::new();
                 let mut chunk = [0_u8; 4096];
@@ -348,7 +348,7 @@ async fn daemon_ipc_worker_prompts_edit_ask() -> TestResult {
     let mut rx = app.subscribe_events();
     let app_approver = Arc::clone(&app);
     let mut approval_rx = app.subscribe_events();
-    let approver = tokio::spawn(async move {
+    let approver = bistre_core::task_spawn::spawn_erased_value(async move {
         while let Ok(ev) = approval_rx.recv().await {
             if let EngineEvent::ToolApprovalRequested {
                 thread_id,

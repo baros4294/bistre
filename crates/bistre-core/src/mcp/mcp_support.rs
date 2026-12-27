@@ -114,7 +114,7 @@ impl CancellationToken {
         }
         let flag_c = Arc::clone(flag);
         let tok_c = token.clone();
-        let handle = tokio::spawn(async move {
+        let handle = crate::task_spawn::spawn_erased(async move {
             crate::providers::until_cancelled(&flag_c).await;
             tok_c.cancel();
         })

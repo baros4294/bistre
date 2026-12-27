@@ -164,7 +164,7 @@ fn spawn_close_legacy_session(
         return;
     };
     let transport = transport.clone();
-    runtime.spawn(async move {
+    crate::task_spawn::spawn_on_erased(&runtime, async move {
         crate::mcp::close_http_session(&transport, &server, bearer.as_deref(), era).await;
     });
 }

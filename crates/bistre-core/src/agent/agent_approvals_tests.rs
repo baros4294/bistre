@@ -154,7 +154,7 @@ async fn has_any_workspace_hooks_offloads_probe_off_async_worker()
     let ticks = Arc::new(AtomicUsize::new(0));
     let done_c = Arc::clone(&done);
     let ticks_c = Arc::clone(&ticks);
-    let ticker = tokio::spawn(async move {
+    let ticker = crate::task_spawn::spawn_erased(async move {
         while !done_c.load(Ordering::Relaxed) {
             tokio::task::yield_now().await;
             ticks_c.fetch_add(1, Ordering::Relaxed);
@@ -192,7 +192,7 @@ async fn hook_approval_storage_reads_offload_off_current_thread_worker()
     let ticks = Arc::new(AtomicUsize::new(0));
     let done_c = Arc::clone(&done);
     let ticks_c = Arc::clone(&ticks);
-    let ticker = tokio::spawn(async move {
+    let ticker = crate::task_spawn::spawn_erased(async move {
         while !done_c.load(Ordering::Relaxed) {
             tokio::task::yield_now().await;
             ticks_c.fetch_add(1, Ordering::Relaxed);

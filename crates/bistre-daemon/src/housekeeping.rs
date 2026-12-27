@@ -112,7 +112,7 @@ async fn run_due_cron_jobs(
     now_ms: i64,
 ) -> Option<i64> {
     let storage = engine.storage();
-    let polled = tokio::task::spawn_blocking(move || {
+    let polled = bistre_core::task_spawn::spawn_blocking_erased(move || {
         bistre_core::cron::poll_due_cron_jobs_with_next_due(&storage, now_ms)
     })
     .await;
@@ -180,7 +180,11 @@ impl HousekeepingLoop {
             Arc::clone(&self.apps),
             self.active_scoped,
         );
-        match tokio::task::spawn_blocking(move || is_idle(&eng, &apps, scoped, tray)).await {
+        match bistre_core::task_spawn::spawn_blocking_erased(move || {
+            is_idle(&eng, &apps, scoped, tray)
+        })
+        .await
+        {
             Ok(idle) => idle,
             Err(err) => {
                 tracing::warn!(error = %err, "idle check blocking read failed; keeping work alive");
@@ -253,7 +257,7 @@ pub(crate) fn spawn_housekeeping_task(
     tray_active: watch::Receiver<bool>,
 ) -> tokio::task::JoinHandle<()> {
     let events = engine.subscribe_events();
-    tokio::spawn(run_housekeeping_loop(HousekeepingLoop {
+    bistre_core::task_spawn::spawn_erased(run_housekeeping_loop(HousekeepingLoop {
         engine,
         data_dir,
         shutdown,

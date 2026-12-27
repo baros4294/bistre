@@ -172,7 +172,7 @@ fn spawn_deferred_integrity_check(
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
         return;
     };
-    handle.spawn(async move {
+    crate::task_spawn::spawn_on_erased(&handle, async move {
         tokio::time::sleep(DEFERRED_INTEGRITY_IDLE_DELAY).await;
         let Some(storage) = weak_storage.upgrade() else {
             return;
@@ -180,8 +180,10 @@ fn spawn_deferred_integrity_check(
         if storage.is_shutting_down() {
             return;
         }
-        match tokio::task::spawn_blocking(move || run_background_integrity_with_reclaim(&storage))
-            .await
+        match crate::task_spawn::spawn_blocking_erased(move || {
+            run_background_integrity_with_reclaim(&storage)
+        })
+        .await
         {
             Ok(Ok(bistre_storage::BackgroundIntegrityOutcome::Verified)) => {
                 tracing::debug!("deferred background storage integrity check passed");

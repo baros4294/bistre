@@ -4,6 +4,8 @@
 //! IPC-only desktop builds and Android in-process builds to minimize idle threads
 //! and resident stack/allocator memory with no throughput loss.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -62,18 +64,41 @@ pub(crate) struct FfiRuntime {
 }
 
 impl FfiRuntime {
-    pub(crate) fn spawn<F>(&self, fut: F) -> tokio::task::JoinHandle<F::Output>
+    pub(crate) fn spawn<F>(&self, fut: F) -> tokio::task::JoinHandle<()>
     where
-        F: Future + Send + 'static,
-        F::Output: Send + 'static,
+        F: Future<Output = ()> + Send + 'static,
     {
+        self.spawn_boxed(Box::pin(fut))
+    }
+
+    #[inline(never)]
+    pub(crate) fn spawn_boxed(
+        &self,
+        fut: Pin<Box<dyn Future<Output = ()> + Send>>,
+    ) -> tokio::task::JoinHandle<()> {
         #[cfg(all(feature = "desktop-in-process", not(target_os = "android")))]
         {
-            self.runtime.spawn(fut)
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "Centralized type-erased Tokio runtime spawn boundary for desktop in-process bistre-ffi."
+            )]
+            {
+                self.runtime.spawn(fut)
+            }
         }
-        #[cfg(any(target_os = "android", not(feature = "desktop-in-process")))]
+        #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
         {
-            self.handle.spawn(fut)
+            bistre_ipc_client::task_spawn::spawn_on_boxed(&self.handle, fut)
+        }
+        #[cfg(any(target_os = "android", not(any(windows, target_os = "linux"))))]
+        {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "Centralized type-erased Tokio handle spawn boundary for non-desktop bistre-ffi."
+            )]
+            {
+                self.handle.spawn(fut)
+            }
         }
     }
 }
@@ -152,6 +177,21 @@ pub(crate) fn warm_runtime() {
 }
 
 #[cfg(test)]
+pub(crate) fn spawn_erased_test<F>(fut: F) -> tokio::task::JoinHandle<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Test-only erased spawn helper keeping bistre-ffi unit tests independent of bistre-core."
+    )]
+    fn spawn_boxed(fut: Pin<Box<dyn Future<Output = ()> + Send>>) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(fut)
+    }
+    spawn_boxed(Box::pin(fut))
+}
+
+#[cfg(test)]
 mod tests {
     use std::time::Duration;
 
@@ -179,6 +219,28 @@ mod tests {
         assert_eq!(runtime_thread_stack_size(false, true), None);
     }
 
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Test-only erased blocking wrapper keeping bistre-ffi tests independent of bistre-core."
+    )]
+    fn spawn_blocking_test<T: Send + 'static>(
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> tokio::task::JoinHandle<T> {
+        tokio::task::spawn_blocking(f)
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Test-only erased Handle::spawn wrapper keeping bistre-ffi tests independent of bistre-core."
+    )]
+    fn spawn_on_test(
+        handle: &tokio::runtime::Handle,
+        fut: impl Future<Output = ()> + Send + 'static,
+    ) -> tokio::task::JoinHandle<()> {
+        let boxed: Pin<Box<dyn Future<Output = ()> + Send>> = Box::pin(fut);
+        handle.spawn(boxed)
+    }
+
     #[cfg(feature = "in-process-engine")]
     #[test]
     fn android_lean_runtime_handles_async_and_blocking_tasks()
@@ -193,11 +255,7 @@ mod tests {
             .thread_stack_size(stack_bytes)
             .enable_all()
             .build()?;
-        let val = rt.block_on(async {
-            tokio::task::spawn_blocking(|| 20_u32 + 22)
-                .await
-                .unwrap_or(0)
-        });
+        let val = rt.block_on(async { spawn_blocking_test(|| 20_u32 + 22).await.unwrap_or(0) });
         assert_eq!(val, 42);
         Ok(())
     }
@@ -209,9 +267,7 @@ mod tests {
             .map_err(|err| format!("runtime init failed: {err}"))?;
         let (tx, rx) = std::sync::mpsc::sync_channel::<u32>(1);
         rt.spawn(async move {
-            let val = tokio::task::spawn_blocking(|| 41_u32 + 1)
-                .await
-                .unwrap_or(0);
+            let val = spawn_blocking_test(|| 41_u32 + 1).await.unwrap_or(0);
             if tx.send(val).is_err() {
                 tracing::debug!("test receiver dropped");
             }
@@ -232,13 +288,12 @@ mod tests {
             stack,
         )?;
         let (tx, rx) = std::sync::mpsc::sync_channel::<usize>(1);
-        handle.spawn(async move {
+        spawn_on_test(&handle, async move {
             let md = "# Heading\n\n| A | B |\n| --- | --- |\n| 1 | `code` |\n\n```rust\nfn main() {}\n```\n";
-            let projected_len = tokio::task::spawn_blocking(move || {
-                crate::api::project_display_frame_bin(md, false).len()
-            })
-            .await
-            .unwrap_or(0);
+            let projected_len =
+                spawn_blocking_test(move || crate::api::project_display_frame_bin(md, false).len())
+                    .await
+                    .unwrap_or(0);
             if tx.send(projected_len).is_err() {
                 tracing::debug!("test receiver dropped");
             }

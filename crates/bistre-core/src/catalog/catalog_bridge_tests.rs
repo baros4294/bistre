@@ -49,7 +49,7 @@ async fn fetch_provider_models_enriches_known_catalog() -> TestResult {
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
-    let server = tokio::spawn(async move {
+    let server = crate::task_spawn::spawn_erased(async move {
         if let Ok((mut sock, _)) = listener.accept().await {
             let mut req = [0_u8; 1024];
             let _read = sock.read(&mut req).await;
@@ -194,7 +194,7 @@ where
     rt.block_on(async move {
         let (started_tx, started_rx) = std::sync::mpsc::channel::<()>();
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
-        let blocker = tokio::task::spawn_blocking(move || {
+        let blocker = crate::task_spawn::spawn_blocking_erased(move || {
             assert!(started_tx.send(()).is_ok(), "blocker must signal start");
             assert!(
                 release_rx

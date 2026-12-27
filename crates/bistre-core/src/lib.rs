@@ -19,6 +19,7 @@ pub(crate) mod media;
 pub(crate) mod ota;
 pub(crate) mod platform;
 pub(crate) mod providers;
+pub mod task_spawn;
 #[cfg(test)]
 mod tests;
 pub(crate) mod tools;
@@ -216,7 +217,7 @@ pub struct InProcessEngine {
     #[cfg(feature = "desktop-host")]
     verified_update: Arc<Mutex<Option<ota::VerifiedManifest>>>,
     /// Every spawned run; shutdown cancels and drains them before closing storage.
-    run_tasks: Arc<Mutex<tokio::task::JoinSet<()>>>,
+    run_tasks: Arc<Mutex<task_spawn::ErasedJoinSet<()>>>,
     /// Release key override (tests only); unset uses `ota::OFFICIAL_RELEASE_PUBKEY_B64`.
     #[cfg(feature = "desktop-host")]
     ota_release_key: std::sync::OnceLock<String>,
@@ -365,7 +366,7 @@ impl InProcessEngine {
             update_handed_over: Arc::new(AtomicBool::new(false)),
             #[cfg(feature = "desktop-host")]
             verified_update: Arc::new(Mutex::new(None)),
-            run_tasks: Arc::new(Mutex::new(tokio::task::JoinSet::new())),
+            run_tasks: Arc::new(Mutex::new(task_spawn::ErasedJoinSet::new())),
             #[cfg(feature = "desktop-host")]
             ota_release_key: std::sync::OnceLock::new(),
             #[cfg(feature = "desktop-host")]

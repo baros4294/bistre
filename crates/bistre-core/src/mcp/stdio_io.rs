@@ -99,7 +99,7 @@ impl Drop for StdioTransport {
 }
 
 fn spawn_stderr_drain(mut stderr: ContainedStderr) {
-    tokio::spawn(async move {
+    crate::task_spawn::spawn_erased(async move {
         let mut chunk = [0_u8; 4096];
         while let Ok(n) = stderr.read(&mut chunk).await {
             if n == 0 {
@@ -145,14 +145,14 @@ impl StdioTransport {
         });
         let (writer_tx, writer_rx) = mpsc::channel(STDIO_WRITER_QUEUE);
         let close_writer = Arc::new(Notify::new());
-        let writer_handle = tokio::spawn(run_writer_task(
+        let writer_handle = crate::task_spawn::spawn_erased(run_writer_task(
             stdin,
             writer_rx,
             Arc::clone(&close_writer),
             Arc::clone(&shared),
         ))
         .abort_handle();
-        let reader_handle = tokio::spawn(run_reader_task(
+        let reader_handle = crate::task_spawn::spawn_erased(run_reader_task(
             BufReader::new(stdout),
             writer_tx.clone(),
             Arc::clone(&shared),
@@ -189,7 +189,10 @@ impl StdioTransport {
     /// that waits up to [`STDIO_SHUTDOWN_GRACE`] before killing the tree (`true` = exited within
     /// grace, `false` = timed out and killed); `KillOnDrop` guarantees tree kill even if the
     /// returned task is aborted early (`D2-6`).
-    pub(crate) fn shutdown(&self, graceful: bool) -> Option<tokio::task::JoinHandle<bool>> {
+    pub(crate) fn shutdown(
+        &self,
+        graceful: bool,
+    ) -> Option<crate::task_spawn::ErasedJoinHandle<bool>> {
         self.shared.fail_all("mcp_stdio_closed", false);
         self.close_writer.notify_one();
         if let Err(err) = self.writer_tx.try_send(WriterCmd::Close) {
@@ -210,15 +213,18 @@ impl StdioTransport {
             _ => return None,
         };
         let mut child = state.child;
-        Some(runtime.spawn(async move {
-            let _guard = guard;
-            let res = tokio::time::timeout(STDIO_SHUTDOWN_GRACE, child.wait()).await;
-            if let Ok(Ok(_)) = res {
-                return true;
-            }
-            tracing::debug!(?res, "mcp stdio server did not exit cleanly; killing");
-            false
-        }))
+        Some(crate::task_spawn::spawn_on_erased_value(
+            &runtime,
+            async move {
+                let _guard = guard;
+                let res = tokio::time::timeout(STDIO_SHUTDOWN_GRACE, child.wait()).await;
+                if let Ok(Ok(_)) = res {
+                    return true;
+                }
+                tracing::debug!(?res, "mcp stdio server did not exit cleanly; killing");
+                false
+            },
+        ))
     }
 
     pub(crate) async fn send_line(&self, msg: &Value) -> BistreResult<()> {

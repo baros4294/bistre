@@ -60,7 +60,7 @@ pub(crate) fn spawn_linux_sleep_watcher(
     coordinator: Arc<PowerCoordinator>,
     mut stop: watch::Receiver<bool>,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+    bistre_core::task_spawn::spawn_erased(async move {
         let Some(Ok(conn)) = crate::race_stop(&mut stop, DbusConn::connect_system(false)).await
         else {
             return;
@@ -143,7 +143,9 @@ impl LinuxPowerGuard {
             probing.store(false, Ordering::Release);
         };
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            handle.spawn_blocking(run);
+            drop(bistre_core::task_spawn::spawn_blocking_on_erased(
+                &handle, run,
+            ));
         } else {
             run();
         }
