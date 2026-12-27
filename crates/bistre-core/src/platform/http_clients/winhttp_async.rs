@@ -89,25 +89,73 @@ impl AsyncOpContext {
         Ok(state.handle)
     }
 
-    async fn wait_event(&self, context: &'static str) -> Result<AsyncEvent, HttpError> {
+    fn take_ready(
+        state: &mut AsyncOpState,
+        context: &'static str,
+    ) -> Option<Result<AsyncEvent, HttpError>> {
+        if state.ssrf_blocked {
+            return Some(Err(HttpError::msg("ssrf_non_public_peer_blocked")));
+        }
+        if let Some(ev) = state.event.take() {
+            return Some(match ev {
+                AsyncEvent::Error(code) => Err(error_from_win32(context, code)),
+                other => Ok(other),
+            });
+        }
+        state
+            .closed
+            .then(|| Err(HttpError::msg("winhttp_handle_closed")))
+    }
+
+    async fn wait_event_raw(&self, context: &'static str) -> Result<AsyncEvent, HttpError> {
         poll_fn(|cx| {
             let mut state = lock_or_recover(&self.state, "winhttp_async_state");
-            if state.ssrf_blocked {
-                return Poll::Ready(Err(HttpError::msg("ssrf_non_public_peer_blocked")));
-            }
-            if let Some(ev) = state.event.take() {
-                return Poll::Ready(match ev {
-                    AsyncEvent::Error(code) => Err(error_from_win32(context, code)),
-                    other => Ok(other),
-                });
-            }
-            if state.closed {
-                return Poll::Ready(Err(HttpError::msg("winhttp_handle_closed")));
+            if let Some(res) = Self::take_ready(&mut state, context) {
+                return Poll::Ready(res);
             }
             state.waker = Some(cx.waker().clone());
             Poll::Pending
         })
         .await
+    }
+
+    #[cfg(not(test))]
+    async fn wait_event(&self, context: &'static str) -> Result<AsyncEvent, HttpError> {
+        self.wait_event_raw(context).await
+    }
+
+    #[cfg(test)]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Test-only real-time grace wait so start_paused virtual clock does not outrun WinHTTP OS callbacks."
+    )]
+    async fn wait_event(&self, context: &'static str) -> Result<AsyncEvent, HttpError> {
+        for i in 0..19_u8 {
+            let ready = {
+                let mut state = lock_or_recover(&self.state, "winhttp_async_state");
+                Self::take_ready(&mut state, context)
+            };
+            if let Some(res) = ready {
+                return res;
+            }
+            if i >= 16 {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            tokio::task::yield_now().await;
+        }
+        loop {
+            let real_start = std::time::Instant::now();
+            tokio::select! {
+                biased;
+                res = self.wait_event_raw(context) => return res,
+                () = tokio::time::sleep(std::time::Duration::from_secs(5)) => {
+                    if real_start.elapsed() < std::time::Duration::from_secs(1) {
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                        tokio::task::yield_now().await;
+                    }
+                }
+            }
+        }
     }
 }
 
