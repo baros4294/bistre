@@ -183,7 +183,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
 }
 
 Future<void> _scrollFeedToTop(GalleryScene s) async {
-  final feed = find.byType(CustomScrollView).first;
+  final feed = find.bySubtype<CustomScrollView>().first;
   final scrollable = find.descendant(
     of: feed,
     matching: find.byType(Scrollable),

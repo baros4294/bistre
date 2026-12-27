@@ -442,7 +442,7 @@ void registerSlashDispatchAndForkTests() {
         expect(isNavRailVisible(t), isFalse);
 
         // Scroll reveals the rail; focusing pauses the 5 s cooldown until blur.
-        await t.drag(find.byType(CustomScrollView), const Offset(0, 240));
+        await t.drag(find.bySubtype<CustomScrollView>(), const Offset(0, 240));
         await t.pump();
         await ms(250);
         expect(isNavRailVisible(t), isTrue);
