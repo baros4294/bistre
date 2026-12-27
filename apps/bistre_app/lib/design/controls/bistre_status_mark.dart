@@ -8,8 +8,9 @@ import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
+import 'bistre_action_row.dart';
 
-/// Shared calm elevated diagnostic banner frame used by `ComposerNotice` and `SettingsErrorBanner`.
+/// Shared calm architectural diagnostic banner frame used by `ComposerNotice` and `SettingsErrorBanner`.
 Widget buildDiagnosticBannerSurface(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
@@ -19,8 +20,10 @@ Widget buildDiagnosticBannerSurface(
   VoidCallback? onDismiss,
   required bool reduceMotionOverride,
   String? reason,
+  DateTime? occurredAt,
   List<Widget> actions = const <Widget>[],
   VoidCallback? onCopyDetails,
+  bool useCopyIconButton = false,
   Offset beginOffset = const Offset(0, 0.12),
   Key? copyKey,
   Key? dismissKey,
@@ -32,23 +35,33 @@ Widget buildDiagnosticBannerSurface(
   final allActions = <Widget>[
     ...actions,
     if (onCopyDetails != null)
-      EngravedButton(
-        key: copyKey,
-        label: l10n.t(L10nKey.chatFixCopyDetails),
-        semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
-        compact: true,
-        quiet: true,
-        icon: BistreUiIcon.copy,
-        onPressed: onCopyDetails,
-      ),
+      useCopyIconButton
+          ? BistreCopyIconButton(
+              key: copyKey,
+              semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
+              copiedSemanticsLabel: l10n.t(L10nKey.bootCopied),
+              color: theme.inkSecondary,
+              onCopy: onCopyDetails,
+            )
+          : EngravedButton(
+              key: copyKey,
+              label: l10n.t(L10nKey.chatFixCopyDetails),
+              semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
+              compact: true,
+              quiet: true,
+              icon: BistreUiIcon.copy,
+              onPressed: onCopyDetails,
+            ),
   ];
   final bg = theme.reducedEffects
       ? theme.bgElevated
       : BistreHsv.blendOver(
-          dotColor.withValues(alpha: theme.isDark ? 0.07 : 0.038),
+          dotColor.withValues(alpha: theme.isDark ? 0.075 : 0.042),
           theme.bgCanvas,
         );
-  final hairline = theme.reducedEffects ? dotColor : theme.borderHairline;
+  final hairline = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
   final leading = icon != null
       ? buildBannerIconBadge(theme, icon: icon, color: dotColor)
       : Builder(
@@ -74,8 +87,25 @@ Widget buildDiagnosticBannerSurface(
               liveRegion: true,
               child: bistreColumn([
                 InkText.compact(message, fontWeight: FontWeight.w500),
-                if (reason case final r? when r.isNotEmpty)
-                  InkText.caption(r, color: theme.inkSecondary),
+                if (reason != null && reason.isNotEmpty || occurredAt != null)
+                  Builder(
+                    builder: (context) => bistreWrap(
+                      [
+                        if (reason case final r? when r.isNotEmpty)
+                          InkText.caption(r, color: theme.inkSecondary),
+                        if (occurredAt case final at?)
+                          InkText.caption(
+                            formatFolioTimestamp(context, at),
+                            color: theme.inkMuted,
+                            tabularFigures: true,
+                            singleLine: true,
+                          ),
+                      ],
+                      spacing: BistreSpacing.s8,
+                      runSpacing: 2,
+                      center: true,
+                    ),
+                  ),
               ], start: true),
             ).exp,
           ],
@@ -120,15 +150,15 @@ Widget buildDiagnosticBannerSurface(
           start: 0,
           top: 0,
           bottom: 0,
-          width: 2,
+          width: 2.5,
           child: ColoredBox(
             key: const Key('diagnostic_banner_accent_bar'),
             color: dotColor,
           ),
         ),
         (icon != null
-                ? BistreSpacing.steb(14, 10, 8, 10)
-                : BistreSpacing.steb(14, 8, 8, 8))
+                ? BistreSpacing.steb(14, 8, 8, 8)
+                : BistreSpacing.steb(14, 7, 8, 7))
             .pad(content),
       ],
     ),

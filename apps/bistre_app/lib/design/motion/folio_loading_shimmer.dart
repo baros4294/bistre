@@ -93,14 +93,14 @@ class _FolioLoadingShimmerState extends State<FolioLoadingShimmer>
     );
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final count = widget.lines.clamp(1, 5);
-    final baseColor = theme.inkMuted.withValues(
-      alpha: theme.isDark ? 0.14 : 0.10,
-    );
-    final secondaryColor = theme.inkMuted.withValues(
-      alpha: theme.isDark ? 0.09 : 0.065,
-    );
+    final baseColor = theme.reducedEffects
+        ? theme.borderControl.withValues(alpha: theme.isDark ? 0.34 : 0.24)
+        : theme.inkMuted.withValues(alpha: theme.isDark ? 0.14 : 0.105);
+    final secondaryColor = theme.reducedEffects
+        ? theme.borderControl.withValues(alpha: theme.isDark ? 0.22 : 0.16)
+        : theme.inkMuted.withValues(alpha: theme.isDark ? 0.085 : 0.065);
     final sweepColor = theme.accentBrass.withValues(
-      alpha: theme.isDark ? 0.24 : 0.18,
+      alpha: theme.isDark ? 0.16 : 0.12,
     );
     final hairlineColor = theme.reducedEffects
         ? theme.borderControl
@@ -204,8 +204,9 @@ class _FolioSkeletonPainter extends CustomPainter {
   }
 
   void _drawStartRail(Canvas canvas, Size size, Paint linePaint) {
-    final x = isRtl ? size.width - 1.5 : 0.0;
-    canvas.drawRect(Rect.fromLTWH(x, 0, 1.5, size.height), linePaint);
+    const railWidth = 2.5;
+    final x = isRtl ? size.width - railWidth : 0.0;
+    canvas.drawRect(Rect.fromLTWH(x, 0, railWidth, size.height), linePaint);
   }
 
   @override
