@@ -2,7 +2,9 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
@@ -85,7 +87,15 @@ void registerComposerNoticeTests() {
         );
         await pumpFrames(tester, 2);
 
-        await tester.tap(_btn(s.t(L10nKey.chatFixCopyDetails)));
+        final copyBtn = find.byKey(const Key('composer_notice.copy_details'));
+        expect(copyBtn, findsOneWidget);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(
+          location: tester.getCenter(find.byType(ComposerNotice)),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(copyBtn);
         await pumpFrames(tester, 2);
 
         expect(copied, isNotNull);
@@ -105,7 +115,7 @@ void registerComposerNoticeTests() {
           ),
         );
         await pumpFrames(tester, 2);
-        expect(_btn(s.t(L10nKey.chatFixCopyDetails)), findsNothing);
+        expect(copyBtn, findsNothing);
         expect(_btn(s.t(L10nKey.chatFixSwitchModel)), findsNothing);
       });
     },
@@ -180,7 +190,10 @@ void registerComposerNoticeTests() {
 
         expect(find.byType(ComposerNotice), findsOneWidget);
         expect(_btn(s.t(L10nKey.chatFixSwitchModel)), findsOneWidget);
-        expect(_btn(s.t(L10nKey.chatFixCopyDetails)), findsNothing);
+        expect(
+          find.byKey(const Key('composer_notice.copy_details')),
+          findsNothing,
+        );
 
         await tester.tap(_btn(s.t(L10nKey.chatFixSwitchModel)));
         await pumpFrames(tester, 2);

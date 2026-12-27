@@ -24,6 +24,7 @@ import '../design/wave62_day_theme_recessed_well_test.dart' as s38;
 import '../design/wave65_command_palette_slash_nav_test.dart' as s39;
 import '../design/wave68_onboarding_empty_error_states_test.dart' as s41;
 import '../design/wave76_chrome_sheets_toast_kinetics_test.dart' as s45;
+import '../design/wave80_onboarding_empty_canvas_recovery_test.dart' as s46;
 import '../feed_paging_test.dart' as s04;
 import '../feed_reveal_nav_rail_test.dart' as s10;
 import '../markdown/markdown_parser_scaling_test.dart' as s02;
@@ -45,7 +46,7 @@ import '../studio/wave33_studio_workbench_test.dart' as s24;
 import '../studio/wave58_studio_comparison_telemetry_test.dart' as s36;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (45 suites, lightweight warmup first).
+/// Balanced Flutter test shard 3 (46 suites, lightweight warmup first).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_selection_copy_test.dart', s01.main),
   ShardSuite('markdown/markdown_parser_scaling_test.dart', s02.main),
@@ -98,6 +99,10 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
     s44.main,
   ),
   ShardSuite('design/wave76_chrome_sheets_toast_kinetics_test.dart', s45.main),
+  ShardSuite(
+    'design/wave80_onboarding_empty_canvas_recovery_test.dart',
+    s46.main,
+  ),
 ];
 
 void main() => runShard(shard3Suites);

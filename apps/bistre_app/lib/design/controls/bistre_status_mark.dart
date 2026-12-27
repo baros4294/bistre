@@ -20,6 +20,7 @@ Widget buildDiagnosticBannerSurface(
   VoidCallback? onDismiss,
   required bool reduceMotionOverride,
   String? reason,
+  String? diagnosticCode,
   DateTime? occurredAt,
   List<Widget> actions = const <Widget>[],
   VoidCallback? onCopyDetails,
@@ -31,148 +32,287 @@ Widget buildDiagnosticBannerSurface(
   bool stackActions = false,
   bool animate = true,
   bool fade = false,
-}) {
-  final allActions = <Widget>[
-    ...actions,
-    if (onCopyDetails != null)
-      useCopyIconButton
-          ? BistreCopyIconButton(
-              key: copyKey,
-              semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
-              copiedSemanticsLabel: l10n.t(L10nKey.bootCopied),
-              color: theme.inkSecondary,
-              onCopy: onCopyDetails,
-            )
-          : EngravedButton(
-              key: copyKey,
-              label: l10n.t(L10nKey.chatFixCopyDetails),
-              semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
-              compact: true,
-              quiet: true,
-              icon: BistreUiIcon.copy,
-              onPressed: onCopyDetails,
+}) => _DiagnosticBannerSurface(
+  key: key,
+  theme: theme,
+  l10n: l10n,
+  dotColor: dotColor,
+  message: message,
+  onDismiss: onDismiss,
+  reduceMotionOverride: reduceMotionOverride,
+  reason: reason,
+  diagnosticCode: diagnosticCode,
+  occurredAt: occurredAt,
+  actions: actions,
+  onCopyDetails: onCopyDetails,
+  useCopyIconButton: useCopyIconButton,
+  beginOffset: beginOffset,
+  copyKey: copyKey,
+  dismissKey: dismissKey,
+  icon: icon,
+  stackActions: stackActions,
+  animate: animate,
+  fade: fade,
+);
+
+class _DiagnosticBannerSurface extends StatefulWidget {
+  const _DiagnosticBannerSurface({
+    super.key,
+    required this.theme,
+    required this.l10n,
+    required this.dotColor,
+    required this.message,
+    required this.reduceMotionOverride,
+    this.onDismiss,
+    this.reason,
+    this.diagnosticCode,
+    this.occurredAt,
+    this.actions = const <Widget>[],
+    this.onCopyDetails,
+    this.useCopyIconButton = false,
+    this.beginOffset = const Offset(0, 0.12),
+    this.copyKey,
+    this.dismissKey,
+    this.icon,
+    this.stackActions = false,
+    this.animate = true,
+    this.fade = false,
+  });
+
+  final BistreThemeData theme;
+  final BistreLocalizationController l10n;
+  final Color dotColor;
+  final String message;
+  final VoidCallback? onDismiss, onCopyDetails;
+  final bool reduceMotionOverride,
+      useCopyIconButton,
+      stackActions,
+      animate,
+      fade;
+  final String? reason, diagnosticCode;
+  final DateTime? occurredAt;
+  final List<Widget> actions;
+  final Offset beginOffset;
+  final Key? copyKey, dismissKey;
+  final BistreUiIcon? icon;
+
+  @override
+  State<_DiagnosticBannerSurface> createState() =>
+      _DiagnosticBannerSurfaceState();
+}
+
+class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
+  bool _hovered = false, _focusedWithin = false;
+
+  Widget _buildCopyControl(
+    BistreThemeData theme,
+    bool alwaysShow,
+    bool reduced,
+  ) {
+    final onCopy = widget.onCopyDetails!;
+    if (!widget.useCopyIconButton) {
+      return EngravedButton(
+        key: widget.copyKey,
+        label: widget.l10n.t(L10nKey.chatFixCopyDetails),
+        semanticsLabel: widget.l10n.t(L10nKey.chatFixCopyDetailsA11y),
+        compact: true,
+        quiet: true,
+        icon: BistreUiIcon.copy,
+        onPressed: onCopy,
+      );
+    }
+    final btn = BistreCopyIconButton(
+      key: widget.copyKey,
+      semanticsLabel: widget.l10n.t(L10nKey.chatFixCopyDetailsA11y),
+      copiedSemanticsLabel: widget.l10n.t(L10nKey.bootCopied),
+      color: theme.inkSecondary,
+      onCopy: onCopy,
+    );
+    if (alwaysShow) return btn;
+    return RestAccessibleActions(
+      visible: _hovered || _focusedWithin,
+      collapseWhenHidden: false,
+      reduceMotionOverride: reduced,
+      onFocusWithinChanged: (v) {
+        if (_focusedWithin != v) setState(() => _focusedWithin = v);
+      },
+      child: btn,
+    );
+  }
+
+  Widget _buildMetaStrip(
+    BuildContext context,
+    BistreThemeData theme,
+    Color readableAccent,
+  ) {
+    final code = widget.diagnosticCode?.trim();
+    final reason = widget.reason?.trim();
+    return bistreWrap(
+      [
+        if (code != null && code.isNotEmpty)
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: InkText(
+              code,
+              key: const Key('diagnostic_banner_code'),
+              role: InkTextRole.sectionEyebrow,
+              color: readableAccent,
+              tabularFigures: true,
+              singleLine: true,
             ),
-  ];
-  final bg = theme.reducedEffects
-      ? theme.bgElevated
-      : BistreHsv.blendOver(
-          dotColor.withValues(alpha: theme.isDark ? 0.075 : 0.042),
-          theme.bgCanvas,
-        );
-  final hairline = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
-  final leading = icon != null
-      ? buildBannerIconBadge(theme, icon: icon, color: dotColor)
-      : Builder(
-          builder: (context) => BistreSpacing.only(
+          ),
+        if (reason != null && reason.isNotEmpty)
+          InkText.caption(reason, color: theme.inkSecondary),
+        if (widget.occurredAt case final at?)
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: InkText.caption(
+              formatFolioTimestamp(context, at),
+              key: const Key('diagnostic_banner_timestamp'),
+              color: theme.inkMuted,
+              tabularFigures: true,
+              singleLine: true,
+            ),
+          ),
+      ],
+      spacing: BistreSpacing.s8,
+      runSpacing: 2,
+      center: true,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = widget.theme;
+    final reduced = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    final alwaysShowCopy = isTouchPlatform || isPhoneWidth(context);
+    final bg = theme.reducedEffects
+        ? theme.bgElevated
+        : BistreHsv.blendOver(
+            widget.dotColor.withValues(alpha: theme.isDark ? 0.075 : 0.042),
+            theme.bgCanvas,
+          );
+    final minRatio = theme.reducedEffects ? 7.0 : 4.5;
+    final readableAccent = BistreAccentOption.readableInk(
+      widget.dotColor,
+      <Color>[bg, theme.bgCanvas],
+      theme.inkPrimary,
+      minRatio: minRatio,
+    );
+    final railColor = theme.reducedEffects
+        ? theme.borderControl
+        : readableAccent;
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final allActions = <Widget>[
+      ...widget.actions,
+      if (widget.onCopyDetails != null)
+        _buildCopyControl(theme, alwaysShowCopy, reduced),
+    ];
+    final leading = widget.icon != null
+        ? buildBannerIconBadge(theme, icon: widget.icon!, color: readableAccent)
+        : BistreSpacing.only(
             t:
                 (((theme.typography.baseFontSizePx - 1.0).clamp(12.0, 24.0) *
                         1.44 *
                         textScaleOf(context)) -
                     6) /
                 2,
-          ).pad(bistreDot(dotColor, 6)),
-        );
-  final content = bistreRow(
-    [
-      LabelControlLayout(
-        gap: BistreSpacing.s8,
-        stackGap: stackActions ? BistreSpacing.s8 : 6,
-        forceStacked: stackActions && allActions.isNotEmpty ? true : null,
-        label: bistreRow(
-          [
-            leading,
-            Semantics(
-              liveRegion: true,
-              child: bistreColumn([
-                InkText.compact(message, fontWeight: FontWeight.w500),
-                if (reason != null && reason.isNotEmpty || occurredAt != null)
-                  Builder(
-                    builder: (context) => bistreWrap(
-                      [
-                        if (reason case final r? when r.isNotEmpty)
-                          InkText.caption(r, color: theme.inkSecondary),
-                        if (occurredAt case final at?)
-                          InkText.caption(
-                            formatFolioTimestamp(context, at),
-                            color: theme.inkMuted,
-                            tabularFigures: true,
-                            singleLine: true,
-                          ),
-                      ],
-                      spacing: BistreSpacing.s8,
-                      runSpacing: 2,
-                      center: true,
-                    ),
-                  ),
-              ], start: true),
-            ).exp,
-          ],
-          spacing: BistreSpacing.s8,
-          crossAxisAlignment: icon != null
-              ? CrossAxisAlignment.center
-              : CrossAxisAlignment.start,
-        ),
-        control: allActions.isEmpty
-            ? const SizedBox.shrink()
-            : bistreWrap(
-                allActions,
-                spacing: stackActions ? 8 : 6,
-                runSpacing: stackActions ? 6 : 4,
-                center: true,
-              ),
-      ).exp,
-      if (onDismiss case final dismiss?)
-        bistreCloseButton(
-          l10n.t(L10nKey.shellDismiss),
-          dismiss,
-          key: dismissKey,
-          dimension: 26,
-        ),
-    ],
-    spacing: BistreSpacing.s8,
-    max: true,
-    crossAxisAlignment: CrossAxisAlignment.start,
-  );
-  final panel = DecoratedBox(
-    key: animate ? null : key,
-    decoration: BoxDecoration(
-      color: bg,
-      border: BorderDirectional(
-        top: BorderSide(color: hairline),
-        bottom: BorderSide(color: hairline),
-        end: BorderSide(color: hairline),
-      ),
-    ),
-    child: Stack(
-      children: [
-        PositionedDirectional(
-          start: 0,
-          top: 0,
-          bottom: 0,
-          width: 2.5,
-          child: ColoredBox(
-            key: const Key('diagnostic_banner_accent_bar'),
-            color: dotColor,
+          ).pad(bistreDot(readableAccent, 6));
+    final hasMeta =
+        (widget.diagnosticCode?.trim().isNotEmpty ?? false) ||
+        (widget.reason?.trim().isNotEmpty ?? false) ||
+        widget.occurredAt != null;
+    final content = bistreRow(
+      [
+        LabelControlLayout(
+          gap: BistreSpacing.s8,
+          stackGap: widget.stackActions ? BistreSpacing.s8 : 6,
+          forceStacked: widget.stackActions && allActions.isNotEmpty
+              ? true
+              : null,
+          label: bistreRow(
+            [
+              leading,
+              Semantics(
+                liveRegion: true,
+                child: bistreColumn([
+                  InkText.compact(widget.message, fontWeight: FontWeight.w500),
+                  if (hasMeta) _buildMetaStrip(context, theme, readableAccent),
+                ], start: true),
+              ).exp,
+            ],
+            spacing: BistreSpacing.s8,
+            crossAxisAlignment: widget.icon != null
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.start,
+          ),
+          control: allActions.isEmpty
+              ? const SizedBox.shrink()
+              : bistreWrap(
+                  allActions,
+                  spacing: widget.stackActions ? 8 : 6,
+                  runSpacing: widget.stackActions ? 6 : 4,
+                  center: true,
+                ),
+        ).exp,
+        if (widget.onDismiss case final dismiss?)
+          bistreCloseButton(
+            widget.l10n.t(L10nKey.shellDismiss),
+            dismiss,
+            key: widget.dismissKey,
+            dimension: 26,
+          ),
+      ],
+      spacing: BistreSpacing.s8,
+      max: true,
+      crossAxisAlignment: CrossAxisAlignment.start,
+    );
+    final panel = MouseRegion(
+      onEnter: (_) => _hovered ? null : setState(() => _hovered = true),
+      onExit: (_) => !_hovered ? null : setState(() => _hovered = false),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: bg,
+          border: BorderDirectional(
+            top: BorderSide(color: hairline),
+            bottom: BorderSide(color: hairline),
+            end: BorderSide(color: hairline),
           ),
         ),
-        (icon != null
-                ? BistreSpacing.steb(14, 8, 8, 8)
-                : BistreSpacing.steb(14, 7, 8, 7))
-            .pad(content),
-      ],
-    ),
-  );
-  if (!animate) return panel;
-  return FolioFadeSlide(
-    key: key,
-    beginOffset: beginOffset,
-    beginScale: 0.985,
-    fade: fade,
-    reduceMotionOverride: reduceMotionOverride || theme.reducedEffects,
-    child: panel,
-  );
+        child: Stack(
+          children: [
+            PositionedDirectional(
+              start: 0,
+              top: 0,
+              bottom: 0,
+              width: 2,
+              child: ColoredBox(
+                key: const Key('diagnostic_banner_accent_bar'),
+                color: railColor,
+              ),
+            ),
+            (widget.icon != null
+                    ? BistreSpacing.steb(14, 8, 8, 8)
+                    : BistreSpacing.steb(14, 7, 8, 7))
+                .pad(content),
+          ],
+        ),
+      ),
+    );
+    if (!widget.animate) return panel;
+    return FolioFadeSlide(
+      beginOffset: widget.beginOffset,
+      beginScale: 0.985,
+      fade: widget.fade,
+      reduceMotionOverride: reduced,
+      child: panel,
+    );
+  }
 }
 
 /// Direct borderless semantic glyph used by architectural recovery notices.
