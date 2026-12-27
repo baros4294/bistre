@@ -6,38 +6,33 @@
 //! - validates custom headers/body and reserves spend through Wallet Shield (fail closed)
 //!   before sending, settling exact micro-USD usage into `wallet_ledger`.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use bistre_protocol::{
-    BistreError, BistreResult, DiagnosticKey, EngineEvent, GenerationParams, MoneyMicros,
-    NodeRecord, NodeRole, ProviderProfile, ReasoningEffort, ThreadPatch, ThreadSummary,
-    UsageMetrics,
+    BistreResult, GenerationParams, MoneyMicros, NodeRecord, NodeRole, ProviderProfile,
+    ReasoningEffort, ThreadPatch, ThreadSummary, UsageMetrics,
 };
 use uuid::Uuid;
 
-use crate::provider_prefs::{
-    DefaultModelsPrefs, ProviderAdvancedPrefs, load_default_models, load_provider_advanced,
-    load_provider_overrides,
+use crate::catalog::utility_prep::{
+    PreparedUtilityTarget, UtilityPreStream, UtilitySettlement, UtilityTimeoutBilling,
+    finish_utility_billing, prepare_utility_target, reserve_and_load_caps, settle_utility_timeout,
 };
+use crate::engine_runs::utc_now_unix_ms;
+use crate::off_worker::{blocking, off_worker};
+use crate::provider_prefs::DefaultModelsPrefs;
 use crate::{InProcessEngine, compaction, net, providers, wallet};
-use crate::{credentials::KeyRing, engine_runs::utc_now_unix_ms, events::emit};
 
 /// The built-in title prompt; a non-empty Default models title prompt replaces it.
 pub use bistre_protocol::DEFAULT_TITLE_PROMPT;
-/// The built-in title prompt the app used to store as the setting's value; a stored copy of it
-/// means the built-in prompt, so a fix to [`DEFAULT_TITLE_PROMPT`] reaches those installs.
-const STORED_OLD_TITLE_PROMPT: &str = "Generate a concise, natural 3 to 6 word title summarizing this conversation. Return ONLY the title text without quotes or trailing punctuation.";
-/// Translation prompt; `{lang}` is the target language.
-const TRANSLATE_PROMPT: &str = "Translate the message into {lang} as a native speaker of {lang} writes. Keep its Markdown, code blocks, links, and meaning. Reply with the translation alone.";
 
-const MAX_TITLE_SOURCE_CHARS: usize = 1_500;
 const MAX_TITLE_OUTPUT_CHARS: usize = 60;
 /// Output headroom for title generation: short-answer models stop in ~8 tokens, while
 /// always-thinking models have room to think briefly and still emit visible title text.
 const TITLE_MAX_OUTPUT_TOKENS: u32 = 1_024;
 /// Hard bound on one title-generation request so background/manual titles never stall for minutes.
 pub(crate) const TITLE_GENERATION_TIMEOUT: Duration = Duration::from_secs(30);
-const MAX_TRANSLATE_SOURCE_CHARS: usize = 32_000;
 
 /// Which Settings > Default models slot runs a background request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,7 +64,7 @@ impl UtilitySlot {
         }
     }
 
-    fn slot_override(self, prefs: &DefaultModelsPrefs) -> (bool, &str, &str) {
+    pub(super) fn slot_override(self, prefs: &DefaultModelsPrefs) -> (bool, &str, &str) {
         let (f, p, m) = match self {
             Self::Title => (
                 prefs.title_follow_global,
@@ -123,170 +118,186 @@ pub fn sanitize_generated_title(raw: &str) -> String {
     clip_chars(&normalized, MAX_TITLE_OUTPUT_CHARS)
 }
 
+async fn release_reservation_off_worker(reservation: Option<wallet::SpendReservation>) {
+    let Some(res) = reservation else {
+        return;
+    };
+    if let Err(err) = blocking(move || {
+        drop(res);
+        Ok(())
+    })
+    .await
+    {
+        tracing::warn!(
+            key = err.key.as_key(),
+            "utility reservation release task failed"
+        );
+    }
+}
+
+fn build_stream_options<'a>(
+    target: &'a PreparedUtilityTarget,
+    rates: Option<&crate::registry::ModelRates>,
+    cached_caps: Vec<crate::capability_cache::CachedCapability>,
+) -> providers::StreamRequestOptions<'a> {
+    providers::StreamRequestOptions {
+        allow_insecure_http: target.adv.allow_insecure_http,
+        endpoint_path: target.adv.endpoint_path.as_deref(),
+        auth_mode: target.adv.auth_mode,
+        disable_legacy_fallback: !target.adv.use_legacy_fallback,
+        extra_headers: target.overrides.headers.clone(),
+        extra_body_fields: target.overrides.body_fields.clone(),
+        model_supports_reasoning: rates.and_then(|r| r.reasoning),
+        cached_caps,
+        disable_prompt_cache: true,
+        ..providers::StreamRequestOptions::default()
+    }
+}
+
+struct UtilityStreamCtx<'a> {
+    slot: UtilitySlot,
+    thread_id: Option<&'a str>,
+    target: &'a PreparedUtilityTarget,
+    rates: Option<&'a crate::registry::ModelRates>,
+    est_input: u64,
+    system_prompt: &'a str,
+    history: &'a [NodeRecord],
+    max_output_tokens: u32,
+    is_local: bool,
+}
+
 impl InProcessEngine {
-    /// Resolves `(wired_provider, keys, model_id, adv_prefs)` for a background utility slot.
-    fn resolve_utility_target(
+    async fn prepare_utility_run(
         &self,
         slot: UtilitySlot,
         thread_id: Option<&str>,
-    ) -> BistreResult<(ProviderProfile, KeyRing, String, ProviderAdvancedPrefs)> {
-        let settings = self.storage.load_settings()?;
-        if slot == UtilitySlot::SideQuestion {
-            return self.resolve_chat_target(&settings, thread_id);
-        }
-        let defaults = load_default_models(&self.storage);
-        let profiles = self.hydrated_providers()?;
-        let is_usable =
-            |p: &ProviderProfile| p.is_enabled && (!p.requires_api_key() || p.has_api_key);
-        let (follow_global, slot_pid, slot_model) = slot.slot_override(&defaults);
+        system_prompt: &str,
+        history: &[NodeRecord],
+    ) -> BistreResult<(
+        PreparedUtilityTarget,
+        Option<crate::registry::ModelRates>,
+        u64,
+        UtilityPreStream,
+    )> {
+        let storage = Arc::clone(&self.storage);
+        let vault = Arc::clone(&self.vault);
+        let tid = thread_id.map(str::to_owned);
+        let target =
+            blocking(move || prepare_utility_target(&storage, &vault, slot, tid.as_deref()))
+                .await?;
 
-        let (selected, model_hint) = if !follow_global && !slot_pid.is_empty() {
-            let p = profiles
-                .iter()
-                .find(|p| p.id == slot_pid && is_usable(p))
-                .cloned()
-                .ok_or_else(|| BistreError::new(DiagnosticKey::ProviderPinnedUnavailable))?;
-            (p, slot_model.to_owned())
-        } else {
-            self.resolve_fallback_utility_target(
-                &settings,
-                &defaults,
-                &profiles,
-                follow_global,
-                slot_model,
-                thread_id,
-            )?
-        };
+        let est_input = compaction::estimate_branch_tokens_for_model(
+            system_prompt,
+            history,
+            Some(&target.model),
+        );
+        let rates = target.adv.resolve_rates(
+            &target.model,
+            self.pricing()
+                .rates_for(
+                    &crate::registry::CatalogScope::of(&target.provider),
+                    &target.model,
+                )
+                .await,
+        );
 
-        let model = if model_hint.trim().is_empty() {
-            selected.default_model.trim().to_owned()
-        } else {
-            model_hint.trim().to_owned()
-        };
-        if model.is_empty() {
-            return Err(BistreError::new(DiagnosticKey::ProviderModelRequired));
-        }
-        let keys = self.load_key_ring(&selected.id)?;
-        if selected.requires_api_key() && keys.is_empty() {
-            return Err(BistreError::new(DiagnosticKey::ProviderNotConfigured));
-        }
-        let adv = load_provider_advanced(&self.storage, &selected.id);
-        let wired = adv.speaking(&selected);
-        Ok((wired, keys, model, adv))
+        let storage = Arc::clone(&self.storage);
+        let tid = thread_id.map(str::to_owned);
+        let provider = target.provider.clone();
+        let model = target.model.clone();
+        let rates_for_res = rates.clone();
+        let pre_stream = blocking(move || {
+            reserve_and_load_caps(
+                &storage,
+                tid.as_deref(),
+                &provider,
+                &model,
+                rates_for_res,
+                est_input,
+                slot,
+            )
+        })
+        .await?;
+        Ok((target, rates, est_input, pre_stream))
     }
 
-    fn resolve_fallback_utility_target(
+    async fn stream_utility_outcome(
         &self,
-        settings: &bistre_protocol::AppSettings,
-        defaults: &DefaultModelsPrefs,
-        profiles: &[ProviderProfile],
-        follow_global: bool,
-        slot_model: &str,
-        thread_id: Option<&str>,
-    ) -> BistreResult<(ProviderProfile, String)> {
-        fn non_empty(s: &str) -> Option<&str> {
-            let t = s.trim();
-            (!t.is_empty()).then_some(t)
-        }
-        fn match_model<'a>(selected_id: &str, pid: &str, model: &'a str) -> Option<&'a str> {
-            let pid = pid.trim();
-            (pid.is_empty() || pid == selected_id)
-                .then(|| non_empty(model))
-                .flatten()
-        }
-        let is_usable =
-            |p: &ProviderProfile| p.is_enabled && (!p.requires_api_key() || p.has_api_key);
-        let thread = thread_id
-            .map(|tid| self.storage.get_thread(tid))
-            .transpose()?
-            .flatten();
-        let assistant = match &thread {
-            Some(t) => {
-                crate::engine::engine_queries::find_assistant(&self.storage, &t.assistant_id)?
+        ctx: UtilityStreamCtx<'_>,
+        pre_stream: &mut UtilityPreStream,
+    ) -> BistreResult<providers::StreamOutcome> {
+        let gen_params = GenerationParams {
+            temperature_milli: None,
+            max_output_tokens: Some(ctx.max_output_tokens),
+            top_p_milli: None,
+            // Title generation must not burn its small output cap on hidden reasoning.
+            reasoning_effort: if ctx.slot == UtilitySlot::Title {
+                ReasoningEffort::Off
+            } else {
+                ReasoningEffort::Adaptive
+            },
+        };
+        let cached_caps = std::mem::take(&mut pre_stream.cached_caps);
+        let opts = build_stream_options(ctx.target, ctx.rates, cached_caps);
+        let cancel = providers::AtomicStopSignal::new();
+        let partial_out = std::sync::Mutex::new(String::new());
+        let http = match self.http_client() {
+            Ok(client) => client,
+            Err(err) => {
+                release_reservation_off_worker(pre_stream.reservation.take()).await;
+                return Err(err);
             }
-            None => None,
         };
-        let requested_pid = [
-            Some(defaults.global_provider_id.as_str()),
-            thread
-                .as_ref()
-                .and_then(|t| t.provider_id_override.as_deref()),
-            assistant.as_ref().map(|a| a.default_provider_id.as_str()),
-            Some(settings.active_provider_id.as_str()),
-        ]
-        .into_iter()
-        .flatten()
-        .find_map(non_empty);
-        let selected = requested_pid
-            .and_then(|pid| profiles.iter().find(|p| p.id == pid && is_usable(p)))
-            .or_else(|| profiles.iter().find(|p| is_usable(p)))
-            .cloned()
-            .ok_or_else(|| BistreError::new(DiagnosticKey::ProviderNotConfigured))?;
-        let m = (!follow_global)
-            .then(|| non_empty(slot_model))
-            .flatten()
-            .or_else(|| {
-                [
-                    (
-                        defaults.global_provider_id.as_str(),
-                        defaults.global_model_id.as_str(),
-                    ),
-                    (
-                        thread
-                            .as_ref()
-                            .and_then(|t| t.provider_id_override.as_deref())
-                            .unwrap_or(""),
-                        thread
-                            .as_ref()
-                            .and_then(|t| t.model_id_override.as_deref())
-                            .unwrap_or(""),
-                    ),
-                    (
-                        assistant
-                            .as_ref()
-                            .map_or("", |a| a.default_provider_id.as_str()),
-                        assistant
-                            .as_ref()
-                            .map_or("", |a| a.default_model_id.as_str()),
-                    ),
-                    (
-                        settings.active_provider_id.as_str(),
-                        settings.active_model_id.as_str(),
-                    ),
-                ]
-                .into_iter()
-                .find_map(|(pid, mdl)| match_model(&selected.id, pid, mdl))
-            })
-            .unwrap_or_else(|| selected.default_model.trim())
-            .to_owned();
-        Ok((selected, m))
-    }
-
-    fn reserve_utility_spend(
-        &self,
-        thread_id: Option<&str>,
-        provider: &ProviderProfile,
-        model: &str,
-        rates: Option<crate::registry::ModelRates>,
-        est_input: u64,
-        slot: UtilitySlot,
-    ) -> BistreResult<Option<wallet::SpendReservation>> {
-        if net::is_loopback_url(&provider.base_url) {
-            return Ok(None);
+        let stream_fut = providers::stream_completion(
+            providers::StreamCompletionRequest {
+                client: &http,
+                provider: &ctx.target.provider,
+                keys: &ctx.target.keys,
+                model: &ctx.target.model,
+                system_prompt: ctx.system_prompt,
+                history: ctx.history,
+                gen_params,
+                data_dir: None,
+                options: &opts,
+                cancel_flag: &cancel,
+            },
+            |d| crate::utility_chat::append_partial_utility_output(&partial_out, d),
+            |t| crate::utility_chat::append_partial_utility_output(&partial_out, t),
+        );
+        let stream_res = if ctx.slot == UtilitySlot::Title {
+            tokio::select! {
+                res = stream_fut => res,
+                () = tokio::time::sleep(TITLE_GENERATION_TIMEOUT) => {
+                    providers::trigger_cancel(&cancel);
+                    let partial = bistre_protocol::lock_or_recover(&partial_out, "utility_partial").clone();
+                    let timeout_ctx = UtilityTimeoutBilling {
+                        reservation: pre_stream.reservation.take(),
+                        slot: ctx.slot,
+                        thread_id: ctx.thread_id.map(str::to_owned),
+                        provider: ctx.target.provider.clone(),
+                        model: ctx.target.model.clone(),
+                        rates: ctx.rates.cloned(),
+                        est_input: ctx.est_input,
+                        partial_output: partial,
+                        is_local: ctx.is_local,
+                    };
+                    off_worker(&self.storage, move |s| {
+                        settle_utility_timeout(s, timeout_ctx);
+                        Ok(())
+                    }).await?;
+                    return Err(crate::tool_spill::err_stream("title_timeout"));
+                }
+            }
+        } else {
+            stream_fut.await
+        };
+        match stream_res {
+            Ok(out) => Ok(out),
+            Err(err) => {
+                release_reservation_off_worker(pre_stream.reservation.take()).await;
+                Err(err)
+            }
         }
-        let est_usage = UsageMetrics {
-            input_tokens: est_input,
-            ..UsageMetrics::default()
-        };
-        wallet::SpendReservation::reserve_capped(
-            &self.storage,
-            thread_id,
-            provider.id.clone(),
-            model.to_owned(),
-            providers::estimate_cost_micros(provider, rates, &est_usage),
-            slot.purpose(),
-        )
-        .map(Some)
     }
 
     pub(crate) async fn run_utility_completion(
@@ -297,10 +308,6 @@ impl InProcessEngine {
         user_prompt: &str,
         max_output_tokens: u32,
     ) -> BistreResult<UtilityOutcome> {
-        let (provider, keys, model, adv) = self.resolve_utility_target(slot, thread_id)?;
-        let overrides = load_provider_overrides(&self.storage, &provider.id)?;
-        let is_local = net::is_loopback_url(&provider.base_url);
-
         let user_node = crate::events::make_node(
             (
                 Uuid::now_v7().to_string(),
@@ -313,132 +320,57 @@ impl InProcessEngine {
             utc_now_unix_ms(),
         );
         let history = [user_node];
-        let est_input =
-            compaction::estimate_branch_tokens_for_model(system_prompt, &history, Some(&model));
-        let rates = adv.resolve_rates(
-            &model,
-            self.pricing()
-                .rates_for(&crate::registry::CatalogScope::of(&provider), &model)
-                .await,
-        );
-        let reservation = self.reserve_utility_spend(
-            thread_id,
-            &provider,
-            &model,
-            rates.clone(),
-            est_input,
-            slot,
-        )?;
-
-        let gen_params = GenerationParams {
-            temperature_milli: None,
-            max_output_tokens: Some(max_output_tokens),
-            top_p_milli: None,
-            // Title generation must not burn its small output cap on hidden reasoning.
-            reasoning_effort: if slot == UtilitySlot::Title {
-                ReasoningEffort::Off
-            } else {
-                ReasoningEffort::Adaptive
-            },
-        };
-        let cached_caps = crate::capability_cache::active_capabilities(
-            &self.storage,
-            provider.dialect,
-            &provider.base_url,
-            &model,
-            utc_now_unix_ms(),
-        );
-        let opts = providers::StreamRequestOptions {
-            allow_insecure_http: adv.allow_insecure_http,
-            endpoint_path: adv.endpoint_path.as_deref(),
-            auth_mode: adv.auth_mode,
-            disable_legacy_fallback: !adv.use_legacy_fallback,
-            extra_headers: overrides.headers,
-            extra_body_fields: overrides.body_fields,
-            model_supports_reasoning: rates.as_ref().and_then(|r| r.reasoning),
-            cached_caps,
-            disable_prompt_cache: true,
-            ..providers::StreamRequestOptions::default()
-        };
-        let cancel = providers::AtomicStopSignal::new();
-        let partial_out = std::sync::Mutex::new(String::new());
-        let http = self.http_client()?;
-        let stream_fut = providers::stream_completion(
-            providers::StreamCompletionRequest {
-                client: &http,
-                provider: &provider,
-                keys: &keys,
-                model: &model,
-                system_prompt,
-                history: &history,
-                gen_params,
-                data_dir: None,
-                options: &opts,
-                cancel_flag: &cancel,
-            },
-            |d| crate::utility_chat::append_partial_utility_output(&partial_out, d),
-            |t| crate::utility_chat::append_partial_utility_output(&partial_out, t),
-        );
-        let mut outcome = if slot == UtilitySlot::Title {
-            tokio::select! {
-                res = stream_fut => res?,
-                () = tokio::time::sleep(TITLE_GENERATION_TIMEOUT) => {
-                    providers::trigger_cancel(&cancel);
-                    let partial = bistre_protocol::lock_or_recover(&partial_out, "utility_partial").clone();
-                    self.settle_utility_timeout(
-                        reservation, slot, thread_id, &provider, &model, rates.clone(), est_input, &partial, is_local,
-                    );
-                    return Err(crate::tool_spill::err_stream("title_timeout"));
-                }
-            }
-        } else {
-            stream_fut.await?
-        };
-        self.record_utility_heals(&provider, &model, &outcome.applied_heals);
+        let (target, rates, est_input, mut pre_stream) = self
+            .prepare_utility_run(slot, thread_id, system_prompt, &history)
+            .await?;
+        let is_local = net::is_loopback_url(&target.provider.base_url);
+        let mut outcome = self
+            .stream_utility_outcome(
+                UtilityStreamCtx {
+                    slot,
+                    thread_id,
+                    target: &target,
+                    rates: rates.as_ref(),
+                    est_input,
+                    system_prompt,
+                    history: &history,
+                    max_output_tokens,
+                    is_local,
+                },
+                &mut pre_stream,
+            )
+            .await?;
         if !is_local {
             let counted_out =
-                compaction::estimate_tokens_for_model(&outcome.full_text, Some(&model));
+                compaction::estimate_tokens_for_model(&outcome.full_text, Some(&target.model));
             let (billable, _) = wallet::billable_usage(&outcome.usage, est_input, counted_out);
             outcome.usage = billable;
         }
-        let cost = providers::estimate_cost_micros(&provider, rates, &outcome.usage);
+        let cost = providers::estimate_cost_micros(&target.provider, rates, &outcome.usage);
         outcome.usage.estimated_cost_micros = cost.unwrap_or(MoneyMicros::ZERO);
-        self.settle_utility_spend(
-            reservation,
+        let settlement = UtilitySettlement {
+            reservation: pre_stream.reservation.take(),
             slot,
-            thread_id,
-            &provider.id,
-            &model,
-            &outcome.usage,
-            "settled",
-        );
-
-        let finish_kind = outcome.finish;
-        let thinking_len = outcome.thinking_text.len();
+            thread_id: thread_id.map(str::to_owned),
+            provider: target.provider.clone(),
+            model: target.model.clone(),
+            applied_heals: outcome.applied_heals,
+            usage: outcome.usage,
+        };
+        off_worker(&self.storage, move |s| {
+            finish_utility_billing(s, settlement);
+            Ok(())
+        })
+        .await?;
         Ok(UtilityOutcome {
             text: outcome.full_text.trim().to_owned(),
-            provider,
-            model_id: model,
+            provider: target.provider,
+            model_id: target.model,
             usage: outcome.usage,
             cost_known: cost.is_some(),
-            finish_kind,
-            thinking_len,
+            finish_kind: outcome.finish,
+            thinking_len: outcome.thinking_text.len(),
         })
-    }
-
-    fn active_thread_branch(
-        &self,
-        thread_id: &str,
-        active_head: Option<&str>,
-    ) -> BistreResult<Vec<NodeRecord>> {
-        if let Some(leaf) = active_head {
-            return self.storage.list_branch(thread_id, leaf);
-        }
-        let nodes = self.storage.list_nodes(thread_id)?;
-        match nodes.last().map(|n| n.id.as_str()) {
-            Some(leaf) => self.storage.list_branch(thread_id, leaf),
-            None => Ok(nodes),
-        }
     }
 
     /// Generates and persists a short title for `thread_id` using the Default models Title slot.
@@ -446,35 +378,16 @@ impl InProcessEngine {
         &self,
         thread_id: &str,
     ) -> BistreResult<ThreadSummary> {
-        let thread = self
-            .storage
-            .get_thread(thread_id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let branch = self.active_thread_branch(thread_id, thread.active_head_node_id.as_deref())?;
-        let first_user = branch
-            .iter()
-            .find(|n| n.role == NodeRole::User && !n.content.trim().is_empty())
-            .ok_or_else(|| crate::tool_spill::err_invalid("no_user_message"))?;
-        let first_assistant = branch
-            .iter()
-            .find(|n| n.role == NodeRole::Assistant && !n.content.trim().is_empty());
-
-        let mut exchange = format!(
-            "User: {}",
-            clip_chars(first_user.content.trim(), MAX_TITLE_SOURCE_CHARS)
-        );
-        if let Some(reply) = first_assistant {
-            exchange.push_str("\n\nAssistant: ");
-            exchange.push_str(&clip_chars(reply.content.trim(), MAX_TITLE_SOURCE_CHARS));
-        }
-
-        let defaults = load_default_models(&self.storage);
-        let prompt = title_prompt(&defaults.title_prompt_template);
+        let tid = thread_id.to_owned();
+        let (prompt, exchange) = off_worker(&self.storage, move |s| {
+            crate::catalog::utility_chat::prepare_title_exchange(s, &tid)
+        })
+        .await?;
         let out = self
             .run_utility_completion(
                 UtilitySlot::Title,
                 Some(thread_id),
-                prompt,
+                &prompt,
                 &exchange,
                 TITLE_MAX_OUTPUT_TOKENS,
             )
@@ -512,74 +425,25 @@ impl InProcessEngine {
                 out.model_id
             ),
         );
-        self.storage.update_thread(
-            thread_id.to_owned(),
-            ThreadPatch {
-                title: Some(clean),
-                ..ThreadPatch::default()
-            },
-        )
-    }
-
-    /// Generates a model-written summary for the messages about to be compacted, returning `None`
-    /// Translates `node_id` into `target_language` (or Settings > Default models > Target
-    /// language) and commits the result as a new sibling version on the same parent.
-    pub(crate) async fn translate_node_inner(
-        &self,
-        thread_id: &str,
-        node_id: &str,
-        target_language: Option<&str>,
-    ) -> BistreResult<NodeRecord> {
-        let nodes = self.storage.list_nodes(thread_id)?;
-        let source = nodes
-            .into_iter()
-            .find(|n| n.id == node_id)
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let text = source.content.trim();
-        if text.is_empty() {
-            return Err(crate::tool_spill::err_invalid("empty_message"));
-        }
-        let defaults = load_default_models(&self.storage);
-        let lang = target_language
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(defaults.translation_target_language.as_str());
-        let lang = if lang.is_empty() { "English" } else { lang };
-        let sys = TRANSLATE_PROMPT.replace("{lang}", lang);
-        let bounded = clip_chars(text, MAX_TRANSLATE_SOURCE_CHARS);
-        let out = self
-            .run_utility_completion(
-                UtilitySlot::Translation,
-                Some(thread_id),
-                &sys,
-                &bounded,
-                4096,
+        let tid = thread_id.to_owned();
+        off_worker(&self.storage, move |s| {
+            s.update_thread(
+                tid,
+                ThreadPatch {
+                    title: Some(clean),
+                    ..ThreadPatch::default()
+                },
             )
-            .await?;
-        if out.text.is_empty() {
-            return Err(crate::tool_spill::err_provider("empty_translation"));
-        }
-        let meta = serde_json::json!({ "provider_id": out.provider.id, "provider_name": out.provider.name, "icon_slug": out.provider.icon_slug, "model_id": out.model_id, "input_tokens": out.usage.input_tokens, "output_tokens": out.usage.output_tokens, "cost_micros": out.usage.estimated_cost_micros.as_micros(), "cost_known": out.cost_known, "translated_from": source.id, "target_language": lang }).to_string();
-        let node = self.storage.append_node(
-            thread_id.to_owned(),
-            source.parent_id,
-            source.role,
-            out.text,
-            Some(meta),
-        )?;
-        emit(
-            &self.events_tx,
-            EngineEvent::NodeCommitted { node: node.clone() },
-        );
-        Ok(node)
+        })
+        .await
     }
 }
 
 /// The title prompt a run sends: the setting when it holds a prompt of its own, else the
 /// built-in one.
-fn title_prompt(setting: &str) -> &str {
+pub(crate) fn title_prompt(setting: &str) -> &str {
     let custom = setting.trim();
-    if custom.is_empty() || custom == STORED_OLD_TITLE_PROMPT {
+    if custom.is_empty() {
         DEFAULT_TITLE_PROMPT
     } else {
         custom

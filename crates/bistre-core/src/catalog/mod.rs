@@ -12,4 +12,5 @@ pub(crate) mod settings_projection;
 mod settings_projection_tests;
 pub mod utility;
 pub(crate) mod utility_chat;
+pub(crate) mod utility_prep;
 pub(crate) mod utility_tools;
