@@ -7,7 +7,7 @@ import '../chat/home_composer_redesign_motion_test.dart' as s19;
 import '../chat/living_folio_context_todo_test.dart' as s13;
 import '../chat/ui_rework_part2_test.dart' as s14;
 import '../chat/wave22_diff_review_workbench_test.dart' as s21;
-import '../chat/wave28_context_ring_inspector_test.dart' as s24;
+import '../chat/wave28_context_ring_inspector_test.dart' as s25;
 import '../chat/wave4b_rich_content_cards_test.dart' as s16;
 import '../chat/wave4c_composer_chrome_polish_test.dart' as s17;
 import '../design/anti_slop_ui_guard_test.dart' as s23;
@@ -22,9 +22,10 @@ import '../shell/pasted_attachment_privacy_test.dart' as s03;
 import '../shell/shell_mobile_nav_test.dart' as s09;
 import '../shell/shell_settings_chat_nav_test.dart' as s15;
 import '../studio/studio_subagents_editorial_test.dart' as s20;
+import '../studio/wave33_studio_workbench_test.dart' as s24;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (24 suites, lightweight warmup first).
+/// Balanced Flutter test shard 3 (25 suites, lightweight warmup first).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_selection_copy_test.dart', s01.main),
   ShardSuite('markdown/markdown_parser_scaling_test.dart', s02.main),
@@ -46,10 +47,11 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('chat/branch_compare_canvas_test.dart', s18.main),
   ShardSuite('chat/home_composer_redesign_motion_test.dart', s19.main),
   ShardSuite('studio/studio_subagents_editorial_test.dart', s20.main),
+  ShardSuite('studio/wave33_studio_workbench_test.dart', s24.main),
   ShardSuite('chat/wave22_diff_review_workbench_test.dart', s21.main),
   ShardSuite('settings/settings_full_width_layout_test.dart', s22.main),
   ShardSuite('design/anti_slop_ui_guard_test.dart', s23.main),
-  ShardSuite('chat/wave28_context_ring_inspector_test.dart', s24.main),
+  ShardSuite('chat/wave28_context_ring_inspector_test.dart', s25.main),
 ];
 
 void main() => runShard(shard3Suites);

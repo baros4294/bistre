@@ -1,0 +1,282 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/widgets.dart';
+
+import '../../design/controls/bistre_interactive.dart';
+import '../../design/controls/bistre_status_mark.dart';
+import '../../design/motion/disclosure_reveal.dart';
+import '../../design/motion/scroll_edge_fade.dart';
+import '../../design/motion/sliding_rubric_rail.dart';
+import '../../design/primitives/bistre_icons.dart';
+import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_theme.dart';
+import '../../l10n/bistre_localizations.dart';
+import '../../l10n/l10n_keys.g.dart';
+import '../chat/timeline/tool_timeline_view.dart';
+import 'studio_run_card.dart' show formatStudioDurationMs;
+
+/// Hairline-separated Tool & MCP Call inspector for the Studio Workbench.
+///
+/// Renders unlimited tool/MCP calls in a flat vertical list with tabular-figure latency
+/// telemetry and zero-`saveLayer` [DisclosureReveal] for arguments JSON and output/diff.
+class StudioToolInspectorList extends StatefulWidget {
+  const StudioToolInspectorList({
+    super.key,
+    required this.entries,
+    required this.onCopyText,
+    this.reduceMotionOverride = false,
+  });
+
+  final List<ToolActivityEntry> entries;
+  final Future<void> Function(String text) onCopyText;
+  final bool reduceMotionOverride;
+
+  @override
+  State<StudioToolInspectorList> createState() =>
+      _StudioToolInspectorListState();
+}
+
+class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
+  final Set<String> _expandedIds = <String>{};
+
+  static (BistreStatusShape, Color) _statusMark(
+    BistreThemeData theme,
+    String status,
+  ) => switch (status) {
+    'running' || 'in_progress' => (BistreStatusShape.ring, theme.accentBrass),
+    'pending' ||
+    'waiting_approval' => (BistreStatusShape.dot, theme.statusWarn),
+    'completed' || 'ok' => (BistreStatusShape.filledCheck, theme.statusOk),
+    'cancelled' || 'denied' => (BistreStatusShape.dash, theme.inkMuted),
+    _ => (BistreStatusShape.triangle, theme.statusErr),
+  };
+
+  static String _prettyPayload(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    try {
+      return const JsonEncoder.withIndent('  ').convert(jsonDecode(trimmed));
+    } on FormatException {
+      return trimmed;
+    }
+  }
+
+  static String _displayToolName(String toolName) {
+    if (!toolName.startsWith('mcp__')) return toolName;
+    final parts = toolName.substring(5).split('__');
+    return parts.length >= 2
+        ? '${parts[0]}.${parts.sublist(1).join('.')}'
+        : toolName;
+  }
+
+  void _toggle(String id) {
+    setState(() {
+      if (!_expandedIds.remove(id)) _expandedIds.add(id);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final entries = widget.entries;
+    return bistreColumn([
+      for (var i = 0; i < entries.length; i++) ...[
+        if (i > 0) const FolioDivider(),
+        _buildEntryRow(theme, l10n, entries[i]),
+      ],
+    ], max: true);
+  }
+
+  Widget _buildEntryRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    ToolActivityEntry entry,
+  ) {
+    final expanded = _expandedIds.contains(entry.id);
+    final (shape, statusColor) = _statusMark(theme, entry.status);
+    final duration = formatStudioDurationMs(entry.durationMs);
+    final isMcp = entry.toolName.startsWith('mcp__');
+    final displayName = _displayToolName(entry.toolName);
+    final hasPayload =
+        entry.argumentsJson.trim().isNotEmpty ||
+        entry.outputText.trim().isNotEmpty ||
+        (entry.diffText?.trim().isNotEmpty ?? false);
+
+    final rowContent = bistreColumn(
+      [
+        bistreRow(
+          [
+            BistreStatusMark(shape: shape, color: statusColor, size: 9),
+            InkText(
+              displayName,
+              role: InkTextRole.labelStrong,
+              fontWeight: expanded ? FontWeight.w600 : FontWeight.w500,
+              color: theme.inkPrimary,
+              singleLine: true,
+              textDirection: TextDirection.ltr,
+            ).exp,
+            if (isMcp)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 56),
+                child: InkText.caption(
+                  'MCP',
+                  color: theme.accentBrass,
+                  fontWeight: FontWeight.w500,
+                  singleLine: true,
+                ),
+              ),
+            if (duration.isNotEmpty)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 72),
+                child: InkText.caption(
+                  duration,
+                  color: theme.inkMuted,
+                  tabularFigures: true,
+                  singleLine: true,
+                ),
+              ),
+            if (hasPayload)
+              VSyncDisclosureChevron(
+                open: expanded,
+                size: 11,
+                color: expanded ? theme.inkSecondary : theme.inkMuted,
+                reduceMotionOverride: widget.reduceMotionOverride,
+              ),
+          ],
+          spacing: 7,
+          max: true,
+        ),
+        if (entry.summary.trim().isNotEmpty)
+          BistreSpacing.only(s: 16).pad(
+            InkText.caption(
+              entry.summary.trim(),
+              color: theme.inkMuted,
+              maxLines: expanded ? 3 : 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      spacing: 2,
+      start: true,
+    );
+
+    final header = hasPayload
+        ? BistreInteractive(
+            key: ValueKey<String>('studio_tool_call_${entry.id}'),
+            semanticsLabel: '$displayName, ${entry.status}',
+            selected: expanded,
+            expanded: expanded,
+            onTap: () => _toggle(entry.id),
+            builder: (_, hovered, _) => bistrePanel(
+              hovered ? theme.hoverTint : null,
+              radius: BistreRadius.control,
+              padding: BistreSpacing.xy(4, 8),
+              child: rowContent,
+            ),
+          )
+        : BistreSpacing.xy(4, 8).pad(rowContent);
+
+    if (!hasPayload) return header;
+    return bistreColumn([
+      header,
+      DisclosureReveal(
+        open: expanded,
+        reduceMotionOverride: widget.reduceMotionOverride,
+        childBuilder: (_) => _buildPayloadSlab(theme, l10n, entry, statusColor),
+      ),
+    ], max: true);
+  }
+
+  Widget _buildPayloadSlab(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    ToolActivityEntry entry,
+    Color accentColor,
+  ) {
+    final prettyArgs = _prettyPayload(entry.argumentsJson);
+    final rawOut = entry.outputText.trim();
+    final rawDiff = entry.diffText?.trim() ?? '';
+    final copyTarget = rawOut.isNotEmpty
+        ? rawOut
+        : (rawDiff.isNotEmpty ? rawDiff : prettyArgs);
+
+    return BistreSpacing.steb(16, 2, 2, 10).pad(
+      bistreColumn(
+        [
+          if (prettyArgs.isNotEmpty)
+            _architecturalCodeSlab(
+              theme,
+              text: prettyArgs,
+              ruleColor: theme.accentBrass,
+              maxHeight: 130,
+              trailing: BistreIconButton(
+                icon: BistreUiIcon.copy,
+                size: 12,
+                dimension: 24,
+                semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+                onPressed: () => unawaited(widget.onCopyText(copyTarget)),
+              ),
+            ),
+          if (rawDiff.isNotEmpty)
+            ToolDiffViewer(diffText: rawDiff, callId: entry.id, maxHeight: 180)
+          else if (rawOut.isNotEmpty)
+            _architecturalCodeSlab(
+              theme,
+              text: rawOut,
+              ruleColor: accentColor,
+              maxHeight: 150,
+            ),
+        ],
+        spacing: 6,
+        max: true,
+      ),
+    );
+  }
+}
+
+Widget _architecturalCodeSlab(
+  BistreThemeData theme, {
+  required String text,
+  required Color ruleColor,
+  required double maxHeight,
+  Widget? trailing,
+}) {
+  final hairline = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
+  final body = ScrollEdgeFade.singleChild(
+    fadeColor: theme.codeCardSurface,
+    padding: const EdgeInsetsDirectional.all(8),
+    child: InkText(
+      text,
+      role: InkTextRole.codeBlock,
+      color: theme.inkSecondary,
+      textDirection: TextDirection.ltr,
+    ),
+  );
+  return DecoratedBox(
+    decoration: BoxDecoration(
+      color: theme.codeCardSurface,
+      border: BorderDirectional(
+        start: BorderSide(
+          color: theme.reducedEffects
+              ? theme.borderControl
+              : ruleColor.withValues(alpha: 0.55),
+          width: 2,
+        ),
+        top: BorderSide(color: hairline),
+        bottom: BorderSide(color: hairline),
+      ),
+    ),
+    child: trailing == null
+        ? body
+        : Stack(
+            children: [
+              body,
+              PositionedDirectional(top: 4, end: 4, child: trailing),
+            ],
+          ),
+  ).constrain(maxHeight: maxHeight);
+}

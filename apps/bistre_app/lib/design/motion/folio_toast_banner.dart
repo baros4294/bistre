@@ -153,19 +153,14 @@ class _FolioToastBannerState extends State<FolioToastBanner>
   Widget _buildStatusGlyph(BistreThemeData theme, Color accent) {
     final Widget inner;
     if (accent == theme.statusOk) {
-      inner = BistreUiIcon.check.glyph(10, accent);
+      inner = BistreUiIcon.check.glyph(14, accent);
     } else if (accent == theme.statusErr) {
-      inner = BistreUiIcon.info.glyph(10, accent);
+      inner = BistreUiIcon.info.glyph(14, accent);
     } else {
-      inner = bistreDot(accent, 6);
+      inner = bistreDot(accent, 7);
     }
     return ExcludeSemantics(
-      child: bistrePanel(
-        accent.withValues(alpha: theme.isDark ? 0.22 : 0.12),
-        radius: BistreRadius.full,
-        padding: const EdgeInsetsDirectional.all(4),
-        child: SizedBox.square(dimension: 10, child: Center(child: inner)),
-      ),
+      child: SizedBox.square(dimension: 16, child: Center(child: inner)),
     );
   }
 
