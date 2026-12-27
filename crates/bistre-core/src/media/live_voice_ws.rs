@@ -1,32 +1,44 @@
 //! RFC 6455 WebSocket transport primitives, pure-Rust SHA-1, and CSPRNG nonce/mask generation.
 
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 use std::io;
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 use std::time::Duration;
 
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 use base64::Engine as _;
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::BistreResult;
+#[cfg(any(not(windows), feature = "desktop-host", test))]
+use bistre_protocol::{BistreError, DiagnosticKey};
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 use bytes::Bytes;
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 use tokio::sync::mpsc;
 
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 use crate::voice::MAX_WS_FRAME_BYTES;
 
 /// Channel-backed async byte reader for RFC 6455 live voice streams (no `tokio/io-util`).
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 pub(crate) struct LiveByteReader {
     rx: mpsc::Receiver<io::Result<Bytes>>,
     pending: Bytes,
 }
 
 /// Channel-backed async byte writer for RFC 6455 live voice streams (no `tokio/io-util`).
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 pub(crate) struct LiveByteWriter {
     tx: mpsc::Sender<Bytes>,
 }
 
 /// Split-ready bidirectional byte stream for RFC 6455 live voice sessions.
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 pub(crate) struct LiveByteStream {
     pub(crate) reader: LiveByteReader,
     pub(crate) writer: LiveByteWriter,
 }
 
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 impl LiveByteStream {
     pub(crate) fn from_channels(
         rx: mpsc::Receiver<io::Result<Bytes>>,
@@ -96,6 +108,7 @@ impl LiveByteStream {
     }
 }
 
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 impl LiveByteReader {
     #[cfg(test)]
     pub(crate) fn from_bytes(bytes: Vec<u8>) -> Self {
@@ -154,6 +167,7 @@ impl LiveByteReader {
     }
 }
 
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 impl LiveByteWriter {
     pub(crate) async fn write_all(&mut self, data: &[u8]) -> io::Result<()> {
         self.tx
@@ -164,12 +178,16 @@ impl LiveByteWriter {
 }
 
 /// RFC 6455 Section 1.3 WebSocket accept GUID.
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 const WS_ACCEPT_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 /// Upper bound on WebSocket handshake HTTP response headers (bytes).
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 const MAX_WS_HANDSHAKE_HEADER_BYTES: usize = 16_384;
 /// Maximum time allowed to write and flush one outbound WebSocket frame.
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 pub(crate) const LIVE_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 fn hex_nibble(b: u8) -> Option<u8> {
     match b {
         b'0'..=b'9' => Some(b - b'0'),
@@ -180,6 +198,7 @@ fn hex_nibble(b: u8) -> Option<u8> {
 }
 
 /// Reads `N` cryptographically random bytes from the OS CSPRNG via `bistre_crypto`.
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 pub(crate) fn csprng_bytes<const N: usize>() -> BistreResult<[u8; N]> {
     let hex_str = bistre_crypto::fs_confinement::random_hex(N)
         .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ws_csprng_failed"))?;
@@ -200,12 +219,14 @@ pub(crate) fn csprng_bytes<const N: usize>() -> BistreResult<[u8; N]> {
 }
 
 /// Generates a 16-byte CSPRNG `Sec-WebSocket-Key` encoded as Base64 per RFC 6455 Section 4.1.
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 pub(crate) fn generate_ws_key() -> BistreResult<String> {
     let nonce = csprng_bytes::<16>()?;
     Ok(base64::engine::general_purpose::STANDARD.encode(nonce))
 }
 
 /// Computes the exact RFC 6455 `Sec-WebSocket-Accept` value for `ws_key`.
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 pub(crate) fn compute_ws_accept(ws_key: &str) -> String {
     let mut material = Vec::with_capacity(ws_key.len().saturating_add(WS_ACCEPT_GUID.len()));
     material.extend_from_slice(ws_key.as_bytes());
@@ -215,6 +236,7 @@ pub(crate) fn compute_ws_accept(ws_key: &str) -> String {
 }
 
 /// Minimal pure-Rust RFC 3174 `SHA-1` (strictly for RFC 6455 `Sec-WebSocket-Accept`).
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 pub(crate) fn sha1_digest(data: &[u8]) -> [u8; 20] {
     let bit_len = u64::try_from(data.len()).unwrap_or(0).wrapping_mul(8);
     let mut padded = Vec::with_capacity(data.len().saturating_add(72));
@@ -247,6 +269,7 @@ pub(crate) fn sha1_digest(data: &[u8]) -> [u8; 20] {
     out
 }
 
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 fn sha1_compress(state: &mut [u32; 5], block: &[u8; 64]) {
     let mut words = [0_u32; 80];
     let (word_bytes, _) = block.as_chunks::<4>();
@@ -295,6 +318,7 @@ fn sha1_compress(state: &mut [u32; 5], block: &[u8; 64]) {
 }
 
 /// Validates an RFC 6455 HTTP 101 Switching Protocols response header block against `ws_key`.
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 pub(crate) fn validate_ws_handshake_response(header_str: &str, ws_key: &str) -> BistreResult<()> {
     let status_line = header_str.lines().next().unwrap_or("").trim();
     let status_code = status_line.split_whitespace().nth(1).and_then(|s| {
@@ -340,6 +364,7 @@ pub(crate) fn validate_ws_handshake_response(header_str: &str, ws_key: &str) -> 
 }
 
 /// Performs an RFC 6455 client upgrade handshake and validates `Sec-WebSocket-Accept`.
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 pub(crate) async fn ws_handshake(
     stream: &mut LiveByteStream,
     host: &str,
@@ -384,6 +409,7 @@ pub(crate) async fn ws_handshake(
 }
 
 /// Encodes one masked RFC 6455 client frame using a fresh 4-byte CSPRNG masking key.
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 pub(crate) fn encode_masked_ws_frame(opcode: u8, payload: &[u8]) -> BistreResult<Vec<u8>> {
     let mask_key = csprng_bytes::<4>()?;
     let len = payload.len();
@@ -406,6 +432,7 @@ pub(crate) fn encode_masked_ws_frame(opcode: u8, payload: &[u8]) -> BistreResult
 }
 
 /// Writes a masked RFC 6455 client frame bounded by [`LIVE_WRITE_TIMEOUT`].
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 pub(crate) async fn write_ws_frame(
     writer: &mut LiveByteWriter,
     opcode: u8,
@@ -425,6 +452,7 @@ pub(crate) async fn write_ws_frame(
 
 pub(crate) type WsReaderMsg = BistreResult<Option<(u8, Vec<u8>)>>;
 
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 pub(crate) async fn run_ws_reader(mut reader: LiveByteReader, tx: mpsc::Sender<WsReaderMsg>) {
     let mut decoder = WsFrameDecoder::default();
     loop {
@@ -436,6 +464,7 @@ pub(crate) async fn run_ws_reader(mut reader: LiveByteReader, tx: mpsc::Sender<W
     }
 }
 
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 async fn read_raw_ws_frame(
     reader: &mut LiveByteReader,
 ) -> BistreResult<Option<(bool, u8, Vec<u8>)>> {
@@ -500,12 +529,14 @@ async fn read_raw_ws_frame(
     Ok(Some((fin, opcode, payload)))
 }
 
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 #[derive(Default)]
 struct WsFrameDecoder {
     assembled_opcode: Option<u8>,
     assembled_payload: Vec<u8>,
 }
 
+#[cfg(any(not(windows), feature = "desktop-host", test))]
 impl WsFrameDecoder {
     async fn next_message(
         &mut self,

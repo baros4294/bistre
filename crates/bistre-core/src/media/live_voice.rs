@@ -26,9 +26,10 @@ use super::live_voice_codec::{
 };
 #[cfg(test)]
 pub(crate) use super::live_voice_codec::{LiveStreamState, STREAM_CHUNK_PCM_BYTES};
+use super::live_voice_ws::WsReaderMsg;
+#[cfg(any(not(windows), feature = "desktop-host"))]
 use super::live_voice_ws::{
-    LiveByteReader, LiveByteStream, LiveByteWriter, WsReaderMsg, run_ws_reader, write_ws_frame,
-    ws_handshake,
+    LiveByteReader, LiveByteStream, LiveByteWriter, run_ws_reader, write_ws_frame, ws_handshake,
 };
 pub(crate) use super::live_voice_ws::{LiveOutbound, LiveVoiceSessionConfig};
 use super::media_gen_http::key_attempt_slots;
@@ -78,11 +79,13 @@ impl Drop for AbortOnDrop {
     }
 }
 
+#[cfg(any(not(windows), feature = "desktop-host"))]
 struct Rfc6455Transport {
     reader: Option<LiveByteReader>,
     writer: LiveByteWriter,
 }
 
+#[cfg(any(not(windows), feature = "desktop-host"))]
 impl LiveFrameTransport for Rfc6455Transport {
     fn spawn_reader(&mut self, tx: mpsc::Sender<WsReaderMsg>) -> Option<AbortHandle> {
         let reader = self.reader.take()?;
@@ -302,6 +305,18 @@ pub(crate) async fn run_live_voice_ws(
     Err(last_err)
 }
 
+#[cfg(all(windows, not(feature = "desktop-host")))]
+async fn connect_transport(target: &LiveTarget) -> BistreResult<Box<dyn LiveFrameTransport>> {
+    if target.is_tls {
+        let ws = crate::http_clients::connect_winhttp_ws(target, LIVE_CONNECT_TIMEOUT).await?;
+        return Ok(Box::new(ws));
+    }
+    Err(crate::tool_spill::err_invalid(
+        "live_insecure_ws_unsupported",
+    ))
+}
+
+#[cfg(any(not(windows), feature = "desktop-host"))]
 async fn connect_transport(target: &LiveTarget) -> BistreResult<Box<dyn LiveFrameTransport>> {
     let mut stream: LiveByteStream = if target.is_tls {
         #[cfg(windows)]
