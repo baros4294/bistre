@@ -1,7 +1,11 @@
 /// Static Linux gallery golden suite (`just test-goldens`).
 ///
-/// UI/UX, layout, and motion changes must audit the full 60 fps animated WebP walkthrough
-/// (`16 ms` VSYNC steps) alongside these static screenshots and Linux gallery goldens.
+/// UI/UX, layout, and motion changes must also regenerate and audit the full 60 fps animated
+/// WebP walkthrough (`docs/assets/bistre-demo-60fps.webp`, captured at `16 ms` VSYNC steps via
+/// `cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub test/demo_capture.dart`
+/// from `apps/bistre_app/test/demo_capture.dart` and assembled via
+/// `python3 tools/assemble_demo_webp.py`) alongside these static screenshots and Linux gallery
+/// goldens.
 @Tags(<String>['gallery'])
 library;
 
