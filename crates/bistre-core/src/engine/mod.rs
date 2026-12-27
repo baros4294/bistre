@@ -24,6 +24,7 @@ mod engine_runs_step_budget;
 #[cfg(test)]
 pub(crate) mod engine_runs_step_tests;
 mod engine_runs_stream;
+mod engine_voice;
 pub(crate) mod events;
 pub(crate) mod execution_target;
 pub(crate) mod prefix;

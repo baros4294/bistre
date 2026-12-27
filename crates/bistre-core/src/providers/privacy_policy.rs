@@ -48,8 +48,6 @@ pub(crate) struct WireRequest {
     pub auth: AuthMode,
     /// Explicit per-provider opt-in permitting non-loopback `http://` (default `false`).
     pub allow_insecure_http: bool,
-    /// Downgrade request sent once when the primary answers `400`/`404` (Gemini Interactions).
-    pub fallback: Option<Box<WireRequest>>,
 }
 
 /// Optional per-request extensions: replay policy context, active wire tools, stateful chaining

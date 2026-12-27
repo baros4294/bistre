@@ -375,6 +375,86 @@ fn load_boot_snapshot_decodes_goal_and_fails_closed_on_malformed_json() -> TestR
 }
 
 #[test]
+fn boot_card_flags_derive_solely_from_chat_density() {
+    let compact = bistre_protocol::UiPrefsRecord::from_json(Some(r#"{"chatDensity":"compact"}"#));
+    assert_eq!(
+        boot_snapshot::boot_card_flags_from_ui_prefs(&compact),
+        (false, false)
+    );
+
+    let balanced_legacy = bistre_protocol::UiPrefsRecord::from_json(Some(
+        r#"{"chatDensity":"balanced","showThinkingCards":false,"showToolCards":false,"showUserName":false}"#,
+    ));
+    assert_eq!(
+        boot_snapshot::boot_card_flags_from_ui_prefs(&balanced_legacy),
+        (true, true)
+    );
+
+    let detailed = bistre_protocol::UiPrefsRecord::from_json(Some(r#"{"chatDensity":"detailed"}"#));
+    assert_eq!(
+        boot_snapshot::boot_card_flags_from_ui_prefs(&detailed),
+        (true, true)
+    );
+
+    let default_prefs = bistre_protocol::UiPrefsRecord::from_json(None);
+    assert_eq!(
+        boot_snapshot::boot_card_flags_from_ui_prefs(&default_prefs),
+        (true, true)
+    );
+}
+
+#[test]
+fn load_boot_snapshot_batches_kv_meta_ignores_legacy_key_and_reads_cursor() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("boot_kv_batch.sqlite"))?;
+    let t = storage.create_thread(None, "KV Batch", ThreadMode::Act, None, None)?;
+    let n = storage.append_node(t.id.clone(), None, NodeRole::User, "hi".to_owned(), None)?;
+    let cursor = storage.append_engine_event_log(
+        Some(t.id.clone()),
+        &bistre_protocol::EngineEvent::NodeCommitted { node: n },
+    )?;
+
+    // Legacy `ui.display_prefs` must be ignored when `settings.ui_prefs` is absent.
+    storage.set_kv_meta(
+        "ui.display_prefs".to_owned(),
+        r#"{"chatDensity":"compact"}"#.to_owned(),
+    )?;
+    let legacy_only = storage.load_boot_snapshot(10)?;
+    assert_eq!(legacy_only.ui_prefs.chat_density, "balanced");
+    assert_eq!(legacy_only.health.thread_count, 1);
+    assert_eq!(legacy_only.health.node_count, 1);
+    assert_eq!(legacy_only.event_cursor, i64::try_from(cursor)?);
+
+    // Batched read loads settings.ui_prefs, settings.default_models, and app_settings_v1 together.
+    let custom_settings = AppSettings {
+        font_size_px: 20,
+        ..Default::default()
+    };
+    storage.save_settings(custom_settings)?;
+    storage.set_kv_meta(
+        "settings.ui_prefs".to_owned(),
+        r#"{"chatDensity":"compact"}"#.to_owned(),
+    )?;
+    storage.set_kv_meta(
+        "settings.default_models".to_owned(),
+        r#"{"globalProviderId":"openrouter","globalModelId":"test-chat-model"}"#.to_owned(),
+    )?;
+    let loaded = storage.load_boot_snapshot(10)?;
+    assert_eq!(loaded.ui_prefs.chat_density, "compact");
+    assert_eq!(loaded.default_models.global_provider_id, "openrouter");
+    assert_eq!(loaded.settings.font_size_px, 20);
+
+    // Corrupt app_settings_v1 must still fail closed.
+    storage.set_kv_meta(KV_APP_SETTINGS_KEY.to_owned(), "{corrupt".to_owned())?;
+    let Err(err) = storage.load_boot_snapshot(10) else {
+        return Err("corrupt app_settings_v1 must fail closed".into());
+    };
+    assert_eq!(err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(err.detail_code.as_deref(), Some("settings_json_corrupt"));
+    Ok(())
+}
+
+#[test]
 fn load_thread_snapshot_single_tx_reads_metadata_and_optional_panels() -> TestResult {
     let dir = tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("thread_snap.sqlite"))?;

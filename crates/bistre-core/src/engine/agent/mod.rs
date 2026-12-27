@@ -28,11 +28,11 @@ impl InProcessEngine {
         self.list_run_steps(run_id: String) -> Vec<RunStepRecord> => off_worker(&self.storage, move |s| s.list_run_steps(&run_id)).await;
         self.list_pending_steering(thread_id: String) -> Vec<SteeringMessage> => self.storage.list_pending_steering(&thread_id);
         self.delete_steering(steering_id: String) -> () => self.storage.delete_steering_message(steering_id);
-        self.enqueue_steering(thread_id: String, content: String, lane: SteeringLane, attachments: Vec<crate::AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> SteeringMessage => self.enqueue_steering_inner(&thread_id, &content, lane, &attachments, &context_items);
+        self.enqueue_steering(thread_id: String, content: String, lane: SteeringLane, attachments: Vec<crate::AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> SteeringMessage => self.enqueue_steering_inner(thread_id, content, lane, attachments, context_items).await;
         self.promote_steering(steering_id: String) -> Option<SteeringMessage> => { let p = self.storage.promote_steering_lane(steering_id, SteeringLane::Steer)?; if let Some(ref m) = p { self.emit_steering_queue_changed(&m.thread_id, true)?; } Ok(p) };
         self.take_steering_message(thread_id: String, steering_id: Option<String>) -> Option<SteeringMessage> => { let p = self.storage.take_pending_steering_message(thread_id.clone(), steering_id)?; if p.is_some() { self.emit_steering_queue_changed(&thread_id, false)?; } Ok(p) };
         self.power_guard_status() -> PowerGuardStatus => Ok(self.power.status());
-        self.resolve_indeterminate_run(run_id: String, confirm_completed: bool) -> AgentRunRecord => { let run = agent::resolve_indeterminate_run(&self.storage, &self.events_tx, &run_id, confirm_completed)?; self.resume_auto_resumed_run(&run.id, &run.thread_id); Ok(run) };
+        self.resolve_indeterminate_run(run_id: String, confirm_completed: bool) -> AgentRunRecord => { let events_tx = self.events_tx.clone(); let run = off_worker(&self.storage, move |s| agent::resolve_indeterminate_run(s, &events_tx, &run_id, confirm_completed)).await?; self.resume_auto_resumed_run_async(&run.id, &run.thread_id).await; Ok(run) };
         self.replay_events_after(after_cursor: u64, limit: u32) -> Vec<CursorEventRecord> => match self.storage.try_replay_live_events_from_ring(after_cursor, limit) { Some(records) => Ok(records), None => off_worker(&self.storage, move |s| s.replay_persisted_events_after(after_cursor, limit)).await };
         self.latest_event_cursor() -> bistre_protocol::EventStreamCursor => self.storage.latest_event_cursor();
         self.refresh_prices() -> () => { self.pricing().force_refresh(self.web()); Ok(()) };

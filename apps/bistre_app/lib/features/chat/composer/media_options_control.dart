@@ -52,7 +52,7 @@ class _MediaOptionsControlState extends State<MediaOptionsControl> {
       overlayBuilder: _buildPopover,
       builder: (_, isOpen) => ComposerGhostChip(
         label: widget.compact ? summary : full,
-        semanticsLabel: widget.compact ? full : l10n.t(L10nKey.chatMediaHint),
+        semanticsLabel: full,
         active: active,
         expanded: isOpen,
         leading: BistreUiIcon.sliders.glyph(

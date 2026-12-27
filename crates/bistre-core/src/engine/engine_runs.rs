@@ -40,6 +40,13 @@ pub(super) struct TurnStepSnapshot {
     pub(super) cached_tools_canonical: String,
 }
 
+pub(super) struct StepStreamPrefs {
+    pub(super) reply_prefill: Option<String>,
+    pub(super) cached_caps: Vec<crate::capability_cache::CachedCapability>,
+    pub(super) provider_tools: bool,
+    pub(super) spending_capped: bool,
+}
+
 pub(super) struct PreparedStep {
     pub(super) prov_adv: ProviderAdvancedPrefs,
     pub(super) prov_overrides: ProviderRequestOverrides,
@@ -56,6 +63,7 @@ pub(super) struct PreparedStep {
     pub(super) reservation: Option<SpendReservation>,
     pub(super) surcharge_reservation: Option<SpendReservation>,
     pub(super) hop_is_continuation: bool,
+    pub(super) stream_prefs: StepStreamPrefs,
 }
 
 pub(super) enum StepPrep {

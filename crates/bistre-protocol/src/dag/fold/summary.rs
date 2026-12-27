@@ -47,6 +47,9 @@ const fn role_line_prefix(role: NodeRole) -> &'static str {
 #[inline]
 fn trim_start_ascii_fast(text: &str) -> &str {
     let bytes = text.as_bytes();
+    if bytes.first().is_some_and(|&b| b > 0x20 && b < 0x80) {
+        return text;
+    }
     let mut start = 0_usize;
     while let Some(&b) = bytes.get(start) {
         if is_ascii_ws(b) {
@@ -62,6 +65,12 @@ fn trim_start_ascii_fast(text: &str) -> &str {
 
 #[inline]
 fn trim_ascii_fast(text: &str) -> &str {
+    let bytes = text.as_bytes();
+    if bytes.first().is_some_and(|&b| b > 0x20 && b < 0x80)
+        && bytes.last().is_some_and(|&b| b > 0x20 && b < 0x80)
+    {
+        return text;
+    }
     let slice = trim_start_ascii_fast(text);
     let bytes = slice.as_bytes();
     let mut end = bytes.len();

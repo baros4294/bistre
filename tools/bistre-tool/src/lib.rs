@@ -121,6 +121,7 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
         text_checks::check_analysis_options_excludes(repo_root, &mut findings);
         doc_checks::check_doc_links(repo_root, &mut findings);
         doc_checks::check_doc_refs(repo_root, &mut findings);
+        doc_checks::check_doc_mandate_parity(repo_root, &mut findings);
         workflow_checks::check_workflow_doc_sync(repo_root, &mut findings);
         asset_checks::check_flutter_assets(repo_root, &mut findings);
         check_flutter_test_shards(repo_root, &mut findings);

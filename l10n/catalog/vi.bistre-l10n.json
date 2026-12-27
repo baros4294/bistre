@@ -1541,18 +1541,6 @@
       "max_chars": 72,
       "placeholders": {}
     },
-    "chat.effort.fixed_hint": {
-      "message": "Luôn dùng mức suy luận {level} cho câu trả lời",
-      "context": "Hover hint for a single fixed thinking effort chip",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {
-        "level": {
-          "type": "string",
-          "example": "High"
-        }
-      }
-    },
     "chat.effort_extra": {
       "message": "Rất cao",
       "context": "Thinking effort above High",
@@ -2482,22 +2470,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.media.choice_hint": {
-      "message": "Đặt {option} thành {value}",
-      "context": "Hover hint for a media option chip such as aspect ratio, size, or quality",
-      "tone": "concise_action",
-      "max_chars": 72,
-      "placeholders": {
-        "option": {
-          "type": "string",
-          "example": "Quality"
-        },
-        "value": {
-          "type": "string",
-          "example": "High"
-        }
-      }
-    },
     "chat.media.count": {
       "message": "Số lượng",
       "context": "Number of images to generate per turn",
@@ -2525,18 +2497,6 @@
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
-    },
-    "chat.media.default_hint": {
-      "message": "Để mô hình tự chọn {option}",
-      "context": "Hover hint for the Default chip in a media options group",
-      "tone": "calm_editorial",
-      "max_chars": 72,
-      "placeholders": {
-        "option": {
-          "type": "string",
-          "example": "Shape"
-        }
-      }
     },
     "chat.media.fps": {
       "message": "Tốc độ khung hình",
@@ -2707,13 +2667,6 @@
       "context": "Choice that leaves this format setting to the provider",
       "tone": "concise_action",
       "max_chars": 16,
-      "placeholders": {}
-    },
-    "chat.media_hint": {
-      "message": "Mặc định để nhà cung cấp chọn. Giá trị tùy chỉnh gửi thẳng tới nhà cung cấp.",
-      "context": "Hint under the format choices",
-      "tone": "calm_editorial",
-      "max_chars": 96,
       "placeholders": {}
     },
     "chat.media_length": {
@@ -3425,13 +3378,6 @@
           "example": "4p 41s"
         }
       }
-    },
-    "chat.thinking_hint": {
-      "message": "Tự thích ứng để mô hình tự chọn. Giá trị tùy chỉnh gửi thẳng tới nhà cung cấp.",
-      "context": "Hint under the thinking effort slider",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
     },
     "chat.thinking_label": {
       "message": "Suy luận",
@@ -5204,13 +5150,6 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "provider.add_subtitle": {
-      "message": "Chọn mẫu có sẵn hoặc kết nối máy chủ tương thích OpenAI.",
-      "context": "Helper subtitle on add provider screen",
-      "tone": "calm_editorial",
-      "max_chars": 110,
-      "placeholders": {}
-    },
     "provider.add_title": {
       "message": "Thêm nhà cung cấp AI",
       "context": "Title of add provider panel",
@@ -5500,7 +5439,7 @@
       "placeholders": {}
     },
     "provider.setup.body": {
-      "message": "Chọn nhà cung cấp và dán khóa API để bắt đầu trò chuyện. Khóa luôn được mã hóa trên thiết bị này.",
+      "message": "Khóa luôn được mã hóa trên thiết bị này.",
       "context": "Onboarding card body explaining inline provider setup",
       "tone": "calm_editorial",
       "max_chars": 160,
@@ -5922,7 +5861,7 @@
       "placeholders": {}
     },
     "settings.agent.computer_use_hint": {
-      "message": "Mặc định tắt. Mọi thao tác đều cần xác nhận; không lưu ảnh chụp màn hình.",
+      "message": "Mọi thao tác đều cần xác nhận; không lưu ảnh chụp màn hình.",
       "context": "Safety description for opt-in computer use",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -6075,13 +6014,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.agent.mcp_empty_hint": {
-      "message": "Thêm máy chủ HTTP hoặc lệnh cục bộ ở trên, duyệt danh mục hoặc nhập JSON.",
-      "context": "Guidance text in the MCP settings empty state when no servers are configured",
-      "tone": "calm_editorial",
-      "max_chars": 110,
-      "placeholders": {}
-    },
     "settings.agent.mcp_empty_title": {
       "message": "Chưa có máy chủ MCP nào",
       "context": "Title for the MCP settings empty state when no servers are configured",
@@ -6184,7 +6116,7 @@
       "placeholders": {}
     },
     "settings.agent.mcp_hub_hint": {
-      "message": "Máy chủ MCP, nhập JSON, danh mục",
+      "message": "Máy chủ, nhập JSON, danh mục",
       "context": "Subtitle on the MCP hub row in Agent settings",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -6432,7 +6364,7 @@
       "placeholders": {}
     },
     "settings.agent.memory_hub_hint": {
-      "message": "Bộ nhớ đã lưu giữa các cuộc trò chuyện",
+      "message": "Thông tin đã lưu giữa các cuộc trò chuyện",
       "context": "Subtitle on the Memory hub row in Agent settings",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -6615,7 +6547,7 @@
       "placeholders": {}
     },
     "settings.agent.skills_hub_hint": {
-      "message": "Kỹ năng không gian làm việc và ứng dụng",
+      "message": "Không gian làm việc và tích hợp sẵn",
       "context": "Subtitle on the Skills hub row in Agent settings",
       "tone": "calm_editorial",
       "max_chars": 72,
@@ -7936,20 +7868,6 @@
         }
       }
     },
-    "settings.engine.telemetry": {
-      "message": "Không thu thập dữ liệu · Khóa API mã hóa cục bộ · Lưu trữ cục bộ ngoại tuyến",
-      "context": "Privacy note in Storage & Engine tab",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
-    },
-    "settings.general.shortcuts_hint": {
-      "message": "Tùy chỉnh phím tắt bàn phím",
-      "context": "Subtitle on the Shortcuts drill-down row in General settings",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
     "settings.history_limit": {
       "message": "Số tin nhắn gửi làm lịch sử",
       "context": "Setting: how many of the latest messages each request sends",
@@ -9162,13 +9080,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.sleep.section_subtitle": {
-      "message": "Giữ tác vụ AI hoạt động bền bỉ khi khóa màn hình, ngủ máy hoặc đóng cửa sổ.",
-      "context": "Settings section subtitle for sleep survival controls",
-      "tone": "calm_editorial",
-      "max_chars": 110,
-      "placeholders": {}
-    },
     "settings.sleep.section_title": {
       "message": "Duy trì chạy nền",
       "context": "Settings section heading for long-horizon sleep/daemon controls",
@@ -9371,7 +9282,7 @@
       "placeholders": {}
     },
     "settings.storage.export_import_hint": {
-      "message": "Xuất hoặc khôi phục đoạn chat và cài đặt (không gồm khóa bí mật) dưới dạng tệp cục bộ.",
+      "message": "Tệp xuất cài đặt không gồm khóa API.",
       "context": "Subtitle of the Export & Import section in Updates & Storage settings",
       "tone": "calm_editorial",
       "max_chars": 108,

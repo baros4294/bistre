@@ -531,7 +531,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
       StorageExportImportSection(controller: ctrl),
       BistreSettingsSection(
         title: tr(L10nKey.settingsStorageSectionTitle),
-        subtitle: tr(L10nKey.settingsEngineTelemetry),
         children: [
           BistreSettingRow(
             anchorKey: 'updates.data_dir',

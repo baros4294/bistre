@@ -273,8 +273,8 @@ fn persist_branch_fold_roundtrip_unfolds_losslessly() -> TestResult {
         created_at_ms: 500,
     };
     let FoldOutcome::Folded {
-        fold_node,
-        reanchored_tail,
+        fold_node_id,
+        reanchored_tail_ids,
         ..
     } = fold_branch_in_dag(
         &mut dag,
@@ -285,8 +285,17 @@ fn persist_branch_fold_roundtrip_unfolds_losslessly() -> TestResult {
     else {
         return Err("expected branch fold".into());
     };
-    let persisted_head =
-        storage.persist_branch_fold(&main_head, &fold_node, &reanchored_tail, &[])?;
+    let fold_node = dag.get(&fold_node_id).ok_or("missing fold node")?;
+    let mut reanchored_tail = Vec::with_capacity(reanchored_tail_ids.len());
+    for &(_, new_id) in &reanchored_tail_ids {
+        reanchored_tail.push(dag.get(&new_id).ok_or("missing tail node")?.clone());
+    }
+    let persisted_head = storage.persist_branch_fold(
+        &main_head,
+        fold_node,
+        &reanchored_tail,
+        &reanchored_tail_ids,
+    )?;
 
     let reloaded = storage.load_thread_dag(&thread.id)?;
     let main_ref = reloaded

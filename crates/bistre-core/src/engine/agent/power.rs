@@ -31,7 +31,7 @@ impl InProcessEngine {
         ) {
             self.quiesce_workers_for_suspend_async().await;
         }
-        Ok(self.finish_power_reconcile(&actions))
+        Ok(self.finish_power_reconcile_async(&actions).await)
     }
 
     /// Reconciles durable runs and publishes `PowerStatusChanged` without re-broadcasting to
@@ -59,25 +59,25 @@ impl InProcessEngine {
     }
 
     fn suspendable_live_threads(&self) -> Vec<String> {
-        let live = self.live_worker_threads();
-        if live.is_empty() {
-            return Vec::new();
-        }
-        match self.storage.list_agent_runs(None, true, 100) {
-            Ok(runs) => runs
-                .into_iter()
-                .filter(|run| {
-                    live.contains(&run.thread_id)
-                        && run.status == bistre_protocol::RunStatus::SleepPaused
-                })
-                .map(|run| run.thread_id)
-                .collect(),
-            Err(_) => live.into_iter().collect(),
-        }
+        suspendable_live_threads_with(&self.storage, self.live_worker_threads())
     }
 
     async fn quiesce_workers_for_suspend_async(&self) {
-        let threads = self.suspendable_live_threads();
+        let live = self.live_worker_threads();
+        if live.is_empty() {
+            return;
+        }
+        let threads = match crate::off_worker::off_worker(&self.storage, move |storage| {
+            Ok(suspendable_live_threads_with(storage, live))
+        })
+        .await
+        {
+            Ok(threads) => threads,
+            Err(err) => {
+                crate::events::warn_err(&err, "suspendable live threads lookup offload failed");
+                self.live_worker_threads().into_iter().collect()
+            }
+        };
         let waiters = self.run_registry.signal_suspend_workers(&threads);
         wait_for_quiesce(waiters).await;
     }
@@ -98,6 +98,21 @@ impl InProcessEngine {
         drop(waiters);
     }
 
+    async fn finish_power_reconcile_async(&self, actions: &[agent::RecoveryAction]) -> u32 {
+        for action in actions {
+            if let agent::RecoveryAction::AutoResume { run_id, thread_id } = action {
+                self.resume_auto_resumed_run_async(run_id, thread_id).await;
+            }
+        }
+        emit(
+            &self.events_tx,
+            EngineEvent::PowerStatusChanged {
+                status: self.power.status(),
+            },
+        );
+        u32::try_from(actions.len()).unwrap_or(u32::MAX)
+    }
+
     fn finish_power_reconcile(&self, actions: &[agent::RecoveryAction]) -> u32 {
         for action in actions {
             if let agent::RecoveryAction::AutoResume { run_id, thread_id } = action {
@@ -111,6 +126,26 @@ impl InProcessEngine {
             },
         );
         u32::try_from(actions.len()).unwrap_or(u32::MAX)
+    }
+}
+
+fn suspendable_live_threads_with(
+    storage: &bistre_storage::StorageHandle,
+    live: HashSet<String>,
+) -> Vec<String> {
+    if live.is_empty() {
+        return Vec::new();
+    }
+    match storage.list_agent_runs(None, true, 100) {
+        Ok(runs) => runs
+            .into_iter()
+            .filter(|run| {
+                live.contains(&run.thread_id)
+                    && run.status == bistre_protocol::RunStatus::SleepPaused
+            })
+            .map(|run| run.thread_id)
+            .collect(),
+        Err(_) => live.into_iter().collect(),
     }
 }
 

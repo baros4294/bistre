@@ -379,7 +379,6 @@ fn http_400_heals_clamp_budget_rewrite_gemini_level_strip_beta_and_drop_empty_bl
         body: Some(json!({ "context_management": { "edits": [] } })),
         auth: AuthMode::Native,
         allow_insecure_http: false,
-        fallback: None,
     };
     let mut cursor = 0;
     let mut heals = Vec::new();

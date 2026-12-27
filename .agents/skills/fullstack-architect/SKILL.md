@@ -5,7 +5,7 @@ description: Plan, build, and audit Bistre end to end (Rust core, FFI, Flutter p
 
 # fullstack-architect
 
-Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and `docs/ARCHITECTURE.md` hold the contract; this skill applies it end to end. Follow `SOUL.md` (replace over patch, ground truth over heuristics) and `AGENTS.md` invariant 2 (flag risky product/surface removals such as the context ring or assistant tab, or preference-sensitive changes, for user approval before opening a PR). Document invariants in owning docs and lock them in structural tests or doc-pointed guards.
+Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and `docs/ARCHITECTURE.md` hold the contract; this skill applies it end to end. Follow `SOUL.md` masterpiece mandate (go all out for extraordinary, masterpiece-level craft across UI/UX, motion, architecture, and performance; reject timid, safe, or lazy incremental tweaks; replace weak layers from scratch over patching; ground truth over heuristics) and `AGENTS.md` invariant 2 (flag risky product/surface removals such as the context ring or assistant tab, or preference-sensitive changes, for user approval before opening a PR). Document invariants in owning docs and lock them in structural tests or doc-pointed guards.
 
 ## 1. Ground First
 
@@ -42,6 +42,7 @@ Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and
 - Separate surfaces with tonal steps, whitespace, and 1px hairlines (`FolioDivider`); never nest bordered cards, gradients, card grids, or shadow stacks.
 - Keep repeated control rows aligned in one column with zero zig-zag, and keep paired form actions (`Reset`, `Save`) in one action row below their field.
 - Avoid template tells: pre-heading eyebrow kickers, all-caps micro-labels, decorative non-interactive badges, 01/02 numbering prefixes, redundant labels repeating their heading, `->` appended to buttons, `A · B · C` meta strings, emoji chrome, hover-only critical touch controls, or single-word heading accents.
+- Show, don't tell: communicate state, hierarchy, and actions visually (spacing, affordances, semantic icons, typography weight/contrast) rather than with explanatory prose. Strip subtitles, helper labels, captions, badges, callouts, empty-state filler, and tooltips that merely restate what is already visible (such as explaining a self-evident toggle, narrating adjacent form controls, or repeating a heading's noun in a subtitle). Keep text only when it is intentional and genuinely helpful: non-obvious constraints, side effects, security/privacy guarantees, irreversible consequences, keyboard shortcuts, concrete next steps, or accessibility semantics.
 - Copy: everyday words per `docs/UI_DESIGN.md`; consistent action verbs; errors state what happened and offer one fix action.
 
 ### 3.3 Accessibility, Input, Frame Budget

@@ -30,7 +30,10 @@ pub(crate) struct ExecutionTargetDeps {
 }
 
 /// Loads every stored key for a provider (one vault entry, newline separated).
-fn load_key_ring_from_vault(vault: &LocalSecretVault, provider_id: &str) -> BistreResult<KeyRing> {
+pub(crate) fn load_key_ring_from_vault(
+    vault: &LocalSecretVault,
+    provider_id: &str,
+) -> BistreResult<KeyRing> {
     let raw = vault.get(&InProcessEngine::vault_key(provider_id))?;
     match raw {
         Some(bytes) => {
@@ -44,7 +47,7 @@ fn load_key_ring_from_vault(vault: &LocalSecretVault, provider_id: &str) -> Bist
     }
 }
 
-fn hydrate_provider_with_vault(
+pub(crate) fn hydrate_provider_with_vault(
     vault: &LocalSecretVault,
     mut profile: ProviderProfile,
 ) -> ProviderProfile {
@@ -256,16 +259,5 @@ impl InProcessEngine {
 
     pub(crate) fn hydrated_providers(&self) -> BistreResult<Vec<ProviderProfile>> {
         hydrated_providers_with(&self.storage, &self.vault)
-    }
-
-    pub(crate) fn resolve_execution_target(
-        &self,
-        settings: &AppSettings,
-        thread: &ThreadSummary,
-        assistant: Option<&AssistantRecord>,
-        overrides: (Option<&str>, Option<&str>),
-    ) -> BistreResult<(ProviderProfile, KeyRing, String, GenerationParams)> {
-        self.execution_target_deps()
-            .resolve_execution_target(settings, thread, assistant, overrides)
     }
 }

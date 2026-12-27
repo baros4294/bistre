@@ -33,8 +33,9 @@ static RETIRED_DART_REF_RE: LazyLock<Option<Regex>> =
         Err(_) => None,
     });
 
-const AGENTS_MD_MAX_LINES: usize = 70;
+const AGENTS_MD_MAX_LINES: usize = 60;
 const AGENTS_MD_MAX_BYTES: usize = 7000;
+const AGENTS_MD_MAX_INVARIANTS: usize = 10;
 
 const REPO_PATH_PREFIXES: &[&str] = &[
     "apps/",
@@ -348,19 +349,48 @@ pub(crate) fn scan_retired_dart_refs(rel: &str, text: &str, findings: &mut Vec<F
     }
 }
 
+fn count_core_invariants(text: &str) -> usize {
+    let mut in_section = false;
+    let mut count = 0usize;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("## ") {
+            in_section = trimmed == "## Core Invariants";
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+        if digits > 0
+            && trimmed
+                .as_bytes()
+                .get(digits..digits + 2)
+                .is_some_and(|s| s == b". ")
+        {
+            count += 1;
+        }
+    }
+    count
+}
+
 fn check_agents_md_budget(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     if rel != "AGENTS.md" {
         return;
     }
     let line_count = text.lines().count();
     let byte_count = text.len();
-    if line_count > AGENTS_MD_MAX_LINES || byte_count > AGENTS_MD_MAX_BYTES {
+    let invariant_count = count_core_invariants(text);
+    if line_count > AGENTS_MD_MAX_LINES
+        || byte_count > AGENTS_MD_MAX_BYTES
+        || invariant_count > AGENTS_MD_MAX_INVARIANTS
+    {
         findings.push(Finding::error(
             rel,
             1,
             "agents-md-budget",
             format!(
-                "AGENTS.md exceeds budget ({line_count} lines, {byte_count} bytes; limit <= {AGENTS_MD_MAX_LINES} lines and <= {AGENTS_MD_MAX_BYTES} bytes)."
+                "AGENTS.md exceeds budget ({line_count} lines, {byte_count} bytes, {invariant_count} invariants; limit <= {AGENTS_MD_MAX_LINES} lines, <= {AGENTS_MD_MAX_BYTES} bytes, and <= {AGENTS_MD_MAX_INVARIANTS} invariants)."
             ),
             "Keep AGENTS.md concise (see AGENTS.md header) and move detailed rationale or procedures into `docs/*.md` or `.agents/skills/*/SKILL.md`.",
         ));

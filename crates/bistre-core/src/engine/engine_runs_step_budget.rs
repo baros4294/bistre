@@ -2,7 +2,7 @@
 
 use bistre_protocol::{BistreError, MoneyMicros, NodeRecord, SpendPurpose, TrustPreset};
 
-use super::engine_runs::DurableRun;
+use super::engine_runs::{DurableRun, StepStreamPrefs};
 use super::engine_runs_step::LoadedStep;
 use crate::agent_tools::ActiveToolCatalog;
 use crate::provider_prefs::ProviderAdvancedPrefs;
@@ -11,6 +11,10 @@ use crate::turn_context::{PromptBudget, reserve_paid_request};
 use crate::wallet::{SpendReservation, estimate_preflight_surcharge};
 
 impl DurableRun<'_> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Exact token lookup takes the step's prepared prompt, tools, and precomputed stream prefs."
+    )]
     pub(super) fn cached_exact_step_tokens(
         &self,
         prov_adv: &ProviderAdvancedPrefs,
@@ -19,12 +23,12 @@ impl DurableRun<'_> {
         tools_wire: &[serde_json::Value],
         replay_ctx: &ReplayContext,
         store_enabled: bool,
+        stream_prefs: &StepStreamPrefs,
     ) -> Option<u64> {
         if self.services.exact_token_cache.is_empty() {
             return None;
         }
         let tools_on = tool_catalog.trust_preset != TrustPreset::Off;
-        let capped = crate::turn_context::spending_capped(self.storage, self.thread_id);
         let opts = crate::providers::StreamRequestOptions {
             replay_ctx: Some(replay_ctx),
             tools_wire: (!tools_wire.is_empty()).then_some(tools_wire),
@@ -38,18 +42,13 @@ impl DurableRun<'_> {
             extra_headers: loaded.overrides.headers.clone(),
             extra_body_fields: loaded.overrides.body_fields.clone(),
             reads: self.reads,
-            provider_tools: crate::turn_context::provider_tools_on(
-                self.storage,
-                self.thread_id,
-                prov_adv,
-                tools_on,
-            ),
+            provider_tools: stream_prefs.provider_tools,
             paid_tools: crate::paid_tools::paid_tools(
                 prov_adv,
                 self.provider.dialect,
                 self.model_rates.as_ref(),
                 tools_on,
-                capped,
+                stream_prefs.spending_capped,
             ),
             model_supports_reasoning: self.model_rates.as_ref().and_then(|r| r.reasoning),
             model_max_output: self.model_rates.as_ref().and_then(|r| r.max_output_tokens),
@@ -73,6 +72,7 @@ impl DurableRun<'_> {
         history: &[NodeRecord],
         tool_catalog: &ActiveToolCatalog,
         (branch_tokens, schema_tokens): (u64, u64),
+        spending_capped: bool,
     ) -> Result<
         (Option<SpendReservation>, Option<SpendReservation>, u64),
         (BistreError, Option<String>),
@@ -93,8 +93,12 @@ impl DurableRun<'_> {
         )
         .await;
         let (base_res, base_est) = self.map_fatal(res, true)?;
-        let surcharge_res =
-            self.reserve_preflight_surcharge(prov_adv, tool_catalog, schema_tokens)?;
+        let surcharge_res = self.reserve_preflight_surcharge(
+            prov_adv,
+            tool_catalog,
+            schema_tokens,
+            spending_capped,
+        )?;
         Ok((
             Some(base_res),
             surcharge_res,
@@ -107,6 +111,7 @@ impl DurableRun<'_> {
         prov_adv: &ProviderAdvancedPrefs,
         tool_catalog: &ActiveToolCatalog,
         schema_tokens: u64,
+        spending_capped: bool,
     ) -> Result<Option<SpendReservation>, (BistreError, Option<String>)> {
         let Some(rates) = self.model_rates.as_ref() else {
             return Ok(None);
@@ -116,7 +121,7 @@ impl DurableRun<'_> {
             self.provider.dialect,
             Some(rates),
             tool_catalog.trust_preset != TrustPreset::Off,
-            crate::turn_context::spending_capped(self.storage, self.thread_id),
+            spending_capped,
         );
         // `reserve_paid_request` already applied `tier_reserve_bps(service_tier)` to base input tokens.
         let surcharge = estimate_preflight_surcharge(

@@ -1,0 +1,91 @@
+//! Doc and skill mandate parity checks for `bistre-tool`.
+//!
+//! Verifies that core engineering and UI/UX mandates (masterpiece craft over timid
+//! incremental tweaks, show-don't-tell UI/UX, and unlimited-item scaling via vertical
+//! lists or fuzzy-searchable dropdowns) stay aligned across `SOUL.md`, `AGENTS.md`,
+//! active `docs/*.md`, and all `.agents/skills/*/SKILL.md` files.
+
+use std::path::Path;
+
+use super::collect_doc_files;
+use crate::Finding;
+use crate::io_util::read_string_opt;
+
+const MANDATE_PARITY_RULE: &str = "doc-mandate-parity";
+
+fn is_mandate_parity_doc(rel: &str) -> bool {
+    matches!(rel, "SOUL.md" | "AGENTS.md")
+        || rel.starts_with("docs/")
+        || rel.starts_with(".agents/skills/")
+}
+
+fn has_masterpiece_mandate(lower: &str) -> bool {
+    let has_masterpiece = lower.contains("masterpiece");
+    let has_bold_replacement = lower.contains("timid")
+        || lower.contains("from-scratch")
+        || lower.contains("from scratch")
+        || lower.contains("replace weak layers")
+        || lower.contains("replace a weak");
+    has_masterpiece && has_bold_replacement
+}
+
+fn has_show_dont_tell_mandate(lower: &str) -> bool {
+    lower.contains("show-don't-tell") || lower.contains("show, don't tell")
+}
+
+fn has_unlimited_scaling_mandate(lower: &str) -> bool {
+    let has_unlimited = lower.contains("unlimited");
+    let has_vertical_or_fuzzy =
+        lower.contains("vertical") || lower.contains("searchable") || lower.contains("fuzzy");
+    let has_horizontal_rejection = lower.contains("horizontal") || lower.contains("chip");
+    has_unlimited && has_vertical_or_fuzzy && has_horizontal_rejection
+}
+
+/// Checks a single doc or skill body for core mandate alignment.
+pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<Finding>) {
+    if !is_mandate_parity_doc(rel) {
+        return;
+    }
+    let lower = text.to_ascii_lowercase();
+    if !has_masterpiece_mandate(&lower) {
+        findings.push(Finding::error(
+            rel,
+            1,
+            MANDATE_PARITY_RULE,
+            "Document is missing the masterpiece craft mandate (rejecting timid incremental tweaks in favor of bold, from-scratch replacement).",
+            "Align this document with the masterpiece mandate in `SOUL.md` and `AGENTS.md` invariant 3.",
+        ));
+    }
+    if !has_show_dont_tell_mandate(&lower) {
+        findings.push(Finding::error(
+            rel,
+            1,
+            MANDATE_PARITY_RULE,
+            "Document is missing the show-don't-tell UI/UX mandate.",
+            "Align this document with the Show, Don't Tell standard in `SOUL.md`, `AGENTS.md` invariant 4, and `docs/UI_DESIGN.md`.",
+        ));
+    }
+    if !has_unlimited_scaling_mandate(&lower) {
+        findings.push(Finding::error(
+            rel,
+            1,
+            MANDATE_PARITY_RULE,
+            "Document is missing the unlimited-item UI scaling mandate (vertical lists or fuzzy-searchable vertical dropdowns over horizontal item/chip rows).",
+            "Align this document with the Unlimited-Item UI Scaling standard in `SOUL.md`, `AGENTS.md` invariant 4, and `docs/UI_DESIGN.md`.",
+        ));
+    }
+}
+
+/// Verifies core mandate parity across `SOUL.md`, `AGENTS.md`, `docs/*.md`,
+/// and `.agents/skills/*/SKILL.md`.
+pub fn check_doc_mandate_parity(repo_root: &Path, findings: &mut Vec<Finding>) {
+    for rel in collect_doc_files(repo_root) {
+        if !is_mandate_parity_doc(&rel) {
+            continue;
+        }
+        let Some(text) = read_string_opt(&repo_root.join(&rel)) else {
+            continue;
+        };
+        scan_doc_mandate_parity(&rel, &text, findings);
+    }
+}

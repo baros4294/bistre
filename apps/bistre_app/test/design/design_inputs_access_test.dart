@@ -293,11 +293,18 @@ void main() {
         final l10n = await pumpFresh(
           tester,
           Center(
-            child: ThinkingControl(value: 'xhigh', onChanged: (_) {}),
+            child: ThinkingControl(
+              value: 'xhigh',
+              compact: true,
+              onChanged: (_) {},
+            ),
           ),
           size: const Size(1280, 760),
           settle: true,
         );
+        final fullLabel = l10n.t(L10nKey.chatThinkingChip, {
+          'level': thinkingDisplayLabel(l10n, 'xhigh'),
+        });
         final center = tester.getCenter(find.byType(ThinkingControl));
         await mouse.moveTo(center);
         await tester.tapAt(center);
@@ -308,10 +315,10 @@ void main() {
         expect(find.byType(BistreSlider), findsNothing);
         await mouse.moveTo(center);
         await tester.pump(const Duration(milliseconds: 650));
-        expect(find.text(l10n.t(L10nKey.chatThinkingHint)), findsNothing);
+        expect(find.text(fullLabel), findsNothing);
         await mouse.moveTo(center + const Offset(10, 0));
         await tester.pump(const Duration(milliseconds: 650));
-        expect(find.text(l10n.t(L10nKey.chatThinkingHint)), findsOneWidget);
+        expect(find.text(fullLabel), findsOneWidget);
       },
     );
 

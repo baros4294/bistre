@@ -190,3 +190,323 @@ async fn current_thread_stream_wire_prep_offloads_attachment_io_without_starving
     );
     Ok(())
 }
+
+#[cfg(test)]
+fn attachment_history(
+    dir: &Path,
+    name: &str,
+    mime_type: &str,
+    payload: &[u8],
+) -> Result<Vec<bistre_protocol::NodeRecord>, Box<dyn std::error::Error>> {
+    use bistre_protocol::{NodeRecord, NodeRole};
+    use serde_json::json;
+
+    let stored = crate::attachments::store_attachment_bytes(
+        dir,
+        name.to_owned(),
+        mime_type.to_owned(),
+        payload,
+    )?;
+    Ok(vec![NodeRecord {
+        id: format!("n_{name}"),
+        thread_id: format!("t_{name}"),
+        parent_id: None,
+        role: NodeRole::User,
+        content: "Summarize".to_owned(),
+        provider_meta_json: Some(json!({ "attachments": [stored] }).to_string()),
+        created_at_ms: 0,
+    }])
+}
+
+#[tokio::test]
+async fn primary_dispatch_success_never_consumes_or_builds_lazy_fallback()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::HashMap;
+
+    use bistre_protocol::{GenerationParams, ProviderDialect};
+
+    use super::dispatch::{DispatchContext, dispatch_with_context};
+    use super::lifecycle::AtomicStopSignal;
+    use super::stream::{PreparedStream, StreamCompletionRequest};
+    use super::wire_prep::{LazyFallbackBuilder, build_and_record_wire};
+    use crate::attachment_upload::UploadedAttachmentRefs;
+    use crate::privacy_policy::StreamRequestOptions;
+    use crate::test_support::{MockServer, Scripted};
+
+    let dir = tempfile::tempdir()?;
+    let history = attachment_history(
+        dir.path(),
+        "lazy.png",
+        "image/png",
+        b"primary-only attachment bytes",
+    )?;
+    let server = MockServer::start(vec![Scripted::sse(
+        "data: {\"event_type\":\"content.delta\",\"delta\":{\"type\":\"text\",\"text\":\"ok\"}}\n\n",
+    )])
+    .await?;
+    let provider = crate::test_support::provider(ProviderDialect::GoogleGemini, server.base());
+    let keys = crate::test_support::keys(&["k-test"]);
+    let client = crate::providers::build_http_client()?;
+    let options = StreamRequestOptions::default();
+    let cancel_flag = AtomicStopSignal::new();
+    let req = StreamCompletionRequest {
+        client: &client,
+        provider: &provider,
+        keys: &keys,
+        model: "test-chat-model",
+        system_prompt: "",
+        history: &history,
+        gen_params: GenerationParams::default(),
+        data_dir: Some(dir.path()),
+        options: &options,
+        cancel_flag: &cancel_flag,
+    };
+    let prepared = PreparedStream {
+        clean_model: "test-chat-model",
+        base: server.base(),
+        primary_key: "k-test",
+        store_server_state: false,
+        uploaded: UploadedAttachmentRefs::default(),
+        extracted_files: HashMap::new(),
+    };
+    let wire = build_and_record_wire(&req, &prepared, &options).await?;
+    let mut notices = Vec::new();
+    let mut applied_heals = Vec::new();
+    let mut started_at = None;
+    let fallback_builder = LazyFallbackBuilder::new(&req, &prepared, &options);
+    assert!(
+        fallback_builder.is_some(),
+        "gemini should have lazy fallback"
+    );
+    let mut ctx = DispatchContext {
+        client: &client,
+        keys: &keys,
+        request_timeout: None,
+        notices: &mut notices,
+        applied_heals: &mut applied_heals,
+        allow_heal_and_fallback: true,
+        extracted_files: &prepared.extracted_files,
+        started_at_out: &mut started_at,
+        fallback_builder,
+    };
+    let _res = dispatch_with_context(wire, &mut ctx)
+        .await
+        .map_err(super::dispatch::DispatchFailure::into_error)?;
+    assert!(
+        ctx.fallback_builder.is_some(),
+        "lazy fallback builder must stay untouched when primary succeeds"
+    );
+    let seen = server.finish().await;
+    assert_eq!(seen.len(), 1);
+    assert_eq!(
+        seen.first().map(|r| r.path.as_str()),
+        Some("/v1beta/interactions")
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn lazy_fallback_dispatches_gemini_generate_content_with_heal_telemetry()
+-> Result<(), Box<dyn std::error::Error>> {
+    use bistre_protocol::{GenerationParams, ProviderDialect};
+    use serde_json::json;
+
+    use super::lifecycle::AtomicStopSignal;
+    use super::stream::{StreamCompletionRequest, stream_completion};
+    use crate::privacy_policy::StreamRequestOptions;
+    use crate::test_support::{MockServer, Scripted};
+
+    let dir = tempfile::tempdir()?;
+    let payload = b"gemini fallback attachment content";
+    let history = attachment_history(dir.path(), "memo.png", "image/png", payload)?;
+    let expected_b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, payload);
+    let gc_sse = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Gemini fallback ok\"}]},\"finishReason\":\"STOP\"}]}\n\n";
+    let server = MockServer::start(vec![
+        Scripted::json(404, &json!({"error": {"message": "Not Found"}})),
+        Scripted::sse(gc_sse),
+    ])
+    .await?;
+    let provider = crate::test_support::provider(ProviderDialect::GoogleGemini, server.base());
+    let client = crate::providers::build_http_client()?;
+    let keys = crate::test_support::keys(&["k-test"]);
+    let opts = StreamRequestOptions::default();
+    let cancel_flag = AtomicStopSignal::new();
+    let out = stream_completion(
+        StreamCompletionRequest {
+            client: &client,
+            provider: &provider,
+            keys: &keys,
+            model: "test-chat-model",
+            system_prompt: "",
+            history: &history,
+            gen_params: GenerationParams::default(),
+            data_dir: Some(dir.path()),
+            options: &opts,
+            cancel_flag: &cancel_flag,
+        },
+        |_| {},
+        |_| {},
+    )
+    .await?;
+    assert_eq!(out.full_text, "Gemini fallback ok");
+    assert!(
+        out.applied_heals
+            .iter()
+            .any(|h| h == "fallback_gemini_generate_content")
+    );
+    let reqs = server.finish().await;
+    assert_eq!(reqs.len(), 2);
+    assert_eq!(
+        reqs.first().map(|r| r.path.as_str()),
+        Some("/v1beta/interactions")
+    );
+    assert!(reqs.get(1).is_some_and(|r| {
+        r.path.contains(":streamGenerateContent")
+            && String::from_utf8_lossy(&r.body).contains(&expected_b64)
+    }));
+    Ok(())
+}
+
+#[tokio::test]
+async fn lazy_fallback_dispatches_openai_custom_base_chat_completions_downgrade()
+-> Result<(), Box<dyn std::error::Error>> {
+    use bistre_protocol::{GenerationParams, ProviderDialect};
+    use serde_json::json;
+
+    use super::lifecycle::AtomicStopSignal;
+    use super::stream::{StreamCompletionRequest, stream_completion};
+    use crate::privacy_policy::StreamRequestOptions;
+    use crate::test_support::{MockServer, Scripted};
+
+    let dir = tempfile::tempdir()?;
+    let history = attachment_history(
+        dir.path(),
+        "oai.txt",
+        "text/plain",
+        b"openai fallback content",
+    )?;
+    let chat_sse = "data: {\"choices\":[{\"delta\":{\"content\":\"Chat fallback ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+    let server = MockServer::start(vec![
+        Scripted::json(404, &json!({"error": {"message": "Not Found"}})),
+        Scripted::sse(chat_sse),
+    ])
+    .await?;
+    let base = format!("{}/v1", server.base());
+    let provider = crate::test_support::provider(ProviderDialect::OpenAi, &base);
+    let client = crate::providers::build_http_client()?;
+    let keys = crate::test_support::keys(&["k-test"]);
+    let opts = StreamRequestOptions::default();
+    let cancel_flag = AtomicStopSignal::new();
+    let out = stream_completion(
+        StreamCompletionRequest {
+            client: &client,
+            provider: &provider,
+            keys: &keys,
+            model: "test-chat-model",
+            system_prompt: "",
+            history: &history,
+            gen_params: GenerationParams::default(),
+            data_dir: Some(dir.path()),
+            options: &opts,
+            cancel_flag: &cancel_flag,
+        },
+        |_| {},
+        |_| {},
+    )
+    .await?;
+    assert_eq!(out.full_text, "Chat fallback ok");
+    let reqs = server.finish().await;
+    assert_eq!(reqs.len(), 2);
+    assert_eq!(reqs.first().map(|r| r.path.as_str()), Some("/v1/responses"));
+    assert_eq!(
+        reqs.get(1).map(|r| r.path.as_str()),
+        Some("/v1/chat/completions")
+    );
+    assert!(
+        reqs.get(1)
+            .is_some_and(|r| String::from_utf8_lossy(&r.body).contains("\"messages\""))
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn current_thread_lazy_fallback_builder_offloads_attachment_io_without_starving_worker()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use bistre_protocol::{GenerationParams, ProviderDialect};
+
+    use super::lifecycle::AtomicStopSignal;
+    use super::stream::{PreparedStream, StreamCompletionRequest};
+    use super::wire_prep::LazyFallbackBuilder;
+    use crate::attachment_upload::UploadedAttachmentRefs;
+    use crate::privacy_policy::StreamRequestOptions;
+
+    let dir = tempfile::tempdir()?;
+    let payload = b"lazy fallback offloaded payload";
+    let history = attachment_history(dir.path(), "fallback_offload.png", "image/png", payload)?;
+    let provider = crate::test_support::provider(
+        ProviderDialect::GoogleGemini,
+        "https://generativelanguage.googleapis.com",
+    );
+    let keys = crate::test_support::keys(&["k-test"]);
+    let client = crate::providers::build_http_client()?;
+    let options = StreamRequestOptions::default();
+    let cancel_flag = AtomicStopSignal::new();
+    let req = StreamCompletionRequest {
+        client: &client,
+        provider: &provider,
+        keys: &keys,
+        model: "test-chat-model",
+        system_prompt: "",
+        history: &history,
+        gen_params: GenerationParams::default(),
+        data_dir: Some(dir.path()),
+        options: &options,
+        cancel_flag: &cancel_flag,
+    };
+    let prepared = PreparedStream {
+        clean_model: "test-chat-model",
+        base: "https://generativelanguage.googleapis.com",
+        primary_key: "k-test",
+        store_server_state: false,
+        uploaded: UploadedAttachmentRefs::default(),
+        extracted_files: HashMap::new(),
+    };
+    let builder = LazyFallbackBuilder::new(&req, &prepared, &options)
+        .ok_or("expected lazy fallback builder for Gemini")?;
+
+    let done = Arc::new(AtomicBool::new(false));
+    let ticks = Arc::new(AtomicUsize::new(0));
+    let t_done = Arc::clone(&done);
+    let t_ticks = Arc::clone(&ticks);
+    let ticker = tokio::spawn(async move {
+        while !t_done.load(Ordering::Relaxed) {
+            tokio::task::yield_now().await;
+            t_ticks.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+
+    let fallback = builder
+        .build()
+        .await?
+        .ok_or("expected Gemini generateContent fallback wire")?;
+    done.store(true, Ordering::Relaxed);
+    ticker.await?;
+
+    let expected_b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, payload);
+    assert!(fallback.url.contains(":streamGenerateContent"));
+    assert!(
+        fallback
+            .body
+            .as_ref()
+            .is_some_and(|b| b.to_string().contains(&expected_b64))
+    );
+    assert!(
+        ticks.load(Ordering::Relaxed) >= 1,
+        "concurrent async task must make progress during offloaded lazy fallback build"
+    );
+    Ok(())
+}
