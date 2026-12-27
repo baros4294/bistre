@@ -135,7 +135,7 @@ impl StorageHandle {
     /// Resets all non-provider user settings to factory defaults in one transaction while
     /// keeping chat history and configured provider profiles/keys intact.
     pub fn reset_user_settings_tables(&self) -> BistreResult<AppSettings> {
-        const RESET_SQL: &str = "DELETE FROM kv_meta WHERE key IN ('settings.ui_prefs','settings.default_models','settings.history_message_limit','settings.media_options','settings.prompt_presets','agent.web_search','agent.tool_permissions','agent.mcp_servers','agent.workspace_root','agent.workspace_folders','user.avatar_path') OR key LIKE 'assistant_greeting:%' OR key LIKE 'assistant.tools:%' OR key LIKE 'mcp.tools_cache:%' OR key LIKE 'mcp.http_era:%'; DELETE FROM memory_entries; DELETE FROM cron_jobs;";
+        const RESET_SQL: &str = "DELETE FROM kv_meta WHERE key IN ('settings.ui_prefs','settings.default_models','settings.history_message_limit','settings.media_options','agent.web_search','agent.tool_permissions','agent.mcp_servers','agent.workspace_root','agent.workspace_folders','user.avatar_path') OR key LIKE 'assistant_greeting:%' OR key LIKE 'assistant.tools:%' OR key LIKE 'mcp.tools_cache:%' OR key LIKE 'mcp.http_era:%'; DELETE FROM memory_entries; DELETE FROM cron_jobs;";
         let mut defaults = AppSettings::default();
         match self.load_settings() {
             Ok(cur) => {

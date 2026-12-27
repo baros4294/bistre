@@ -138,7 +138,6 @@ pub(crate) fn write_settings(w: &mut BinWriter<'_>, s: &AppSettings) -> BistreRe
     w.write_str(&s.user_avatar_path)?;
     w.write_bool(s.android_keep_ready);
     write_strings(w, &s.disabled_thinking_levels)?;
-    w.write_str(&s.prompt_presets_json)?;
     w.write_bool(s.mask_window_title_and_notifications);
     Ok(())
 }
@@ -184,7 +183,6 @@ pub(crate) fn read_settings(r: &mut BinReader<'_>) -> BistreResult<AppSettings> 
         user_avatar_path: r.read_string()?,
         android_keep_ready: r.read_bool()?,
         disabled_thinking_levels: read_strings(r)?,
-        prompt_presets_json: r.read_string()?,
         mask_window_title_and_notifications: r.read_bool()?,
     })
 }

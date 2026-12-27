@@ -9,7 +9,6 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
-import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -22,7 +21,6 @@ import '../support/design_fixtures.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 import 'plan_mode_test_cases.dart';
-import 'prompt_library_guards_test_cases.dart';
 
 Finder _composerInput() => find.descendant(
   of: find.byKey(const Key('composer_input')),
@@ -666,25 +664,6 @@ void main() {
     });
   });
 
-  test(
-    'promptMatchesQuery matches title, tags, body, and fuzzy subsequences',
-    () {
-      const sample = EnginePromptTemplate(
-        id: 'p1',
-        title: 'Architecture Review',
-        body: 'Audit lock contention and tail latency',
-        tags: <String>['rust', 'perf'],
-      );
-      expect(promptMatchesQuery(sample, ''), isTrue);
-      expect(promptMatchesQuery(sample, 'arch'), isTrue);
-      expect(promptMatchesQuery(sample, 'arcrv'), isTrue);
-      expect(promptMatchesQuery(sample, 'rust'), isTrue);
-      expect(promptMatchesQuery(sample, 'latency'), isTrue);
-      expect(promptMatchesQuery(sample, 'tltncy'), isTrue);
-      expect(promptMatchesQuery(sample, 'python'), isFalse);
-    },
-  );
-
   testWidgets(
     'mid-run attachment-only Queue and Steer Now work across desktop and phone',
     (t) async {
@@ -863,5 +842,4 @@ void main() {
   );
 
   registerPlanModeTests();
-  registerPromptLibraryGuardsTests();
 }

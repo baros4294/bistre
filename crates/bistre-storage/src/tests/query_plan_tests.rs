@@ -1210,19 +1210,6 @@ fn harness_prompt_split_queries_use_indexes() -> TestResult {
 
     let active_plan = explain_plan(&conn, harness::LIST_AGENT_RUNS_ACTIVE_SQL, params![20_i64])?;
     assert!(!has_full_table_scan(&active_plan, "agent_runs"));
-
-    for sql in [
-        prompt_repo::LIST_PROMPTS_BY_SCOPE_VISIBLE_SQL,
-        prompt_repo::LIST_PROMPTS_BY_SCOPE_ALL_SQL,
-    ] {
-        let plan = explain_plan(&conn, sql, params!["user"])?;
-        assert!(
-            plan.iter()
-                .any(|l| l.contains("SEARCH prompt_templates USING INDEX idx_prompt_templates_")),
-            "scoped list_prompt_templates plan: {plan:?}"
-        );
-        assert!(!has_full_table_scan(&plan, "prompt_templates"));
-    }
     Ok(())
 }
 

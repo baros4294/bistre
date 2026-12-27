@@ -23,7 +23,6 @@ import 'composer_toolbar_layout.dart';
 import 'composer_trigger_menu.dart';
 import 'context_gauge_ring.dart';
 import 'media_options_control.dart';
-import 'prompt_library_ops.dart';
 import 'thinking_control.dart';
 
 export 'composer_slash_commands.dart'
@@ -451,11 +450,6 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
       ),
     );
   }
-  if (isSlash) {
-    inputs.addAll(
-      buildPromptActionInputs(l10n: l10n, prompts: ctrl.userPromptTemplates),
-    );
-  }
   final proj = queryActionStream(
     trigger: isSlash ? 'slash' : 'mention',
     query: query,
@@ -463,14 +457,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
   );
   return <ComposerTriggerItem>[
     for (final item in proj.items)
-      byId[item.id] ??
-          ComposerTriggerItem(
-            token: item.token,
-            label: item.label,
-            description: item.description,
-            icon: BistreUiIcon.bookOpen,
-            badge: item.badge.isEmpty ? null : item.badge,
-          ),
+      if (byId[item.id] case final candidate?) candidate,
   ];
 }
 
