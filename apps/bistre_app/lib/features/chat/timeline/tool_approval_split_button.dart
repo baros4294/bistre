@@ -16,11 +16,13 @@ class ApproveScopeItem {
     required this.key,
     required this.label,
     required this.onSelect,
+    this.icon,
     this.shortcutHint,
   });
 
   final Key key;
   final String label;
+  final BistreUiIcon? icon;
   final String? shortcutHint;
   final VoidCallback onSelect;
 }
@@ -202,10 +204,17 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
                 : null,
           ),
           child: BistreSpacing.xy(8, 7).pad(
-            BistreIcon(
-              _open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
-              size: 13,
-              color: fg,
+            RepaintBoundary(
+              child: AnimatedRotation(
+                turns: _open ? 0.5 : 0.0,
+                curve: BistreMotion.easeOut,
+                duration: BistreMotion.overlayDuration(context),
+                child: BistreIcon(
+                  BistreUiIcon.chevronDown,
+                  size: 13,
+                  color: fg,
+                ),
+              ),
             ),
           ),
         );
@@ -290,6 +299,11 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
         child: BistreSpacing.xy(10, 8).pad(
           bistreRow(
             [
+              if (item.icon case final icon?)
+                icon.glyph(
+                  13,
+                  highlighted ? theme.accentBrass : theme.inkMuted,
+                ),
               InkText.compact(
                 item.label,
                 color: theme.inkPrimary,

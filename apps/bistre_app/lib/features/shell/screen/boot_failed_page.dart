@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -130,73 +131,84 @@ class _BootFailedPageState extends State<BootFailedPage> {
               child: Center(
                 child: const EdgeInsetsDirectional.all(BistreSpacing.s16)
                     .pad(
-                      FolioSurface(
-                        tone: FolioTone.elevated,
-                        borderRadius: BistreRadius.r14,
-                        boxShadow: theme.cardShadow,
-                        padding: const EdgeInsetsDirectional.all(
-                          BistreSpacing.s24,
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            bistrePanel(
-                              BistreHsv.blendOver(
-                                theme.statusErr.withValues(
-                                  alpha: theme.isDark ? 0.16 : 0.10,
-                                ),
-                                theme.bgElevated,
-                              ),
-                              radius: BistreRadius.surface,
-                              padding: const EdgeInsetsDirectional.all(
-                                BistreSpacing.s12,
-                              ),
-                              child: BistreIcon(
-                                BistreUiIcon.shield,
-                                size: 20,
-                                color: theme.statusErr,
-                              ),
-                            ),
-                            const SizedBox(height: BistreSpacing.s12),
-                            Semantics(
-                              liveRegion: true,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                spacing: BistreSpacing.s8,
-                                children: [
-                                  InkText.title(
-                                    l10n.t(L10nKey.bootFailed),
-                                    textAlign: TextAlign.center,
+                      FolioFadeSlide(
+                        beginOffset: const Offset(0, 0.03),
+                        fade: true,
+                        child: bistrePanel(
+                          theme.bgElevated,
+                          radius: BistreRadius.sheet,
+                          border: theme.reducedEffects
+                              ? theme.borderControl
+                              : theme.borderHairline,
+                          padding: const EdgeInsetsDirectional.all(
+                            BistreSpacing.s24,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              bistrePanel(
+                                BistreHsv.blendOver(
+                                  theme.statusErr.withValues(
+                                    alpha: theme.isDark ? 0.16 : 0.10,
                                   ),
-                                  if (detail != null) cap(detail),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: BistreSpacing.s16),
-                            _buildActions(l10n, dataDir),
-                            const SizedBox(height: BistreSpacing.s16),
-                            cap(
-                              l10n.t(L10nKey.bootSupportHint),
-                              theme.inkSecondary,
-                            ),
-                            const SizedBox(height: 4),
-                            BistreInteractive(
-                              link: true,
-                              semanticsLabel: l10n.t(L10nKey.bootSupportLink),
-                              onTap: () => unawaited(
-                                BistreDesktopHost.openWebLink(
-                                  BootFailedPage.supportUrl,
+                                  theme.bgElevated,
+                                ),
+                                radius: BistreRadius.surface,
+                                border: theme.reducedEffects
+                                    ? theme.borderControl
+                                    : theme.statusErr.withValues(
+                                        alpha: theme.isDark ? 0.30 : 0.20,
+                                      ),
+                                padding: const EdgeInsetsDirectional.all(
+                                  BistreSpacing.s12,
+                                ),
+                                child: BistreIcon(
+                                  BistreUiIcon.shield,
+                                  size: 20,
+                                  color: theme.statusErr,
                                 ),
                               ),
-                              builder: (_, _, _) =>
-                                  const EdgeInsetsDirectional.all(4).pad(
-                                    cap(
-                                      l10n.t(L10nKey.bootSupportLink),
-                                      theme.accentBrass,
+                              const SizedBox(height: BistreSpacing.s12),
+                              Semantics(
+                                liveRegion: true,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  spacing: BistreSpacing.s8,
+                                  children: [
+                                    InkText.title(
+                                      l10n.t(L10nKey.bootFailed),
+                                      textAlign: TextAlign.center,
                                     ),
+                                    if (detail != null) cap(detail),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: BistreSpacing.s16),
+                              _buildActions(l10n, dataDir),
+                              const SizedBox(height: BistreSpacing.s16),
+                              cap(
+                                l10n.t(L10nKey.bootSupportHint),
+                                theme.inkSecondary,
+                              ),
+                              const SizedBox(height: 4),
+                              BistreInteractive(
+                                link: true,
+                                semanticsLabel: l10n.t(L10nKey.bootSupportLink),
+                                onTap: () => unawaited(
+                                  BistreDesktopHost.openWebLink(
+                                    BootFailedPage.supportUrl,
                                   ),
-                            ),
-                          ],
+                                ),
+                                builder: (_, _, _) =>
+                                    const EdgeInsetsDirectional.all(4).pad(
+                                      cap(
+                                        l10n.t(L10nKey.bootSupportLink),
+                                        theme.accentBrass,
+                                      ),
+                                    ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     )

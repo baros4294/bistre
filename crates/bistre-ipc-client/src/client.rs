@@ -293,6 +293,7 @@ pub async fn probe_daemon_alive(endpoint: &str) -> bool {
         request_id: 1,
         method: "health".to_owned(),
         params: Box::default(),
+        binary_body: None,
     };
     send_daemon_rpc_probe(endpoint, req, IPC_FRAME_TIMEOUT)
         .await
@@ -308,6 +309,7 @@ pub async fn request_daemon_shutdown(endpoint: &str) -> BistreResult<()> {
         request_id: 0,
         method: DAEMON_SHUTDOWN.to_owned(),
         params: Box::default(),
+        binary_body: None,
     };
     let resp = send_daemon_rpc(endpoint, req, IPC_FRAME_TIMEOUT).await?;
     if let Some(err) = resp.error {
@@ -345,6 +347,7 @@ mod pipe_tests {
                 request_id: 7,
                 method: "ping".to_owned(),
                 params: Box::default(),
+                binary_body: None,
             },
             IPC_REPLY_TIMEOUT,
         )

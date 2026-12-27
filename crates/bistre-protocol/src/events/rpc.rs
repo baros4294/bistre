@@ -79,12 +79,13 @@ pub struct EventStreamCursor {
 }
 
 /// Current local IPC wire protocol version exchanged in every daemon RPC and event frame.
-/// Version 3 uses compact binary wire framing (`bistre_protocol::binary_ipc`).
+/// Version 4 uses compact binary wire framing (`bistre_protocol::binary_ipc`) including native
+/// raw-byte request bodies (`FrameKind::RpcRequestBin`) and binary blob/clipboard responses.
 /// Older daemons fail closed with immediate protocol mismatch handling.
-pub const IPC_PROTOCOL_VERSION: u32 = 3;
+pub const IPC_PROTOCOL_VERSION: u32 = 4;
 
 /// One call from `LocalIpcEngine` to `bistre-daemon`: an `EngineClient` method by name, with its
-/// arguments as a JSON array in parameter order.
+/// arguments as a JSON array in parameter order and an optional raw binary body.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DaemonRpcRequest {
     #[serde(default)]
@@ -93,6 +94,8 @@ pub struct DaemonRpcRequest {
     pub method: String,
     #[serde(default)]
     pub params: Box<serde_json::value::RawValue>,
+    #[serde(skip)]
+    pub binary_body: Option<Vec<u8>>,
 }
 
 impl PartialEq for DaemonRpcRequest {
@@ -101,6 +104,7 @@ impl PartialEq for DaemonRpcRequest {
             && self.request_id == other.request_id
             && self.method == other.method
             && self.params.get() == other.params.get()
+            && self.binary_body == other.binary_body
     }
 }
 

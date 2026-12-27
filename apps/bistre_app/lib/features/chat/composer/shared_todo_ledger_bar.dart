@@ -51,6 +51,7 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
     final allDone = total > 0 && done == total;
     final progress = total > 0 ? (done / total).clamp(0.0, 1.0) : 0.0;
     final statusColor = allDone ? theme.statusOk : theme.accentBrass;
+    final progressColor = allDone ? theme.statusOk : theme.accentWax;
     final countArgs = <String, Object>{'done': done, 'total': total};
     final countFill = allDone
         ? BistreHsv.blendOver(
@@ -128,8 +129,11 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
               const SizedBox(height: 7),
               _TodoAnimatedProgressBar(
                 progress: progress,
-                color: statusColor,
-                trackColor: theme.borderHairline.withValues(alpha: 0.8),
+                color: progressColor,
+                trackColor: theme.contextRingTrack,
+                trackBorderColor: theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline,
                 reduceMotionOverride: widget.reduceMotionOverride,
               ),
             ]),
@@ -355,11 +359,12 @@ class _TodoAnimatedProgressBar extends StatefulWidget {
     required this.progress,
     required this.color,
     required this.trackColor,
+    required this.trackBorderColor,
     required this.reduceMotionOverride,
   });
 
   final double progress;
-  final Color color, trackColor;
+  final Color color, trackColor, trackBorderColor;
   final bool reduceMotionOverride;
 
   @override
@@ -407,17 +412,18 @@ class _TodoAnimatedProgressBarState extends State<_TodoAnimatedProgressBar>
   Widget build(BuildContext context) {
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     return SizedBox(
-      height: 4,
+      height: 6,
       width: double.infinity,
       child: RepaintBoundary(
         child: CustomPaint(
           key: const Key('shared_todo_progress_bar'),
-          painter: _TodoProgressPainter(
+          painter: TodoProgressPainter(
             animation: _ctrl,
             from: _from,
             to: _to,
             color: widget.color,
             trackColor: widget.trackColor,
+            trackBorderColor: widget.trackBorderColor,
             isRtl: isRtl,
           ),
         ),
@@ -426,34 +432,48 @@ class _TodoAnimatedProgressBarState extends State<_TodoAnimatedProgressBar>
   }
 }
 
-class _TodoProgressPainter extends CustomPainter {
-  _TodoProgressPainter({
+/// Custom painter for the Shared Todo Ledger progress bar (visible for testing).
+@visibleForTesting
+class TodoProgressPainter extends CustomPainter {
+  TodoProgressPainter({
     required this.animation,
     required this.from,
     required this.to,
     required this.color,
     required this.trackColor,
+    required this.trackBorderColor,
     required this.isRtl,
   }) : super(repaint: animation);
 
   final Animation<double> animation;
   final double from, to;
-  final Color color, trackColor;
+  final Color color, trackColor, trackBorderColor;
   final bool isRtl;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (!size.isFinite || size.isEmpty) return;
     final radius = Radius.circular(size.height * 0.5);
+    final trackRect = Offset.zero & size;
     canvas.drawRRect(
-      RRect.fromRectAndRadius(Offset.zero & size, radius),
+      RRect.fromRectAndRadius(trackRect, radius),
       Paint()..color = trackColor,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(trackRect.deflate(0.5), radius),
+      Paint()
+        ..color = trackBorderColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0,
     );
     final frac =
         (from + (to - from) * BistreMotion.easeOut.transform(animation.value))
             .clamp(0.0, 1.0);
     if (frac <= 0.0) return;
-    final fillW = math.max(size.height, size.width * frac);
+    final fillW = math.min(
+      size.width,
+      math.max(size.height, size.width * frac),
+    );
     final left = isRtl ? size.width - fillW : 0.0;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
@@ -465,11 +485,12 @@ class _TodoProgressPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_TodoProgressPainter old) =>
+  bool shouldRepaint(TodoProgressPainter old) =>
       old.from != from ||
       old.to != to ||
       old.color != color ||
       old.trackColor != trackColor ||
+      old.trackBorderColor != trackBorderColor ||
       old.isRtl != isRtl ||
       old.animation != animation;
 }
