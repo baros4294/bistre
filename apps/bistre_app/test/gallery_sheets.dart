@@ -9,6 +9,7 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_asides.dart';
 import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
 import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
+import 'package:bistre_app/features/chat/markdown/syntax_specimen.dart';
 import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
@@ -201,18 +202,23 @@ Widget _presetSyntaxTile(String presetId, String syntaxId) {
     themeId: presetId,
     syntaxThemeId: syntaxId,
   );
+  final modeLabel = theme.isDark ? 'dark' : 'light';
   return BistreTheme(
     data: theme,
     child: DecoratedBox(
       decoration: BoxDecoration(
         color: theme.bgCanvas,
-        border: Border.all(color: theme.borderHairline),
+        border: Border.all(
+          color: theme.reducedEffects
+              ? theme.borderControl
+              : theme.borderHairline,
+        ),
         borderRadius: BistreRadius.card,
       ),
       child: Padding(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(14),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
@@ -220,33 +226,24 @@ Widget _presetSyntaxTile(String presetId, String syntaxId) {
                   child: InkText(
                     '$presetId · $syntaxId',
                     role: InkTextRole.captionMeta,
+                    color: theme.inkPrimary,
+                    fontWeight: FontWeight.w600,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                WaxSealBadge(label: theme.isDark ? 'DARK' : 'LIGHT'),
+                InkText.caption(
+                  modeLabel,
+                  color: theme.inkMuted,
+                  fontWeight: FontWeight.w500,
+                ),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 10),
             Expanded(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: theme.codeCardSurface,
-                  borderRadius: BistreRadius.surface,
-                  border: Border.all(color: theme.borderHairline),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: SingleChildScrollView(
-                    child: Text.rich(
-                      highlightCodeSpans(
-                        _kSyntaxSample,
-                        theme,
-                        language: 'rust',
-                      ),
-                    ),
-                  ),
-                ),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: BistreSyntaxSpecimen(metaLabel: syntaxId),
               ),
             ),
           ],
