@@ -180,7 +180,7 @@ pub(super) fn agent_sleep_section(s: &AppSettings) -> SettingSection {
                 tab: g,
                 sec,
                 label: "settings.sleep.keep_awake",
-                desc: Some("settings.sleep.section_subtitle"),
+                desc: None,
                 platform: SettingPlatform::All,
                 verb: None,
             },

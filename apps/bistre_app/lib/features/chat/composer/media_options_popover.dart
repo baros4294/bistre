@@ -145,8 +145,6 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           MediaControlKind.video => _buildVideoControls(),
           MediaControlKind.audio => _buildAudioControls(),
         },
-        const SizedBox(height: BistreSpacing.s8),
-        InkText.caption(_l10n.t(L10nKey.chatMediaHint)),
       ]),
     );
   }
@@ -494,19 +492,12 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
           bistreWrap([
             InkChip(
               label: _l10n.t(L10nKey.chatMediaDefault),
-              tooltip: _l10n.t(L10nKey.chatMediaDefaultHint, {
-                'option': optionLabel,
-              }),
               selected: chosen == null,
               onSelected: () => onSelect(null),
             ),
             for (final c in choices)
               InkChip(
                 label: fmt(c),
-                tooltip: _l10n.t(L10nKey.chatMediaChoiceHint, {
-                  'option': optionLabel,
-                  'value': fmt(c),
-                }),
                 leading: leading?.call(c),
                 selected: c == chosen,
                 onSelected: () => onSelect(c),

@@ -41,6 +41,14 @@ Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreTh
 - Settings: every user setting is clickable in the Settings UI (no manual config edits) so options stay discoverable on desktop and mobile, with 2-step List → Detail on phone (< 720 dp), vertical drill-down rows without nested bordered cards, and at most one primary CTA per section. Never bundle unrelated UI items, menus, or settings with `&` or `and` so every control keeps one unambiguous purpose for users and screen readers.
 - Chat layout: Living Folio single-pane reading stream in a centered reading column with configurable reading width and chat density. Forked turns support inline DAG time-travel directly inside the Living Folio: sibling branch switching (`< 1 / 2 >`) and an inline side-by-side branch comparison card (`InlineBranchCompareCard`, projected by `bistre-protocol::branch_compare`) that splits side-by-side at `>= 620 dp` (`BistreBreakpoints.splitDiffMin`) and stacks cleanly on 320 dp phone viewports or 200% text scale. `@` mentions, `/` slash commands, and the Command Palette share one Rust-indexed action stream (`bistre-protocol::action_stream`) with unified trigger-prefix routing, fuzzy ranking, and keyboard listbox navigation. Every UI/UX PR must include actual screenshots and updated Linux gallery goldens (`just test-goldens`) because visual layout, contrast, RTL, and 200% text regressions cannot be verified by unit tests alone.
 
+## Show, Don't Tell
+
+Communicate state, hierarchy, and actions visually rather than with explanatory prose:
+
+- Prefer layout, whitespace, typography weight/contrast, semantic icons, and live visual state over subtitles, captions, or callouts.
+- Strip subtitles, helper labels, captions, badges, callouts, empty-state filler, and tooltips that merely restate what is already visible on screen (for example, explaining a toggle whose label and state are already clear, describing an empty list whose creation controls sit directly above it, narrating form fields right below a heading, or repeating a heading's noun in its subtitle).
+- Keep text only when it is intentional and genuinely helpful: non-obvious constraints or syntax, side effects, security or privacy guarantees, irreversible or destructive consequences, keyboard shortcuts, concrete next steps, and accessibility semantics (`Semantics` labels and hints).
+
 ## Unlimited-Item UI Scaling and Fuzzy Search
 
 Every UI selector in Bistre must be built for unlimited items:
