@@ -222,8 +222,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
       final baseFg = widget.color ?? theme.inkSecondary;
       final fg = enabled ? baseFg : baseFg.withValues(alpha: baseFg.a * 0.40);
       final glyph = _buildGlyph(fg);
-      return TapTargetExpander(
-        minSize: minTapTarget,
+      return AdaptiveTapTarget(
         child: SizedBox.square(
           dimension: widget.dimension * iconScaleOf(context),
           child: MouseRegion(
@@ -265,8 +264,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
     // Every icon button names itself on hover via `HoverHint`.
     // Keeping `SizedBox.square` outside the hover/press wrappers makes the fixed button a
     // relayout boundary so sibling layout changes never re-lay out its subtree.
-    return TapTargetExpander(
-      minSize: minTapTarget,
+    return AdaptiveTapTarget(
       child: SizedBox.square(
         dimension: widget.dimension * iconScaleOf(context),
         child: HoverHint(
