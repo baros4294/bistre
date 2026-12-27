@@ -665,3 +665,99 @@ fn fused_fold_and_project_shares_tail_payloads_and_matches_replay() -> TestResul
     }
     Ok(())
 }
+
+#[test]
+fn preformatted_summary_batch_matches_reference_deterministically() -> TestResult {
+    fn ref_summary(nodes: &[&DagNode], cap: usize) -> String {
+        deterministic_fold_summary(nodes, cap)
+    }
+    fn ref_tokens(node: &DagNode) -> u64 {
+        default_dag_node_tokens(node)
+    }
+    let mut dag_fast = InMemoryDag::new();
+    let mut dag_ref = InMemoryDag::new();
+    let mut parent_fast = None;
+    let mut parent_ref = None;
+    for i in 0..80_usize {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let content = match i % 7 {
+            0 => format!(
+                "  Leading and trailing spaces #{i:03} {}   ",
+                "data ".repeat(16)
+            ),
+            1 => format!(
+                "Quotes \"and\" \\backslashes\\ #{i:03} {}",
+                "word ".repeat(16)
+            ),
+            2 => format!("Embedded\nnewline #{i:03} {}", "line ".repeat(16)),
+            3 => format!("UTF8 日本語テスト #{i:03} {}", "データ ".repeat(12)),
+            4 => format!("short #{i:03}"),
+            _ => format!("Clean ASCII payload #{i:03} {}", "data ".repeat(20)),
+        };
+        let payload = NodePayload::Message {
+            role,
+            content,
+            provider_meta_json: None,
+            sub_run_id: None,
+            legacy_node_id: None,
+        };
+        let node_fast = DagNode::new(
+            "t-parity".to_owned(),
+            parent_fast.into_iter().collect(),
+            payload.clone(),
+            i64::try_from(i).unwrap_or(0),
+        )?;
+        let node_ref = DagNode::new(
+            "t-parity".to_owned(),
+            parent_ref.into_iter().collect(),
+            payload,
+            i64::try_from(i).unwrap_or(0),
+        )?;
+        parent_fast = Some(node_fast.id);
+        parent_ref = Some(node_ref.id);
+        dag_fast.insert(node_fast)?;
+        dag_ref.insert(node_ref)?;
+    }
+    let head_fast = parent_fast.ok_or("head_fast")?;
+    let head_ref = parent_ref.ok_or("head_ref")?;
+    assert_eq!(head_fast, head_ref);
+
+    let budget = FoldBudget::with_recent(512, 160, 2);
+    let req_fast = FoldBranchRequest {
+        thread_id: "t-parity",
+        head_id: &head_fast,
+        budget,
+        pinned_start: None,
+        ref_name: Some("main"),
+        created_at_ms: 900,
+    };
+    let req_ref = FoldBranchRequest {
+        thread_id: "t-parity",
+        head_id: &head_ref,
+        budget,
+        pinned_start: None,
+        ref_name: Some("main"),
+        created_at_ms: 900,
+    };
+    let out_fast = fold_and_project_branch_in_dag(
+        &mut dag_fast,
+        &req_fast,
+        deterministic_fold_summary,
+        default_dag_node_tokens,
+    )?;
+    let out_ref = fold_and_project_branch_in_dag(&mut dag_ref, &req_ref, ref_summary, ref_tokens)?;
+    assert_eq!(out_fast.outcome, out_ref.outcome);
+    if let FoldOutcome::Folded { fold_node_id, .. } = out_fast.outcome {
+        let fast_fold = dag_fast.get(&fold_node_id).ok_or("missing fast fold")?;
+        let ref_fold = dag_ref.get(&fold_node_id).ok_or("missing ref fold")?;
+        fast_fold.verify_id()?;
+        assert_eq!(fast_fold.payload, ref_fold.payload);
+    } else {
+        return Err("expected folded outcome".into());
+    }
+    Ok(())
+}
