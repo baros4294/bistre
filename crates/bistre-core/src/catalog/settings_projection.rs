@@ -36,13 +36,12 @@ fn load_pair(
 
 fn persist_mutation(
     storage: &bistre_storage::StorageHandle,
-    data_dir: &std::path::Path,
     mutation: &SettingMutation,
 ) -> BistreResult<SettingMutationResult> {
     if mutation.id == SettingId::ResetUserSettings {
         let (mut s, mut u) = load_pair(storage)?;
         apply_setting_mutation_in_memory(&mut s, &mut u, mutation)?;
-        let reset = crate::catalog::settings_bundle::reset_user_settings(storage, data_dir)?;
+        let reset = crate::catalog::settings_bundle::reset_user_settings(storage)?;
         let ui_prefs = UiPrefsRecord::default();
         let ui_prefs_json = ui_prefs.to_json_string();
         storage.set_kv_meta(KV_UI_PREFS_KEY.to_owned(), ui_prefs_json.clone())?;
@@ -73,9 +72,8 @@ impl InProcessEngine {
             Ok(project_settings(&settings, &ui_prefs))
         }).await;
         self.apply_setting_mutation(mutation: SettingMutation) -> SettingMutationResult => {
-            let data_dir = self.data_dir.clone();
             let is_reset = mutation.id == SettingId::ResetUserSettings;
-            let res = crate::off_worker::off_worker(&self.storage, move |s| persist_mutation(s, &data_dir, &mutation)).await?;
+            let res = crate::off_worker::off_worker(&self.storage, move |s| persist_mutation(s, &mutation)).await?;
             if is_reset {
                 self.revoke_approvals();
             }

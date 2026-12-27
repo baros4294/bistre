@@ -104,7 +104,7 @@ fn v2_bundle_round_trips_all_non_provider_settings_and_excludes_providers()
     assert_eq!(dst.list_memory_entries(None)?.len(), 1);
 
     // Reset restores defaults while preserving local active provider selection.
-    let reset = reset_user_settings(&dst, dst_dir.path())?;
+    let reset = reset_user_settings(&dst)?;
     assert_eq!(reset.user_display_name, "");
     assert_eq!(reset.active_provider_id, "local_prov");
     assert_eq!(dst.list_memory_entries(None)?.len(), 0);
@@ -689,5 +689,44 @@ fn export_and_import_scrub_unc_paths_including_user_avatar()
     });
     let safe_imported = import_settings_json(&dst, &safe_bundle.to_string(), true)?;
     assert_eq!(safe_imported.user_avatar_path, "/home/user/avatar.png");
+    Ok(())
+}
+
+#[test]
+fn v2_export_omits_app_skills_and_import_accepts_null_optional_values()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("bistre.sqlite"))?;
+
+    let exported = export_settings_json(&storage)?;
+    let parsed: Value = serde_json::from_str(&exported)?;
+    assert!(parsed.get("app_skills").is_none());
+
+    let null_fields_bundle = serde_json::json!({
+        "version": BUNDLE_VERSION,
+        "ui_prefs": null,
+        "default_models": null,
+        "favorite_models": null,
+        "history_message_limit": null,
+        "media_options": null,
+        "prompt_presets": null,
+        "agent": {
+            "web_search": null,
+            "tool_permissions": null,
+            "mcp_servers": []
+        },
+        "app_skills": [{"slug": "legacy-skill", "skill_md": "ignored"}]
+    });
+    let decoded: SettingsBundleV2 = serde_json::from_str(&null_fields_bundle.to_string())?;
+    assert_eq!(decoded.version, BUNDLE_VERSION);
+    assert_eq!(decoded.ui_prefs, None);
+    assert_eq!(decoded.default_models, None);
+    assert_eq!(decoded.favorite_models, None);
+    assert_eq!(decoded.history_message_limit, None);
+    assert_eq!(decoded.media_options, None);
+    assert_eq!(decoded.prompt_presets, None);
+    assert_eq!(decoded.agent.web_search, None);
+    assert_eq!(decoded.agent.tool_permissions, None);
+    assert!(import_settings_json(&storage, &null_fields_bundle.to_string(), false).is_ok());
     Ok(())
 }
