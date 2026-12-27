@@ -12,12 +12,12 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bistre_crypto::LocalSecretVault;
-use bistre_protocol::{BistreResult, ProviderDialect};
+use bistre_protocol::ProviderDialect;
 use bistre_storage::StorageHandle;
 use zeroize::Zeroizing;
 
-use crate::credentials::KeyRing;
+pub use super::remote_cleanup_drain::drain_pending_remote_deletions;
+pub(crate) use super::remote_cleanup_drain::spawn_startup_drain;
 
 /// Live tracker of ephemeral uploaded `(dialect, file_id)` pairs for cancellation cleanup.
 pub(crate) type EphemeralUploadTracker = Arc<Mutex<Vec<(ProviderDialect, String)>>>;
@@ -184,39 +184,59 @@ pub(crate) async fn attempt_delete_remote_file_with_options(
     }
 }
 
-/// Records an ephemeral uploaded `file_id` in both `pending_remote_deletions` and the live
-/// cancellation tracker so mid-upload cancels and process crashes never strand remote files.
-pub(crate) fn track_ephemeral_upload(
+/// Records an ephemeral uploaded `file_id` in both the live cancellation tracker and
+/// `pending_remote_deletions` so mid-upload cancels and process crashes never strand remote files.
+pub(crate) async fn track_ephemeral_upload(
     storage: Option<&Arc<StorageHandle>>,
     tracker: Option<&EphemeralUploadTracker>,
     provider_id: &str,
     dialect: ProviderDialect,
     file_id: &str,
 ) {
-    enqueue_ephemeral_file(storage, provider_id, file_id);
     if let Some(t) = tracker {
         bistre_protocol::lock_or_recover(t, "ephemeral_tracker")
             .push((dialect, file_id.to_owned()));
     }
+    enqueue_ephemeral_file_async(storage, provider_id, file_id).await;
 }
 
-/// Persists an ephemeral `file_id` in `pending_remote_deletions` immediately after upload.
+/// Persists an ephemeral `file_id` in `pending_remote_deletions` synchronously (for non-Tokio
+/// fallback paths). Returns the persisted row id when storage is present and inputs are non-empty.
 pub(crate) fn enqueue_ephemeral_file(
     storage: Option<&Arc<StorageHandle>>,
     provider_id: &str,
     file_id: &str,
-) {
-    let Some(store) = storage else {
-        return;
-    };
+) -> Option<String> {
+    let store = storage?;
     if provider_id.trim().is_empty() || file_id.trim().is_empty() {
-        return;
+        return None;
     }
     let now = crate::turn_context::utc_now_unix_ms();
     crate::events::note_write(
         "enqueue_pending_remote_deletion",
         store.enqueue_pending_remote_deletion(provider_id.to_owned(), file_id.to_owned(), now),
-    );
+    )
+}
+
+async fn enqueue_ephemeral_file_async(
+    storage: Option<&Arc<StorageHandle>>,
+    provider_id: &str,
+    file_id: &str,
+) -> Option<String> {
+    let store = storage?;
+    if provider_id.trim().is_empty() || file_id.trim().is_empty() {
+        return None;
+    }
+    let provider_id = provider_id.to_owned();
+    let file_id = file_id.to_owned();
+    let now = crate::turn_context::utc_now_unix_ms();
+    crate::events::note_write(
+        "enqueue_pending_remote_deletion",
+        crate::off_worker::off_worker(store, move |db| {
+            db.enqueue_pending_remote_deletion(provider_id, file_id, now)
+        })
+        .await,
+    )
 }
 
 /// Owned payload for a detached bounded-retry ephemeral file deletion task.
@@ -247,63 +267,77 @@ impl fmt::Debug for DetachedDeleteTask {
 /// [`MAX_DELETE_ATTEMPTS`]), synchronizing state with `pending_remote_deletions` when `storage`
 /// is present. Safe to invoke outside a Tokio runtime (row stays queued for startup drain).
 pub(crate) fn spawn_bounded_delete_retry(task: DetachedDeleteTask) {
-    enqueue_ephemeral_file(task.storage.as_ref(), &task.provider_id, &task.file_id);
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        enqueue_ephemeral_file(task.storage.as_ref(), &task.provider_id, &task.file_id);
         return;
     };
-    handle.spawn(async move {
-        let row_id = task.storage.as_ref().and_then(|store| {
-            let now = crate::turn_context::utc_now_unix_ms();
-            crate::events::note_write(
-                "enqueue_pending_remote_deletion",
-                store.enqueue_pending_remote_deletion(
-                    task.provider_id.clone(),
-                    task.file_id.clone(),
-                    now,
-                ),
-            )
-        });
-        for attempt in 0..MAX_DELETE_ATTEMPTS {
-            let target = RemoteDeleteTarget {
-                dialect: task.dialect,
-                base_url: &task.base_url,
-                api_key: task.api_key.as_str(),
-                file_id: &task.file_id,
-                allow_insecure_http: task.allow_insecure_http,
-            };
-            match attempt_delete_remote_file(&task.client, &target).await {
-                DeleteOutcome::Deleted | DeleteOutcome::Unrecoverable => {
-                    remove_queued_by_file(task.storage.as_ref(), &task.provider_id, &task.file_id);
-                    return;
+    handle.spawn(run_bounded_delete_retry(task));
+}
+
+async fn run_bounded_delete_retry(task: DetachedDeleteTask) {
+    let row_id =
+        enqueue_ephemeral_file_async(task.storage.as_ref(), &task.provider_id, &task.file_id).await;
+    for attempt in 0..MAX_DELETE_ATTEMPTS {
+        let target = RemoteDeleteTarget {
+            dialect: task.dialect,
+            base_url: &task.base_url,
+            api_key: task.api_key.as_str(),
+            file_id: &task.file_id,
+            allow_insecure_http: task.allow_insecure_http,
+        };
+        match attempt_delete_remote_file(&task.client, &target).await {
+            DeleteOutcome::Deleted | DeleteOutcome::Unrecoverable => {
+                remove_queued_by_file_async(
+                    task.storage.as_ref(),
+                    &task.provider_id,
+                    &task.file_id,
+                )
+                .await;
+                return;
+            }
+            DeleteOutcome::Retryable(_) => {
+                let delay_ms = next_retry_delay_ms(attempt);
+                if let (Some(store), Some(id)) = (task.storage.as_ref(), row_id.as_ref()) {
+                    mark_retry_attempt_async(store, id, delay_ms).await;
                 }
-                DeleteOutcome::Retryable(_) => {
-                    let delay_ms = next_retry_delay_ms(attempt);
-                    if let (Some(store), Some(id)) = (task.storage.as_ref(), row_id.as_ref()) {
-                        let next_at =
-                            crate::turn_context::utc_now_unix_ms().saturating_add(delay_ms);
-                        crate::events::note_write(
-                            "mark_pending_remote_deletion_attempt",
-                            store.mark_pending_remote_deletion_attempt(id.clone(), next_at),
-                        );
-                    }
-                    if attempt + 1 < MAX_DELETE_ATTEMPTS {
-                        let sleep_ms = u64::try_from(delay_ms.max(100)).unwrap_or(5_000);
-                        tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
-                    }
+                if attempt + 1 < MAX_DELETE_ATTEMPTS {
+                    let sleep_ms = u64::try_from(delay_ms.max(100)).unwrap_or(5_000);
+                    tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
                 }
             }
         }
-    });
+    }
 }
 
-fn remove_queued_by_file(storage: Option<&Arc<StorageHandle>>, provider_id: &str, file_id: &str) {
-    if let Some(store) = storage {
-        crate::events::note_write(
-            "remove_pending_remote_deletion",
-            store
-                .remove_pending_remote_deletion_by_file(provider_id.to_owned(), file_id.to_owned()),
-        );
-    }
+async fn mark_retry_attempt_async(store: &Arc<StorageHandle>, row_id: &str, delay_ms: i64) {
+    let id = row_id.to_owned();
+    let next_at = crate::turn_context::utc_now_unix_ms().saturating_add(delay_ms);
+    crate::events::note_write(
+        "mark_pending_remote_deletion_attempt",
+        crate::off_worker::off_worker(store, move |db| {
+            db.mark_pending_remote_deletion_attempt(id, next_at)
+        })
+        .await,
+    );
+}
+
+async fn remove_queued_by_file_async(
+    storage: Option<&Arc<StorageHandle>>,
+    provider_id: &str,
+    file_id: &str,
+) {
+    let Some(store) = storage else {
+        return;
+    };
+    let provider_id = provider_id.to_owned();
+    let file_id = file_id.to_owned();
+    crate::events::note_write(
+        "remove_pending_remote_deletion",
+        crate::off_worker::off_worker(store, move |db| {
+            db.remove_pending_remote_deletion_by_file(provider_id, file_id)
+        })
+        .await,
+    );
 }
 
 /// Context for cleaning up ephemeral uploads at the end of a streaming turn.
@@ -332,7 +366,7 @@ pub(crate) async fn cleanup_ephemeral_uploads(
         };
         match attempt_delete_remote_file(ctx.client, &target).await {
             DeleteOutcome::Deleted | DeleteOutcome::Unrecoverable => {
-                remove_queued_by_file(ctx.storage, ctx.provider_id, file_id);
+                remove_queued_by_file_async(ctx.storage, ctx.provider_id, file_id).await;
             }
             DeleteOutcome::Retryable(_) => {
                 spawn_bounded_delete_retry(DetachedDeleteTask {
@@ -350,119 +384,6 @@ pub(crate) async fn cleanup_ephemeral_uploads(
     }
 }
 
-/// Drains due rows from `pending_remote_deletions` at engine/daemon startup (`D4-03`).
-/// Allocates zero HTTP clients when the queue is empty. Returns the number of rows removed.
-pub async fn drain_pending_remote_deletions(
-    storage: &Arc<StorageHandle>,
-    vault: &Arc<LocalSecretVault>,
-    http: Option<crate::http_clients::HttpClient>,
-    now_ms: i64,
-) -> BistreResult<usize> {
-    let due = storage.list_due_pending_remote_deletions(
-        now_ms,
-        MAX_DELETE_ATTEMPTS,
-        STARTUP_DRAIN_BATCH_LIMIT,
-    )?;
-    if due.is_empty() {
-        return Ok(0);
-    }
-    let client = match http {
-        Some(c) => c,
-        None => crate::providers::build_http_client()?,
-    };
-    let mut drained = 0_usize;
-    for row in due {
-        let Some(profile) = storage.get_provider(&row.provider_id)? else {
-            storage.remove_pending_remote_deletion(row.id)?;
-            drained = drained.saturating_add(1);
-            continue;
-        };
-        let adv = crate::provider_prefs::load_provider_advanced(storage, &row.provider_id);
-        let wired = adv.speaking(&profile);
-        // Vault is locked/unreadable: defer without dropping the row or burning retries.
-        let Ok(api_key) = load_primary_vault_key(vault, &row.provider_id) else {
-            continue;
-        };
-        let custom_headers = crate::events::ok_or_debug(
-            crate::provider_prefs::load_provider_overrides(storage, &row.provider_id),
-            "failed to load provider overrides for remote delete",
-        )
-        .map_or_else(Vec::new, |o| o.headers);
-        let target = RemoteDeleteTarget {
-            dialect: wired.dialect,
-            base_url: wired.base_url.trim_end_matches('/'),
-            api_key: api_key.as_str(),
-            file_id: &row.file_id,
-            allow_insecure_http: adv.allow_insecure_http,
-        };
-        match attempt_delete_remote_file_with_options(
-            &client,
-            &target,
-            adv.auth_mode,
-            &custom_headers,
-        )
-        .await
-        {
-            DeleteOutcome::Deleted | DeleteOutcome::Unrecoverable => {
-                storage.remove_pending_remote_deletion(row.id)?;
-                drained = drained.saturating_add(1);
-            }
-            DeleteOutcome::Retryable(_) => {
-                let next_retry = now_ms.saturating_add(next_retry_delay_ms(row.attempts));
-                storage.mark_pending_remote_deletion_attempt(row.id, next_retry)?;
-            }
-        }
-    }
-    Ok(drained)
-}
-
-fn load_primary_vault_key(
-    vault: &LocalSecretVault,
-    provider_id: &str,
-) -> Result<Zeroizing<String>, ()> {
-    let key_name = crate::InProcessEngine::vault_key(provider_id);
-    match vault.get(&key_name) {
-        Ok(Some(bytes)) => match String::from_utf8(bytes.to_vec()) {
-            Ok(raw) => {
-                let ring = KeyRing::from_vault_text(&raw);
-                Ok(Zeroizing::new(ring.primary().unwrap_or("").to_owned()))
-            }
-            Err(_) => Ok(Zeroizing::new(String::new())),
-        },
-        Ok(None) => Ok(Zeroizing::new(String::new())),
-        Err(err) => {
-            crate::events::warn_err(
-                &err,
-                "vault key unreadable while draining pending remote deletions; deferring",
-            );
-            Err(())
-        }
-    }
-}
-
-/// Spawns the non-blocking startup drain for `pending_remote_deletions` when running inside a
-/// Tokio runtime. Safe no-op if called from a synchronous test thread without a runtime.
-pub(crate) fn spawn_startup_drain(
-    storage: Arc<StorageHandle>,
-    vault: Arc<LocalSecretVault>,
-    preseeded_http: Option<crate::http_clients::HttpClient>,
-) {
-    let Ok(handle) = tokio::runtime::Handle::try_current() else {
-        return;
-    };
-    handle.spawn(async move {
-        let now = crate::turn_context::utc_now_unix_ms();
-        match drain_pending_remote_deletions(&storage, &vault, preseeded_http, now).await {
-            Ok(count) if count > 0 => {
-                tracing::info!(
-                    count,
-                    "drained pending remote ephemeral deletions on startup"
-                );
-            }
-            Ok(_) => {}
-            Err(err) => {
-                crate::events::warn_err(&err, "startup drain of pending remote deletions failed");
-            }
-        }
-    });
-}
+#[cfg(test)]
+#[path = "remote_cleanup_tests.rs"]
+mod tests;

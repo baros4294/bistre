@@ -61,7 +61,14 @@ async fn read_image_attachments(
 /// The latest user message and its images (else the latest reply's images, so "make it
 /// bluer" edits the last picture).
 pub(super) async fn build_request(turn: &MediaTurn<'_>) -> BistreResult<Request> {
-    let branch = turn.storage.list_branch(turn.thread_id, turn.parent_id)?;
+    let thread_id = turn.thread_id.to_owned();
+    let parent_id = turn.parent_id.to_owned();
+    let (branch, pick) = crate::off_worker::off_worker(turn.storage, move |store| {
+        let branch = store.list_branch(&thread_id, &parent_id)?;
+        let pick = load_media_pick(store);
+        Ok((branch, pick))
+    })
+    .await?;
     let user = branch
         .iter()
         .rev()
@@ -86,7 +93,6 @@ pub(super) async fn build_request(turn: &MediaTurn<'_>) -> BistreResult<Request>
     if prompt.is_empty() && images.is_empty() {
         return Err(fail(DiagnosticKey::InvalidInput, "media_prompt_empty"));
     }
-    let pick = load_media_pick(turn.storage);
     Ok(Request {
         prompt,
         pick,
@@ -116,7 +122,12 @@ pub(super) async fn generate(
 ) -> BistreResult<Generated> {
     let base = resolve_base_url(turn.provider.dialect, &turn.provider.base_url);
     let openrouter = bistre_protocol::dialect::is_openrouter_base(&base);
-    let private_requests = crate::privacy_policy::load_private_requests_fail_closed(turn.storage);
+    let private_requests = crate::off_worker::off_worker(turn.storage, |store| {
+        Ok(crate::privacy_policy::load_private_requests_fail_closed(
+            store,
+        ))
+    })
+    .await?;
     let refs = match (route, turn.provider.dialect) {
         (MediaRoute::Speech, _) => generate_speech(turn, request, sent).await?,
         (MediaRoute::Video, ProviderDialect::GoogleGemini) => {
@@ -151,9 +162,27 @@ async fn generate_speech(
         .snapshot()
         .voice(turn.model)
         .map(ToOwned::to_owned);
-    let mut speech_opts =
-        crate::voice::SpeechOptions::for_engine(turn.storage, &turn.provider.id, voice.as_deref())?;
-    speech_opts.audio = Some(&request.pick.audio);
+    let provider_id = turn.provider.id.clone();
+    let (private_requests, allow_insecure_http, auth_mode, extra_headers) =
+        crate::off_worker::off_worker(turn.storage, move |store| {
+            let opts = crate::voice::SpeechOptions::for_engine(store, &provider_id, None)?;
+            Ok((
+                opts.private_requests,
+                opts.allow_insecure_http,
+                opts.auth_mode,
+                opts.extra_headers,
+            ))
+        })
+        .await?;
+    let speech_opts = crate::voice::SpeechOptions {
+        voice: voice.as_deref(),
+        audio: Some(&request.pick.audio),
+        require_pcm_wav: false,
+        private_requests,
+        allow_insecure_http,
+        auth_mode,
+        extra_headers,
+    };
     sent.store(true, Ordering::SeqCst);
     let audio = crate::voice::synthesize_speech_with_privacy(
         &turn.services.http,
@@ -312,25 +341,26 @@ async fn submit_video_job(
     }
     let (api, reply) = started.ok_or_else(|| req_err("media_video_api_missing"))?;
     let job = crate::media_wire::job_id(&reply).ok_or_else(|| req_err("media_job_id_missing"))?;
-    let kept = crate::media_jobs::keep(
-        turn.storage,
-        crate::media_jobs::VideoJob {
-            run_id: turn.run_id.to_owned(),
-            thread_id: turn.thread_id.to_owned(),
-            parent_id: turn.parent_id.to_owned(),
-            provider_id: turn.provider.id.clone(),
-            model: turn.model.to_owned(),
-            api,
-            job: job.clone(),
-            booked_micros: turn
-                .rates
-                .video_cost_for(request.pick.video.duration_s)
-                .unwrap_or(MoneyMicros::ZERO)
-                .as_micros(),
-            started_ms: crate::turn_context::utc_now_unix_ms(),
-            booked: false,
-        },
-    );
+    let video_job = crate::media_jobs::VideoJob {
+        run_id: turn.run_id.to_owned(),
+        thread_id: turn.thread_id.to_owned(),
+        parent_id: turn.parent_id.to_owned(),
+        provider_id: turn.provider.id.clone(),
+        model: turn.model.to_owned(),
+        api,
+        job: job.clone(),
+        booked_micros: turn
+            .rates
+            .video_cost_for(request.pick.video.duration_s)
+            .unwrap_or(MoneyMicros::ZERO)
+            .as_micros(),
+        started_ms: crate::turn_context::utc_now_unix_ms(),
+        booked: false,
+    };
+    let kept = crate::off_worker::off_worker(turn.storage, move |store| {
+        crate::media_jobs::keep(store, video_job)
+    })
+    .await;
     if let Err(err) = kept {
         // The job still runs; only a restart before it ends would lose it.
         tracing::warn!(key = err.key.as_key(), "video job not kept");

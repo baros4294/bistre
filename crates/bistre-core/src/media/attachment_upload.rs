@@ -147,7 +147,8 @@ async fn finalize_gemini_upload(
             ctx.provider_id,
             ProviderDialect::GoogleGemini,
             name,
-        );
+        )
+        .await;
     }
     let mut failed = state.eq_ignore_ascii_case("FAILED");
     if !failed
@@ -335,16 +336,19 @@ async fn upload_candidate(
                 return None;
             }
             let id = upload_provider_file_api_with_policy(ctx, dir, &att).await?;
-            let ephem = (!ctx.store_server_state).then(|| {
+            let ephem = if ctx.store_server_state {
+                None
+            } else {
                 track_ephemeral_upload(
                     ctx.storage,
                     ctx.ephemeral_tracker,
                     ctx.provider_id,
                     ctx.dialect,
                     &id,
-                );
-                (ctx.dialect, id.clone())
-            });
+                )
+                .await;
+                Some((ctx.dialect, id.clone()))
+            };
             Some((att.blake3_hex, id, ephem))
         }
         ProviderDialect::CustomOpenAi | ProviderDialect::Unknown => None,
