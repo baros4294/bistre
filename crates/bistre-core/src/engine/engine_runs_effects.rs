@@ -94,13 +94,8 @@ impl DurableRun<'_> {
         let (tool_catalog, estimated_input_tokens, ctx_window, hydrated_replay) =
             match self.pending_tool_ctx.take() {
                 Some((catalog, est, win)) => (catalog, est, win, false),
-                None => match self.ensure_turn_snapshot().await {
-                    Ok(snap) => {
-                        let mut catalog = snap.base_catalog.clone();
-                        let ctx_window = snap.ctx_window;
-                        self.mint_catalog_capability(&mut catalog, state.step_index);
-                        (catalog, 0, ctx_window, true)
-                    }
+                None => match self.prepare_hydrated_tool_catalog(state.step_index).await {
+                    Ok((catalog, est, ctx_window)) => (catalog, est, ctx_window, true),
                     Err((err, detail)) => {
                         return RunEvent::StepFailed {
                             error_key: err.key,

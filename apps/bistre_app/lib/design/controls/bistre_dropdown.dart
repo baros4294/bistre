@@ -50,6 +50,7 @@ class BistreDropdown<T> extends StatefulWidget {
     this.preferAbove = false,
     this.expand = false,
     this.pill = false,
+    this.quiet = false,
     this.formField = false,
     this.active = false,
     this.searchable = false,
@@ -70,6 +71,7 @@ class BistreDropdown<T> extends StatefulWidget {
       preferAbove,
       expand,
       pill,
+      quiet,
       formField,
       active,
       searchable,
@@ -226,6 +228,8 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
 
     return FolioOverlay(
       controller: _popover,
+      reduceMotionOverride: widget.reduceMotionOverride,
+      scaleChild: false,
       overlayBuilder: _buildMenu,
       child: CompositedTransformTarget(
         link: _link,
@@ -247,21 +251,32 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             onTap: _toggleMenu,
             builder: (context, hovered, focused) {
               final isForm = widget.formField;
+              final isQuiet = widget.quiet;
               final radius = widget.pill
                   ? BistreRadius.full
                   : (isForm ? BistreRadius.card : BistreRadius.control);
               final fill = widget.active
                   ? BistreHsv.blendOver(
-                      theme.accentBrass.withValues(
+                      theme.accentWax.withValues(
                         alpha: theme.isDark ? 0.16 : 0.09,
                       ),
                       theme.bgElevated,
                     )
+                  : isQuiet
+                  ? (_open || hovered ? theme.hoverTint : null)
                   : (isForm || _open || hovered
                         ? theme.bgElevated
                         : theme.bgSurface);
               final restBorder = widget.active
-                  ? theme.accentBrass
+                  ? (isQuiet && !theme.reducedEffects
+                        ? theme.accentWax.withValues(
+                            alpha: theme.isDark ? 0.34 : 0.24,
+                          )
+                        : theme.accentBrass)
+                  : isQuiet
+                  ? (theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.borderHairline.withValues(alpha: 0))
                   : (widget.pill && !theme.reducedEffects
                         ? theme.borderHairline
                         : theme.borderControl);
@@ -288,8 +303,8 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                                 b: 7,
                               )
                             : BistreSpacing.xy(
-                                widget.pill ? 12 : 10,
-                                widget.pill ? 6 : 7,
+                                isQuiet ? 10 : (widget.pill ? 12 : 10),
+                                isQuiet ? 5 : (widget.pill ? 6 : 7),
                               ))
                         .pad(
                           Row(
@@ -310,7 +325,9 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                                       currentLabel,
                                       color: widget.active
                                           ? theme.accentBrass
-                                          : theme.inkPrimary,
+                                          : (isQuiet
+                                                ? theme.inkSecondary
+                                                : theme.inkPrimary),
                                       fontWeight: widget.active
                                           ? FontWeight.w600
                                           : null,

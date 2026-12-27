@@ -166,6 +166,40 @@ pub fn decode_thread_node_summary(bytes: &[u8]) -> BistreResult<ThreadNodeSummar
     decode_with(bytes, read_thread_node_summary)
 }
 
+/// Encodes an optional raw byte blob with a 1-byte presence tag (`0` = `None`, `1` + bytes = `Some`).
+pub fn encode_opt_raw_bytes(opt: Option<&[u8]>) -> BistreResult<Vec<u8>> {
+    let mut out = Vec::with_capacity(opt.map_or(1, |b| b.len().saturating_add(5)));
+    let mut w = BinWriter::new(&mut out);
+    w.write_opt(opt, BinWriter::write_bytes)?;
+    Ok(out)
+}
+
+/// Decodes an optional raw byte blob produced by [`encode_opt_raw_bytes`].
+pub fn decode_opt_raw_bytes(bytes: &[u8]) -> BistreResult<Option<Vec<u8>>> {
+    let mut r = BinReader::new(bytes);
+    let val = r.read_opt(|r| Ok(r.read_bytes()?.to_vec()))?;
+    r.finish()?;
+    Ok(val)
+}
+
+/// Encodes Linux clipboard attachments (`files` paths plus optional raw PNG bytes).
+pub fn encode_linux_clipboard(files: &[String], png: Option<&[u8]>) -> BistreResult<Vec<u8>> {
+    let mut out = Vec::with_capacity(png.map_or(16, |b| b.len().saturating_add(32)));
+    let mut w = BinWriter::new(&mut out);
+    w.write_strings(files)?;
+    w.write_opt(png, BinWriter::write_bytes)?;
+    Ok(out)
+}
+
+/// Decodes Linux clipboard attachments produced by [`encode_linux_clipboard`].
+pub fn decode_linux_clipboard(bytes: &[u8]) -> BistreResult<(Vec<String>, Option<Vec<u8>>)> {
+    let mut r = BinReader::new(bytes);
+    let files = r.read_strings()?;
+    let png = r.read_opt(|r| Ok(r.read_bytes()?.to_vec()))?;
+    r.finish()?;
+    Ok((files, png))
+}
+
 /// Typed compact binary payload carried directly inside [`crate::DaemonRpcResponse`] for
 /// binary-backed DTO reads, mutations, snapshots, and projections.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,6 +231,9 @@ pub enum BinaryRpcPayload {
     OptGoalBytes(Vec<u8>),
     DefaultModelsBytes(Vec<u8>),
     ThreadNodeSummaryBytes(Vec<u8>),
+    RawBytes(Vec<u8>),
+    OptRawBytes(Vec<u8>),
+    LinuxClipboardBytes(Vec<u8>),
 }
 
 impl BinaryRpcPayload {
@@ -230,7 +267,10 @@ impl BinaryRpcPayload {
             | Self::OptBackgroundTaskBytes(b)
             | Self::OptGoalBytes(b)
             | Self::DefaultModelsBytes(b)
-            | Self::ThreadNodeSummaryBytes(b) => b,
+            | Self::ThreadNodeSummaryBytes(b)
+            | Self::RawBytes(b)
+            | Self::OptRawBytes(b)
+            | Self::LinuxClipboardBytes(b) => b,
         }
     }
 
@@ -263,6 +303,9 @@ impl BinaryRpcPayload {
             Self::OptGoalBytes(b) => (26, b),
             Self::DefaultModelsBytes(b) => (27, b),
             Self::ThreadNodeSummaryBytes(b) => (28, b),
+            Self::RawBytes(b) => (29, b),
+            Self::OptRawBytes(b) => (30, b),
+            Self::LinuxClipboardBytes(b) => (31, b),
         }
     }
 
@@ -295,6 +338,9 @@ impl BinaryRpcPayload {
             26 => Self::OptGoalBytes(bytes),
             27 => Self::DefaultModelsBytes(bytes),
             28 => Self::ThreadNodeSummaryBytes(bytes),
+            29 => Self::RawBytes(bytes),
+            30 => Self::OptRawBytes(bytes),
+            31 => Self::LinuxClipboardBytes(bytes),
             _ => return Err(decode_err()),
         })
     }
@@ -342,6 +388,12 @@ impl BinaryRpcPayload {
             Self::DefaultModelsBytes(b) => serde_json::to_string(&decode_default_models(b)?),
             Self::ThreadNodeSummaryBytes(b) => {
                 serde_json::to_string(&decode_thread_node_summary(b)?)
+            }
+            Self::RawBytes(_) | Self::OptRawBytes(_) | Self::LinuxClipboardBytes(_) => {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::InternalError,
+                    "binary_payload_no_json",
+                ));
             }
         };
         encoded.map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))

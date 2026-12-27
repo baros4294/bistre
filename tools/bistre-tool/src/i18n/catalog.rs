@@ -188,6 +188,7 @@ fn validate_single_entry(
         ));
         return;
     }
+    crate::slop_checks::scan_l10n_message(rel, key, &entry.message, findings);
     if !has_balanced_icu_braces(&entry.message) {
         findings.push(Finding::error(
             rel,

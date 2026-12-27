@@ -109,8 +109,8 @@ impl EventStreamCursor {
         });
     }
 
-    /// Encodes an optional resume cursor for `subscribe_events` IPC params while keeping
-    /// index `0` as the cursor `u64` for backward compatibility.
+    /// Encodes an optional resume cursor for `subscribe_events` IPC params with index `0`
+    /// holding the cursor `u64` and index `1` holding the daemon epoch.
     #[must_use]
     pub fn encode_subscribe_params(after: Option<Self>) -> Box<serde_json::value::RawValue> {
         let json = match after {

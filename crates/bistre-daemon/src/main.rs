@@ -110,18 +110,18 @@ async fn bootstrap_daemon(data_dir: &Path) -> Result<(WriterLock, Arc<InProcessE
         tracing::error!(error = %err, "failed to create daemon data directory");
         ExitCode::FAILURE
     })?;
-    // Step 1: Run any pending data wipe under WriterLock BEFORE resolving or creating any vault
-    // key, then release WriterLock so a slow or stalled Secret Service never holds `daemon.lock`.
+    // Run any pending data wipe under WriterLock BEFORE resolving or creating any vault key,
+    // then release WriterLock so a slow or stalled Secret Service never holds `daemon.lock`.
     if let Err(err) = bistre_core::daemon_launch::run_pending_wipe_under_lock(data_dir).await {
         tracing::error!(diagnostic = %err, "pending data wipe failed");
         let busy = err.key == bistre_protocol::DiagnosticKey::RuntimeAlreadyRunning;
         return Err(ExitCode::from(u8::from(busy) + 1));
     }
 
-    // Step 2: Fast non-interactive vault key check without holding WriterLock.
+    // Resolve the vault key without holding WriterLock so secret-service I/O stays unlocked.
     let vault_key = bistre_core::vault_key::resolve_vault_key(data_dir).await;
 
-    // Step 3: Re-acquire WriterLock and open the engine.
+    // Re-acquire WriterLock before opening the single-writer engine.
     let lock = match WriterLock::try_acquire(data_dir) {
         Ok(Some(lock)) => lock,
         Ok(None) => {
