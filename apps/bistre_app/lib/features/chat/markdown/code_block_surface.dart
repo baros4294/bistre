@@ -6,12 +6,15 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/overlays/context_menu.dart';
 import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/folio_surfaces.dart' show FolioDivider;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/lazy_font_gate.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import 'code_block_controller.dart';
 import 'code_wrap_scope.dart';
+import 'markdown_code_card.dart' show buildMarkdownCardFrame;
+import 'markdown_fenced_special_bodies.dart';
 import 'render_code_block_surface.dart';
 import 'streaming_code_block_paint.dart' show StreamingCodeMetrics;
 
@@ -72,6 +75,8 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
   CodeSurfaceEnv? _resolvedEnv;
   late bool _folded = widget.startFolded;
   bool _previewSvg = false;
+  bool _hovered = false;
+  bool _focusWithin = false;
   bool _copied = false;
   bool _canScrollX = false;
   int _fenceKey = 0;
@@ -328,20 +333,57 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
     ];
   }
 
+  Widget? _buildExternalBody(CodeSurfaceEnv env, bool wrap) {
+    if (_ctrl.isOpen) return null;
+    if (_isSvg && _previewSvg) {
+      return CodeSvgPreviewSlot(svgSource: _ctrl.resolveFullCode());
+    }
+    if (isFencedDiffLanguage(_ctrl.language)) {
+      return FencedDiffBody(
+        code: _ctrl.resolveFullCode(),
+        wrap: wrap,
+        surface: env.theme.codeCardSurface,
+      );
+    }
+    if (isFencedTerminalLanguage(_ctrl.language)) {
+      final bands = parseTerminalTranscript(_ctrl.resolveFullCode());
+      if (bands != null) {
+        return FencedTerminalBody(
+          bands: bands,
+          wrap: wrap,
+          surface: env.theme.codeCardSurface,
+        );
+      }
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final env = _env;
+    final wrap = _effectiveWrap;
     final foldProgress = _foldAnim != null
         ? Curves.easeOutCubic.transform(_foldAnim!.value)
         : (_folded ? 0.0 : 1.0);
     final foldTurns = 0.5 * (1.0 - foldProgress);
     final copyProgress = _copyAnim?.value ?? 1.0;
+    final externalBody = _buildExternalBody(env, wrap);
+    final hasExternalBody = externalBody != null;
+    final actionsProminent =
+        env.isPhone ||
+        env.theme.reducedEffects ||
+        _hovered ||
+        _focusWithin ||
+        _copied ||
+        _folded ||
+        wrap ||
+        _previewSvg;
 
     final renderWidget = CodeBlockRenderSurface(
       key: _renderKey,
       controller: _ctrl,
       env: env,
-      wrap: _effectiveWrap,
+      wrap: wrap,
       folded: _folded,
       foldProgress: foldProgress,
       foldTurns: foldTurns,
@@ -349,6 +391,8 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
       copyProgress: copyProgress,
       isSvg: _isSvg,
       previewSvg: _isSvg && _previewSvg,
+      hasExternalBody: hasExternalBody,
+      actionsProminent: actionsProminent,
       hasSaveAction: widget.onSave != null,
       onAction: _handleAction,
       onOverflowChanged: _onOverflowChanged,
@@ -362,18 +406,15 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
       ],
     );
 
-    if (_isSvg && _previewSvg && !_folded) {
-      surface = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          surface,
-          CodeSvgPreviewSlot(svgSource: _ctrl.resolveFullCode()),
-        ],
+    if (hasExternalBody && !_folded) {
+      surface = buildMarkdownCardFrame(
+        env.theme,
+        surfaceColor: env.theme.codeCardSurface,
+        children: <Widget>[surface, const FolioDivider(), externalBody],
       );
     }
 
-    if (_canScrollX && !_folded && !_previewSvg) {
+    if (_canScrollX && !_folded && !hasExternalBody) {
       final node = _scrollFocusNode ??= FocusNode(
         debugLabel: 'CodeBlockSurfaceHScroll',
       );
@@ -392,9 +433,26 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
       );
     }
 
-    return ContextMenuRegion(
-      entriesBuilder: _contextMenuEntries,
-      child: surface,
+    return MouseRegion(
+      onEnter: (_) {
+        if (!_hovered) setState(() => _hovered = true);
+      },
+      onExit: (_) {
+        if (_hovered) setState(() => _hovered = false);
+      },
+      child: Focus(
+        skipTraversal: true,
+        canRequestFocus: false,
+        onFocusChange: (hasFocus) {
+          if (_focusWithin != hasFocus) {
+            setState(() => _focusWithin = hasFocus);
+          }
+        },
+        child: ContextMenuRegion(
+          entriesBuilder: _contextMenuEntries,
+          child: surface,
+        ),
+      ),
     );
   }
 
@@ -416,28 +474,30 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
       expanded: expanded,
       toggled: toggled,
       onTap: () => _handleAction(kind),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => _handleAction(kind),
-        child: SizedBox(
-          width: width ?? actionDim,
-          height: actionDim,
-          child: hiddenText == null
-              ? null
-              : ExcludeSemantics(
-                  child: Center(
-                    child: Text(
-                      hiddenText,
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.clip,
-                      style: const TextStyle(
-                        color: Color(0x00000000),
-                        fontSize: 1,
+      child: AdaptiveTapTarget(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _handleAction(kind),
+          child: SizedBox(
+            width: width ?? actionDim,
+            height: actionDim,
+            child: hiddenText == null
+                ? null
+                : ExcludeSemantics(
+                    child: Center(
+                      child: Text(
+                        hiddenText,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.clip,
+                        style: const TextStyle(
+                          color: Color(0x00000000),
+                          fontSize: 1,
+                        ),
                       ),
                     ),
                   ),
-                ),
+          ),
         ),
       ),
     );
@@ -509,6 +569,8 @@ class CodeBlockRenderSurface extends LeafRenderObjectWidget {
     required this.copyProgress,
     required this.isSvg,
     required this.previewSvg,
+    this.hasExternalBody = false,
+    this.actionsProminent = true,
     required this.hasSaveAction,
     required this.onAction,
     required this.onOverflowChanged,
@@ -516,7 +578,14 @@ class CodeBlockRenderSurface extends LeafRenderObjectWidget {
 
   final CodeBlockController controller;
   final CodeSurfaceEnv env;
-  final bool wrap, folded, copied, isSvg, previewSvg, hasSaveAction;
+  final bool wrap,
+      folded,
+      copied,
+      isSvg,
+      previewSvg,
+      hasExternalBody,
+      actionsProminent,
+      hasSaveAction;
   final double foldProgress, foldTurns, copyProgress;
   final ValueChanged<CodeActionKind> onAction;
   final ValueChanged<bool> onOverflowChanged;
@@ -534,6 +603,8 @@ class CodeBlockRenderSurface extends LeafRenderObjectWidget {
         copyProgress: copyProgress,
         isSvg: isSvg,
         previewSvg: previewSvg,
+        hasExternalBody: hasExternalBody,
+        actionsProminent: actionsProminent,
         hasSaveAction: hasSaveAction,
         onAction: onAction,
         onOverflowChanged: onOverflowChanged,
@@ -554,6 +625,8 @@ class CodeBlockRenderSurface extends LeafRenderObjectWidget {
     copyProgress: copyProgress,
     isSvg: isSvg,
     previewSvg: previewSvg,
+    hasExternalBody: hasExternalBody,
+    actionsProminent: actionsProminent,
     hasSaveAction: hasSaveAction,
     onAction: onAction,
     onOverflowChanged: onOverflowChanged,

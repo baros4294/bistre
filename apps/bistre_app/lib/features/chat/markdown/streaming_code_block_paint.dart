@@ -49,6 +49,8 @@ void paintCodeBlockSurface(
   required double headerHeight,
   required double foldProgress,
   required bool showBody,
+  bool suppressOuterFrame = false,
+  bool actionsProminent = true,
   required BistreUiIcon icon,
   required PictureInfo? iconPicture,
   required TextPainter? labelPainter,
@@ -77,12 +79,14 @@ void paintCodeBlockSurface(
   final borderColor = theme.reducedEffects
       ? theme.borderControl
       : theme.borderHairline;
-  canvas
-    ..save()
-    ..clipRRect(cardRRect)
-    ..drawRRect(cardRRect, fillPaint..color = codeSurface);
-  Border.all(color: borderColor)
-      .paint(canvas, cardRect, borderRadius: BistreRadius.surface);
+  canvas.save();
+  if (!suppressOuterFrame) {
+    canvas
+      ..clipRRect(cardRRect)
+      ..drawRRect(cardRRect, fillPaint..color = codeSurface);
+    Border.all(color: borderColor)
+        .paint(canvas, cardRect, borderRadius: BistreRadius.surface);
+  }
 
   final foldedClosed = !showBody || foldProgress <= 0.001;
   _paintHeader(
@@ -96,7 +100,8 @@ void paintCodeBlockSurface(
     iconScale: iconScale,
     dpr: dpr,
     headerHeight: headerHeight,
-    fullRadius: foldedClosed,
+    fullRadius: foldedClosed && !suppressOuterFrame,
+    actionsProminent: actionsProminent,
     icon: icon,
     iconPicture: iconPicture,
     labelPainter: labelPainter,
@@ -146,6 +151,7 @@ void _paintHeader(
   required double dpr,
   required double headerHeight,
   required bool fullRadius,
+  required bool actionsProminent,
   required BistreUiIcon icon,
   required PictureInfo? iconPicture,
   required TextPainter? labelPainter,
@@ -159,9 +165,10 @@ void _paintHeader(
 }) {
   final headerSurface = theme.reducedEffects
       ? theme.bgSurface
-      : BistreHsv.blendOver(
-          theme.bgSurface.withValues(alpha: theme.isDark ? 0.78 : 0.56),
+      : theme.recessedSurfaceOn(
           codeSurface,
+          lightDepth: 0.045,
+          darkDepth: 0.28,
         );
   final headerRect = Rect.fromLTWH(
     offset.dx,
@@ -212,6 +219,7 @@ void _paintHeader(
       iconSize: iconSize,
       dpr: dpr,
       hovered: hoveredAction == slot.kind,
+      actionsProminent: actionsProminent,
       foldTurns: foldTurns,
       copyProgress: copyProgress,
       copied: copied,
@@ -231,6 +239,7 @@ void _paintActionSlot(
   required double iconSize,
   required double dpr,
   required bool hovered,
+  required bool actionsProminent,
   required double foldTurns,
   required double copyProgress,
   required bool copied,
@@ -274,9 +283,12 @@ void _paintActionSlot(
     return;
   }
 
+  final baseInk = actionsProminent
+      ? theme.inkSecondary
+      : theme.inkMuted.withValues(alpha: theme.isDark ? 0.52 : 0.48);
   final iconColor = slot.kind == CodeActionKind.copy && copied
       ? theme.statusOk
-      : (slot.active ? theme.accentBrass : theme.inkSecondary);
+      : baseInk;
   final pic = actionPictures[slot.icon.assetPath];
   if (pic == null) return;
 
@@ -380,9 +392,10 @@ void _paintBody(
   if (gutterWidth > 0.0) {
     final gutterBg = theme.reducedEffects
         ? codeSurface
-        : BistreHsv.blendOver(
-            theme.bgSurface.withValues(alpha: theme.isDark ? 0.28 : 0.32),
+        : theme.recessedSurfaceOn(
             codeSurface,
+            lightDepth: 0.035,
+            darkDepth: 0.24,
           );
     canvas
       ..drawRect(

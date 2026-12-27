@@ -42,23 +42,31 @@ class CodeLineNumberGutter extends StatelessWidget {
       theme.inkMuted,
       config: theme.typography,
     );
-    final gutterStyle = baseStyle.copyWith(
-      color: theme.reducedEffects
-          ? theme.inkSecondary
-          : theme.inkMuted.withValues(alpha: theme.isDark ? 0.78 : 0.82),
-      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-    );
     final dividerColor = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
+    final baseSurface = surfaceColor ?? theme.codeCardSurface;
     final gutterBg = surfaceColor == null
         ? null
         : (theme.reducedEffects
               ? surfaceColor
-              : BistreHsv.blendOver(
-                  theme.bgSurface.withValues(alpha: theme.isDark ? 0.28 : 0.32),
+              : theme.recessedSurfaceOn(
                   surfaceColor!,
+                  lightDepth: 0.035,
+                  darkDepth: 0.24,
                 ));
+    final effectiveBg = gutterBg ?? baseSurface;
+    final gutterInk = Color(
+      BistreContrast.solveSyntaxToken(
+        effectiveBg.toARGB32(),
+        (theme.reducedEffects ? theme.inkSecondary : theme.inkMuted).toARGB32(),
+        minRatio: theme.reducedEffects ? 7.0 : 4.5,
+      ),
+    );
+    final gutterStyle = baseStyle.copyWith(
+      color: gutterInk,
+      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+    );
     final buffer = StringBuffer();
     for (var i = 1; i <= count; i++) {
       if (i > 1) buffer.write('\n');

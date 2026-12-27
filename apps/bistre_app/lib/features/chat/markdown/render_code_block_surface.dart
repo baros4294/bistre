@@ -30,6 +30,8 @@ class RenderCodeBlockSurface extends RenderBox
     required double copyProgress,
     required bool isSvg,
     required bool previewSvg,
+    bool hasExternalBody = false,
+    bool actionsProminent = true,
     required bool hasSaveAction,
     required ValueChanged<CodeActionKind> onAction,
     required ValueChanged<bool> onOverflowChanged,
@@ -43,6 +45,8 @@ class RenderCodeBlockSurface extends RenderBox
        _copyProgress = copyProgress,
        _isSvg = isSvg,
        _previewSvg = previewSvg,
+       _hasExternalBody = hasExternalBody,
+       _actionsProminent = actionsProminent,
        _hasSaveAction = hasSaveAction,
        _onAction = onAction,
        _onOverflowChanged = onOverflowChanged {
@@ -53,7 +57,14 @@ class RenderCodeBlockSurface extends RenderBox
 
   CodeBlockController _controller;
   CodeSurfaceEnv _env;
-  bool _wrap, _folded, _copied, _isSvg, _previewSvg, _hasSaveAction;
+  bool _wrap,
+      _folded,
+      _copied,
+      _isSvg,
+      _previewSvg,
+      _hasExternalBody,
+      _actionsProminent,
+      _hasSaveAction;
   double _foldProgress, _foldTurns, _copyProgress;
   ValueChanged<CodeActionKind> _onAction;
   ValueChanged<bool> _onOverflowChanged;
@@ -178,6 +189,8 @@ class RenderCodeBlockSurface extends RenderBox
     required double copyProgress,
     required bool isSvg,
     required bool previewSvg,
+    bool hasExternalBody = false,
+    bool actionsProminent = true,
     required bool hasSaveAction,
     required ValueChanged<CodeActionKind> onAction,
     required ValueChanged<bool> onOverflowChanged,
@@ -202,6 +215,7 @@ class RenderCodeBlockSurface extends RenderBox
         (_foldProgress - foldProgress).abs() > 0.0001 ||
         _isSvg != isSvg ||
         _previewSvg != previewSvg ||
+        _hasExternalBody != hasExternalBody ||
         _hasSaveAction != hasSaveAction ||
         oldEnv.textScaler != nextEnv.textScaler ||
         oldEnv.iconScale != nextEnv.iconScale ||
@@ -210,6 +224,7 @@ class RenderCodeBlockSurface extends RenderBox
     final paintOnlyChanged =
         (_foldTurns - foldTurns).abs() > 0.0001 ||
         copiedChanged ||
+        _actionsProminent != actionsProminent ||
         (_copyProgress - copyProgress).abs() > 0.0001 ||
         oldEnv.dpr != nextEnv.dpr ||
         oldEnv.selectionColor != nextEnv.selectionColor;
@@ -223,6 +238,8 @@ class RenderCodeBlockSurface extends RenderBox
     _copyProgress = copyProgress;
     _isSvg = isSvg;
     _previewSvg = previewSvg;
+    _hasExternalBody = hasExternalBody;
+    _actionsProminent = actionsProminent;
     _hasSaveAction = hasSaveAction;
     _onAction = onAction;
     _onOverflowChanged = onOverflowChanged;
@@ -291,7 +308,8 @@ class RenderCodeBlockSurface extends RenderBox
       );
 
   void _syncRegistrar() {
-    final target = !attached || _controller.isOpen || _folded || _previewSvg
+    final target =
+        !attached || _controller.isOpen || _folded || _hasExternalBody
         ? null
         : _effectiveEnv.selectionRegistrar;
     _selection.registrar = target;
@@ -376,7 +394,7 @@ class RenderCodeBlockSurface extends RenderBox
       );
       if (actionsW > 0) _layoutHeaderActions(outerMaxW);
     }
-    if (_previewSvg || (_folded && _foldProgress <= 0.001)) {
+    if (_hasExternalBody || (_folded && _foldProgress <= 0.001)) {
       final w = _hasBoundedWidth
           ? outerMaxW
           : StreamingCodeMetrics.padStart +
@@ -394,7 +412,7 @@ class RenderCodeBlockSurface extends RenderBox
     _chrome.layoutGutter(
       env: env,
       lineCount: _bandStore.totalLineCount,
-      visible: !_wrap && !_folded && !_previewSvg,
+      visible: !_wrap && !_folded && !_hasExternalBody,
       dirty: _bandStore.gutterDirty,
     );
     _bandStore.gutterDirty = false;
@@ -477,7 +495,9 @@ class RenderCodeBlockSurface extends RenderBox
       dpr: env.dpr,
       headerHeight: _chrome.headerHeight,
       foldProgress: _foldProgress,
-      showBody: !_previewSvg,
+      showBody: !_hasExternalBody,
+      suppressOuterFrame: _hasExternalBody && !_folded,
+      actionsProminent: _actionsProminent,
       icon: icon,
       iconPicture: _pictures[icon.assetPath],
       labelPainter: _chrome.labelPainter,
@@ -577,7 +597,7 @@ class RenderCodeBlockSurface extends RenderBox
       existingChildren: children,
       env: _effectiveEnv,
       surfaceSize: size,
-      showBody: !_folded && !_previewSvg,
+      showBody: !_folded && !_hasExternalBody,
       onAction: _onAction,
     );
   }

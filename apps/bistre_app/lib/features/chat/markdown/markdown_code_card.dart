@@ -58,9 +58,10 @@ Widget buildArtifactHeaderStrip(
 }) {
   final headerSurface = theme.reducedEffects
       ? theme.bgSurface
-      : BistreHsv.blendOver(
-          theme.bgSurface.withValues(alpha: theme.isDark ? 0.78 : 0.56),
+      : theme.recessedSurfaceOn(
           sheetSurface,
+          lightDepth: 0.045,
+          darkDepth: 0.28,
         );
   return SelectionContainer.disabled(
     child: bistrePanel(
@@ -87,10 +88,14 @@ BistreUiIcon codeLanguageIcon(String language) =>
       'zsh' ||
       'shell' ||
       'fish' ||
+      'console' ||
+      'terminal' ||
       'powershell' ||
       'ps1' ||
+      'pwsh' ||
       'cmd' ||
       'bat' => BistreUiIcon.terminal,
+      'diff' || 'patch' => BistreUiIcon.edit,
       'sql' || 'csv' || 'tsv' => BistreUiIcon.tableGrid,
       'md' ||
       'markdown' ||

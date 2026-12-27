@@ -27,6 +27,7 @@ final class CodeSurfaceEnv {
     required this.selectionColor,
     required this.selectionRegistrar,
     required this.reduceMotion,
+    this.isPhone = false,
   });
 
   factory CodeSurfaceEnv.of(
@@ -51,6 +52,7 @@ final class CodeSurfaceEnv {
           DefaultSelectionStyle.defaultColor,
       selectionRegistrar: registrar,
       reduceMotion: BistreMotion.shouldReduceMotion(context),
+      isPhone: isPhoneWidth(context),
     );
   }
 
@@ -67,6 +69,7 @@ final class CodeSurfaceEnv {
   final Color selectionColor;
   final SelectionRegistrar? selectionRegistrar;
   final bool reduceMotion;
+  final bool isPhone;
 
   CodeSurfaceEnv withTextDirection(TextDirection dir) => dir == textDirection
       ? this
@@ -84,6 +87,7 @@ final class CodeSurfaceEnv {
           selectionColor: selectionColor,
           selectionRegistrar: selectionRegistrar,
           reduceMotion: reduceMotion,
+          isPhone: isPhone,
         );
 
   CodeSurfaceEnv withSelectionRegistrar(SelectionRegistrar? registrar) =>
@@ -103,6 +107,7 @@ final class CodeSurfaceEnv {
           selectionColor: selectionColor,
           selectionRegistrar: registrar,
           reduceMotion: reduceMotion,
+          isPhone: isPhone,
         );
 
   bool sameVisuals(CodeSurfaceEnv other) =>
@@ -119,7 +124,8 @@ final class CodeSurfaceEnv {
       wrapOverrides == other.wrapOverrides &&
       selectionColor == other.selectionColor &&
       selectionRegistrar == other.selectionRegistrar &&
-      reduceMotion == other.reduceMotion;
+      reduceMotion == other.reduceMotion &&
+      isPhone == other.isPhone;
 }
 
 /// Interactive header button kinds rendered directly by `RenderCodeBlockSurface`.

@@ -147,12 +147,14 @@ final class CodeSurfaceChromeState {
       ..text = TextSpan(
         text: headerLabel,
         style: resolveInkTextStyle(
-          InkTextRole.captionMeta,
+          InkTextRole.sectionEyebrow,
           env.theme,
-          color: env.theme.inkPrimary,
-          fontWeight: FontWeight.w500,
+          color: env.theme.reducedEffects
+              ? env.theme.inkPrimary
+              : env.theme.inkSecondary,
           boldText: env.boldText,
           tabularFigures: true,
+          isRtl: env.textDirection == TextDirection.rtl,
         ),
       )
       ..textScaler = env.textScaler
@@ -185,12 +187,24 @@ final class CodeSurfaceChromeState {
       env.theme.inkMuted,
       config: env.theme.typography,
     );
+    final codeSurface = env.theme.codeCardSurface;
+    final effectiveBg = env.theme.reducedEffects
+        ? codeSurface
+        : env.theme.recessedSurfaceOn(
+            codeSurface,
+            lightDepth: 0.035,
+            darkDepth: 0.24,
+          );
+    final gutterInk = Color(
+      BistreContrast.solveSyntaxToken(
+        effectiveBg.toARGB32(),
+        (env.theme.reducedEffects ? env.theme.inkSecondary : env.theme.inkMuted)
+            .toARGB32(),
+        minRatio: env.theme.reducedEffects ? 7.0 : 4.5,
+      ),
+    );
     final gutterStyle = baseStyle.copyWith(
-      color: env.theme.reducedEffects
-          ? env.theme.inkSecondary
-          : env.theme.inkMuted.withValues(
-              alpha: env.theme.isDark ? 0.78 : 0.82,
-            ),
+      color: gutterInk,
       fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
     );
     final buf = StringBuffer();
