@@ -62,8 +62,8 @@ class FolioTopBanner extends StatelessWidget {
     final stripFill = theme.reducedEffects
         ? theme.bgElevated
         : BistreHsv.blendOver(
-            accent.withValues(alpha: theme.isDark ? 0.04 : 0.042),
-            theme.isDark ? theme.bgSurface : theme.bgCanvas,
+            accent.withValues(alpha: theme.isDark ? 0.04 : 0.035),
+            theme.isDark ? theme.bgSurface : theme.bgElevated,
           );
     final stripBorder = theme.reducedEffects
         ? theme.borderControl
