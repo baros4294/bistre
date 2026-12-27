@@ -179,7 +179,8 @@ impl ActiveEngine {
                         "rpc_bin_method",
                     ));
                 }
-                let resp = client.call_raw_response(method, params_json).await?;
+                let wire_method = format!("bin:{method}");
+                let resp = client.call_raw_response(&wire_method, params_json).await?;
                 rpc_bin::extract_rpc_bin_payload(method, resp.binary_payload)
             }
             #[cfg(feature = "in-process-engine")]

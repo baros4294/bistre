@@ -371,3 +371,59 @@ pub(super) fn line_number_at(src: &str, offset: usize) -> usize {
         prefix.bytes().filter(|&b| b == b'\n').count() + 1
     })
 }
+
+pub(super) fn match_direct_t_call(bytes: &[u8], i: usize) -> Option<usize> {
+    if *bytes.get(i)? != b't' {
+        return None;
+    }
+    let prev = i.checked_sub(1).and_then(|p| bytes.get(p).copied());
+    let name_end = if prev == Some(b'.') {
+        i + 1
+    } else if prev.is_some_and(is_ident_byte) {
+        return None;
+    } else if bytes.get(i + 1) == Some(&b'r') {
+        i + 2
+    } else {
+        i + 1
+    };
+    if bytes.get(name_end).is_some_and(|&c| is_ident_byte(c)) {
+        return None;
+    }
+    let after = skip_ws_and_comments(bytes, name_end);
+    (bytes.get(after) == Some(&b'(')).then_some(after)
+}
+
+pub(super) fn strip_named_args_prefix(bytes: &[u8], i: usize) -> Option<usize> {
+    if bytes.get(i..i + 4) != Some(b"args") || bytes.get(i + 4).is_some_and(|&c| is_ident_byte(c)) {
+        return None;
+    }
+    let after = skip_ws_and_comments(bytes, i + 4);
+    (bytes.get(after) == Some(&b':')).then_some(after + 1)
+}
+
+pub(super) fn is_show_toast_call(src: &str, key_pos: usize) -> bool {
+    let start = key_pos.saturating_sub(64);
+    src.get(start..key_pos)
+        .is_some_and(|prefix| prefix.contains("showToast("))
+}
+
+pub(super) fn extract_key_expr_idents(expr: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    collect_key_expr_idents(expr, &mut out).then_some(out)
+}
+
+fn collect_key_expr_idents(expr: &str, out: &mut Vec<String>) -> bool {
+    let trimmed = strip_outer_parens(expr.trim());
+    if let Some(ident) = trimmed.strip_prefix("L10nKey.")
+        && !ident.is_empty()
+        && !matches!(ident, "tryFromKey" | "values")
+        && ident.bytes().all(is_ident_byte)
+    {
+        out.push(ident.to_owned());
+        return true;
+    }
+    let Some((_cond, then_branch, else_branch)) = split_top_level_ternary(trimmed) else {
+        return false;
+    };
+    collect_key_expr_idents(then_branch, out) && collect_key_expr_idents(else_branch, out)
+}

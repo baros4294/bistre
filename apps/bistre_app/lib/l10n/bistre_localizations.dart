@@ -209,13 +209,6 @@ class BistreLocaleCatalog {
   }
 }
 
-/// Default compile-time English catalog backed by `kEnglishLocaleMessages`.
-const BistreLocaleCatalog kEnglishLocaleCatalog = BistreLocaleCatalog(
-  locale: 'en',
-  direction: TextDirection.ltr,
-  messages: kEnglishLocaleMessages,
-);
-
 /// Decodes a gzip-compressed binary locale table (`assets/l10n/<locale>.bin.gz`).
 BistreLocaleCatalog decodeLocaleCatalogBinGz(String locale, Uint8List gzBytes) {
   final raw = Uint8List.fromList(gzip.decode(gzBytes));
@@ -255,15 +248,15 @@ BistreLocaleCatalog decodeLocaleCatalogBinGz(String locale, Uint8List gzBytes) {
   );
 }
 
-/// Live localization controller with zero-I/O compiled English startup and lazy
-/// compressed asset hydration (`assets/l10n/<locale>.bin.gz`) for `vi` and `ar`.
+/// Live localization controller with compressed binary asset hydration
+/// (`assets/l10n/<locale>.bin.gz`) for `en`, `vi`, and `ar`.
 class BistreLocalizationController extends ChangeNotifier {
   BistreLocalizationController({
     Map<String, BistreLocaleCatalog>? catalogs,
     String? initialLocale,
     Future<Uint8List> Function(String assetPath)? assetLoader,
   }) : _catalogs = catalogs == null
-           ? <String, BistreLocaleCatalog>{'en': kEnglishLocaleCatalog}
+           ? <String, BistreLocaleCatalog>{}
            : <String, BistreLocaleCatalog>{
                for (final e in catalogs.entries)
                  normalizeLocaleCode(e.key): e.value,
@@ -271,7 +264,6 @@ class BistreLocalizationController extends ChangeNotifier {
        _assetLoader = assetLoader ?? _defaultAssetLoader,
        _desiredLocale = normalizeLocaleCode(initialLocale ?? 'en'),
        _activeLocale = 'en' {
-    _enCatalog = _catalogs['en'];
     if (_catalogs.containsKey(_desiredLocale)) {
       _activeLocale = _desiredLocale;
     }
@@ -300,7 +292,7 @@ class BistreLocalizationController extends ChangeNotifier {
   final Map<String, BistreLocaleCatalog> _catalogs;
   final Future<Uint8List> Function(String assetPath) _assetLoader;
   final Map<String, Future<void>> _inFlightLoads = <String, Future<void>>{};
-  late final BistreLocaleCatalog? _enCatalog;
+  BistreLocaleCatalog? get _enCatalog => _catalogs['en'];
   late BistreLocaleCatalog _currentCatalog;
   String _activeLocale, _desiredLocale;
   bool _disposed = false;
@@ -353,12 +345,19 @@ class BistreLocalizationController extends ChangeNotifier {
     return _hydrateLocale(norm);
   }
 
-  /// Hydrates [desiredLocale] if it was selected at startup before async asset I/O ran.
-  Future<void> ensureDesiredLocaleLoaded() =>
-      _catalogs.containsKey(_desiredLocale) ||
-          !kLazyLocaleAssets.contains(_desiredLocale)
-      ? Future<void>.value()
-      : _hydrateLocale(_desiredLocale);
+  /// Hydrates [desiredLocale] (and English fallback) if not yet loaded in memory.
+  Future<void> ensureDesiredLocaleLoaded() {
+    final loads = <Future<void>>[];
+    if (!_catalogs.containsKey('en') && kLazyLocaleAssets.contains('en')) {
+      loads.add(_hydrateLocale('en'));
+    }
+    if (_desiredLocale != 'en' &&
+        !_catalogs.containsKey(_desiredLocale) &&
+        kLazyLocaleAssets.contains(_desiredLocale)) {
+      loads.add(_hydrateLocale(_desiredLocale));
+    }
+    return loads.isEmpty ? Future<void>.value() : Future.wait(loads);
+  }
 
   Future<void> _hydrateLocale(String norm) {
     final existing = _inFlightLoads[norm];
@@ -376,6 +375,9 @@ class BistreLocalizationController extends ChangeNotifier {
       _catalogs[norm] = decoded;
       if (_desiredLocale == norm) {
         _activeLocale = norm;
+        _currentCatalog = decoded;
+        notifyListeners();
+      } else if (norm == 'en' && _activeLocale == 'en') {
         _currentCatalog = decoded;
         notifyListeners();
       }
@@ -405,7 +407,9 @@ class BistreLocalizationController extends ChangeNotifier {
   /// Resolves a compile-time checked `L10nKey` with optional ICU arguments in O(1).
   String t(L10nKey key, [Map<String, Object?> args = const {}]) {
     final pattern =
-        _currentCatalog.lookup(key) ?? _enCatalog?.lookup(key) ?? key.name;
+        _currentCatalog.lookup(key) ??
+        _enCatalog?.lookup(key) ??
+        '#${key.index}';
     return evaluateIcuMessage(pattern, _activeLocale, args);
   }
 

@@ -308,13 +308,13 @@ void main() {
         const ProviderAdvancedConfig(
           serviceTier: 'priority',
           autoFetchModels: false,
-        ).toJson(),
+        ).toWireMap(),
       );
       gw.kvMeta['provider.adv:anthropic'] = jsonEncode(
         const ProviderAdvancedConfig(
           serviceTier: 'flex',
           anthropicCache1h: true,
-        ).toJson(),
+        ).toWireMap(),
       );
       gw.on<String?>('getKvMeta', (c) {
         final key = c.arg(0)! as String;
@@ -359,7 +359,7 @@ void main() {
       );
       await _tap(t, find.text(l.t(L10nKey.threadSave)));
 
-      final saved = ProviderAdvancedConfig.fromJson(
+      final saved = ProviderAdvancedConfig.fromWireMap(
         jsonDecode(gw.kvMeta['provider.adv:anthropic']!)
             as Map<String, Object?>,
       );

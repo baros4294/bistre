@@ -411,16 +411,28 @@ fn lookup_binary_handler<'a>(
     None
 }
 
-/// Dispatches all 53 binary-backed projection, snapshot, list, and record RPCs through
-/// the flat static handler table. Returns `None` when `method` is not a binary-backed RPC.
+/// Dispatches the 53 core typed binary RPCs decoded by both `LocalIpcEngine` and `bistre-ffi`.
+pub(crate) async fn try_dispatch_core_binary_rpc(
+    engine: &dyn EngineClient,
+    method: &str,
+    params_json: &str,
+) -> Option<BistreResult<BinaryRpcPayload>> {
+    let fut_res = lookup_binary_handler(engine, method, params_json)?;
+    Some(match fut_res {
+        Ok(fut) => fut.await,
+        Err(err) => Err(err),
+    })
+}
+
+/// Dispatches all binary-backed projection, snapshot, list, record, and secondary DTO RPCs.
+/// Returns `None` when `method` is not a binary-backed RPC.
 pub async fn try_dispatch_binary_rpc(
     engine: &dyn EngineClient,
     method: &str,
     params_json: &str,
 ) -> Option<BistreResult<BinaryRpcPayload>> {
-    let fut = match lookup_binary_handler(engine, method, params_json)? {
-        Ok(fut) => fut,
-        Err(err) => return Some(Err(err)),
-    };
-    Some(fut.await)
+    if let Some(res) = try_dispatch_core_binary_rpc(engine, method, params_json).await {
+        return Some(res);
+    }
+    super::bin_rpc_extra::dispatch_extra_binary_rpcs(engine, method, params_json).await
 }

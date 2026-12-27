@@ -156,7 +156,12 @@ class GalleryShooter {
         child: BistreApp(l10nController: l10n, folioController: ctrl),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     await prepare?.call(GalleryScene(tester, ctrl, gw, l10n));
     final name = '$file.png';
     await capturePng(tester, key, outDir, name, settle: settle);

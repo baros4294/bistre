@@ -119,7 +119,7 @@ fn passes_through_matching_projection_bytes_and_fails_closed_otherwise() {
         ))
     );
 
-    let unknown = extract_rpc_bin_payload("storage_stats", None);
+    let unknown = extract_rpc_bin_payload("unknown_method", None);
     assert_eq!(
         unknown
             .as_ref()

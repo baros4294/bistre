@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import '../bridge/api.dart' as core;
 import '../l10n/l10n_keys.g.dart';
 import 'android_host_contract.dart';
+import 'target_platform.dart';
 
 /// Shared safe boolean MethodChannel invocation for platform host helpers.
 Future<bool> invokeChannelBool(
@@ -41,9 +42,9 @@ Future<bool> playWavBytesImpl(
   bool waitForCompletion = false,
 }) => wavBytes.isEmpty
     ? Future<bool>.value(false)
-    : Platform.isLinux
+    : kTargetIsLinux
     ? playLinuxWavBytesImpl(wavBytes, waitForCompletion: waitForCompletion)
-    : (Platform.isWindows || Platform.isAndroid)
+    : (kTargetIsWindows || kTargetIsAndroid)
     ? invokeChannelBool(channel, 'playWavBytes', <String, Object?>{
         'bytes': Uint8List.fromList(wavBytes),
         'waitForCompletion': waitForCompletion,
@@ -109,7 +110,7 @@ Future<bool> speakTextAloudImpl(
     'text': bounded,
     if (lang.isNotEmpty) 'locale': lang,
   };
-  if (Platform.isLinux) {
+  if (kTargetIsLinux) {
     try {
       final raw = await core.linuxHostCall(
         action: 'speak_text_aloud',
@@ -121,21 +122,21 @@ Future<bool> speakTextAloudImpl(
       return false;
     }
   }
-  if (!(Platform.isAndroid || Platform.isWindows)) return false;
+  if (!(kTargetIsAndroid || kTargetIsWindows)) return false;
   return invokeChannelBool(channel, 'speakTextAloud', payload);
 }
 
 Future<void> stopAudioPlaybackImpl(MethodChannel channel) async {
   _linuxWavGeneration++;
   _linuxWavQueued = 0;
-  if (Platform.isLinux) {
+  if (kTargetIsLinux) {
     try {
       await core.linuxHostCall(action: 'stop_speaking', argsJson: '{}');
     } on Object catch (e) {
       debugPrint('[bistre] linuxStopSpeaking failed: $e');
     }
   }
-  if (Platform.isWindows || Platform.isAndroid || Platform.isLinux) {
+  if (kTargetIsWindows || kTargetIsAndroid || kTargetIsLinux) {
     await invokeChannelBool(channel, 'stopAudioPlayback');
   }
 }
@@ -146,15 +147,15 @@ Future<Map<String, Object?>> runComputerUseActionImpl(
   MethodChannel phoneUseChannel = _kPhoneUseChannel,
   String Function(L10nKey key)? translateKey,
 }) async {
-  String tr(L10nKey key) => translateKey?.call(key) ?? key.name;
+  String tr(L10nKey key) => translateKey?.call(key) ?? '#${key.index}';
   Map<String, Object?> fail(String msg) => <String, Object?>{
     'ok': false,
     'outputText': msg,
   };
   try {
-    final res = await (Platform.isAndroid ? phoneUseChannel : desktopChannel)
+    final res = await (kTargetIsAndroid ? phoneUseChannel : desktopChannel)
         .invokeMethod<Map<Object?, Object?>>(
-          Platform.isAndroid ? 'phoneUse' : 'computerUse',
+          kTargetIsAndroid ? 'phoneUse' : 'computerUse',
           action,
         );
     if (res == null) return fail(tr(L10nKey.hostActionNoResult));
@@ -190,7 +191,7 @@ Future<bool> copyPictureImpl(
   required int maxSidePx,
   void Function(ui.ImmutableBuffer buffer)? onBuffer,
 }) async {
-  if (Platform.isAndroid) {
+  if (kTargetIsAndroid) {
     return invokeChannelBool(channel, 'copyPicture', {'path': safePath});
   }
   final file = File(safePath);
@@ -220,7 +221,7 @@ Future<bool> copyPictureImpl(
     final rgba = await image.toByteData(
       format: ui.ImageByteFormat.rawStraightRgba,
     );
-    final png = Platform.isWindows
+    final png = kTargetIsWindows
         ? await image.toByteData(format: ui.ImageByteFormat.png)
         : null;
     if (rgba == null) return false;
