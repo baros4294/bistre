@@ -280,10 +280,8 @@ pub(crate) fn dpapi_unprotect_bytes(
 pub fn purge_os_allocator() {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::System::Memory::{
-            GetProcessHeap, HeapCompact, SetProcessWorkingSetSize,
-        };
-        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        use windows_sys::Win32::System::Memory::{GetProcessHeap, HeapCompact};
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 
         #[expect(
             unsafe_code,

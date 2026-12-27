@@ -3813,7 +3813,7 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
         self.assertIsNotNone(match, "Expected DESKTOP_DAEMON_HARD_FAIL_BYTES in size_check.rs")
         hard_fail_bytes = int(match.group(1).replace("_", "")) * 1024
         ratchets = [int(v) for v in re.findall(r"max_daemon_bytes=(\d+)", desktop_job)]
-        self.assertEqual(ratchets, [7864320, 6815744])
+        self.assertEqual(ratchets, [5767168, 5767168])
         for limit in ratchets:
             self.assertLessEqual(limit, hard_fail_bytes)
         self.assertNotIn("\u2014", desktop_job)
