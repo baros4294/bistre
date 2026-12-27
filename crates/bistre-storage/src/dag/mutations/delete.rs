@@ -13,20 +13,21 @@ use super::rewrite::{
 };
 use super::temp_tables::{
     populate_doomed_subtree_in_tx, populate_doomed_thread_in_tx, populate_temp_ids,
-    purge_doomed_nodes_in_tx,
+    purge_doomed_graph_in_tx, purge_doomed_nodes_in_tx, purge_doomed_side_tables_in_tx,
 };
 use crate::durability::{not_found, query_exists};
 use crate::thread_repo::exec_cached;
 use crate::{query_all, query_opt};
 
-fn update_refs_before_node_delete(
+fn plan_dag_ref_updates(
     tx: &Transaction<'_>,
     thread_id: &str,
     deleted_id: &str,
     primary_parent: Option<&NodeId>,
     outcome: &RewriteOutcome,
     now: i64,
-) -> BistreResult<bool> {
+) -> BistreResult<(Vec<DagRef>, bool)> {
+    let mut refs_to_restore = Vec::new();
     let mut main_ref_removed = false;
     for dag_ref in list_dag_refs_on(tx, thread_id)? {
         let head_hex = dag_ref.head_node_id.to_hex();
@@ -37,39 +38,26 @@ fn update_refs_before_node_delete(
             outcome.spliced_parents.get(head).map(Option::as_ref)
         };
         if let Some(&new_head) = outcome.id_map.get(head) {
-            upsert_dag_ref_in_tx(
-                tx,
-                &DagRef {
-                    thread_id: thread_id.to_owned(),
-                    ref_name: dag_ref.ref_name,
-                    head_node_id: new_head,
-                    updated_at_ms: now,
-                },
-            )?;
+            refs_to_restore.push(DagRef {
+                thread_id: thread_id.to_owned(),
+                ref_name: dag_ref.ref_name,
+                head_node_id: new_head,
+                updated_at_ms: now,
+            });
         } else if let Some(parent_opt) = fallback_parent {
             if let Some(&parent) = parent_opt {
-                upsert_dag_ref_in_tx(
-                    tx,
-                    &DagRef {
-                        thread_id: thread_id.to_owned(),
-                        ref_name: dag_ref.ref_name,
-                        head_node_id: parent,
-                        updated_at_ms: now,
-                    },
-                )?;
-            } else {
-                if dag_ref.ref_name == "main" {
-                    main_ref_removed = true;
-                }
-                exec_cached(
-                    tx,
-                    "DELETE FROM dag_refs WHERE thread_id = ?1 AND ref_name = ?2",
-                    params![thread_id, &dag_ref.ref_name],
-                )?;
+                refs_to_restore.push(DagRef {
+                    thread_id: thread_id.to_owned(),
+                    ref_name: dag_ref.ref_name,
+                    head_node_id: parent,
+                    updated_at_ms: now,
+                });
+            } else if dag_ref.ref_name == "main" {
+                main_ref_removed = true;
             }
         }
     }
-    Ok(main_ref_removed)
+    Ok((refs_to_restore, main_ref_removed))
 }
 
 fn resolve_next_active_head(
@@ -105,6 +93,32 @@ fn resolve_next_active_head(
     }
 }
 
+fn compute_delete_rewrite(
+    tx: &Transaction<'_>,
+    thread_id: &str,
+    node_id: &str,
+    primary_parent: Option<NodeId>,
+) -> BistreResult<(Vec<String>, RewriteOutcome)> {
+    let desc_ids = collect_descendant_ids(tx, thread_id, node_id)?;
+    if desc_ids.is_empty() {
+        return Ok((
+            Vec::new(),
+            RewriteOutcome {
+                rewritten: Vec::new(),
+                id_map: HashMap::new(),
+                spliced_parents: HashMap::new(),
+            },
+        ));
+    }
+    let ordered = load_toposorted_descendants(tx, thread_id, &desc_ids)?;
+    let old_ids: Vec<String> = ordered
+        .iter()
+        .map(|n| n.id.to_hex().as_str().to_owned())
+        .collect();
+    let outcome = rewrite_descendants(tx, thread_id, node_id, primary_parent, ordered)?;
+    Ok((old_ids, outcome))
+}
+
 /// Atomically deletes a single DAG node, re-hashing any descendants whose parent set changed
 /// and advancing `dag_refs` and `threads.active_head_node_id` in one transaction.
 pub(crate) fn delete_node_in_tx(
@@ -125,38 +139,23 @@ pub(crate) fn delete_node_in_tx(
     )?
     .flatten();
 
-    let desc_ids = collect_descendant_ids(tx, thread_id, node_id)?;
-    let (old_ordered_ids, outcome) = if desc_ids.is_empty() {
-        (
-            Vec::new(),
-            RewriteOutcome {
-                rewritten: Vec::new(),
-                id_map: HashMap::new(),
-                spliced_parents: HashMap::new(),
-            },
-        )
-    } else {
-        let ordered = load_toposorted_descendants(tx, thread_id, &desc_ids)?;
-        let old_ids: Vec<String> = ordered
-            .iter()
-            .map(|n| n.id.to_hex().as_str().to_owned())
-            .collect();
-        let outcome =
-            rewrite_descendants(tx, thread_id, node_id, primary_parent.copied(), ordered)?;
-        for node in &outcome.rewritten {
-            insert_dag_node_in_tx(tx, node)?;
-        }
-        (old_ids, outcome)
-    };
-
+    let (old_ordered_ids, outcome) =
+        compute_delete_rewrite(tx, thread_id, node_id, primary_parent.copied())?;
     let mut removed_ids: HashSet<&str> =
         outcome.spliced_parents.keys().map(String::as_str).collect();
     removed_ids.insert(node_id);
+    let (refs_to_restore, main_ref_removed) =
+        plan_dag_ref_updates(tx, thread_id, node_id, primary_parent, &outcome, now)?;
+
+    // Purge side-table rows for removed nodes before remapping surviving descendants so
+    // colliding rewritten IDs (e.g. B -> A, C -> B) inherit only surviving side-table rows.
+    populate_temp_ids(tx, "doomed_nodes", removed_ids.iter().copied())?;
+    purge_doomed_side_tables_in_tx(tx, thread_id)?;
     remap_node_side_table_rows(tx, thread_id, &outcome.id_map)?;
     remap_kv_refs_in_tx(tx, thread_id, &removed_ids, &outcome.id_map)?;
-    let main_ref_removed =
-        update_refs_before_node_delete(tx, thread_id, node_id, primary_parent, &outcome, now)?;
 
+    // Stage all doomed node IDs, clear FK-holding dag_refs, and purge old graph rows before
+    // inserting rewritten nodes so colliding content-addressed IDs are created fresh.
     populate_temp_ids(
         tx,
         "doomed_nodes",
@@ -165,7 +164,19 @@ pub(crate) fn delete_node_in_tx(
             .map(String::as_str)
             .chain(std::iter::once(node_id)),
     )?;
-    let _deleted = purge_doomed_nodes_in_tx(tx, thread_id, fts_active, cjk_active)?;
+    exec_cached(
+        tx,
+        "DELETE FROM dag_refs WHERE thread_id = ?1 AND head_node_id IN (SELECT id FROM doomed_nodes)",
+        [thread_id],
+    )?;
+    let _deleted = purge_doomed_graph_in_tx(tx, thread_id, fts_active, cjk_active)?;
+
+    for node in &outcome.rewritten {
+        insert_dag_node_in_tx(tx, node)?;
+    }
+    for dag_ref in &refs_to_restore {
+        upsert_dag_ref_in_tx(tx, dag_ref)?;
+    }
 
     let next_head = resolve_next_active_head(
         tx,

@@ -109,23 +109,34 @@ pub(super) fn populate_doomed_thread_in_tx(
     Ok(())
 }
 
-/// Canonical cleanup path for all node deletions: purges side-table rows (`attachments`,
-/// `todo_items`, `workspace_checkpoints`), `dag_edges`, `nodes.parent_id`, FTS indexes, and
-/// `nodes` rows for every ID staged in `doomed_nodes`, then clears `doomed_nodes`.
-///
-/// Callers must update or delete any `dag_refs` pointing into `doomed_nodes` before invoking this
-/// helper. Returns the number of `nodes` rows deleted.
-pub(super) fn purge_doomed_nodes_in_tx(
+/// Purges side-table rows (`attachments`, `todo_items` anchors, `workspace_checkpoints`) for
+/// every ID staged in `doomed_nodes`. Does not clear `doomed_nodes`.
+pub(super) fn purge_doomed_side_tables_in_tx(
+    tx: &Transaction<'_>,
+    thread_id: &str,
+) -> BistreResult<()> {
+    for sql in [
+        "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)",
+        "UPDATE todo_items SET created_at_node_id = NULL WHERE thread_id = ?1 AND created_at_node_id IN (SELECT id FROM doomed_nodes)",
+        "UPDATE todo_items SET completed_at_node_id = NULL WHERE thread_id = ?1 AND completed_at_node_id IN (SELECT id FROM doomed_nodes)",
+        "DELETE FROM workspace_checkpoints WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)",
+    ] {
+        exec_cached(tx, sql, [thread_id])?;
+    }
+    Ok(())
+}
+
+/// Purges graph and search index rows (`dag_edges`, `nodes.parent_id`, FTS/CJK indexes, and
+/// `nodes`) for every ID staged in `doomed_nodes` without touching side-table rows, then clears
+/// `doomed_nodes`. Callers must remove or update any `dag_refs` pointing into `doomed_nodes`
+/// before invoking this helper.
+pub(super) fn purge_doomed_graph_in_tx(
     tx: &Transaction<'_>,
     thread_id: &str,
     fts_active: bool,
     cjk_active: bool,
 ) -> BistreResult<usize> {
     for sql in [
-        "DELETE FROM attachments WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)",
-        "UPDATE todo_items SET created_at_node_id = NULL WHERE thread_id = ?1 AND created_at_node_id IN (SELECT id FROM doomed_nodes)",
-        "UPDATE todo_items SET completed_at_node_id = NULL WHERE thread_id = ?1 AND completed_at_node_id IN (SELECT id FROM doomed_nodes)",
-        "DELETE FROM workspace_checkpoints WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)",
         "DELETE FROM dag_edges WHERE thread_id = ?1 AND (child_id IN (SELECT id FROM doomed_nodes) OR parent_id IN (SELECT id FROM doomed_nodes))",
         "UPDATE nodes SET parent_id = NULL WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
     ] {
@@ -139,4 +150,20 @@ pub(super) fn purge_doomed_nodes_in_tx(
     )?;
     exec_cached(tx, "DELETE FROM doomed_nodes", [])?;
     Ok(deleted)
+}
+
+/// Canonical cleanup path for subtree truncation and thread clear: purges side-table rows
+/// (`attachments`, `todo_items`, `workspace_checkpoints`), `dag_edges`, `nodes.parent_id`, FTS
+/// indexes, and `nodes` rows for every ID staged in `doomed_nodes`, then clears `doomed_nodes`.
+///
+/// Callers must update or delete any `dag_refs` pointing into `doomed_nodes` before invoking this
+/// helper. Returns the number of `nodes` rows deleted.
+pub(super) fn purge_doomed_nodes_in_tx(
+    tx: &Transaction<'_>,
+    thread_id: &str,
+    fts_active: bool,
+    cjk_active: bool,
+) -> BistreResult<usize> {
+    purge_doomed_side_tables_in_tx(tx, thread_id)?;
+    purge_doomed_graph_in_tx(tx, thread_id, fts_active, cjk_active)
 }

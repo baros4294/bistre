@@ -279,6 +279,8 @@ impl StorageHandle {
         self.ensure_writer_tx()?
             .send(WriterMessage::Execute(task))
             .map_err(|_| BistreError::new(DiagnosticKey::RuntimeNotInitialized))?;
+        #[cfg(test)]
+        self.shared.enqueued_writes.fetch_add(1, Ordering::Release);
         reply_rx
             .recv()
             .unwrap_or_else(|_| Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized)))

@@ -151,12 +151,16 @@ impl StorageHandle {
 
     /// Fetches a single durable run record by ID, hydrating any streamed WAL chunks.
     pub fn get_agent_run(&self, run_id: &str) -> BistreResult<Option<AgentRunRecord>> {
-        let conn = self.open_reader()?;
-        let mut run = load_agent_run(&conn, run_id)?;
-        if let Some(ref mut rec) = run {
-            crate::harness_recovery::hydrate_runs_chunks_batch(&conn, std::slice::from_mut(rec))?;
-        }
-        Ok(run)
+        crate::node_lookup::with_deferred_snapshot(self, "get_agent_run", |snap| {
+            let mut run = load_agent_run(&snap, run_id)?;
+            if let Some(ref mut rec) = run {
+                crate::harness_recovery::hydrate_runs_chunks_batch(
+                    &snap,
+                    std::slice::from_mut(rec),
+                )?;
+            }
+            Ok(run)
+        })
     }
 
     /// Lists recent durable agent runs (optionally filtered to active/recoverable statuses),
@@ -167,33 +171,34 @@ impl StorageHandle {
         only_active: bool,
         limit: u32,
     ) -> BistreResult<Vec<AgentRunRecord>> {
-        let conn = self.open_reader()?;
         let capped = i64::from(limit.clamp(1, 200));
-        let mut runs = match (thread_id, only_active) {
-            (Some(tid), true) => crate::query_all(
-                &conn,
-                LIST_AGENT_RUNS_ACTIVE_BY_THREAD_SQL,
-                params![tid, capped],
-                map_agent_run_row,
-            )?,
-            (Some(tid), false) => crate::query_all(
-                &conn,
-                LIST_AGENT_RUNS_BY_THREAD_SQL,
-                params![tid, capped],
-                map_agent_run_row,
-            )?,
-            (None, true) => crate::query_all(
-                &conn,
-                LIST_AGENT_RUNS_ACTIVE_SQL,
-                [capped],
-                map_agent_run_row,
-            )?,
-            (None, false) => {
-                crate::query_all(&conn, LIST_AGENT_RUNS_ALL_SQL, [capped], map_agent_run_row)?
-            }
-        };
-        crate::harness_recovery::hydrate_runs_chunks_batch(&conn, &mut runs)?;
-        Ok(runs)
+        crate::node_lookup::with_deferred_snapshot(self, "list_agent_runs", |snap| {
+            let mut runs = match (thread_id, only_active) {
+                (Some(tid), true) => crate::query_all(
+                    &snap,
+                    LIST_AGENT_RUNS_ACTIVE_BY_THREAD_SQL,
+                    params![tid, capped],
+                    map_agent_run_row,
+                )?,
+                (Some(tid), false) => crate::query_all(
+                    &snap,
+                    LIST_AGENT_RUNS_BY_THREAD_SQL,
+                    params![tid, capped],
+                    map_agent_run_row,
+                )?,
+                (None, true) => crate::query_all(
+                    &snap,
+                    LIST_AGENT_RUNS_ACTIVE_SQL,
+                    [capped],
+                    map_agent_run_row,
+                )?,
+                (None, false) => {
+                    crate::query_all(&snap, LIST_AGENT_RUNS_ALL_SQL, [capped], map_agent_run_row)?
+                }
+            };
+            crate::harness_recovery::hydrate_runs_chunks_batch(&snap, &mut runs)?;
+            Ok(runs)
+        })
     }
 
     /// Marks `running` runs and expired `backoff_wait` runs as `sleep_paused` prior to OS suspend/timeout,
@@ -349,12 +354,24 @@ impl StorageHandle {
     }
 
     /// Returns the latest persisted event cursor paired with the active `storage_epoch`.
-    /// Loads `storage_epoch` before `latest_cursor` so Acquire-Release synchronization with
-    /// `commit_staged_restore` never pairs a new epoch with a stale pre-restore cursor.
+    /// Uses a lock-free seqlock over `restore_seq` so readers never observe a torn
+    /// `(storage_epoch, latest_cursor)` pair across a concurrent `commit_staged_restore`.
     pub fn latest_event_cursor(&self) -> BistreResult<EventStreamCursor> {
-        let epoch = self.shared.storage_epoch.load(Ordering::Acquire);
-        let cursor = self.shared.latest_cursor.load(Ordering::Acquire);
-        Ok(EventStreamCursor::new(epoch, cursor))
+        loop {
+            let seq1 = self.shared.restore_seq.load(Ordering::Acquire);
+            if seq1 & 1 != 0 {
+                std::hint::spin_loop();
+                continue;
+            }
+            let epoch = self.shared.storage_epoch.load(Ordering::Acquire);
+            let cursor = self.shared.latest_cursor.load(Ordering::Acquire);
+            std::sync::atomic::fence(Ordering::Acquire);
+            let seq2 = self.shared.restore_seq.load(Ordering::Acquire);
+            if seq1 == seq2 {
+                return Ok(EventStreamCursor::new(epoch, cursor));
+            }
+            std::hint::spin_loop();
+        }
     }
 }
 
