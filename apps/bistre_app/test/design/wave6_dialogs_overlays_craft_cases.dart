@@ -5,7 +5,6 @@ import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_asides.dart';
-import 'package:bistre_app/features/chat/composer/prompt_dialogs.dart';
 import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
 import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -81,33 +80,8 @@ void registerWave6DialogsOverlaysCraftCases() {
   );
 
   testWidgets(
-    'PromptEditorDialog shows insert-variable action, live chips, and WCAG AA disabled buttons across presets',
+    'EngravedButton disabled buttons meet WCAG AA contrast across presets',
     (tester) async {
-      await pumpFresh(
-        tester,
-        PromptEditorDialog(onSave: (_) async => true, onCancel: () {}),
-        size: const Size(900, 720),
-        settle: true,
-      );
-
-      expect(find.byKey(const Key('prompt_editor_var_hint')), findsNothing);
-      expect(
-        find.byKey(const Key('prompt_editor_insert_var_btn')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const Key('prompt_editor_var_chips')), findsNothing);
-      await tester.enterText(
-        find.descendant(
-          of: find.byKey(const Key('prompt_editor_body_input')),
-          matching: find.byType(EditableText),
-        ),
-        'Audit {{file}} for {{focus}} and re-check {{file}}.',
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('prompt_editor_var_chips')), findsOneWidget);
-      expect(find.text('{{file}}'), findsOneWidget);
-      expect(find.text('{{focus}}'), findsOneWidget);
-
       for (final presetId in const [
         'day',
         'deep_sepia',

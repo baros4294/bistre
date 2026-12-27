@@ -4,7 +4,7 @@ use std::path::Path;
 
 use bistre_protocol::{
     BackgroundTaskStatus, BistreError, ChoicePresentation, ContextMentionKind, DiagnosticKey,
-    EngineEvent, GoalStatus, MoneyMicros, NodeRole, PromptScope, ProviderDialect, RenderBadgeKind,
+    EngineEvent, GoalStatus, MoneyMicros, NodeRole, ProviderDialect, RenderBadgeKind,
     RenderRowAction, RenderRowKind, RenderRowRole, RenderStepKind, RenderTone, RewindFileAction,
     RewindMode, RpcMutabilityKind, RunStatus, RunStepKind, ServiceTier, SettingId, SettingPlatform,
     SettingTabId, SpendPurpose, SteeringLane, SubagentControlAction, SubagentInspectMode,
@@ -235,7 +235,6 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "NodeKind",
         "NodeRole",
         "PlanScope",
-        "PromptScope",
         "ProviderDialect",
         "RenderBadgeKind",
         "RenderRowAction",
@@ -293,7 +292,6 @@ fn default_enums_decode_unknown_safely() -> TestResult {
     );
     assert_eq!(decode_unknown::<ThreadMode>()?, ThreadMode::Act);
     assert_eq!(decode_unknown::<VaultState>()?, VaultState::Locked);
-    assert_eq!(decode_unknown::<PromptScope>()?, PromptScope::User);
     assert_eq!(decode_unknown::<SteeringLane>()?, SteeringLane::FollowUp);
     assert_eq!(decode_unknown::<RunStatus>()?, RunStatus::Failed);
     assert_eq!(
@@ -446,10 +444,7 @@ fn nested_events_decode_unknown_enums() -> TestResult {
 fn custom_deserialize_protocol_types_round_trip() -> TestResult {
     use bistre_protocol::replay_types::ReasoningBlock;
     use bistre_protocol::settings_ui::{SettingValue, UiPrefsRecord};
-    use bistre_protocol::{
-        NodeId, NodePayload, PlanScope, PromptLibraryCommand, PromptLibraryResult,
-        PromptTemplateRecord, RewindTarget, SystemPowerEvent,
-    };
+    use bistre_protocol::{NodeId, NodePayload, PlanScope, RewindTarget, SystemPowerEvent};
 
     fn assert_rt<T>(value: &T) -> TestResult
     where
@@ -554,53 +549,6 @@ fn custom_deserialize_protocol_types_round_trip() -> TestResult {
         },
     ] {
         assert_rt(&block)?;
-    }
-
-    let sample_prompt = PromptTemplateRecord {
-        id: "p1".to_owned(),
-        title: "T".to_owned(),
-        body: "B".to_owned(),
-        tags: vec!["a".to_owned()],
-        scope: PromptScope::User,
-        is_builtin: false,
-        is_hidden: false,
-        usage_count: 2,
-        created_at_ms: 1,
-        updated_at_ms: 2,
-    };
-    for cmd in [
-        PromptLibraryCommand::Save {
-            prompt: sample_prompt.clone(),
-        },
-        PromptLibraryCommand::Delete {
-            id: "p1".to_owned(),
-        },
-        PromptLibraryCommand::SetHidden {
-            id: "p1".to_owned(),
-            is_hidden: true,
-        },
-        PromptLibraryCommand::IncrementUsage {
-            id: "p1".to_owned(),
-        },
-        PromptLibraryCommand::ExportJson,
-        PromptLibraryCommand::ImportJson {
-            raw_json: "[]".to_owned(),
-        },
-    ] {
-        assert_rt(&cmd)?;
-    }
-
-    for res in [
-        PromptLibraryResult::Saved {
-            prompt: sample_prompt,
-        },
-        PromptLibraryResult::Ok,
-        PromptLibraryResult::Exported {
-            json: "[]".to_owned(),
-        },
-        PromptLibraryResult::Imported { count: 1 },
-    ] {
-        assert_rt(&res)?;
     }
 
     for sv in [

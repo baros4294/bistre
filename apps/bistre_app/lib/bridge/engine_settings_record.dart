@@ -128,7 +128,6 @@ class EngineSettings {
     this.userAvatarPath = '',
     this.androidKeepReady = false,
     this.disabledThinkingLevels = const [],
-    this.promptPresetsJson = '',
     this.maskWindowTitleAndNotifications = false,
   });
 
@@ -145,7 +144,7 @@ class EngineSettings {
   final String accentPreset, customAccentHex, activeProviderId, activeModelId;
   final String otaFeedUrl, otaChannel, windowBoundsJson, customShortcutsJson;
   final String unattendedPolicy, reasoningEffort, codeWrapMode, userDisplayName;
-  final String userAvatarPath, promptPresetsJson;
+  final String userAvatarPath;
   final List<String> disabledThinkingLevels;
 
   bool get isWalletUnlimited => walletDailyCeilingMicros == null;
@@ -191,7 +190,6 @@ class EngineSettings {
     String? userAvatarPath,
     bool? androidKeepReady,
     List<String>? disabledThinkingLevels,
-    String? promptPresetsJson,
     bool? maskWindowTitleAndNotifications,
   }) => EngineSettings(
     theme: theme ?? this.theme,
@@ -239,7 +237,6 @@ class EngineSettings {
     androidKeepReady: androidKeepReady ?? this.androidKeepReady,
     disabledThinkingLevels:
         disabledThinkingLevels ?? this.disabledThinkingLevels,
-    promptPresetsJson: promptPresetsJson ?? this.promptPresetsJson,
     maskWindowTitleAndNotifications:
         maskWindowTitleAndNotifications ?? this.maskWindowTitleAndNotifications,
   );
@@ -284,7 +281,6 @@ class EngineSettings {
     'user_avatar_path': userAvatarPath,
     'android_keep_ready': androidKeepReady,
     'disabled_thinking_levels': disabledThinkingLevels,
-    'prompt_presets_json': promptPresetsJson,
     'mask_window_title_and_notifications': maskWindowTitleAndNotifications,
   };
 
@@ -331,7 +327,6 @@ class EngineSettings {
           userAvatarPath == other.userAvatarPath &&
           androidKeepReady == other.androidKeepReady &&
           listEquals(disabledThinkingLevels, other.disabledThinkingLevels) &&
-          promptPresetsJson == other.promptPresetsJson &&
           maskWindowTitleAndNotifications ==
               other.maskWindowTitleAndNotifications;
 
@@ -376,7 +371,6 @@ class EngineSettings {
     userAvatarPath,
     androidKeepReady,
     Object.hashAll(disabledThinkingLevels),
-    promptPresetsJson,
     maskWindowTitleAndNotifications,
   ]);
 }

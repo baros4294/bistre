@@ -213,7 +213,6 @@ fn storage_schema_silo_guard() -> TestResult {
         "nodes",
         "ota_state",
         "pending_remote_deletions",
-        "prompt_templates",
         "providers",
         "run_steps",
         "steering_queue",

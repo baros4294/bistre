@@ -956,14 +956,6 @@ EngineSettingMutationResult applyStubSettingMutation(
               ..sort();
         s = s.copyWith(disabledThinkingLevels: list);
       }
-    case 'prompt_presets_json':
-      final pp = (raw! as String).trim();
-      if (pp.isNotEmpty && jsonDecode(pp) is! List) {
-        throw StateError(
-          'diag.validation.invalid_input:setting_invalid_prompt_presets',
-        );
-      }
-      s = s.copyWith(promptPresetsJson: pp);
     case 'custom_theme_json':
       final ct = (raw! as String).trim();
       if (ct.isEmpty) {
