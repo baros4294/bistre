@@ -15,6 +15,8 @@ pub const VAULT_PASSPHRASE_ENV: &str = "BISTRE_VAULT_PASSPHRASE";
 
 #[cfg(target_os = "linux")]
 const LOCAL_KEY_FILE: &str = "bistre_vault.key";
+#[cfg(target_os = "linux")]
+const MAX_LOCAL_KEY_FILE_BYTES: usize = bistre_crypto::sealed::VAULT_KEY_LEN;
 
 fn vault_err(detail: &'static str) -> BistreError {
     BistreError::with_detail(DiagnosticKey::CryptoVaultUnavailable, detail)
@@ -23,7 +25,7 @@ fn vault_err(detail: &'static str) -> BistreError {
 #[cfg(target_os = "linux")]
 fn load_or_create_local_key_file(data_dir: &Path) -> BistreResult<VaultKey> {
     let key_path = data_dir.join(LOCAL_KEY_FILE);
-    match std::fs::read(&key_path) {
+    match bistre_protocol::read_bounded_bytes(&key_path, MAX_LOCAL_KEY_FILE_BYTES) {
         Ok(raw) => VaultKey::from_slice(&raw),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             if bistre_crypto::local_vault_exists(data_dir) {
@@ -35,6 +37,9 @@ fn load_or_create_local_key_file(data_dir: &Path) -> BistreResult<VaultKey> {
             bistre_protocol::atomic_write_bytes_private(&key_path, key.as_bytes())
                 .map_err(|_| vault_err("vault_key_write_failed"))?;
             Ok(key)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::InvalidData => {
+            Err(vault_err("vault_key_invalid"))
         }
         Err(_) => Err(vault_err("vault_key_read_failed")),
     }
@@ -119,6 +124,19 @@ mod tests {
         let second = resolve_vault_key_interactive(dir.path()).await?;
         assert_eq!(first.as_bytes(), second.as_bytes());
         delete_vault_key_blocking(dir.path());
+        Ok(())
+    }
+
+    #[test]
+    fn oversized_local_key_file_fails_closed() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let bloated = vec![0x42_u8; MAX_LOCAL_KEY_FILE_BYTES + 16];
+        bistre_protocol::atomic_write_bytes(&dir.path().join(LOCAL_KEY_FILE), &bloated)?;
+        let err = load_or_create_local_key_file(dir.path()).err();
+        assert_eq!(
+            err.and_then(|e| e.detail_code),
+            Some("vault_key_invalid".to_owned())
+        );
         Ok(())
     }
 }

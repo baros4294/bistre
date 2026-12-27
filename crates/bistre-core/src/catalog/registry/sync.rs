@@ -89,7 +89,7 @@ impl PricingRegistry {
     /// is loaded immediately and counts as the last successful sync.
     pub(crate) fn with_cache(path: PathBuf) -> Self {
         let mut registry = Self::new();
-        let cache = std::fs::read(&path)
+        let cache = bistre_protocol::read_bounded_bytes(&path, MAX_CATALOG_BYTES)
             .map_err(|err| tracing::debug!(%err, "no price cache yet"))
             .and_then(|bytes| {
                 decode_price_cache(&bytes).ok_or_else(|| {
