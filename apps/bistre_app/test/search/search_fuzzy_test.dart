@@ -15,6 +15,7 @@ import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/shell/settings_search.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -730,6 +731,11 @@ void main() {
           'content': 'Prefer concise answers.',
         });
         await scrollSettingsTo(t, memDel);
+        final hover = await t.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(hover.removePointer);
+        await hover.addPointer(location: Offset.zero);
+        await hover.moveTo(t.getCenter(find.text('Prefer concise answers.')));
+        await t.pumpAndSettle();
         final r = await exerciseEscapeAndConfirm(
           t,
           memDel,
