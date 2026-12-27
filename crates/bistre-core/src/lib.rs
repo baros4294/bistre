@@ -324,6 +324,7 @@ impl InProcessEngine {
         };
         let vault = Arc::new(LocalSecretVault::open(&dir, vault_key)?);
         let power = PowerCoordinator::new(power_backend);
+        storage.release_all_wallet_reservations()?;
         let boot_housekeeping = engine::engine_queries::BootHousekeepingGate::spawn(
             #[cfg(feature = "desktop-host")]
             dir.clone(),

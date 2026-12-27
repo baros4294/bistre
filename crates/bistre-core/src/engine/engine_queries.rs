@@ -74,21 +74,19 @@ fn execute_boot_housekeeping_work(work: &BootHousekeepingWork) {
     if work.storage.is_shutting_down() {
         return;
     }
-    if let Err(err) = run_boot_housekeeping(
+    run_boot_housekeeping(
         #[cfg(feature = "desktop-host")]
         &work.dir,
         &work.storage,
         &work.vault,
         &work.power,
         work.preseeded_http.as_ref(),
-    ) {
-        crate::events::warn_err(&err, "deferred boot housekeeping failed");
-    }
+    );
 }
 
 /// Coordinates deferred boot housekeeping so `InProcessEngine::open` returns immediately
-/// while guaranteeing wallet reservation release, stale video job cut-off, and power
-/// policy hydration finish before any agent run or media job begins.
+/// while guaranteeing stale video job cut-off and power policy hydration finish before
+/// any agent run or media job begins.
 pub(crate) struct BootHousekeepingGate {
     work: Arc<Mutex<Option<BootHousekeepingWork>>>,
     done_tx: Arc<tokio::sync::watch::Sender<bool>>,
@@ -168,16 +166,15 @@ impl BootHousekeepingGate {
     }
 }
 
-/// Runs boot-time housekeeping (wallet reservation release, stale video job cut-off,
-/// power policy hydration, finished OTA cleanup, and startup drain of `pending_remote_deletions`).
+/// Runs deferred boot-time housekeeping (stale video job cut-off, power policy hydration,
+/// finished OTA cleanup, and startup drain of `pending_remote_deletions`).
 pub(crate) fn run_boot_housekeeping(
     #[cfg(feature = "desktop-host")] dir: &Path,
     storage: &Arc<StorageHandle>,
     vault: &Arc<bistre_crypto::LocalSecretVault>,
     power: &PowerCoordinator,
     preseeded_http: Option<&http_clients::HttpClient>,
-) -> BistreResult<()> {
-    storage.release_all_wallet_reservations()?;
+) {
     crate::events::note_write(
         "cut_off_video_jobs",
         media_jobs::book_cut_off(storage, turn_context::utc_now_unix_ms()),
@@ -201,7 +198,6 @@ pub(crate) fn run_boot_housekeeping(
         Arc::clone(vault),
         preseeded_http.cloned(),
     );
-    Ok(())
 }
 
 /// Initializes the lazily populated provider HTTP client pool, pre-seeding a test client if given.

@@ -118,7 +118,9 @@ async fn open_defers_boot_housekeeping_and_completes_before_first_run()
         .join()
         .map_err(|_| "open thread panicked")??;
 
-    // Synchronous open must not have run wallet or video-job housekeeping yet.
+    // Wallet reservations are released synchronously on open (zero writer wake on clean boot),
+    // while video-job cut-off and remaining housekeeping stay deferred off the boot path.
+    assert_eq!(engine.storage().release_all_wallet_reservations()?, 0);
     assert!(!engine.boot_housekeeping.is_done());
     assert!(
         crate::media_jobs::resumable(
@@ -134,7 +136,6 @@ async fn open_defers_boot_housekeeping_and_completes_before_first_run()
     // The run/media readiness gate completes housekeeping before the first turn executes.
     engine.await_boot_housekeeping().await;
     assert!(engine.boot_housekeeping.is_done());
-    assert_eq!(engine.storage().release_all_wallet_reservations()?, 0);
     assert!(
         crate::media_jobs::resumable(
             &engine.storage(),
