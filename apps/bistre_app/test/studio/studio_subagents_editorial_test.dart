@@ -324,7 +324,10 @@ void main() {
       await pumpFrames(t, 6);
       expect(find.text(l10n.t(L10nKey.subagentActorYou)), findsOneWidget);
       expect(
-        find.text(l10n.t(L10nKey.subagentHeldByOrchestrator)),
+        find.descendant(
+          of: find.byType(SubagentStepRow),
+          matching: find.text(l10n.t(L10nKey.subagentHeldByOrchestrator)),
+        ),
         findsOneWidget,
       );
       expect(find.text('Focus on the hairline divider.'), findsOneWidget);

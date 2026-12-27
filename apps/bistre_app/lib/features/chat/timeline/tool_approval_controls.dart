@@ -125,6 +125,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
       icon: icon,
       primary: st == 1,
       destructive: st == 2,
+      borderless: st != 1,
       compact: true,
       expanded: exp,
       onPressed: _busy ? null : tap,
@@ -189,6 +190,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
             hint: widget.isActiveApproval ? 'Ctrl+Enter' : null,
             scopeMenuLabel: l.t(L10nKey.toolApproveOptions),
             busy: _busy,
+            reduceMotionOverride: widget.reduceMotionOverride,
             scopeItems: scopeItems,
             onPrimary: () => go('approve_once'),
           )
@@ -382,22 +384,20 @@ Widget toolMonoScrollBox(
             crossAxisAlignment: CrossAxisAlignment.start,
           ),
   );
-  if (frameless) {
-    final div = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgCanvas.withValues(alpha: theme.isDark ? 0.65 : 0.55),
-        border: Border(
-          top: BorderSide(color: div),
-          bottom: BorderSide(color: div),
-        ),
+  final div = theme.reducedEffects ? theme.borderControl : theme.borderHairline;
+  final bg = frameless
+      ? theme.bgCanvas.withValues(alpha: theme.isDark ? 0.65 : 0.55)
+      : theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.45);
+  return DecoratedBox(
+    decoration: BoxDecoration(
+      color: bg,
+      border: Border(
+        top: BorderSide(color: div),
+        bottom: BorderSide(color: div),
       ),
-      child: inner,
-    );
-  }
-  return bistrePanel(theme.bgCanvas, radius: BistreRadius.chip, child: inner);
+    ),
+    child: inner,
+  );
 }
 
 /// Synthesizes a clean unified diff preview for a pending `awaiting_approval` edit or write
