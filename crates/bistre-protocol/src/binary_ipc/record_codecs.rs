@@ -2,27 +2,23 @@
 //! optional-record, and list RPC responses backed by `snapshot_fields` and `history` codecs.
 
 use crate::{
-    AppHealthSnapshot, AppSettings, AssistantRecord, BackgroundTaskRecord, BistreError,
-    BistreResult, CheckpointMetadata, DefaultModelsPrefs, DiagnosticKey, ProviderProfile,
-    SteeringMessage, ThreadGoal, ThreadNodeSummary, TodoItemRecord,
+    AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantRecord, BackgroundTaskRecord,
+    BistreError, BistreResult, CheckpointMetadata, DefaultModelsPrefs, DiagnosticKey,
+    ProviderProfile, SteeringMessage, ThreadGoal, ThreadNodeSummary, TodoItemRecord,
 };
 
-use super::history::{
-    decode_projected_node, decode_projected_nodes, decode_thread_summaries, decode_thread_summary,
-    decode_tree_outline,
-};
 use super::snapshot_fields::{
     ProjectedProviderProfile, read_assistant, read_assistants, read_background_tasks,
     read_checkpoints, read_default_models, read_health, read_opt_background_task, read_opt_goal,
-    read_opt_steering_message, read_projected_provider, read_projected_providers, read_settings,
-    read_steering_message, read_steering_messages, read_thread_node_summary, read_todos,
-    write_assistant, write_assistants, write_background_tasks, write_checkpoints,
-    write_default_models, write_health, write_opt_background_task, write_opt_goal,
-    write_opt_steering_message, write_projected_provider, write_projected_providers,
-    write_settings, write_steering_message, write_steering_messages, write_thread_node_summary,
-    write_todos,
+    read_opt_steering_message, read_projected_agent_run, read_projected_agent_runs,
+    read_projected_provider, read_projected_providers, read_settings, read_steering_message,
+    read_steering_messages, read_thread_node_summary, read_todos, write_assistant,
+    write_assistants, write_background_tasks, write_checkpoints, write_default_models,
+    write_health, write_opt_background_task, write_opt_goal, write_opt_steering_message,
+    write_projected_agent_run, write_projected_agent_runs, write_projected_provider,
+    write_projected_providers, write_settings, write_steering_message, write_steering_messages,
+    write_thread_node_summary, write_todos,
 };
-use super::snapshots::{decode_boot_snapshot_ui, decode_thread_snapshot_ui};
 use super::{BinReader, BinWriter, decode_err};
 
 fn encode_with<T: ?Sized>(
@@ -166,6 +162,20 @@ pub fn decode_thread_node_summary(bytes: &[u8]) -> BistreResult<ThreadNodeSummar
     decode_with(bytes, read_thread_node_summary)
 }
 
+pub fn encode_projected_agent_run(run: &AgentRunRecord) -> BistreResult<Vec<u8>> {
+    encode_with(run, write_projected_agent_run)
+}
+pub fn decode_projected_agent_run(bytes: &[u8]) -> BistreResult<AgentRunRecord> {
+    decode_with(bytes, read_projected_agent_run)
+}
+
+pub fn encode_projected_agent_runs(items: &[AgentRunRecord]) -> BistreResult<Vec<u8>> {
+    encode_with(items, write_projected_agent_runs)
+}
+pub fn decode_projected_agent_runs(bytes: &[u8]) -> BistreResult<Vec<AgentRunRecord>> {
+    decode_with(bytes, read_projected_agent_runs)
+}
+
 /// Typed compact binary payload carried directly inside [`crate::DaemonRpcResponse`] for
 /// binary-backed DTO reads, mutations, snapshots, and projections.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,6 +207,8 @@ pub enum BinaryRpcPayload {
     OptGoalBytes(Vec<u8>),
     DefaultModelsBytes(Vec<u8>),
     ThreadNodeSummaryBytes(Vec<u8>),
+    AgentRunBytes(Vec<u8>),
+    AgentRunsBytes(Vec<u8>),
 }
 
 impl BinaryRpcPayload {
@@ -230,7 +242,9 @@ impl BinaryRpcPayload {
             | Self::OptBackgroundTaskBytes(b)
             | Self::OptGoalBytes(b)
             | Self::DefaultModelsBytes(b)
-            | Self::ThreadNodeSummaryBytes(b) => b,
+            | Self::ThreadNodeSummaryBytes(b)
+            | Self::AgentRunBytes(b)
+            | Self::AgentRunsBytes(b) => b,
         }
     }
 
@@ -263,6 +277,8 @@ impl BinaryRpcPayload {
             Self::OptGoalBytes(b) => (26, b),
             Self::DefaultModelsBytes(b) => (27, b),
             Self::ThreadNodeSummaryBytes(b) => (28, b),
+            Self::AgentRunBytes(b) => (29, b),
+            Self::AgentRunsBytes(b) => (30, b),
         }
     }
 
@@ -295,55 +311,22 @@ impl BinaryRpcPayload {
             26 => Self::OptGoalBytes(bytes),
             27 => Self::DefaultModelsBytes(bytes),
             28 => Self::ThreadNodeSummaryBytes(bytes),
+            29 => Self::AgentRunBytes(bytes),
+            30 => Self::AgentRunsBytes(bytes),
             _ => return Err(decode_err()),
         })
     }
 
-    /// Serializes this binary payload to JSON when a raw-JSON boundary requires JSON output.
+    /// Serializes a binary payload to JSON only for the minimal legacy JSON health boundary.
+    /// All other binary-backed RPCs must be consumed via `rpc_call_bin` without JSON round-trip.
     pub fn to_json_string(&self) -> BistreResult<String> {
-        let encoded = match self {
-            Self::ProjectedNodesBytes(b) => serde_json::to_string(&decode_projected_nodes(b)?),
-            Self::ThreadsBytes(b) => serde_json::to_string(&decode_thread_summaries(b)?),
-            Self::TreeOutlineBytes(b) => serde_json::to_string(&decode_tree_outline(b)?),
-            Self::RenderProjectionBytes(b) => {
-                serde_json::to_string(&crate::decode_render_projection(b)?)
-            }
-            Self::SettingsProjectionBytes(b) => {
-                serde_json::to_string(&crate::decode_settings_projection(b)?)
-            }
-            Self::SettingMutationResultBytes(b) => {
-                serde_json::to_string(&crate::decode_setting_mutation_result(b)?)
-            }
-            Self::BootSnapshotBytes(b) => serde_json::to_string(&decode_boot_snapshot_ui(b)?),
-            Self::ThreadSnapshotBytes(b) => serde_json::to_string(&decode_thread_snapshot_ui(b)?),
-            Self::UnfoldBranchBytes(b) => {
-                serde_json::to_string(&crate::decode_unfold_branch_response(b)?)
-            }
-            Self::HealthBytes(b) => serde_json::to_string(&decode_health(b)?),
-            Self::SettingsBytes(b) => serde_json::to_string(&decode_settings(b)?),
-            Self::ProvidersBytes(b) => serde_json::to_string(&decode_projected_providers(b)?),
-            Self::ProviderBytes(b) => serde_json::to_string(&decode_projected_provider(b)?),
-            Self::AssistantsBytes(b) => serde_json::to_string(&decode_assistants(b)?),
-            Self::AssistantBytes(b) => serde_json::to_string(&decode_assistant(b)?),
-            Self::ThreadBytes(b) => serde_json::to_string(&decode_thread_summary(b)?),
-            Self::ProjectedNodeBytes(b) => serde_json::to_string(&decode_projected_node(b)?),
-            Self::SteeringMessagesBytes(b) => serde_json::to_string(&decode_steering_messages(b)?),
-            Self::SteeringMessageBytes(b) => serde_json::to_string(&decode_steering_message(b)?),
-            Self::OptSteeringMessageBytes(b) => {
-                serde_json::to_string(&decode_opt_steering_message(b)?)
-            }
-            Self::CheckpointsBytes(b) => serde_json::to_string(&decode_checkpoints(b)?),
-            Self::TodosBytes(b) => serde_json::to_string(&decode_todos(b)?),
-            Self::BackgroundTasksBytes(b) => serde_json::to_string(&decode_background_tasks(b)?),
-            Self::OptBackgroundTaskBytes(b) => {
-                serde_json::to_string(&decode_opt_background_task(b)?)
-            }
-            Self::OptGoalBytes(b) => serde_json::to_string(&decode_opt_goal(b)?),
-            Self::DefaultModelsBytes(b) => serde_json::to_string(&decode_default_models(b)?),
-            Self::ThreadNodeSummaryBytes(b) => {
-                serde_json::to_string(&decode_thread_node_summary(b)?)
-            }
-        };
-        encoded.map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))
+        match self {
+            Self::HealthBytes(b) => serde_json::to_string(&decode_health(b)?)
+                .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode")),
+            _ => Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "rpc_bin_required",
+            )),
+        }
     }
 }

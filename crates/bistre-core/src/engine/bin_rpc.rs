@@ -8,12 +8,12 @@ use bistre_protocol::{
     ThreadPatch, ThreadSnapshotRequest, ThreadSummary, UnfoldBranchRequest, encode_assistant,
     encode_assistants, encode_background_tasks, encode_boot_snapshot_ui, encode_checkpoints,
     encode_default_models, encode_health, encode_opt_background_task, encode_opt_goal,
-    encode_opt_steering_message, encode_projected_node, encode_projected_nodes,
-    encode_projected_provider, encode_projected_providers, encode_render_projection,
-    encode_setting_mutation_result, encode_settings, encode_settings_projection,
-    encode_steering_message, encode_steering_messages, encode_thread_node_summary,
-    encode_thread_snapshot_ui, encode_thread_summaries, encode_thread_summary, encode_todos,
-    encode_tree_outline, encode_unfold_branch_response,
+    encode_opt_steering_message, encode_projected_agent_run, encode_projected_agent_runs,
+    encode_projected_node, encode_projected_nodes, encode_projected_provider,
+    encode_projected_providers, encode_render_projection, encode_setting_mutation_result,
+    encode_settings, encode_settings_projection, encode_steering_message, encode_steering_messages,
+    encode_thread_node_summary, encode_thread_snapshot_ui, encode_thread_summaries,
+    encode_thread_summary, encode_todos, encode_tree_outline, encode_unfold_branch_response,
 };
 
 use crate::EngineClient;
@@ -652,6 +652,26 @@ async fn dispatch_harness_records(
                     .await
                     .and_then(|g| encode_opt_goal(g.as_ref()))
                     .map(BinaryRpcPayload::OptGoalBytes),
+            )
+        }
+        "list_agent_runs" => {
+            let (tid, only_active, limit) = parse_or_ret!(params_json, (Option<String>, bool, u32));
+            Some(
+                engine
+                    .list_agent_runs(tid, only_active, limit)
+                    .await
+                    .and_then(|runs| encode_projected_agent_runs(&runs))
+                    .map(BinaryRpcPayload::AgentRunsBytes),
+            )
+        }
+        "resolve_indeterminate_run" => {
+            let (run_id, confirm_completed) = parse_or_ret!(params_json, (String, bool));
+            Some(
+                engine
+                    .resolve_indeterminate_run(run_id, confirm_completed)
+                    .await
+                    .and_then(|run| encode_projected_agent_run(&run))
+                    .map(BinaryRpcPayload::AgentRunBytes),
             )
         }
         _ => None,

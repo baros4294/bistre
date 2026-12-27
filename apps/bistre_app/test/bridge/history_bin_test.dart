@@ -2,6 +2,7 @@ import 'dart:convert' show utf8;
 import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/history_bin.dart';
+import 'package:bistre_app/bridge/record_bin.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final class _BinWriter {
@@ -46,6 +47,15 @@ final class _BinWriter {
     } else {
       u8(1);
       u32(v);
+    }
+  }
+
+  void optI64(int? v) {
+    if (v == null) {
+      u8(0);
+    } else {
+      u8(1);
+      i64(v);
     }
   }
 
@@ -232,4 +242,79 @@ void main() {
       expect(() => decodeThreadsBin(Uint8List(0)), throwsFormatException);
     },
   );
+
+  test('decodeAgentRunBin and decodeAgentRunsBin decode fields and reject malformed bytes', () {
+    final empty = _BinWriter()..u32(0);
+    expect(decodeAgentRunsBin(empty.takeBytes()), isEmpty);
+
+    void writeSampleRun(_BinWriter w) {
+      w
+        ..str('run-1')
+        ..str('t-1')
+        ..optStr('run-0')
+        ..optStr('n-1')
+        ..u8(1)
+        ..u8(5)
+        ..u32(3)
+        ..u32(12)
+        ..u8(2)
+        ..optStr('/tmp/wt')
+        ..optI64(5000)
+        ..i64(1700000000001)
+        ..str('partial text')
+        ..str('partial think')
+        ..i64(420)
+        ..optStr('diag.err')
+        ..i64(1700000000000)
+        ..i64(1700000000002)
+        ..u32(1)
+        ..optStr('sub-1')
+        ..optStr('owner-1')
+        ..optStr('user')
+        ..optStr('max_steps')
+        ..optStr('abc123')
+        ..optStr(null)
+        ..optStr('coder');
+    }
+
+    final singleWriter = _BinWriter();
+    writeSampleRun(singleWriter);
+    final singleBytes = singleWriter.takeBytes();
+    final run = decodeAgentRunBin(singleBytes);
+    expect(run.id, 'run-1');
+    expect(run.threadId, 't-1');
+    expect(run.parentRunId, 'run-0');
+    expect(run.rootNodeId, 'n-1');
+    expect(run.mode, 'plan');
+    expect(run.status, 'indeterminate_halt');
+    expect(run.stepIndex, 3);
+    expect(run.maxSteps, 12);
+    expect(run.unattendedPolicy, 'sandbox_worktree_auto');
+    expect(run.worktreePath, '/tmp/wt');
+    expect(run.retryAfterMs, 5000);
+    expect(run.partialTextBuffer, 'partial text');
+    expect(run.partialThinkingBuffer, 'partial think');
+    expect(run.costMicros, 420);
+    expect(run.errorKey, 'diag.err');
+    expect(run.spawnDepth, 1);
+    expect(run.subRunId, 'sub-1');
+    expect(run.heldBy, 'user');
+    expect(run.stopReason, 'max_steps');
+
+    final listWriter = _BinWriter()..u32(1);
+    writeSampleRun(listWriter);
+    final runs = decodeAgentRunsBin(listWriter.takeBytes());
+    expect(runs.length, 1);
+    expect(runs.single.id, 'run-1');
+
+    expect(() => decodeAgentRunBin(Uint8List(0)), throwsFormatException);
+    expect(
+      () => decodeAgentRunBin(Uint8List.fromList(<int>[...singleBytes, 0])),
+      throwsFormatException,
+    );
+    expect(
+      () => decodeAgentRunBin(singleBytes.sublist(0, singleBytes.length - 1)),
+      throwsFormatException,
+    );
+  });
 }

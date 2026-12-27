@@ -3,13 +3,13 @@
 
 use std::io::ErrorKind;
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{
     MAX_ANDROID_HOOK_TIMEOUT_MS, build_cancel_runtime, cancel_active_runs_bounded,
     flush_wal_checkpoint_bounded, is_forbidden_secret_path_ffi,
 };
-use crate::api::{init_runtime, reclaim_idle_memory, rpc_call, shutdown_runtime};
+use crate::api::{init_runtime, reclaim_idle_memory, shutdown_runtime};
 use crate::state::TEST_ENGINE_SERIAL_LOCK;
 
 const TEST_ANDROID_HOOK_TIMEOUT_MS: u64 = 1_500;
@@ -92,19 +92,15 @@ async fn flush_wal_checkpoint_truncates_wal_and_persists_nodes_across_reopen() -
     let key = vec![11_u8; 32];
 
     init_runtime(data_dir.clone(), Some(key.clone())).await?;
-    let created: Value = serde_json::from_str(
-        &rpc_call(
+    let created = bistre_protocol::decode_thread_summary(
+        &crate::api::rpc_call_bin(
             "create_thread".to_owned(),
             json!([null, "Android WAL Flush", "act", null, null]).to_string(),
         )
         .await?,
     )?;
-    let thread_id = created
-        .get("id")
-        .and_then(Value::as_str)
-        .ok_or("missing thread id")?
-        .to_owned();
-    rpc_call(
+    let thread_id = created.id;
+    crate::api::rpc_call_bin(
         "append_node".to_owned(),
         json!([
             thread_id,
@@ -137,15 +133,11 @@ async fn flush_wal_checkpoint_truncates_wal_and_persists_nodes_across_reopen() -
     assert!(!flush_wal_checkpoint_bounded(TEST_ANDROID_HOOK_TIMEOUT_MS));
 
     init_runtime(data_dir, Some(key)).await?;
-    let nodes: Value = serde_json::from_str(
-        &rpc_call("list_nodes".to_owned(), json!([thread_id]).to_string()).await?,
+    let nodes = bistre_protocol::decode_projected_nodes(
+        &crate::api::rpc_call_bin("list_nodes".to_owned(), json!([thread_id]).to_string()).await?,
     )?;
     shutdown_runtime().await?;
-    let first_content = nodes
-        .as_array()
-        .and_then(|arr| arr.first())
-        .and_then(|node| node.get("content"))
-        .and_then(Value::as_str);
+    let first_content = nodes.first().map(|node| node.content.as_str());
     assert_eq!(first_content, Some("durable message before timeout"));
     Ok(())
 }
@@ -173,10 +165,10 @@ async fn reclaim_idle_memory_succeeds_uninitialized_and_with_live_engine() -> Te
     let data_dir = dir_string(&dir)?;
     let key = vec![17_u8; 32];
     init_runtime(data_dir, Some(key)).await?;
-    let snapshot: Value = serde_json::from_str(
-        &rpc_call("boot_snapshot".to_owned(), json!([20]).to_string()).await?,
+    let snapshot = bistre_protocol::decode_boot_snapshot_ui(
+        &crate::api::rpc_call_bin("boot_snapshot".to_owned(), json!([20]).to_string()).await?,
     )?;
-    assert!(snapshot.get("health").is_some());
+    assert_ne!(snapshot.health.core_version, "");
     reclaim_idle_memory().await?;
     shutdown_runtime().await?;
     Ok(())

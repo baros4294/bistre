@@ -289,7 +289,10 @@ mod unix_bench {
                 )
                 .await
                 .map_err(|e| format!("raw_json call failed: {e:?}"))?;
-            let encoded = resp.into_payload_json()?;
+            let encoded = resp.binary_payload.map_or_else(
+                || resp.payload.get().as_bytes().to_vec(),
+                |b| b.into_bytes(),
+            );
             raw_us.push(t0.elapsed().as_micros());
             assert!(encoded.len() > 10_000);
         }
