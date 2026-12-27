@@ -78,48 +78,84 @@ class SelectableModelRow extends StatelessWidget {
           semanticsLabel: l10n.t(labelKey, {'model': model.id}),
           onPressed: onTap,
         );
+    final ctx = model.catalog?.contextWindow;
+    final ctxLabel = ctx != null && ctx > 0
+        ? (ctx >= 1000000
+              ? '${(ctx / 1000000).toStringAsFixed(ctx % 1000000 == 0 ? 0 : 1)}M'
+              : ctx >= 1000
+              ? '${(ctx / 1000).round()}K'
+              : '$ctx')
+        : null;
     return BistreActionRow(
       selected: selected,
       repaintBoundary: true,
-      builder: (_, hovered, hasFocusWithin) => bistrePanel(
-        selected || hovered ? theme.hoverTint : null,
-        radius: BistreRadius.control,
-        border: hasFocusWithin ? theme.accentBrass : null,
-        borderWidth: 1.5,
-        padding: BistreSpacing.xy(10, 6),
-        child: bistreRow(
-          [
-            BistreInteractive(
-              semanticsLabel: model.id,
-              selected: selected,
-              onTap: onTap,
-              builder: (_, _, _) => bistreRow(
-                [
-                  InkText.caption(
-                    model.id,
-                    color: selected ? theme.inkPrimary : theme.inkSecondary,
-                    singleLine: true,
-                  ).exp,
-                  if (selected)
-                    const BistreIcon.accent(BistreUiIcon.check, size: 13),
-                ],
-                spacing: 4,
-                max: true,
+      builder: (_, hovered, hasFocusWithin) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected
+              ? (theme.reducedEffects
+                    ? theme.hoverTint
+                    : Color.alphaBlend(
+                        theme.accentBrass.withValues(
+                          alpha: theme.isDark ? 0.12 : 0.08,
+                        ),
+                        theme.bgSurface,
+                      ))
+              : hovered
+              ? theme.hoverTint
+              : null,
+          border: hasFocusWithin
+              ? Border.all(color: theme.accentBrass, width: 1.5)
+              : BorderDirectional(
+                  start: BorderSide(
+                    color: selected
+                        ? theme.accentBrass
+                        : const Color(0x00000000),
+                    width: 2.5,
+                  ),
+                ),
+        ),
+        child: BistreSpacing.xy(10, 6).pad(
+          bistreRow(
+            [
+              BistreInteractive(
+                semanticsLabel: model.id,
+                selected: selected,
+                onTap: onTap,
+                builder: (_, _, _) => bistreRow(
+                  [
+                    InkText.caption(
+                      model.id,
+                      color: selected ? theme.inkPrimary : theme.inkSecondary,
+                      singleLine: true,
+                    ).exp,
+                    if (ctxLabel != null)
+                      InkText.caption(
+                        ctxLabel,
+                        color: theme.inkMuted,
+                        tabularFigures: true,
+                        singleLine: true,
+                      ),
+                    if (selected)
+                      const BistreIcon.accent(BistreUiIcon.check, size: 13),
+                  ],
+                  spacing: 6,
+                  max: true,
+                ),
+              ).exp,
+              iconBtn(
+                BistreUiIcon.settings,
+                L10nKey.providerModelSettingsNamed,
+                onConfigure,
               ),
-            ).exp,
-            iconBtn(
-              BistreUiIcon.settings,
-              L10nKey.providerModelSettingsNamed,
-              onConfigure,
-            ),
-            iconBtn(
-              BistreUiIcon.trash,
-              L10nKey.settingsProviderRemoveModel,
-              onHide,
-            ),
-          ],
-          spacing: 4,
-          max: true,
+              iconBtn(
+                BistreUiIcon.trash,
+                L10nKey.settingsProviderRemoveModel,
+                onHide,
+              ),
+            ],
+            spacing: 4,
+            max: true,
+          ),
         ),
       ),
     );

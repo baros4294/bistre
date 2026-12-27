@@ -154,8 +154,9 @@ class ProviderModelsList extends StatelessWidget {
         height: listH,
         child: ScrollEdgeFade(
           fadeColor: theme.bgElevated,
-          child: ListView.builder(
+          child: ListView.separated(
             itemCount: models.length,
+            separatorBuilder: (_, _) => const FolioDivider(),
             itemBuilder: (_, index) {
               final m = models[index];
               return SelectableModelRow(
