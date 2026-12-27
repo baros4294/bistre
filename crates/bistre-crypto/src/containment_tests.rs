@@ -181,3 +181,58 @@ fn spawn_detached_daemon_detaches_pgroup_redirects_stdio_and_reaps_child() -> st
     assert!(reaped, "bistre-daemon-reaper must reap detached child");
     Ok(())
 }
+
+#[cfg(all(unix, not(target_os = "android")))]
+#[test]
+fn spawn_detached_daemon_with_readiness_reports_ready_early_exit_and_timeout() -> std::io::Result<()>
+{
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir()?;
+
+    let write_script = |name: &str, body: &str| -> std::io::Result<std::path::PathBuf> {
+        let path = dir.path().join(name);
+        let mut f = std::fs::File::create(&path)?;
+        f.write_all(body.as_bytes())?;
+        f.set_permissions(std::fs::Permissions::from_mode(0o755))?;
+        Ok(path)
+    };
+
+    // 1. Child writes '1' to --ready-fd (arg $5 is fd number 3) -> Ready.
+    let ready_script = write_script(
+        "ready.sh",
+        "#!/bin/sh\nset -eu\n[ \"$4\" = \"--ready-fd\" ] && [ \"$5\" = \"3\" ]\nprintf '1' >&3\n",
+    )?;
+    let ready = super::spawn_detached_daemon_with_readiness(&ready_script, dir.path())?;
+    assert_eq!(
+        ready.wait_timeout(Duration::from_secs(3)),
+        super::DaemonReadinessOutcome::Ready
+    );
+
+    // 2. Child exits immediately without writing -> ExitedEarly well under timeout.
+    let exit_script = write_script("exit.sh", "#!/bin/sh\nexit 2\n")?;
+    let started = Instant::now();
+    let early = super::spawn_detached_daemon_with_readiness(&exit_script, dir.path())?;
+    assert_eq!(
+        early.wait_timeout(Duration::from_secs(3)),
+        super::DaemonReadinessOutcome::ExitedEarly
+    );
+    assert!(started.elapsed() < Duration::from_secs(1));
+
+    // 3. Child blocks without writing -> TimedOut, then unblocked via FIFO so it exits cleanly.
+    let gate_fifo = dir.path().join("timeout.fifo");
+    super::test_mkfifo(&gate_fifo)?;
+    let stall_script = write_script(
+        "stall.sh",
+        "#!/bin/sh\nread _line < \"$3/timeout.fifo\" || true\n",
+    )?;
+    let stalled = super::spawn_detached_daemon_with_readiness(&stall_script, dir.path())?;
+    let outcome = stalled.wait_timeout(Duration::from_millis(60));
+    let mut gate = std::fs::OpenOptions::new().write(true).open(&gate_fifo)?;
+    gate.write_all(b"go\n")?;
+    drop(gate);
+    assert_eq!(outcome, super::DaemonReadinessOutcome::TimedOut);
+    Ok(())
+}
