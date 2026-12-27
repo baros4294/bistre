@@ -99,6 +99,7 @@ Widget buildSettingsHoverTile({
     selected: selected,
     excludeSemantics: excludeSemantics,
     semanticsValue: semanticsValue,
+    insetFocusRing: borderRadius == BorderRadius.zero,
     focusBorderRadius: borderRadius.topLeft.x,
     onTap: onTap,
     builder: (ctx, hovered, _) => builder(ctx, hovered),

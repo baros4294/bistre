@@ -183,6 +183,10 @@ class BistreIconButton extends StatefulWidget {
 class _BistreIconButtonState extends State<BistreIconButton> {
   bool _pressed = false;
   late bool _chromePromoted = !widget.deferChrome;
+  FocusNode? _internalFocusNode;
+
+  FocusNode get _effectiveFocusNode =>
+      widget.focusNode ?? (_internalFocusNode ??= FocusNode());
 
   void _setPressed(bool v) {
     if (_pressed != v) setState(() => _pressed = v);
@@ -195,9 +199,17 @@ class _BistreIconButtonState extends State<BistreIconButton> {
   @override
   void didUpdateWidget(covariant BistreIconButton oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.deferChrome && !_chromePromoted) {
-      _chromePromoted = true;
+    if (!widget.deferChrome) _chromePromoted = true;
+    if (widget.focusNode != null) {
+      _internalFocusNode?.dispose();
+      _internalFocusNode = null;
     }
+  }
+
+  @override
+  void dispose() {
+    _internalFocusNode?.dispose();
+    super.dispose();
   }
 
   Widget _buildGlyph(Color fg) =>
@@ -218,112 +230,103 @@ class _BistreIconButtonState extends State<BistreIconButton> {
             ? widget.active
             : null);
 
+    // Taps up to the minimum target land on this button without changing layout (DESIGN §7).
+    // Keeping `SizedBox.square` outside the hover/press wrappers makes the fixed button a
+    // relayout boundary so sibling layout changes never re-lay out its subtree.
+    final Widget body;
     if (!_chromePromoted && !isActive) {
       final baseFg = widget.color ?? theme.inkSecondary;
       final fg = enabled ? baseFg : baseFg.withValues(alpha: baseFg.a * 0.40);
-      final glyph = _buildGlyph(fg);
-      return AdaptiveTapTarget(
-        child: SizedBox.square(
-          dimension: widget.dimension * iconScaleOf(context),
-          child: MouseRegion(
-            cursor: enabled
-                ? SystemMouseCursors.click
-                : SystemMouseCursors.basic,
-            onEnter: (_) => _promoteChrome(),
-            child: Focus(
-              focusNode: widget.focusNode,
-              canRequestFocus: enabled,
-              onFocusChange: (hasFocus) {
-                if (hasFocus) _promoteChrome();
-              },
-              child: Semantics(
-                button: true,
-                enabled: enabled,
-                toggled: toggled,
-                expanded: widget.expanded,
-                selected: widget.selected,
-                excludeSemantics: true,
-                label: widget.semanticsLabel,
+      body = MouseRegion(
+        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        onEnter: (_) => _promoteChrome(),
+        child: Focus(
+          focusNode: _effectiveFocusNode,
+          canRequestFocus: enabled,
+          onFocusChange: (f) => f ? _promoteChrome() : null,
+          child: Semantics(
+            button: true,
+            enabled: enabled,
+            toggled: toggled,
+            expanded: widget.expanded,
+            selected: widget.selected,
+            excludeSemantics: true,
+            label: widget.semanticsLabel,
+            onTap: enabled ? widget.onPressed : null,
+            child: Listener(
+              onPointerDown: enabled ? (_) => _promoteChrome() : null,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: enabled ? widget.onPressed : null,
-                child: Listener(
-                  onPointerDown: enabled ? (_) => _promoteChrome() : null,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: enabled ? widget.onPressed : null,
-                    child: glyph,
-                  ),
-                ),
+                child: _buildGlyph(fg),
               ),
             ),
           ),
         ),
       );
+    } else {
+      body = HoverHint(
+        message: widget.tooltip ?? widget.semanticsLabel,
+        shortcut: widget.shortcut,
+        child: BistreInteractive(
+          enabled: enabled,
+          focusNode: _effectiveFocusNode,
+          showDefaultFocusRing: false,
+          onTap: widget.onPressed,
+          semanticsLabel: widget.semanticsLabel,
+          toggled: toggled,
+          expanded: widget.expanded,
+          selected: widget.selected,
+          pressScale: 0.96,
+          hoverScale: 1.012,
+          builder: (context, hovered, focused) {
+            final baseFg =
+                widget.color ??
+                (isActive
+                    ? theme.accentBrass
+                    : hovered || _pressed
+                    ? theme.inkPrimary
+                    : theme.inkSecondary);
+            final fgAlpha = !enabled ? 0.40 : (_pressed ? 0.86 : 1.0);
+            final fg = fgAlpha == 1.0
+                ? baseFg
+                : baseFg.withValues(alpha: baseFg.a * fgAlpha);
+            final pressBgMul = !enabled ? 0.40 : (_pressed ? 1.45 : 1.0);
+            Color scaleBg(Color c) =>
+                c.withValues(alpha: (c.a * pressBgMul).clamp(0.0, 1.0));
+            final bg = isActive && widget.activeBackgroundColor != null
+                ? scaleBg(widget.activeBackgroundColor!)
+                : (isActive || hovered || _pressed
+                      ? scaleBg(theme.hoverTint)
+                      : null);
+            final borderColor = focused
+                ? focusRingColor(theme)
+                : theme.reducedEffects && isActive
+                ? (widget.activeBorderColor ?? theme.accentBrass)
+                : theme.reducedEffects && (hovered || _pressed)
+                ? theme.borderControl
+                : null;
+            return Listener(
+              onPointerDown: enabled ? (_) => _setPressed(true) : null,
+              onPointerUp: (_) => _setPressed(false),
+              onPointerCancel: (_) => _setPressed(false),
+              child: EaseDecoration(
+                decoration: bistreBox(
+                  color: bg,
+                  borderColor: borderColor,
+                  boxShadow: focused ? dualFocusRingShadows(theme) : null,
+                ),
+                child: _buildGlyph(fg),
+              ),
+            );
+          },
+        ),
+      );
     }
-
-    // Taps up to the minimum target land on this button without changing layout (DESIGN §7).
-    // Every icon button names itself on hover via `HoverHint`.
-    // Keeping `SizedBox.square` outside the hover/press wrappers makes the fixed button a
-    // relayout boundary so sibling layout changes never re-lay out its subtree.
     return AdaptiveTapTarget(
       child: SizedBox.square(
         dimension: widget.dimension * iconScaleOf(context),
-        child: HoverHint(
-          message: widget.tooltip ?? widget.semanticsLabel,
-          shortcut: widget.shortcut,
-          child: BistreInteractive(
-            enabled: enabled,
-            focusNode: widget.focusNode,
-            showDefaultFocusRing: false,
-            onTap: widget.onPressed,
-            semanticsLabel: widget.semanticsLabel,
-            toggled: toggled,
-            expanded: widget.expanded,
-            selected: widget.selected,
-            pressScale: 0.96,
-            hoverScale: 1.012,
-            builder: (context, hovered, focused) {
-              final baseFg =
-                  widget.color ??
-                  (isActive
-                      ? theme.accentBrass
-                      : hovered || _pressed
-                      ? theme.inkPrimary
-                      : theme.inkSecondary);
-              final fgAlpha = !enabled ? 0.40 : (_pressed ? 0.86 : 1.0);
-              final fg = fgAlpha == 1.0
-                  ? baseFg
-                  : baseFg.withValues(alpha: baseFg.a * fgAlpha);
-              final pressBgMul = !enabled ? 0.40 : (_pressed ? 1.45 : 1.0);
-              Color scaleBg(Color c) =>
-                  c.withValues(alpha: (c.a * pressBgMul).clamp(0.0, 1.0));
-              final bg = isActive && widget.activeBackgroundColor != null
-                  ? scaleBg(widget.activeBackgroundColor!)
-                  : (isActive || hovered || _pressed
-                        ? scaleBg(theme.hoverTint)
-                        : null);
-              final borderColor = focused
-                  ? focusRingColor(theme)
-                  : theme.reducedEffects && isActive
-                  ? (widget.activeBorderColor ?? theme.accentBrass)
-                  : theme.reducedEffects && (hovered || _pressed)
-                  ? theme.borderControl
-                  : null;
-              return Listener(
-                onPointerDown: enabled ? (_) => _setPressed(true) : null,
-                onPointerUp: (_) => _setPressed(false),
-                onPointerCancel: (_) => _setPressed(false),
-                child: EaseDecoration(
-                  decoration: bistreBox(
-                    color: bg,
-                    borderColor: borderColor,
-                    boxShadow: focused ? dualFocusRingShadows(theme) : null,
-                  ),
-                  child: _buildGlyph(fg),
-                ),
-              );
-            },
-          ),
-        ),
+        child: body,
       ),
     );
   }

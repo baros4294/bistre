@@ -262,12 +262,16 @@ class PaletteSelectionGlide extends StatefulWidget {
     required this.reduceMotionOverride,
     required this.child,
     this.flush = false,
+    this.railWidth = kRubricMarkWidth,
+    this.railColor,
   });
 
   final GlobalKey? activeKey;
   final bool reduceMotionOverride;
   final Widget child;
   final bool flush;
+  final double railWidth;
+  final Color? railColor;
 
   @override
   State<PaletteSelectionGlide> createState() => _PaletteSelectionGlideState();
@@ -411,11 +415,14 @@ class _PaletteSelectionGlideState extends State<PaletteSelectionGlide>
                                 start: flush ? 0 : 3,
                                 top: flush ? 0 : 7,
                                 bottom: flush ? 0 : 7,
-                                width: kRubricMarkWidth,
+                                width: widget.railWidth,
                                 child: flush
-                                    ? ColoredBox(color: theme.accentWax)
+                                    ? ColoredBox(
+                                        color:
+                                            widget.railColor ?? theme.accentWax,
+                                      )
                                     : bistrePanel(
-                                        theme.accentWax,
+                                        widget.railColor ?? theme.accentWax,
                                         radius: BistreRadius.full,
                                       ),
                               ),

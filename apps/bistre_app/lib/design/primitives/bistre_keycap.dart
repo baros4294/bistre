@@ -191,24 +191,22 @@ class _BistreKeycapState extends State<BistreKeycap>
     final Color ink;
     if (reduced) {
       fill = hi ? theme.accentWax : theme.bgElevated;
-      border = hi ? theme.accentWax : theme.borderControl;
+      border = theme.borderControl;
       ink = hi ? theme.onAccentWax : theme.inkPrimary;
     } else if (hi) {
       fill = BistreHsv.blendOver(
-        theme.accentWax.withValues(alpha: theme.isDark ? 0.22 : 0.12),
+        theme.accentBrass.withValues(alpha: theme.isDark ? 0.22 : 0.13),
         theme.bgElevated,
       );
-      border = theme.accentWax.withValues(alpha: theme.isDark ? 0.65 : 0.45);
-      final ratio = BistreAccentOption.contrastRatio(theme.accentWax, fill);
-      ink = ratio >= 4.5 ? theme.accentWax : theme.inkPrimary;
+      border = theme.accentBrass.withValues(alpha: theme.isDark ? 0.72 : 0.55);
+      final ratio = BistreAccentOption.contrastRatio(theme.accentBrass, fill);
+      ink = ratio >= 4.5 ? theme.accentBrass : theme.inkPrimary;
     } else {
       fill = BistreHsv.blendOver(
         theme.bgSurface.withValues(alpha: theme.isDark ? 0.64 : 0.54),
         theme.bgElevated,
       );
-      border = theme.isDark
-          ? theme.inkPrimary.withValues(alpha: 0.18)
-          : theme.borderHairline;
+      border = theme.borderHairline;
       ink = theme.inkPrimary;
     }
 

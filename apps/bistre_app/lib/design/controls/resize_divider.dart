@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../motion/disclosure_reveal.dart' show CriticallyDampedSpringSimulation;
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_focus_ring.dart';
 
@@ -88,6 +89,19 @@ class _ResizeDividerState extends State<ResizeDivider>
     BistreFocusModality.ensureInitialized();
     BistreFocusModality.pointerSuppressed.addListener(_onModalityChanged);
     _resetAnim.addListener(_onResetTick);
+  }
+
+  @override
+  void didUpdateWidget(covariant ResizeDivider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
+        _reduceMotion) {
+      if (_resetAnim.isAnimating) {
+        _resetAnim.stop();
+        widget.onChanged(_clampWidth(widget.defaultWidth));
+      }
+      _syncChromeAnim();
+    }
   }
 
   @override
@@ -244,7 +258,10 @@ class _ResizeDividerState extends State<ResizeDivider>
         : theme.borderHairline;
     final activeColor = theme.reducedEffects
         ? theme.borderControl
-        : (activeEmphasis ? theme.accentWax : theme.accentBrass);
+        : theme.accentBrass;
+    final focusHaloColor = _showKeyboardFocus
+        ? dualFocusHaloColor(theme)
+        : null;
 
     return _ExpandedHorizontalHitBox(
       hitExtent: widget.enabled ? widget.hitExtent : 1.0,
@@ -307,6 +324,7 @@ class _ResizeDividerState extends State<ResizeDivider>
                       progress: _chromeAnim.value,
                       restColor: restColor,
                       activeColor: activeColor,
+                      focusHaloColor: focusHaloColor,
                       activeEmphasis: activeEmphasis,
                     ),
                   ),
@@ -325,11 +343,13 @@ class _ResizeDividerPainter extends CustomPainter {
     required this.progress,
     required this.restColor,
     required this.activeColor,
+    required this.focusHaloColor,
     required this.activeEmphasis,
   });
 
   final double progress;
   final Color restColor, activeColor;
+  final Color? focusHaloColor;
   final bool activeEmphasis;
 
   @override
@@ -337,7 +357,14 @@ class _ResizeDividerPainter extends CustomPainter {
     if (!size.isFinite || size.isEmpty) return;
     final cx = size.width / 2.0;
     final lineColor = Color.lerp(restColor, activeColor, progress) ?? restColor;
-    final lineWidth = 1.0 + progress * (activeEmphasis ? 1.5 : 1.0);
+    final lineWidth = 1.0 + progress * 1.0;
+    if (focusHaloColor != null && progress > 0.01) {
+      final haloWidth = lineWidth + 2.0;
+      canvas.drawRect(
+        Rect.fromLTWH(cx - haloWidth / 2.0, 0.0, haloWidth, size.height),
+        Paint()..color = focusHaloColor!.withValues(alpha: progress),
+      );
+    }
     final linePaint = Paint()..color = lineColor;
     canvas.drawRect(
       Rect.fromLTWH(cx - lineWidth / 2.0, 0.0, lineWidth, size.height),
@@ -364,6 +391,7 @@ class _ResizeDividerPainter extends CustomPainter {
       oldDelegate.progress != progress ||
       oldDelegate.restColor != restColor ||
       oldDelegate.activeColor != activeColor ||
+      oldDelegate.focusHaloColor != focusHaloColor ||
       oldDelegate.activeEmphasis != activeEmphasis;
 }
 
