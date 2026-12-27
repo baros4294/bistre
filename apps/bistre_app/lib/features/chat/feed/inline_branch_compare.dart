@@ -57,6 +57,7 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
     end: 1.0,
   ).animate(_curved);
 
+  final GlobalKey _bodyKey = GlobalKey();
   final FocusNode _canvasFocus = FocusNode(
     debugLabel: 'branch_compare_canvas',
     skipTraversal: true,
@@ -363,24 +364,24 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
     )) {
       return body;
     }
-    return RepaintBoundary(
-      child: FadeTransition(
-        opacity: _fade,
-        child: AnimatedBuilder(
-          animation: _curved,
-          builder: (ctx, child) {
-            final t = _curved.value;
-            if (t >= 1.0) return child!;
-            final rtl = Directionality.of(ctx) == TextDirection.rtl;
-            final dx = _isSwapTransition
-                ? (rtl ? -1.0 : 1.0) * 10.0 * (1 - t)
-                : 0.0;
-            final dy = _isSwapTransition ? 0.0 : 6.0 * (1 - t);
-            return Transform.translate(offset: Offset(dx, dy), child: child);
-          },
-          child: body,
-        ),
-      ),
+    return AnimatedBuilder(
+      animation: _curved,
+      builder: (ctx, child) {
+        final t = _curved.value;
+        if (t >= 1.0) return child!;
+        final rtl = Directionality.of(ctx) == TextDirection.rtl;
+        final dx = _isSwapTransition
+            ? (rtl ? -1.0 : 1.0) * 10.0 * (1 - t)
+            : 0.0;
+        final dy = _isSwapTransition ? 0.0 : 6.0 * (1 - t);
+        return RepaintBoundary(
+          child: FadeTransition(
+            opacity: _fade,
+            child: Transform.translate(offset: Offset(dx, dy), child: child),
+          ),
+        );
+      },
+      child: KeyedSubtree(key: _bodyKey, child: body),
     );
   }
 }
