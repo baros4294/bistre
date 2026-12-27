@@ -1,5 +1,9 @@
 use super::*;
-use bistre_protocol::{CronJobRecord, SystemPowerEvent, ThreadMode, UnattendedPolicy};
+use bistre_protocol::storage_dto::CreateAgentRunParams;
+use bistre_protocol::{
+    BackgroundTaskRecord, BackgroundTaskStatus, CronJobRecord, RunStatus, SystemPowerEvent,
+    ThreadMode, UnattendedPolicy,
+};
 
 #[test]
 fn housekeeping_waits_within_its_bounds() {
@@ -54,6 +58,22 @@ fn only_run_state_events_wake_housekeeping() {
         node_id: "n".to_owned(),
         cancelled: false,
         failed: false,
+    }));
+    assert!(wakes_housekeeping(&EngineEvent::BackgroundTaskUpdated {
+        task: BackgroundTaskRecord {
+            id: "bg-1".to_owned(),
+            thread_id: "t".to_owned(),
+            run_id: Some("r".to_owned()),
+            label: "build".to_owned(),
+            command: "sleep 1".to_owned(),
+            status: BackgroundTaskStatus::Running,
+            is_daemon: false,
+            exit_code: None,
+            output_tail: String::new(),
+            output_overflow_path: None,
+            started_at_ms: 0,
+            finished_at_ms: None,
+        },
     }));
 }
 
@@ -151,6 +171,7 @@ async fn lifecycle_wakes_skip_cron_worktree_prune() -> Result<(), Box<dyn std::e
         cron_wake: Arc::clone(&cron_wake),
         cron_epoch: || 0,
         initial_delay: Duration::ZERO,
+        idle_wait_override: None,
     }));
     flush_housekeeping_event_bus(&tx).await?;
 
@@ -223,6 +244,7 @@ async fn tray_active_change_wakes_housekeeping() -> Result<(), Box<dyn std::erro
         cron_wake: Arc::new(Notify::new()),
         cron_epoch: || 0,
         initial_delay: Duration::ZERO,
+        idle_wait_override: None,
     };
     assert!(!ctx.is_idle_async().await);
     tray_tx.send_replace(false);
@@ -364,5 +386,201 @@ fn default_data_dir_blank_fallback_error() -> Result<(), Box<dyn std::error::Err
         ]),
     );
     assert_eq!(linux_err, Err(expected_err));
+    Ok(())
+}
+
+#[tokio::test]
+async fn active_daemon_stays_alive_for_bg_task_and_exits_after_finish()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
+    let thread = engine
+        .create_thread(None, "BgKeepAlive".to_owned(), ThreadMode::Act, None, None)
+        .await?;
+    let cancel = Arc::new(bistre_core::AtomicStopSignal::new());
+    let cmd = if cfg!(windows) {
+        "ping -n 30 127.0.0.1"
+    } else {
+        "sleep 30"
+    };
+    let out = engine
+        .bg_tasks()
+        .run_or_background_shell(
+            dir.path(),
+            &thread.id,
+            "run-bg-keepalive",
+            cmd,
+            Some("Keepalive bg task"),
+            0,
+            true,
+            true,
+            &cancel,
+        )
+        .await?;
+    assert!(out.ok);
+    assert_eq!(engine.active_work_summary().active_runs, 0);
+    assert_eq!(engine.active_work_summary().live_background_tasks, 1);
+
+    let apps = Arc::new(AttachedApps::default());
+    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+    let (_tray_tx, tray_rx) = watch::channel(false);
+    let handle = bistre_core::task_spawn::spawn_erased(run_housekeeping_loop(HousekeepingLoop {
+        engine: Arc::clone(&engine),
+        data_dir: dir.path().to_path_buf(),
+        shutdown: Arc::new(shutdown_tx),
+        apps,
+        active_scoped: true,
+        tray_active: tray_rx,
+        events: engine.subscribe_events(),
+        cron_wake: Arc::new(Notify::new()),
+        cron_epoch: || 0,
+        initial_delay: Duration::ZERO,
+        idle_wait_override: Some(Duration::from_millis(40)),
+    }));
+
+    // Wait well past idle_wait_override while background task is running with active_runs == 0.
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert!(!*shutdown_rx.borrow());
+
+    // Stop the background task; supervisor emits BackgroundTaskUpdated which wakes housekeeping
+    // immediately out of MAX_SCHEDULE_SLEEP, and the daemon exits after idle_wait_override.
+    engine.bg_tasks().kill_all();
+    tokio::time::timeout(Duration::from_secs(3), shutdown_rx.wait_for(|v| *v)).await??;
+    assert_eq!(engine.active_work_count(), 0);
+    handle.await?;
+    engine.shutdown().await?;
+    Ok(())
+}
+
+async fn configure_held_loopback_provider(
+    engine: &InProcessEngine,
+) -> Result<
+    (
+        tokio::sync::oneshot::Sender<()>,
+        tokio::task::JoinHandle<()>,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    use tokio::io::AsyncReadExt as _;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let (release_tx, mut release_rx) = tokio::sync::oneshot::channel::<()>();
+    let server = bistre_core::task_spawn::spawn_erased(async move {
+        let mut held = Vec::new();
+        loop {
+            tokio::select! {
+                _ = &mut release_rx => break,
+                accepted = listener.accept() => {
+                    let Ok((mut socket, _)) = accepted else { break; };
+                    let mut buf = [0_u8; 4096];
+                    if socket.read(&mut buf).await.is_ok() {
+                        held.push(socket);
+                    }
+                }
+            }
+        }
+        drop(held);
+    });
+    let custom = engine
+        .create_provider(
+            "Held Loopback".to_owned(),
+            bistre_protocol::ProviderDialect::CustomOpenAi,
+            format!("http://{addr}/v1"),
+            "test-chat-model".to_owned(),
+            String::new(),
+            String::new(),
+            None,
+        )
+        .await?;
+    let mut settings = engine.load_settings().await?;
+    settings.active_provider_id = custom.id;
+    settings.active_model_id = "test-chat-model".to_owned();
+    engine.save_settings(settings).await?;
+    Ok((release_tx, server))
+}
+
+#[tokio::test]
+async fn active_daemon_stays_alive_across_suspend_resume_and_exits_on_completion()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let engine = InProcessEngine::open(dir.path(), Some(bistre_core::VaultKey::generate()?))?;
+    let (release_tx, server) = configure_held_loopback_provider(&engine).await?;
+    let thread = engine
+        .create_thread(
+            None,
+            "SuspendKeepAlive".to_owned(),
+            ThreadMode::Act,
+            None,
+            None,
+        )
+        .await?;
+    let user_node = engine
+        .append_node(
+            thread.id.clone(),
+            None,
+            bistre_protocol::NodeRole::User,
+            "resume overnight work".to_owned(),
+            None,
+        )
+        .await?;
+    let run = engine.storage().create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: Some(user_node.id),
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+
+    let apps = Arc::new(AttachedApps::default());
+    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+    let (_tray_tx, tray_rx) = watch::channel(false);
+    let handle = bistre_core::task_spawn::spawn_erased(run_housekeeping_loop(HousekeepingLoop {
+        engine: Arc::clone(&engine),
+        data_dir: dir.path().to_path_buf(),
+        shutdown: Arc::new(shutdown_tx),
+        apps,
+        active_scoped: true,
+        tray_active: tray_rx,
+        events: engine.subscribe_events(),
+        cron_wake: Arc::new(Notify::new()),
+        cron_epoch: || 0,
+        initial_delay: Duration::ZERO,
+        idle_wait_override: Some(Duration::from_millis(40)),
+    }));
+
+    // Host suspends: durable run parks as SleepPaused while active_runs == 0.
+    let suspended = engine
+        .notify_power_event(SystemPowerEvent::WillSuspend)
+        .await?;
+    assert_eq!(suspended, 0);
+    assert_eq!(
+        engine.storage().get_agent_run(&run.id)?.map(|r| r.status),
+        Some(RunStatus::SleepPaused)
+    );
+    assert_eq!(engine.active_work_summary().active_runs, 0);
+    assert_eq!(engine.active_work_summary().durable_runs, 1);
+
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert!(!*shutdown_rx.borrow());
+
+    // Host resumes: SleepPaused respawns a live worker and daemon stays alive.
+    let resumed = engine
+        .notify_power_event(SystemPowerEvent::DidResume)
+        .await?;
+    assert_eq!(resumed, 1);
+    assert!(engine.active_work_count() >= 1);
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert!(!*shutdown_rx.borrow());
+
+    // Stop the resumed run so it reaches a terminal status and emits RunFinished.
+    engine.cancel_active_run(thread.id).await?;
+    tokio::time::timeout(Duration::from_secs(3), shutdown_rx.wait_for(|v| *v)).await??;
+    assert_eq!(engine.active_work_count(), 0);
+    handle.await?;
+    drop(release_tx);
+    server.await?;
+    engine.shutdown().await?;
     Ok(())
 }

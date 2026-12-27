@@ -34,6 +34,13 @@ macro_rules! active_run_status_sql {
 }
 pub(crate) use active_run_status_sql;
 
+macro_rules! daemon_keep_alive_run_status_sql {
+    () => {
+        "status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused')"
+    };
+}
+pub(crate) use daemon_keep_alive_run_status_sql;
+
 pub(crate) const AGENT_RUN_BY_ID_SQL: &str = agent_run_select_sql!(" WHERE id = ?1");
 pub(crate) const LIST_AGENT_RUNS_ALL_SQL: &str =
     agent_run_select_sql!(" ORDER BY updated_at_ms DESC LIMIT ?1");
@@ -445,7 +452,7 @@ fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJobRecord> 
 #[path = "harness_records.rs"]
 mod records;
 
-pub use records::AttachmentRef;
+pub use records::{AttachmentRef, DurableWorkCounts};
 pub(crate) use records::{MemorySourceThreadConflict, upsert_cron_job_on, upsert_memory_entry_on};
 
 #[cfg(test)]

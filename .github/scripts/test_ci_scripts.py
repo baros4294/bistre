@@ -650,6 +650,52 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertIn("github.event_name == 'pull_request'", plan_bench_line)
         self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", plan_bench_line)
 
+    def test_ci_workflow_push_main_callgrind_only_and_release_bistre_tool(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+
+        bench_job = ci_text.split("  rust-bench-stress:\n", 1)[1].split("  ci-gate:\n", 1)[0]
+        bench_if = next(
+            line.split("if:", 1)[1].strip()
+            for line in bench_job.splitlines()
+            if line.strip().startswith("if:")
+        )
+        gate_job = ci_text.split("  ci-gate:\n", 1)[1]
+        plan_bench_expr = next(
+            line.split("PLAN_BENCH_STRESS:", 1)[1].strip()
+            for line in gate_job.splitlines()
+            if "PLAN_BENCH_STRESS:" in line
+        )
+        self.assertEqual(plan_bench_expr, f"${{{{ {bench_if} }}}}")
+        self.assertIn(
+            "(github.event_name == 'push' && github.ref == 'refs/heads/main')",
+            bench_if,
+        )
+
+        save_debs_block = bench_job.split(
+            "      - name: Save cached mold and valgrind packages on main\n", 1
+        )[1].splitlines()[0]
+        save_rust_line = next(
+            line for line in bench_job.splitlines() if "cache-save-if:" in line
+        )
+        install_tools_line = next(
+            line for line in bench_job.splitlines() if "install-tools:" in line
+        )
+        stress_if_line = bench_job.split(
+            "      - name: Run bounded-memory cgroup stress check (main, merge_group, schedule)\n",
+            1,
+        )[1].splitlines()[0]
+
+        self.assertIn("github.event_name == 'push'", save_debs_block)
+        self.assertIn("github.event_name == 'push'", save_rust_line)
+        self.assertNotIn("github.event_name == 'push'", install_tools_line)
+        self.assertNotIn("github.event_name == 'push'", stress_if_line)
+        self.assertIn("github.event_name == 'workflow_dispatch'", stress_if_line)
+
+        guard_job = ci_text.split("  guard-and-lint:\n", 1)[1].split("  dart-lint:\n", 1)[0]
+        self.assertIn("cargo build --locked --release -p bistre-tool", guard_job)
+        self.assertIn("cargo test --locked --release -p bistre-tool", guard_job)
+        self.assertNotIn("cargo test --locked -p bistre-tool", guard_job)
+
     def test_plan_single_pr_packaging_and_lockfiles(self) -> None:
         pkg_file = "packaging/linux/dev.bistre.bistre_app.metainfo.xml"
         self.assertEqual(

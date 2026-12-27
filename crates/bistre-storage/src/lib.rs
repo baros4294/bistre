@@ -1,7 +1,10 @@
 //! Local-first canonical SQLite WAL + FTS5 storage layer (Schema v1).
 //!
 //! Architecture invariants:
-//! - Dedicated single-writer actor thread behind a bounded `SyncSender` (zero write-write `SQLITE_BUSY`).
+//! - Unified single-writer actor (`WriterActor`) guarded by one `Mutex<WriterState>` and condition
+//!   variables owning the bounded 256-slot FIFO write queue across lazy thread spawns and idle
+//!   evictions (zero write-write `SQLITE_BUSY`, zero dropped queued writes, zero spurious
+//!   `RuntimeNotInitialized` during `reclaim_idle_memory`).
 //! - Bounded persistent read-only connection pool (2..=4 readers) with `prepare_cached` and an
 //!   explicit quiesce hook so `wal_checkpoint(TRUNCATE)` never stalls with `busy = 1`.
 //! - Single unified scrubbable Schema v1 (`PRAGMA user_version = 1`) with `nodes` + `dag_edges` +
@@ -53,6 +56,7 @@ pub mod wal_maintenance;
 mod wallet_breakdown_repo;
 mod wallet_repo;
 mod writer;
+mod writer_worker;
 
 pub use boot_snapshot::BOOT_THREADS_PAGE_SIZE;
 pub(crate) use boot_snapshot::set_kv_meta_on as upsert_kv_meta_on;
@@ -71,17 +75,17 @@ pub(crate) use query_util::{
     opt_i64_to_u32, query_all, query_one, query_opt, run_tx, run_tx_mut_erased,
 };
 use read_pool::{PooledReader, ReadPool};
-pub(crate) use writer::{WriterLifecycle, WriterMessage, writer_poisoned_error};
+pub(crate) use writer::WriterActor;
+pub(crate) use writer_worker::writer_poisoned_error;
 
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
 
 use bistre_protocol::{
     AppSettings, AssistantPatch, AssistantRecord, BistreError, BistreResult, DiagnosticKey,
     DraftRecord, MoneyMicros, NodeRecord, NodeRole, ProviderDialect, ProviderPatch,
-    ProviderProfile, ThreadMode, ThreadPatch, ThreadSummary, lock_or_recover,
-    rewrite_relocatable_kv,
+    ProviderProfile, ThreadMode, ThreadPatch, ThreadSummary, rewrite_relocatable_kv,
 };
 use rusqlite::{Connection, params};
 use uuid::Uuid;
@@ -93,7 +97,7 @@ pub use durability::{
     STORAGE_DETAIL_CORRUPT, STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY,
     configure_sqlite_connection, sanitize_portable_meta,
 };
-pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams};
+pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams, DurableWorkCounts};
 pub use harness_recovery::InterruptedRecoveryBatch;
 pub use hybrid_search::HybridSearchQuery;
 pub use maintenance::restore::StagedDatabaseRestore;
@@ -190,7 +194,7 @@ impl StorageSharedState {
 #[derive(Debug)]
 pub struct StorageHandle {
     db_path: Arc<Path>,
-    writer: Mutex<WriterLifecycle>,
+    writer: Arc<WriterActor>,
     read_pool: ReadPool,
     /// Consolidated lock-free counters, flags, and replay ring in a single `Arc` allocation.
     shared: Arc<StorageSharedState>,
@@ -216,14 +220,14 @@ impl StorageHandle {
         let opened = boot_snapshot::open_and_init_writer(db_path, fast_test_sync)?;
         let db_path: Arc<Path> = Arc::from(db_path);
         let read_pool = ReadPool::new(Arc::clone(&db_path));
-        let writer = WriterLifecycle::Pending {
-            conn: opened.conn,
-            boot_state: opened.boot_state,
-            baseline_meta: (opened.latest_cursor, opened.fts_stale),
-        };
+        let writer = WriterActor::new_pending(
+            opened.conn,
+            opened.boot_state,
+            (opened.latest_cursor, opened.fts_stale),
+        );
         Ok(Arc::new(Self {
             db_path,
-            writer: Mutex::new(writer),
+            writer,
             read_pool,
             shared: Arc::new(StorageSharedState::new(
                 opened.latest_cursor,
@@ -247,68 +251,14 @@ impl StorageHandle {
     }
 
     /// Reclaims idle SQLite memory without triggering deferred writer pragmas or WAL writes:
-    /// drains idle pooled readers, closes the writer connection and exits the writer thread back
-    /// to [`WriterLifecycle::Pending`], and releases process-wide SQLite cached pages.
+    /// drains idle pooled readers, drains queued writes before closing the idle writer connection
+    /// back to `Pending { conn: None }` (or staying `Running` if new writes arrive during shrink),
+    /// and releases process-wide SQLite cached pages.
     pub fn reclaim_idle_memory(&self) -> BistreResult<()> {
         self.read_pool.drain_idle();
         let mut result = Ok(());
         if !self.shared.writer_poisoned.load(Ordering::Acquire) && !self.is_shutting_down() {
-            let mut guard = lock_or_recover(&self.writer, "writer");
-            match std::mem::replace(&mut *guard, WriterLifecycle::Stopped) {
-                WriterLifecycle::Running { tx, handle } => {
-                    let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-                    let (boot_state, baseline_meta) = if tx
-                        .send(WriterMessage::EvictAndExit { reply: reply_tx })
-                        .is_ok()
-                        && let Ok((outcome, has_written, meta)) = reply_rx.recv()
-                    {
-                        result = outcome;
-                        let next_state = if has_written {
-                            boot_snapshot::WriterBootState::DirtyReady
-                        } else {
-                            boot_snapshot::WriterBootState::CleanDeferred
-                        };
-                        (next_state, meta)
-                    } else {
-                        (
-                            boot_snapshot::WriterBootState::DirtyReady,
-                            (
-                                self.shared.latest_cursor.load(Ordering::Acquire),
-                                self.shared.fts_stale.load(Ordering::Acquire),
-                            ),
-                        )
-                    };
-                    writer::join_writer(handle);
-                    *guard = WriterLifecycle::Pending {
-                        conn: None,
-                        boot_state,
-                        baseline_meta,
-                    };
-                }
-                WriterLifecycle::Pending {
-                    mut conn,
-                    boot_state,
-                    baseline_meta,
-                } => {
-                    if conn.is_some() {
-                        let mut deferred_open = false;
-                        let mut deferred_pragmas =
-                            boot_state == boot_snapshot::WriterBootState::CleanDeferred;
-                        result = writer::shrink_and_evict_writer(
-                            &mut conn,
-                            &self.db_path,
-                            &mut deferred_open,
-                            &mut deferred_pragmas,
-                        );
-                    }
-                    *guard = WriterLifecycle::Pending {
-                        conn: None,
-                        boot_state,
-                        baseline_meta,
-                    };
-                }
-                WriterLifecycle::Stopped => {}
-            }
+            result = self.writer.reclaim_idle(&self.db_path);
         }
         durability::release_sqlite_memory();
         result
@@ -454,46 +404,8 @@ impl StorageHandle {
         self.shared.shutting_down.store(true, Ordering::Release);
         let _quiesce = self.read_pool.quiesce();
         self.read_pool.drain_idle();
-        let state = std::mem::replace(
-            &mut *lock_or_recover(&self.writer, "writer"),
-            WriterLifecycle::Stopped,
-        );
-        match state {
-            WriterLifecycle::Running { tx, handle } => {
-                let checkpoint_stats = writer::send_shutdown(&tx, mark_clean)
-                    .recv()
-                    .unwrap_or_else(|_| {
-                        Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized))
-                    });
-                writer::join_writer(handle);
-                checkpoint_stats
-            }
-            WriterLifecycle::Pending {
-                conn,
-                boot_state,
-                baseline_meta,
-            } => {
-                let has_written = boot_state == boot_snapshot::WriterBootState::DirtyReady;
-                match conn {
-                    Some(c) => writer::shutdown_writer_conn(
-                        &c,
-                        &self.db_path,
-                        &self.read_pool,
-                        has_written,
-                        mark_clean,
-                        baseline_meta,
-                    ),
-                    None => writer::shutdown_unopened_writer(
-                        &self.db_path,
-                        &self.read_pool,
-                        has_written,
-                        mark_clean,
-                        baseline_meta,
-                    ),
-                }
-            }
-            WriterLifecycle::Stopped => Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized)),
-        }
+        self.writer
+            .shutdown(&self.db_path, &self.read_pool, mark_clean)
     }
 }
 
@@ -502,13 +414,6 @@ impl Drop for StorageHandle {
         self.shared.shutting_down.store(true, Ordering::Release);
         self.shared.event_ring.clear();
         self.read_pool.drain_idle();
-        let state = std::mem::replace(
-            &mut *lock_or_recover(&self.writer, "writer"),
-            WriterLifecycle::Stopped,
-        );
-        if let WriterLifecycle::Running { tx, handle } = state {
-            let _reply_rx = writer::send_shutdown(&tx, false);
-            writer::join_writer(handle);
-        }
+        self.writer.shutdown_on_drop();
     }
 }

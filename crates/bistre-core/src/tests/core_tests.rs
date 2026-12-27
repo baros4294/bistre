@@ -896,3 +896,83 @@ async fn transition_non_terminal_run_skips_already_terminal_run() -> TestResult 
     engine.shutdown().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn active_work_summary_unifies_runs_parked_states_and_bg_tasks() -> TestResult {
+    let dir = tempdir()?;
+    let engine = InProcessEngine::open(dir.path(), Some(VaultKey::generate()?))?;
+    let thread = engine
+        .create_thread(None, "WorkSummary".to_owned(), ThreadMode::Act, None, None)
+        .await?;
+    assert_eq!(engine.active_work_count(), 0);
+
+    // Pure math check for DidResume handoff: active_runs.max(durable_runs).
+    assert_eq!(
+        ActiveWorkSummary {
+            active_runs: 1,
+            durable_runs: 2,
+            live_background_tasks: 1,
+            enabled_cron_jobs: 1,
+        }
+        .total(),
+        4
+    );
+
+    let run = engine.storage().create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    for status in [
+        RunStatus::Running,
+        RunStatus::WaitingApproval,
+        RunStatus::WaitingForTasks,
+        RunStatus::BackoffWait,
+        RunStatus::SleepPaused,
+    ] {
+        engine.storage().update_agent_run(
+            run.id.clone(),
+            AgentRunUpdate {
+                status: Some(status),
+                ..AgentRunUpdate::default()
+            },
+        )?;
+        assert_eq!(engine.active_work_count(), 1);
+    }
+
+    engine.storage().update_agent_run(
+        run.id,
+        AgentRunUpdate {
+            status: Some(RunStatus::IndeterminateHalt),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+    assert_eq!(engine.active_work_count(), 0);
+
+    #[cfg(feature = "desktop-host")]
+    {
+        let sup = engine.bg_tasks().register_test_supervisor(
+            "task_summary_1",
+            &thread.id,
+            "run_s",
+            false,
+        );
+        assert_eq!(engine.active_work_count(), 1);
+        sup.finalize_with_async(
+            bistre_protocol::BackgroundTaskStatus::Completed,
+            Some(0),
+            "ok",
+        )
+        .await;
+        assert_eq!(engine.active_work_count(), 1);
+        assert_eq!(engine.bg_tasks().drain_wakeups(&thread.id).len(), 1);
+        assert_eq!(engine.active_work_count(), 0);
+    }
+
+    engine.shutdown().await?;
+    Ok(())
+}
