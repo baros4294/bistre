@@ -391,7 +391,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
 
     return SizedBox(
       width:
@@ -460,7 +459,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
                         theme,
                         l10n,
                         ctrl,
-                        use24Hour: use24Hour,
                       ),
                       SidebarTab.pinned => SidebarPinnedList(
                         ctrl: ctrl,
@@ -471,7 +469,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
                           thread,
                           subtitle: sidebarAssistantSubtitle(ctrl, thread),
                           inPinnedGroup: true,
-                          use24Hour: use24Hour,
                         ),
                         onCloseThen: _closeThen,
                       ),
@@ -821,9 +818,8 @@ class _FolioSidebarState extends State<FolioSidebar> {
   Widget _buildGroupedChatsList(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    FolioController ctrl, {
-    required bool use24Hour,
-  }) {
+    FolioController ctrl,
+  ) {
     final entries = _dateEntries;
     if (entries.isEmpty) {
       return SidebarEmptyListState(
@@ -913,7 +909,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
                         inPinnedGroup: inPinnedGroup,
                         isArchived: isArchived,
                         now: now,
-                        use24Hour: use24Hour,
                       ),
                     )
                   : _buildThreadRow(
@@ -925,7 +920,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
                       inPinnedGroup: inPinnedGroup,
                       isArchived: isArchived,
                       now: now,
-                      use24Hour: use24Hour,
                     ),
           };
         },
@@ -942,7 +936,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
     bool inPinnedGroup = false,
     bool isArchived = false,
     DateTime? now,
-    bool use24Hour = true,
   }) {
     final isSelected = ctrl.activeThread?.id == thread.id;
     if (_renamingThreadId == thread.id) {
@@ -993,7 +986,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
       thread.updatedAtMs,
       now: now ?? ctrl.now(),
       l10n: l10n,
-      use24Hour: use24Hour,
     );
     return ThreadListTile(
       thread: thread,

@@ -144,7 +144,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         ? 0
         : selectedIndex.clamp(0, hits.length - 1);
     final canActivate = _panelState is AsyncPanelReady && hits.isNotEmpty;
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
+    final use24Hour = l10n.use24HourClock;
     final twoPane =
         canActivate &&
         MediaQuery.sizeOf(context).width >= 740 &&

@@ -30,6 +30,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
     required this.gateway,
     required String defaultThreadTitle,
     this.onLocaleSynced,
+    this.onClockFormatSynced,
     this.translateKey,
     this.isDevEnvironment = false,
     this.clock = DateTime.now,
@@ -51,6 +52,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   final BistreEngineGateway gateway;
   final DateTime Function() clock;
   final FutureOr<void> Function(String locale)? onLocaleSynced;
+  final void Function(String clockFormat)? onClockFormatSynced;
   final String Function(L10nKey key)? translateKey;
   bool isDevEnvironment;
 

@@ -1,5 +1,4 @@
-import 'package:flutter/widgets.dart'
-    show BuildContext, Color, MediaQuery, TextDirection;
+import 'package:flutter/widgets.dart' show BuildContext, Color, TextDirection;
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -277,9 +276,9 @@ String formatSubagentElapsed(EngineAgentRun run, DateTime now) {
   return rem == 0 ? '${secs ~/ 60}m' : '${secs ~/ 60}m ${rem}s';
 }
 
-/// Formats an epoch millisecond timestamp using universal 24-hour (`HH:mm`) by
-/// default and ISO date (`YYYY-MM-DD`) when [epochMs] is on a different day
-/// than [now], respecting `MediaQuery.maybeAlwaysUse24HourFormatOf(context)`.
+/// Formats an epoch millisecond timestamp using [BistreLocalizationController]'s
+/// clock preference (`HH:mm` by default) and ISO date (`YYYY-MM-DD`) when
+/// [epochMs] is on a different day than [now].
 String formatSubagentClockTimestamp(
   BuildContext context,
   BistreLocalizationController l10n,
@@ -290,9 +289,7 @@ String formatSubagentClockTimestamp(
   if (epochMs <= 0) return '';
   final dt = DateTime.fromMillisecondsSinceEpoch(epochMs);
   final ref = now ?? DateTime.now();
-  final resolved24h =
-      use24Hour ?? MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
-  final clock = l10n.formatClockTime(dt, use24Hour: resolved24h);
+  final clock = l10n.formatClockTime(dt, use24Hour: use24Hour);
   final sameDay =
       dt.year == ref.year && dt.month == ref.month && dt.day == ref.day;
   if (sameDay) return clock;

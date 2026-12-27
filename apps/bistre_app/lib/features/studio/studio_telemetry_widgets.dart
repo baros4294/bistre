@@ -45,8 +45,8 @@ String formatStudioDeltaUsd(
   return '$sign${formatLocalizedUsd(l10n, deltaMicros.abs())}';
 }
 
-/// Formats [epochMs] as an ISO date + clock time (`YYYY-MM-DD HH:mm` by default,
-/// or `YYYY-MM-DD h:mm AM/PM` when [use24Hour] is explicitly `false`).
+/// Formats [epochMs] as an ISO date + clock time (`YYYY-MM-DD HH:mm` or
+/// `YYYY-MM-DD h:mm AM/PM`), defaulting to [BistreLocalizationController.use24HourClock].
 String formatStudioIsoTimestamp(
   BuildContext context,
   BistreLocalizationController l10n,
@@ -56,12 +56,12 @@ String formatStudioIsoTimestamp(
   if (epochMs <= 0) return '';
   return l10n.formatIsoDateTime(
     DateTime.fromMillisecondsSinceEpoch(epochMs),
-    use24Hour: use24Hour ?? true,
+    use24Hour: use24Hour,
   );
 }
 
-/// Formats [epochMs] as a compact clock time (`HH:mm` by default, or `h:mm AM/PM`
-/// when [use24Hour] is explicitly `false`).
+/// Formats [epochMs] as a compact clock time (`HH:mm` or `h:mm AM/PM`),
+/// defaulting to [BistreLocalizationController.use24HourClock].
 String formatStudioClockTime(
   BuildContext context,
   BistreLocalizationController l10n,
@@ -71,7 +71,7 @@ String formatStudioClockTime(
   if (epochMs <= 0) return '';
   return l10n.formatClockTime(
     DateTime.fromMillisecondsSinceEpoch(epochMs),
-    use24Hour: use24Hour ?? true,
+    use24Hour: use24Hour,
   );
 }
 

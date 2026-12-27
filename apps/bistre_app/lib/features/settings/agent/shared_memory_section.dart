@@ -224,7 +224,6 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
     final now = widget.controller.now();
     final showSearch =
         _ordered.length >= _kSearchThreshold || _query.isNotEmpty;
@@ -260,7 +259,6 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
               visible[i].updatedAtMs,
               now: now,
               l10n: l,
-              use24Hour: use24Hour,
             ),
             onTogglePin: () => widget.controller.memoryCronController
                 .toggleMemoryPinned(visible[i]),

@@ -72,11 +72,9 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     final sources = c.threadBranchController.groundingFor(widget.node.id),
         pretty = _prettyMeta(),
         media = MediaQuery.sizeOf(context);
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
     final createdStamp = widget.node.createdAtMs > 0
         ? _l.formatIsoDateTime(
             DateTime.fromMillisecondsSinceEpoch(widget.node.createdAtMs),
-            use24Hour: use24Hour,
           )
         : '';
     return BistreModalDialog(

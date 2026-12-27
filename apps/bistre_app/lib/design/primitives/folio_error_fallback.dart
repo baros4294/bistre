@@ -13,26 +13,28 @@ import 'bistre_icons.dart';
 import 'engraved_button.dart';
 import 'ink_text.dart';
 
-/// Formats [at] as a concise system-aware timestamp (`HH:mm` in 24-hour mode,
-/// or `YYYY-MM-DD HH:mm` when on a different calendar day from [now]).
-/// Defaults to 24-hour format when no [MediaQuery] is present.
+/// Formats [at] as a concise timestamp (`HH:mm`, or `YYYY-MM-DD HH:mm` when on a
+/// different calendar day from [now]), delegating to [BistreLocalizations.maybeOf]
+/// when available and defaulting to 24-hour time when mounted standalone.
 String formatFolioTimestamp(
   BuildContext context,
   DateTime at, {
   DateTime? now,
 }) {
-  final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
   final ref = (now ?? DateTime.now()).toLocal();
   final local = at.toLocal();
-  String two(int n) => n < 10 ? '0$n' : '$n';
-  final mm = two(local.minute);
-  final time = use24Hour
-      ? '${two(local.hour)}:$mm'
-      : '${local.hour % 12 == 0 ? 12 : local.hour % 12}:$mm ${local.hour < 12 ? 'AM' : 'PM'}';
   final sameDay =
       local.year == ref.year &&
       local.month == ref.month &&
       local.day == ref.day;
+  final l10n = BistreLocalizations.maybeOf(context);
+  if (l10n != null) {
+    return sameDay
+        ? l10n.formatClockTime(local)
+        : l10n.formatIsoDateTime(local);
+  }
+  String two(int n) => n < 10 ? '0$n' : '$n';
+  final time = '${two(local.hour)}:${two(local.minute)}';
   if (sameDay) return time;
   return '${local.year}-${two(local.month)}-${two(local.day)} $time';
 }
