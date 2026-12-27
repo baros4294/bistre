@@ -23,6 +23,8 @@ pub(crate) use crate::tool_batch::execute_tool_batch;
 pub(crate) use crate::tool_batch::execute_tool_batch_from_parent;
 #[cfg(any(test, feature = "desktop-host"))]
 pub(crate) use dispatch::dispatch_single_tool;
+#[cfg(feature = "desktop-host")]
+pub(crate) use dispatch::dispatch_verified_single_tool;
 pub(crate) use dispatch::dispatch_with_progress;
 
 /// Spill threshold for persisted tool outputs (`32 KiB`).
