@@ -247,23 +247,6 @@ fn exit_plan_mode_validates_plan_only() -> TestResult {
     Ok(())
 }
 
-fn spawn_yield_ticker(
-    done: Arc<std::sync::atomic::AtomicBool>,
-) -> (
-    Arc<std::sync::atomic::AtomicUsize>,
-    tokio::task::JoinHandle<()>,
-) {
-    let ticks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let t_ticks = Arc::clone(&ticks);
-    let handle = tokio::spawn(async move {
-        while !done.load(std::sync::atomic::Ordering::Relaxed) {
-            tokio::task::yield_now().await;
-            t_ticks.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
-    });
-    (ticks, handle)
-}
-
 fn gemini_text_sse(text: &str) -> Scripted {
     Scripted::sse(format!(
         "data: {{\"event_type\":\"step.delta\",\"delta\":{{\"type\":\"text\",\"text\":\"{text}\"}}}}\n\n\
@@ -271,85 +254,88 @@ fn gemini_text_sse(text: &str) -> Scripted {
     ))
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn utility_title_and_translate_run_blocking_io_off_worker() -> TestResult {
-    use std::sync::atomic::{AtomicBool, Ordering};
+#[test]
+fn utility_title_and_translate_run_blocking_io_off_worker() -> TestResult {
+    use crate::off_worker::test_util::{
+        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+    };
 
-    let server = MockServer::start(vec![
-        gemini_text_sse("Offloaded Title"),
-        gemini_text_sse("Bonjour le monde"),
-    ])
-    .await?;
-    let (_dir, engine, thread_id) = gemini_engine_with_thread(&server).await?;
-    let user_node = engine
-        .storage
-        .list_nodes(&thread_id)?
-        .into_iter()
-        .next()
-        .ok_or("expected user node")?;
-
-    let done = Arc::new(AtomicBool::new(false));
-    let (ticks, ticker) = spawn_yield_ticker(Arc::clone(&done));
-    let titled = engine.generate_thread_title_inner(&thread_id).await?;
-    let translated = engine
-        .translate_node_inner(&thread_id, &user_node.id, Some("French"))
+    run_with_single_blocking_thread(|| async {
+        let server = MockServer::start(vec![
+            gemini_text_sse("Offloaded Title"),
+            gemini_text_sse("Bonjour le monde"),
+        ])
         .await?;
-    done.store(true, Ordering::Relaxed);
-    ticker.await?;
+        let (_dir, engine, thread_id) = gemini_engine_with_thread(&server).await?;
+        let user_node = engine
+            .storage
+            .list_nodes(&thread_id)?
+            .into_iter()
+            .next()
+            .ok_or("expected user node")?;
 
-    assert_eq!(titled.title, "Offloaded Title");
-    assert_eq!(translated.content, "Bonjour le monde");
-    assert!(ticks.load(Ordering::Relaxed) >= 2);
-    server.finish().await;
-    Ok(())
+        let titled = assert_future_runs_on_blocking_pool(Box::pin(
+            engine.generate_thread_title_inner(&thread_id),
+        ))
+        .await??;
+        let translated = assert_future_runs_on_blocking_pool(Box::pin(
+            engine.translate_node_inner(&thread_id, &user_node.id, Some("French")),
+        ))
+        .await??;
+
+        assert_eq!(titled.title, "Offloaded Title");
+        assert_eq!(translated.content, "Bonjour le monde");
+        server.finish().await;
+        Ok(())
+    })
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn chat_action_rpcs_run_blocking_io_off_worker() -> TestResult {
-    use std::sync::atomic::{AtomicBool, Ordering};
+#[test]
+fn chat_action_rpcs_run_blocking_io_off_worker() -> TestResult {
+    use crate::off_worker::test_util::{
+        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+    };
 
-    let server = MockServer::start(vec![
-        gemini_text_sse("Side answer text"),
-        gemini_text_sse("Drafted follow-up"),
-    ])
-    .await?;
-    let (_dir, engine, thread_id) = gemini_engine_with_thread(&server).await?;
-    let user_node = engine
-        .storage
-        .list_nodes(&thread_id)?
-        .into_iter()
-        .next()
-        .ok_or("expected user node")?;
-    let reply = engine.storage.append_node(
-        thread_id.clone(),
-        Some(user_node.id),
-        NodeRole::Assistant,
-        "Original reply".to_owned(),
-        Some(json!({"provider_id": "p1", "model_id": "m1"}).to_string()),
-    )?;
+    run_with_single_blocking_thread(|| async {
+        let server = MockServer::start(vec![
+            gemini_text_sse("Side answer text"),
+            gemini_text_sse("Drafted follow-up"),
+        ])
+        .await?;
+        let (_dir, engine, thread_id) = gemini_engine_with_thread(&server).await?;
+        let user_node = engine
+            .storage
+            .list_nodes(&thread_id)?
+            .into_iter()
+            .next()
+            .ok_or("expected user node")?;
+        let reply = engine.storage.append_node(
+            thread_id.clone(),
+            Some(user_node.id),
+            NodeRole::Assistant,
+            "Original reply".to_owned(),
+            Some(json!({"provider_id": "p1", "model_id": "m1"}).to_string()),
+        )?;
 
-    let done = Arc::new(AtomicBool::new(false));
-    let (ticks, ticker) = spawn_yield_ticker(Arc::clone(&done));
-    let edited = engine
-        .edit_reply(
+        let edited = assert_future_runs_on_blocking_pool(engine.edit_reply(
             thread_id.clone(),
             reply.id.clone(),
             "Edited reply".to_owned(),
+        ))
+        .await??;
+        let answer = assert_future_runs_on_blocking_pool(
+            engine.ask_side_question(thread_id.clone(), "What is WAL?".to_owned()),
         )
-        .await?;
-    let answer = engine
-        .ask_side_question(thread_id.clone(), "What is WAL?".to_owned())
-        .await?;
-    let draft = engine
-        .draft_next_message(thread_id.clone(), "Ask for benchmarks".to_owned())
-        .await?;
-    done.store(true, Ordering::Relaxed);
-    ticker.await?;
+        .await??;
+        let draft = assert_future_runs_on_blocking_pool(
+            engine.draft_next_message(thread_id.clone(), "Ask for benchmarks".to_owned()),
+        )
+        .await??;
 
-    assert_eq!(edited.content, "Edited reply");
-    assert_eq!(answer, "Side answer text");
-    assert_eq!(draft, "Drafted follow-up");
-    assert!(ticks.load(Ordering::Relaxed) >= 3);
-    server.finish().await;
-    Ok(())
+        assert_eq!(edited.content, "Edited reply");
+        assert_eq!(answer, "Side answer text");
+        assert_eq!(draft, "Drafted follow-up");
+        server.finish().await;
+        Ok(())
+    })
 }

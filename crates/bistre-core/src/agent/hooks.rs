@@ -272,45 +272,34 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test(flavor = "current_thread")]
-    async fn run_lifecycle_hooks_offloads_file_load_off_async_worker() -> TestResult {
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    #[test]
+    fn run_lifecycle_hooks_offloads_file_load_off_async_worker() -> TestResult {
+        use crate::off_worker::test_util::{
+            assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+        };
 
-        let dir = tempdir()?;
-        let cfg_dir = dir.path().join(".bistre");
-        std::fs::create_dir_all(&cfg_dir)?;
-        bistre_protocol::atomic_write_bytes(
-            &cfg_dir.join("hooks.json"),
-            br#"[{"event":"pre_tool_use","tool_filter":"edit","command":"echo off_worker"}]"#,
-        )?;
-        let digest = load_workspace_hooks_async(dir.path())
-            .await?
-            .map_or_else(String::new, |h| h.digest);
+        run_with_single_blocking_thread(|| async {
+            let dir = tempdir()?;
+            let cfg_dir = dir.path().join(".bistre");
+            std::fs::create_dir_all(&cfg_dir)?;
+            bistre_protocol::atomic_write_bytes(
+                &cfg_dir.join("hooks.json"),
+                br#"[{"event":"pre_tool_use","tool_filter":"edit","command":"echo off_worker"}]"#,
+            )?;
+            let digest = load_workspace_hooks_async(dir.path())
+                .await?
+                .map_or_else(String::new, |h| h.digest);
 
-        let done = Arc::new(AtomicBool::new(false));
-        let ticks = Arc::new(AtomicUsize::new(0));
-        let done_c = Arc::clone(&done);
-        let ticks_c = Arc::clone(&ticks);
-        let ticker = tokio::spawn(async move {
-            while !done_c.load(Ordering::Relaxed) {
-                tokio::task::yield_now().await;
-                ticks_c.fetch_add(1, Ordering::Relaxed);
-            }
-        });
+            let skipped = assert_future_runs_on_blocking_pool(run_lifecycle_hooks(
+                dir.path(),
+                HookEventKind::PreToolUse,
+                Some("read"),
+                Some(&digest),
+            ))
+            .await??;
 
-        let skipped = run_lifecycle_hooks(
-            dir.path(),
-            HookEventKind::PreToolUse,
-            Some("read"),
-            Some(&digest),
-        )
-        .await?;
-        done.store(true, Ordering::Relaxed);
-        ticker.await?;
-
-        assert_eq!(skipped, HookRun::None);
-        assert!(ticks.load(Ordering::Relaxed) >= 1);
-        Ok(())
+            assert_eq!(skipped, HookRun::None);
+            Ok(())
+        })
     }
 }
