@@ -475,14 +475,22 @@ void main() {
               matching: find.byType(QuillInput),
             ),
           );
+          final prevRect = t.getRect(
+            find.bySemanticsLabel(s.t(L10nKey.chatFindPrev)),
+          );
           final allChatsRect = t.getRect(
             find.text(s.t(L10nKey.chatSearchAllScope)),
           );
           final closeRect = t.getRect(
             find.bySemanticsLabel(s.t(L10nKey.shellClose)),
           );
-          expect(allChatsRect.right, lessThanOrEqualTo(barRect.right));
-          expect(closeRect.right, lessThanOrEqualTo(barRect.right));
+          expect(barRect.right - closeRect.right, lessThanOrEqualTo(12));
+          expect(prevRect.left - barRect.left, lessThanOrEqualTo(12));
+          expect(
+            (allChatsRect.center.dy - closeRect.center.dy).abs(),
+            lessThanOrEqualTo(2.0),
+          );
+          expect(allChatsRect.right, lessThanOrEqualTo(closeRect.left));
           expect(allChatsRect.top, greaterThan(inputRect.bottom));
           expect(t.takeException(), isNull);
         });
