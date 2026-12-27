@@ -398,35 +398,42 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
           ),
         ),
       ),
-      child: BistreSpacing.steb(10, 5, 8, 5).pad(
-        bistreRow(
-          [
-            bistreRow([
-              if (filePath != null && filePath.isNotEmpty) ...[
-                BistreUiIcon.document.glyph(12, theme.inkMuted),
-                InkText.caption(
-                  filePath,
-                  color: theme.inkPrimary,
-                  singleLine: true,
-                  textDirection: TextDirection.ltr,
-                ).flexible,
-              ],
-              if (hasCounts) buildDiffLineCountsBadge(theme, l10n, c),
-            ], spacing: 8).exp,
-            if (showSplitToggle)
-              EngravedButton(
-                key: const ValueKey('tool_diff_mode_toggle'),
-                label: l10n.t(
-                  split ? L10nKey.toolDiffUnified : L10nKey.toolDiffSplit,
+      child:
+          (widget.frameless
+                  ? BistreSpacing.steb(16, 6, 12, 6)
+                  : BistreSpacing.steb(10, 5, 8, 5))
+              .pad(
+                bistreRow(
+                  [
+                    bistreRow([
+                      if (filePath != null && filePath.isNotEmpty) ...[
+                        BistreUiIcon.document.glyph(12, theme.inkMuted),
+                        InkText.caption(
+                          filePath,
+                          color: theme.inkPrimary,
+                          singleLine: true,
+                          textDirection: TextDirection.ltr,
+                        ).flexible,
+                      ],
+                      if (hasCounts) buildDiffLineCountsBadge(theme, l10n, c),
+                    ], spacing: 8).exp,
+                    if (showSplitToggle)
+                      EngravedButton(
+                        key: const ValueKey('tool_diff_mode_toggle'),
+                        label: l10n.t(
+                          split
+                              ? L10nKey.toolDiffUnified
+                              : L10nKey.toolDiffSplit,
+                        ),
+                        compact: true,
+                        borderless: widget.frameless,
+                        onPressed: () => setState(() => _split = !split),
+                      ),
+                  ],
+                  spacing: 8,
+                  max: true,
                 ),
-                compact: true,
-                onPressed: () => setState(() => _split = !split),
               ),
-          ],
-          spacing: 8,
-          max: true,
-        ),
-      ),
     );
   }
 

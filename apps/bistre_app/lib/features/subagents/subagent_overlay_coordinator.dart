@@ -100,15 +100,20 @@ mixin SubagentRunControlMixin<T extends StatefulWidget> on State<T> {
     }
   }
 
+  bool isSubagentBusy(EngineAgentRun run) =>
+      _busyIds.contains(effectiveSubRunId(run));
+
+  void triggerSubagentControl(EngineAgentRun run) =>
+      unawaited(_runControl(run, run.isActive ? 'stop' : 'continue'));
+
   EngravedButton subagentControlBtn(
     BistreLocalizationController l10n,
     EngineAgentRun run,
   ) => buildSubagentControlButton(
     l10n,
     run,
-    busy: _busyIds.contains(effectiveSubRunId(run)),
-    onPressed: () =>
-        unawaited(_runControl(run, run.isActive ? 'stop' : 'continue')),
+    busy: isSubagentBusy(run),
+    onPressed: () => triggerSubagentControl(run),
   );
 }
 
