@@ -9,7 +9,6 @@ import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -136,18 +135,41 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
     with PaletteModalStateMixin<ShortcutsOverlay> {
   ShortcutSection _section = ShortcutSection.all;
   String _query = '';
+  String _cachedIndexSignature = '';
+  List<ShortcutDirectoryEntry> _cachedEntries = const [];
+  FuzzySearchIndex<ShortcutDirectoryEntry>? _cachedIndex;
 
   @override
   bool get paletteReduceMotion => widget.controller.reduceMotionOverride;
 
-  List<ShortcutDirectoryEntry> _allEntries(BistreLocalizationController l10n) =>
-      buildShortcutDirectory(
-        ctrl: widget.controller,
-        l10n: l10n,
-        onTriggerFindInChat: widget.onTriggerFindInChat,
-        onTriggerSearch: widget.onTriggerSearch,
-        onToggleSidebar: widget.onToggleSidebar,
-      );
+  List<ShortcutDirectoryEntry> _ensureDirectory(
+    BistreLocalizationController l10n,
+  ) {
+    final sig =
+        '${l10n.activeLocale}|${widget.controller.settings.customShortcutsJson}|${widget.controller.isStreaming}';
+    if (_cachedIndex != null && _cachedIndexSignature == sig) {
+      return _cachedEntries;
+    }
+    final entries = buildShortcutDirectory(
+      ctrl: widget.controller,
+      l10n: l10n,
+      onTriggerFindInChat: widget.onTriggerFindInChat,
+      onTriggerSearch: widget.onTriggerSearch,
+      onToggleSidebar: widget.onToggleSidebar,
+    );
+    _cachedEntries = entries;
+    _cachedIndexSignature = sig;
+    _cachedIndex = FuzzySearchIndex<ShortcutDirectoryEntry>(
+      entries,
+      fieldsOf: (e) => <String>[
+        e.label,
+        shortcutSectionLabel(l10n, e.section),
+        e.combo,
+        shortcutChordSearchAliases(e.combo),
+      ],
+    );
+    return entries;
+  }
 
   Map<ShortcutSection, int> _sectionCounts(
     List<ShortcutDirectoryEntry> entries,
@@ -163,24 +185,24 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
   }
 
   List<ShortcutDirectoryEntry> _filterEntries(
-    List<ShortcutDirectoryEntry> all,
     BistreLocalizationController l10n,
   ) {
-    final index = FuzzySearchIndex<ShortcutDirectoryEntry>(
-      all,
-      fieldsOf: (e) => <String>[
-        e.label,
-        shortcutSectionLabel(l10n, e.section),
-        e.combo,
-        e.combo.replaceAll('+', ' '),
-      ],
-    );
-    return index.search(
+    _ensureDirectory(l10n);
+    return _cachedIndex!.search(
       _query,
       where: _section == ShortcutSection.all
           ? null
           : (e) => e.section == _section,
     );
+  }
+
+  void _clearQuery() {
+    queryController.clear();
+    setState(() {
+      _query = '';
+      selectedIndex = 0;
+    });
+    queryFocus.requestFocus();
   }
 
   void _activateEntry(ShortcutDirectoryEntry entry) {
@@ -201,7 +223,7 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
       return KeyEventResult.ignored;
     }
     final l10n = BistreLocalizations.of(context);
-    final filtered = _filterEntries(_allEntries(l10n), l10n);
+    final filtered = _filterEntries(l10n);
     final clamped = filtered.isEmpty
         ? 0
         : selectedIndex.clamp(0, filtered.length - 1);
@@ -211,6 +233,7 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
       itemCount: filtered.length,
       selectedIndex: clamped,
       onSelect: selectAndReveal,
+      onClearQuery: _clearQuery,
       onActivate: () {
         if (filtered.isNotEmpty) _activateEntry(filtered[clamped]);
       },
@@ -272,75 +295,73 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
   Widget _buildSearchBand(
     BistreThemeData theme,
     BistreLocalizationController l10n, {
+    required int activeIndex,
     required int matchedCount,
     required int totalCount,
   }) {
     final placeholder = l10n.t(L10nKey.shortcutsSearchPlaceholder);
-    final counter = _query.trim().isEmpty && _section == ShortcutSection.all
-        ? '$totalCount'
-        : '$matchedCount / $totalCount';
-    return BistreSpacing.xy(14, 10).pad(
-      bistreRow([
-        ListenableBuilder(
-          listenable: Listenable.merge([queryFocus, queryController]),
-          builder: (_, _) => BistreUiIcon.search.glyph(
-            15,
-            queryController.text.isNotEmpty || queryFocus.hasFocus
-                ? theme.accentWax
-                : theme.inkMuted,
+    final counter = matchedCount == 0
+        ? '0 / $totalCount'
+        : '${activeIndex + 1} / $matchedCount';
+    return BistreSpacing.xy(16, 10).pad(
+      ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 28),
+        child: bistreRow([
+          ListenableBuilder(
+            listenable: Listenable.merge([queryFocus, queryController]),
+            builder: (_, _) => BistreUiIcon.search.glyph(
+              15,
+              queryController.text.isNotEmpty || queryFocus.hasFocus
+                  ? theme.accentWax
+                  : theme.inkMuted,
+            ),
           ),
-        ),
-        const SizedBox(width: 10),
-        QuillInput(
-          key: const ValueKey<String>('shortcuts_overlay_search'),
-          controller: queryController,
-          focusNode: queryFocus,
-          placeholder: placeholder,
-          semanticsLabel: placeholder,
-          maxLines: 1,
-          submitOnEnter: false,
-          frameless: true,
-          showFocusBorder: false,
-          onChanged: (q) => setState(() {
-            _query = q;
-            selectedIndex = 0;
-          }),
-          onSubmitted: () {
-            final filtered = _filterEntries(_allEntries(l10n), l10n);
-            if (filtered.isEmpty) return;
-            final clamped = selectedIndex.clamp(0, filtered.length - 1);
-            _activateEntry(filtered[clamped]);
-          },
-        ).exp,
-        ValueListenableBuilder<TextEditingValue>(
-          valueListenable: queryController,
-          builder: (_, val, _) => val.text.isEmpty
-              ? const SizedBox.shrink()
-              : BistreIconButton(
-                  key: const ValueKey<String>('shortcuts_overlay_clear'),
-                  icon: BistreUiIcon.close,
-                  size: 12,
-                  dimension: 26,
-                  semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                  onPressed: () {
-                    queryController.clear();
-                    setState(() {
-                      _query = '';
-                      selectedIndex = 0;
-                    });
-                    queryFocus.requestFocus();
-                  },
-                ),
-        ),
-        const SizedBox(width: 8),
-        InkText.caption(
-          counter,
-          key: const ValueKey<String>('shortcuts_overlay_count'),
-          color: theme.inkMuted,
-          tabularFigures: true,
-          singleLine: true,
-        ),
-      ], max: true),
+          const SizedBox(width: 10),
+          QuillInput(
+            key: const ValueKey<String>('shortcuts_overlay_search'),
+            controller: queryController,
+            focusNode: queryFocus,
+            placeholder: placeholder,
+            semanticsLabel: placeholder,
+            maxLines: 1,
+            submitOnEnter: false,
+            frameless: true,
+            showFocusBorder: false,
+            onChanged: (q) => setState(() {
+              _query = q;
+              selectedIndex = 0;
+            }),
+            onSubmitted: () {
+              final filtered = _filterEntries(l10n);
+              if (filtered.isEmpty) return;
+              final clamped = selectedIndex.clamp(0, filtered.length - 1);
+              _activateEntry(filtered[clamped]);
+            },
+          ).exp,
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: queryController,
+            builder: (_, val, _) => val.text.isEmpty
+                ? const SizedBox.shrink()
+                : BistreIconButton(
+                    key: const ValueKey<String>('shortcuts_overlay_clear'),
+                    icon: BistreUiIcon.close,
+                    size: 12,
+                    dimension: 26,
+                    semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+                    onPressed: _clearQuery,
+                  ),
+          ),
+          const SizedBox(width: 8),
+          InkText.caption(
+            counter,
+            key: const ValueKey<String>('shortcuts_overlay_count'),
+            color: theme.inkMuted,
+            tabularFigures: true,
+            textDirection: TextDirection.ltr,
+            singleLine: true,
+          ),
+        ], max: true),
+      ),
     );
   }
 
@@ -352,22 +373,29 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
     int clampedIndex,
   ) {
     if (entries.isEmpty) {
-      return BistreLiveStatus.text(
-        l10n.t(L10nKey.commonNoMatches),
-        role: InkTextRole.bodyCompact,
-        color: theme.inkMuted,
-        textAlign: TextAlign.center,
+      return FolioEmptyState(
+        icon: BistreUiIcon.search,
+        title: l10n.t(L10nKey.commonNoMatches),
+        actionLabel: _query.trim().isEmpty
+            ? null
+            : l10n.t(L10nKey.settingsClearSearch),
+        actionKey: _query.trim().isEmpty
+            ? null
+            : const ValueKey<String>('shortcuts_empty_clear_search'),
+        onAction: _query.trim().isEmpty ? null : _clearQuery,
+        announce: true,
         padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
-        debounce: BistreLiveStatus.defaultDebounce,
       );
     }
+    final filteredCounts = _sectionCounts(entries);
     return ScrollEdgeFade.singleChild(
       fadeColor: theme.bgElevated,
       controller: scrollCtrl,
-      padding: BistreSpacing.steb(8, 6, 8, 10),
+      padding: BistreSpacing.steb(0, 4, 0, 8),
       child: PaletteSelectionGlide(
         activeKey: tileKeys.putIfAbsent(clampedIndex, GlobalKey.new),
         reduceMotionOverride: widget.controller.reduceMotionOverride,
+        flush: true,
         child: bistreColumn([
           for (var i = 0; i < entries.length; i++)
             buildShortcutDirectoryRow(
@@ -376,9 +404,11 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
               entry: entries[i],
               isSelected: i == clampedIndex,
               showHeader:
-                  _section == ShortcutSection.all &&
-                  (i == 0 || entries[i - 1].section != entries[i].section),
+                  i == 0 || entries[i - 1].section != entries[i].section,
+              showTopDivider:
+                  i > 0 && entries[i - 1].section != entries[i].section,
               sectionLabel: shortcutSectionLabel(l10n, entries[i].section),
+              sectionCount: filteredCounts[entries[i].section] ?? 0,
               query: _query,
               itemKey: itemKeys.putIfAbsent(i, GlobalKey.new),
               tileKey: tileKeys.putIfAbsent(i, GlobalKey.new),
@@ -394,7 +424,7 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
 
   Widget _buildFooter(BistreThemeData theme) => ColoredBox(
     color: theme.bgSurface,
-    child: BistreSpacing.xy(14, 8).pad(
+    child: BistreSpacing.xy(16, 8).pad(
       bistreRow(
         [
           BistreKeycapGroup(
@@ -425,9 +455,9 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final all = _allEntries(l10n);
+    final all = _ensureDirectory(l10n);
     final counts = _sectionCounts(all);
-    final entries = _filterEntries(all, l10n);
+    final entries = _filterEntries(l10n);
     final clampedIndex = entries.isEmpty
         ? 0
         : selectedIndex.clamp(0, entries.length - 1);
@@ -450,6 +480,7 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
         _buildSearchBand(
           theme,
           l10n,
+          activeIndex: clampedIndex,
           matchedCount: entries.length,
           totalCount: all.length,
         ),
