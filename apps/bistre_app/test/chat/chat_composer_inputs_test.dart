@@ -90,7 +90,7 @@ void main() {
           final field = t.getRect(find.byKey(const Key('composer_input')));
           final tools = t.getRect(find.byType(ComposerToolsControl));
           final send = t.getRect(find.byType(ComposerCircleAction));
-          expect(tools.top, greaterThanOrEqualTo(field.bottom - 1));
+          expect(tools.bottom, lessThanOrEqualTo(field.top + 1));
           expect(send.top, greaterThanOrEqualTo(field.bottom - 1));
           expect(find.byType(ComposerToolsControl).hitTestable(), findsOne);
           expect(find.byType(ThinkingControl).hitTestable(), findsOne);

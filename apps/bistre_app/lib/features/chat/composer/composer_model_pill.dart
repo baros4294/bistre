@@ -48,7 +48,7 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
     final modelName = ctrl.activeProviderModelDisplay.trim();
     final label = modelName.isEmpty ? activeProv.name : modelName;
     final tonal = ComposerTrayPillScope.isTonal(context);
-    final maxW = widget.compact ? 108.0 : 148.0;
+    final maxW = widget.compact ? 124.0 : 148.0;
     return anchoredPopoverTrigger(
       targetKey: _anchorKey,
       controller: _popoverCtrl,
@@ -73,58 +73,68 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
             showDefaultFocusRing: false,
             onTap: _popoverCtrl.toggle,
             builder: (_, hovered, focused) {
-              final restingBg = tonal
-                  ? theme.bgElevated
-                  : theme.reducedEffects
-                  ? theme.bgSurface
-                  : theme.bgSurface.withValues(
-                      alpha: theme.isDark ? 0.65 : 0.78,
+              final restingBg = tonal ? theme.bgElevated : null;
+              final openBg = theme.reducedEffects
+                  ? theme.hoverTint
+                  : BistreHsv.blendOver(
+                      theme.accentBrass.withValues(
+                        alpha: theme.isDark ? 0.18 : 0.12,
+                      ),
+                      theme.bgElevated,
                     );
+              final bg = open
+                  ? openBg
+                  : hovered
+                  ? (restingBg != null
+                        ? BistreHsv.blendOver(theme.hoverTint, restingBg)
+                        : theme.hoverTint)
+                  : restingBg;
+              final border = focused
+                  ? Border.all(color: theme.accentBrass, width: 2)
+                  : open
+                  ? Border.all(
+                      color: theme.reducedEffects
+                          ? theme.accentBrass
+                          : theme.accentBrass.withValues(alpha: 0.5),
+                    )
+                  : tonal
+                  ? Border.all(color: theme.borderControl)
+                  : null;
               return EaseDecoration(
                 decoration: BoxDecoration(
-                  color: open
-                      ? BistreHsv.blendOver(
-                          theme.accentBrass.withValues(
-                            alpha: theme.isDark ? 0.18 : 0.12,
-                          ),
-                          theme.bgElevated,
-                        )
-                      : hovered
-                      ? BistreHsv.blendOver(theme.hoverTint, restingBg)
-                      : restingBg,
-                  borderRadius: const BorderRadius.all(Radius.circular(10)),
-                  border: Border.all(
-                    color: focused
-                        ? theme.accentBrass
-                        : open
-                        ? theme.accentBrass.withValues(alpha: 0.5)
-                        : (tonal || theme.reducedEffects)
-                        ? theme.borderControl
-                        : theme.borderHairline,
-                    width: focused ? 2 : 1,
-                  ),
+                  color: bg,
+                  borderRadius: tonal
+                      ? const BorderRadius.all(Radius.circular(10))
+                      : BistreRadius.control,
+                  border: border,
                 ),
-                child: BistreSpacing.steb(9, 6, 8, 6).pad(
-                  bistreRow([
-                    LabIcon(
-                      iconSlug: activeProv.iconSlug,
-                      customIconPath: activeProv.customIconPath,
-                      dialect: activeProv.dialect,
-                      providerName: activeProv.name,
-                      modelId: modelName,
-                      size: 14,
-                    ),
-                    InkText.compact(
-                      l10n.isolate(label),
-                      color: theme.inkPrimary,
-                      fontWeight: FontWeight.w600,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ).constrain(maxWidth: maxW).flexible,
-                    (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
-                        .glyph(11, theme.inkMuted),
-                  ], spacing: 6),
-                ),
+                child:
+                    (tonal
+                            ? BistreSpacing.steb(9, 6, 8, 6)
+                            : BistreSpacing.steb(6, 5, 6, 5))
+                        .pad(
+                          bistreRow([
+                            LabIcon(
+                              iconSlug: activeProv.iconSlug,
+                              customIconPath: activeProv.customIconPath,
+                              dialect: activeProv.dialect,
+                              providerName: activeProv.name,
+                              modelId: modelName,
+                              size: 14,
+                            ),
+                            InkText.compact(
+                              l10n.isolate(label),
+                              color: theme.inkPrimary,
+                              fontWeight: FontWeight.w600,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ).constrain(maxWidth: maxW).flexible,
+                            (open
+                                    ? BistreUiIcon.chevronUp
+                                    : BistreUiIcon.chevronDown)
+                                .glyph(11, theme.inkMuted),
+                          ], spacing: 6),
+                        ),
               );
             },
           ),

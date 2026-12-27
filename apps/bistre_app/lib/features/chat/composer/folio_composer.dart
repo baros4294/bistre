@@ -583,24 +583,15 @@ class _FolioComposerState extends State<FolioComposer> {
         compact = isCompactViewport(context),
         short = isCompactHeight(context),
         shortCompact = compact && short;
-    Widget leadingCapsule() => bistrePanel(
-      theme.reducedEffects
-          ? theme.bgSurface
-          : theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.65),
-      radius: const BorderRadius.all(Radius.circular(10)),
-      border: theme.reducedEffects ? theme.borderControl : null,
-      padding: const EdgeInsetsDirectional.symmetric(horizontal: 2),
-      child: bistreRow(_baseLeadingButtons(l10n), spacing: 1),
-    );
     List<Widget> leadingFor(bool c) => <Widget>[
-      leadingCapsule(),
+      bistreRow(_baseLeadingButtons(l10n), spacing: 2),
+      const SizedBox(width: 8),
       if (ctrl.hasConfiguredProvider && ctrl.activeProvider != null) ...[
-        const SizedBox(width: 4),
         ComposerModelPill(controller: ctrl, compact: c),
+        const SizedBox(width: 2),
       ],
-      const SizedBox(width: 4),
       ComposerToolsControl(controller: ctrl, compact: c),
-      const SizedBox(width: 4),
+      const SizedBox(width: 2),
       ...buildComposerModelControls(ctrl, info, compact: c),
     ];
 
@@ -678,7 +669,6 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
     );
 
-    final hPad = shortCompact ? 10.0 : (compact ? 16.0 : 20.0);
     final sheetBody = bistreColumn([
       if (ctrl.pendingSteering.isNotEmpty)
         FolioFadeSlide(
@@ -712,53 +702,53 @@ class _FolioComposerState extends State<FolioComposer> {
           reduceMotionOverride: ctrl.reduceMotionOverride,
           child: buildComposerAttachments(context, ctrl),
         ),
-      BistreSpacing.steb(
-        hPad,
-        shortCompact ? 9 : (compact ? 12 : 13),
-        hPad,
-        shortCompact ? 7 : 6,
-      ).pad(
-        shortCompact
-            ? _buildCompactRow(context, info, composerField)
-            : composerField,
-      ),
-      if (shortCompact)
-        _buildCompactTray(context, l10n, info)
-      else if (compact)
-        BistreSpacing.steb(8, 2, 8, 9).pad(
-          bistreColumn([
-            bistreRow(
-              [
-                bistreWrap(
-                  [
-                    if (ctrl.hasConfiguredProvider &&
-                        ctrl.activeProvider != null)
-                      ComposerModelPill(controller: ctrl, compact: true),
-                    ComposerToolsControl(controller: ctrl, compact: true),
-                    ...buildComposerModelControls(ctrl, info, compact: true),
-                  ],
-                  spacing: 4,
-                  runSpacing: 6,
-                  center: true,
-                ).exp,
-                _gauge(true),
-              ],
-              spacing: 4,
-              max: true,
-            ),
-            SizedBox(
-              width: double.infinity,
-              child: bistreWrap(
-                [leadingCapsule(), ...trailingFor(true)],
-                spacing: 6,
-                runSpacing: 6,
-                alignment: WrapAlignment.spaceBetween,
+      if (shortCompact) ...[
+        BistreSpacing.steb(
+          10,
+          9,
+          10,
+          7,
+        ).pad(_buildCompactRow(context, info, composerField)),
+        _buildCompactTray(context, l10n, info),
+      ] else if (compact) ...[
+        BistreSpacing.steb(10, 7, 16, 2).pad(
+          bistreRow(
+            [
+              bistreWrap(
+                [
+                  if (ctrl.hasConfiguredProvider && ctrl.activeProvider != null)
+                    ComposerModelPill(controller: ctrl, compact: true),
+                  ComposerToolsControl(controller: ctrl, compact: true),
+                  ...buildComposerModelControls(ctrl, info, compact: true),
+                ],
+                spacing: 2,
+                runSpacing: 4,
                 center: true,
-              ),
+              ).exp,
+              _gauge(true),
+            ],
+            spacing: 4,
+            max: true,
+          ),
+        ),
+        BistreSpacing.steb(16, 4, 16, 4).pad(composerField),
+        BistreSpacing.steb(8, 2, 10, 8).pad(
+          SizedBox(
+            width: double.infinity,
+            child: bistreWrap(
+              [
+                bistreRow(_baseLeadingButtons(l10n), spacing: 2),
+                ...trailingFor(true),
+              ],
+              spacing: 6,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              center: true,
             ),
-          ], spacing: 8),
-        )
-      else
+          ),
+        ),
+      ] else ...[
+        BistreSpacing.steb(20, 13, 20, 6).pad(composerField),
         BistreSpacing.steb(12, 2, 12, 10).pad(
           ComposerToolbar(
             // The model decides which chips show (Model pill, Thinking, Format). Streaming
@@ -778,6 +768,7 @@ class _FolioComposerState extends State<FolioComposer> {
             trailing: trailingFor,
           ),
         ),
+      ],
     ]);
     final sheet = ComposerPopoverAnchorScope(
       sheetKey: _sheetKey,

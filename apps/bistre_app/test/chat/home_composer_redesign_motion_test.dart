@@ -189,4 +189,53 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'expanded mobile FolioComposer removes idle pill boxes and aligns top utility bar above input and bottom actions',
+    (t) async {
+      await withShell(t, layout: ShellLayout.phone, (s) async {
+        BoxDecoration boxOf(Finder target) =>
+            t
+                    .widget<DecoratedBox>(
+                      find
+                          .descendant(
+                            of: target,
+                            matching: find.byType(DecoratedBox),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration;
+
+        final composer = find.byType(FolioComposer);
+        final model = find.byType(ComposerModelPill);
+        final tools = find.byType(ComposerToolsControl);
+        final thinking = find.byType(ThinkingControl);
+        final input = find.byKey(const Key('composer_input'));
+        final prompts = find.byKey(const Key('composer_prompts_button'));
+
+        // Idle controls sit borderless on the floating sheet canvas (zero box-in-box nesting).
+        for (final control in [model, tools, thinking]) {
+          final dec = boxOf(control);
+          expect(dec.color, isNull);
+          expect(dec.border, isNull);
+        }
+
+        // Spatial rhythm: top utility header -> text input -> bottom action bar, tighter height.
+        final modelRect = t.getRect(model);
+        final inputRect = t.getRect(input);
+        final promptsRect = t.getRect(prompts);
+        expect(modelRect.bottom, lessThanOrEqualTo(inputRect.top));
+        expect(inputRect.bottom, lessThanOrEqualTo(promptsRect.top));
+        expect(t.getSize(composer).height, lessThanOrEqualTo(136.0));
+
+        // Active thinking state reveals brass outline.
+        await s.controller.setReasoningEffort('high');
+        await t.pumpAndSettle();
+        final activeThinking = boxOf(thinking);
+        expect(activeThinking.border, isNotNull);
+        expect(t.takeException(), isNull);
+      });
+    },
+  );
 }
