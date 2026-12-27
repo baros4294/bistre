@@ -25,7 +25,7 @@ class ThreadStore extends ChangeNotifier {
   static const int kFeedPage = 60;
 
   /// Node window requested in the pipelined `boot_snapshot` RPC.
-  static const int kInitialNodesPageSize = 80;
+  static const int kInitialNodesPageSize = 24;
 
   /// Initial sidebar thread page hydrated at boot; older threads paginate on scroll/search.
   static const int kBootThreadsPageSize = 20;

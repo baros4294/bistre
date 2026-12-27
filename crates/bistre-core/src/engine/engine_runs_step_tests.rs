@@ -587,7 +587,7 @@ async fn auto_branch_fold_projects_renders_unfolds() -> Result<(), Box<dyn std::
     let unfolded = unfold_branch(&dag, &NodeId::parse(&run.current_parent_id)?)?;
     let recovered: Vec<String> = unfolded
         .iter()
-        .filter_map(|n| match &n.payload {
+        .filter_map(|n| match n.payload.as_ref() {
             NodePayload::Message { content, .. } => Some(content.clone()),
             _ => None,
         })

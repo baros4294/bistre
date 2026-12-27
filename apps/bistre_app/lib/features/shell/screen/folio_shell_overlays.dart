@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart' show EngineSearchHit;
 import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -98,10 +97,7 @@ Widget buildBootStateGate(
       ? (BootState.failed, ctrl.lastDiagnosticKey, ctrl.lastDiagnosticDetail)
       : (ctrl.bootState, null, null),
   builder: (context, boot, _) => switch (boot.$1) {
-    BootState.loading => _buildBootLoadingSurface(
-      context,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-    ),
+    BootState.loading => ColoredBox(color: BistreTheme.of(context).bgCanvas),
     BootState.failed => BootFailedPage(
       diagnosticKey: boot.$2,
       diagnosticDetail: boot.$3,
@@ -117,58 +113,6 @@ Widget buildBootStateGate(
     BootState.ready => readyBuilder(context),
   },
 );
-
-Widget _buildBootLoadingSurface(
-  BuildContext context, {
-  required bool reduceMotionOverride,
-}) {
-  final theme = BistreTheme.of(context);
-  final l10n = BistreLocalizations.of(context);
-  final hairline = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
-  return ColoredBox(
-    key: const Key('boot_loading_surface'),
-    color: theme.bgCanvas,
-    child: Semantics(
-      liveRegion: true,
-      label: l10n.t(L10nKey.appTitle),
-      child: FolioFadeSlide(
-        beginOffset: const Offset(0, 0.03),
-        fade: true,
-        duration: BistreMotion.arriving,
-        reduceMotionOverride: reduceMotionOverride,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: BistreSpacing.s12,
-          children: [
-            bistreRow([
-              Container(width: 24, height: 1, color: hairline),
-              const EngravedIcon(
-                assetPath: 'assets/icons/bistre_icon.vec',
-                semanticsLabel: '',
-                size: 30,
-              ),
-              Container(width: 24, height: 1, color: hairline),
-            ], spacing: 12),
-            InkText.caption(
-              l10n.t(L10nKey.appTitle),
-              color: theme.inkSecondary,
-              fontWeight: FontWeight.w600,
-            ),
-            SizedBox(
-              width: 132,
-              child: FolioProgressBar(
-                progress: null,
-                reduceMotionOverride: reduceMotionOverride,
-              ),
-            ),
-          ],
-        ),
-      ).centered,
-    ),
-  );
-}
 
 /// Leaf-scoped modal and drawer overlay layer for `FolioShellScreen`.
 Widget buildFolioModalOverlays({

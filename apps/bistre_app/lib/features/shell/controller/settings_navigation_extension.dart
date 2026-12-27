@@ -130,6 +130,20 @@ mixin SettingsNavigationMixin
 
   void togglePinnedPanel() {
     prefs.pinnedPanelOpen = !prefs.pinnedPanelOpen;
+    if (prefs.pinnedPanelOpen) {
+      final tid = folio.activeThread?.id;
+      if (tid != null &&
+          folio.threadStore.pinnedNodeIds.isNotEmpty &&
+          folio.threadStore.pinnedNodesCache.length <
+              folio.threadStore.pinnedNodeIds.length) {
+        unawaited(
+          folio.threadBranchController.loadThreadKvExtras(
+            tid,
+            folio.threadEpoch,
+          ),
+        );
+      }
+    }
     folio.notify(StoreMask.prefs);
   }
 

@@ -56,10 +56,11 @@ pub fn run_ota_manifest_cli(args: &[String]) -> ExitCode {
                 Ok(m) => m,
                 Err(err) => return fail("build", &err),
             };
-            let json = match serde_json::to_string_pretty(&manifest) {
-                Ok(j) => j,
+            let compact = match serde_json::to_vec(&manifest) {
+                Ok(b) => b,
                 Err(err) => return fail("build", &err),
             };
+            let json = bistre_protocol::indent_compact_json(&compact);
             if let Err(err) = bistre_protocol::atomic_write_bytes(
                 &Path::new(dist).join("manifest.json"),
                 (json + "\n").as_bytes(),

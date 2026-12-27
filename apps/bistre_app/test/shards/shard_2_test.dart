@@ -15,6 +15,7 @@ import '../design/live_status_announcer_suite.dart' as s14;
 import '../design/primitive_semantics_test.dart' as s10;
 import '../design/sibling_action_row_semantics_test.dart' as s11;
 import '../design/wave26_empty_loading_craft_test.dart' as s27;
+import '../design/wave39_model_provider_selector_test.dart' as s31;
 import '../markdown/markdown_edge_cases_test.dart' as s01;
 import '../markdown/markdown_preprocessing_semantics_test.dart' as s16;
 import '../markdown/wave24_editorial_markdown_test.dart' as s25;
@@ -28,7 +29,7 @@ import '../settings/wave17_settings_studio_vsync_test.dart' as s22;
 import '../shell/shell_lifecycle_threads_test.dart' as s07;
 import '../shell/wave16_drawer_shell_onboarding_vsync_test.dart' as s21;
 import '../shell/wave21_onboarding_redesign_test.dart' as s24;
-import '../shell/wave45_onboarding_welcome_redesign_test.dart' as s31;
+import '../shell/wave45_onboarding_welcome_redesign_test.dart' as s32;
 import 'shard_harness.dart';
 
 /// Balanced Flutter test shard 2 (9 suites, lightweight warmup first).
@@ -63,7 +64,8 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('search/wave29_editorial_search_test.dart', s28.main),
   ShardSuite('chat/wave35_attachment_lightbox_vsync_test.dart', s29.main),
   ShardSuite('chat/wave38_voice_waveform_dictation_test.dart', s30.main),
-  ShardSuite('shell/wave45_onboarding_welcome_redesign_test.dart', s31.main),
+  ShardSuite('design/wave39_model_provider_selector_test.dart', s31.main),
+  ShardSuite('shell/wave45_onboarding_welcome_redesign_test.dart', s32.main),
 ];
 
 void main() => runShard(shard2Suites);

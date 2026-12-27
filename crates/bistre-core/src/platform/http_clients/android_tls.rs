@@ -1,34 +1,25 @@
 //! Android OS-native TLS byte stream backed by `javax.net.ssl.SSLSocketFactory` via JNI.
 
 use std::io;
-use std::pin::Pin;
 use std::sync::Arc;
-use std::task::{Context, Poll};
 use std::time::Duration;
 
 use bistre_protocol::BistreResult;
 use bytes::Bytes;
 use jni::objects::{Global, JByteArray, JObject, JValue};
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::mpsc;
 
 use super::transport_android::{
     AndroidJniBridge, READ_CHUNK_SIZE, android_bridge, close_java_handle,
 };
-
-/// Async TLS byte stream backed by Android `javax.net.ssl.SSLSocketFactory` via JNI.
-pub(crate) struct PlatformTlsStream {
-    rx: mpsc::Receiver<io::Result<Bytes>>,
-    tx: mpsc::Sender<Bytes>,
-    pending: Bytes,
-}
+use crate::media::live_voice_ws::LiveByteStream;
 
 /// Establishes a TLS-verified connection to `host:port` via Android `SSLSocketFactory`.
 pub(crate) async fn connect_tls_stream(
     host: &str,
     port: u16,
     timeout: Duration,
-) -> BistreResult<PlatformTlsStream> {
+) -> BistreResult<LiveByteStream> {
     let bridge =
         android_bridge().map_err(|_| crate::tool_spill::err_internal("live_tls_config"))?;
     let host_owned = host.to_owned();
@@ -49,7 +40,7 @@ fn open_android_tls_stream(
     host: &str,
     port: u16,
     connect_ms: i32,
-) -> BistreResult<PlatformTlsStream> {
+) -> BistreResult<LiveByteStream> {
     let sock_global = open_android_tls(bridge, host, port, connect_ms)?;
     let (in_tx, in_rx) = mpsc::channel::<io::Result<Bytes>>(32);
     let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(32);
@@ -72,11 +63,7 @@ fn open_android_tls_stream(
             tracing::trace!("android tls close attach failed");
         }
     });
-    Ok(PlatformTlsStream {
-        rx: in_rx,
-        tx: out_tx,
-        pending: Bytes::new(),
-    })
+    Ok(LiveByteStream::from_channels(in_rx, out_tx))
 }
 
 fn open_android_tls(
@@ -186,49 +173,4 @@ fn write_tls_chunk(
             Ok(())
         })
         .map_err(|_| ())
-}
-
-impl AsyncRead for PlatformTlsStream {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        if self.pending.is_empty() {
-            match self.rx.poll_recv(cx) {
-                Poll::Ready(Some(Ok(bytes))) => self.pending = bytes,
-                Poll::Ready(Some(Err(err))) => return Poll::Ready(Err(err)),
-                Poll::Ready(None) => return Poll::Ready(Ok(())),
-                Poll::Pending => return Poll::Pending,
-            }
-        }
-        let take = self.pending.len().min(buf.remaining());
-        let head = self.pending.split_to(take);
-        buf.put_slice(&head);
-        Poll::Ready(Ok(()))
-    }
-}
-
-impl AsyncWrite for PlatformTlsStream {
-    fn poll_write(
-        self: Pin<&mut Self>,
-        _cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        match self.tx.try_send(Bytes::copy_from_slice(buf)) {
-            Ok(()) => Poll::Ready(Ok(buf.len())),
-            Err(mpsc::error::TrySendError::Full(_)) => Poll::Pending,
-            Err(mpsc::error::TrySendError::Closed(_)) => {
-                Poll::Ready(Err(io::Error::new(io::ErrorKind::BrokenPipe, "tls_closed")))
-            }
-        }
-    }
-
-    fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn poll_shutdown(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
 }

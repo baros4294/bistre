@@ -211,7 +211,7 @@ void main() {
   );
 
   testWidgets(
-    'Wave 45 boot loading surface exposes liveRegion semantics and honors reducedEffects',
+    'Wave 45 boot state gate renders single-frame canvas while loading and honors reducedEffects',
     (tester) async {
       final gw = RecordingStubGateway();
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -220,20 +220,22 @@ void main() {
         await gw.shutdown();
       });
 
+      final theme = BistreThemeData.resolve(
+        isDark: false,
+        themeId: 'day',
+        highContrast: true,
+        reducedEffects: true,
+      );
       await pumpThemed(
         tester,
         buildBootStateGate(ctrl, readyBuilder: (_) => const SizedBox.shrink()),
-        theme: BistreThemeData.resolve(
-          isDark: false,
-          themeId: 'day',
-          highContrast: true,
-          reducedEffects: true,
-        ),
+        theme: theme,
         withOverlay: false,
       );
       await tester.pump();
 
-      expect(find.byKey(const Key('boot_loading_surface')), findsOneWidget);
+      final box = tester.widget<ColoredBox>(find.byType(ColoredBox).first);
+      expect(box.color, theme.bgCanvas);
       expect(tester.takeException(), isNull);
     },
   );
