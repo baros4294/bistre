@@ -1,4 +1,4 @@
-//! Unit tests for `wire_stream.rs`.
+//! Unit tests for `wire_stream`.
 
 use super::*;
 use crate::tps_metrics::compute_decode_tokens;
@@ -1249,7 +1249,23 @@ async fn gemini_hosted_tool_exits_on_subsequent_model_text_thought_or_client_too
 fn server_tool_ledger_structural_guard() {
     let forbidden = concat!("server_tool", "_active");
     let sources = [
-        ("wire_stream.rs", include_str!("wire_stream.rs")),
+        ("wire_stream/mod.rs", include_str!("wire_stream/mod.rs")),
+        (
+            "wire_stream/dispatch.rs",
+            include_str!("wire_stream/dispatch.rs"),
+        ),
+        (
+            "wire_stream/outcome.rs",
+            include_str!("wire_stream/outcome.rs"),
+        ),
+        (
+            "wire_stream/finalize.rs",
+            include_str!("wire_stream/finalize.rs"),
+        ),
+        (
+            "wire_stream/tool_args.rs",
+            include_str!("wire_stream/tool_args.rs"),
+        ),
         (
             "wire_decode_openai.rs",
             include_str!("wire_decode_openai.rs"),
@@ -1455,4 +1471,65 @@ fn single_stream_retry_predicate_structural_guard() {
     assert!(
         include_str!("../engine/run_machine/wire_replay.rs").contains("state.can_safely_retry()")
     );
+}
+
+#[test]
+fn incremental_tool_call_id_set_handles_parallel_collisions_replay_and_xml_heal() {
+    let mut st = StreamState::default();
+    st.push_tool_call_ex("call_1", "read".to_owned(), "{}".to_owned(), None, false);
+    // Colliding raw ID on a distinct parallel slot synthesizes a unique suffix.
+    st.push_tool_call_ex("call_1", "grep".to_owned(), "{}".to_owned(), None, false);
+    // Summary replay of an already-seen raw ID is deduplicated.
+    st.push_tool_call_ex("call_1", "read".to_owned(), "{}".to_owned(), None, true);
+    // Distinct raw IDs that sanitize to the same identifier stay distinct.
+    st.push_tool_call_ex("call.a", "read".to_owned(), "{}".to_owned(), None, false);
+    st.push_tool_call_ex("call:a", "grep".to_owned(), "{}".to_owned(), None, false);
+    // Empty raw ID colliding with an existing synthesized call_<ordinal> gets suffixed.
+    st.push_tool_call_ex("call_5", "glob".to_owned(), "{}".to_owned(), None, false);
+    st.push_tool_call_ex("", "shell".to_owned(), "{}".to_owned(), None, false);
+    st.finalize(ProviderDialect::OpenAi);
+
+    let ids: Vec<&str> = st
+        .out
+        .tool_calls
+        .iter()
+        .map(|c| c.call_id.as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "call_1", "call_1_2", "calla", "calla_2", "call_5", "call_5_2"
+        ]
+    );
+    assert_eq!(st.sanitized_tool_call_ids.len(), ids.len());
+    for id in &ids {
+        assert!(st.sanitized_tool_call_ids.contains(*id), "missing {id}");
+    }
+
+    // Empty raw ID at ordinal 1 collides with an earlier explicit "call_1".
+    let mut collide = StreamState::default();
+    collide.push_tool_call_ex("call_1", "read".to_owned(), "{}".to_owned(), None, false);
+    collide.push_tool_call_ex("", "grep".to_owned(), "{}".to_owned(), None, false);
+    let collide_ids: Vec<&str> = collide
+        .out
+        .tool_calls
+        .iter()
+        .map(|c| c.call_id.as_str())
+        .collect();
+    assert_eq!(collide_ids, ["call_1", "call_1_2"]);
+    assert!(collide.sanitized_tool_call_ids.contains("call_1_2"));
+
+    // XML-healed CustomOpenAi tool calls also sync sanitized_tool_call_ids in finalize.
+    let mut healed = StreamState::default();
+    healed.out.full_text =
+        "<tool_call>{\"name\":\"read\",\"arguments\":{\"path\":\"a.rs\"}}</tool_call>".to_owned();
+    healed.finalize(ProviderDialect::CustomOpenAi);
+    assert_eq!(healed.out.tool_calls.len(), 1);
+    let healed_id = healed
+        .out
+        .tool_calls
+        .first()
+        .map_or("", |c| c.call_id.as_str());
+    assert_ne!(healed_id, "");
+    assert!(healed.sanitized_tool_call_ids.contains(healed_id));
 }
