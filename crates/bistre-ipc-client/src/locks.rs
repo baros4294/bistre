@@ -60,11 +60,59 @@ pub struct StartupLock {
     _file: std::fs::File,
 }
 
+/// Combined `StartupLock` acquisition plus pre-spawn lock/endpoint state captured in a single
+/// `spawn_blocking` hop to avoid redundant thread roundtrips during cold start.
+#[derive(Debug)]
+pub(crate) struct StartupPreflight {
+    pub(crate) lock: StartupLock,
+    pub(crate) contended: bool,
+    pub(crate) writer_lock_free: bool,
+    #[cfg(unix)]
+    pub(crate) endpoint_blocked: bool,
+}
+
+#[cfg(unix)]
+pub(crate) fn is_unix_endpoint_blocked_sync(endpoint: &Path) -> bool {
+    use std::os::unix::fs::FileTypeExt as _;
+    match std::fs::symlink_metadata(endpoint) {
+        Ok(meta) => !meta.file_type().is_socket(),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+        Err(err) => {
+            tracing::debug!(error = %err, "Unix IPC endpoint pre-check stat failed");
+            false
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+pub(crate) async fn inspect_spawn_preflight(data_dir: &Path, endpoint: &str) -> (bool, bool) {
+    let dir = data_dir.to_path_buf();
+    let ep = PathBuf::from(endpoint);
+    match crate::task_spawn::spawn_blocking_erased(move || {
+        let blocked = is_unix_endpoint_blocked_sync(&ep);
+        let free = matches!(WriterLock::try_acquire(&dir), Ok(Some(_)));
+        (blocked, free)
+    })
+    .await
+    {
+        Ok(pair) => pair,
+        Err(err) => {
+            tracing::debug!(error = %err, "spawn preflight inspection task failed");
+            (false, false)
+        }
+    }
+}
+
 impl StartupLock {
     /// Synchronously acquires `daemon.start.lock` inside `data_dir`.
     pub fn acquire(data_dir: &Path) -> BistreResult<Self> {
         let dir = canonical_data_dir(data_dir);
-        ensure_private_dir(&dir).map_err(|_| {
+        let (lock, _) = Self::acquire_in_canonical_dir(&dir)?;
+        Ok(lock)
+    }
+
+    fn acquire_in_canonical_dir(dir: &Path) -> BistreResult<(Self, bool)> {
+        ensure_private_dir(dir).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::InternalError, "data_dir_create")
         })?;
         let lock_path = dir.join("daemon.start.lock");
@@ -80,9 +128,22 @@ impl StartupLock {
         if let Err(err) = restrict_file_permissions(&lock_path) {
             tracing::debug!(error = %err, "startup lock permission hardening skipped");
         }
-        file.lock()
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::StorageBusy, "startup_lock"))?;
-        Ok(Self { _file: file })
+        let contended = match file.try_lock() {
+            Ok(()) => false,
+            Err(std::fs::TryLockError::WouldBlock) => {
+                file.lock().map_err(|_| {
+                    BistreError::with_detail(DiagnosticKey::StorageBusy, "startup_lock")
+                })?;
+                true
+            }
+            Err(std::fs::TryLockError::Error(_)) => {
+                return Err(BistreError::with_detail(
+                    DiagnosticKey::StorageBusy,
+                    "startup_lock",
+                ));
+            }
+        };
+        Ok((Self { _file: file }, contended))
     }
 
     /// Acquires `StartupLock` off Tokio's async worker threads (`rust-async-blocking`).
@@ -92,6 +153,31 @@ impl StartupLock {
             .map_err(|_| {
                 BistreError::with_detail(DiagnosticKey::InternalError, "startup_lock_join")
             })?
+    }
+
+    /// Acquires `StartupLock` and checks pre-spawn `WriterLock` + Unix endpoint state in one
+    /// blocking hop.
+    pub(crate) async fn acquire_preflight_async(
+        data_dir: PathBuf,
+        #[cfg(unix)] endpoint: String,
+    ) -> BistreResult<StartupPreflight> {
+        crate::task_spawn::spawn_blocking_erased(move || {
+            let dir = canonical_data_dir(&data_dir);
+            let (lock, contended) = Self::acquire_in_canonical_dir(&dir)?;
+            let writer_lock_free =
+                matches!(WriterLock::try_acquire_in_canonical_dir(&dir), Ok(Some(_)));
+            #[cfg(unix)]
+            let endpoint_blocked = is_unix_endpoint_blocked_sync(Path::new(&endpoint));
+            Ok(StartupPreflight {
+                lock,
+                contended,
+                writer_lock_free,
+                #[cfg(unix)]
+                endpoint_blocked,
+            })
+        })
+        .await
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "startup_lock_join"))?
     }
 }
 
@@ -108,6 +194,10 @@ impl WriterLock {
         ensure_private_dir(&dir).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::InternalError, "data_dir_create")
         })?;
+        Self::try_acquire_in_canonical_dir(&dir)
+    }
+
+    fn try_acquire_in_canonical_dir(dir: &Path) -> BistreResult<Option<Self>> {
         let lock_path = dir.join("daemon.lock");
         let file = std::fs::OpenOptions::new()
             .create(true)
