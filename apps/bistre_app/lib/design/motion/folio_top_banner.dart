@@ -65,9 +65,12 @@ class FolioTopBanner extends StatelessWidget {
             accent.withValues(alpha: theme.isDark ? 0.04 : 0.035),
             theme.isDark ? theme.bgSurface : theme.bgElevated,
           );
-    final readableAccent = BistreAccentOption.readableInk(accent, <Color>[
-      stripFill,
-    ], theme.inkPrimary);
+    final readableAccent = BistreAccentOption.readableInk(
+      accent,
+      <Color>[stripFill],
+      theme.inkPrimary,
+      minRatio: theme.reducedEffects ? 7.0 : 4.5,
+    );
     final stripBorder = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
@@ -131,7 +134,9 @@ class FolioTopBanner extends StatelessWidget {
                             width: 2.5,
                             child: ColoredBox(
                               key: const Key('folio_top_banner_rail'),
-                              color: readableAccent,
+                              color: theme.reducedEffects
+                                  ? theme.borderControl
+                                  : readableAccent,
                             ),
                           ),
                           bistreColumn([
