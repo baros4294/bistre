@@ -527,107 +527,109 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
   ) {
     final tr = l10n.t, health = ctrl.health, stats = ctrl.storageStats;
     return [
-      StorageExportImportSection(controller: ctrl),
-      BistreSettingsSection(
-        title: tr(L10nKey.settingsStorageSectionTitle),
-        children: [
-          BistreSettingRow(
-            anchorKey: 'updates.data_dir',
-            label: tr(L10nKey.settingsStorageDataDir),
-            trailing: _compactBtn(
-              L10nKey.settingsStorageOpenFolder,
-              () => unawaited(ctrl.threadTransferController.openDataFolder()),
-              icon: BistreUiIcon.folder,
-              iconColor: theme.accentBrass,
+      SettingsTwoColumnBand(
+        start: StorageExportImportSection(controller: ctrl),
+        end: BistreSettingsSection(
+          title: tr(L10nKey.settingsStorageSectionTitle),
+          children: [
+            BistreSettingRow(
+              anchorKey: 'updates.data_dir',
+              label: tr(L10nKey.settingsStorageDataDir),
+              trailing: _compactBtn(
+                L10nKey.settingsStorageOpenFolder,
+                () => unawaited(ctrl.threadTransferController.openDataFolder()),
+                icon: BistreUiIcon.folder,
+                iconColor: theme.accentBrass,
+              ),
+              bottom: _buildDataDirBottom(
+                theme,
+                l10n,
+                ctrl,
+                stats?.dataDir ?? '',
+              ),
             ),
-            bottom: _buildDataDirBottom(
-              theme,
-              l10n,
-              ctrl,
-              stats?.dataDir ?? '',
-            ),
-          ),
-          BistreSettingRow(
-            anchorKey: 'updates.db_size',
-            label: tr(L10nKey.settingsStorageDbSize),
-            description: health == null
-                ? null
-                : tr(L10nKey.settingsEngineMetrics, {
-                    'threads': health.threadCount,
-                    'nodes': health.nodeCount,
-                  }),
-            trailing: stats == null
-                ? null
-                : InkText.label(
-                    l10n.fileSize(stats.dbSizeBytes),
-                    color: theme.inkSecondary,
-                    tabularFigures: true,
+            BistreSettingRow(
+              anchorKey: 'updates.db_size',
+              label: tr(L10nKey.settingsStorageDbSize),
+              description: health == null
+                  ? null
+                  : tr(L10nKey.settingsEngineMetrics, {
+                      'threads': health.threadCount,
+                      'nodes': health.nodeCount,
+                    }),
+              trailing: stats == null
+                  ? null
+                  : InkText.label(
+                      l10n.fileSize(stats.dbSizeBytes),
+                      color: theme.inkSecondary,
+                      tabularFigures: true,
+                    ),
+              bottom: StorageDatabaseActions(
+                controller: ctrl,
+                onBackup: () => unawaited(
+                  _saveFile(
+                    L10nKey.settingsStorageBackupDb,
+                    'bistre-backup.sqlite3',
+                    L10nKey.fileFilterDatabase,
+                    '*.sqlite3',
+                    (p) => ctrl.threadTransferController.backupDatabaseTo(
+                      p,
+                      notifySuccess: false,
+                    ),
+                    L10nKey.toastBackupSaved,
                   ),
-            bottom: StorageDatabaseActions(
-              controller: ctrl,
-              onBackup: () => unawaited(
-                _saveFile(
-                  L10nKey.settingsStorageBackupDb,
-                  'bistre-backup.sqlite3',
-                  L10nKey.fileFilterDatabase,
-                  '*.sqlite3',
-                  (p) => ctrl.threadTransferController.backupDatabaseTo(
-                    p,
-                    notifySuccess: false,
-                  ),
-                  L10nKey.toastBackupSaved,
                 ),
               ),
             ),
-          ),
-          if (ctrl.threads.isNotEmpty)
+            if (ctrl.threads.isNotEmpty)
+              BistreSettingRow(
+                label: tr(L10nKey.settingsStorageDeleteAllChats),
+                trailing: _confirmBtn(
+                  L10nKey.sidebarClearAll,
+                  L10nKey.sidebarClearAllConfirm,
+                  BistreUiIcon.trash,
+                  ctrl.threadController.clearAllThreads,
+                  confirmArgs: {'count': ctrl.threads.length},
+                  dangerHint: true,
+                ),
+              ),
             BistreSettingRow(
-              label: tr(L10nKey.settingsStorageDeleteAllChats),
+              anchorKey: 'updates.reset_settings',
+              label: tr(L10nKey.settingsStorageResetSettings),
+              description: tr(L10nKey.settingsStorageResetSettingsHint),
               trailing: _confirmBtn(
-                L10nKey.sidebarClearAll,
-                L10nKey.sidebarClearAllConfirm,
-                BistreUiIcon.trash,
-                ctrl.threadController.clearAllThreads,
-                confirmArgs: {'count': ctrl.threads.length},
+                L10nKey.settingsStorageResetSettingsAction,
+                L10nKey.settingsStorageResetSettingsConfirm,
+                BistreUiIcon.refresh,
+                ctrl.resetUserSettings,
                 dangerHint: true,
               ),
             ),
-          BistreSettingRow(
-            anchorKey: 'updates.reset_settings',
-            label: tr(L10nKey.settingsStorageResetSettings),
-            description: tr(L10nKey.settingsStorageResetSettingsHint),
-            trailing: _confirmBtn(
-              L10nKey.settingsStorageResetSettingsAction,
-              L10nKey.settingsStorageResetSettingsConfirm,
-              BistreUiIcon.refresh,
-              ctrl.resetUserSettings,
-              dangerHint: true,
+            BistreSettingRow(
+              anchorKey: 'updates.erase_all',
+              label: tr(L10nKey.settingsStorageEraseAll),
+              description: tr(
+                ctrl.libraryController.dataWipePending
+                    ? L10nKey.settingsStorageErasePending
+                    : L10nKey.settingsStorageEraseHint,
+              ),
+              trailing: ctrl.libraryController.dataWipePending
+                  ? _compactBtn(
+                      L10nKey.settingsStorageEraseCancel,
+                      () => unawaited(ctrl.libraryController.cancelDataWipe()),
+                    )
+                  : _confirmBtn(
+                      L10nKey.settingsStorageEraseAction,
+                      L10nKey.settingsStorageEraseConfirm,
+                      BistreUiIcon.trash,
+                      ctrl.libraryController.requestDataWipe,
+                      dangerHint: true,
+                    ),
             ),
-          ),
-          BistreSettingRow(
-            anchorKey: 'updates.erase_all',
-            label: tr(L10nKey.settingsStorageEraseAll),
-            description: tr(
-              ctrl.libraryController.dataWipePending
-                  ? L10nKey.settingsStorageErasePending
-                  : L10nKey.settingsStorageEraseHint,
-            ),
-            trailing: ctrl.libraryController.dataWipePending
-                ? _compactBtn(
-                    L10nKey.settingsStorageEraseCancel,
-                    () => unawaited(ctrl.libraryController.cancelDataWipe()),
-                  )
-                : _confirmBtn(
-                    L10nKey.settingsStorageEraseAction,
-                    L10nKey.settingsStorageEraseConfirm,
-                    BistreUiIcon.trash,
-                    ctrl.libraryController.requestDataWipe,
-                    dangerHint: true,
-                  ),
-          ),
-          DiagnosticLogCard(controller: ctrl),
-          StorageFileManagerRow(controller: ctrl),
-        ],
+            DiagnosticLogCard(controller: ctrl),
+            StorageFileManagerRow(controller: ctrl),
+          ],
+        ),
       ),
     ];
   }
