@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -27,6 +29,11 @@ class AppSkillsSection extends StatefulWidget {
 class _AppSkillsSectionState extends State<AppSkillsSection> {
   final TextEditingController _linkCtrl = TextEditingController();
   final FocusNode _linkFocus = FocusNode();
+  final TextEditingController _filterCtrl = TextEditingController();
+  final FocusNode _filterFocus = FocusNode();
+  String _filterQuery = '';
+  FuzzySearchIndex<EngineSkillIndex>? _skillIndex;
+  int _skillIndexSig = 0;
 
   @override
   void initState() {
@@ -38,7 +45,24 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
   void dispose() {
     _linkCtrl.dispose();
     _linkFocus.dispose();
+    _filterCtrl.dispose();
+    _filterFocus.dispose();
     super.dispose();
+  }
+
+  List<EngineSkillIndex> _filterSkills(List<EngineSkillIndex> skills) {
+    if (_filterQuery.trim().isEmpty) return skills;
+    final sig = Object.hashAll([
+      for (final s in skills) Object.hash(s.path, s.name, s.description),
+    ]);
+    if (_skillIndex == null || _skillIndexSig != sig) {
+      _skillIndexSig = sig;
+      _skillIndex = FuzzySearchIndex<EngineSkillIndex>(
+        skills,
+        fieldsOf: (s) => <String>[s.name, s.description, s.path],
+      );
+    }
+    return _skillIndex!.search(_filterQuery);
   }
 
   Future<void> _installLink() async {
@@ -72,12 +96,14 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
     final busy = ctrl.libraryController.installingSkill;
+    final appSkills = ctrl.libraryController.appSkills;
+    final filtered = _filterSkills(appSkills);
     return BistreSettingsSection(
       anchorKey: 'agent.app_skills',
       title: l10n.t(L10nKey.skillsAppTitle),
       subtitle: l10n.t(L10nKey.skillsAppHint),
       children: [
-        (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+        BistreSpacing.xy(BistreSpacing.s4, 14).pad(
           SettingsInputActionBar(
             controller: _linkCtrl,
             focusNode: _linkFocus,
@@ -90,41 +116,69 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
             technical: true,
             onSubmit: () => unawaited(_installLink()),
             extraActions: [
-              EngravedButton(
-                label: l10n.t(L10nKey.skillsInstallFolder),
+              AdaptiveTapTarget(
                 compact: true,
-                icon: BistreUiIcon.folder,
-                iconSize: 12,
-                onPressed: busy
-                    ? null
-                    : () => unawaited(
-                        _installFolder(l10n.t(L10nKey.skillsInstallFolder)),
-                      ),
+                child: EngravedButton(
+                  label: l10n.t(L10nKey.skillsInstallFolder),
+                  compact: true,
+                  icon: BistreUiIcon.folder,
+                  iconSize: 12,
+                  onPressed: busy
+                      ? null
+                      : () => unawaited(
+                          _installFolder(l10n.t(L10nKey.skillsInstallFolder)),
+                        ),
+                ),
               ),
-              EngravedButton(
-                label: l10n.t(L10nKey.skillsInstallFile),
+              AdaptiveTapTarget(
                 compact: true,
-                icon: BistreUiIcon.paperclip,
-                iconSize: 12,
-                onPressed: busy
-                    ? null
-                    : () => unawaited(
-                        _installFile(l10n.t(L10nKey.skillsInstallFile)),
-                      ),
+                child: EngravedButton(
+                  label: l10n.t(L10nKey.skillsInstallFile),
+                  compact: true,
+                  icon: BistreUiIcon.paperclip,
+                  iconSize: 12,
+                  onPressed: busy
+                      ? null
+                      : () => unawaited(
+                          _installFile(l10n.t(L10nKey.skillsInstallFile)),
+                        ),
+                ),
               ),
             ],
           ),
         ),
-        if (ctrl.libraryController.appSkills.isEmpty)
-          (const EdgeInsetsDirectional.all(BistreSpacing.s16)).pad(
+        if (appSkills.length > 3)
+          BistreSpacing.xy(BistreSpacing.s4, 10).pad(
+            QuillInput(
+              key: const Key('app_skills_search_input'),
+              controller: _filterCtrl,
+              focusNode: _filterFocus,
+              placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
+              semanticsLabel: l10n.t(L10nKey.settingsSearchPlaceholder),
+              maxLines: 1,
+              inset: true,
+              submitOnEnter: false,
+              onChanged: (v) => setState(() => _filterQuery = v),
+              onSubmitted: () {},
+            ),
+          ),
+        if (appSkills.isEmpty)
+          BistreSpacing.xy(BistreSpacing.s4, 14).pad(
             InkText.compact(
               l10n.t(L10nKey.skillsAppEmpty),
               color: theme.inkMuted,
             ),
           )
+        else if (filtered.isEmpty)
+          BistreSpacing.xy(BistreSpacing.s4, 12).pad(
+            InkText.compact(
+              l10n.t(L10nKey.commonNoMatches),
+              color: theme.inkMuted,
+            ),
+          )
         else
-          for (final sk in ctrl.libraryController.appSkills)
-            BistreSpacing.steb(BistreSpacing.s16, 12, 10, 12).pad(
+          for (final sk in filtered)
+            BistreSpacing.xy(BistreSpacing.s4, 12).pad(
               bistreRow([
                 bistreColumn([
                   InkText.label(sk.name),
@@ -138,14 +192,17 @@ class _AppSkillsSectionState extends State<AppSkillsSection> {
                 ], start: true).exp,
                 buildSkillEnableSwitch(ctrl, l10n, sk.name),
                 const SizedBox(width: 6),
-                BistreTwoPressConfirmButton.icon(
-                  key: ValueKey('skill_remove_${sk.path}'),
-                  semanticsLabel: l10n.t(L10nKey.skillsRemove, {
-                    'name': sk.name,
-                  }),
-                  confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
-                  onConfirmed: () =>
-                      unawaited(ctrl.libraryController.removeAppSkill(sk)),
+                AdaptiveTapTarget(
+                  compact: true,
+                  child: BistreTwoPressConfirmButton.icon(
+                    key: ValueKey('skill_remove_${sk.path}'),
+                    semanticsLabel: l10n.t(L10nKey.skillsRemove, {
+                      'name': sk.name,
+                    }),
+                    confirmLabel: l10n.t(L10nKey.skillsRemoveConfirm),
+                    onConfirmed: () =>
+                        unawaited(ctrl.libraryController.removeAppSkill(sk)),
+                  ),
                 ),
               ], max: true),
             ),

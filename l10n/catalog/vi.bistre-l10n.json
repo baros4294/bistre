@@ -5902,6 +5902,13 @@
       "max_chars": 120,
       "placeholders": {}
     },
+    "settings.agent.filter_folders": {
+      "message": "Lọc thư mục...",
+      "context": "Placeholder for the workspace folder filter box inside Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "settings.agent.hooks_allow": {
       "message": "Cho phép các hook này",
       "context": "Button that allows the listed workspace hooks to run",

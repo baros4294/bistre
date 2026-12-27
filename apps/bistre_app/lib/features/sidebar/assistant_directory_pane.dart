@@ -6,7 +6,6 @@ import '../../design/controls/press_feedback.dart';
 import '../../design/layout/fuzzy_search.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/primitives/bistre_icons.dart';
-import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -200,13 +199,27 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
       _buildSearchBar(theme, l10n),
       BistreSpacing.xy(12, 0).pad(const FolioDivider()),
       if (filtered.isEmpty)
-        BistreSpacing.xy(12, 24).pad(
-          BistreLiveStatus.text(
-            l10n.t(L10nKey.commonNoMatches),
-            color: theme.inkMuted,
-            textAlign: TextAlign.center,
-            debounce: BistreLiveStatus.defaultDebounce,
+        FolioEmptyState(
+          key: const Key('sidebar_assistant_empty_state'),
+          icon: _query.trim().isNotEmpty
+              ? BistreUiIcon.search
+              : BistreUiIcon.assistant,
+          title: _query.trim().isNotEmpty
+              ? l10n.t(L10nKey.commonNoMatches)
+              : l10n.t(L10nKey.settingsAssistantsCreateAction),
+          actionLabel: _query.trim().isNotEmpty
+              ? l10n.t(L10nKey.settingsClearSearch)
+              : l10n.t(L10nKey.settingsAssistantsCreateAction),
+          actionKey: ValueKey<String>(
+            _query.trim().isNotEmpty
+                ? 'sidebar_assistant_clear_search'
+                : 'sidebar_assistant_empty_create',
           ),
+          onAction: _query.trim().isNotEmpty
+              ? _clearSearch
+              : widget.onCreateAssistant,
+          announce: true,
+          padding: BistreSpacing.sym(12, 20),
         )
       else
         RepaintBoundary(

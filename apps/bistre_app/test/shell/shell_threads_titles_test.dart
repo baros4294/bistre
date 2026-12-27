@@ -327,7 +327,7 @@ void main() {
           'OpenAI',
           'Google Gemini',
           'Anthropic',
-          'OpenRouter',
+          'Local or custom server',
         ]) {
           expect(find.text(label), findsAtLeastNWidgets(1));
         }
