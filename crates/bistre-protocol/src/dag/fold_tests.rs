@@ -98,7 +98,7 @@ fn deterministic_budget_produces_identical_folds() -> TestResult {
 
     assert_eq!(out_a, out_b);
     let FoldOutcome::Folded {
-        fold_node,
+        fold_node_id,
         new_head_id,
         projected_tokens,
         ..
@@ -106,6 +106,7 @@ fn deterministic_budget_produces_identical_folds() -> TestResult {
     else {
         return Err("expected folded outcome".into());
     };
+    let fold_node = dag_a.get(&fold_node_id).ok_or("missing fold node")?;
     assert!(projected_tokens <= budget.max_context_tokens);
     assert_eq!(fold_node.kind, NodeKind::BranchFold);
     let projected = project_folded_context(&dag_a, &new_head_id)?;
@@ -138,13 +139,14 @@ fn lossless_replay_unfolds_nested_pinned_branches() -> TestResult {
         default_dag_node_tokens,
     )?;
     let FoldOutcome::Folded {
-        fold_node: f1,
+        fold_node_id: f1_id,
         new_head_id: mut cursor,
         ..
     } = out1
     else {
         return Err("expected first fold".into());
     };
+    let f1 = dag.get(&f1_id).ok_or("missing f1")?;
     assert_eq!(f1.parents.first(), Some(&pin));
     assert_eq!(f1.parents.len(), 2);
 
@@ -425,9 +427,10 @@ fn unfold_branch_until_stops_at_preserved_fold_ancestor() -> TestResult {
         deterministic_fold_summary,
         default_dag_node_tokens,
     )?;
-    let FoldOutcome::Folded { fold_node, .. } = out else {
+    let FoldOutcome::Folded { fold_node_id, .. } = out else {
         return Err("expected fold".into());
     };
+    let fold_node = dag.get(&fold_node_id).ok_or("missing fold node")?;
     let NodePayload::BranchFold {
         folded_branch_head,
         folded_count,
@@ -513,12 +516,13 @@ fn unfold_branch_until_expands_nested_folds_and_stops_at_outer_ancestor() -> Tes
         default_dag_node_tokens,
     )?;
     let FoldOutcome::Folded {
-        fold_node: outer_fold,
+        fold_node_id: outer_fold_id,
         ..
     } = out2
     else {
         return Err("expected second fold".into());
     };
+    let outer_fold = dag.get(&outer_fold_id).ok_or("missing outer fold")?;
     let NodePayload::BranchFold {
         folded_branch_head,
         folded_count,
@@ -583,18 +587,24 @@ fn fold_spill_overflow_and_thread_mismatch_invariants() -> TestResult {
         default_dag_node_tokens,
     )?;
     let FoldOutcome::Folded {
-        fold_node,
+        fold_node_id,
         new_head_id,
-        reanchored_tail,
+        reanchored_tail_ids,
         ..
     } = out
     else {
         return Err("expected folded outcome".into());
     };
-    assert!(reanchored_tail.len() > 16);
-    fold_node.verify_id()?;
-    for node in &reanchored_tail {
-        node.verify_id()?;
+    assert!(reanchored_tail_ids.len() > 16);
+    dag.get(&fold_node_id)
+        .ok_or("missing fold node")?
+        .verify_id()?;
+    for (old_id, new_id) in &reanchored_tail_ids {
+        assert_ne!(old_id, new_id);
+        assert!(dag.get(old_id).is_some());
+        dag.get(new_id)
+            .ok_or("missing reanchored tail node")?
+            .verify_id()?;
     }
     assert_eq!(unfold_branch(&dag, &new_head_id)?.len(), 140);
     Ok(())

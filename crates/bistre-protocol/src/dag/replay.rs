@@ -1,8 +1,6 @@
 //! Pure active context projection, lossless branch unfolding, and legacy record projection
 //! over the Content-Addressed Node DAG.
 
-use serde_json::json;
-
 use crate::{BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole};
 
 use super::graph::{MAX_DAG_TRAVERSAL_NODES, NO_PARENT_IDX};
@@ -291,14 +289,9 @@ pub fn dag_node_to_record(node: &DagNode, parent_id: Option<String>) -> Option<N
             folded_count,
         } => {
             let folded_hex = folded_branch_head.to_hex();
-            let meta = json!({
-                "branch_fold": true,
-                "reversible": true,
-                "dag_fold_node_id": node_id_hex.as_str(),
-                "folded_branch_head": folded_hex.as_str(),
-                "folded_count": folded_count,
-            })
-            .to_string();
+            let meta = format!(
+                r#"{{"branch_fold":true,"dag_fold_node_id":"{node_id_hex}","folded_branch_head":"{folded_hex}","folded_count":{folded_count},"reversible":true}}"#,
+            );
             Some(NodeRecord {
                 id: node_id_hex.as_str().to_owned(),
                 thread_id: node.thread_id.clone(),
@@ -316,11 +309,10 @@ pub fn dag_node_to_record(node: &DagNode, parent_id: Option<String>) -> Option<N
 /// Converts a projected sequence of [`DagNode`]s into linear [`NodeRecord`]s with parent links.
 #[must_use]
 pub fn project_dag_nodes_to_records(nodes: &[&DagNode]) -> Vec<NodeRecord> {
-    let mut out = Vec::with_capacity(nodes.len());
-    let mut prev_id: Option<String> = None;
+    let mut out: Vec<NodeRecord> = Vec::with_capacity(nodes.len());
     for node in nodes {
-        if let Some(rec) = dag_node_to_record(node, prev_id.clone()) {
-            prev_id = Some(rec.id.clone());
+        let parent_id = out.last().map(|r| r.id.clone());
+        if let Some(rec) = dag_node_to_record(node, parent_id) {
             out.push(rec);
         }
     }
