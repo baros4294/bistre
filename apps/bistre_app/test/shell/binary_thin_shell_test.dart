@@ -18,7 +18,6 @@ void main() {
     () {
       const files = <String>[
         'lib/bridge/action_stream.dart',
-        'lib/bridge/shell_state.dart',
         'lib/features/chat/markdown/streaming_markdown_tracker.dart',
         'lib/features/shell/controller/thread_store.dart',
         'lib/features/shell/controller/ui_prefs_store.dart',

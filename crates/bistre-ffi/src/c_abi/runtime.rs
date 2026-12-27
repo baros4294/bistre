@@ -76,15 +76,6 @@ pub extern "C" fn bistre_default_title_prompt() -> BistreBuf {
         .map_or_else(|_| string_to_buf(String::new()), string_to_buf)
 }
 
-/// Eagerly initializes the shared Tokio runtime (`bistre-rt`) on desktop library load or pre-`runApp` dispatch.
-#[expect(unsafe_code, reason = "Audited C-ABI export.")]
-#[unsafe(no_mangle)]
-pub extern "C" fn bistre_warm_runtime() {
-    if catch_unwind(api::runtime_handler::warm_runtime).is_err() {
-        tracing::error!("panic caught in bistre_warm_runtime");
-    }
-}
-
 /// Initializes the local Rust engine or connects to `bistre-daemon` via a single `ipc_mux_boot`
 /// handshake, returning compact binary `BootSnapshotBytes` in one FFI call.
 ///
