@@ -14,17 +14,26 @@ class FolioOverlay extends StatelessWidget {
     required this.controller,
     required this.overlayBuilder,
     required this.child,
+    this.reduceMotionOverride = false,
+    this.scaleChild = true,
   });
 
   final OverlayPortalController controller;
   final WidgetBuilder overlayBuilder;
   final Widget child;
+  final bool reduceMotionOverride;
+  final bool scaleChild;
 
   @override
   Widget build(BuildContext context) => OverlayPortal(
     controller: controller,
-    overlayChildBuilder: (ctx) =>
-        _buildFolioOverlayChild(ctx, controller, overlayBuilder),
+    overlayChildBuilder: (ctx) => _buildFolioOverlayChild(
+      ctx,
+      controller,
+      overlayBuilder,
+      reduceMotionOverride: reduceMotionOverride,
+      scaleChild: scaleChild,
+    ),
     child: child,
   );
 }
@@ -68,15 +77,39 @@ class FolioOverlayController extends OverlayPortalController {
   }
 }
 
+class _FolioOverlayMotionScope extends InheritedWidget {
+  const _FolioOverlayMotionScope({
+    required this.animation,
+    required super.child,
+  });
+
+  final Animation<double> animation;
+
+  @override
+  bool updateShouldNotify(_FolioOverlayMotionScope oldWidget) =>
+      oldWidget.animation != animation;
+}
+
 class FolioOverlayFade extends StatefulWidget {
   const FolioOverlayFade({
     super.key,
     required this.controller,
     required this.child,
+    this.reduceMotionOverride = false,
+    this.scaleChild = true,
   });
 
   final FolioOverlayController controller;
   final Widget child;
+  final bool reduceMotionOverride;
+  final bool scaleChild;
+
+  /// Returns the parent [FolioOverlayFade]'s curved 0..1 progress animation so
+  /// [BistreAnchoredPopover] can drive anchor-origin scale and slide from one
+  /// shared VSYNC driver without nested fade layers.
+  static Animation<double>? maybeAnimationOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_FolioOverlayMotionScope>()
+      ?.animation;
 
   @override
   State<FolioOverlayFade> createState() => _FolioOverlayFadeState();
@@ -95,12 +128,13 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
     curve: BistreMotion.easeOut,
     reverseCurve: BistreMotion.easeIn,
   );
-  late final Animation<double> _scale = Tween<double>(
-    begin: 0.97,
-    end: 1.0,
-  ).animate(_curved);
   bool _closing = false, _started = false;
   int _overlayDepth = 0;
+
+  bool get _reduce => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
 
   @override
   void initState() {
@@ -112,7 +146,7 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (BistreMotion.shouldReduceMotion(context)) {
+    if (_reduce) {
       if (_opacity.isAnimating) _opacity.stop();
       _opacity.value = _closing ? 0 : 1;
       _started = true;
@@ -137,7 +171,7 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
     final reopened = _overlayDepth == 0;
     if (reopened) _overlayDepth = HoverHint.beginOverlay();
     if ((_closing || reopened) && mounted) setState(() => _closing = false);
-    if (mounted && BistreMotion.shouldReduceMotion(context)) {
+    if (mounted && _reduce) {
       _opacity.value = 1;
     } else {
       _opacity.forward().ignore();
@@ -152,7 +186,7 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
 
   void _fadeOut(VoidCallback done) {
     if (_closing) return;
-    if (BistreMotion.shouldReduceMotion(context)) {
+    if (_reduce) {
       _endOverlay();
       done();
       return;
@@ -165,37 +199,48 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
   }
 
   @override
-  Widget build(BuildContext context) => IgnorePointer(
-    ignoring: _closing,
-    child: HoverHint.overlayScope(
-      depth: _overlayDepth,
-      child: FadeTransition(
-        opacity: _curved,
-        child: AnimatedBuilder(
-          animation: _scale,
-          child: widget.child,
-          builder: (_, child) {
-            final s = _scale.value;
-            return Transform(
-              alignment: Alignment.center,
-              transform: s == 1.0
-                  ? Matrix4.identity()
-                  : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
-              child: child,
-            );
-          },
+  Widget build(BuildContext context) {
+    final progress = _reduce ? kAlwaysCompleteAnimation : _curved;
+    Widget content = widget.child;
+    if (!_reduce && widget.scaleChild) {
+      content = AnimatedBuilder(
+        animation: progress,
+        child: content,
+        builder: (_, child) {
+          final s = 0.975 + 0.025 * progress.value;
+          return Transform(
+            alignment: Alignment.center,
+            transform: s == 1.0
+                ? Matrix4.identity()
+                : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
+            child: child,
+          );
+        },
+      );
+    }
+    return IgnorePointer(
+      ignoring: _closing,
+      child: HoverHint.overlayScope(
+        depth: _overlayDepth,
+        child: _FolioOverlayMotionScope(
+          animation: progress,
+          child: _reduce
+              ? content
+              : FadeTransition(opacity: progress, child: content),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Builds the Escape-dismissing focus/fade wrapper for [FolioOverlay].
 Widget _buildFolioOverlayChild(
   BuildContext ctx,
   OverlayPortalController controller,
-  WidgetBuilder overlayBuilder,
-) => Focus(
+  WidgetBuilder overlayBuilder, {
+  bool reduceMotionOverride = false,
+  bool scaleChild = true,
+}) => Focus(
   autofocus: true,
   onKeyEvent: (_, event) {
     if (event is KeyDownEvent &&
@@ -210,6 +255,8 @@ Widget _buildFolioOverlayChild(
   child: switch (controller) {
     final FolioOverlayController c => FolioOverlayFade(
       controller: c,
+      reduceMotionOverride: reduceMotionOverride,
+      scaleChild: scaleChild,
       child: overlayBuilder(ctx),
     ),
     _ => overlayBuilder(ctx),
