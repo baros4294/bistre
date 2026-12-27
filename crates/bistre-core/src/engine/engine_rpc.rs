@@ -22,7 +22,7 @@ use crate::{
     NodeRole, ProviderDialect, ProviderPatch, SearchNodesFilter, SteeringLane, SystemPowerEvent,
     ThreadMode, ThreadPatch, mcp,
 };
-#[cfg(feature = "desktop-ipc")]
+#[cfg(feature = "daemon-server")]
 pub(crate) use bistre_ipc_client::SUBSCRIBE_EVENTS;
 #[cfg(feature = "desktop-ipc")]
 pub(crate) use local_ipc::LocalIpcEngine;

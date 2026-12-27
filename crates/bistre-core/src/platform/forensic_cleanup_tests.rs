@@ -86,7 +86,7 @@ fn delete_provider_inner_offloads_storage_vault_and_cleanup_to_blocking_pool() -
         ProviderDialect::CustomOpenAi,
         &provider.id,
         "test-local-model",
-        &json!({"model": "test-local-model"}),
+        br#"{"model":"test-local-model"}"#,
     );
     engine.exact_token_cache.insert(cache_key.clone(), 42);
 

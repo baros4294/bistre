@@ -129,7 +129,9 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
               _TodoAnimatedProgressBar(
                 progress: progress,
                 color: theme.statusOk,
-                trackColor: theme.borderHairline,
+                trackColor: theme.inkMuted.withValues(
+                  alpha: theme.isDark ? 0.16 : 0.14,
+                ),
                 reduceMotionOverride: widget.reduceMotionOverride,
               ),
             ]),
