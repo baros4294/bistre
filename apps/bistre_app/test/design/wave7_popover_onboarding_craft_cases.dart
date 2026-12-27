@@ -7,7 +7,7 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_popover_anchor.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
-import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
+import 'package:bistre_app/features/onboarding/onboarding_setup_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
