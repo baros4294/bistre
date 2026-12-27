@@ -171,6 +171,8 @@ Widget buildFolioModalOverlays({
         controller.pinnedPanelOpen,
         controller.inspectingTurnNode,
         controller.previewingAttachment,
+        controller.previewingAttachments.length,
+        controller.previewingAttachmentIndex,
         controller.reduceMotionOverride,
       ),
       builder: (context, _, _) => _overlayStack(<Widget>[
@@ -294,6 +296,9 @@ Widget _buildAttachmentViewerModal(
   final canPlay = ctrl.threadTransferController.canPlayOf(att);
   return AttachmentViewerModal(
     attachment: att,
+    attachments: ctrl.previewingAttachments,
+    initialIndex: ctrl.previewingAttachmentIndex,
+    onSelectAttachment: ctrl.threadTransferController.selectPreviewAttachment,
     reduceMotionOverride: ctrl.reduceMotionOverride,
     onClose: ctrl.closeAttachmentPreview,
     onOpenFolder: when(

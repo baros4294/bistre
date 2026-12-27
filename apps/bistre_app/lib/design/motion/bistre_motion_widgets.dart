@@ -6,6 +6,7 @@ import '../overlays/hover_hint.dart';
 import '../overlays/popover_placement.dart';
 import '../theme/bistre_theme.dart';
 
+export '../overlays/bistre_bottom_sheet.dart';
 export '../overlays/bistre_modal_dialog.dart';
 export 'folio_activity_indicators.dart';
 export 'folio_toast_banner.dart';
@@ -305,11 +306,15 @@ class FolioModalBackdrop extends StatefulWidget {
     this.slideBeginOffset,
     this.debugLabel = 'modal',
     this.registerInPopoverRegistry = false,
+    this.safeAreaBottom = true,
   });
 
   final VoidCallback? onDismiss, onExitComplete;
   final Widget child;
-  final bool reduceMotionOverride, registerInPopoverRegistry, visible;
+  final bool reduceMotionOverride,
+      registerInPopoverRegistry,
+      visible,
+      safeAreaBottom;
   final AlignmentGeometry alignment, scaleAlignment;
   final Duration? duration;
   final Offset? slideBeginOffset;
@@ -505,7 +510,8 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
               HoverHint.overlayScope(
                 depth: _overlayDepth,
                 child: BistreSafeArea(
-                  includeKeyboard: true,
+                  bottom: widget.safeAreaBottom,
+                  includeKeyboard: widget.safeAreaBottom,
                   child: RepaintBoundary(child: motionChild)
                       .align(widget.alignment),
                 ),

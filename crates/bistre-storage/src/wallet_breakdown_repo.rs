@@ -155,8 +155,9 @@ impl StorageHandle {
         if !is_json {
             return format_ledger_csv(&rows);
         }
-        serde_json::to_string_pretty(&rows)
-            .map_err(|_| err_detail(DiagnosticKey::ExportFailed, "wallet_ledger_json"))
+        let compact = serde_json::to_vec(&rows)
+            .map_err(|_| err_detail(DiagnosticKey::ExportFailed, "wallet_ledger_json"))?;
+        Ok(bistre_protocol::indent_compact_json(&compact))
     }
 }
 

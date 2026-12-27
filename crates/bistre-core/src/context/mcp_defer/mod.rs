@@ -88,7 +88,7 @@ pub(crate) fn dispatch_mcp_search(
         })
         .collect();
 
-    let body = serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "[]".to_owned());
+    let body = serde_json::to_string(&payload).unwrap_or_else(|_| "[]".to_owned());
     Ok(ToolExecutionOutput::readonly(
         "mcp_search",
         format!("{} deferred MCP matches", payload.len()),

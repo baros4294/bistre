@@ -24,10 +24,8 @@ pub use self::projections::{
     bistre_parse_action_trigger_bin, bistre_project_branch_compare_bin,
     bistre_project_diff_frame_bin, bistre_project_display_frame_bin,
     bistre_project_markdown_plain_text, bistre_query_action_stream_bin,
-    bistre_shell_reducer_create, bistre_shell_reducer_destroy, bistre_shell_reducer_dispatch_bin,
-    bistre_shell_reducer_snapshot_bin, bistre_stream_projector_create,
-    bistre_stream_projector_destroy, bistre_stream_projector_push_bin,
-    bistre_stream_projector_reset,
+    bistre_stream_projector_create, bistre_stream_projector_destroy,
+    bistre_stream_projector_push_bin, bistre_stream_projector_reset,
 };
 pub use self::runtime::{
     bistre_default_title_prompt, bistre_get_checkpoint_blob, bistre_init_and_boot_snapshot_bin,
@@ -35,7 +33,7 @@ pub use self::runtime::{
     bistre_reclaim_idle_memory, bistre_reconnect_event_stream,
     bistre_resolve_provider_endpoint_bin, bistre_rpc_call, bistre_rpc_call_bin,
     bistre_shutdown_runtime, bistre_subscribe_events, bistre_synthesize_speech,
-    bistre_transcribe_dictation_audio, bistre_unsubscribe_events, bistre_warm_runtime,
+    bistre_transcribe_dictation_audio, bistre_unsubscribe_events,
 };
 use crate::api::runtime_handler::TOKIO_RUNTIME;
 

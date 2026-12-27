@@ -402,8 +402,12 @@ class InlineFindBar extends StatelessWidget {
                       [
                         prevBtn,
                         nextBtn,
-                        const Spacer(),
-                        Flexible(child: scopeBtn),
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: scopeBtn,
+                          ),
+                        ),
                         closeBtn,
                       ],
                       spacing: 2,
