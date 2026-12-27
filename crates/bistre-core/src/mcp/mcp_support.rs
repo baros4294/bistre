@@ -259,10 +259,6 @@ impl<V> BoundedLru<V> {
         self.entries.insert(key, (val, t)).map(|(v, _)| v)
     }
 
-    pub(crate) fn remove(&mut self, key: &str) -> Option<V> {
-        self.entries.remove(key).map(|(v, _)| v)
-    }
-
     pub(crate) fn remove_if<F>(&mut self, key: &str, pred: F) -> Option<V>
     where
         F: FnOnce(&V) -> bool,
@@ -365,7 +361,7 @@ pub(super) fn remember_stdio_era(fingerprint: &str, verdict: ProbeVerdict) {
 
 #[cfg(feature = "desktop-host")]
 pub(super) fn forget_stdio_era(fingerprint: &str) {
-    let _removed = lock_or_recover(&STDIO_ERAS, "mcp_stdio_eras").remove(fingerprint);
+    let _removed = lock_or_recover(&STDIO_ERAS, "mcp_stdio_eras").remove_if(fingerprint, |_| true);
 }
 
 /// Checks and records one stdio server start against the `3 starts / 10 min` budget.
