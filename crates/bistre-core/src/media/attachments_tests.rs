@@ -170,9 +170,45 @@ async fn gemini_upload_polls_processing_until_active_and_openai_uploads_file_id(
             let Ok((mut sock, _)) = listener.accept().await else {
                 break;
             };
-            let mut buf = vec![0_u8; 8192];
-            let n = sock.read(&mut buf).await.unwrap_or(0);
-            let req = String::from_utf8_lossy(buf.get(..n).unwrap_or(&buf));
+            let mut raw = Vec::new();
+            let mut buf = [0_u8; 8192];
+            let mut head_end = None;
+            while head_end.is_none() {
+                let Ok(n) = sock.read(&mut buf).await else {
+                    break;
+                };
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(buf.get(..n).unwrap_or(&[]));
+                head_end = raw.windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4);
+            }
+            if let Some(end) = head_end {
+                let content_len = String::from_utf8_lossy(raw.get(..end).unwrap_or(&[]))
+                    .lines()
+                    .skip(1)
+                    .find_map(|line| {
+                        let (k, v) = line.split_once(':')?;
+                        k.trim()
+                            .eq_ignore_ascii_case("content-length")
+                            .then(|| match v.trim().parse::<usize>() {
+                                Ok(n) => Some(n),
+                                Err(_) => None,
+                            })
+                            .flatten()
+                    })
+                    .unwrap_or(0);
+                while raw.len() < end + content_len {
+                    let Ok(n) = sock.read(&mut buf).await else {
+                        break;
+                    };
+                    if n == 0 {
+                        break;
+                    }
+                    raw.extend_from_slice(buf.get(..n).unwrap_or(&[]));
+                }
+            }
+            let req = String::from_utf8_lossy(&raw);
             let body = if req.starts_with("POST /upload/v1beta/files") {
                 r#"{"file":{"name":"files/abc123","uri":"https://example.test/files/abc123","state":"PROCESSING"}}"#
                     .to_owned()

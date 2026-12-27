@@ -1088,8 +1088,44 @@ async fn spawn_delayed_http_server(
         let Ok((mut sock, _)) = listener.accept().await else {
             return;
         };
+        let mut raw = Vec::new();
         let mut req_buf = [0_u8; 4096];
-        let _read = sock.read(&mut req_buf).await;
+        let mut head_end = None;
+        while head_end.is_none() {
+            let Ok(n) = sock.read(&mut req_buf).await else {
+                break;
+            };
+            if n == 0 {
+                break;
+            }
+            raw.extend_from_slice(req_buf.get(..n).unwrap_or(&[]));
+            head_end = raw.windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4);
+        }
+        if let Some(end) = head_end {
+            let content_len = String::from_utf8_lossy(raw.get(..end).unwrap_or(&[]))
+                .lines()
+                .skip(1)
+                .find_map(|line| {
+                    let (k, v) = line.split_once(':')?;
+                    k.trim()
+                        .eq_ignore_ascii_case("content-length")
+                        .then(|| match v.trim().parse::<usize>() {
+                            Ok(n) => Some(n),
+                            Err(_) => None,
+                        })
+                        .flatten()
+                })
+                .unwrap_or(0);
+            while raw.len() < end + content_len {
+                let Ok(n) = sock.read(&mut req_buf).await else {
+                    break;
+                };
+                if n == 0 {
+                    break;
+                }
+                raw.extend_from_slice(req_buf.get(..n).unwrap_or(&[]));
+            }
+        }
         if !header_delay.is_zero() {
             tokio::time::sleep(header_delay).await;
         }

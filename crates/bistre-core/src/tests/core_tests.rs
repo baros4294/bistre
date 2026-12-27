@@ -9,15 +9,55 @@ use tokio::net::TcpListener;
 
 pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+async fn drain_http_request(socket: &mut tokio::net::TcpStream) -> String {
+    let mut raw = Vec::new();
+    let mut buf = [0_u8; 4096];
+    let head_end = loop {
+        let Ok(n) = socket.read(&mut buf).await else {
+            return String::from_utf8_lossy(&raw).into_owned();
+        };
+        if n == 0 {
+            return String::from_utf8_lossy(&raw).into_owned();
+        }
+        raw.extend_from_slice(buf.get(..n).unwrap_or(&[]));
+        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos + 4;
+        }
+    };
+    let head = String::from_utf8_lossy(raw.get(..head_end).unwrap_or(&[])).into_owned();
+    let content_len = head
+        .lines()
+        .skip(1)
+        .find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            k.trim()
+                .eq_ignore_ascii_case("content-length")
+                .then(|| match v.trim().parse::<usize>() {
+                    Ok(n) => Some(n),
+                    Err(_) => None,
+                })
+                .flatten()
+        })
+        .unwrap_or(0);
+    while raw.len() < head_end + content_len {
+        let Ok(n) = socket.read(&mut buf).await else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(buf.get(..n).unwrap_or(&[]));
+    }
+    head
+}
+
 fn spawn_mock_sse_server(listener: TcpListener) -> tokio::task::JoinHandle<()> {
     task_spawn::spawn_erased(async move {
         for turn in 0..2 {
             let Ok((mut socket, _)) = listener.accept().await else {
                 break;
             };
-            let mut req_buf = [0_u8; 4096];
-            assert!(socket.read(&mut req_buf).await.is_ok());
-            let req_str = String::from_utf8_lossy(&req_buf);
+            let req_str = drain_http_request(&mut socket).await;
             let (content_type, body) = if req_str.starts_with("GET ") {
                 (
                     "application/json",
@@ -459,8 +499,7 @@ async fn mid_stream_steering_queue_drives_follow_up_turn_without_cancel() -> Tes
             let Ok((mut socket, _)) = listener.accept().await else {
                 break;
             };
-            let mut req_buf = [0_u8; 4096];
-            assert!(socket.read(&mut req_buf).await.is_ok());
+            let _head = drain_http_request(&mut socket).await;
             if turn == 0 {
                 if let Some(tx) = turn0_entered_tx.take() {
                     assert!(tx.send(()).is_ok());
@@ -620,8 +659,7 @@ async fn an_open_goal_sends_bounded_work_checks() -> TestResult {
             let Ok((mut socket, _)) = listener.accept().await else {
                 break;
             };
-            let mut req_buf = [0_u8; 4096];
-            assert!(socket.read(&mut req_buf).await.is_ok());
+            let _head = drain_http_request(&mut socket).await;
             let body = format!(
                 "data: {{\"choices\":[{{\"delta\":{{\"content\":\"Step {turn}\"}}}}]}}\n\n\
                  data: [DONE]\n\n"
