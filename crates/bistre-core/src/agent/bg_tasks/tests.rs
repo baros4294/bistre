@@ -742,3 +742,35 @@ fn supervisor_progress_and_finalization_offload_on_current_thread() -> TestResul
         Ok(())
     })
 }
+
+#[cfg(feature = "desktop-host")]
+#[tokio::test]
+async fn live_task_count_tracks_non_terminal_tasks_and_pending_wakeups() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = Arc::new(StorageHandle::open(dir.path().join("live_count.sqlite"))?);
+    let thread = storage.create_thread(
+        None,
+        "LiveCount",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let (events_tx, _events_rx) = broadcast::channel(16);
+    let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), events_tx);
+    assert_eq!(mgr.live_task_count(), 0);
+
+    let sup = mgr.register_test_supervisor("task_live_1", &thread.id, "run_1", false);
+    assert_eq!(mgr.live_task_count(), 1);
+
+    sup.finalize_with_async(BackgroundTaskStatus::Completed, Some(0), "done")
+        .await;
+    // Task left `tasks`, but its reactive wakeup is still queued for delivery.
+    assert_eq!(mgr.active_task_count(), 0);
+    assert_eq!(mgr.live_task_count(), 1);
+
+    let drained = mgr.drain_wakeups(&thread.id);
+    assert_eq!(drained.len(), 1);
+    assert_eq!(mgr.live_task_count(), 0);
+    storage.shutdown()?;
+    Ok(())
+}

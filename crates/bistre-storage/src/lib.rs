@@ -97,7 +97,7 @@ pub use durability::{
     STORAGE_DETAIL_CORRUPT, STORAGE_DETAIL_DOWNGRADE_UNSUPPORTED, STORAGE_DETAIL_READONLY,
     configure_sqlite_connection, sanitize_portable_meta,
 };
-pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams};
+pub use harness::{AgentRunUpdate, AttachmentRef, CreateAgentRunParams, DurableWorkCounts};
 pub use harness_recovery::InterruptedRecoveryBatch;
 pub use hybrid_search::HybridSearchQuery;
 pub use maintenance::restore::StagedDatabaseRestore;
