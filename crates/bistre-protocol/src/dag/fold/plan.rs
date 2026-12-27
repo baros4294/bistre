@@ -14,7 +14,7 @@ use super::{FoldBudget, FoldPlan};
 #[must_use]
 #[inline]
 pub fn default_dag_node_tokens(node: &DagNode) -> u64 {
-    let bytes: usize = match &node.payload {
+    let bytes: usize = match node.payload.as_ref() {
         NodePayload::Message {
             content,
             provider_meta_json,
@@ -51,7 +51,7 @@ pub fn default_dag_node_tokens(node: &DagNode) -> u64 {
 #[inline]
 fn dag_node_is_tool_result(node: &DagNode) -> bool {
     matches!(
-        &node.payload,
+        node.payload.as_ref(),
         NodePayload::Message {
             role: NodeRole::Tool,
             ..
@@ -70,7 +70,7 @@ fn dag_node_has_tool_calls(node: &DagNode) -> bool {
         role: NodeRole::Assistant,
         provider_meta_json: Some(raw),
         ..
-    } = &node.payload
+    } = node.payload.as_ref()
     else {
         return false;
     };
@@ -119,8 +119,8 @@ pub(super) fn sum_tokens<F: Fn(&DagNode) -> u64>(nodes: &[&DagNode], token_fn: &
 }
 
 pub(super) fn cumulative_folded_count(nodes: &[&DagNode]) -> u32 {
-    nodes.iter().fold(0_u32, |acc, n| match n.payload {
-        NodePayload::BranchFold { folded_count, .. } => acc.saturating_add(folded_count),
+    nodes.iter().fold(0_u32, |acc, n| match n.payload.as_ref() {
+        NodePayload::BranchFold { folded_count, .. } => acc.saturating_add(*folded_count),
         _ => acc.saturating_add(1),
     })
 }
@@ -202,8 +202,9 @@ fn check_token_budget<F: Fn(&DagNode) -> u64>(
 }
 
 fn cumulative_folded_count_from_slots(dag: &InMemoryDag, slots: &[u32]) -> u32 {
+    let meta_slice = dag.meta_slice();
     slots.iter().fold(0_u32, |acc, &slot| {
-        let w = dag.get_meta_by_index(slot).map_or(1, |m| m.folded_weight);
+        let w = meta_slice.get(slot as usize).map_or(1, |m| m.folded_weight);
         acc.saturating_add(w)
     })
 }
@@ -212,7 +213,7 @@ pub(super) fn plan_branch_fold_split<F: Fn(&DagNode) -> u64>(
     active: &[&DagNode],
     budget: &FoldBudget,
     pinned_start: Option<&NodeId>,
-    dag_and_slots: Option<(&InMemoryDag, &[u32])>,
+    dag_and_slots: Option<(&InMemoryDag, &[u32], u32)>,
     token_fn: &F,
 ) -> FoldPlanDecision {
     let pin_pos = pinned_start.and_then(|pin| active.iter().position(|n| &n.id == pin));
@@ -276,7 +277,14 @@ pub(super) fn plan_branch_fold_split<F: Fn(&DagNode) -> u64>(
     };
     let kept_start = prefix_end.saturating_add(split_idx);
     let folded_count = match dag_and_slots {
-        Some((dag, slots)) => cumulative_folded_count_from_slots(
+        Some((dag, slots, total_weight)) if prefix_end == 0 => {
+            let kept_weight = cumulative_folded_count_from_slots(
+                dag,
+                slots.get(kept_start..).unwrap_or_default(),
+            );
+            total_weight.saturating_sub(kept_weight)
+        }
+        Some((dag, slots, _)) => cumulative_folded_count_from_slots(
             dag,
             slots.get(prefix_end..kept_start).unwrap_or_default(),
         ),

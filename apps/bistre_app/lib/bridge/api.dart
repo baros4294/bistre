@@ -4,16 +4,14 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 part 'api_entrypoints.dart';
 part 'api_ffi_types.dart';
 
 /// Thin direct `dart:ffi` wrapper around `libbistre_ffi`.
 class BistreNativeBridge {
-  BistreNativeBridge._(this._lib) {
-    if (Platform.isWindows || Platform.isLinux) {
-      _warmRuntime();
-    }
-  }
+  BistreNativeBridge._(this._lib);
 
   /// Creates a bridge bound to [lib] without eagerly resolving any FFI symbols.
   BistreNativeBridge.fromLibrary(DynamicLibrary lib) : _lib = lib;
@@ -22,7 +20,15 @@ class BistreNativeBridge {
   static bool _probeFailed = false;
   static bool _runtimeInitialized = false;
 
+  static bool get isInitialized => _instance != null;
   static bool get isRuntimeInitialized => _runtimeInitialized;
+
+  @visibleForTesting
+  static void resetForTesting() {
+    _instance = null;
+    _probeFailed = false;
+    _runtimeInitialized = false;
+  }
 
   final DynamicLibrary _lib;
 
@@ -76,22 +82,6 @@ class BistreNativeBridge {
       .lookupFunction<_SyncVoidU64Native, _SyncVoidU64Dart>(
         'bistre_stream_projector_destroy',
       );
-  late final _SyncU64VoidDart _shellReducerCreate = _lib
-      .lookupFunction<_SyncU64VoidNative, _SyncU64VoidDart>(
-        'bistre_shell_reducer_create',
-      );
-  late final _SyncBufU64SliceDart _shellReducerDispatchBin = _lib
-      .lookupFunction<_SyncBufU64SliceNative, _SyncBufU64SliceDart>(
-        'bistre_shell_reducer_dispatch_bin',
-      );
-  late final _SyncBufU64Dart _shellReducerSnapshotBin = _lib
-      .lookupFunction<_SyncBufU64Native, _SyncBufU64Dart>(
-        'bistre_shell_reducer_snapshot_bin',
-      );
-  late final _SyncVoidU64Dart _shellReducerDestroy = _lib
-      .lookupFunction<_SyncVoidU64Native, _SyncVoidU64Dart>(
-        'bistre_shell_reducer_destroy',
-      );
   late final _SyncBuf1Dart _parseActionTriggerBin = _lib
       .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
         'bistre_parse_action_trigger_bin',
@@ -104,8 +94,6 @@ class BistreNativeBridge {
       .lookupFunction<_SyncBuf1Native, _SyncBuf1Dart>(
         'bistre_project_branch_compare_bin',
       );
-  late final _SyncVoid0Dart _warmRuntime = _lib
-      .lookupFunction<_SyncVoid0Native, _SyncVoid0Dart>('bistre_warm_runtime');
   late final _Async2Dart _initRuntime = _lib
       .lookupFunction<_Async2Native, _Async2Dart>('bistre_init_runtime');
   late final _Async2UsizeDart _initAndBootSnapshotBin = _lib
@@ -296,16 +284,6 @@ class BistreNativeBridge {
   );
   void streamProjectorReset(int handle) => _streamProjectorReset(handle);
   void streamProjectorDestroy(int handle) => _streamProjectorDestroy(handle);
-
-  int shellReducerCreate() => _shellReducerCreate();
-  Uint8List shellReducerDispatchBin(int handle, Uint8List commandBytes) =>
-      _withBytes(
-        commandBytes,
-        (p, l) => _takeBufBytes(_shellReducerDispatchBin(handle, p, l)),
-      );
-  Uint8List shellReducerSnapshotBin(int handle) =>
-      _takeBufBytes(_shellReducerSnapshotBin(handle));
-  void shellReducerDestroy(int handle) => _shellReducerDestroy(handle);
 
   Uint8List parseActionTriggerBin(String rawInput) => _withUtf8(
     rawInput,

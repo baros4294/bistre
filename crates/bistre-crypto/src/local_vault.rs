@@ -369,7 +369,7 @@ impl LocalSecretVault {
     }
 
     pub(crate) fn write_map(&self, map: &BTreeMap<String, String>) -> BistreResult<()> {
-        let encoded = serde_json::to_string_pretty(map)
+        let encoded = serde_json::to_string(map)
             .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;
         write_atomic_restricted(&self.vault_path, encoded.as_bytes())
     }

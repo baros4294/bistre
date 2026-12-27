@@ -29,19 +29,81 @@ class ThreadTransferController {
   String sentAttachmentPath(EngineNodeAttachment attachment) =>
       resolveSentAttachmentPath(_folio, attachment);
 
-  void openSentAttachment(EngineNodeAttachment attachment) =>
+  void openSentAttachment(
+    EngineNodeAttachment attachment, {
+    List<EngineNodeAttachment>? siblings,
+  }) {
+    final resolvedSiblings = siblings ?? _siblingsForSentAttachment(attachment);
+    if (resolvedSiblings.length <= 1) {
       openAttachmentPreview(buildSentAttachmentPreview(_folio, attachment));
+      return;
+    }
+    final items = <ComposerAttachment>[
+      for (final item in resolvedSiblings)
+        buildSentAttachmentPreview(_folio, item),
+    ];
+    final idx = resolvedSiblings.indexWhere(
+      (item) =>
+          item.blobRelPath == attachment.blobRelPath &&
+          item.name == attachment.name,
+    );
+    final selected = idx >= 0 ? items[idx] : items.first;
+    openAttachmentPreview(selected, siblings: items);
+  }
+
+  List<EngineNodeAttachment> _siblingsForSentAttachment(
+    EngineNodeAttachment attachment,
+  ) {
+    for (final node in _ts.visibleBranchNodes) {
+      if (node.attachments.length > 1 &&
+          node.attachments.any(
+            (EngineNodeAttachment item) =>
+                item.blobRelPath == attachment.blobRelPath &&
+                item.name == attachment.name,
+          )) {
+        return node.attachments;
+      }
+    }
+    return <EngineNodeAttachment>[attachment];
+  }
 
   void _setMedia(void Function() fn) {
     fn();
     _folio.notify(StoreMask.media);
   }
 
-  void openAttachmentPreview(ComposerAttachment a) =>
-      _setMedia(() => _med.previewingAttachment = a);
+  void openAttachmentPreview(
+    ComposerAttachment a, {
+    List<ComposerAttachment>? siblings,
+  }) => _setMedia(() {
+    final list = siblings != null && siblings.isNotEmpty
+        ? List<ComposerAttachment>.unmodifiable(siblings)
+        : <ComposerAttachment>[a];
+    final idx = list.indexWhere((item) => item.id == a.id);
+    _med.previewingAttachments = list;
+    _med.previewingAttachmentIndex = idx >= 0 ? idx : 0;
+    _med.previewingAttachment = list[_med.previewingAttachmentIndex];
+  });
+
+  void selectPreviewAttachment(int index) {
+    final list = _med.previewingAttachments;
+    if (index < 0 || index >= list.length) return;
+    if (_med.previewingAttachmentIndex == index &&
+        _med.previewingAttachment?.id == list[index].id) {
+      return;
+    }
+    _setMedia(() {
+      _med.previewingAttachmentIndex = index;
+      _med.previewingAttachment = list[index];
+    });
+  }
 
   void closeAttachmentPreview() => _med.previewingAttachment != null
-      ? _setMedia(() => _med.previewingAttachment = null)
+      ? _setMedia(() {
+          _med.previewingAttachment = null;
+          _med.previewingAttachments = const [];
+          _med.previewingAttachmentIndex = 0;
+        })
       : null;
 
   void openTurnDetails(EngineNode node) =>

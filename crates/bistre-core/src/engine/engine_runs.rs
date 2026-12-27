@@ -190,6 +190,7 @@ impl DurableRun<'_> {
         }
     }
 
+    #[inline(never)]
     async fn run_media_turn(
         self,
         rates: registry::ModelRates,
@@ -208,7 +209,7 @@ impl DurableRun<'_> {
             model: self.model,
             rates,
         };
-        let (cancelled, failed_key, cost) = crate::media_gen::run(&turn, route).await;
+        let (cancelled, failed_key, cost) = Box::pin(crate::media_gen::run(&turn, route)).await;
         let disp = RunDisposition::classify(cancelled, failed_key, None);
         let suspend_paused = self.stop_signal.is_suspend_paused();
         if !(suspend_paused && disp.run_status() != RunStatus::Completed) {
@@ -232,20 +233,20 @@ impl DurableRun<'_> {
         RunExitOutcome::new(self.current_stream_node_id, cancelled, disp.is_failed())
     }
 
+    #[inline(never)]
     async fn run_or_media(mut self, initial_state: RunMachineState) -> RunExitOutcome {
         if let Some(rates) = self.model_rates.clone()
             && let Some(route) =
                 crate::media_gen::MediaRoute::of(self.provider.dialect, Some(&rates))
         {
-            return self.run_media_turn(rates, route).await;
+            return Box::pin(self.run_media_turn(rates, route)).await;
         }
         let s = match Box::pin(run_effect_loop(initial_state, &mut self)).await {
             Ok(state) => state,
             Err(err) => {
                 let run_id = self.run_id;
                 tracing::error!(run_id, key = err.key.as_key(), "run interpreter error");
-                self.emit_diagnostic_logged_async(err.key, err.detail_code)
-                    .await;
+                Box::pin(self.emit_diagnostic_logged_async(err.key, err.detail_code)).await;
                 return RunExitOutcome::failed_with_key(self.current_stream_node_id, err.key);
             }
         };

@@ -7,15 +7,15 @@ use bistre_protocol::{BistreResult, ThreadMode};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
-use crate::agent_context::{
-    agent_memory_schema, req_str, skill_load_schema, workspace_has_any_skills,
-};
+#[cfg(feature = "desktop-host")]
+use crate::agent_context::req_str;
+use crate::agent_context::{agent_memory_schema, skill_load_schema, workspace_has_any_skills};
 use crate::agent_tools::{ToolPermission as Perm, permission_key};
 use crate::computer_use::{computer_use_schema, is_computer_use_enabled};
 use crate::tool_spill::err_invalid;
-use crate::tools::{
-    ToolExecutionOutput as Out, builtin_tool_schemas, compute_unified_diff, parse_schema,
-};
+#[cfg(feature = "desktop-host")]
+use crate::tools::compute_unified_diff;
+use crate::tools::{ToolExecutionOutput as Out, builtin_tool_schemas, parse_schema};
 
 const MAX_OPTION_CHARS: usize = 120;
 
@@ -74,6 +74,7 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
         })
     });
     // On platforms without shell (or when explicitly enabled), offer `fs_move` / `fs_delete`.
+    #[cfg(feature = "desktop-host")]
     if include_write_tools && has_workspace {
         let no_shell = is_android && !termux_shell_on;
         let mut extra = crate::fs_tools::extra_manage_schemas();
@@ -125,6 +126,7 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
 /// Dispatches `diff`, `ask_user`, and Plan-Mode-only `exit_plan_mode`.
 pub(crate) fn dispatch(tool_name: &str, args: &Value, read_only: bool) -> BistreResult<Out> {
     match tool_name {
+        #[cfg(feature = "desktop-host")]
         "diff" => {
             let diff = compute_unified_diff(req_str(args, "before")?, req_str(args, "after")?);
             Ok(Out {
@@ -132,6 +134,8 @@ pub(crate) fn dispatch(tool_name: &str, args: &Value, read_only: bool) -> Bistre
                 ..Out::readonly("diff", "computed diff", &diff)
             })
         }
+        #[cfg(not(feature = "desktop-host"))]
+        "diff" => Err(err_invalid("workspace_tools_unsupported")),
         "ask_user" => ask_user(args),
         "exit_plan_mode" if read_only => exit_plan_mode(args),
         _ => Err(err_invalid("unknown_tool")),

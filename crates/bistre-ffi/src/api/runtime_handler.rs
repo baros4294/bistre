@@ -136,14 +136,6 @@ fn build_single_thread_runtime(
 pub(crate) static TOKIO_RUNTIME: LazyLock<Result<FfiRuntime, String>> =
     LazyLock::new(|| build_tokio_runtime().map_err(|err| err.to_string()));
 
-/// Eagerly initializes `TOKIO_RUNTIME` so the `bistre-rt` thread is already running before
-/// the first async FFI call arrives.
-pub(crate) fn warm_runtime() {
-    if let Err(err) = LazyLock::force(&TOKIO_RUNTIME).as_ref() {
-        tracing::warn!(error = %err, "eager TOKIO_RUNTIME warm failed");
-    }
-}
-
 #[cfg(test)]
 pub(crate) fn spawn_erased_test<F>(fut: F) -> tokio::task::JoinHandle<()>
 where

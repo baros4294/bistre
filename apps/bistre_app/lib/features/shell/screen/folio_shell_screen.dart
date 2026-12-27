@@ -710,7 +710,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     final scale = textScaleOf(context);
     final tightPhone =
         !isWide && (MediaQuery.sizeOf(context).width <= 360 || scale >= 1.5);
-    final headerSpacing = tightPhone ? 4.0 : 8.0;
+    final headerSpacing = tightPhone ? (scale >= 1.5 ? 2.0 : 4.0) : 8.0;
     final leadingRow = SidebarDockSlideFollower(
       leadingFactor: 1.0,
       child: bistreRow(
@@ -740,7 +740,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       },
     );
 
-    return BistreSpacing.xy(tightPhone ? 10 : 16, 9).pad(
+    return BistreSpacing.xy(tightPhone ? 8 : 16, tightPhone ? 8 : 9).pad(
       bistreColumn([
         if (isWide && scale >= kHeaderStackTextScale)
           LayoutBuilder(

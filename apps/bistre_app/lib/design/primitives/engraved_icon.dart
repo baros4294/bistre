@@ -52,6 +52,45 @@ class EngravedIcon extends StatefulWidget {
   /// (called on idle or OS memory pressure).
   static void clearRasterCache() => clearEngravedVectorRasterCache();
 
+  /// Returns a previously loaded `.vec` [PictureInfo] synchronously if cached.
+  static PictureInfo? cachedPicture(String assetPath) =>
+      _EngravedIconState._pictureCache[assetPath];
+
+  /// Loads and caches a `.vec` [PictureInfo] for direct `RenderBox` canvas painting.
+  static Future<PictureInfo?> loadPicture(
+    String assetPath, [
+    BuildContext? context,
+  ]) => _EngravedIconState.loadPicture(assetPath, context);
+
+  /// Paints a loaded `.vec` [PictureInfo] into [rect] using the exact-DPR raster cache.
+  static void paintPicture(
+    Canvas canvas,
+    Rect rect, {
+    required String assetPath,
+    required PictureInfo pictureInfo,
+    required double devicePixelRatio,
+    Color? color,
+    bool flipX = false,
+  }) {
+    if (!rect.isFinite || rect.isEmpty) return;
+    canvas.save();
+    if (flipX) {
+      canvas
+        ..translate(rect.right, rect.top)
+        ..scale(-1.0, 1.0);
+    } else {
+      canvas.translate(rect.left, rect.top);
+    }
+    _VectorPicturePainter(
+      assetPath: assetPath,
+      pictureInfo: pictureInfo,
+      pictureGeneration: _EngravedIconState._pictureGeneration,
+      devicePixelRatio: devicePixelRatio,
+      color: color,
+    ).paint(canvas, rect.size);
+    canvas.restore();
+  }
+
   @visibleForTesting
   static int get rasterCacheLengthForTest =>
       _VectorPicturePainter.rasterCacheLength;
@@ -113,6 +152,31 @@ class _EngravedIconState extends State<EngravedIcon> {
       SchedulerBinding.instance.addPostFrameCallback(
         (_) => info.picture.dispose(),
       );
+    }
+  }
+
+  static Future<PictureInfo?> loadPicture(
+    String path, [
+    BuildContext? context,
+  ]) async {
+    final cached = _pictureCache.remove(path);
+    if (cached != null) {
+      _pictureCache[path] = cached;
+      return cached;
+    }
+    try {
+      return await _inFlight.putIfAbsent(path, () async {
+        try {
+          final loaded = await vg.loadPicture(AssetBytesLoader(path), context);
+          _putPicture(path, loaded);
+          return loaded;
+        } finally {
+          final _ = _inFlight.remove(path);
+        }
+      });
+    } on Object {
+      final _ = _inFlight.remove(path);
+      return null;
     }
   }
 

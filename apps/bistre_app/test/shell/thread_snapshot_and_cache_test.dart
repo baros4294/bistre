@@ -98,8 +98,8 @@ void main() {
       gw,
       EngineRenderProjectionRequest(threadId: t1.id),
     );
-    gw.on<EngineBootSnapshot?>(
-      'loadBootSnapshot',
+    gw.on<EngineBootSnapshot>(
+      'initAndLoadBootSnapshot',
       (_) => EngineBootSnapshot(
         health: testHealth(gw),
         settings: gw.settings,

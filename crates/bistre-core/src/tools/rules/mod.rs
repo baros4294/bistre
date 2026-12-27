@@ -6,12 +6,15 @@ use std::path::{Path, PathBuf};
 
 use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, normalize_windows_verbatim};
 use bistre_storage::StorageHandle;
+#[cfg(feature = "desktop-host")]
 use cap_std::ambient_authority;
+#[cfg(feature = "desktop-host")]
 use cap_std::fs::Dir;
 
 use crate::catalog::settings_import_guard::{
     UI_PREF_EXTERNAL_USER_DIRS_ENABLED, read_ui_pref_bool,
 };
+#[cfg(feature = "desktop-host")]
 use crate::tools::glob::GlobMatcher;
 use crate::tools::secret_paths::is_forbidden_secret_path;
 use crate::tools::skills::{
@@ -20,7 +23,9 @@ use crate::tools::skills::{
 
 mod inject;
 
-pub(crate) use self::inject::{append_lazy_rules_for_tool, build_static_instructions_block};
+#[cfg(feature = "desktop-host")]
+pub(crate) use self::inject::append_lazy_rules_for_tool;
+pub(crate) use self::inject::build_static_instructions_block;
 
 /// Deterministic precedence order for root and nested directory instruction files.
 pub(crate) const RULE_FILENAMES: &[&str] = &[
@@ -41,6 +46,7 @@ pub(crate) const EXTERNAL_USER_RULE_PATHS: &[&str] = &[
 /// `kv_meta` key enabling opt-in reading of external `$HOME` rule and skill directories.
 pub const EXTERNAL_USER_DIRS_META_KEY: &str = "agent.external_user_dirs";
 /// `kv_meta` prefix storing per-thread injected nested rule keys (JSON array of strings).
+#[cfg(feature = "desktop-host")]
 pub(crate) const KV_THREAD_INJECTED_RULES_PREFIX: &str = "rules.thread_injected:";
 /// Maximum total bytes of static instructions injected into the frozen system prompt.
 pub(crate) const MAX_STATIC_INSTRUCTIONS_BYTES: usize = 16 * 1024;
@@ -138,6 +144,7 @@ fn clean_glob_item(raw: &str) -> String {
 }
 
 /// Returns `true` when any pattern in `patterns` matches any normalized path in `touched_paths`.
+#[cfg(feature = "desktop-host")]
 #[must_use]
 pub fn rule_matches_any_path(patterns: &[String], touched_paths: &[String]) -> bool {
     let clean_touched: Vec<String> = touched_paths
@@ -165,6 +172,13 @@ pub fn rule_matches_any_path(patterns: &[String], touched_paths: &[String]) -> b
             .iter()
             .any(|p| matcher.is_match(p) || matcher.is_match(&format!("{p}/")))
     })
+}
+
+/// Returns `false` on non-desktop builds where workspace glob matching is compiled out.
+#[cfg(not(feature = "desktop-host"))]
+#[must_use]
+pub fn rule_matches_any_path(_patterns: &[String], _touched_paths: &[String]) -> bool {
+    false
 }
 
 pub(crate) fn normalize_rule_rel(raw: &str) -> String {
@@ -321,17 +335,32 @@ fn collect_claude_rule_files(canon_root: &Path) -> Vec<(String, Vec<String>, Str
         .collect()
 }
 
+#[cfg(feature = "desktop-host")]
+fn list_rule_dir_names(path: &Path) -> Option<Vec<std::ffi::OsString>> {
+    let Ok(cap_dir) = Dir::open_ambient_dir(path, ambient_authority()) else {
+        return None;
+    };
+    let Ok(entries) = cap_dir.entries() else {
+        return None;
+    };
+    Some(entries.flatten().map(|e| e.file_name()).collect())
+}
+
+#[cfg(not(feature = "desktop-host"))]
+fn list_rule_dir_names(path: &Path) -> Option<Vec<std::ffi::OsString>> {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return None;
+    };
+    Some(entries.flatten().map(|e| e.file_name()).collect())
+}
+
 fn walk_claude_rules_dir(canon_root: &Path, rel_dir: &Path, depth: usize, out: &mut Vec<String>) {
     if depth > MAX_CLAUDE_RULE_DEPTH || out.len() >= MAX_CLAUDE_RULE_FILES {
         return;
     }
-    let Ok(cap_dir) = Dir::open_ambient_dir(canon_root.join(rel_dir), ambient_authority()) else {
+    let Some(mut names) = list_rule_dir_names(&canon_root.join(rel_dir)) else {
         return;
     };
-    let Ok(entries) = cap_dir.entries() else {
-        return;
-    };
-    let mut names: Vec<_> = entries.flatten().map(|e| e.file_name()).collect();
     bistre_protocol::sort_by_thin(&mut names, &mut Ord::cmp);
     for name_os in names {
         if out.len() >= MAX_CLAUDE_RULE_FILES {

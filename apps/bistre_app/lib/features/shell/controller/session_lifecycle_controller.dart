@@ -104,31 +104,11 @@ class SessionLifecycleController {
     _ses.safeMode = CrashRecorder.isSafeModeActive(dataDir);
     try {
       final sw = Stopwatch()..start();
-      EngineBootSnapshot? fusedSnap;
-      if (!Platform.isAndroid) {
-        fusedSnap = await _gw.initAndLoadBootSnapshot(dataDir);
-      }
-      final EngineBootSnapshot snap;
-      if (fusedSnap != null) {
-        _ses.health = fusedSnap.health;
-        _ses.engineInitMs = sw.elapsedMilliseconds;
-        _ses.bootSnapshotMs = 0;
-        _folio.engineEventController.subscribeEvents();
-        snap = fusedSnap;
-      } else {
-        _ses.health = await _gw.init(dataDir);
-        _ses.engineInitMs = sw.elapsedMilliseconds;
-        _folio.engineEventController.subscribeEvents();
-        sw.reset();
-        snap = await SessionStore.loadBootPayload(
-          gateway: _gw,
-          initialHealth: _ses.health!,
-          nodeWindowLimit: ThreadStore.kInitialNodesPageSize,
-          onSnapshotFallback: (e) =>
-              _folio.noteNonFatal('boot_snapshot_fallback', e),
-        );
-        _ses.bootSnapshotMs = sw.elapsedMilliseconds;
-      }
+      final snap = await _gw.initAndLoadBootSnapshot(dataDir);
+      _ses.health = snap.health;
+      _ses.engineInitMs = sw.elapsedMilliseconds;
+      _ses.bootSnapshotMs = 0;
+      _folio.engineEventController.subscribeEvents();
       if (_ses.disposed) return;
       await _applyBootSnapshot(
         dataDir,
@@ -323,6 +303,22 @@ class SessionLifecycleController {
         _ses.chatState.backgroundTasks = bg;
         _cat.walletDailySpendMicros = spend;
         _cat.storageStats = stats;
+        if (_ses.health case final h?) {
+          _ses.health = EngineHealth(
+            coreVersion: h.coreVersion,
+            schemaVersion: stats.schemaVersion,
+            walModeActive: stats.walModeActive,
+            threadCount: stats.threadCount,
+            nodeCount: stats.nodeCount,
+            activeRuns: stats.activeRuns,
+            statusKey: h.statusKey,
+            vaultState: h.vaultState,
+            vaultDetail: h.vaultDetail,
+          );
+        }
+        _ts.totalThreadCount = stats.threadCount > _ts.threads.length
+            ? stats.threadCount
+            : _ts.threads.length;
         await Future.wait([
           if (!_ses.workspaceConfigHydrated)
             _folio.threadWorkspaceController.loadAgentWorkspaceConfig(),
@@ -383,9 +379,17 @@ class SessionLifecycleController {
       _folio.agentRunController.maybeEnsureSubagentRunsLoaded();
       final hydrateWorkspaceNow =
           !deferSecondary || _ses.pendingHostHandoffs.isNotEmpty;
+      final activeGen = _folio.threadEpoch;
       await Future.wait([
         _folio.agentRunController.restoreUnreadDone(),
         _folio.toolApprovalController.restorePendingApprovals(),
+        if (activeTid != null)
+          _folio.threadBranchController.refreshTodos(generation: activeGen),
+        if (activeTid != null)
+          _folio.nonFatalVoid(
+            'post_boot_steering',
+            () => _folio.sessionOpsController.reloadSteering(activeTid),
+          ),
         if (hydrateWorkspaceNow)
           _folio.threadWorkspaceController.loadAgentWorkspaceConfig(),
       ]);

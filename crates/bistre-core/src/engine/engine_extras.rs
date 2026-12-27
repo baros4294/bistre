@@ -150,6 +150,7 @@ impl InProcessEngine {
         if trimmed.is_empty() && stored_attachments.is_empty() {
             return Err(crate::tool_spill::err_invalid("empty_prompt"));
         }
+        self.await_boot_housekeeping().await;
         let deps = self.execution_target_deps();
         let events_tx = self.events_tx.clone();
         let (turn, user_node) = blocking(move || {

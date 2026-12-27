@@ -157,7 +157,6 @@ impl ActiveEngine {
                     ));
                 }
                 let raw = resp.payload.get();
-                hydrate_shell_from_rpc_json(method, params_json);
                 Ok(raw.to_owned())
             }
             #[cfg(feature = "in-process-engine")]
@@ -167,7 +166,6 @@ impl ActiveEngine {
                         BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params")
                     })?;
                 let raw = bistre_core::dispatch_engine_rpc(client.as_ref(), method, params).await?;
-                hydrate_shell_from_rpc_json(method, params_json);
                 Ok(raw.get().to_owned())
             }
             #[cfg(test)]
@@ -324,13 +322,4 @@ pub(crate) struct EventStreamHandle {
     pub(crate) shutdown_rx: watch::Receiver<bool>,
     pub(crate) cancel_rx: watch::Receiver<u64>,
     pub(crate) generation: u64,
-}
-
-fn hydrate_shell_from_rpc_json(method: &str, params_json: &str) {
-    if method == "delete_thread"
-        && let Ok(args) = serde_json::from_str::<Vec<String>>(params_json)
-        && let Some(thread_id) = args.first()
-    {
-        crate::api::hydrate_shell_reducers_thread_remove(thread_id);
-    }
 }

@@ -102,7 +102,7 @@ fn dag_rejects_tampered_missing_cross_thread() -> TestResult {
     storage.put_dag_node(root.clone())?;
 
     let mut tampered = root.clone();
-    tampered.payload = msg_payload(NodeRole::User, "tampered");
+    tampered.payload = std::sync::Arc::new(msg_payload(NodeRole::User, "tampered"));
     assert_eq!(
         storage.put_dag_node(tampered).err().map(|e| e.key),
         Some(DiagnosticKey::InvalidInput)

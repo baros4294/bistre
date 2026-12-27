@@ -57,7 +57,7 @@ fn delete_node_intermediate_root_and_head_preserves_dag() -> TestResult {
     let branch = storage.walk_dag_branch(&t.id, &head_after_mid)?;
     let texts: Vec<&str> = branch
         .iter()
-        .filter_map(|n| match &n.payload {
+        .filter_map(|n| match n.payload.as_ref() {
             NodePayload::Message { content, .. } => Some(content.as_str()),
             _ => None,
         })
@@ -207,10 +207,10 @@ fn manual_continue_appends_dag_node_with_matching_payload() -> TestResult {
         .get_dag_node(&t.id, &head_id)?
         .ok_or("missing continued dag node")?;
     dag_node.verify_id()?;
-    let NodePayload::Message { content, .. } = dag_node.payload else {
+    let NodePayload::Message { content, .. } = dag_node.payload.as_ref() else {
         return Err("expected message payload".into());
     };
-    assert_eq!(content, committed.node.content);
+    assert_eq!(content.as_str(), committed.node.content.as_str());
     Ok(())
 }
 
@@ -566,7 +566,7 @@ fn delete_folded_branch_root_keeps_unfold_valid() -> TestResult {
     let unfolded = unfold_branch(&dag, &surviving_head)?;
     let texts: Vec<&str> = unfolded
         .iter()
-        .filter_map(|n| match &n.payload {
+        .filter_map(|n| match n.payload.as_ref() {
             NodePayload::Message { content, .. } => Some(content.as_str()),
             _ => None,
         })
@@ -650,7 +650,7 @@ fn fork_thread_preserves_branch_fold_unfold_summary() -> TestResult {
     let unfolded = unfold_branch(&forked_dag, &forked_head)?;
     let recovered: Vec<&str> = unfolded
         .iter()
-        .filter_map(|n| match &n.payload {
+        .filter_map(|n| match n.payload.as_ref() {
             NodePayload::Message { content, .. } => Some(content.as_str()),
             _ => None,
         })
