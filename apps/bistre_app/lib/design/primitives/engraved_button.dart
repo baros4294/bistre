@@ -281,7 +281,9 @@ class _EngravedButtonState extends State<EngravedButton> {
               enabled: enabled,
               hovered: hovered,
             );
-            final secondaryFocus = focused && !widget.primary;
+            final baseShadows = enabled && widget.primary
+                ? theme.cardShadow
+                : const <BoxShadow>[];
             return Listener(
               onPointerDown: enabled ? (_) => _setPressed(true) : null,
               onPointerUp: (_) => _setPressed(false),
@@ -292,18 +294,10 @@ class _EngravedButtonState extends State<EngravedButton> {
                   radius: widget.pill
                       ? BistreRadius.full
                       : BistreRadius.control,
-                  borderColor: secondaryFocus
-                      ? theme.accentBrass
-                      : palette.outline,
-                  borderWidth: secondaryFocus ? 2 : 1,
-                  boxShadow: !enabled || !widget.primary
-                      ? null
-                      : focused
-                      ? dualFocusRingShadows(
-                          theme,
-                          baseShadows: theme.cardShadow,
-                        )
-                      : theme.cardShadow,
+                  borderColor: palette.outline,
+                  boxShadow: enabled && focused
+                      ? dualFocusRingShadows(theme, baseShadows: baseShadows)
+                      : (baseShadows.isEmpty ? null : baseShadows),
                 ),
                 child: _buildContent(
                   context,

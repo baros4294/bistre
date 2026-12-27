@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../controls/bistre_focus_ring.dart';
 import '../motion/bistre_motion_widgets.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
@@ -13,9 +14,15 @@ import '../theme/bistre_theme.dart';
 /// (shown above the finger without firing the control's tap handler, staying visible until
 /// dismissed by an outside tap, Escape, or another overlay).
 class HoverHint extends StatefulWidget {
-  const HoverHint({super.key, required this.message, required this.child});
+  const HoverHint({
+    super.key,
+    required this.message,
+    this.shortcut = '',
+    required this.child,
+  });
 
   final String message;
+  final String shortcut;
   final Widget child;
 
   static int _activeOverlayCount = 0;
@@ -150,7 +157,8 @@ class _HoverHintState extends State<HoverHint> {
     if (!_isShowing) return;
     if (widget.message.isEmpty)
       _hide();
-    else if (widget.message != oldWidget.message)
+    else if (widget.message != oldWidget.message ||
+        widget.shortcut != oldWidget.shortcut)
       _entry?.markNeedsBuild();
   }
 
@@ -284,7 +292,8 @@ class _HoverHintState extends State<HoverHint> {
         _suppressFocusFromPointer = false;
         return;
       }
-      if (FocusManager.instance.highlightMode != FocusHighlightMode.traditional)
+      if (BistreFocusModality.isSuppressed ||
+          FocusManager.instance.highlightMode != FocusHighlightMode.traditional)
         return;
       _stop(show: false);
       if (!_isShowing && !_isSuppressedByOverlay) _armShow();
@@ -384,6 +393,25 @@ class _HoverHintState extends State<HoverHint> {
 
   Widget _buildHint(BuildContext _) {
     final theme = BistreTheme.of(context);
+    final resolved = widget.shortcut.isNotEmpty
+        ? (label: widget.message, shortcut: widget.shortcut)
+        : splitShortcutHint(widget.message);
+    final showShortcut =
+        resolved.shortcut.isNotEmpty && !_touchOpened && !isPhoneWidth(context);
+    final labelWidget = InkText.caption(
+      resolved.label,
+      color: theme.inkPrimary,
+    );
+    final content = showShortcut
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              Flexible(child: labelWidget),
+              BistreKeycapGroup(combo: resolved.shortcut),
+            ],
+          )
+        : labelWidget;
     return Positioned.directional(
       textDirection: TextDirection.ltr,
       start: _anchor.dx,
@@ -404,8 +432,8 @@ class _HoverHintState extends State<HoverHint> {
                 padding: BistreSpacing.xy(8, 4),
                 borderRadius: BistreRadius.r6,
                 boxShadow: theme.cardShadow,
-                child: InkText.caption(widget.message, color: theme.inkPrimary),
-              ).constrain(maxWidth: 260),
+                child: content,
+              ).constrain(maxWidth: 280),
             ),
           ),
         ),

@@ -39,6 +39,21 @@ class _BistreMorphIconState extends State<BistreMorphIcon>
   Animation<double>? _fade;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_ctrl != null &&
+        _ctrl!.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
+      _ctrl!
+        ..stop()
+        ..value = 1.0;
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant BistreMorphIcon oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.icon == widget.icon) return;

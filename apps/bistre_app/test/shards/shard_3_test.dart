@@ -12,9 +12,11 @@ import '../chat/wave41_code_diff_syntax_redesign_test.dart' as s27;
 import '../chat/wave42_tool_approval_queue_subagent_test.dart' as s29;
 import '../chat/wave4b_rich_content_cards_test.dart' as s16;
 import '../chat/wave4c_composer_chrome_polish_test.dart' as s17;
+import '../chat/wave50_context_memory_editorial_test.dart' as s30;
 import '../design/anti_slop_ui_guard_test.dart' as s23;
 import '../design/wave36_architectural_switch_test.dart' as s26;
-import '../design/wave55_presets_hc_bidi_audit_test.dart' as s31;
+import '../design/wave52_focus_shortcuts_reduced_motion_audit_test.dart' as s32;
+import '../design/wave55_presets_hc_bidi_audit_test.dart' as s33;
 import '../feed_paging_test.dart' as s04;
 import '../feed_reveal_nav_rail_test.dart' as s10;
 import '../markdown/markdown_parser_scaling_test.dart' as s02;
@@ -23,7 +25,7 @@ import '../settings/settings_full_width_layout_test.dart' as s22;
 import '../settings/settings_providers_test.dart' as s06;
 import '../settings/settings_search_focus_test.dart' as s11;
 import '../settings/wave43_editorial_settings_craft_test.dart' as s28;
-import '../settings/wave53_diagnostics_storage_ledger_test.dart' as s30;
+import '../settings/wave53_diagnostics_storage_ledger_test.dart' as s31;
 import '../shell/pasted_attachment_privacy_test.dart' as s03;
 import '../shell/shell_mobile_nav_test.dart' as s09;
 import '../shell/shell_settings_chat_nav_test.dart' as s15;
@@ -31,7 +33,7 @@ import '../studio/studio_subagents_editorial_test.dart' as s20;
 import '../studio/wave33_studio_workbench_test.dart' as s24;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (31 suites, lightweight warmup first).
+/// Balanced Flutter test shard 3 (33 suites, lightweight warmup first).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_selection_copy_test.dart', s01.main),
   ShardSuite('markdown/markdown_parser_scaling_test.dart', s02.main),
@@ -62,8 +64,13 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('chat/wave41_code_diff_syntax_redesign_test.dart', s27.main),
   ShardSuite('chat/wave42_tool_approval_queue_subagent_test.dart', s29.main),
   ShardSuite('settings/wave43_editorial_settings_craft_test.dart', s28.main),
-  ShardSuite('settings/wave53_diagnostics_storage_ledger_test.dart', s30.main),
-  ShardSuite('design/wave55_presets_hc_bidi_audit_test.dart', s31.main),
+  ShardSuite('chat/wave50_context_memory_editorial_test.dart', s30.main),
+  ShardSuite('settings/wave53_diagnostics_storage_ledger_test.dart', s31.main),
+  ShardSuite(
+    'design/wave52_focus_shortcuts_reduced_motion_audit_test.dart',
+    s32.main,
+  ),
+  ShardSuite('design/wave55_presets_hc_bidi_audit_test.dart', s33.main),
 ];
 
 void main() => runShard(shard3Suites);
