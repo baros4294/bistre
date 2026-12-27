@@ -11,6 +11,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'settings_editorial_surface.dart';
 
 /// Pushes an opaque-free modal route backed by [BistreModalDialog].
 Future<void> pushSettingsModal(
@@ -129,7 +130,7 @@ Widget _androidPhoneUseSetupModal(
         ),
         if (restricted) ...[
           const SizedBox(height: BistreSpacing.s12),
-          FolioSurface(
+          SettingsEditorialPanel(
             child: InkText.caption(
               l10n.t(L10nKey.settingsAgentPhoneUseRestrictedNote),
               color: theme.inkSecondary,
@@ -214,19 +215,23 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
           maxHeightFactor: 0.84,
           body: [
             bistreColumn([
-              WaxSealBadge(
+              SettingsStatusIndicator(
                 label: l10n.t(badgeKey),
-                status: st.installed && st.permissionGranted
-                    ? WaxSealStatus.ok
-                    : WaxSealStatus.neutral,
+                tone: st.installed && st.permissionGranted
+                    ? SettingsStatusTone.ok
+                    : SettingsStatusTone.neutral,
               ).align(AlignmentDirectional.centerStart),
               InkText.compact(
                 l10n.t(L10nKey.settingsAgentTermuxDesc),
                 color: theme.inkSecondary,
               ),
               if (note case (final key, final color))
-                FolioSurface(child: InkText.caption(l10n.t(key), color: color)),
-              FolioSurface(
+                SettingsEditorialPanel(
+                  child: InkText.caption(l10n.t(key), color: color),
+                ),
+              SettingsEditorialPanel(
+                borderRadius: BistreRadius.r8,
+                padding: const EdgeInsetsDirectional.all(10),
                 child: InkText(st.setupCommand, role: InkTextRole.codeBlock),
               ),
             ], spacing: BistreSpacing.s12),
