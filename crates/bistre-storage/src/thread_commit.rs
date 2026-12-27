@@ -11,7 +11,7 @@ use rusqlite::{Transaction, params};
 use uuid::Uuid;
 
 use crate::StorageHandle;
-use crate::harness::{AGENT_RUN_SELECT, AgentRunUpdate, map_agent_run_row};
+use crate::harness::{AGENT_RUN_BY_ID_SQL, AgentRunUpdate, map_agent_run_row};
 use crate::harness_recovery::{apply_agent_run_patch, write_agent_run_update};
 use crate::thread_repo::exec_cached;
 use crate::tool_commit::{append_event_log_on, publish_cursor_event, serialize_stripped_event};
@@ -123,12 +123,8 @@ fn finalize_turn_in_tx(
     )?;
     let mut updated_run = None;
     if let Some(rc) = fin.run_completion.as_ref()
-        && let Some(existing) = crate::query_opt(
-            tx,
-            &format!("{AGENT_RUN_SELECT} WHERE id = ?1"),
-            [run_id],
-            map_agent_run_row,
-        )?
+        && let Some(existing) =
+            crate::query_opt(tx, AGENT_RUN_BY_ID_SQL, [run_id], map_agent_run_row)?
     {
         let patch = AgentRunUpdate {
             status: Some(rc.status),

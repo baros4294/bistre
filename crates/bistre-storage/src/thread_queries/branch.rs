@@ -9,8 +9,17 @@ use crate::MAX_BRANCH_DEPTH;
 use crate::durability::{err_detail, map_sqlite_err};
 use crate::thread_repo::map_node_row;
 
+macro_rules! list_branch_node_ids_sql {
+    () => {
+        "WITH RECURSIVE suffix(id, parent_id, depth) AS ( SELECT id, parent_id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 UNION ALL SELECT n.id, n.parent_id, s.depth + 1 FROM suffix s CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = s.parent_id WHERE s.parent_id IS NOT NULL AND s.depth < ?3 ) SELECT id FROM suffix"
+    };
+}
+
 /// SQL for [`list_branch_node_ids_ordered_on`]: walks parent pointers without reading message bodies.
-pub(crate) const LIST_BRANCH_NODE_IDS_SQL: &str = "WITH RECURSIVE suffix(id, parent_id, depth) AS ( SELECT id, parent_id, 0 FROM nodes WHERE thread_id = ?1 AND id = ?2 UNION ALL SELECT n.id, n.parent_id, s.depth + 1 FROM suffix s CROSS JOIN nodes n ON n.thread_id = ?1 AND n.id = s.parent_id WHERE s.parent_id IS NOT NULL AND s.depth < ?3 ) SELECT id FROM suffix";
+#[cfg(test)]
+pub(crate) const LIST_BRANCH_NODE_IDS_SQL: &str = list_branch_node_ids_sql!();
+const LIST_BRANCH_NODE_IDS_ORDERED_SQL: &str =
+    concat!(list_branch_node_ids_sql!(), " ORDER BY depth ASC");
 
 pub(crate) struct UnfoldedBranchNode {
     pub(crate) id: String,
@@ -159,10 +168,9 @@ pub(crate) fn list_branch_node_ids_ordered_on(
     thread_id: &str,
     leaf_id: &str,
 ) -> BistreResult<Vec<String>> {
-    let sql = format!("{LIST_BRANCH_NODE_IDS_SQL} ORDER BY depth ASC");
     crate::query_all(
         conn,
-        &sql,
+        LIST_BRANCH_NODE_IDS_ORDERED_SQL,
         params![thread_id, leaf_id, MAX_BRANCH_DEPTH],
         |row| row.get::<_, String>(0),
     )

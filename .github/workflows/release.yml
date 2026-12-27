@@ -755,12 +755,71 @@ jobs:
             throw "portable daemon health check failed: $portableHealth"
           }
 
+  sbom-cyclonedx:
+    name: Generate CycloneDX SBOMs
+    needs: [ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read # checkout source to generate CycloneDX SBOMs
+      id-token: write # OIDC token for the Sigstore build-provenance attestation
+      attestations: write # store the build-provenance attestation on the repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: bash .github/scripts/install-rust.sh
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-cyclonedx@0.5.10
+      - name: Generate and validate CycloneDX SBOMs for every shipped Rust binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo cyclonedx --format json --all --override-filename bistre-sbom-default
+          cargo cyclonedx --format json --manifest-path crates/bistre-ffi/Cargo.toml --features in-process-engine --override-filename bistre-sbom-android
+          mkdir -p dist
+          # crate:sbom-prefix:published-name:library-floor.
+          # Desktop `bistre-ffi` is IPC-only (strips core/SQLite/HTTP/tokenizer/regex), while
+          # `bistre-ffi` with `in-process-engine` (Android) and `bistre-daemon` pull the full core.
+          for shipped in \
+            bistre-ffi:bistre-sbom-default:engine-ipc:20 \
+            bistre-ffi:bistre-sbom-android:engine-android:50 \
+            bistre-daemon:bistre-sbom-default:daemon:50; do
+            IFS=: read -r crate prefix name floor <<<"$shipped"
+            sbom="$(find "crates/${crate}" -maxdepth 1 -name "${prefix}*.json" | head -n 1)"
+            if [ -z "$sbom" ]; then
+              echo "ERROR: no SBOM generated for ${crate} (${prefix})" >&2
+              exit 1
+            fi
+            libraries="$(jq '[.. | objects | select(.type? == "library")] | length' "$sbom")"
+            echo "CycloneDX libraries listed for ${crate} (${name}): ${libraries}"
+            if [ "$libraries" -lt "$floor" ]; then
+              echo "ERROR: ${crate} (${name}) SBOM lists only ${libraries} libraries (floor ${floor}); generation is incomplete" >&2
+              exit 1
+            fi
+            cp "$sbom" "dist/bistre-${RELEASE_TAG}-${name}.cdx.json"
+          done
+          (cd dist && sha256sum bistre-*.cdx.json > sha256sums-sbom.txt)
+          cat dist/sha256sums-sbom.txt
+      - name: Attest CycloneDX SBOM provenance (Sigstore)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: "dist/bistre-*.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: bistre-sbom
+          path: dist/*
+          retention-days: 30
+
   # Unprivileged manifest assembly job: reuses the Stage 1 `ota_manifest` Rust binary and produces
   # the unsigned OTA manifest + non-empty release notes WITHOUT accessing signing secrets.
   prepare-ota-manifest:
     name: Assemble OTA Manifest & Release Notes
     if: github.ref_type == 'tag'
-    needs: [build-desktop-and-attest, packaging-smoke, sign-android, build-release-tools]
+    needs: [build-desktop-and-attest, packaging-smoke, sign-android, build-release-tools, sbom-cyclonedx]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
