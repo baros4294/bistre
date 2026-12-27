@@ -1,0 +1,489 @@
+use super::*;
+use crate::agent_tools::ActiveToolCatalog;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn test_call(id: &str, name: &str, args_json: &str) -> StoredToolCall {
+    StoredToolCall {
+        call_id: id.to_owned(),
+        name: name.to_owned(),
+        arguments_json: args_json.to_owned(),
+        thought_signature: None,
+    }
+}
+
+struct PrefetchTestEnv {
+    dir: tempfile::TempDir,
+    engine: Arc<crate::InProcessEngine>,
+    services: StreamServices,
+    catalog: ActiveToolCatalog,
+    thread_id: String,
+    run_id: String,
+    assistant_id: Option<String>,
+    policy: RunApprovalPolicy,
+}
+
+impl PrefetchTestEnv {
+    fn open(
+        title: &str,
+        turn_label: &str,
+        with_assistant: bool,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let ws = dir.path().join("ws");
+        std::fs::create_dir_all(&ws)?;
+        bistre_protocol::atomic_write_bytes(&ws.join("a.txt"), b"alpha\n")?;
+        bistre_protocol::atomic_write_bytes(&ws.join("b.txt"), b"beta\n")?;
+
+        let client = crate::http_clients::provider_client()?;
+        let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
+        let thread = engine.storage.create_thread(
+            None,
+            title,
+            bistre_protocol::ThreadMode::Act,
+            None,
+            None,
+        )?;
+        let assistant_id = if with_assistant {
+            Some(
+                engine
+                    .storage
+                    .append_node(
+                        thread.id.clone(),
+                        None,
+                        bistre_protocol::NodeRole::Assistant,
+                        "prefetch".to_owned(),
+                        None,
+                    )?
+                    .id,
+            )
+        } else {
+            None
+        };
+        let run = engine
+            .storage
+            .create_agent_run(bistre_storage::CreateAgentRunParams {
+                thread_id: thread.id.clone(),
+                parent_run_id: None,
+                root_node_id: assistant_id.clone(),
+                mode: bistre_protocol::ThreadMode::Act,
+                max_steps: 8,
+                unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+                worktree_path: None,
+            })?;
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let services = engine.stream_services(&wake)?;
+        let mut catalog = ActiveToolCatalog {
+            canonical_schemas: vec![serde_json::json!({"name": "read"})],
+            trust_preset: TrustPreset::GuidedCraft,
+            workspace_root: Some(ws.clone()),
+            workspace_roots: vec![ws],
+            ..ActiveToolCatalog::default()
+        };
+        catalog.capability_token = Some(services.broker.mint_turn_capability(
+            &engine.storage,
+            &catalog,
+            &thread.id,
+            &run.id,
+            turn_label.to_owned(),
+            services.now_unix_ms(),
+        )?);
+        let policy = RunApprovalPolicy::load(&engine.storage, &run.id);
+        Ok(Self {
+            dir,
+            engine,
+            services,
+            catalog,
+            thread_id: thread.id,
+            run_id: run.id,
+            assistant_id,
+            policy,
+        })
+    }
+
+    fn ctx(&self) -> PrefetchCtx<'_> {
+        PrefetchCtx {
+            storage: &self.engine.storage,
+            services: &self.services,
+            catalog: &self.catalog,
+            thread_id: &self.thread_id,
+            run_id: &self.run_id,
+        }
+    }
+}
+
+fn spawn_yield_ticker(done: Arc<AtomicBool>) -> (Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+    let ticks = Arc::new(AtomicUsize::new(0));
+    let t_ticks = Arc::clone(&ticks);
+    let handle = tokio::spawn(async move {
+        while !done.load(Ordering::Relaxed) {
+            tokio::task::yield_now().await;
+            t_ticks.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    (ticks, handle)
+}
+
+#[tokio::test]
+async fn non_idempotent_web_tools_are_excluded_from_speculative_prefetch() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let client = crate::http_clients::provider_client()?;
+    let engine = crate::InProcessEngine::open_for_test(dir.path(), client)?;
+    let wake = Arc::new(tokio::sync::Notify::new());
+    let services = engine.stream_services(&wake)?;
+    let mut catalog = ActiveToolCatalog {
+        canonical_schemas: vec![
+            serde_json::json!({"name": "read"}),
+            serde_json::json!({"name": "glob"}),
+        ],
+        trust_preset: TrustPreset::GuidedCraft,
+        workspace_roots: vec![PathBuf::from(dir.path())],
+        ..ActiveToolCatalog::default()
+    };
+    catalog.capability_token = Some(services.broker.mint_turn_capability(
+        &engine.storage,
+        &catalog,
+        "t1",
+        "r1",
+        "turn:test".to_owned(),
+        services.now_unix_ms(),
+    )?);
+    let policy = RunApprovalPolicy::load(&engine.storage, "r1");
+    let ctx = PrefetchCtx {
+        storage: &engine.storage,
+        services: &services,
+        catalog: &catalog,
+        thread_id: "t1",
+        run_id: "r1",
+    };
+
+    let web_calls = vec![
+        test_call("c1", "web_fetch", r#"{"url":"https://example.com/a"}"#),
+        test_call("c2", "web_search", r#"{"query":"bistre"}"#),
+    ];
+    let web_candidates = collect_prefetch_candidates(&ctx, 0, &policy, &web_calls).await;
+    assert!(
+        web_candidates.is_empty(),
+        "web_fetch/web_search must never prefetch before intent persistence"
+    );
+
+    let local_reads = vec![
+        test_call("c3", "read", r#"{"path":"a.txt"}"#),
+        test_call("c4", "glob", r#"{"pattern":"*.txt"}"#),
+    ];
+    let local_candidates = collect_prefetch_candidates(&ctx, 0, &policy, &local_reads).await;
+    assert_eq!(local_candidates.len(), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn prefetch_checks_effective_hook_roots_and_executes_partial_ready() -> TestResult {
+    let env = PrefetchTestEnv::open("prefetch-hooks", "turn:test", false)?;
+    let hook_root = env.dir.path().join("hooks_root");
+    std::fs::create_dir_all(hook_root.join(".bistre"))?;
+    bistre_protocol::atomic_write_bytes(
+        &hook_root.join(".bistre/hooks.json"),
+        br#"[{"event":"pre_tool_use","command":"echo ok","tool_filter":"read","timeout_secs":5}]"#,
+    )?;
+    let cancel = Arc::new(AtomicStopSignal::new());
+    let calls = vec![
+        test_call("c1", "read", r#"{"path":"a.txt"}"#),
+        test_call("c2", "read", r#"{"path":"b.txt"}"#),
+    ];
+
+    let mut hooked_catalog = env.catalog.clone();
+    hooked_catalog.hook_roots = vec![hook_root];
+    hooked_catalog.capability_token = Some(env.services.broker.mint_turn_capability(
+        &env.engine.storage,
+        &hooked_catalog,
+        &env.thread_id,
+        &env.run_id,
+        "turn:hooked".to_owned(),
+        env.services.now_unix_ms(),
+    )?);
+    let skipped = prefetch_parallel_reads(
+        &env.engine.storage,
+        &env.services,
+        &hooked_catalog,
+        &cancel,
+        &env.thread_id,
+        &env.run_id,
+        0,
+        &env.policy,
+        &calls,
+    )
+    .await;
+    assert!(skipped.is_empty());
+
+    let ctx = env.ctx();
+    let mut ready = collect_prefetch_candidates(&ctx, 0, &env.policy, &calls).await;
+    ready.truncate(1);
+    let partial = execute_ready_prefetch(&ctx, &cancel, ready).await;
+    assert_eq!(partial.len(), 1);
+    assert!(partial.get(&0).is_some_and(|hit| hit.outcome.is_ok()));
+
+    assert_eq!(
+        classify_tool_risk("fs_list", &serde_json::json!({})),
+        ToolRiskTier::Tier0ReadOnly
+    );
+    assert_eq!(
+        classify_tool_risk("fs_multi_edit", &serde_json::json!({ "path": "a.txt" })),
+        ToolRiskTier::Tier1ReversibleEdit
+    );
+    assert!(crate::tools::works_in_workspace("fs_multi_edit"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn execute_ready_prefetch_preserves_pre_dispatch_metadata_when_cancelled() -> TestResult {
+    let env = PrefetchTestEnv::open("prefetch-cancel", "turn:cancel", false)?;
+    let calls = vec![
+        test_call("c1", "read", r#"{"path":"a.txt"}"#),
+        test_call("c2", "read", r#"{"path":"b.txt"}"#),
+    ];
+    let ctx = env.ctx();
+    let ready = collect_prefetch_candidates(&ctx, 0, &env.policy, &calls).await;
+    assert_eq!(ready.len(), 2);
+
+    let cancel = Arc::new(AtomicStopSignal::new());
+    crate::providers::trigger_cancel(&cancel);
+    let settled = execute_ready_prefetch(&ctx, &cancel, ready).await;
+    assert_eq!(settled.len(), 2);
+    for idx in [0, 1] {
+        let hit = settled.get(&idx).ok_or("missing prefetched hit")?;
+        assert!(hit.outcome.is_err());
+        assert!(hit.pre_dispatch.step_id.is_some());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn dropped_prefetch_future_settles_rows() -> TestResult {
+    let env = PrefetchTestEnv::open("prefetch-drop", "turn:drop", false)?;
+    let calls = vec![
+        test_call("c_drop_1", "read", r#"{"path":"a.txt"}"#),
+        test_call("c_drop_2", "read", r#"{"path":"b.txt"}"#),
+    ];
+    let ctx = env.ctx();
+    let ready = collect_prefetch_candidates(&ctx, 0, &env.policy, &calls).await;
+    assert_eq!(ready.len(), 2);
+
+    let cancel = Arc::new(AtomicStopSignal::new());
+    let settled = Arc::new(tokio::sync::Notify::new());
+    let mut guard = PrefetchSettlementGuard::new(&env.engine.storage, &env.run_id, ready.len());
+    guard.on_settled = Some(Arc::clone(&settled));
+    let mut join_set = tokio::task::JoinSet::new();
+    for (idx, call, _, step_seq, pre_dispatch) in ready {
+        guard.register(idx, call.call_id, step_seq, pre_dispatch);
+        join_set.spawn(async move { std::future::pending::<PrefetchTaskResult>().await });
+    }
+    {
+        let fut = drive_prefetch_join_set(&mut guard, &mut join_set, &cancel);
+        tokio::pin!(fut);
+        tokio::select! {
+            biased;
+            _ = &mut fut => {}
+            () = tokio::task::yield_now() => {}
+        }
+    }
+    drop(guard);
+    tokio::time::timeout(Duration::from_secs(5), settled.notified()).await?;
+
+    let steps = env.engine.storage.list_run_steps(&env.run_id)?;
+    assert_eq!(steps.len(), 2);
+    assert!(steps.iter().all(|s| s.status == "cancelled"));
+    let intents = env
+        .engine
+        .storage
+        .list_tool_execution_intents(&env.run_id)?;
+    assert_eq!(intents.len(), 2);
+    assert!(intents.iter().all(|i| i.state == ToolIntentState::Failed));
+    Ok(())
+}
+
+#[tokio::test]
+async fn panicked_prefetch_task_preserves_handle() -> TestResult {
+    let env = PrefetchTestEnv::open("prefetch-panic", "turn:panic", true)?;
+    let calls = vec![
+        test_call("c_panic_1", "read", r#"{"path":"a.txt"}"#),
+        test_call("c_panic_2", "read", r#"{"path":"b.txt"}"#),
+    ];
+    let ctx = env.ctx();
+    let ready = collect_prefetch_candidates(&ctx, 0, &env.policy, &calls).await;
+    assert_eq!(ready.len(), 2);
+
+    let mut guard = PrefetchSettlementGuard::new(&env.engine.storage, &env.run_id, ready.len());
+    let mut join_set = tokio::task::JoinSet::new();
+    for (idx, call, _, step_seq, pre_dispatch) in ready {
+        guard.register(idx, call.call_id, step_seq, pre_dispatch);
+        join_set.spawn(async move {
+            if idx == 0 {
+                std::panic::resume_unwind(Box::new("simulated prefetch panic"));
+            }
+            (
+                idx,
+                Ok(ToolExecutionOutput::simple(
+                    "read",
+                    ToolRiskTier::Tier0ReadOnly,
+                    true,
+                    "ok".to_owned(),
+                    "beta\n".to_owned(),
+                )),
+                1,
+            )
+        });
+    }
+    let cancel = Arc::new(AtomicStopSignal::new());
+    let settled = drive_prefetch_join_set(&mut guard, &mut join_set, &cancel).await;
+    assert_eq!(settled.len(), 2);
+    let panicked = settled.get(&0).ok_or("missing panicked prefetch handle")?;
+    assert!(panicked.outcome.is_err());
+    assert!(panicked.pre_dispatch.step_id.is_some());
+
+    let mut parent_id = env.assistant_id.ok_or("missing assistant node")?;
+    for (idx, call) in calls.iter().enumerate() {
+        let hit = settled.get(&idx).ok_or("missing settled hit")?;
+        let is_err = hit.outcome.is_err();
+        let status = if is_err { "failed" } else { "completed" };
+        let intent_state = if is_err {
+            ToolIntentState::Failed
+        } else {
+            ToolIntentState::Completed
+        };
+        let step = hit.pre_dispatch.step_id.clone().map_or(
+            bistre_storage::ToolStepSettlement::Skip,
+            |step_id| bistre_storage::ToolStepSettlement::UpdateExisting {
+                step_id,
+                status: status.to_owned(),
+                output_json: serde_json::json!({ "status": status }).to_string(),
+                duration_ms: hit.duration_ms,
+            },
+        );
+        parent_id = crate::durability::finish_tool_post_dispatch(
+            &env.engine.storage,
+            &env.engine.events_tx,
+            crate::durability::PostDispatchCommit {
+                thread_id: &env.thread_id,
+                run_id: &env.run_id,
+                parent_id: &parent_id,
+                call,
+                risk_tier: ToolRiskTier::Tier0ReadOnly,
+                intent_state: Some(intent_state),
+                step,
+                output_text: status,
+                is_error: is_err,
+                media_attachments: Vec::new(),
+                diff_text: None,
+                checkpoint_id: None,
+                duration_ms: hit.duration_ms,
+            },
+        );
+    }
+    let steps = env.engine.storage.list_run_steps(&env.run_id)?;
+    assert!(steps.iter().all(|s| s.status != "running"));
+    let intents = env
+        .engine
+        .storage
+        .list_tool_execution_intents(&env.run_id)?;
+    assert!(
+        intents
+            .iter()
+            .all(|i| i.state != ToolIntentState::Executing)
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn prefetch_parallel_reads_runs_sqlite_checks_and_journaling_off_worker() -> TestResult {
+    let env = PrefetchTestEnv::open("prefetch-off-worker", "turn:off-worker", false)?;
+    let cancel = Arc::new(AtomicStopSignal::new());
+    let calls = vec![
+        test_call("c_ow_1", "read", r#"{"path":"a.txt"}"#),
+        test_call("c_ow_2", "read", r#"{"path":"b.txt"}"#),
+    ];
+
+    // Let any startup tasks spawned by `InProcessEngine::open_for_test` settle before quiescing.
+    tokio::task::yield_now().await;
+    // Quiescing the SQLite read pool blocks `has_pending_steer_lane` until `quiesce` is dropped
+    // by the concurrent async task. If it ran inline on this `current_thread` worker, it would
+    // deadlock until the timeout.
+    let quiesce = env.engine.storage.quiesce_read_pool();
+    let done = Arc::new(AtomicBool::new(false));
+    let (ticks, ticker) = spawn_yield_ticker(Arc::clone(&done));
+    let prefetch_fut = prefetch_parallel_reads(
+        &env.engine.storage,
+        &env.services,
+        &env.catalog,
+        &cancel,
+        &env.thread_id,
+        &env.run_id,
+        0,
+        &env.policy,
+        &calls,
+    );
+    let release_fut = async move {
+        tokio::task::yield_now().await;
+        tokio::task::yield_now().await;
+        drop(quiesce);
+    };
+    let (prefetched, ()) = tokio::time::timeout(Duration::from_secs(5), async move {
+        tokio::join!(prefetch_fut, release_fut)
+    })
+    .await?;
+    done.store(true, Ordering::Relaxed);
+    ticker.await?;
+
+    assert_eq!(prefetched.len(), 2);
+    assert!(prefetched.get(&0).is_some_and(|hit| hit.outcome.is_ok()));
+    assert!(prefetched.get(&1).is_some_and(|hit| hit.outcome.is_ok()));
+    assert!(ticks.load(Ordering::Relaxed) >= 1);
+    let steps = env.engine.storage.list_run_steps(&env.run_id)?;
+    assert_eq!(steps.len(), 2);
+    let intents = env
+        .engine
+        .storage
+        .list_tool_execution_intents(&env.run_id)?;
+    assert_eq!(intents.len(), 2);
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn execute_ready_prefetch_loads_privacy_policy_off_worker() -> TestResult {
+    let mut env = PrefetchTestEnv::open("prefetch-privacy", "turn:privacy", false)?;
+    let recorder = Arc::new(std::sync::Mutex::new(
+        bistre_protocol::replay::ReplayRecorder::new(
+            "prefetch-privacy-test".to_owned(),
+            bistre_protocol::replay::ReplayLineage::default(),
+        ),
+    ));
+    env.services.replay_recorder = Some(Arc::clone(&recorder));
+    let calls = vec![
+        test_call("c_priv_1", "read", r#"{"path":"a.txt"}"#),
+        test_call("c_priv_2", "read", r#"{"path":"b.txt"}"#),
+    ];
+    let ctx = env.ctx();
+    let ready = collect_prefetch_candidates(&ctx, 0, &env.policy, &calls).await;
+    assert_eq!(ready.len(), 2);
+
+    // Hold the SQLite read pool while `execute_ready_prefetch` runs with `replay_recorder` active.
+    // `load_private_requests_fail_closed` checks out a SQLite reader; running it inline on this
+    // `current_thread` worker would deadlock before `release_fut` can drop `quiesce`.
+    let cancel = Arc::new(AtomicStopSignal::new());
+    crate::providers::trigger_cancel(&cancel);
+    let quiesce = env.engine.storage.quiesce_read_pool();
+    let exec_fut = execute_ready_prefetch(&ctx, &cancel, ready);
+    let release_fut = async move {
+        tokio::task::yield_now().await;
+        tokio::task::yield_now().await;
+        drop(quiesce);
+    };
+    let (settled, ()) = tokio::time::timeout(Duration::from_secs(5), async move {
+        tokio::join!(exec_fut, release_fut)
+    })
+    .await?;
+    assert_eq!(settled.len(), 2);
+    Ok(())
+}
