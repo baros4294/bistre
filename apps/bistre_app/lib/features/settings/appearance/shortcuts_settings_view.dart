@@ -222,14 +222,18 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
               .fold(0.0, (a, b) => a > b ? a : b);
           _keycapMeasureKey = measureKey;
         }
-        final rowInnerWidth =
-            constraints.maxWidth - (BistreSpacing.s16 * 2) - 2;
+        final effectiveWidth = constraints.maxWidth / textScale;
+        final twoCol = effectiveWidth >= 820.0;
+        final colWidth = twoCol
+            ? (constraints.maxWidth - 24.0) / 2.0
+            : constraints.maxWidth;
+        final rowInnerWidth = colWidth - (BistreSpacing.s16 * 2) - 2;
         final minLabelWidth = 110.0 * textScale;
         final stackAll =
             rowInnerWidth - _cachedWidestKeycap - 12 < minLabelWidth;
 
         return bistreColumn([
-          BistreSettingsSection(
+          SettingsEditorialGrid(
             anchorKey: 'appearance.shortcuts',
             title: l10n.t(L10nKey.settingsTabShortcuts),
             children: [

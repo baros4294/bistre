@@ -51,6 +51,7 @@ class UiPrefsStore extends ChangeNotifier {
   SettingsTab settingsTab = SettingsTab.providers;
 
   bool commandPaletteOpen = false;
+  bool shortcutsOverlayOpen = false;
   bool pinnedPanelOpen = false, rewindMenuOpen = false;
   String? rewindCheckpointId;
 
@@ -84,6 +85,7 @@ class UiPrefsStore extends ChangeNotifier {
         ? providerId
         : null;
     commandPaletteOpen = false;
+    shortcutsOverlayOpen = false;
     settingsOpenedExplicitly = tab != null;
     settingsTab = tab ?? SettingsTab.providers;
     settingsOpen = true;

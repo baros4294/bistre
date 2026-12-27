@@ -21,6 +21,7 @@ use crate::checks::{
     is_without_rowid_large_table, path_to_string, tokens_contain_ffi_path,
 };
 use crate::fs_read_checks::{check_unbounded_fs_read_call, check_unbounded_fs_read_use};
+use crate::json_dom_checks::{check_hot_path_json_dom_call, check_hot_path_json_dom_local};
 
 const HINT_FILE_NAME: u8 = 1 << 0;
 const HINT_STORE: u8 = 1 << 1;
@@ -262,16 +263,18 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
     }
 
     fn visit_stmt(&mut self, node: &'ast Stmt) {
-        if let Stmt::Local(local) = node
-            && local.init.is_some()
-            && is_bare_wildcard_pat(&local.pat)
-        {
-            self.push(
-                local.span().start().line,
-                "error-silencing",
-                "Discards a value with `let _ = ...`; handle, propagate, or log it.",
-                "Propagate the Result with `?`, handle it explicitly, or bind a descriptive name if intentional (see `AGENTS.md` invariant 5 and `CONTRIBUTING.md`).",
-            );
+        if let Stmt::Local(local) = node {
+            if local.init.is_some() && is_bare_wildcard_pat(&local.pat) {
+                self.push(
+                    local.span().start().line,
+                    "error-silencing",
+                    "Discards a value with `let _ = ...`; handle, propagate, or log it.",
+                    "Propagate the Result with `?`, handle it explicitly, or bind a descriptive name if intentional (see `AGENTS.md` invariant 5 and `CONTRIBUTING.md`).",
+                );
+            }
+            if self.is_prod() {
+                check_hot_path_json_dom_local(self.rel, local, self.findings);
+            }
         }
         visit::visit_stmt(self, node);
     }
@@ -306,6 +309,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
                     ep.span().start().line,
                     self.findings,
                 );
+                check_hot_path_json_dom_call(self.rel, ep, &callee, self.findings);
             }
             if self.is_prod()
                 && (callee == "literal_choice" || callee.ends_with("::literal_choice"))

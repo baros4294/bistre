@@ -300,17 +300,28 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       buildPage: (page) => switch (page) {
         _AgentPage.workspace => _buildWorkspaceTab(),
         _AgentPage.mcp => _buildMcpTab(),
-        _AgentPage.background => [
-          buildAgentSleepSection(context, ctrl: widget.controller, l10n: _l),
-          ...buildAgentDeviceSection(
+        _AgentPage.background => () {
+          final sleepSec = buildAgentSleepSection(
+            context,
+            ctrl: widget.controller,
+            l10n: _l,
+          );
+          final deviceSecs = buildAgentDeviceSection(
             context,
             ctrl: widget.controller,
             l10n: _l,
             onTogglePhoneUse: (v) => unawaited(_togglePhoneUse(v)),
             onToggleTermux: (v) => unawaited(_toggleTermuxBridge(v)),
             onRequestTermuxGrant: () => unawaited(_requestTermuxGrant()),
-          ),
-        ],
+          );
+          if (deviceSecs.isEmpty) return <Widget>[sleepSec];
+          return <Widget>[
+            SettingsTwoColumnBand(
+              start: sleepSec,
+              end: bistreColumn(deviceSecs, spacing: 20),
+            ),
+          ];
+        }(),
         _AgentPage.memory => [
           MemorySkillsSettingsView(
             controller: widget.controller,
@@ -380,7 +391,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
 
   List<Widget> _buildWorkspaceTab() {
     final tr = _l.t, ctrl = widget.controller;
-    return [
+    final leftCol = bistreColumn([
       SchemaSettingsSheet(
         controller: ctrl,
         sectionIds: const ['agent.workspace'],
@@ -460,83 +471,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
         ],
       ),
-      LayoutBuilder(
-        builder: (context, constraints) {
-          final dir = Directionality.of(context);
-          final scaler = MediaQuery.textScalerOf(context);
-          const permPairs = [
-            ('ask', L10nKey.settingsAgentPermAsk),
-            ('allow', L10nKey.settingsAgentPermAllow),
-            ('off', L10nKey.settingsAgentPermOff),
-          ];
-          final mk = Object.hash(
-            ctrl.settings.locale,
-            dir,
-            scaler.scale(14),
-            _t.typography,
-          );
-          if (_permMeasureKey != mk) {
-            double mw(L10nKey k, TextStyle s) => measureSingleLineWidth(
-              tr(k),
-              s,
-              textDirection: dir,
-              textScaler: scaler,
-            );
-            final tp = _t.typography, ink = _t.inkPrimary;
-            _cachedSegWidth = permPairs.fold(
-              72.0,
-              (a, p) =>
-                  a + mw(p.$2, BistreTypography.captionMeta(ink, config: tp)),
-            );
-            final ls = BistreTypography.bodyCompact(ink, config: tp);
-            _cachedWidestLabel = _kPermissionTools
-                .map((p) => mw(p.$2, ls))
-                .reduce((a, b) => a > b ? a : b);
-            _permMeasureKey = mk;
-          }
-          final compact =
-              _cachedWidestLabel + 16 + _cachedSegWidth >
-              constraints.maxWidth - 34;
-          return BistreSettingsSection(
-            anchorKey: 'agent.permissions',
-            title: tr(L10nKey.settingsAgentPermissionsTitle),
-            children: [
-              for (final (tool, name) in _kPermissionTools)
-                BistreSettingRow(
-                  key: ValueKey('tool_perm_row_$tool'),
-                  label: tr(name),
-                  forceStacked: compact ? null : false,
-                  trailing: compact
-                      ? BistreDropdown<String>(
-                          key: ValueKey('tool_perm_dropdown_$tool'),
-                          semanticsLabel: tr(name),
-                          selected: ctrl.threadWorkspaceController
-                              .toolPermissionFor(tool),
-                          onSelected: (v) => unawaited(
-                            ctrl.threadWorkspaceController.setToolPermission(
-                              tool,
-                              v,
-                            ),
-                          ),
-                          options: settingsDropdownOptions(_l, permPairs),
-                        )
-                      : BistreSegmentedControl<String>(
-                          semanticsLabel: tr(name),
-                          selected: ctrl.threadWorkspaceController
-                              .toolPermissionFor(tool),
-                          onSelected: (v) => unawaited(
-                            ctrl.threadWorkspaceController.setToolPermission(
-                              tool,
-                              v,
-                            ),
-                          ),
-                          options: settingsSegmentedOptions(_l, permPairs),
-                        ),
-                ),
-            ],
-          );
-        },
-      ),
       ShellPrefixAllowlistCard(controller: ctrl),
       if (ctrl.threadWorkspaceController.workspaceHooks case final hooks?)
         buildWorkspaceHooksCard(
@@ -546,6 +480,90 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
               unawaited(ctrl.threadWorkspaceController.approveWorkspaceHooks()),
         ),
       WebSearchSettingsCard(controller: ctrl),
+    ], spacing: 20);
+    final permissions = LayoutBuilder(
+      builder: (context, constraints) {
+        final dir = Directionality.of(context);
+        final scaler = MediaQuery.textScalerOf(context);
+        const permPairs = [
+          ('ask', L10nKey.settingsAgentPermAsk),
+          ('allow', L10nKey.settingsAgentPermAllow),
+          ('off', L10nKey.settingsAgentPermOff),
+        ];
+        final mk = Object.hash(
+          ctrl.settings.locale,
+          dir,
+          scaler.scale(14),
+          _t.typography,
+        );
+        if (_permMeasureKey != mk) {
+          double mw(L10nKey k, TextStyle s) => measureSingleLineWidth(
+            tr(k),
+            s,
+            textDirection: dir,
+            textScaler: scaler,
+          );
+          final tp = _t.typography, ink = _t.inkPrimary;
+          _cachedSegWidth = permPairs.fold(
+            72.0,
+            (a, p) =>
+                a + mw(p.$2, BistreTypography.captionMeta(ink, config: tp)),
+          );
+          final ls = BistreTypography.bodyCompact(ink, config: tp);
+          _cachedWidestLabel = _kPermissionTools
+              .map((p) => mw(p.$2, ls))
+              .reduce((a, b) => a > b ? a : b);
+          _permMeasureKey = mk;
+        }
+        final compact =
+            _cachedWidestLabel + 16 + _cachedSegWidth >
+            constraints.maxWidth - 34;
+        return BistreSettingsSection(
+          anchorKey: 'agent.permissions',
+          title: tr(L10nKey.settingsAgentPermissionsTitle),
+          children: [
+            for (final (tool, name) in _kPermissionTools)
+              BistreSettingRow(
+                key: ValueKey('tool_perm_row_$tool'),
+                label: tr(name),
+                forceStacked: compact ? null : false,
+                trailing: compact
+                    ? BistreDropdown<String>(
+                        key: ValueKey('tool_perm_dropdown_$tool'),
+                        semanticsLabel: tr(name),
+                        selected: ctrl.threadWorkspaceController
+                            .toolPermissionFor(tool),
+                        onSelected: (v) => unawaited(
+                          ctrl.threadWorkspaceController.setToolPermission(
+                            tool,
+                            v,
+                          ),
+                        ),
+                        options: settingsDropdownOptions(_l, permPairs),
+                      )
+                    : BistreSegmentedControl<String>(
+                        semanticsLabel: tr(name),
+                        selected: ctrl.threadWorkspaceController
+                            .toolPermissionFor(tool),
+                        onSelected: (v) => unawaited(
+                          ctrl.threadWorkspaceController.setToolPermission(
+                            tool,
+                            v,
+                          ),
+                        ),
+                        options: settingsSegmentedOptions(_l, permPairs),
+                      ),
+              ),
+          ],
+        );
+      },
+    );
+    return [
+      SettingsTwoColumnBand(
+        start: leftCol,
+        end: permissions,
+        breakpoint: 1080.0,
+      ),
     ];
   }
 

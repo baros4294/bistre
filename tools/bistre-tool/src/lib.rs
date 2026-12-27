@@ -14,6 +14,7 @@ pub mod elf;
 mod fs_read_checks;
 pub mod i18n;
 pub mod io_util;
+mod json_dom_checks;
 pub mod orphan_checks;
 pub mod perf;
 pub mod release_prepare;

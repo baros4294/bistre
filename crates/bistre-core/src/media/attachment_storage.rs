@@ -8,7 +8,7 @@ use base64::Engine as _;
 use bistre_protocol::{
     AttachmentInput, BistreError, BistreResult, DiagnosticKey, ProviderDialect, StoredAttachment,
 };
-use serde_json::Value;
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::attachments::{
@@ -134,16 +134,22 @@ pub fn read_attachment_bytes(
     }
 }
 
+#[derive(Deserialize)]
+struct NodeAttachmentsMeta {
+    #[serde(default)]
+    attachments: Vec<StoredAttachment>,
+}
+
 /// Parses `StoredAttachment` entries persisted inside a node's `provider_meta_json`.
 pub fn parse_node_attachments(provider_meta_json: Option<&str>) -> Vec<StoredAttachment> {
-    let Some(atts) = provider_meta_json.and_then(|raw| match serde_json::from_str::<Value>(raw) {
-        Ok(val) => val.get("attachments").cloned(),
-        Err(_) => None,
-    }) else {
+    let Some(raw) = provider_meta_json else {
         return Vec::new();
     };
-    match bistre_protocol::from_json_value::<Vec<StoredAttachment>>(&atts) {
-        Ok(v) => v,
+    if !raw.contains("attachments") && !raw.contains('\\') {
+        return Vec::new();
+    }
+    match serde_json::from_str::<NodeAttachmentsMeta>(raw) {
+        Ok(meta) => meta.attachments,
         Err(err) => {
             tracing::debug!(error = %err, "parse node attachments failed");
             Vec::new()

@@ -14,9 +14,9 @@ import 'package:bistre_app/features/chat/feed/cost_unavailable_button.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/inline_branch_compare.dart';
+import 'package:bistre_app/features/chat/feed/scroll_to_latest_pill.dart';
 import 'package:bistre_app/features/chat/feed/usage_details_pill.dart';
 import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
-import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
@@ -271,7 +271,7 @@ void main() {
         pos.jumpTo(0);
         await tester.pumpAndSettle();
         expect(isNavRailVisible(tester), isTrue);
-        expect(find.byType(JumpToLatestPill), findsNothing);
+        expect(find.byType(ScrollToLatestPill), findsNothing);
         final railInset =
             feedRect.right - tester.getRect(find.byType(MessageNavRail)).right;
 
@@ -287,15 +287,15 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 250));
         expect(isNavRailVisible(tester), isTrue);
-        expect(find.byType(JumpToLatestPill), findsNothing);
+        expect(find.byType(ScrollToLatestPill), findsNothing);
 
         await tester.pump(const Duration(milliseconds: 5600));
         await tester.pumpAndSettle();
         expect(isNavRailVisible(tester), isFalse);
-        expect(find.byType(JumpToLatestPill), findsOneWidget);
+        expect(find.byType(ScrollToLatestPill), findsOneWidget);
         final pillInset =
             feedRect.right -
-            tester.getRect(find.byType(JumpToLatestPill)).right;
+            tester.getRect(find.byType(ScrollToLatestPill)).right;
         expect(pillInset, closeTo(railInset, 0.5));
 
         await ctrl.applySettingMutation(
@@ -305,7 +305,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.byType(JumpToLatestPill), findsOneWidget);
+        expect(find.byType(ScrollToLatestPill), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     },
