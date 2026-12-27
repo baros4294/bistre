@@ -235,6 +235,9 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         widget.isStreaming &&
         !_hasPendingApproval &&
         toolSteps.any((s) => s.entry.status == 'running');
+    final hasFailedTool =
+        !_hasPendingApproval &&
+        toolSteps.any((s) => s.entry.status == 'failed');
     final isLiveToolCard = hasRunningTool;
 
     final bodyCol = bistreColumn([
@@ -242,6 +245,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         headerLabel,
         durLabel,
         effectiveOpen,
+        hasTools: hasTools,
+        hasFailedTool: hasFailedTool,
         isLiveToolCard: isLiveToolCard,
       ),
       if (images.isNotEmpty)
@@ -296,6 +301,8 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     String label,
     String durationLabel,
     bool open, {
+    required bool hasTools,
+    required bool hasFailedTool,
     bool isLiveToolCard = false,
   }) {
     final isRtl = Directionality.of(context) == TextDirection.rtl;
@@ -309,6 +316,25 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         tabularFigures: true,
       ),
     );
+    final Widget statusGlyph;
+    if (isLiveToolCard) {
+      statusGlyph = StreamingPulseDot(
+        color: _t.accentBrass,
+        size: 7,
+        reduceMotionOverride: widget.reduceMotionOverride || _t.reducedEffects,
+      );
+    } else if (widget.isStreaming) {
+      statusGlyph = bistreDot(_t.accentBrass, 6);
+    } else if (hasFailedTool) {
+      statusGlyph = BistreUiIcon.info.glyph(12, _t.statusErr);
+    } else if (hasTools) {
+      statusGlyph = BistreUiIcon.check.glyph(12, _t.statusOk);
+    } else {
+      statusGlyph = BistreUiIcon.think.glyph(12, _t.accentBrass);
+    }
+    final labelColor = hasFailedTool
+        ? _t.statusErr
+        : (isLiveToolCard ? _t.inkPrimary : _t.inkSecondary);
     final row = ActivityRowTap(
       semanticsLabel: label,
       expanded: open,
@@ -334,17 +360,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                 ),
               ),
               const SizedBox(width: 6),
-              if (widget.isStreaming)
-                BistreSpacing.only(e: 7).pad(
-                  isLiveToolCard
-                      ? StreamingPulseDot(
-                          color: _t.accentBrass,
-                          size: 7,
-                          reduceMotionOverride:
-                              widget.reduceMotionOverride || _t.reducedEffects,
-                        )
-                      : bistreDot(_t.accentBrass, 6),
-                ),
+              BistreSpacing.only(e: 6).pad(statusGlyph),
             ],
             _hasPendingApproval
                 ? Flexible(
@@ -355,11 +371,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                       singleLine: true,
                     ),
                   )
-                : metaText(
-                    label,
-                    color: isLiveToolCard ? _t.inkPrimary : _t.inkSecondary,
-                    flex: 2,
-                  ),
+                : metaText(label, color: labelColor, flex: 2),
             if (hasLiveStatus) ...[
               const SizedBox(width: 8),
               widget.liveStatusWidget!.flexible,
@@ -500,10 +512,10 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     child: BistreSpacing.only(s: startPad).pad(child),
   );
 
-  Widget _railBody(Widget child) => _startBorderBox(
-    _t.borderHairline,
-    1,
-    isPhoneWidth(context) ? 8.0 : 12.0,
+  Widget _railBody(Widget child, {Color? accent}) => _startBorderBox(
+    accent ?? _t.borderHairline,
+    1.5,
+    isPhoneWidth(context) ? 10.0 : 14.0,
     child,
   );
 
@@ -568,6 +580,9 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             ),
           ),
       ]),
+      accent: _t.reducedEffects
+          ? _t.borderControl
+          : _t.accentBrass.withValues(alpha: _t.isDark ? 0.34 : 0.28),
     );
   }
 

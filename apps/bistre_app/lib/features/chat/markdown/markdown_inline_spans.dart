@@ -85,10 +85,22 @@ void _appendRunSpan(
     case 'text':
       _appendTextOrHighlight(spans, run.text, style, theme, highlightCursor);
     case 'code':
-      final codeStyle = BistreTypography.codeBlock(
-        theme.inkPrimary,
-        config: theme.typography,
-      ).copyWith(backgroundColor: theme.bgSurface);
+      final baseSize = baseStyle.fontSize ?? theme.typography.baseFontSizePx;
+      final codeStyle =
+          BistreTypography.codeBlock(
+            theme.inkPrimary,
+            config: theme.typography,
+          ).copyWith(
+            fontSize: (baseSize * 0.90).clamp(10.0, 26.0),
+            backgroundColor: theme.reducedEffects
+                ? theme.bgSurface
+                : BistreHsv.blendOver(
+                    theme.bgSurface.withValues(
+                      alpha: theme.isDark ? 0.72 : 0.80,
+                    ),
+                    theme.bgCanvas,
+                  ),
+          );
       spans.add(
         TextSpan(text: ' ${_isolateLtr(l10n, run.text)} ', style: codeStyle),
       );

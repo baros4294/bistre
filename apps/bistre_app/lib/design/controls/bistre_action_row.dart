@@ -255,35 +255,90 @@ class BistreCopyIconButton extends StatefulWidget {
   State<BistreCopyIconButton> createState() => _BistreCopyIconButtonState();
 }
 
-class _BistreCopyIconButtonState extends State<BistreCopyIconButton> {
+class _BistreCopyIconButtonState extends State<BistreCopyIconButton>
+    with SingleTickerProviderStateMixin {
   bool _copied = false;
   Timer? _timer;
+  AnimationController? _morph;
+  Animation<double>? _scale;
+  Animation<double>? _fade;
 
   @override
   void dispose() {
     _timer?.cancel();
+    _morph?.dispose();
     super.dispose();
+  }
+
+  void _triggerMorph() {
+    if (BistreMotion.shouldReduceMotion(context)) {
+      _morph?.value = 1.0;
+      return;
+    }
+    final ctrl = _morph ??= AnimationController(
+      vsync: this,
+      duration: BistreMotion.arriving,
+      value: 1.0,
+    );
+    _scale ??= Tween<double>(
+      begin: 0.68,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: ctrl, curve: BistreMotion.easeOut));
+    _fade ??= Tween<double>(
+      begin: 0.30,
+      end: 1.0,
+    ).animate(CurvedAnimation(parent: ctrl, curve: BistreMotion.easeOut));
+    unawaited(ctrl.forward(from: 0.0));
   }
 
   void _handlePress() {
     widget.onCopy();
     setState(() => _copied = true);
+    _triggerMorph();
     _timer?.cancel();
     _timer = Timer(BistreMotion.copiedFeedback, () {
-      if (mounted) setState(() => _copied = false);
+      if (!mounted) return;
+      setState(() => _copied = false);
+      _triggerMorph();
     });
   }
 
   @override
-  Widget build(BuildContext context) => BistreIconButton(
-    icon: _copied ? BistreUiIcon.check : widget.icon,
-    size: widget.size,
-    dimension: widget.dimension,
-    color: _copied ? (widget.copiedColor ?? widget.color) : widget.color,
-    semanticsLabel: _copied
-        ? (widget.copiedSemanticsLabel ?? widget.semanticsLabel)
-        : widget.semanticsLabel,
-    deferChrome: widget.deferChrome,
-    onPressed: _handlePress,
-  );
+  Widget build(BuildContext context) {
+    final activeIcon = _copied ? BistreUiIcon.check : widget.icon;
+    final ctrl = _morph;
+    return BistreIconButton(
+      icon: ctrl == null ? activeIcon : null,
+      iconBuilder: ctrl == null
+          ? null
+          : (color) {
+              final glyph = BistreIcon(
+                activeIcon,
+                size: widget.size,
+                color: color,
+              );
+              return AnimatedBuilder(
+                animation: ctrl,
+                child: glyph,
+                builder: (_, child) {
+                  if (!ctrl.isAnimating) return child!;
+                  return RepaintBoundary(
+                    child: FadeTransition(
+                      opacity: _fade!,
+                      child: ScaleTransition(scale: _scale!, child: child),
+                    ),
+                  );
+                },
+              );
+            },
+      size: widget.size,
+      dimension: widget.dimension,
+      color: _copied ? (widget.copiedColor ?? widget.color) : widget.color,
+      semanticsLabel: _copied
+          ? (widget.copiedSemanticsLabel ?? widget.semanticsLabel)
+          : widget.semanticsLabel,
+      deferChrome: widget.deferChrome,
+      onPressed: _handlePress,
+    );
+  }
 }
