@@ -259,7 +259,9 @@ fn decode_event_body(kind: FrameKind, r: &mut BinReader<'_>) -> BistreResult<Opt
             let text = r.read_str()?;
             serde_json::from_str::<EngineEvent>(text).map_err(|_| decode_err())?
         }
-        FrameKind::RpcRequest | FrameKind::RpcResponse => return Err(decode_err()),
+        FrameKind::RpcRequest | FrameKind::RpcRequestBin | FrameKind::RpcResponse => {
+            return Err(decode_err());
+        }
     };
     Ok(Some(event))
 }

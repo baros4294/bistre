@@ -216,7 +216,7 @@ impl ActiveEngine {
             #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => {
                 client
-                    .call_base64_bytes(
+                    .call_raw_bytes(
                         "synthesize_speech",
                         json!([provider_id, model_id, text, voice]),
                     )
@@ -241,7 +241,7 @@ impl ActiveEngine {
             #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => {
                 client
-                    .call_opt_base64_bytes("get_checkpoint_blob", json!([checkpoint_id]))
+                    .call_opt_raw_bytes("get_checkpoint_blob", json!([checkpoint_id]))
                     .await
             }
             #[cfg(feature = "in-process-engine")]

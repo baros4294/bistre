@@ -79,6 +79,7 @@ pub async fn probe_handshake(endpoint: &str) -> BistreResult<DaemonHandshake> {
         request_id: 0,
         method: DAEMON_VERSION_PROBE.to_owned(),
         params: Box::default(),
+        binary_body: None,
     };
     write_ipc_frame(&mut stream, &request).await?;
     let response: DaemonRpcResponse = read_ipc_frame_within(&mut stream, IPC_FRAME_TIMEOUT).await?;
@@ -202,6 +203,7 @@ pub(crate) async fn try_mux_boot(
         request_id: 0,
         method: IPC_MUX_BOOT.to_owned(),
         params,
+        binary_body: None,
     };
     write_ipc_frame(&mut stream, &request).await?;
     let response: DaemonRpcResponse = read_ipc_frame_within(&mut stream, IPC_REPLY_TIMEOUT).await?;

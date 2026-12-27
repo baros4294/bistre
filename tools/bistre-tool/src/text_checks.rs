@@ -35,6 +35,7 @@ const SELF_FILES: &[&str] = &[
 ];
 
 const FORBIDDEN_FFI_DEPS: &[&str] = &[
+    "base64",
     "bistre-core",
     "bistre-storage",
     "rusqlite",
