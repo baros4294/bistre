@@ -15,7 +15,7 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../overlays/turn_rewind_overlay.dart' show EmptyComposerEscapeTracker;
 import 'composer_asides.dart';
@@ -83,6 +83,7 @@ class _FolioComposerState extends State<FolioComposer> {
   String? _sentWhileComposing;
   final ImeSubmitGuard _imeGuard = ImeSubmitGuard();
   int _syncedDraftEpoch = -1, _triggerSelectedIndex = 0;
+  bool _restoredDraftBannerVisible = false;
   late int _syncedInsertEpoch =
       widget.controller.composerDraftController.draftInsert?.epoch ?? 0;
   final EmptyComposerEscapeTracker _escTracker = EmptyComposerEscapeTracker();
@@ -110,6 +111,9 @@ class _FolioComposerState extends State<FolioComposer> {
       _syncDraftIfEpochChanged();
     }
     final text = _textController.text;
+    if (text.isEmpty && _restoredDraftBannerVisible) {
+      setState(() => _restoredDraftBannerVisible = false);
+    }
     if (text == _lastDraftText) return;
     _lastDraftText = text;
     widget.controller.composerDraftController.scheduleDraftSave(text);
@@ -193,15 +197,37 @@ class _FolioComposerState extends State<FolioComposer> {
     _syncedDraftEpoch = epoch;
     _syncedInsertEpoch = insert?.epoch ?? 0;
     final restored = _lastDraftText = widget.controller.restoredDraft;
+    final showBanner = restored.trim().isNotEmpty;
+    if (showBanner != _restoredDraftBannerVisible) {
+      if (mounted) {
+        setState(() => _restoredDraftBannerVisible = showBanner);
+      } else {
+        _restoredDraftBannerVisible = showBanner;
+      }
+    }
     if (_textController.text != restored) {
       _textController.setTextCollapsed(restored);
     }
+  }
+
+  void _discardRestoredDraft() {
+    _clearTriggerMenu();
+    _lastDraftText = '';
+    _textController.value = TextEditingValue.empty;
+    widget.controller.composerDraftController.scheduleDraftSave('');
+    if (_restoredDraftBannerVisible && mounted) {
+      setState(() => _restoredDraftBannerVisible = false);
+    }
+    widget.focusNode.requestFocus();
   }
 
   /// Removes exactly the text that was sent. Anything typed while the message was being sent
   /// stays, and the field is never edited during IME composition unless [armStaleGuard] flushes.
   void _clearSentText(String sent, {bool armStaleGuard = false}) {
     _clearTriggerMenu();
+    if (_restoredDraftBannerVisible && mounted) {
+      setState(() => _restoredDraftBannerVisible = false);
+    }
     final value = _textController.value;
     if (!armStaleGuard && isImeComposing(value)) {
       _sentWhileComposing = sent;
@@ -536,7 +562,7 @@ class _FolioComposerState extends State<FolioComposer> {
     final theme = BistreTheme.of(context), ctrl = widget.controller;
     final leadingIcons = <Widget>[
       ..._baseLeadingButtons(l10n),
-      if (BistreDesktopHost.canCaptureMic)
+      if (BistreHostBridge.canCaptureMic)
         ValueListenableBuilder<int>(
           valueListenable: ctrl.voiceControlsState,
           builder: (_, _, _) => composerVoiceIconButton(
@@ -614,8 +640,8 @@ class _FolioComposerState extends State<FolioComposer> {
           hasAttachments: ctrl.attachments.isNotEmpty,
           streaming: ctrl.isStreaming,
           dictating: ctrl.voiceController.dictatingActive,
-          canDictate: BistreDesktopHost.canDictateOrCaptureMic,
-          canCaptureMic: BistreDesktopHost.canCaptureMic,
+          canDictate: BistreHostBridge.canDictateOrCaptureMic,
+          canCaptureMic: BistreHostBridge.canCaptureMic,
           liveVoiceActive: ctrl.voiceController.liveVoiceActive,
           compact: compact,
           reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -676,6 +702,8 @@ class _FolioComposerState extends State<FolioComposer> {
           submitOnEnter: ctrl.sendOnEnter,
           frameless: true,
           showFocusBorder: false,
+          scrollEdgeFade: true,
+          scrollEdgeFadeColor: theme.bgElevated,
           contentInsertionConfiguration: _contentInsertion,
           onSubmitted: () => unawaited(_submit()),
           onChanged: _handleTextChanged,
@@ -691,6 +719,17 @@ class _FolioComposerState extends State<FolioComposer> {
     );
     final mediaCompact = buildComposerMediaControl(ctrl, info, compact: true);
     final sheetBody = bistreColumn([
+      if (_restoredDraftBannerVisible)
+        FolioFadeSlide(
+          beginOffset: const Offset(0, 0.08),
+          fade: true,
+          duration: BistreMotion.micro,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          child: buildComposerDraftRecoveryBanner(
+            context,
+            onDiscard: _discardRestoredDraft,
+          ),
+        ),
       if (ctrl.pendingSteering.isNotEmpty)
         FolioFadeSlide(
           beginOffset: const Offset(0, 0.08),
@@ -713,6 +752,8 @@ class _FolioComposerState extends State<FolioComposer> {
             context,
             quote: quote,
             onClear: ctrl.composerDraftController.clearQuote,
+            topRounded:
+                !_restoredDraftBannerVisible && ctrl.pendingSteering.isEmpty,
           ),
         ),
       if (ctrl.attachments.isNotEmpty)
@@ -810,6 +851,7 @@ class _FolioComposerState extends State<FolioComposer> {
           theme,
           key: _sheetKey,
           focused: widget.focusNode.hasFocus,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
           child: child!,
         ),
         child: sheetBody,

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_action_row.dart';
+import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -24,6 +25,7 @@ class MermaidCanvasView extends StatefulWidget {
     super.key,
     required this.source,
     required this.onCopySource,
+    this.reduceMotionOverride = false,
   });
 
   static const double maxCanvasExtent = kMaxMermaidCanvasExtent;
@@ -91,6 +93,7 @@ class MermaidCanvasView extends StatefulWidget {
 
   final String source;
   final ValueChanged<String> onCopySource;
+  final bool reduceMotionOverride;
 
   @override
   State<MermaidCanvasView> createState() => _MermaidCanvasViewState();
@@ -98,6 +101,9 @@ class MermaidCanvasView extends StatefulWidget {
 
 class _MermaidCanvasViewState extends State<MermaidCanvasView> {
   bool _showSource = false;
+  bool _hovered = false;
+  bool _hasFocusWithin = false;
+  bool _sourceCopied = false;
   late ParsedMermaidDiagram _diagram;
   MermaidLayoutMetrics? _layout;
   Object? _layoutKey;
@@ -116,6 +122,73 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
       _layout = null;
       _layoutKey = null;
     }
+  }
+
+  Widget _buildSourceCard({
+    required BistreThemeData theme,
+    required BistreLocalizationController l10n,
+    required Color sheetBg,
+    required Color canvasBg,
+    required Widget headerLabel,
+    required Widget sourceToggle,
+    required bool phone,
+  }) {
+    final showActions = phone || _hovered || _hasFocusWithin || _sourceCopied;
+    return buildMarkdownCardFrame(
+      theme,
+      surfaceColor: sheetBg,
+      children: [
+        buildArtifactHeaderStrip(
+          theme,
+          sheetSurface: sheetBg,
+          icon: BistreUiIcon.diagram,
+          label: headerLabel,
+          actions: [
+            RestAccessibleActions(
+              visible: showActions,
+              collapseWhenHidden: false,
+              reduceMotionOverride: widget.reduceMotionOverride,
+              child: bistreRow([
+                sourceToggle,
+                BistreCopyIconButton(
+                  key: const Key('mermaid_copy_source'),
+                  dimension: phone ? 30 : 26,
+                  color: theme.inkSecondary,
+                  copiedColor: theme.statusOk,
+                  deferChrome: true,
+                  semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
+                  copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                  onCopiedChanged: (v) {
+                    if (_sourceCopied != v && mounted) {
+                      setState(() => _sourceCopied = v);
+                    }
+                  },
+                  onCopy: () => widget.onCopySource(widget.source),
+                ),
+              ], spacing: 2),
+            ),
+          ],
+        ),
+        const FolioDivider(),
+        ColoredBox(
+          color: canvasBg,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: FocusableHorizontalScroller(
+              fadeColor: canvasBg,
+              padding: const EdgeInsetsDirectional.all(12),
+              child: InkText(
+                widget.source.trim(),
+                role: InkTextRole.codeBlock,
+                color: theme.reducedEffects
+                    ? theme.inkPrimary
+                    : theme.inkSecondary,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -143,94 +216,86 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
     final sheetBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
     final canvasBg = theme.reducedEffects
         ? theme.bgCanvas
-        : BistreHsv.blendOver(
-            theme.bgSurface.withValues(alpha: theme.isDark ? 0.34 : 0.38),
-            sheetBg,
-          );
+        : theme.recessedSurfaceOn(sheetBg, lightDepth: 0.025, darkDepth: 0.24);
+    final phone = isPhoneWidth(context);
+    final headerLabel = InkText(
+      headerText,
+      role: InkTextRole.sectionEyebrow,
+      color: theme.reducedEffects ? theme.inkSecondary : theme.inkMuted,
+      singleLine: true,
+      tabularFigures: true,
+    );
 
     final sourceToggle = BistreIconButton(
+      key: const Key('mermaid_toggle_source'),
       icon: BistreUiIcon.code,
       size: 13,
-      dimension: isPhoneWidth(context) ? 30 : 26,
+      dimension: phone ? 30 : 26,
       active: _showSource,
       deferChrome: true,
       semanticsLabel: l10n.t(L10nKey.modeCode),
       onPressed: () => setState(() => _showSource = !_showSource),
     );
-    if (_showSource || diagram.nodes.isEmpty) {
-      return buildMarkdownCardFrame(
-        theme,
-        surfaceColor: sheetBg,
-        children: [
-          buildArtifactHeaderStrip(
-            theme,
-            sheetSurface: sheetBg,
-            icon: BistreUiIcon.diagram,
-            label: InkText.caption(
-              headerText,
-              color: theme.inkSecondary,
-              singleLine: true,
-            ),
-            actions: [
-              sourceToggle,
-              BistreCopyIconButton(
-                dimension: isPhoneWidth(context) ? 30 : 26,
-                color: theme.inkSecondary,
-                copiedColor: theme.statusOk,
-                deferChrome: true,
-                semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
-                copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                onCopy: () => widget.onCopySource(widget.source),
-              ),
-            ],
-          ),
-          const FolioDivider(),
-          ColoredBox(
-            color: sheetBg,
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: const EdgeInsetsDirectional.all(12).pad(
-                InkText(
-                  widget.source.trim(),
-                  role: InkTextRole.codeBlock,
-                  color: theme.inkSecondary,
+    final Widget stage = (_showSource || diagram.nodes.isEmpty)
+        ? _buildSourceCard(
+            theme: theme,
+            l10n: l10n,
+            sheetBg: sheetBg,
+            canvasBg: canvasBg,
+            headerLabel: headerLabel,
+            sourceToggle: sourceToggle,
+            phone: phone,
+          )
+        : DiagramViewerStage(
+            title: headerText,
+            sheetBg: sheetBg,
+            canvasBg: canvasBg,
+            copySource: widget.source,
+            onCopySource: widget.onCopySource,
+            copySemanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
+            leadingHeaderActions: [sourceToggle],
+            useHorizontalScroller: true,
+            reduceMotionOverride: widget.reduceMotionOverride,
+            canvasBuilder: (_, _) => Semantics(
+              image: true,
+              label: l10n.t(L10nKey.chatMermaidA11ySummary, {
+                'kind': l10n.t(diagram.kindLabelKey),
+                'nodes': diagram.nodes.length,
+                'edges': diagram.edges.length,
+              }),
+              child: SizedBox(
+                width: canvasSize.width,
+                height: canvasSize.height,
+                child: CustomPaint(
+                  painter: _MermaidPainter(
+                    source: widget.source,
+                    diagram: diagram,
+                    theme: theme,
+                    layout: layout,
+                    canvasBg: canvasBg,
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
-      );
-    }
+          );
 
-    return DiagramViewerStage(
-      title: headerText,
-      sheetBg: sheetBg,
-      canvasBg: canvasBg,
-      copySource: widget.source,
-      onCopySource: widget.onCopySource,
-      copySemanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
-      leadingHeaderActions: [sourceToggle],
-      useHorizontalScroller: true,
-      canvasBuilder: (_, _) => Semantics(
-        image: true,
-        label: l10n.t(L10nKey.chatMermaidA11ySummary, {
-          'kind': l10n.t(diagram.kindLabelKey),
-          'nodes': diagram.nodes.length,
-          'edges': diagram.edges.length,
-        }),
-        child: SizedBox(
-          width: canvasSize.width,
-          height: canvasSize.height,
-          child: CustomPaint(
-            painter: _MermaidPainter(
-              source: widget.source,
-              diagram: diagram,
-              theme: theme,
-              layout: layout,
-              canvasBg: canvasBg,
-            ),
-          ),
-        ),
+    return MouseRegion(
+      onEnter: (_) {
+        if (!_hovered) setState(() => _hovered = true);
+      },
+      onExit: (_) {
+        if (_hovered) setState(() => _hovered = false);
+      },
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        includeSemantics: false,
+        onFocusChange: (focused) {
+          if (_hasFocusWithin != focused) {
+            setState(() => _hasFocusWithin = focused);
+          }
+        },
+        child: stage,
       ),
     );
   }
@@ -273,19 +338,17 @@ class _MermaidPainter extends CustomPainter {
   (Paint, Paint) _boxPaints() {
     final fillColor = theme.reducedEffects
         ? theme.bgElevated
-        : (theme.isDark
-              ? BistreHsv.blendOver(
-                  theme.accentBrass.withValues(alpha: 0.08),
-                  theme.bgElevated,
-                )
-              : theme.bgElevated);
+        : (theme.isDark ? theme.bgSurface : theme.bgElevated);
     final borderColor = theme.reducedEffects
-        ? theme.accentBrass
+        ? theme.borderControl
         : BistreHsv.blendOver(
-            theme.accentBrass.withValues(alpha: theme.isDark ? 0.36 : 0.28),
+            theme.accentBrass.withValues(alpha: theme.isDark ? 0.34 : 0.28),
             theme.borderControl,
           );
-    return (Paint()..color = fillColor, _stroke(borderColor, 1.0));
+    return (
+      Paint()..color = fillColor,
+      _stroke(borderColor, theme.reducedEffects ? 1.5 : 1.0),
+    );
   }
 
   void _drawNodeCard(Canvas canvas, RRect rect, Paint fill, Paint stroke) {
@@ -296,12 +359,17 @@ class _MermaidPainter extends CustomPainter {
 
   void _paintSequence(Canvas canvas, Size size) {
     final (boxFill, boxStroke) = _boxPaints();
-    final linePaint = _stroke(theme.borderControl, 1.0);
+    final linePaint = _stroke(
+      theme.reducedEffects ? theme.borderControl : theme.borderHairline,
+      theme.reducedEffects ? 1.25 : 1.0,
+    );
     final arrowPaint = _stroke(
-      BistreAccentOption.readableInk(theme.accentWax, [
-        canvasBg,
-      ], theme.inkPrimary),
-      1.45,
+      theme.reducedEffects
+          ? theme.inkPrimary
+          : BistreAccentOption.readableInk(theme.accentWax, [
+              canvasBg,
+            ], theme.inkPrimary),
+      theme.reducedEffects ? 1.6 : 1.45,
     );
     final boxH = layout.seqBoxHeight;
     final boxCy = 8.0 + boxH / 2;
@@ -355,14 +423,16 @@ class _MermaidPainter extends CustomPainter {
     final edgePaint = _stroke(
       theme.reducedEffects
           ? theme.inkPrimary
-          : BistreAccentOption.readableInk(theme.inkMuted, [
+          : BistreAccentOption.readableInk(theme.inkSecondary, [
               canvasBg,
             ], theme.inkPrimary),
-      1.3,
+      theme.reducedEffects ? 1.5 : 1.35,
     );
-    final edgeLabelColor = BistreAccentOption.readableInk(theme.accentBrass, [
-      canvasBg,
-    ], theme.inkPrimary);
+    final edgeLabelColor = theme.reducedEffects
+        ? theme.inkPrimary
+        : BistreAccentOption.readableInk(theme.accentBrass, [
+            canvasBg,
+          ], theme.inkPrimary);
     final nodeH = layout.graphNodeHeight;
     final rowStep = nodeH + math.max(44.0, layout.edgeLabelHeight + 24.0);
     final rects = <String, Rect>{};

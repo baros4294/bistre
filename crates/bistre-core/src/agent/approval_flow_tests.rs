@@ -610,7 +610,7 @@ async fn deleting_a_file_asks_even_when_edits_are_allowed() -> TestResult {
     ws.engine
         .set_kv_meta(
             "agent.tool_permissions".to_owned(),
-            r#"{"edit_file":"allow"}"#.to_owned(),
+            r#"{"edit":"allow"}"#.to_owned(),
         )
         .await?;
     let mut rx = ws.engine.subscribe_events();
@@ -666,7 +666,7 @@ async fn a_helper_reads_with_read_tools_only_and_reports_back() -> TestResult {
     ws.engine
         .set_kv_meta(
             "agent.tool_permissions".to_owned(),
-            r#"{"spawn_subagent":"allow","edit_file":"allow"}"#.to_owned(),
+            r#"{"spawn_subagent":"allow","edit":"allow"}"#.to_owned(),
         )
         .await?;
     let mut rx = ws.engine.subscribe_events();

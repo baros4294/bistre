@@ -76,7 +76,7 @@ void main() {
                     .decoration
                 as BoxDecoration;
         expect((box.border! as Border).top.color, theme.accentBrass);
-        expect((box.border! as Border).top.width, 2.0);
+        expect((box.border! as Border).top.width, 1.0);
         expect(box.boxShadow, isEmpty);
       }
 

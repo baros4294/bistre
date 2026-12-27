@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart'
     show ChangeNotifier, ValueChanged, ValueNotifier, VoidCallback;
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import 'folio_controller_models.dart';
 
 /// Standalone store for voice dictation, read-aloud TTS, Live Voice sessions,
@@ -151,7 +151,7 @@ Future<Uint8List?> captureDictationMicPcm({
   int maxBytes = 16000 * 2 * 30,
 }) async {
   final pcm = BytesBuilder(copy: false);
-  BistreDesktopHost.attachMicPcmListener((pcmBase64) {
+  BistreHostBridge.attachMicPcmListener((pcmBase64) {
     if (!isActive() || done.isCompleted) return;
     try {
       final chunk = base64Decode(pcmBase64);
@@ -170,11 +170,11 @@ Future<Uint8List?> captureDictationMicPcm({
     }
   });
   void clear() {
-    BistreDesktopHost.detachMicPcmListener();
+    BistreHostBridge.detachMicPcmListener();
     onCleared();
   }
 
-  if (!await BistreDesktopHost.startMicCapture()) {
+  if (!await BistreHostBridge.startMicCapture()) {
     clear();
     return null;
   }
@@ -184,6 +184,6 @@ Future<Uint8List?> captureDictationMicPcm({
   final shouldTranscribe = await done.future;
   timeout.cancel();
   clear();
-  await BistreDesktopHost.stopMicCapture();
+  await BistreHostBridge.stopMicCapture();
   return shouldTranscribe ? pcm.takeBytes() : Uint8List(0);
 }

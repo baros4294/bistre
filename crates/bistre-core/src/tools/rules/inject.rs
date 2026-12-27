@@ -168,7 +168,7 @@ fn extract_touched_paths<'a>(
         crate::agent_context::resolve_workspace_path(roots, raw).unwrap_or((primary, raw))
     };
     match tool_name {
-        "read" | "edit" | "write" | "fs_write" | "fs_multi_edit" => {
+        "read" | "edit" | "write" => {
             let (root, rel) = resolve(args.get("path").and_then(Value::as_str)?);
             Some((root, vec![normalize_rule_rel(rel)]))
         }

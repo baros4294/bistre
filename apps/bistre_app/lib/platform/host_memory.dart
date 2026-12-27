@@ -6,8 +6,8 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show PaintingBinding, WidgetsBinding;
 
-import 'android_host_contract.dart';
-import 'desktop_host.dart';
+import 'host_bridge.dart';
+import 'host_channel.dart';
 import 'target_platform.dart';
 
 /// Hosts with less physical memory than this run in low-memory mode (Spec 11 §3).
@@ -86,6 +86,7 @@ class IdleMemoryManager {
   bool _gpuIdleTrimmed = false;
   bool _dispatchingMemoryPressure = false;
   Future<void>? _inFlightCompaction;
+  Future<void> Function()? _androidMaintenanceWaiter;
   final Set<VoidCallback> _cacheClearHooks = <VoidCallback>{};
 
   @visibleForTesting
@@ -106,6 +107,12 @@ class IdleMemoryManager {
 
   void setLowMemoryHost(bool lowMemory) {
     _lowMemoryHost = lowMemory;
+  }
+
+  /// Registers the Android deferred-maintenance waiter (`MainActivity` ProfileInstaller gate)
+  /// from Android entrypoints so desktop builds do not import `android_host_contract.dart`.
+  void registerAndroidMaintenanceWaiter(Future<void> Function() waiter) {
+    _androidMaintenanceWaiter = waiter;
   }
 
   /// Registers a callback invoked during idle cache eviction (e.g. l10n decode cache).
@@ -166,8 +173,11 @@ class IdleMemoryManager {
       if (SchedulerBinding.instance.schedulerPhase != SchedulerPhase.idle) {
         await SchedulerBinding.instance.endOfFrame;
       }
-      await (waitForAndroidMaintenanceOverride ??
-          BistreAndroidHostCallbacks.waitForDeferredMaintenance)();
+      final waiter =
+          waitForAndroidMaintenanceOverride ?? _androidMaintenanceWaiter;
+      if (waiter != null) {
+        await waiter();
+      }
     }
     if (!isActive()) return;
 
@@ -194,7 +204,7 @@ class IdleMemoryManager {
     if (trimFn != null) {
       await trimFn();
     } else {
-      await BistreDesktopHost.trimHostMemory();
+      await BistreHostBridge.trimHostMemory();
     }
     if (!isActive()) return;
 
@@ -252,7 +262,7 @@ Future<bool> detectLowMemoryHost() async {
       return lowRam || (total > 0 && total < kLowMemoryThresholdBytes);
     }
     if (kTargetIsWindows) {
-      final total = await BistreDesktopHost.totalMemoryBytes();
+      final total = await BistreHostBridge.totalMemoryBytes();
       return total > 0 && total < kLowMemoryThresholdBytes;
     }
     if (kTargetIsLinux) {

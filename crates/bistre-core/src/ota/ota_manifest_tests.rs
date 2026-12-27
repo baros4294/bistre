@@ -47,6 +47,37 @@ fn the_v1_shape_and_malformed_fields_are_refused() {
         r#"{{"format":2,"semver":"1.0.0","track":"track_b","targets":{{"linux-x64":{{"url":"https://x/a","sha256":"{Z}","size_bytes":0}}}}}}"#
     );
     assert!(OtaManifestV2::parse(zero_size.as_bytes()).is_err());
+
+    assert_eq!(
+        OtaManifestV2::parse(b"{not-json")
+            .err()
+            .map(|e| (e.key, e.detail_code)),
+        Some((
+            DiagnosticKey::OtaCheckFailed,
+            Some("manifest_json".to_owned())
+        ))
+    );
+    assert_eq!(
+        OtaManifestV2::parse(b"[]")
+            .err()
+            .map(|e| (e.key, e.detail_code)),
+        Some((
+            DiagnosticKey::OtaManifestUnsupported,
+            Some("format_missing".to_owned())
+        ))
+    );
+    let dup_expiry = format!(
+        r#"{{"format":2,"semver":"1.0.0","track":"track_b","expires_at":null,"expires_at_unix_ms":1700000000000,"targets":{{"linux-x64":{{"url":"https://x/a","sha256":"{Z}","size_bytes":1}}}}}}"#
+    );
+    assert_eq!(
+        OtaManifestV2::parse(dup_expiry.as_bytes())
+            .err()
+            .map(|e| (e.key, e.detail_code)),
+        Some((
+            DiagnosticKey::OtaCheckFailed,
+            Some("manifest_fields".to_owned())
+        ))
+    );
 }
 
 #[test]

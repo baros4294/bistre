@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show debugPrint;
 
-import '../platform/vault_key_host.dart';
+import '../platform/vault_key_contract.dart';
 import 'api.dart' as ffi_api;
 import 'bistre_engine_gateway.dart';
 import 'engine_catalog_rpc.dart';
@@ -49,7 +49,7 @@ class FrbBistreEngineGateway
     AndroidVaultKeyResult? preloadedKey;
     if (!_libInitialized) {
       preloadedKey =
-          takePrewarmedAndroidVaultKey() ?? await obtainAndroidVaultKey();
+          VaultKeyHooks.takePrewarmed() ?? await VaultKeyHooks.obtainKey();
       final dlopenWatch = Stopwatch()..start();
       try {
         ffi_api.BistreNativeBridge.ensureInitialized(libraryPath: _libraryPath);
@@ -76,7 +76,7 @@ class FrbBistreEngineGateway
     int nodeWindowLimit = 24,
   }) async {
     final keyResult =
-        takePrewarmedAndroidVaultKey() ?? await obtainAndroidVaultKey();
+        VaultKeyHooks.takePrewarmed() ?? await VaultKeyHooks.obtainKey();
     final key = keyResult is AndroidVaultKeyReady ? keyResult.bytes : null;
     try {
       if (!_libInitialized) {

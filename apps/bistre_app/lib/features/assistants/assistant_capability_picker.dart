@@ -16,8 +16,8 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../settings/agent/mcp_permission_helpers.dart';
 import '../shell/controller/folio_controller.dart';
+import '../shell/controller/mcp_permission_helpers.dart';
 
 /// Descriptor for one assignable built-in tool, MCP server, or cached MCP tool.
 @immutable

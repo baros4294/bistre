@@ -6,6 +6,8 @@ import '../../../bridge/action_stream.dart' show parseActionTrigger;
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/fuzzy_search.dart'
+    show buildFuzzyHighlightedLabel;
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -15,10 +17,8 @@ import '../../../design/theme/bistre_decorations.dart'
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../shell/chrome/model_picker_metadata.dart'
+import '../model_picker/model_picker_metadata.dart'
     show buildMatchCountReadout, editorialActiveRailDecoration;
-import '../../shell/chrome/shortcuts_overlay_parts.dart'
-    show buildFuzzyHighlightedLabel;
 
 /// Extracts the active `/` slash or `@` mention trigger prefix and query from composer [text]
 /// via the single Rust trigger-prefix router (`bistre_protocol::parse_action_trigger`).

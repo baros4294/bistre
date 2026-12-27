@@ -23,7 +23,7 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, ToolRiskTier, lock_or_recover,
 };
 use bistre_storage::StorageHandle;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
@@ -91,85 +91,70 @@ bistre_protocol::impl_tagged_deserialize!(
         Move => "move" { x: i64, y: i64 },
         Type => "type" { text: String },
         Key => "key" { key: String },
-        Scroll => "scroll" { x: i64, y: i64, delta_x: i64, delta_y: i64 },
+        Scroll => "scroll" { x: i64, y: i64, #[default] delta_x: i64, #[default] delta_y: i64 },
     }
 );
 
-fn bounded_coord(args: &Value, field: &str) -> BistreResult<i64> {
-    let v = args
-        .get(field)
-        .and_then(Value::as_i64)
-        .ok_or_else(|| crate::tool_spill::err_invalid("invalid_coord"))?;
-    if !(0..=MAX_COORD).contains(&v) {
-        return Err(crate::tool_spill::err_invalid("coord_out_of_bounds"));
+impl ComputerUseAction {
+    fn validate(mut self) -> BistreResult<Self> {
+        let check_xy = |x: i64, y: i64| -> BistreResult<()> {
+            if !(0..=MAX_COORD).contains(&x) || !(0..=MAX_COORD).contains(&y) {
+                return Err(crate::tool_spill::err_invalid("coord_out_of_bounds"));
+            }
+            Ok(())
+        };
+        match &mut self {
+            Self::Screenshot => {}
+            Self::Click { x, y }
+            | Self::DoubleClick { x, y }
+            | Self::RightClick { x, y }
+            | Self::Move { x, y } => check_xy(*x, *y)?,
+            Self::Type { text } => {
+                if text.is_empty() || text.chars().count() > MAX_TYPE_CHARS {
+                    return Err(crate::tool_spill::err_invalid("text_out_of_bounds"));
+                }
+                if text
+                    .chars()
+                    .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+                {
+                    return Err(crate::tool_spill::err_invalid("control_chars_forbidden"));
+                }
+            }
+            Self::Key { key } => {
+                let trimmed = key.trim();
+                if trimmed.is_empty() {
+                    return Err(crate::tool_spill::err_invalid("missing_key"));
+                }
+                if trimmed.len() > MAX_KEY_LEN || !trimmed.bytes().all(|b| b.is_ascii_graphic()) {
+                    return Err(crate::tool_spill::err_invalid("key_out_of_bounds"));
+                }
+                if trimmed.len() != key.len() {
+                    *key = trimmed.to_owned();
+                }
+            }
+            Self::Scroll {
+                x,
+                y,
+                delta_x,
+                delta_y,
+            } => {
+                check_xy(*x, *y)?;
+                if !(-MAX_SCROLL_DELTA..=MAX_SCROLL_DELTA).contains(delta_x)
+                    || !(-MAX_SCROLL_DELTA..=MAX_SCROLL_DELTA).contains(delta_y)
+                {
+                    return Err(crate::tool_spill::err_invalid("scroll_out_of_bounds"));
+                }
+            }
+        }
+        Ok(self)
     }
-    Ok(v)
-}
-
-fn bounded_scroll(args: &Value, field: &str) -> BistreResult<i64> {
-    let v = args.get(field).and_then(Value::as_i64).unwrap_or(0);
-    if !(-MAX_SCROLL_DELTA..=MAX_SCROLL_DELTA).contains(&v) {
-        return Err(crate::tool_spill::err_invalid("scroll_out_of_bounds"));
-    }
-    Ok(v)
 }
 
 /// Parses and validates untrusted JSON tool arguments into a [`ComputerUseAction`].
 pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
-    let action = args
-        .get("action")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .ok_or_else(|| crate::tool_spill::err_invalid("missing_action"))?;
-    let xy = || -> BistreResult<(i64, i64)> {
-        Ok((bounded_coord(args, "x")?, bounded_coord(args, "y")?))
-    };
-    match action {
-        "screenshot" => Ok(ComputerUseAction::Screenshot),
-        "click" => xy().map(|(x, y)| ComputerUseAction::Click { x, y }),
-        "double_click" => xy().map(|(x, y)| ComputerUseAction::DoubleClick { x, y }),
-        "right_click" => xy().map(|(x, y)| ComputerUseAction::RightClick { x, y }),
-        "move" => xy().map(|(x, y)| ComputerUseAction::Move { x, y }),
-        "type" => {
-            let text = args
-                .get("text")
-                .and_then(Value::as_str)
-                .ok_or_else(|| crate::tool_spill::err_invalid("missing_text"))?;
-            if text.is_empty() || text.chars().count() > MAX_TYPE_CHARS {
-                return Err(crate::tool_spill::err_invalid("text_out_of_bounds"));
-            }
-            if text
-                .chars()
-                .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
-            {
-                return Err(crate::tool_spill::err_invalid("control_chars_forbidden"));
-            }
-            Ok(ComputerUseAction::Type {
-                text: text.to_owned(),
-            })
-        }
-        "key" => {
-            let key = args
-                .get("key")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| crate::tool_spill::err_invalid("missing_key"))?;
-            if key.len() > MAX_KEY_LEN || !key.bytes().all(|b| b.is_ascii_graphic()) {
-                return Err(crate::tool_spill::err_invalid("key_out_of_bounds"));
-            }
-            Ok(ComputerUseAction::Key {
-                key: key.to_owned(),
-            })
-        }
-        "scroll" => Ok(ComputerUseAction::Scroll {
-            x: bounded_coord(args, "x")?,
-            y: bounded_coord(args, "y")?,
-            delta_x: bounded_scroll(args, "delta_x")?,
-            delta_y: bounded_scroll(args, "delta_y")?,
-        }),
-        _ => Err(crate::tool_spill::err_invalid("unknown_computer_action")),
-    }
+    ComputerUseAction::deserialize(args)
+        .map_err(|_| crate::tool_spill::err_invalid("invalid_computer_action"))?
+        .validate()
 }
 
 /// Returns `true` only when `kv_meta["settings.ui_prefs"]` explicitly enables `computerUseEnabled`.
@@ -514,11 +499,26 @@ mod tests {
                 .is_err()
         );
         assert!(parse_action(&json!({"action": "type", "text": "hi\x07"})).is_err());
-        assert!(parse_action(&json!({"action": "key", "key": "Ctrl+C"})).is_ok());
+        assert_eq!(
+            parse_action(&json!({"action": "key", "key": " Ctrl+C "}))?,
+            ComputerUseAction::Key {
+                key: "Ctrl+C".to_owned()
+            }
+        );
+        assert!(parse_action(&json!({"action": "key", "key": "   "})).is_err());
         assert!(
             parse_action(&json!({"action": "key", "key": "a".repeat(MAX_KEY_LEN + 1)})).is_err()
         );
         assert!(parse_action(&json!({"action": "key", "key": "Ctrl C"})).is_err());
+        assert_eq!(
+            parse_action(&json!({"action": "scroll", "x": 10, "y": 10, "delta_y": -120}))?,
+            ComputerUseAction::Scroll {
+                x: 10,
+                y: 10,
+                delta_x: 0,
+                delta_y: -120,
+            }
+        );
         assert!(
             parse_action(&json!({"action": "scroll", "x": 10, "y": 10, "delta_y": 99_999}))
                 .is_err()

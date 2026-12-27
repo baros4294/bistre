@@ -150,11 +150,12 @@ InlineSpan _buildLatexSpan(
   required bool renderMath,
 }) {
   if (!renderMath) {
-    return TextSpan(text: '\$${run.text}\$', style: style);
+    return TextSpan(text: _isolateLtr(l10n, '\$${run.text}\$'), style: style);
   }
   unawaited(LazyFontGate.math.ensureLoaded());
+  final rendered = MathFolioView.renderInlineUnicode(run.text);
   return TextSpan(
-    text: MathFolioView.renderInlineUnicode(run.text),
+    text: _isolateLtr(l10n, rendered),
     semanticsLabel: l10n == null
         ? null
         : MathFolioView.renderInlineSpoken(run.text, l10n),
@@ -192,7 +193,12 @@ InlineSpan _buildLinkRunSpan(
       ),
     );
   }
-  final linkStyle = style.copyWith(color: theme.accentBrass);
+  final restingInk = theme.reducedEffects
+      ? theme.inkPrimary
+      : BistreAccentOption.readableInk(theme.accentBrass, [
+          theme.bgCanvas,
+        ], theme.inkPrimary);
+  final linkStyle = style.copyWith(color: restingInk);
   final isUrlLabel =
       run.text.startsWith('http://') || run.text.startsWith('https://');
   final label = isUrlLabel
@@ -207,6 +213,7 @@ InlineSpan _buildLinkRunSpan(
       url: url,
       semanticsLabel: trimmed.isNotEmpty ? run.text : url,
       linkStyle: linkStyle,
+      isUrlLabel: isUrlLabel,
       childSpans: childSpans,
       onOpenLink: onOpenLink,
     ),
@@ -263,12 +270,14 @@ class _EditorialInlineLink extends StatefulWidget {
     required this.url,
     required this.semanticsLabel,
     required this.linkStyle,
+    required this.isUrlLabel,
     required this.childSpans,
     required this.onOpenLink,
   });
 
   final String url, semanticsLabel;
   final TextStyle linkStyle;
+  final bool isUrlLabel;
   final List<InlineSpan> childSpans;
   final ValueChanged<String> onOpenLink;
 
@@ -284,15 +293,19 @@ class _EditorialInlineLinkState extends State<_EditorialInlineLink> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final active = _hovered || _focused;
+    final activeInk = theme.reducedEffects
+        ? theme.inkPrimary
+        : BistreAccentOption.readableInk(theme.accentWax, [
+            theme.bgCanvas,
+          ], theme.inkPrimary);
+    final restingInk = widget.linkStyle.color ?? theme.accentBrass;
     final underlineColor = active
-        ? theme.accentWax
+        ? activeInk
         : (theme.reducedEffects
-              ? theme.accentBrass
-              : theme.accentBrass.withValues(
-                  alpha: theme.isDark ? 0.48 : 0.40,
-                ));
+              ? theme.borderControl
+              : restingInk.withValues(alpha: theme.isDark ? 0.48 : 0.40));
     final textStyle = active
-        ? widget.linkStyle.copyWith(color: theme.accentWax)
+        ? widget.linkStyle.copyWith(color: activeInk)
         : widget.linkStyle;
     final spans = active
         ? [
@@ -300,7 +313,7 @@ class _EditorialInlineLinkState extends State<_EditorialInlineLink> {
               if (span is TextSpan)
                 TextSpan(
                   text: span.text,
-                  style: span.style?.copyWith(color: theme.accentWax),
+                  style: span.style?.copyWith(color: activeInk),
                   children: span.children,
                 )
               else
@@ -337,7 +350,14 @@ class _EditorialInlineLinkState extends State<_EditorialInlineLink> {
                 ),
               ),
             ),
-            child: Text.rich(TextSpan(style: textStyle, children: spans)),
+            child: Text.rich(
+              TextSpan(style: textStyle, children: spans),
+              maxLines: widget.isUrlLabel ? 1 : null,
+              overflow: widget.isUrlLabel
+                  ? TextOverflow.ellipsis
+                  : TextOverflow.clip,
+              softWrap: !widget.isUrlLabel,
+            ),
           ),
         ),
       ),

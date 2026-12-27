@@ -22,11 +22,13 @@ class MathFolioView extends StatelessWidget {
     required this.latex,
     required this.onCopyLatex,
     this.displayMode = true,
+    this.reduceMotionOverride = false,
   });
 
   final String latex;
   final ValueChanged<String> onCopyLatex;
   final bool displayMode;
+  final bool reduceMotionOverride;
 
   /// Hard caps guarding against exponential/pathological TeX AST blowups (`3D D2-04`).
   static const int maxAstNodes = kMaxMathAstNodes,
@@ -59,6 +61,13 @@ class MathFolioView extends StatelessWidget {
         final theme = BistreTheme.of(context);
         final l10n = BistreLocalizations.of(context);
         final baseSize = theme.typography.baseFontSizePx;
+        final plateBg = theme.reducedEffects
+            ? theme.bgSurface
+            : theme.recessedSurfaceOn(
+                theme.bgCanvas,
+                lightDepth: 0.038,
+                darkDepth: 0.28,
+              );
         final mathStyle = TextStyle(
           fontFamily: LazyFontGate.math.isLoaded
               ? LazyFontGate.math.family
@@ -67,32 +76,169 @@ class MathFolioView extends StatelessWidget {
           height: 1.35,
           color: theme.inkPrimary,
         );
+        final barColor = theme.reducedEffects
+            ? theme.inkPrimary
+            : BistreAccentOption.readableInk(theme.inkSecondary, [
+                displayMode ? plateBg : theme.bgCanvas,
+              ], theme.inkPrimary);
 
-        final nodes = _parseMathNodes(latex.trim());
+        final trimmed = latex.trim();
+        final nodes = _parseMathNodes(trimmed);
+        final formula = nodes.isEmpty
+            ? Text(trimmed, style: mathStyle)
+            : _buildMathExpr(nodes, mathStyle, barColor);
         final rendered = Semantics(
           container: true,
           label: serializeMathAstToSpoken(nodes, l10n),
           excludeSemantics: true,
           child: Directionality(
             textDirection: TextDirection.ltr,
-            child: _buildMathExpr(nodes, mathStyle, theme.inkSecondary),
+            child: formula,
           ),
         );
 
         if (!displayMode) return rendered;
 
-        final plateBg = theme.reducedEffects
-            ? theme.bgSurface
-            : BistreHsv.blendOver(
-                theme.bgSurface.withValues(alpha: theme.isDark ? 0.32 : 0.36),
-                theme.bgCanvas,
-              );
-        final ruleColor = theme.reducedEffects
-            ? theme.borderControl
-            : theme.borderHairline;
-        return DecoratedBox(
+        return _MathDisplayPlate(
+          plateBg: plateBg,
+          latex: latex,
+          onCopyLatex: onCopyLatex,
+          reduceMotionOverride: reduceMotionOverride,
+          formula: rendered,
+        );
+      },
+    );
+  }
+}
+
+class _MathDisplayPlate extends StatefulWidget {
+  const _MathDisplayPlate({
+    required this.plateBg,
+    required this.latex,
+    required this.onCopyLatex,
+    required this.reduceMotionOverride,
+    required this.formula,
+  });
+
+  final Color plateBg;
+  final String latex;
+  final ValueChanged<String> onCopyLatex;
+  final bool reduceMotionOverride;
+  final Widget formula;
+
+  @override
+  State<_MathDisplayPlate> createState() => _MathDisplayPlateState();
+}
+
+class _MathDisplayPlateState extends State<_MathDisplayPlate>
+    with SingleTickerProviderStateMixin {
+  bool _hovered = false, _hasFocusWithin = false, _copied = false;
+  AnimationController? _fade;
+  CurvedAnimation? _curve;
+
+  bool _isReduced(BuildContext context) => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
+
+  void _syncReveal(bool visible) {
+    final target = visible ? 1.0 : 0.0;
+    if (_isReduced(context)) {
+      if (_fade != null) {
+        _fade!
+          ..stop()
+          ..value = target;
+      }
+      return;
+    }
+    var ctrl = _fade;
+    if (ctrl == null) {
+      ctrl = _fade = AnimationController(
+        vsync: this,
+        value: visible ? 0.0 : 1.0,
+      )..addListener(() => mounted ? setState(() {}) : null);
+      _curve = CurvedAnimation(
+        parent: ctrl,
+        curve: BistreMotion.easeOut,
+        reverseCurve: BistreMotion.easeIn,
+      );
+    }
+    ctrl
+      ..duration = BistreMotion.micro
+      ..reverseDuration = BistreMotion.leaving;
+    unawaited(visible ? ctrl.forward() : ctrl.reverse());
+  }
+
+  @override
+  void dispose() {
+    _curve?.dispose();
+    _fade?.dispose();
+    super.dispose();
+  }
+
+  void _updateState(VoidCallback fn, bool phone) {
+    final prev = phone || _hovered || _hasFocusWithin || _copied;
+    setState(fn);
+    final next = phone || _hovered || _hasFocusWithin || _copied;
+    if (prev != next) _syncReveal(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final phone = isPhoneWidth(context);
+    final ruleColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final copyInk = theme.reducedEffects
+        ? theme.inkPrimary
+        : BistreAccentOption.readableInk(theme.inkMuted, [
+            widget.plateBg,
+          ], theme.inkPrimary);
+    final revealCopy = phone || _hovered || _hasFocusWithin || _copied;
+    final reduced = _isReduced(context);
+    final endInset = phone ? 44.0 : 20.0;
+    final revealT = reduced
+        ? (revealCopy ? 1.0 : 0.0)
+        : (_curve?.value ?? (revealCopy ? 1.0 : 0.0));
+    final effectiveCopyInk = copyInk.withValues(alpha: copyInk.a * revealT);
+    final copyAction = BistreCopyIconButton(
+      key: const Key('math_copy_latex'),
+      dimension: phone ? 30 : 26,
+      color: effectiveCopyInk,
+      copiedColor: theme.statusOk,
+      deferChrome: true,
+      semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
+      copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+      onCopiedChanged: (v) {
+        if (_copied != v && mounted) {
+          _updateState(() => _copied = v, phone);
+        }
+      },
+      onCopy: () => widget.onCopyLatex(widget.latex),
+    );
+
+    return MouseRegion(
+      onEnter: (_) {
+        if (!_hovered) _updateState(() => _hovered = true, phone);
+      },
+      onExit: (_) {
+        if (_hovered) _updateState(() => _hovered = false, phone);
+      },
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        includeSemantics: false,
+        onFocusChange: (focused) {
+          if (_hasFocusWithin != focused) {
+            _updateState(() => _hasFocusWithin = focused, phone);
+          }
+        },
+        child: DecoratedBox(
+          key: const Key('math_display_plate'),
           decoration: BoxDecoration(
-            color: plateBg,
+            color: widget.plateBg,
             border: Border(
               top: BorderSide(color: ruleColor),
               bottom: BorderSide(color: ruleColor),
@@ -103,20 +249,23 @@ class MathFolioView extends StatelessWidget {
               LayoutBuilder(
                 builder: (_, constraints) {
                   final minInnerWidth = constraints.maxWidth.isFinite
-                      ? math.max(0.0, constraints.maxWidth - 40.0)
+                      ? math.max(0.0, constraints.maxWidth - 20.0 - endInset)
                       : 0.0;
-                  return FocusableHorizontalScroller(
-                    fadeColor: plateBg,
-                    borderRadius: BistreRadius.tiny,
-                    padding: const EdgeInsetsDirectional.fromSTEB(
-                      20,
-                      22,
-                      20,
-                      22,
-                    ),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(minWidth: minInnerWidth),
-                      child: Center(child: rendered),
+                  return Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: FocusableHorizontalScroller(
+                      fadeColor: widget.plateBg,
+                      borderRadius: BistreRadius.tiny,
+                      padding: EdgeInsetsDirectional.fromSTEB(
+                        20,
+                        22,
+                        endInset,
+                        22,
+                      ),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minWidth: minInnerWidth),
+                        child: Center(child: widget.formula),
+                      ),
                     ),
                   );
                 },
@@ -124,22 +273,12 @@ class MathFolioView extends StatelessWidget {
               PositionedDirectional(
                 top: 6,
                 end: 6,
-                child: SelectionContainer.disabled(
-                  child: BistreCopyIconButton(
-                    dimension: 26,
-                    color: theme.inkMuted,
-                    copiedColor: theme.statusOk,
-                    deferChrome: true,
-                    semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
-                    copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                    onCopy: () => onCopyLatex(latex),
-                  ),
-                ),
+                child: SelectionContainer.disabled(child: copyAction),
               ),
             ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
@@ -440,17 +579,20 @@ String _renderInlineMath(String tex) {
     return inner.length <= 2 ? '√$inner' : '√($inner)';
   });
   out = substituteMathSymbols(out);
-  // Convert `^{...}` / `^x` and `_{...}` / `_x` to Unicode superscripts/subscripts when supported.
-  out = out.replaceAllMapped(_kTexSupPattern, (m) {
+  // Convert `^{...}` / `^x` and `_{...}` / `_x` to Unicode scripts when supported.
+  String applyScript(
+    String s,
+    RegExp pat,
+    String prefix,
+    String from,
+    String to,
+  ) => s.replaceAllMapped(pat, (m) {
     final body = m.group(1) ?? m.group(2) ?? '';
-    final mapped = _toUnicodeScript(body, _kSupFrom, _kSupTo);
-    return mapped ?? '^${m.group(1) != null ? '{$body}' : body}';
+    final mapped = _toUnicodeScript(body, from, to);
+    return mapped ?? '$prefix${m.group(1) != null ? '{$body}' : body}';
   });
-  out = out.replaceAllMapped(_kTexSubPattern, (m) {
-    final body = m.group(1) ?? m.group(2) ?? '';
-    final mapped = _toUnicodeScript(body, _kSubFrom, _kSubTo);
-    return mapped ?? '_${m.group(1) != null ? '{$body}' : body}';
-  });
+  out = applyScript(out, _kTexSupPattern, '^', _kSupFrom, _kSupTo);
+  out = applyScript(out, _kTexSubPattern, '_', _kSubFrom, _kSubTo);
   return out
       .replaceAll('{', '')
       .replaceAll('}', '')

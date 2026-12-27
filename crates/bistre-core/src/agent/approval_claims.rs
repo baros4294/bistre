@@ -54,13 +54,10 @@ pub(super) fn build_tool_scope(catalog: &ActiveToolCatalog) -> ToolScope {
             }
         }
     }
-    if (allowed.contains("read") || allowed.contains("glob")) && is_enabled("fs_list") {
-        allowed.insert("fs_list".to_owned());
-    }
     if (allowed.contains("write") || allowed.contains("edit")) && is_enabled("edit") {
-        for legacy in ["fs_write", "fs_multi_edit", "fs_move", "fs_delete"] {
-            if is_enabled(legacy) {
-                allowed.insert(legacy.to_owned());
+        for extra in ["fs_move", "fs_delete"] {
+            if is_enabled(extra) {
+                allowed.insert(extra.to_owned());
             }
         }
     }
@@ -179,9 +176,6 @@ pub(crate) const WORKSPACE_TOOL_PATH_KEYS: &[(&str, &[&str])] = &[
     ("read", FILE_PATH_KEYS),
     ("edit", FILE_PATH_KEYS),
     ("write", FILE_PATH_KEYS),
-    ("fs_list", FILE_PATH_KEYS),
-    ("fs_write", FILE_PATH_KEYS),
-    ("fs_multi_edit", FILE_PATH_KEYS),
     ("fs_delete", FILE_PATH_KEYS),
     ("grep", &["subpath"]),
     ("glob", &["pattern"]),

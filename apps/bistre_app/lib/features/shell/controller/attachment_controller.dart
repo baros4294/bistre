@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../../app/shell_notifiers.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../../platform/pasted_file_staging.dart';
 import 'folio_controller.dart';
 import 'kv_persistence_helper.dart';
@@ -69,7 +69,7 @@ class AttachmentController {
     required String filterLabel,
   }) async {
     final tid = _ts.activeThread?.id;
-    final p = await BistreDesktopHost.pickLocalFile(
+    final p = await BistreHostBridge.pickLocalFile(
       title: title,
       filterLabel: filterLabel,
       filterSpec: kComposerAttachmentFilterSpec,
@@ -87,7 +87,7 @@ class AttachmentController {
     return _folio.guardNullable<String>(() async {
       final copied = await _folio.runNonFatal(
         'clipboard_attachments',
-        BistreDesktopHost.clipboardAttachments,
+        BistreHostBridge.clipboardAttachments,
         null,
       );
       if (_ses.disposed) return null;

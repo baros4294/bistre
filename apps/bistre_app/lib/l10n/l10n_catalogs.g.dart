@@ -462,6 +462,8 @@ const List<String> kEnglishMessages = <String>[
   'No matches',
   'Retry',
   'Attach file',
+  'Discard',
+  'Draft resumed',
   'Connecting live voice...',
   '{speaker}: {text}',
   'Live',

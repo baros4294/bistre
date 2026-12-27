@@ -15,7 +15,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_helpers.dart';
+import '../shared/settings_helpers.dart';
 import 'app_skills_section.dart';
 import 'shared_memory_section.dart';
 import 'shared_schedule_section.dart';

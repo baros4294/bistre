@@ -13,8 +13,8 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../../studio/runs_dock_panel.dart';
 import '../feed/usage_details_pill.dart';
+import '../timeline/grounding_source_row.dart';
 
 export 'attachment_lightbox_viewer.dart'
     show

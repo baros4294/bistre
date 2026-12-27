@@ -4766,6 +4766,12 @@ pub fn parse_dom(raw: &str, bytes: &[u8]) {
         "crates/bistre-core/src/media/stt_billing/resolution.rs",
         "crates/bistre-core/src/steering.rs",
         "crates/bistre-core/src/tools/web_search.rs",
+        "crates/bistre-core/src/ota/ota_manifest.rs",
+        "crates/bistre-core/src/agent/agent_context/mod.rs",
+        "crates/bistre-protocol/src/run_machine/stream_stitch.rs",
+        "crates/bistre-protocol/src/export_format/mod.rs",
+        "crates/bistre-protocol/src/export.rs",
+        "crates/bistre-protocol/src/settings_ui/mutation_extra.rs",
     ] {
         let findings = lint_one(path, bad);
         let hits: Vec<&Finding> = findings

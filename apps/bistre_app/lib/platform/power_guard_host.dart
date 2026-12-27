@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 import '../l10n/l10n_keys.g.dart';
-import 'android_host_contract.dart';
+import 'host_channel.dart';
 import 'target_platform.dart';
 
 /// Live Android foreground-service and universal AOSP background-restriction state from `MainActivity`.
@@ -71,9 +71,7 @@ class AndroidAccessibilityStatus {
 /// Thin platform-channel shim coordinating Android `specialUse` FGS, universal AOSP power checks,
 /// Accessibility Phone use setup, and optional Termux command execution. Safe no-op on desktop/tests.
 abstract final class BistrePowerGuardHost {
-  static const _powerChannel = MethodChannel(
-    AndroidHostContract.powerGuardChannel,
-  );
+  static const _powerChannel = MethodChannel(kBistrePowerGuardChannelName);
   static const _termuxChannel = MethodChannel('dev.bistre.app/termux');
   static const _phoneUseChannel = MethodChannel('bistre/phone_use');
 
@@ -85,10 +83,8 @@ abstract final class BistrePowerGuardHost {
   static void attachPowerEventListener(void Function(String) onEvent) {
     if (!isAndroid) return;
     _powerChannel.setMethodCallHandler((call) async {
-      if (call.arguments
-          case {AndroidHostContract.powerEventKeyEvent: final String kind}
-          when call.method == AndroidHostContract.callbackPowerEvent &&
-              kind.isNotEmpty) {
+      if (call.arguments case {'event': final String kind}
+          when call.method == 'onPowerEvent' && kind.isNotEmpty) {
         onEvent(kind);
       }
     });
@@ -136,18 +132,14 @@ abstract final class BistrePowerGuardHost {
     bool needsMic = false,
     bool needsMediaPlayback = false,
     @visibleForTesting bool? isAndroidOverride,
-  }) => _invokePowerState(
-    AndroidHostContract.methodStartAgentService,
-    <String, Object?>{
-      AndroidHostContract.argActiveCount: activeCount,
-      AndroidHostContract.argSummary: summary,
-      AndroidHostContract.argHoldLocks: holdLocks,
-      AndroidHostContract.argKeepReady: keepReady,
-      AndroidHostContract.argNeedsMic: needsMic,
-      AndroidHostContract.argNeedsMediaPlayback: needsMediaPlayback,
-    },
-    isAndroidOverride,
-  );
+  }) => _invokePowerState('startAgentService', <String, Object?>{
+    'activeCount': activeCount,
+    'summary': summary,
+    'holdLocks': holdLocks,
+    'keepReady': keepReady,
+    'needsMic': needsMic,
+    'needsMediaPlayback': needsMediaPlayback,
+  }, isAndroidOverride);
 
   static Future<AndroidPowerState> stopAndroidAgentService() =>
       _invokePowerState('stopAgentService');

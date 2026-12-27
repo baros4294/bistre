@@ -1,5 +1,9 @@
 //! Validation and mutation handlers for non-projected/custom-UI settings fields.
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::schema::{SettingId, SettingMutation, SettingValue, UiPrefsRecord};
@@ -54,42 +58,51 @@ fn normalize_hex_color(raw: &str) -> BistreResult<String> {
     Ok(format!("#{}", stripped.to_ascii_uppercase()))
 }
 
+#[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(transparent)]
+struct BorrowedKey<'a>(#[serde(borrow)] Cow<'a, str>);
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum CustomThemeEntry<'a> {
+    Bool(bool),
+    Str(#[serde(borrow)] Cow<'a, str>),
+}
+
 fn apply_custom_theme_json(u: &mut UiPrefsRecord, raw: &str) -> BistreResult<()> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         u.extra.remove("customTheme");
         return Ok(());
     }
-    let parsed: Value =
+    let obj: BTreeMap<BorrowedKey<'_>, Option<CustomThemeEntry<'_>>> =
         serde_json::from_str(trimmed).map_err(|_| invalid("setting_invalid_custom_theme"))?;
-    let Some(obj) = parsed.as_object() else {
-        return Err(invalid("setting_invalid_custom_theme"));
-    };
     let mut normalized = Map::new();
     let mut auto_contrast = true;
     let mut token_count = 0usize;
     for (k, v) in obj {
-        if k == "autoContrast" {
-            let Some(b) = v.as_bool() else {
+        let key = k.0.as_ref();
+        if key == "autoContrast" {
+            let Some(CustomThemeEntry::Bool(b)) = v else {
                 return Err(invalid("setting_invalid_custom_theme"));
             };
             auto_contrast = b;
             continue;
         }
-        if !CUSTOM_THEME_TOKEN_KEYS.contains(&k.as_str()) {
+        if !CUSTOM_THEME_TOKEN_KEYS.contains(&key) {
             return Err(invalid("setting_invalid_custom_theme"));
         }
-        if v.is_null() {
+        let Some(entry) = v else {
             continue;
-        }
-        let Some(hex_str) = v.as_str() else {
+        };
+        let CustomThemeEntry::Str(hex_str) = entry else {
             return Err(invalid("setting_invalid_custom_theme"));
         };
         let clean = hex_str.trim();
         if clean.is_empty() {
             continue;
         }
-        normalized.insert(k.clone(), Value::String(normalize_hex_color(clean)?));
+        normalized.insert(k.0.into_owned(), Value::String(normalize_hex_color(clean)?));
         token_count += 1;
     }
     if token_count == 0 && auto_contrast {
@@ -152,15 +165,37 @@ fn parse_disabled_thinking_levels(raw: &str) -> BistreResult<Vec<String>> {
     Ok(out)
 }
 
+struct JsonObjectOnly;
+
+impl<'de> Deserialize<'de> for JsonObjectOnly {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ObjectOnlyVisitor;
+        impl<'de> serde::de::Visitor<'de> for ObjectOnlyVisitor {
+            type Value = JsonObjectOnly;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                while map
+                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                    .is_some()
+                {}
+                Ok(JsonObjectOnly)
+            }
+        }
+        deserializer.deserialize_map(ObjectOnlyVisitor)
+    }
+}
+
 fn validate_json_object_or_empty(raw: &str, detail: &'static str) -> BistreResult<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Ok(String::new());
     }
-    let parsed: Value = serde_json::from_str(trimmed).map_err(|_| invalid(detail))?;
-    if !parsed.is_object() {
-        return Err(invalid(detail));
-    }
+    serde_json::from_str::<JsonObjectOnly>(trimmed).map_err(|_| invalid(detail))?;
     Ok(trimmed.to_owned())
 }
 
@@ -210,4 +245,70 @@ pub(super) fn apply_extra_app_mutation(
         _ => return Ok(false),
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{apply_custom_theme_json, validate_json_object_or_empty};
+    use crate::settings_ui::schema::UiPrefsRecord;
+    use crate::{BistreResult, DiagnosticKey};
+
+    #[test]
+    fn validate_json_object_or_empty_accepts_objects_and_rejects_non_objects() -> BistreResult<()> {
+        assert_eq!(validate_json_object_or_empty("   ", "bad_obj")?, "");
+        assert_eq!(
+            validate_json_object_or_empty(r#" {"x":1,"nested":[true,null]} "#, "bad_obj")?,
+            r#"{"x":1,"nested":[true,null]}"#
+        );
+        for bad in ["[]", r#""str""#, "42", "true", "null", "{broken"] {
+            let err = validate_json_object_or_empty(bad, "bad_obj").err();
+            assert_eq!(
+                err.map(|e| (e.key, e.detail_code)),
+                Some((DiagnosticKey::InvalidInput, Some("bad_obj".to_owned())))
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn apply_custom_theme_json_validates_tokens_and_rejects_bad_shapes() {
+        let mut prefs = UiPrefsRecord::default();
+        assert!(
+            apply_custom_theme_json(
+                &mut prefs,
+                r#"{"bgCanvas":"aabbcc","inkPrimary":null,"autoContrast":false}"#
+            )
+            .is_ok()
+        );
+        let theme = prefs.extra.get("customTheme");
+        assert_eq!(
+            theme
+                .and_then(|v| v.get("bgCanvas"))
+                .and_then(serde_json::Value::as_str),
+            Some("#AABBCC")
+        );
+        assert_eq!(
+            theme
+                .and_then(|v| v.get("autoContrast"))
+                .and_then(serde_json::Value::as_bool),
+            Some(false)
+        );
+        for bad in [
+            "[]",
+            r##"{"unknown":"#112233"}"##,
+            r#"{"autoContrast":"yes"}"#,
+            r#"{"bgCanvas":123}"#,
+        ] {
+            let err = apply_custom_theme_json(&mut prefs, bad).err();
+            assert_eq!(
+                err.and_then(|e| e.detail_code).as_deref(),
+                Some("setting_invalid_custom_theme")
+            );
+        }
+        let bad_hex = apply_custom_theme_json(&mut prefs, r#"{"bgCanvas":"xyz"}"#).err();
+        assert_eq!(
+            bad_hex.and_then(|e| e.detail_code).as_deref(),
+            Some("setting_invalid_hex_color")
+        );
+    }
 }

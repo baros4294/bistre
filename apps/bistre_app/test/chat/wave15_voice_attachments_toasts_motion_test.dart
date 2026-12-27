@@ -61,7 +61,7 @@ void main() {
         expect(find.byKey(const Key('floating_voice_strip')), findsOneWidget);
         expect(find.byKey(const Key('voice_waveform_meter')), findsOneWidget);
         expect(find.byKey(const Key('voice_elapsed_timer')), findsOneWidget);
-        expect(find.text('0:00'), findsOneWidget);
+        expect(find.text('00:00'), findsOneWidget);
         expect(tester.takeException(), isNull);
 
         await tester.pumpWidget(
