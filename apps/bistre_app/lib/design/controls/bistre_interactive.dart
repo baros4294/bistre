@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
+import 'bistre_focus_ring.dart';
 import 'press_feedback.dart';
 
 /// Joins non-empty accessibility label segments with `", "`.
@@ -63,12 +64,29 @@ class BistreInteractive extends StatefulWidget {
 }
 
 class _BistreInteractiveState extends State<BistreInteractive> {
-  bool _hovered = false, _focused = false, _everFocused = false;
+  bool _hovered = false, _focused = false;
   late final Map<Type, Action<Intent>> _actions = <Type, Action<Intent>>{
     ActivateIntent: CallbackAction<ActivateIntent>(
       onInvoke: (_) => _activate(),
     ),
   };
+
+  @override
+  void initState() {
+    super.initState();
+    BistreFocusModality.ensureInitialized();
+    BistreFocusModality.pointerSuppressed.addListener(_onModalityChanged);
+  }
+
+  @override
+  void dispose() {
+    BistreFocusModality.pointerSuppressed.removeListener(_onModalityChanged);
+    super.dispose();
+  }
+
+  void _onModalityChanged() {
+    if (_focused && mounted) setState(() {});
+  }
 
   Null _activate() {
     if (widget.enabled) widget.onTap?.call();
@@ -82,36 +100,30 @@ class _BistreInteractiveState extends State<BistreInteractive> {
 
   void _onFocus(bool value) {
     if (_focused != value) {
-      setState(() {
-        _focused = value;
-        if (value) _everFocused = true;
-      });
+      setState(() => _focused = value);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final active = widget.enabled && widget.onTap != null;
-    final focused = _focused && active;
+    final focused = _focused && active && !BistreFocusModality.isSuppressed;
     Widget content = widget.builder(context, _hovered && active, focused);
-    if (widget.showDefaultFocusRing && (_everFocused || focused)) {
-      final theme = BistreTheme.of(context);
-      content = EaseDecoration(
-        position: DecorationPosition.foreground,
-        decoration: bistreBox(
-          radius: BistreRadius.circular(widget.focusBorderRadius),
-          borderColor: focused
-              ? theme.accentBrass
-              : theme.accentBrass.withValues(alpha: 0),
-          borderWidth: 2,
-        ),
+    if (widget.showDefaultFocusRing) {
+      content = BistreFocusRing(
+        focused: focused,
+        borderRadius: BistreRadius.circular(widget.focusBorderRadius),
         child: content,
       );
     }
-    Widget child = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: active ? _activate : null,
-      child: content,
+    Widget child = Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => BistreFocusModality.markPointer(),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: active ? _activate : null,
+        child: content,
+      ),
     );
     if (SelectionContainer.maybeOf(context) != null) {
       child = DefaultSelectionStyle.merge(
@@ -157,7 +169,7 @@ class _BistreInteractiveState extends State<BistreInteractive> {
   }
 }
 
-/// Tappable, keyboard-focusable area (Enter/Space) with a keyboard-only brass focus ring.
+/// Tappable, keyboard-focusable area (Enter/Space) with a keyboard-only WCAG 2.2 AA focus ring.
 class PressableArea extends StatelessWidget {
   const PressableArea({
     super.key,
@@ -181,27 +193,20 @@ class PressableArea extends StatelessWidget {
   final FocusNode? focusNode;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return BistreInteractive(
-      link: link,
-      focusNode: focusNode,
-      onTap: onPressed,
-      semanticsLabel: label,
-      expanded: expanded,
-      selected: selected,
-      excludeSemantics: excludeSemantics,
-      showDefaultFocusRing: false,
-      pressScale: 1.0,
-      builder: (_, _, focused) => DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: bistreBox(
-          radius: borderRadius,
-          borderColor: focused ? theme.accentBrass : null,
-          borderWidth: 2,
-        ),
-        child: child,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => BistreInteractive(
+    link: link,
+    focusNode: focusNode,
+    onTap: onPressed,
+    semanticsLabel: label,
+    expanded: expanded,
+    selected: selected,
+    excludeSemantics: excludeSemantics,
+    showDefaultFocusRing: false,
+    pressScale: 1.0,
+    builder: (_, _, focused) => BistreFocusRing(
+      focused: focused,
+      borderRadius: borderRadius,
+      child: child,
+    ),
+  );
 }

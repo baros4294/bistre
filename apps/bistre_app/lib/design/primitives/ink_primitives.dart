@@ -1,5 +1,6 @@
 /// Thin barrel re-exporting Bistre's 10 Ink primitives and companion helpers.
 export '../controls/bistre_interactive.dart' show joinSemanticsLabel;
+export 'bistre_keycap.dart' show BistreKeycap, BistreKeycapGroup;
 export 'bistre_panel_header.dart' show BistrePanelHeader;
 export 'engraved_button.dart' show EngravedButton;
 export 'engraved_icon.dart' show BistreIconTintScope, EngravedIcon;
