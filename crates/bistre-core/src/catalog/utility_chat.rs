@@ -276,7 +276,7 @@ impl InProcessEngine {
         if text.is_empty() || text.chars().count() > MAX_EDITED_REPLY_CHARS {
             return Err(invalid("edited_reply_length"));
         }
-        self.stop_previous_run(&thread_id).await;
+        self.stop_previous_run(&thread_id).await?;
         let edited_text = text.to_owned();
         let node = off_worker(&self.storage, move |s| {
             persist_edited_reply(s, thread_id, &node_id, edited_text)

@@ -330,7 +330,7 @@ fn reconcile_runs_filtered(
             RunStatus::WaitingApproval | RunStatus::IndeterminateHalt
         ) || (scope == ReconcileScope::NetworkRestore && run.status == RunStatus::Running)
             || (scope.skip_waiting_for_tasks() && run.status == RunStatus::WaitingForTasks)
-            || (scope == ReconcileScope::LiveWake && live_worker_threads.contains(&run.thread_id))
+            || live_worker_threads.contains(&run.thread_id)
         {
             continue;
         }
