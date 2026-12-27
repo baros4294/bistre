@@ -1,3 +1,4 @@
+import '../audio/wave59_audio_accessibility_scrubbing_test.dart' as s35;
 import '../chat/chat_composer_inputs_test.dart' as s05;
 import '../chat/chat_metrics_grounding_test.dart' as s04;
 import '../chat/chat_voice_media_test.dart' as s03;
@@ -73,6 +74,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ),
   ShardSuite('search/wave49_search_typography_test.dart', s33.main),
   ShardSuite('chat/wave44_chat_reading_stream_vsync_test.dart', s34.main),
+  ShardSuite('audio/wave59_audio_accessibility_scrubbing_test.dart', s35.main),
 ];
 
 void main() => runShard(shard2Suites);
