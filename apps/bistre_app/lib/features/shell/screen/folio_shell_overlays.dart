@@ -10,7 +10,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/overlays/chat_overlays.dart';
 import '../../chat/overlays/turn_rewind_overlay.dart';
-import '../../settings/shell/settings_helpers.dart' show rebindListenable;
+import '../../settings/shared/settings_helpers.dart' show rebindListenable;
 import '../../studio/runs_dock_panel.dart';
 import '../../subagents/subagent_live_drawer.dart';
 import '../../subagents/subagent_overlay_coordinator.dart';

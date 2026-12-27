@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show PaintingBinding;
 
-import 'android_host_contract.dart';
-import 'desktop_host.dart';
+import 'host_bridge.dart';
+import 'host_channel.dart';
 import 'target_platform.dart';
 
 /// Hosts with less physical memory than this run in low-memory mode (Spec 11 §3).
@@ -78,7 +78,7 @@ Future<bool> detectLowMemoryHost() async {
       return lowRam || (total > 0 && total < kLowMemoryThresholdBytes);
     }
     if (kTargetIsWindows) {
-      final total = await BistreDesktopHost.totalMemoryBytes();
+      final total = await BistreHostBridge.totalMemoryBytes();
       return total > 0 && total < kLowMemoryThresholdBytes;
     }
     if (kTargetIsLinux) {

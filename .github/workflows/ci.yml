@@ -2061,14 +2061,16 @@ jobs:
             set -euo pipefail
             cd apps/bistre_app
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-              flutter build linux --release --no-pub --analyze-size --dart-define=BISTRE_TARGET_PLATFORM=linux
-              flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info --dart-define=BISTRE_TARGET_PLATFORM=linux
-              rm -f build/linux/x64/release/bundle/data/flutter_assets/shaders/ink_sparkle.frag \
+              flutter build linux --release --no-pub --analyze-size -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=linux
+              flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=linux --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false
+              rm -f build/linux/x64/release/bundle/data/flutter_assets/NOTICES.Z \
+                    build/linux/x64/release/bundle/data/flutter_assets/shaders/ink_sparkle.frag \
                     build/linux/x64/release/bundle/data/flutter_assets/shaders/stretch_effect.frag
             else
-              flutter build windows --release --no-pub --analyze-size --dart-define=BISTRE_TARGET_PLATFORM=windows
-              flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info --dart-define=BISTRE_TARGET_PLATFORM=windows
-              rm -f build/windows/x64/runner/Release/data/flutter_assets/shaders/ink_sparkle.frag \
+              flutter build windows --release --no-pub --analyze-size -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=windows
+              flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=windows --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false
+              rm -f build/windows/x64/runner/Release/data/flutter_assets/NOTICES.Z \
+                    build/windows/x64/runner/Release/data/flutter_assets/shaders/ink_sparkle.frag \
                     build/windows/x64/runner/Release/data/flutter_assets/shaders/stretch_effect.frag
             fi
           ) >"$flutter_log" 2>&1 &
@@ -2300,11 +2302,11 @@ jobs:
             run_gate "Desktop Cold-Start & Idle RSS" "just perf" \
               "Measure Linux cold-start & idle RSS (release)" yes \
               xvfb-run -a "$tool_bin" perf --mode release
-            # Measure Dart VM idle heap on the real `lib/main.dart` profile bundle before
+            # Measure Dart VM idle heap on the real `lib/main_desktop.dart` profile bundle before
             # `flutter drive` overwrites `build/linux/x64/profile/bundle` with its test entrypoint.
-            run_gate "Flutter Linux Profile Build" "cd apps/bistre_app && flutter build linux --profile --no-pub" \
+            run_gate "Flutter Linux Profile Build" "cd apps/bistre_app && flutter build linux --profile --no-pub -t lib/main_desktop.dart" \
               "Build Linux profile bundle" no \
-              bash -c 'cd apps/bistre_app && flutter build linux --profile --no-pub && mkdir -p build/linux/x64/profile/bundle/lib && cp -f ../../target/release/libbistre_ffi.so build/linux/x64/profile/bundle/lib/libbistre_ffi.so && cp -f ../../target/release/bistre-daemon build/linux/x64/profile/bundle/bistre-daemon && chmod 0755 build/linux/x64/profile/bundle/bistre-daemon'
+              bash -c 'cd apps/bistre_app && flutter build linux --profile --no-pub -t lib/main_desktop.dart && mkdir -p build/linux/x64/profile/bundle/lib && cp -f ../../target/release/libbistre_ffi.so build/linux/x64/profile/bundle/lib/libbistre_ffi.so && cp -f ../../target/release/bistre-daemon build/linux/x64/profile/bundle/bistre-daemon && chmod 0755 build/linux/x64/profile/bundle/bistre-daemon'
             run_gate "Dart VM Idle Heap (profile)" "just perf" \
               "Verify Linux Dart VM idle heap budget (profile)" yes \
               xvfb-run -a "$tool_bin" perf --mode profile
@@ -2318,9 +2320,9 @@ jobs:
             run_gate "Desktop Cold-Start & Idle RSS" "just perf" \
               "Measure Windows cold-start & idle RSS (release)" yes \
               "$tool_bin" perf --mode release
-            run_gate "Flutter Windows Profile Build" "cd apps/bistre_app && flutter build windows --profile --no-pub" \
+            run_gate "Flutter Windows Profile Build" "cd apps/bistre_app && flutter build windows --profile --no-pub -t lib/main_desktop.dart" \
               "Build Windows profile bundle" no \
-              bash -c 'cd apps/bistre_app && flutter build windows --profile --no-pub && cp -f ../../target/release/bistre_ffi.dll build/windows/x64/runner/Profile/bistre_ffi.dll && cp -f ../../target/release/bistre-daemon.exe build/windows/x64/runner/Profile/bistre-daemon.exe'
+              bash -c 'cd apps/bistre_app && flutter build windows --profile --no-pub -t lib/main_desktop.dart && cp -f ../../target/release/bistre_ffi.dll build/windows/x64/runner/Profile/bistre_ffi.dll && cp -f ../../target/release/bistre-daemon.exe build/windows/x64/runner/Profile/bistre-daemon.exe'
             run_gate "Dart VM Idle Heap (profile)" "just perf" \
               "Verify Windows Dart VM idle heap budget (profile)" yes \
               "$tool_bin" perf --mode profile
@@ -2473,8 +2475,8 @@ jobs:
           (
             set -euo pipefail
             bash ../../.github/scripts/build-android-ffi.sh arm64-v8a
-            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --analyze-size --dart-define=BISTRE_TARGET_PLATFORM=android
-            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info --dart-define=BISTRE_TARGET_PLATFORM=android
+            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --analyze-size -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android
+            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false
           ) 2>&1 | tee "$log_tmp"
           rc="${PIPESTATUS[0]}"
           set -e
@@ -2743,7 +2745,7 @@ jobs:
           (
             set -euo pipefail
             bash ../../.github/scripts/build-android-ffi.sh x86_64
-            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --obfuscate --split-debug-info=build/debug-info-x64 --dart-define=BISTRE_TARGET_PLATFORM=android
+            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --obfuscate --split-debug-info=build/debug-info-x64 -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false
             if [ "${COLOREDBOX_FLOOR_CACHE_HIT:-}" = "true" ] && [ -s "${ci_dir}/coloredbox-floor-x86_64-release.apk" ]; then
               echo "Using cached ColoredBox floor APK: ${ci_dir}/coloredbox-floor-x86_64-release.apk"
             else

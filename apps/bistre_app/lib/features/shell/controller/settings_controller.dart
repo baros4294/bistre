@@ -7,7 +7,7 @@ import 'package:flutter/scheduler.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../../platform/pasted_file_staging.dart';
 import '../../chat/composer/media_options_control.dart';
 import 'folio_controller.dart';
@@ -91,12 +91,16 @@ abstract class SettingsControllerBase {
           await folio.onLocaleSynced?.call(result.settings.locale);
         }
         if (prefs.uiPrefs.runOnStartup != prevUi.runOnStartup) {
-          unawaited(BistreDesktopHost.setAutoStart(prefs.uiPrefs.runOnStartup));
+          final desktop = BistreHostBridge.desktop;
+          if (desktop != null) {
+            unawaited(desktop.setAutoStart(prefs.uiPrefs.runOnStartup));
+          }
         }
         if (prefs.uiPrefs.systemTrayEnabled != prevUi.systemTrayEnabled) {
-          unawaited(
-            BistreDesktopHost.setTrayEnabled(prefs.uiPrefs.systemTrayEnabled),
-          );
+          final desktop = BistreHostBridge.desktop;
+          if (desktop != null) {
+            unawaited(desktop.setTrayEnabled(prefs.uiPrefs.systemTrayEnabled));
+          }
         }
         if (prefs.settingsOpen) folio.clearSettingsDiagnostic();
         if (!quiet) folio.showToast(L10nKey.toastSettingsSaved);
@@ -310,11 +314,12 @@ abstract class SettingsControllerBase {
       }
       final limit = int.tryParse(rawLimit ?? '') ?? 0;
       prefs.historyMessageLimit = kHistoryLimits.contains(limit) ? limit : 0;
-      if (prefs.uiPrefs.systemTrayEnabled) {
-        unawaited(BistreDesktopHost.setTrayEnabled(true));
+      final desktop = BistreHostBridge.desktop;
+      if (desktop != null && prefs.uiPrefs.systemTrayEnabled) {
+        unawaited(desktop.setTrayEnabled(true));
       }
-      if (prefs.uiPrefs.runOnStartup) {
-        unawaited(BistreDesktopHost.setAutoStart(true));
+      if (desktop != null && prefs.uiPrefs.runOnStartup) {
+        unawaited(desktop.setAutoStart(true));
       }
       if (decodeKvJsonMap(rawMedia) case final m?) {
         prefs.mediaOptions = MediaOptions.fromWireMap(m);

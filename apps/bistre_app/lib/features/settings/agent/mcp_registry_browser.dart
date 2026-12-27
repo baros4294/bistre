@@ -9,7 +9,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_rows.dart' show SettingsInputActionBar;
+import '../shared/settings_rows.dart' show SettingsInputActionBar;
 
 /// Search of the public MCP Registry inside the MCP servers card. Core leaves out servers
 /// Bistre cannot run as listed; a server added here starts turned off.

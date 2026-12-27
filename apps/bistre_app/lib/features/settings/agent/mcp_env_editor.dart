@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
@@ -11,26 +10,12 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_helpers.dart' show SettingsTextFields;
+import '../../shell/controller/mcp_permission_helpers.dart'
+    show updateMcpServerConfig;
+import '../shared/settings_helpers.dart' show SettingsTextFields;
 
-/// Persists an updated MCP server record via `agent.mcp_servers`, letting core seal any
-/// submitted `env` values into `LocalSecretVault` while stripping plaintext values from heap.
-Future<void> updateMcpServerConfig(
-  FolioController ctrl,
-  EngineMcpServerConfig updated, {
-  bool quiet = false,
-}) => ctrl.guardVoid(() async {
-  List<EngineMcpServerConfig> replace(EngineMcpServerConfig item) => [
-    for (final s in ctrl.catalog.mcpServers) s.id == updated.id ? item : s,
-  ];
-  await ctrl.gateway.setKvMeta(
-    'agent.mcp_servers',
-    jsonEncode([for (final s in replace(updated)) s.toWireMap()]),
-  );
-  ctrl.catalog.mcpServers = replace(updated.withoutPlaintextEnv());
-  if (!quiet) ctrl.showToast(L10nKey.toastSettingsSaved);
-  ctrl.notify();
-});
+export '../../shell/controller/mcp_permission_helpers.dart'
+    show updateMcpServerConfig;
 
 /// Per-server stdio environment variable configuration editor for an MCP server.
 /// Values are masked on entry and sealed into the OS vault by core on save.

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../../../bridge/bistre_engine.dart' show EngineProviderModel;
+import '../../../bridge/wire_map_helpers.dart';
 import '../../chat/composer/thinking_control.dart';
 
 export '../../../bridge/default_models_config.dart';
@@ -39,16 +40,15 @@ class ModelConfigOverride {
 
   static ModelConfigOverride fromWireMap(Map<String, Object?> m) =>
       ModelConfigOverride(
-        contextLimit: (m['contextLimit'] as num?)?.toInt() ?? 128000,
-        maxOutputTokens: (m['maxOutputTokens'] as num?)?.toInt() ?? 8192,
-        inputPerMillion: m['inputPerMillion'] as String? ?? '',
-        outputPerMillion: m['outputPerMillion'] as String? ?? '',
-        cacheReadPerMillion: m['cacheReadPerMillion'] as String? ?? '',
-        cacheWritePerMillion: m['cacheWritePerMillion'] as String? ?? '',
-        cacheWriteLongPerMillion:
-            m['cacheWriteLongPerMillion'] as String? ?? '',
-        reasoningPerMillion: m['reasoningPerMillion'] as String? ?? '',
-        outputKind: m['outputKind'] as String? ?? '',
+        contextLimit: wireInt(m['contextLimit'], 128000),
+        maxOutputTokens: wireInt(m['maxOutputTokens'], 8192),
+        inputPerMillion: wireStr(m['inputPerMillion']),
+        outputPerMillion: wireStr(m['outputPerMillion']),
+        cacheReadPerMillion: wireStr(m['cacheReadPerMillion']),
+        cacheWritePerMillion: wireStr(m['cacheWritePerMillion']),
+        cacheWriteLongPerMillion: wireStr(m['cacheWriteLongPerMillion']),
+        reasoningPerMillion: wireStr(m['reasoningPerMillion']),
+        outputKind: wireStr(m['outputKind']),
       );
 }
 
@@ -149,21 +149,21 @@ class ProviderAdvancedConfig {
             ),
     };
     return ProviderAdvancedConfig(
-      customDialect: m['customDialect'] as String? ?? 'openai_chat',
-      endpointPathOverride: m['endpointPathOverride'] as String? ?? '',
-      authHeaderMode: m['authHeaderMode'] as String? ?? 'native',
-      autoFetchModels: m['autoFetchModels'] as bool? ?? true,
-      useStatefulChaining: m['useStatefulChaining'] as bool? ?? false,
-      useLegacyFallback: m['useLegacyFallback'] as bool? ?? true,
+      customDialect: wireStr(m['customDialect'], 'openai_chat'),
+      endpointPathOverride: wireStr(m['endpointPathOverride']),
+      authHeaderMode: wireStr(m['authHeaderMode'], 'native'),
+      autoFetchModels: wireBool(m['autoFetchModels'], true),
+      useStatefulChaining: wireBool(m['useStatefulChaining']),
+      useLegacyFallback: wireBool(m['useLegacyFallback'], true),
       defaultThinkingEffort: normalizeThinkingValue(
-        m['defaultThinkingEffort'] as String? ?? 'adaptive',
+        wireStr(m['defaultThinkingEffort'], 'adaptive'),
       ),
-      anthropicCache1h: m['anthropicCache1h'] as bool? ?? false,
-      enableServerCompaction: m['enableServerCompaction'] as bool? ?? true,
-      providerTools: m['providerTools'] as bool? ?? false,
-      paidProviderTools: m['paidProviderTools'] as bool? ?? false,
-      serviceTier: m['serviceTier'] as String? ?? 'auto',
-      backgroundLongDecode: m['backgroundLongDecode'] as bool? ?? false,
+      anthropicCache1h: wireBool(m['anthropicCache1h']),
+      enableServerCompaction: wireBool(m['enableServerCompaction'], true),
+      providerTools: wireBool(m['providerTools']),
+      paidProviderTools: wireBool(m['paidProviderTools']),
+      serviceTier: wireStr(m['serviceTier'], 'auto'),
+      backgroundLongDecode: wireBool(m['backgroundLongDecode']),
       modelOverrides: models,
     );
   }

@@ -47,9 +47,11 @@ class ForbidSyncIoInFeaturesRule extends AnalysisRule {
   /// `lib/features/**` has ZERO allowlisted files.
   static const Set<String> _pre2eSyncIoAllowlist = <String>{
     'apps/bistre_app/lib/design/primitives/bistre_icons.dart',
+    'apps/bistre_app/lib/app/bistre_app_bootstrap.dart',
     'apps/bistre_app/lib/main.dart',
     'apps/bistre_app/lib/platform/crash_recorder.dart',
     'apps/bistre_app/lib/platform/desktop_host.dart',
+    'apps/bistre_app/lib/platform/host_bridge.dart',
     'apps/bistre_app/lib/platform/host_memory.dart',
   };
 

@@ -340,12 +340,14 @@ jobs:
               bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
             fi
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-              flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info --dart-define=BISTRE_TARGET_PLATFORM=linux
-              rm -f build/linux/x64/release/bundle/data/flutter_assets/shaders/ink_sparkle.frag \
+              flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=linux --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false
+              rm -f build/linux/x64/release/bundle/data/flutter_assets/NOTICES.Z \
+                    build/linux/x64/release/bundle/data/flutter_assets/shaders/ink_sparkle.frag \
                     build/linux/x64/release/bundle/data/flutter_assets/shaders/stretch_effect.frag
             else
-              flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info --dart-define=BISTRE_TARGET_PLATFORM=windows
-              rm -f build/windows/x64/runner/Release/data/flutter_assets/shaders/ink_sparkle.frag \
+              flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=windows --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false
+              rm -f build/windows/x64/runner/Release/data/flutter_assets/NOTICES.Z \
+                    build/windows/x64/runner/Release/data/flutter_assets/shaders/ink_sparkle.frag \
                     build/windows/x64/runner/Release/data/flutter_assets/shaders/stretch_effect.frag
             fi
           ) >"$flutter_log" 2>&1 &
@@ -363,6 +365,16 @@ jobs:
 
           if [ "$rc_rust" -ne 0 ]; then exit "$rc_rust"; fi
           if [ "$rc_flutter" -ne 0 ]; then exit "$rc_flutter"; fi
+      - name: Enforce desktop binary and bundle size ratchet
+        shell: bash
+        env:
+          RUNNER_OS_NAME: ${{ runner.os }}
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p bistre-tool
+          tool_bin="./target/release/bistre-tool"
+          if [ "$RUNNER_OS_NAME" != "Linux" ]; then tool_bin="${tool_bin}.exe"; fi
+          "$tool_bin" size-check
       - name: Smoke-check Windows executable ProductVersion and embedded icon resource
         if: runner.os == 'Windows' && github.ref_type == 'tag'
         shell: pwsh
@@ -548,7 +560,7 @@ jobs:
           fi
           # Omit --no-pub so Flutter regenerates GeneratedPluginRegistrant.java in releaseMode
           # without dev_dependencies (integration_test); package_config is already up to date.
-          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info --dart-define=BISTRE_TARGET_PLATFORM=android
+          bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false
       - name: Verify 16KB ELF alignment, permissions, and budgets of the intermediate
         shell: bash
         run: |

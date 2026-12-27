@@ -10,9 +10,9 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shared/settings_editorial_surface.dart';
+import '../shared/settings_rows.dart';
 import '../shell/android_setup_modals.dart';
-import '../shell/settings_editorial_surface.dart';
-import '../shell/settings_rows.dart';
 
 /// Optional Android Termux Bridge settings card.
 class AndroidTermuxBridgeCard extends StatelessWidget {

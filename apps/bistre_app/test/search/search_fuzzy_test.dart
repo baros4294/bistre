@@ -12,7 +12,7 @@ import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
 import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
-import 'package:bistre_app/features/settings/shell/settings_search.dart';
+import 'package:bistre_app/features/settings/shared/settings_search.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';

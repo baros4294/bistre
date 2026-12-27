@@ -14,15 +14,16 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../agent/agent_tools_settings_view.dart';
 import '../appearance/appearance_settings_view.dart';
+import '../appearance/shortcuts_settings_view.dart';
 import '../general/general_settings_view.dart';
 import '../providers/budget_safety_settings_view.dart';
 import '../providers/default_models_settings_view.dart';
 import '../providers/providers_settings_view.dart';
+import '../shared/settings_error_banner.dart';
+import '../shared/settings_helpers.dart' show disposeNotifiers;
+import '../shared/settings_rows.dart' show buildSettingsSearchField;
+import '../shared/settings_search.dart';
 import 'diagnostic_log_card.dart' show MobileSettingsCard;
-import 'settings_error_banner.dart';
-import 'settings_helpers.dart' show disposeNotifiers;
-import 'settings_rows.dart' show buildSettingsSearchField;
-import 'settings_search.dart';
 import 'settings_workspace.dart';
 import 'updates_storage_settings_view.dart';
 
@@ -391,6 +392,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
         SettingsTab.general => GeneralSettingsView(
           controller: ctrl,
           onRegisterBackHandler: registerSubpageBack,
+          shortcutsBuilder: (c) =>
+              ShortcutsSettingsView(controller: c, embedded: true),
         ),
         SettingsTab.appearance => AppearanceSettingsView(
           controller: ctrl,

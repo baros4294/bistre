@@ -5,7 +5,7 @@ import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
 import 'package:bistre_app/features/chat/feed/search_highlight_spans.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
-import 'package:bistre_app/features/shell/chrome/shell_search_coordinator.dart';
+import 'package:bistre_app/features/shell/controller/shell_search_coordinator.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 

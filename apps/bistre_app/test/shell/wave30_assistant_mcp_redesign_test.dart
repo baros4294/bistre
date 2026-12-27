@@ -6,7 +6,7 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/settings/agent/mcp_directory_workspace.dart';
 import 'package:bistre_app/features/settings/agent/mcp_server_row.dart';
-import 'package:bistre_app/features/settings/shell/settings_editorial_surface.dart';
+import 'package:bistre_app/features/settings/shared/settings_editorial_surface.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/assistant_directory_pane.dart';
 import 'package:bistre_app/features/sidebar/assistant_editor_dialog.dart';

@@ -1,8 +1,28 @@
 import 'dart:convert';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../shell/controller/folio_controller_base.dart';
-import '../../shell/controller/stores/thread_workspace_helpers.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import 'folio_controller_base.dart';
+import 'stores/thread_workspace_helpers.dart';
+
+/// Persists an updated MCP server record via `agent.mcp_servers`, letting core seal any
+/// submitted `env` values into `LocalSecretVault` while stripping plaintext values from heap.
+Future<void> updateMcpServerConfig(
+  FolioControllerBase ctrl,
+  EngineMcpServerConfig updated, {
+  bool quiet = false,
+}) => ctrl.guardVoid(() async {
+  List<EngineMcpServerConfig> replace(EngineMcpServerConfig item) => [
+    for (final s in ctrl.catalog.mcpServers) s.id == updated.id ? item : s,
+  ];
+  await ctrl.gateway.setKvMeta(
+    'agent.mcp_servers',
+    jsonEncode([for (final s in replace(updated)) s.toWireMap()]),
+  );
+  ctrl.catalog.mcpServers = replace(updated.withoutPlaintextEnv());
+  if (!quiet) ctrl.showToast(L10nKey.toastSettingsSaved);
+  ctrl.notify();
+});
 
 String mcpServerPermissionKey(String serverId) => 'mcp_server:$serverId';
 

@@ -8,7 +8,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/engraved_icon.dart'
     show clearEngravedVectorRasterCache;
 import '../../../platform/crash_recorder.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../../platform/host_memory.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../chat/feed/plain_preview.dart' show clearPlainPreviewCache;
@@ -243,7 +243,8 @@ class SessionLifecycleController {
           _prefs.settings.windowBoundsJson,
         );
         if (bounds != null) {
-          unawaited(BistreDesktopHost.restoreWindowBounds(bounds));
+          final desktop = BistreHostBridge.desktop;
+          if (desktop != null) unawaited(desktop.restoreWindowBounds(bounds));
         }
       }
       unawaited(_hydratePostBootMetadata(deferSecondary: defer));

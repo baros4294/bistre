@@ -14,7 +14,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
-import 'settings_ledger_widgets.dart';
+import '../shared/settings_ledger_widgets.dart';
 
 /// File manager ledger for inspecting and deleting local Bistre storage files.
 class StorageFileManagerRow extends StatelessWidget {

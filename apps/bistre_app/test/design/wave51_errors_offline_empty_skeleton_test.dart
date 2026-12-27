@@ -10,7 +10,7 @@ import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/settings/agent/shell_prefix_allowlist_card.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
-import 'package:bistre_app/features/settings/shell/settings_error_banner.dart';
+import 'package:bistre_app/features/settings/shared/settings_error_banner.dart';
 import 'package:bistre_app/features/settings/shell/storage_file_manager_row.dart';
 import 'package:bistre_app/features/shell/controller/session_store.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';

@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show immutable;
 
+import '../../../bridge/wire_map_helpers.dart';
 import '../../../design/theme/bistre_theme.dart';
 
 /// Chat chrome density preset replacing 9 granular visibility micro-toggles.
@@ -156,35 +157,34 @@ class UiDisplayPrefs {
       'customTheme': customTheme.toWireMap(),
   };
 
-  static UiDisplayPrefs fromWireMap(Map<String, Object?> m) {
-    bool b(String k, bool d) => m[k] as bool? ?? d;
-    return UiDisplayPrefs(
-      chatDensity:
-          ChatDensity.tryParse(m['chatDensity']) ?? ChatDensity.balanced,
-      messageNavVisibility:
-          m['messageNavVisibility'] as String? ?? 'while_scrolling',
-      showUserAvatar: b('showUserAvatar', true),
-      renderUserMarkdown: b('renderUserMarkdown', true),
-      renderMathFormulas: b('renderMathFormulas', true),
-      autoCollapseCodeBlocks: b('autoCollapseCodeBlocks', false),
-      autoCollapseThinking: b('autoCollapseThinking', true),
-      collapseLongMessages: b('collapseLongMessages', false),
-      confirmBeforeDeletingChat: b('confirmBeforeDeletingChat', false),
-      confirmBeforeRegenerating: b('confirmBeforeRegenerating', false),
-      codeSyntaxThemeLight: m['codeSyntaxThemeLight'] as String? ?? '',
-      codeSyntaxThemeDark: m['codeSyntaxThemeDark'] as String? ?? '',
-      desktopNotifyOnComplete: b('desktopNotifyOnComplete', true),
-      desktopNotifyOnApproval: b('desktopNotifyOnApproval', true),
-      desktopNotifyOnFailure: b('desktopNotifyOnFailure', true),
-      desktopNotifySound: b('desktopNotifySound', true),
-      runOnStartup: b('runOnStartup', false),
-      systemTrayEnabled: b('systemTrayEnabled', false),
-      computerUseEnabled: b('computerUseEnabled', false),
-      newChatOnLaunch: b('newChatOnLaunch', false),
-      newChatOnAssistantSwitch: b('newChatOnAssistantSwitch', false),
-      newChatAfterDelete: b('newChatAfterDelete', false),
-      followWhileStreaming: b('followWhileStreaming', true),
-      customTheme: BistreCustomThemeOverrides.fromWireMap(m['customTheme']),
-    );
-  }
+  static UiDisplayPrefs fromWireMap(Map<String, Object?> m) => UiDisplayPrefs(
+    chatDensity:
+        ChatDensity.tryParse(m['chatDensity']) ?? ChatDensity.balanced,
+    messageNavVisibility: wireStr(
+      m['messageNavVisibility'],
+      'while_scrolling',
+    ),
+    showUserAvatar: wireBool(m['showUserAvatar'], true),
+    renderUserMarkdown: wireBool(m['renderUserMarkdown'], true),
+    renderMathFormulas: wireBool(m['renderMathFormulas'], true),
+    autoCollapseCodeBlocks: wireBool(m['autoCollapseCodeBlocks']),
+    autoCollapseThinking: wireBool(m['autoCollapseThinking'], true),
+    collapseLongMessages: wireBool(m['collapseLongMessages']),
+    confirmBeforeDeletingChat: wireBool(m['confirmBeforeDeletingChat']),
+    confirmBeforeRegenerating: wireBool(m['confirmBeforeRegenerating']),
+    codeSyntaxThemeLight: wireStr(m['codeSyntaxThemeLight']),
+    codeSyntaxThemeDark: wireStr(m['codeSyntaxThemeDark']),
+    desktopNotifyOnComplete: wireBool(m['desktopNotifyOnComplete'], true),
+    desktopNotifyOnApproval: wireBool(m['desktopNotifyOnApproval'], true),
+    desktopNotifyOnFailure: wireBool(m['desktopNotifyOnFailure'], true),
+    desktopNotifySound: wireBool(m['desktopNotifySound'], true),
+    runOnStartup: wireBool(m['runOnStartup']),
+    systemTrayEnabled: wireBool(m['systemTrayEnabled']),
+    computerUseEnabled: wireBool(m['computerUseEnabled']),
+    newChatOnLaunch: wireBool(m['newChatOnLaunch']),
+    newChatOnAssistantSwitch: wireBool(m['newChatOnAssistantSwitch']),
+    newChatAfterDelete: wireBool(m['newChatAfterDelete']),
+    followWhileStreaming: wireBool(m['followWhileStreaming'], true),
+    customTheme: BistreCustomThemeOverrides.fromWireMap(m['customTheme']),
+  );
 }

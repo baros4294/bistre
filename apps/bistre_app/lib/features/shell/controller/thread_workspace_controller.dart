@@ -4,7 +4,7 @@ import 'dart:io';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../../platform/pasted_file_staging.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
@@ -174,7 +174,7 @@ class ThreadWorkspaceController {
   Future<void> refreshGitBranch() async {
     final root = _folio.workspaceRootPath.trim();
     _ts.branchRoot = root;
-    if (root.isEmpty || !BistreDesktopHost.isSafeLocalFolder(root)) {
+    if (root.isEmpty || !BistreHostBridge.isSafeLocalFolder(root)) {
       _clearActiveGitBranch();
       return;
     }

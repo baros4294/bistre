@@ -1,3 +1,5 @@
+import 'wire_map_helpers.dart';
+
 export 'engine_context_records.dart';
 export 'engine_rewind_records.dart';
 export 'engine_subagent_records.dart';
@@ -85,32 +87,20 @@ class EngineMcpServerConfig {
     if (authMode.isNotEmpty && authMode != 'bearer') 'auth_mode': authMode,
   };
 
-  static EngineMcpServerConfig fromWireMap(Map<String, Object?> m) {
-    final rawEnv = m['env'];
-    final parsedEnv = <String, String>{
-      if (rawEnv is Map<Object?, Object?>)
-        for (final entry in rawEnv.entries)
-          if (entry.key is String && entry.value is String)
-            entry.key! as String: entry.value! as String,
-    };
-    return EngineMcpServerConfig(
-      id: m['id'] as String? ?? '',
-      name: m['name'] as String? ?? '',
-      transport: m['transport'] as String? ?? 'http',
-      command: m['command'] as String? ?? '',
-      args: _strList(m['args']),
-      url: m['url'] as String? ?? '',
-      enabled: m['enabled'] as bool? ?? true,
-      env: parsedEnv,
-      envSecretKeys: _strList(m['env_secret_keys']),
-      authMode: m['auth_mode'] as String? ?? 'bearer',
-    );
-  }
+  static EngineMcpServerConfig fromWireMap(Map<String, Object?> m) =>
+      EngineMcpServerConfig(
+        id: wireStr(m['id']),
+        name: wireStr(m['name']),
+        transport: wireStr(m['transport'], 'http'),
+        command: wireStr(m['command']),
+        args: wireStrList(m['args']),
+        url: wireStr(m['url']),
+        enabled: wireBool(m['enabled'], true),
+        env: wireStrMap(m['env']),
+        envSecretKeys: wireStrList(m['env_secret_keys']),
+        authMode: wireStr(m['auth_mode'], 'bearer'),
+      );
 }
-
-List<String> _strList(Object? v) => v is List<Object?>
-    ? v.whereType<String>().toList(growable: false)
-    : const [];
 
 class EngineMcpRegistryPage {
   const EngineMcpRegistryPage({required this.entries, this.nextCursor});
@@ -252,34 +242,31 @@ class EngineModelCatalogInfo {
   static EngineModelCatalogInfo fromWireMap(Map<String, Object?> m) {
     final rawDur = m['durations_s'];
     return EngineModelCatalogInfo(
-      contextWindow: (m['context_window'] as num?)?.toInt(),
-      maxOutputTokens: (m['max_output_tokens'] as num?)?.toInt(),
-      inputPerMtokMicros: (m['input_per_mtok_micros'] as num?)?.toInt(),
-      outputPerMtokMicros: (m['output_per_mtok_micros'] as num?)?.toInt(),
-      cachedInputPerMtokMicros: (m['cached_input_per_mtok_micros'] as num?)
-          ?.toInt(),
-      cacheWritePerMtokMicros: (m['cache_write_per_mtok_micros'] as num?)
-          ?.toInt(),
-      cacheWrite1hPerMtokMicros: (m['cache_write_1h_per_mtok_micros'] as num?)
-          ?.toInt(),
-      reasoning: m['reasoning'] as bool?,
-      effortLevels: _strList(m['effort_levels']),
-      writesText: m['writes_text'] as bool? ?? true,
-      writesImages: m['writes_images'] as bool? ?? false,
-      writesVideo: m['writes_video'] as bool? ?? false,
-      writesAudio: m['writes_audio'] as bool? ?? false,
+      contextWindow: wireOptInt(m['context_window']),
+      maxOutputTokens: wireOptInt(m['max_output_tokens']),
+      inputPerMtokMicros: wireOptInt(m['input_per_mtok_micros']),
+      outputPerMtokMicros: wireOptInt(m['output_per_mtok_micros']),
+      cachedInputPerMtokMicros: wireOptInt(m['cached_input_per_mtok_micros']),
+      cacheWritePerMtokMicros: wireOptInt(m['cache_write_per_mtok_micros']),
+      cacheWrite1hPerMtokMicros: wireOptInt(m['cache_write_1h_per_mtok_micros']),
+      reasoning: wireOptBool(m['reasoning']),
+      effortLevels: wireStrList(m['effort_levels']),
+      writesText: wireBool(m['writes_text'], true),
+      writesImages: wireBool(m['writes_images']),
+      writesVideo: wireBool(m['writes_video']),
+      writesAudio: wireBool(m['writes_audio']),
       defaultVoice: m['default_voice'] as String?,
-      aspectRatios: _strList(m['aspect_ratios']),
-      resolutions: _strList(m['resolutions']),
+      aspectRatios: wireStrList(m['aspect_ratios']),
+      resolutions: wireStrList(m['resolutions']),
       durationsS: [
         if (rawDur is List<Object?>)
           for (final n in rawDur)
             if (n is num) n.toInt(),
       ],
-      readsImages: m['reads_images'] as bool?,
-      readsAudio: m['reads_audio'] as bool?,
-      readsVideo: m['reads_video'] as bool?,
-      readsPdf: m['reads_pdf'] as bool?,
+      readsImages: wireOptBool(m['reads_images']),
+      readsAudio: wireOptBool(m['reads_audio']),
+      readsVideo: wireOptBool(m['reads_video']),
+      readsPdf: wireOptBool(m['reads_pdf']),
     );
   }
 

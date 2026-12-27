@@ -13,7 +13,7 @@ import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../shell/chrome/model_picker_metadata.dart'
+import '../model_picker/model_picker_metadata.dart'
     show buildMatchCountReadout, editorialActiveRailDecoration;
 
 /// Extracts the active `/` slash or `@` mention trigger prefix and query from composer [text]

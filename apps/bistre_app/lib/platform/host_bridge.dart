@@ -1,0 +1,455 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../bridge/api.dart' as core;
+import '../l10n/l10n_keys.g.dart';
+import 'calm_chime.dart' show NotificationCue;
+import 'crash_recorder.dart';
+import 'desktop_host_helpers.dart';
+import 'desktop_window_bounds.dart';
+import 'host_channel.dart';
+import 'target_platform.dart';
+
+export 'calm_chime.dart' show NotificationCue;
+export 'desktop_window_bounds.dart';
+
+/// Largest pasted picture taken from the clipboard (bytes of PNG).
+const int kMaxPastedImageBytes = 32 * 1024 * 1024;
+const int kHostMaxPastedImageBytes = kMaxPastedImageBytes;
+
+/// Largest picture file Copy picture reads, in bytes.
+const int kHostMaxCopiedPictureFileBytes = 64 * 1024 * 1024;
+
+/// Longest side of a copied picture, in pixels.
+const int kHostMaxCopiedPictureSidePx = 4096;
+
+/// Entrypoint-wired desktop-only host hooks.
+///
+/// Desktop entrypoints register the live implementation from `desktop_host.dart`.
+/// Android entrypoints leave this unset so `BistreDesktopHost` is tree-shaken out
+/// of Android AOT snapshots.
+abstract interface class DesktopHostDelegate {
+  Future<void> setWindowTitle(String title);
+  Future<DesktopWindowBounds?> readWindowBounds();
+  Future<void> restoreWindowBounds(DesktopWindowBounds bounds);
+  Future<void> syncWindowTheme({
+    required bool isDark,
+    required Color captionColor,
+    required Color textColor,
+    required Color borderColor,
+  });
+  VoidCallback attachSystemThemeListener(VoidCallback callback);
+  void detachSystemThemeListener(VoidCallback callback);
+  Future<void> setTrayEnabled(bool enabled);
+  Future<void> setTrayLabels({required String open, required String quit});
+  Future<bool> setAutoStart(bool enabled);
+  Future<void> quitWindow();
+  Future<bool> playNotificationSound({
+    NotificationCue cue = NotificationCue.complete,
+    bool respectSystemQuiet = false,
+  });
+  bool claimFailureAlert(String threadId, String key);
+  void clearFailureAlertForThread(String threadId);
+  String formatDesktopAlertBody({
+    required String kind,
+    required String threadTitle,
+    required bool masked,
+    String? detail,
+  });
+  Future<void> notifyIfUnfocused({
+    required String body,
+    bool playSound = false,
+    NotificationCue cue = NotificationCue.complete,
+    String urgency = 'normal',
+    String? threadId,
+    bool Function()? shouldSkip,
+  });
+}
+
+/// Cross-platform native host bridge (`bistre/desktop_host` MethodChannel) shared
+/// by Android and Desktop builds without pulling desktop-only chrome, tray, window
+/// bounds, or calm-chime code into Android AOT snapshots.
+class BistreHostBridge {
+  BistreHostBridge._();
+
+  static const MethodChannel channel = MethodChannel(kBistreHostChannelName);
+  static DesktopHostDelegate? desktop;
+  static final List<Future<void> Function(MethodCall call)> _extraHandlers = [];
+  static final _micPcmListeners = <void Function(String)>{};
+  static final _filesDroppedListeners = <void Function(List<String>)>{};
+  static final _mediaPlaybackFailedListeners = <VoidCallback>{};
+  static bool _channelHandlerAttached = false;
+
+  @visibleForTesting
+  static Future<bool> Function(String action, Map<String, Object?> args)?
+  debugLinuxHostCallOverride;
+
+  @visibleForTesting
+  static void Function(ui.ImmutableBuffer buffer)? debugOnCopyPictureBuffer;
+
+  static bool get _isDesktop => kTargetIsDesktop;
+  static bool get _isWinOrAndroid => kTargetIsWindows || kTargetIsAndroid;
+  static bool get _isSupportedHost => _isDesktop || kTargetIsAndroid;
+
+  static void registerExtraHostCallHandler(
+    Future<void> Function(MethodCall call) handler,
+  ) {
+    if (!_extraHandlers.contains(handler)) _extraHandlers.add(handler);
+  }
+
+  static void ensureChannelHandler() {
+    if (_channelHandlerAttached || !_isSupportedHost) return;
+    _channelHandlerAttached = true;
+    channel.setMethodCallHandler(_handleHostCall);
+  }
+
+  static Future<void> _handleHostCall(MethodCall call) async {
+    switch (call.method) {
+      case 'onMediaPlaybackFailed':
+        for (final l in List<VoidCallback>.of(_mediaPlaybackFailedListeners)) {
+          l();
+        }
+      case 'onFilesDropped':
+        if (call.arguments case final List<Object?> raw) {
+          final paths = raw
+              .whereType<String>()
+              .where((p) => p.isNotEmpty)
+              .toList();
+          for (final l in List.of(_filesDroppedListeners)) {
+            l(paths);
+          }
+        }
+      case 'onMicPcmChunk':
+        if (call.arguments case final String b64 when b64.isNotEmpty) {
+          for (final l in List.of(_micPcmListeners)) {
+            l(b64);
+          }
+        }
+      default:
+        for (final handler in List.of(_extraHandlers)) {
+          await handler(call);
+        }
+    }
+  }
+
+  static void _logNonFatal(String tag, Object error) => debugPrint(
+    '[bistre] non-fatal $tag: ${CrashRecorder.redactSecrets('$error')}',
+  );
+
+  static Future<T> invoke<T>(String method, T fallback, [Object? args]) =>
+      invokeHostChannel<T>(
+        channel,
+        method,
+        fallback,
+        args: args,
+        onPlatformError: (e) => _logNonFatal(
+          method,
+          'code=${e.code} message=${e.message} details=${e.details}',
+        ),
+      );
+
+  static Future<bool> invokeBool(String method, [Object? args]) =>
+      invoke<bool>(method, false, args);
+
+  static Future<bool> invokeHostOrLinux(
+    String method,
+    String action,
+    Map<String, Object?> args,
+  ) async {
+    if (_isWinOrAndroid) return invokeBool(method, args);
+    if (!kTargetIsLinux) return false;
+    if (debugLinuxHostCallOverride case final hook?) return hook(action, args);
+    try {
+      await core.linuxHostCall(action: action, argsJson: jsonEncode(args));
+      return true;
+    } on Object catch (e) {
+      debugPrint('[bistre] non-fatal linux_$action: $e');
+      return false;
+    }
+  }
+
+  static VoidCallback attachMediaPlaybackFailedListener(
+    VoidCallback callback,
+  ) {
+    _mediaPlaybackFailedListeners.add(callback);
+    ensureChannelHandler();
+    return () => _mediaPlaybackFailedListeners.remove(callback);
+  }
+
+  static void detachMediaPlaybackFailedListener(VoidCallback callback) =>
+      _mediaPlaybackFailedListeners.remove(callback);
+
+  static VoidCallback attachFilesDroppedListener(
+    void Function(List<String> paths) callback,
+  ) {
+    _filesDroppedListeners.add(callback);
+    ensureChannelHandler();
+    return () => _filesDroppedListeners.remove(callback);
+  }
+
+  static void detachFilesDroppedListener(
+    void Function(List<String> paths) callback,
+  ) => _filesDroppedListeners.remove(callback);
+
+  static VoidCallback attachMicPcmListener(
+    void Function(String pcmBase64) callback,
+  ) {
+    _micPcmListeners.add(callback);
+    ensureChannelHandler();
+    return () => _micPcmListeners.remove(callback);
+  }
+
+  static void detachMicPcmListener([void Function(String)? callback]) =>
+      callback == null
+      ? _micPcmListeners.clear()
+      : _micPcmListeners.remove(callback);
+
+  static Uint8List? decodeScreenshotPayload(Object? raw) {
+    if (raw is Uint8List) {
+      return raw.isEmpty || raw.length > kHostMaxPastedImageBytes ? null : raw;
+    }
+    if (raw is List<int>) {
+      if (raw.isEmpty || raw.length > kHostMaxPastedImageBytes) return null;
+      return Uint8List.fromList(raw);
+    }
+    if (raw is String && raw.isNotEmpty) {
+      try {
+        final decoded = base64Decode(raw);
+        return decoded.isEmpty || decoded.length > kHostMaxPastedImageBytes
+            ? null
+            : decoded;
+      } on FormatException {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  static Future<({List<String> files, Uint8List? png})>
+  clipboardAttachments() async {
+    const empty = (files: <String>[], png: null);
+    if (kTargetIsLinux) {
+      try {
+        final got = await core.linuxClipboardAttachments();
+        final png = got.png;
+        return (
+          files: got.files,
+          png: png != null && png.length <= kHostMaxPastedImageBytes
+              ? png
+              : null,
+        );
+      } on Object catch (e) {
+        _logNonFatal('linux_clipboard', e);
+        return empty;
+      }
+    }
+    if (!_isWinOrAndroid) return empty;
+    final raw = await invoke<Object?>('clipboardAttachments', null);
+    if (raw is! Map<Object?, Object?>) return empty;
+    final files = [
+      if (raw['files'] case final List<Object?> listed)
+        ...listed.whereType<String>().where((p) => p.isNotEmpty),
+    ];
+    return (files: files, png: decodeScreenshotPayload(raw['png']));
+  }
+
+  static Future<int> totalMemoryBytes() async =>
+      kTargetIsWindows ? invoke<int>('getTotalMemoryBytes', 0) : 0;
+
+  static bool get canSaveFiles => _isSupportedHost;
+  static bool get canOpenFiles => _isSupportedHost;
+  static bool get canCopyPictures => _isSupportedHost;
+  static bool get canCaptureMic => _isSupportedHost;
+  static bool get canDictate => kTargetIsAndroid;
+  static bool get canDictateOrCaptureMic => canDictate || canCaptureMic;
+
+  static Future<String?> _fileDialog(
+    String method,
+    Map<String, Object?> args,
+  ) => _isSupportedHost ? invoke<String?>(method, null, args) : Future.value();
+
+  static Future<String?> pickLocalFile({
+    required String title,
+    required String filterLabel,
+    required String filterSpec,
+  }) => _fileDialog('pickLocalFile', {
+    'title': title,
+    'filterLabel': filterLabel,
+    'filterSpec': filterSpec,
+  });
+
+  static Future<String?> pickLocalFolder({required String title}) async {
+    final chosen = (await _fileDialog('pickLocalFolder', {
+      'title': title,
+    }))?.trim();
+    return chosen != null && chosen.isNotEmpty ? chosen : null;
+  }
+
+  static Future<String?> saveLocalFile({
+    required String title,
+    required String defaultName,
+    required String filterLabel,
+    required String filterSpec,
+  }) => _fileDialog('saveLocalFile', {
+    'title': title,
+    'defaultName': defaultName,
+    'filterLabel': filterLabel,
+    'filterSpec': filterSpec,
+  });
+
+  static const Set<String> blockedOpenExtensions = <String>{
+    'exe', 'com', 'bat', 'cmd', 'ps1', 'psm1', 'vbs', 'vbe', 'js', 'jse', //
+    'wsf', 'wsh', 'msi', 'msp', 'scr', 'pif', 'cpl', 'hta', 'jar', 'lnk',
+    'url', 'reg', 'inf', 'dll', 'sys', 'drv', 'msc', 'sh', 'appimage',
+    'desktop', 'command', 'pkg', 'dmg', 'apk', 'msix', 'appx', 'py', 'rb',
+    'pl', 'scf', 'svg', 'chm',
+  };
+
+  static bool _isUncOrBlocked(String path) {
+    final unix = path.replaceAll(r'\', '/');
+    if (unix.startsWith('//')) return true;
+    final name = unix
+        .replaceFirst(RegExp(r'[\.\s]+$'), '')
+        .split('/')
+        .where((p) => p.isNotEmpty)
+        .lastOrNull;
+    if (name == null) return true;
+    final dot = name.lastIndexOf('.');
+    return dot > 0 &&
+        blockedOpenExtensions.contains(name.substring(dot + 1).toLowerCase());
+  }
+
+  static String? _resolveSafeLocalEntity(
+    String rawPath, {
+    required bool isDir,
+  }) {
+    final path = rawPath.trim();
+    bool matches(String p) => isDir
+        ? FileSystemEntity.isDirectorySync(p)
+        : FileSystemEntity.isFileSync(p);
+    if (path.isEmpty || _isUncOrBlocked(path) || !matches(path)) return null;
+    try {
+      final resolved = (isDir ? Directory(path) : File(path))
+          .resolveSymbolicLinksSync();
+      return _isUncOrBlocked(resolved) || !matches(resolved) ? null : resolved;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  static Future<String?> _resolveSafeLocalEntityAsync(
+    String rawPath, {
+    required bool isDir,
+  }) async {
+    final path = rawPath.trim();
+    if (path.isEmpty || _isUncOrBlocked(path)) return null;
+    final expected = isDir
+        ? FileSystemEntityType.directory
+        : FileSystemEntityType.file;
+    if ((await FileStat.stat(path)).type != expected) return null;
+    try {
+      final entity = isDir ? Directory(path) : File(path);
+      final resolved = await entity.resolveSymbolicLinks();
+      if (_isUncOrBlocked(resolved)) return null;
+      return (await FileStat.stat(resolved)).type == expected ? resolved : null;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  static bool isSafeLocalFolder(String rawPath) =>
+      _resolveSafeLocalEntity(rawPath, isDir: true) != null;
+
+  static Future<bool> isSafeLocalFolderAsync(String rawPath) async =>
+      await _resolveSafeLocalEntityAsync(rawPath, isDir: true) != null;
+
+  static bool isSafeLocalFile(String rawPath) =>
+      _resolveSafeLocalEntity(rawPath, isDir: false) != null;
+
+  static Future<bool> isSafeLocalFileAsync(String rawPath) async =>
+      await _resolveSafeLocalEntityAsync(rawPath, isDir: false) != null;
+
+  static String? webLink(String url) => webLinkImpl(url);
+
+  static Future<bool> openWebLink(String url) async {
+    final link = webLink(url);
+    return link != null &&
+        await invokeHostOrLinux('openWebLink', 'open_web_link', {'url': link});
+  }
+
+  static Future<bool> installUpdate(String apkPath) async =>
+      kTargetIsAndroid && await invokeBool('installUpdate', {'path': apkPath});
+
+  static Future<bool> openFile(String filePath) async {
+    final safePath = await _resolveSafeLocalEntityAsync(filePath, isDir: false);
+    return safePath != null &&
+        await invokeHostOrLinux('openFile', 'open_file', {'path': safePath});
+  }
+
+  static Future<void> openFolder(String dirPath) async {
+    final safePath = await _resolveSafeLocalEntityAsync(dirPath, isDir: true);
+    if (safePath == null || !_isDesktop) return;
+    await invokeHostOrLinux('openFolder', 'open_folder', {'path': safePath});
+  }
+
+  static Future<bool> copyPicture(String filePath) async {
+    final safePath = await _resolveSafeLocalEntityAsync(filePath, isDir: false);
+    if (safePath == null || !canCopyPictures) return false;
+    return copyPictureImpl(
+      channel,
+      safePath,
+      maxFileBytes: kHostMaxCopiedPictureFileBytes,
+      maxSidePx: kHostMaxCopiedPictureSidePx,
+      onBuffer: debugOnCopyPictureBuffer,
+    );
+  }
+
+  static Future<bool> playMediaFile({
+    required String path,
+    required String title,
+    required bool video,
+  }) async =>
+      _isSupportedHost &&
+      await invokeBool('playMediaFile', {
+        'path': path,
+        'title': title,
+        'video': video,
+      });
+
+  static Future<bool> playWavBytes(
+    List<int> wavBytes, {
+    bool waitForCompletion = false,
+  }) => playWavBytesImpl(
+    channel,
+    wavBytes,
+    waitForCompletion: waitForCompletion,
+  );
+
+  static Future<void> stopAudioPlayback() => stopAudioPlaybackImpl(channel);
+
+  static Future<bool> startMicCapture() async =>
+      canCaptureMic && await invokeBool('startMicCapture');
+
+  static Future<void> stopMicCapture() async =>
+      canCaptureMic ? await invokeBool('stopMicCapture') : null;
+
+  static Future<String?> dictateVoiceOnce() => canDictate
+      ? invoke<String?>('dictateVoiceOnce', null)
+      : Future<String?>.value();
+
+  static Future<void> stopVoiceDictation() async =>
+      canDictate ? await invokeBool('stopVoiceDictation') : null;
+
+  static Future<bool> speakTextAloud(String text, {String? locale}) =>
+      speakTextAloudImpl(channel, text, locale: locale);
+
+  static Future<Map<String, Object?>> runComputerUseAction(
+    Map<String, Object?> action, {
+    String Function(L10nKey key)? translateKey,
+  }) => runComputerUseActionImpl(channel, action, translateKey: translateKey);
+}

@@ -16,12 +16,12 @@ import '../../../platform/desktop_host.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shared/schema_settings_sheet.dart';
+import '../shared/settings_editorial_surface.dart';
+import '../shared/settings_helpers.dart';
+import '../shared/settings_rows.dart';
+import '../shared/settings_search.dart' show SettingsDisclosureIds;
 import '../shell/android_setup_modals.dart';
-import '../shell/schema_settings_sheet.dart';
-import '../shell/settings_editorial_surface.dart';
-import '../shell/settings_helpers.dart';
-import '../shell/settings_rows.dart';
-import '../shell/settings_search.dart' show SettingsDisclosureIds;
 import 'agent_sleep_section.dart';
 import 'mcp_add_dialog.dart';
 import 'mcp_directory_workspace.dart';
@@ -158,13 +158,16 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     super.dispose();
   }
 
-  void _openTermuxSetup({bool reinstall = false}) => unawaited(
-    showAndroidTermuxSetupModal(
-      context,
-      controller: widget.controller,
-      showReinstallHint: reinstall,
-    ),
-  );
+  void _openTermuxSetup({bool reinstall = false}) {
+    if (!BistrePowerGuardHost.isAndroid) return;
+    unawaited(
+      showAndroidTermuxSetupModal(
+        context,
+        controller: widget.controller,
+        showReinstallHint: reinstall,
+      ),
+    );
+  }
 
   Future<void> _requestTermuxGrant() async {
     final res = await widget.controller.hostHandoffController

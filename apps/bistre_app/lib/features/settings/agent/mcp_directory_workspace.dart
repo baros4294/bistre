@@ -16,8 +16,8 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../../shell/controller/mcp_permission_helpers.dart';
 import 'mcp_import_dialog.dart';
-import 'mcp_permission_helpers.dart';
 import 'mcp_registry_browser.dart';
 import 'mcp_server_row.dart';
 

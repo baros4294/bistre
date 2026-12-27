@@ -12,8 +12,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/chrome/shortcut_combo.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_editorial_surface.dart';
-import '../shell/settings_helpers.dart'
+import '../shared/settings_editorial_surface.dart';
+import '../shared/settings_helpers.dart'
     show buildSettingsHoverTile, settingsScrollPage;
 
 /// Settings > Shortcuts: click a row and press a new shortcut. A press that would take a key

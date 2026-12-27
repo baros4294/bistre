@@ -197,12 +197,14 @@ flutter {
     source = "../.."
 }
 
-// Strip unused Material fragment shaders from Android release APK assets.
+// Strip unused Material fragment shaders and unreferenced NOTICES.Z (repo retains THIRD_PARTY_NOTICES.md).
 tasks.matching { it.name == "mergeReleaseAssets" }.configureEach {
     doLast {
-        val shaderDir = layout.buildDirectory.dir(
-            "intermediates/assets/release/mergeReleaseAssets/flutter_assets/shaders",
+        val flutterAssetsDir = layout.buildDirectory.dir(
+            "intermediates/assets/release/mergeReleaseAssets/flutter_assets",
         ).get().asFile
+        flutterAssetsDir.resolve("NOTICES.Z").delete()
+        val shaderDir = flutterAssetsDir.resolve("shaders")
         listOf("ink_sparkle.frag", "stretch_effect.frag").forEach { name ->
             shaderDir.resolve(name).delete()
         }

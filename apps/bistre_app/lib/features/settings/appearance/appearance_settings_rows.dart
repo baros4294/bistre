@@ -12,8 +12,8 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/font_manager.dart';
-import '../shell/settings_helpers.dart' show buildSettingsHoverTile;
-import '../shell/settings_rows.dart';
+import '../shared/settings_helpers.dart' show buildSettingsHoverTile;
+import '../shared/settings_rows.dart';
 
 class AccentSwatchPill extends StatelessWidget {
   const AccentSwatchPill({

@@ -10,7 +10,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_rows.dart' show SettingsInputActionBar;
+import '../shared/settings_rows.dart' show SettingsInputActionBar;
 
 /// Settings > Memory > Bistre's skills: the skills offered in every chat with tools
 /// on, installed from a GitHub link, a folder, or a zip or `SKILL.md` file (a reinstall

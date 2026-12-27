@@ -4,7 +4,7 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_focus_ring.dart';
 import 'package:bistre_app/design/primitives/tap_target_expander.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/settings/shell/settings_rows.dart';
+import 'package:bistre_app/features/settings/shared/settings_rows.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
