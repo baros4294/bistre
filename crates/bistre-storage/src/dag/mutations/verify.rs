@@ -100,7 +100,7 @@ pub(super) fn compute_folded_span_count(
             folded_branch_head: inner_head,
             folded_count,
             ..
-        } = &node.payload
+        } = node.payload.as_ref()
         {
             total = total.saturating_add(*folded_count);
             cursor = node.parents.first().copied().filter(|p| p != inner_head);
@@ -151,7 +151,7 @@ pub(super) fn verify_rewritten_dag(
             folded_branch_head,
             folded_count,
             ..
-        } = &node.payload
+        } = node.payload.as_ref()
         {
             verify_branch_fold_invariants(store, node, *folded_branch_head, *folded_count)?;
         }

@@ -80,7 +80,7 @@ fn collect_reachable_dag_subgraph(
         }
         if let NodePayload::BranchFold {
             folded_branch_head, ..
-        } = node.payload
+        } = *node.payload
             && let Some(&f_idx) = index_by_id.get(&folded_branch_head)
         {
             stack.push(f_idx);
@@ -101,10 +101,10 @@ fn toposort_reachable_nodes(items: Vec<DagNode>) -> BistreResult<Vec<DagNode>> {
     let mut already_sorted = true;
     for node in &items {
         let deps_ready = node.parents.iter().all(|p| seen.contains(p))
-            && match node.payload {
+            && match node.payload.as_ref() {
                 NodePayload::BranchFold {
                     folded_branch_head, ..
-                } => seen.contains(&folded_branch_head),
+                } => seen.contains(folded_branch_head),
                 _ => true,
             };
         if !deps_ready {
@@ -139,7 +139,7 @@ fn prepare_dag_fork_plan_on(
     let needs_rewrites = !carried_kv.is_empty()
         || ordered.iter().any(|n| {
             matches!(
-                &n.payload,
+                n.payload.as_ref(),
                 NodePayload::Message {
                     provider_meta_json: Some(_),
                     ..
@@ -163,7 +163,7 @@ fn prepare_dag_fork_plan_on(
             .iter()
             .filter_map(|p| node_id_map.get(p).copied())
             .collect();
-        let new_payload = match node.payload {
+        let new_payload = match std::sync::Arc::unwrap_or_clone(node.payload) {
             NodePayload::Message {
                 role,
                 content,
