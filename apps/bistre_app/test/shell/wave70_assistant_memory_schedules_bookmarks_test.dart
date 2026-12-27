@@ -251,6 +251,7 @@ void main() {
               .first,
         );
         expect(nextRunDir.textDirection, TextDirection.ltr);
+        expect(find.text('\u00B7'), findsWidgets);
 
         expect(find.byType(VSyncDisclosureChevron), findsOneWidget);
         await t.tap(

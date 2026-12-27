@@ -81,53 +81,63 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
     required String? nextRun,
     required String? status,
     required Color? dotColor,
-  }) => bistreWrap(
-    [
-      bistreRow([
-        if (dotColor != null)
-          SizedBox.square(
-            dimension: 6,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: widget.job.enabled ? dotColor : t.inkMuted,
-                shape: BoxShape.circle,
+    required bool inlineSeparators,
+  }) {
+    Widget sep() => ExcludeSemantics(
+      child: InkText.caption('\u00B7', color: t.inkMuted, singleLine: true),
+    );
+    return bistreWrap(
+      [
+        bistreRow([
+          if (dotColor != null)
+            SizedBox.square(
+              dimension: 6,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: widget.job.enabled ? dotColor : t.inkMuted,
+                  shape: BoxShape.circle,
+                ),
               ),
             ),
+          Flexible(
+            child: InkText.caption(
+              cadence,
+              color: t.inkMuted,
+              tabularFigures: true,
+              singleLine: true,
+            ),
           ),
-        Flexible(
-          child: InkText.caption(
-            cadence,
-            color: t.inkMuted,
-            tabularFigures: true,
-            singleLine: true,
-          ),
-        ),
-      ], spacing: 6),
-      if (nextRun != null)
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: InkText.caption(
-            nextRun,
-            key: ValueKey<String>('schedule_next_run_${widget.job.id}'),
-            color: t.inkSecondary,
-            tabularFigures: true,
+        ], spacing: 6),
+        if (nextRun != null) ...[
+          if (inlineSeparators) sep(),
+          Directionality(
             textDirection: TextDirection.ltr,
-            singleLine: true,
+            child: InkText.caption(
+              nextRun,
+              key: ValueKey<String>('schedule_next_run_${widget.job.id}'),
+              color: t.inkSecondary,
+              tabularFigures: true,
+              textDirection: TextDirection.ltr,
+              singleLine: true,
+            ),
           ),
-        ),
-      if (status != null)
-        InkText.caption(status, color: t.inkMuted, singleLine: true),
-      if (_savedPulse)
-        BistreSavedHairlinePulse(
-          key: ValueKey<String>('schedule_saved_pulse_${widget.job.id}'),
-          active: _savedPulse,
-          reduceMotionOverride: widget.controller.reduceMotionOverride,
-        ),
-    ],
-    spacing: BistreSpacing.s8,
-    runSpacing: 2,
-    center: true,
-  );
+        ],
+        if (status != null) ...[
+          if (inlineSeparators) sep(),
+          InkText.caption(status, color: t.inkMuted, singleLine: true),
+        ],
+        if (_savedPulse)
+          BistreSavedHairlinePulse(
+            key: ValueKey<String>('schedule_saved_pulse_${widget.job.id}'),
+            active: _savedPulse,
+            reduceMotionOverride: widget.controller.reduceMotionOverride,
+          ),
+      ],
+      spacing: 6,
+      runSpacing: 2,
+      center: true,
+    );
+  }
 
   Widget _buildDisclosureBody(
     BistreThemeData t,
@@ -202,6 +212,10 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
                     : t.accentBrass.withValues(alpha: 0.72)))
         : null;
 
+    final inlineSeparators =
+        MediaQuery.textScalerOf(context).scale(1.0) < 1.5 &&
+        MediaQuery.sizeOf(context).width >= 560;
+
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -236,6 +250,7 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
                               nextRun: nextRun,
                               status: status,
                               dotColor: dotColor,
+                              inlineSeparators: inlineSeparators,
                             ),
                             if (showPrompt && !_expanded)
                               InkText.caption(
