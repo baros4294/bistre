@@ -2,10 +2,11 @@
 //! walking helpers for the Content-Addressed Node DAG.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use bistre_protocol::{
     BistreError, BistreResult, DagNode, DagRef, DiagnosticKey, InMemoryDag, NodeId, NodeKind,
-    NodePayload, NodeRole,
+    NodeParents, NodePayload, NodeRole,
 };
 use rusqlite::{Connection, params};
 
@@ -131,7 +132,7 @@ fn try_fast_decode_message_payload(
     }))
 }
 
-fn map_dag_payload_row(r: &rusqlite::Row<'_>, thread_id: &str) -> BistreResult<DagNode> {
+fn map_dag_payload_row(r: &rusqlite::Row<'_>, thread_id: &Arc<str>) -> BistreResult<DagNode> {
     let id = NodeId::parse(row_str(r, 0)?)?;
     let primary_parent = match r.get_ref(1).map_err(crate::durability::map_sqlite_err)? {
         rusqlite::types::ValueRef::Text(bytes) => {
@@ -159,16 +160,13 @@ fn map_dag_payload_row(r: &rusqlite::Row<'_>, thread_id: &str) -> BistreResult<D
             .map_err(|_| err_detail(DiagnosticKey::InternalError, crate::STORAGE_DETAIL_CORRUPT))?
     };
     let created_at_ms: i64 = r.get(7).map_err(crate::durability::map_sqlite_err)?;
-    let mut parents = Vec::with_capacity(usize::from(primary_parent.is_some()));
-    if let Some(p) = primary_parent {
-        parents.push(p);
-    }
+    let parents = primary_parent.map_or_else(NodeParents::empty, NodeParents::one);
     Ok(DagNode {
         id,
-        thread_id: thread_id.to_owned(),
+        thread_id: Arc::clone(thread_id),
         parents,
         kind,
-        payload,
+        payload: Arc::new(payload),
         created_at_ms,
     })
 }
@@ -202,10 +200,10 @@ pub(super) fn decode_dag_node_with_parents(
     let kind = NodeKind::parse(&kind_raw);
     Ok(DagNode {
         id,
-        thread_id,
-        parents,
+        thread_id: Arc::from(thread_id),
+        parents: NodeParents::from(parents),
         kind,
-        payload,
+        payload: Arc::new(payload),
         created_at_ms,
     })
 }
@@ -284,9 +282,10 @@ pub(crate) fn list_dag_nodes_on(
         stmt.query([thread_id])
     }
     .map_err(crate::durability::map_sqlite_err)?;
+    let shared_thread_id: Arc<str> = Arc::from(thread_id);
     let mut out = Vec::new();
     while let Some(r) = rows.next().map_err(crate::durability::map_sqlite_err)? {
-        out.push(map_dag_payload_row(r, thread_id)?);
+        out.push(map_dag_payload_row(r, &shared_thread_id)?);
     }
     if out.is_empty() {
         return Ok(out);
@@ -363,9 +362,10 @@ pub(super) fn load_thread_dag_on(
     let mut rows = stmt
         .query([thread_id])
         .map_err(crate::durability::map_sqlite_err)?;
+    let shared_thread_id: Arc<str> = Arc::from(thread_id);
     let mut decoded = Vec::new();
     while let Some(r) = rows.next().map_err(crate::durability::map_sqlite_err)? {
-        decoded.push(map_dag_payload_row(r, thread_id)?);
+        decoded.push(map_dag_payload_row(r, &shared_thread_id)?);
     }
     let mut extra_edges = if decoded.is_empty() {
         HashMap::new()

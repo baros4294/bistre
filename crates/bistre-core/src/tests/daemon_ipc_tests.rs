@@ -200,6 +200,32 @@ async fn every_engine_method_has_a_daemon_route() -> TestResult {
     Ok(())
 }
 
+/// Binary-backed RPCs must never be registered in the JSON dispatch table so unused
+/// `RpcJsonFuture` / `to_payload` wrappers are never monomorphized for them.
+#[test]
+fn binary_and_json_rpc_dispatch_tables_are_strictly_disjoint() {
+    let bin_names = crate::engine::bin_rpc::binary_rpc_handler_names();
+    let json_names = crate::engine::engine_rpc::json_rpc_handler_names();
+
+    let bin_set: std::collections::HashSet<&str> = bin_names.iter().copied().collect();
+    assert_eq!(
+        bin_set.len(),
+        bin_names.len(),
+        "duplicate entry in BINARY_RPC_HANDLERS"
+    );
+    assert_eq!(bin_set.len(), 53, "expected 53 binary-backed RPCs");
+
+    let overlap: Vec<&str> = json_names
+        .iter()
+        .copied()
+        .filter(|name| bin_set.contains(name))
+        .collect();
+    assert!(
+        overlap.is_empty(),
+        "binary-backed methods must not appear in JSON dispatch table: {overlap:?}"
+    );
+}
+
 /// Calls through the pipe return the engine's values and its exact errors, and payloads
 /// larger than the old 8 MiB frame cross both ways.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

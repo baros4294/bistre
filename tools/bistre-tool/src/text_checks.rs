@@ -93,6 +93,7 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
         return;
     }
     scan_banned_phrasing(rel, text, findings);
+    scan_forbidden_pretty_json(rel, text, findings);
     crate::slop_checks::scan_slop_file(rel, text, findings);
     crate::doc_checks::scan_minimal_markdown(rel, text, findings);
     crate::doc_checks::scan_retired_dart_refs(rel, text, findings);
@@ -153,6 +154,39 @@ fn is_buzzword_scoped_file(rel: &str) -> bool {
         || rel.starts_with("docs/")
         || rel.starts_with(".agents/skills/")
         || rel.starts_with(".github/PULL_REQUEST_TEMPLATE")
+}
+
+fn scan_forbidden_pretty_json(rel: &str, text: &str, findings: &mut Vec<Finding>) {
+    let is_prod_crate_rs = rel.starts_with("crates/")
+        && rel.contains("/src/")
+        && Path::new(rel)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
+        && !rel.contains("/tests/")
+        && !rel.ends_with("_tests.rs");
+    if !is_prod_crate_rs {
+        return;
+    }
+    let to_str_pretty = ["to_string_", "pretty"].concat();
+    let to_vec_pretty = ["to_vec_", "pretty"].concat();
+    for (idx, line) in text.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if trimmed == "#[cfg(test)]" {
+            break;
+        }
+        if trimmed.starts_with("//") {
+            continue;
+        }
+        if line.contains(&to_str_pretty) || line.contains(&to_vec_pretty) {
+            findings.push(Finding::error(
+                rel,
+                idx + 1,
+                "no-pretty-json",
+                "Forbidden `serde_json::to_*_pretty` call in production crate source.",
+                "Use compact `serde_json::to_string`/`to_vec` for internal paths or `bistre_protocol::indent_compact_json` for human-readable exports.",
+            ));
+        }
+    }
 }
 
 fn scan_banned_phrasing(rel: &str, text: &str, findings: &mut Vec<Finding>) {
@@ -354,9 +388,13 @@ pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
             "--locked",
             "-p",
             "bistre-ffi",
+            "--target",
+            "aarch64-linux-android",
             "--no-default-features",
             "--features",
             "in-process-engine",
+            "-e",
+            "normal",
             "-f",
             "{p} [{f}]",
         ],
@@ -370,20 +408,37 @@ pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
     }
     let android_tree = String::from_utf8_lossy(&android_out.stdout);
     let mut android_leaked = Vec::new();
-    if android_tree.contains("minisign-verify v") {
-        android_leaked.push("minisign-verify");
-    }
-    let tokio_has_process = android_tree.lines().any(|line| {
-        if let Some((_, rest)) = line.split_once("tokio v")
-            && let Some((_, feats)) = rest.split_once('[')
-        {
-            let feat_list = feats.split(']').next().unwrap_or(feats);
-            return feat_list.split(',').any(|f| f.trim() == "process");
+    for dep in [
+        "minisign-verify",
+        "mio",
+        "socket2",
+        "cap-std",
+        "cap-primitives",
+        "rustix",
+        "fs-set-times",
+    ] {
+        let needle = format!("{dep} v");
+        if android_tree.contains(&needle) {
+            android_leaked.push(dep);
         }
-        false
-    });
-    if tokio_has_process {
-        android_leaked.push("tokio/process");
+    }
+    for (feat, label) in [
+        ("process", "tokio/process"),
+        ("net", "tokio/net"),
+        ("io-util", "tokio/io-util"),
+    ] {
+        let tokio_has_feat = android_tree.lines().any(|line| {
+            if let Some((_, rest)) = line.split_once("tokio v")
+                && let Some((_, feats)) = rest.split_once('[')
+            {
+                let feat_list = feats.split(']').next().unwrap_or(feats);
+                return feat_list.split(',').any(|f| f.trim() == feat);
+            }
+            false
+        });
+        if tokio_has_feat {
+            android_leaked.push(label);
+        }
     }
     if !android_leaked.is_empty() {
         return Err(format!(

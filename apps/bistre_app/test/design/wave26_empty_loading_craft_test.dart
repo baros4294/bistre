@@ -279,4 +279,61 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'FolioEmptyState optically centers icon with title first line and aligns cue/action start edge at 100%, 200%, and Arabic RTL',
+    (t) async {
+      for (final (locale, scale) in const [
+        ('en', 1.0),
+        ('en', 2.0),
+        ('ar', 1.0),
+      ]) {
+        final titleText = locale == 'ar' ? 'لا نتائج' : 'No chats';
+        final cueText = locale == 'ar' ? 'امسح البحث' : 'Clear search.';
+        await pumpThemed(
+          t,
+          FolioEmptyState(
+            icon: BistreUiIcon.search,
+            title: titleText,
+            cue: cueText,
+            actionLabel: locale == 'ar' ? 'مسح' : 'Clear',
+            actionKey: const ValueKey<String>('geom_action'),
+            onAction: () {},
+          ),
+          locale: locale,
+          textScale: scale,
+          size: const Size(480, 280),
+          withOverlay: false,
+        );
+        await t.pumpAndSettle();
+
+        final iconRect = t.getRect(find.byType(BistreIcon));
+        final titleRect = t.getRect(find.text(titleText));
+        final cueRect = t.getRect(find.text(cueText));
+        final actionRect = t.getRect(
+          find.byKey(const ValueKey<String>('geom_action')),
+        );
+        expect(
+          (iconRect.center.dy - titleRect.center.dy).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+        if (locale == 'ar') {
+          expect(
+            (cueRect.right - titleRect.right).abs(),
+            lessThanOrEqualTo(1.0),
+          );
+          expect(
+            (actionRect.right - titleRect.right).abs(),
+            lessThanOrEqualTo(1.0),
+          );
+        } else {
+          expect((cueRect.left - titleRect.left).abs(), lessThanOrEqualTo(1.0));
+          expect(
+            (actionRect.left - titleRect.left).abs(),
+            lessThanOrEqualTo(1.0),
+          );
+        }
+      }
+    },
+  );
 }

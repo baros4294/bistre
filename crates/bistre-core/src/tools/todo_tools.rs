@@ -67,7 +67,7 @@ pub(crate) fn execute_todo_tool(
             })?;
             Ok(mutating_ok(
                 format!("Created todo {}", created.id),
-                serde_json::to_string_pretty(&created).unwrap_or_else(|_| created.title.clone()),
+                serde_json::to_string(&created).unwrap_or_else(|_| created.title.clone()),
             ))
         }
         "update" | "complete" => {
@@ -100,7 +100,7 @@ pub(crate) fn execute_todo_tool(
             )?;
             Ok(mutating_ok(
                 format!("Updated todo {} ({})", updated.id, updated.status.as_str()),
-                serde_json::to_string_pretty(&updated).unwrap_or_else(|_| updated.title.clone()),
+                serde_json::to_string(&updated).unwrap_or_else(|_| updated.title.clone()),
             ))
         }
         "delete" => {

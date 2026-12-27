@@ -286,7 +286,7 @@ pub fn deterministic_fold_summary(nodes: &[&DagNode], max_chars: usize) -> Strin
         if w.is_full() {
             break;
         }
-        match &node.payload {
+        match node.payload.as_ref() {
             NodePayload::Message { role, content, .. } => {
                 w.push_message_line(*role, content, per_item);
             }

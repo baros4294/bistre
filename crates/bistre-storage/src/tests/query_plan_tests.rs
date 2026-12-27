@@ -324,9 +324,39 @@ fn load_boot_snapshot_window_meta_spend() -> TestResult {
     assert_eq!(full.default_models.global_model_id, "test-chat-model");
     assert_eq!(full.default_models.translation_target_language, "Japanese");
     assert_eq!(full.active_draft.as_deref(), Some("unsent note"));
-    assert_eq!(full.active_pending_steering.len(), 1);
-    assert_eq!(full.active_checkpoints.len(), 1);
+    assert_eq!(full.active_pending_steering.len(), 0);
+    assert_eq!(full.active_checkpoints.len(), 0);
+    assert_eq!(full.active_pinned_nodes.len(), 0);
+    assert_eq!(full.active_todos.len(), 0);
+    assert_eq!(full.active_background_tasks.len(), 0);
     assert_eq!(full.active_context_start_pin.as_deref(), Some("pin-1"));
+
+    let (audited, queries) = query_util::capture_sql_queries(|| storage.load_boot_snapshot(24));
+    let _audited = audited?;
+    assert_ne!(queries.len(), 0);
+    for sql in &queries {
+        let lower = sql.to_ascii_lowercase();
+        assert!(
+            !lower.contains("count("),
+            "boot_snapshot ran COUNT(*) scan: {sql}"
+        );
+        assert!(
+            !lower.contains("checkpoints"),
+            "boot_snapshot queried checkpoints: {sql}"
+        );
+        assert!(
+            !lower.contains("steering"),
+            "boot_snapshot queried steering: {sql}"
+        );
+        assert!(
+            !lower.contains("todos"),
+            "boot_snapshot queried todos: {sql}"
+        );
+        assert!(
+            !lower.contains("background_tasks"),
+            "boot_snapshot queried background_tasks: {sql}"
+        );
+    }
 
     let paged = storage.load_boot_snapshot(3)?;
     let expected = storage.list_nodes_window(&t.id, None, 3)?;
@@ -427,7 +457,8 @@ fn load_boot_snapshot_batches_kv_meta_ignores_legacy_key_and_reads_cursor() -> T
     let legacy_only = storage.load_boot_snapshot(10)?;
     assert_eq!(legacy_only.ui_prefs.chat_density, "balanced");
     assert_eq!(legacy_only.health.thread_count, 1);
-    assert_eq!(legacy_only.health.node_count, 1);
+    assert_eq!(legacy_only.health.node_count, 0);
+    assert_eq!(storage.health()?.node_count, 1);
     assert_eq!(legacy_only.event_cursor, i64::try_from(cursor)?);
 
     // Batched read loads settings.ui_prefs, settings.default_models, and app_settings_v1 together.

@@ -1,13 +1,16 @@
 //! Unit tests for deterministic DAG branch folding, budget enforcement, lossless replay,
 //! idempotency, and atomic tool-pair preservation.
 
+use std::sync::Arc;
+
 use serde_json::json;
 
 use crate::NodeRole;
 
 use super::fold::{
     FoldBranchRequest, FoldBudget, FoldOutcome, default_dag_node_tokens,
-    deterministic_fold_summary, fold_branch_in_dag, plan_branch_fold,
+    deterministic_fold_summary, fold_and_project_branch_in_dag, fold_branch_in_dag,
+    plan_branch_fold,
 };
 use super::replay::{project_folded_context, unfold_branch, unfold_branch_until};
 use super::{DagNode, InMemoryDag, NodeId, NodeKind, NodePayload};
@@ -193,7 +196,7 @@ fn lossless_replay_unfolds_nested_pinned_branches() -> TestResult {
     let unfolded = unfold_branch(&dag, &head2)?;
     assert_eq!(unfolded.len(), 16);
     for (idx, node) in unfolded.iter().enumerate() {
-        let NodePayload::Message { content, .. } = &node.payload else {
+        let NodePayload::Message { content, .. } = node.payload.as_ref() else {
             return Err("expected message payload".into());
         };
         assert!(content.starts_with(&format!("turn-{idx}:")));
@@ -435,7 +438,7 @@ fn unfold_branch_until_stops_at_preserved_fold_ancestor() -> TestResult {
         folded_branch_head,
         folded_count,
         ..
-    } = fold_node.payload
+    } = *fold_node.payload
     else {
         return Err("expected branch fold payload".into());
     };
@@ -527,7 +530,7 @@ fn unfold_branch_until_expands_nested_folds_and_stops_at_outer_ancestor() -> Tes
         folded_branch_head,
         folded_count,
         ..
-    } = outer_fold.payload
+    } = *outer_fold.payload
     else {
         return Err("expected outer branch fold payload".into());
     };
@@ -540,7 +543,7 @@ fn unfold_branch_until_expands_nested_folds_and_stops_at_outer_ancestor() -> Tes
     let bounded = unfold_branch_until(&dag, &folded_branch_head, outer_ancestor)?;
     assert_eq!(bounded.len(), usize::try_from(folded_count)?);
     for (offset, node) in bounded.iter().enumerate() {
-        let NodePayload::Message { content, .. } = &node.payload else {
+        let NodePayload::Message { content, .. } = node.payload.as_ref() else {
             return Err("expected message payload".into());
         };
         let expected_turn = offset + 2;
@@ -607,5 +610,58 @@ fn fold_spill_overflow_and_thread_mismatch_invariants() -> TestResult {
             .verify_id()?;
     }
     assert_eq!(unfold_branch(&dag, &new_head_id)?.len(), 140);
+    Ok(())
+}
+
+#[test]
+fn fused_fold_and_project_shares_tail_payloads_and_matches_replay() -> TestResult {
+    let (mut dag, ids) = seed_linear_chat(14, 24)?;
+    let pin = *ids.first().ok_or("pin")?;
+    let head = *ids.last().ok_or("head")?;
+    let budget = FoldBudget::with_recent(320, 140, 2);
+
+    let proj = fold_and_project_branch_in_dag(
+        &mut dag,
+        &FoldBranchRequest {
+            thread_id: "t-fold",
+            head_id: &head,
+            budget,
+            pinned_start: Some(&pin),
+            ref_name: Some("main"),
+            created_at_ms: 100,
+        },
+        deterministic_fold_summary,
+        default_dag_node_tokens,
+    )?;
+    let FoldOutcome::Folded {
+        fold_node_id,
+        new_head_id,
+        reanchored_tail_ids,
+        ..
+    } = proj.outcome
+    else {
+        return Err("expected folded outcome".into());
+    };
+    assert_ne!(reanchored_tail_ids.len(), 0);
+
+    // Re-anchored tail nodes must share the exact Arc<NodePayload> allocation (zero deep clones)
+    // and reuse the fold node's Arc<str> thread_id without allocating.
+    let fold_node = dag.get(&fold_node_id).ok_or("missing fold node")?;
+    for (old_id, new_id) in &reanchored_tail_ids {
+        let old_node = dag.get(old_id).ok_or("missing old tail node")?;
+        let new_node = dag.get(new_id).ok_or("missing new tail node")?;
+        assert!(Arc::ptr_eq(&old_node.payload, &new_node.payload));
+        assert!(Arc::ptr_eq(&fold_node.thread_id, &new_node.thread_id));
+        new_node.verify_id()?;
+    }
+
+    // Fused projected_slots must match project_folded_context node-for-node.
+    let mut fused_nodes = Vec::new();
+    proj.projected_slots.project_into(&dag, &mut fused_nodes);
+    let replayed = project_folded_context(&dag, &new_head_id)?;
+    assert_eq!(fused_nodes.len(), replayed.len());
+    for (a, b) in fused_nodes.iter().zip(replayed.iter()) {
+        assert_eq!(a.id, b.id);
+    }
     Ok(())
 }
