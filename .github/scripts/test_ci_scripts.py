@@ -3358,6 +3358,112 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertNotIn("install-rust.sh", prepare_ota_job)
         self.assertNotIn("cargo build", prepare_ota_job)
 
+    def test_release_workflow_omits_analyze_size_and_retries_gh_calls(self) -> None:
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertNotIn("--analyze-size", release_text)
+        self.assertIn(
+            "flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info",
+            release_text,
+        )
+        self.assertIn(
+            "flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info",
+            release_text,
+        )
+        self.assertIn(
+            "flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info",
+            release_text,
+        )
+
+        ci_job = release_text.split("  ci:\n", 1)[1].split("  build-release-tools:\n", 1)[0]
+        self.assertNotIn("actions/checkout", ci_job)
+        self.assertIn("actions: read", ci_job)
+        self.assertIn("gh_retry()", ci_job)
+        self.assertIn('passed="$(gh_retry run list', ci_job)
+        raw_ci_gh = [
+            line.strip()
+            for line in ci_job.splitlines()
+            if re.search(r'(?:^|\$\()\s*gh\s+(?:run|api|release)\b', line)
+        ]
+        self.assertEqual(raw_ci_gh, [], f"Unretried gh call in release.yml ci job: {raw_ci_gh}")
+
+        publish_job = release_text.split("  sign-and-publish:\n", 1)[1]
+        gh_lines = [
+            line.strip()
+            for line in publish_job.splitlines()
+            if re.search(r'\bgh\s+(?:api|release)\b', line)
+        ]
+        self.assertEqual(len(gh_lines), 6, f"Expected 6 gh calls in sign-and-publish, got: {gh_lines}")
+        for line in gh_lines:
+            self.assertIn(
+                "bash .github/scripts/with-download-retry.sh gh ",
+                line,
+                f"Unretried gh invocation in sign-and-publish: {line}",
+            )
+
+    def test_with_download_retry_keeps_stdout_clean_across_transient_retry(self) -> None:
+        script_path = SCRIPTS_DIR / "with-download-retry.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = pathlib.Path(tmp)
+            counter = tmp_dir / "attempts.txt"
+            flaky = tmp_dir / "flaky.sh"
+            flaky.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                f'count_file="{counter}"\n'
+                'n=0\n'
+                'if [ -f "$count_file" ]; then n="$(cat "$count_file")"; fi\n'
+                'n=$((n + 1))\n'
+                'printf "%s" "$n" > "$count_file"\n'
+                'if [ "$n" -eq 1 ]; then\n'
+                '  printf "partial-corrupt-stdout\\n"\n'
+                '  printf "gh: Service Unavailable (HTTP 503)\\n" >&2\n'
+                '  exit 1\n'
+                'fi\n'
+                'printf \'{"assets":[{"name":"bistre.tar.gz","size":42}]}\\n\'\n',
+                encoding="utf-8",
+            )
+            flaky.chmod(0o755)
+            env = {
+                **os.environ,
+                "WITH_DOWNLOAD_RETRY_BASE_DELAY_SECONDS": "0",
+                "WITH_DOWNLOAD_RETRY_JITTER_SECONDS": "0",
+            }
+            proc = subprocess.run(
+                ["bash", str(script_path), str(flaky)],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(counter.read_text(encoding="utf-8"), "2")
+            self.assertEqual(
+                json.loads(proc.stdout),
+                {"assets": [{"name": "bistre.tar.gz", "size": 42}]},
+            )
+            self.assertIn("partial-corrupt-stdout", proc.stderr)
+            self.assertIn("HTTP 503", proc.stderr)
+
+            non_transient = tmp_dir / "fail422.sh"
+            non_transient.write_text(
+                "#!/usr/bin/env bash\n"
+                'printf "ignored-stdout\\n"\n'
+                'printf "gh: Validation Failed (HTTP 422)\\n" >&2\n'
+                "exit 1\n",
+                encoding="utf-8",
+            )
+            non_transient.chmod(0o755)
+            fail_proc = subprocess.run(
+                ["bash", str(script_path), str(non_transient)],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(fail_proc.returncode, 1)
+            self.assertEqual(fail_proc.stdout, "")
+            self.assertIn("HTTP 422", fail_proc.stderr)
+
     def test_ci_workflow_optimizations_preserve_gates(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertNotIn("  rust-lint:\n", ci_text)
