@@ -127,8 +127,12 @@ class SessionStore extends ChangeNotifier {
   SessionStore({
     String? pendingCrashReport,
     required bool Function() shouldPace,
+    DateTime Function()? clock,
   }) : pendingCrashReport = pendingCrashReport,
+       _clock = clock ?? DateTime.now,
        liveTurn = LiveTurnNotifier()..shouldPace = shouldPace;
+
+  final DateTime Function() _clock;
 
   static ToolActivityEntry entryFromApproval(
     ToolApprovalRequestedEvent event,
@@ -707,6 +711,7 @@ class SessionStore extends ChangeNotifier {
       key,
       detail: detail,
       reason: reason,
+      occurredAt: _clock(),
     );
     if (hasTid) {
       _diagnosticsByThread[threadId] = diag;
@@ -732,6 +737,7 @@ class SessionStore extends ChangeNotifier {
       key,
       detail: detail,
       reason: reason,
+      occurredAt: _clock(),
     );
     _bump(settingsDiagnosticRevision);
   }

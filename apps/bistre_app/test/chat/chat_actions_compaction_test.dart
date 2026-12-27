@@ -216,7 +216,10 @@ void main() {
           expect(find.byType(ComposerNotice), findsOneWidget);
           expect(_btn(s.t(primaryKey)), findsOneWidget);
           expect(_btn(s.t(L10nKey.chatFixSwitchModel)), findsOneWidget);
-          expect(_btn(s.t(L10nKey.chatFixCopyDetails)), findsOneWidget);
+          expect(
+            find.byKey(const Key('composer_notice.copy_details')),
+            findsOneWidget,
+          );
         }
       });
     },
