@@ -2530,6 +2530,63 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                 f"gradlew excludes compileFlutterBuildDebug without copyFlutterAssetsDebug: {cmd}",
             )
 
+    def test_workflow_job_names_never_embed_expressions(self) -> None:
+        workflows_dir = REPO_ROOT / ".github/workflows"
+        workflow_files = sorted(
+            p for p in workflows_dir.iterdir() if p.suffix in {".yml", ".yaml"}
+        )
+        self.assertTrue(workflow_files, "Expected workflow files under .github/workflows/")
+
+        checked_jobs = 0
+        violations: list[str] = []
+        for wf in workflow_files:
+            in_jobs = False
+            current_job: str | None = None
+            collecting_name_block = False
+            for lineno, raw in enumerate(wf.read_text(encoding="utf-8").splitlines(), start=1):
+                stripped = raw.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                indent = len(raw) - len(raw.lstrip(" "))
+                if collecting_name_block:
+                    if indent > 4:
+                        if "${{" in stripped:
+                            violations.append(f"{wf.name}:{lineno} ({current_job}): {stripped}")
+                        continue
+                    collecting_name_block = False
+                if indent == 0:
+                    in_jobs = stripped == "jobs:" or stripped.startswith("jobs: #")
+                    current_job = None
+                    continue
+                if not in_jobs:
+                    continue
+                if indent == 2 and stripped.endswith(":"):
+                    current_job = stripped[:-1]
+                    continue
+                if indent == 4 and current_job is not None and stripped.startswith("name:"):
+                    checked_jobs += 1
+                    val = stripped[len("name:") :].strip()
+                    if val in {">", ">-", "|", "|-"}:
+                        collecting_name_block = True
+                    elif "${{" in val:
+                        violations.append(f"{wf.name}:{lineno} ({current_job}): {stripped}")
+
+        self.assertGreater(checked_jobs, 0, "Expected to inspect at least one workflow job name")
+        self.assertEqual(
+            violations,
+            [],
+            "Workflow job names must be static (no ${{ ... }} expressions left unexpanded when skipped):\n"
+            + "\n".join(violations),
+        )
+
+        plan_outputs = ci_planner.format_outputs(
+            {"selected_jobs": ["rust-linux", "rust-windows"], "rust_full_workspace": True}
+        )
+        rust_test_matrix = json.loads(plan_outputs["rust_test_matrix"])
+        self.assertTrue(rust_test_matrix)
+        for entry in rust_test_matrix:
+            self.assertNotIn("label", entry, f"Unused matrix label key in {entry!r}")
+
 
 class SqliteFlagsConfigTests(unittest.TestCase):
     def test_cargo_config_libsqlite3_flags_uses_portable_dash_syntax(self) -> None:

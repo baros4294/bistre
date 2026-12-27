@@ -153,7 +153,7 @@ jobs:
                 echo "rust_windows=false"
                 echo "rust_test=true"
                 echo 'rust_os_matrix=["ubuntu-24.04"]'
-                echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":2,"label":"ubuntu-24.04, shard 1/2"},{"os":"ubuntu-24.04","shard":2,"shards":2,"label":"ubuntu-24.04, shard 2/2"}]'
+                echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":2},{"os":"ubuntu-24.04","shard":2,"shards":2}]'
                 echo "ffi_roundtrip=false"
                 echo "flutter=true"
                 echo "desktop_linux=false"
@@ -171,7 +171,7 @@ jobs:
               printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true,"android_clippy":true,"android_perf":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","android_clippy":"true","android_perf":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
               exit 0
             fi
-            local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":2,"label":"ubuntu-24.04, shard 1/2"},{"os":"ubuntu-24.04","shard":2,"shards":2,"label":"ubuntu-24.04, shard 2/2"},{"os":"windows-2025","shard":1,"shards":4,"label":"windows-2025, shard 1/4"},{"os":"windows-2025","shard":2,"shards":4,"label":"windows-2025, shard 2/4"},{"os":"windows-2025","shard":3,"shards":4,"label":"windows-2025, shard 3/4"},{"os":"windows-2025","shard":4,"shards":4,"label":"windows-2025, shard 4/4"}]'
+            local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":2},{"os":"ubuntu-24.04","shard":2,"shards":2},{"os":"windows-2025","shard":1,"shards":4},{"os":"windows-2025","shard":2,"shards":4},{"os":"windows-2025","shard":3,"shards":4},{"os":"windows-2025","shard":4,"shards":4}]'
             {
               echo "security=true"
               echo "packaging=true"
@@ -573,7 +573,7 @@ jobs:
           key: ci-security-tools-v1-${{ runner.os }}-actionlint-1.7.12-zizmor-1.33.1
 
   rust-lint:
-    name: Rust Lint & Boundaries (${{ matrix.os }})
+    name: Rust Lint & Boundaries
     needs: [plan]
     if: needs.plan.outputs.rust_linux == 'true' || needs.plan.outputs.rust_windows == 'true'
     strategy:
@@ -929,7 +929,7 @@ jobs:
           fi
 
   rust-test:
-    name: Rust Fast Tests (${{ matrix.label }})
+    name: Rust Fast Tests
     needs: [plan]
     if: needs.plan.outputs.rust_test == 'true'
     strategy:
@@ -1159,7 +1159,7 @@ jobs:
           fi
 
   ffi-roundtrip:
-    name: FFI Round-Trip (${{ matrix.os }})
+    name: FFI Round-Trip
     needs: [plan]
     if: needs.plan.outputs.ffi_roundtrip == 'true'
     strategy:
@@ -1331,7 +1331,7 @@ jobs:
             exit "$rc"
           fi
   flutter-test:
-    name: Flutter Tests (Linux, shard ${{ matrix.shard }})
+    name: Flutter Tests (Linux)
     needs: [plan]
     if: needs.plan.outputs.flutter == 'true'
     strategy:
@@ -1608,7 +1608,7 @@ jobs:
           retention-days: 14
 
   flutter-desktop:
-    name: Desktop Release & Perf (${{ matrix.os }})
+    name: Desktop Release & Perf
     needs: [plan]
     if: (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     strategy:

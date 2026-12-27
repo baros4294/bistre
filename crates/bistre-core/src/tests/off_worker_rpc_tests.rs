@@ -13,7 +13,7 @@ use bistre_protocol::{
 };
 use serde_json::json;
 
-pub(super) use crate::off_worker::test_util::{
+pub(crate) use crate::off_worker::test_util::{
     assert_runs_on_blocking_pool, assert_runs_on_blocking_pool_with_check,
 };
 use crate::tests::test_support::TEST_CHAT_MODEL;
