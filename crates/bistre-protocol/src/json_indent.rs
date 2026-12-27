@@ -73,13 +73,10 @@ pub fn indent_compact_json_bytes(compact: &[u8]) -> Vec<u8> {
 }
 
 fn skip_ascii_ws(iter: &mut std::iter::Peekable<std::iter::Copied<std::slice::Iter<'_, u8>>>) {
-    while let Some(&next) = iter.peek() {
-        if matches!(next, b' ' | b'\t' | b'\r' | b'\n') {
-            let _ = iter.next();
-        } else {
-            break;
-        }
-    }
+    while iter
+        .next_if(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+        .is_some()
+    {}
 }
 
 fn push_newline_indent(out: &mut Vec<u8>, depth: usize) {
