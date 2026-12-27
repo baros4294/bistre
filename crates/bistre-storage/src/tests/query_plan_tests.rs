@@ -1,6 +1,8 @@
 //! Deterministic SQLite query-plan (`EXPLAIN QUERY PLAN`), VM counter (`StatementStatus`),
 //! `load_boot_snapshot` contract, and `data_dir` relocation tests.
 
+use std::path::PathBuf;
+
 use bistre_protocol::{DATA_DIR_PATH_PREFIX, SpendPurpose};
 use rusqlite::{StatementStatus, params};
 use tempfile::tempdir;

@@ -9,7 +9,7 @@
 //! never leave `busy = 1`.
 
 use std::ops::Deref;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use bistre_protocol::BistreResult;
@@ -53,7 +53,7 @@ impl std::fmt::Debug for PoolState {
 
 #[derive(Debug)]
 struct ReadPoolInner {
-    db_path: PathBuf,
+    db_path: Arc<Path>,
     state: Mutex<PoolState>,
     cvar: Condvar,
 }
@@ -108,9 +108,9 @@ fn wait_cvar<'a>(
 impl ReadPool {
     /// Creates a bounded read-only pool with zero synchronous reader opens; readers are created
     /// lazily on [`Self::checkout`] and warmed asynchronously via [`Self::rewarm`].
-    pub(crate) fn new(db_path: PathBuf) -> Self {
+    pub(crate) fn new(db_path: Arc<Path>) -> Self {
         let state = PoolState {
-            idle: Vec::with_capacity(MAX_READ_POOL_SIZE),
+            idle: Vec::new(),
             checked_out: 0,
             quiescing: 0,
             next_bg_id: 1,

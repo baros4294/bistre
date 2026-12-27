@@ -279,7 +279,9 @@ pub fn map_sqlite_err(err: SqlErr) -> BistreError {
 /// Appends an ASCII `suffix` directly to an arbitrary `OsStr` path without lossy UTF-8.
 #[must_use]
 pub(crate) fn append_os_suffix(path: &Path, suffix: &str) -> PathBuf {
-    let mut os = OsString::from(path.as_os_str());
+    let base = path.as_os_str();
+    let mut os = OsString::with_capacity(base.len() + suffix.len());
+    os.push(base);
     os.push(suffix);
     PathBuf::from(os)
 }

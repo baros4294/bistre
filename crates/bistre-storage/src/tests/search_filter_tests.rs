@@ -297,18 +297,18 @@ fn scoped_history_fallback_enforces_privacy() -> BistreResult<()> {
     }
 
     // 1. Stale FTS fallback path
-    store.fts_stale.store(true, Ordering::Release);
+    store.shared.fts_stale.store(true, Ordering::Release);
     assert_scoped_fallback_bounds(&store, &t1.id, &t_priv.id, &t_mixed_priv.id)?;
 
     // 2. Corrupt FTS5 vtab fallback path (also persists search.fts_stale)
-    store.fts_stale.store(false, Ordering::Release);
+    store.shared.fts_stale.store(false, Ordering::Release);
     store.write_tx(|tx| {
         tx.execute("DELETE FROM nodes_fts_data WHERE id = 1", [])
             .map_err(crate::map_sqlite_err)?;
         Ok(())
     })?;
     assert_scoped_fallback_bounds(&store, &t1.id, &t_priv.id, &t_mixed_priv.id)?;
-    assert!(store.fts_stale.load(Ordering::Acquire));
+    assert!(store.shared.fts_stale.load(Ordering::Acquire));
     assert_eq!(store.get_kv_meta("search.fts_stale")?.as_deref(), Some("1"));
     Ok(())
 }
@@ -384,12 +384,12 @@ fn cjk_corrupt_index_falls_back_and_rebuilds() -> BistreResult<()> {
     })?;
     let fallback_hits = store.search_nodes("設計", None, 10)?;
     assert_eq!(fallback_hits.len(), 1);
-    assert!(store.fts_stale.load(Ordering::Acquire));
+    assert!(store.shared.fts_stale.load(Ordering::Acquire));
     assert_eq!(store.get_kv_meta("search.fts_stale")?.as_deref(), Some("1"));
     store.shutdown()?;
 
     let rebuilt = StorageHandle::open(&db_path)?;
-    assert!(!rebuilt.fts_stale.load(Ordering::Acquire));
+    assert!(!rebuilt.shared.fts_stale.load(Ordering::Acquire));
     assert_eq!(rebuilt.get_kv_meta("search.fts_stale")?, None);
     assert_eq!(rebuilt.search_nodes("設計", None, 10)?.len(), 1);
     Ok(())
@@ -610,7 +610,7 @@ fn scoped_search_enforces_workspace_isolation() -> BistreResult<()> {
     }
 
     for stale in [false, true] {
-        store.fts_stale.store(stale, Ordering::Release);
+        store.shared.fts_stale.store(stale, Ordering::Release);
         for ws_opt in [Some("ws-alpha"), None, Some("   ")] {
             let scope = crate::ScopedHistoryQuery {
                 thread_id: &a1.id,
@@ -635,7 +635,7 @@ fn scoped_search_enforces_workspace_isolation() -> BistreResult<()> {
             0
         );
     }
-    store.fts_stale.store(false, Ordering::Release);
+    store.shared.fts_stale.store(false, Ordering::Release);
     Ok(())
 }
 
@@ -696,7 +696,7 @@ fn multi_term_fts_and_scan_center_and_emit_highlight_ranges_without_brackets() -
     add_node(&store, &t.id, NodeRole::Assistant, &body)?;
 
     for stale in [false, true] {
-        store.fts_stale.store(stale, Ordering::Release);
+        store.shared.fts_stale.store(stale, Ordering::Release);
         let hits = store.search_nodes("checkpoint SQLite", Some(&t.id), 10)?;
         let hit = first_hit(&hits)?;
         assert!(!hit.snippet.contains('['));
@@ -705,6 +705,6 @@ fn multi_term_fts_and_scan_center_and_emit_highlight_ranges_without_brackets() -
         assert!(hit.snippet.contains("checkpoint"));
         assert_eq!(hit.highlight_ranges.len(), 2);
     }
-    store.fts_stale.store(false, Ordering::Release);
+    store.shared.fts_stale.store(false, Ordering::Release);
     Ok(())
 }

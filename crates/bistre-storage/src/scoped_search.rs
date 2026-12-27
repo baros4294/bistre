@@ -89,7 +89,7 @@ impl StorageHandle {
         let conn = self.open_reader()?;
         let terms_lower: Vec<String> = terms.iter().map(|t| t.to_lowercase()).collect();
         let scan = || search_nodes_scoped_by_scan(&conn, &terms, scope, lim, &terms_lower);
-        if self.fts_stale.load(Ordering::Acquire) {
+        if self.shared.fts_stale.load(Ordering::Acquire) {
             return scan();
         }
         if trimmed.chars().any(is_cjk_char) {
@@ -148,7 +148,7 @@ impl StorageHandle {
         };
         let conn = self.open_reader()?;
         let scan = || search_memory_entries_by_scan(&conn, &terms, filter, lim);
-        if self.fts_stale.load(Ordering::Acquire) {
+        if self.shared.fts_stale.load(Ordering::Acquire) {
             return scan();
         }
         if trimmed.chars().any(is_cjk_char) {

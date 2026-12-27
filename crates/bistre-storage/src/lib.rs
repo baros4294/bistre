@@ -72,7 +72,7 @@ pub(crate) use query_util::{
 use read_pool::{PooledReader, ReadPool};
 pub(crate) use writer::{WriterLifecycle, WriterMessage, writer_poisoned_error};
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
@@ -136,33 +136,56 @@ pub use bistre_protocol::{CheckpointStats, StorageHealth};
 /// Deepest branch [`StorageHandle::list_branch`] walks (a guard against cycles).
 pub const MAX_BRANCH_DEPTH: i64 = 100_000;
 
+/// Lock-free atomic counters, flags, and replay ring shared between `StorageHandle` and writer tasks.
+#[derive(Debug)]
+pub(crate) struct StorageSharedState {
+    /// Monotonic latest `engine_events_log.cursor` maintained in memory for O(1) lookups.
+    pub(crate) latest_cursor: AtomicU64,
+    /// Monotonic counter incremented on every live database swap (`commit_staged_restore`).
+    pub(crate) storage_epoch: AtomicU64,
+    /// Bounded full-event ring buffer for lossless reconnect replay.
+    pub(crate) event_ring: harness_recovery::EventReplayRing,
+    /// Cached `search.fts_stale` flag so `search_nodes` avoids a `kv_meta` lookup per query.
+    pub(crate) fts_stale: AtomicBool,
+    /// Cached `nodes_cjk_ad` trigger presence so batch inserts avoid querying `sqlite_master`.
+    pub(crate) cjk_index_active: AtomicBool,
+    /// Total synchronous write transactions executed on the writer thread.
+    pub(crate) write_commits: AtomicU64,
+    /// Subset of `write_commits` originating from `save_draft`.
+    pub(crate) draft_commits: AtomicU64,
+    /// Set to `true` when live restore fails both swap and rollback, leaving the writer slot `None`.
+    pub(crate) writer_poisoned: AtomicBool,
+    /// Set to `true` once shutdown or drop begins so deferred background readers exit early.
+    pub(crate) shutting_down: AtomicBool,
+}
+
+impl StorageSharedState {
+    fn new(latest_cursor: u64, fts_stale: bool, cjk_index_active: bool) -> Self {
+        Self {
+            latest_cursor: AtomicU64::new(latest_cursor),
+            storage_epoch: AtomicU64::new(0),
+            event_ring: harness_recovery::EventReplayRing::default(),
+            fts_stale: AtomicBool::new(fts_stale),
+            cjk_index_active: AtomicBool::new(cjk_index_active),
+            write_commits: AtomicU64::new(0),
+            draft_commits: AtomicU64::new(0),
+            writer_poisoned: AtomicBool::new(false),
+            shutting_down: AtomicBool::new(false),
+        }
+    }
+}
+
 /// Thread-safe handle to the local Bistre SQLite WAL database.
 #[derive(Debug)]
 pub struct StorageHandle {
-    db_path: PathBuf,
+    db_path: Arc<Path>,
     writer: Mutex<WriterLifecycle>,
     read_pool: ReadPool,
-    /// Monotonic latest `engine_events_log.cursor` maintained in memory for O(1) lookups.
-    latest_cursor: Arc<AtomicU64>,
-    /// Monotonic counter incremented on every live database swap (`commit_staged_restore`).
-    storage_epoch: Arc<AtomicU64>,
-    /// Bounded full-event ring buffer for lossless reconnect replay.
-    event_ring: Arc<harness_recovery::EventReplayRing>,
-    /// Cached `search.fts_stale` flag so `search_nodes` avoids a `kv_meta` lookup per query.
-    fts_stale: Arc<AtomicBool>,
-    /// Cached `nodes_cjk_ad` trigger presence so batch inserts avoid querying `sqlite_master`.
-    cjk_index_active: Arc<AtomicBool>,
-    /// Total synchronous write transactions executed on the writer thread.
-    write_commits: Arc<AtomicU64>,
-    /// Subset of `write_commits` originating from `save_draft`.
-    draft_commits: Arc<AtomicU64>,
-    /// Set to `true` when live restore fails both swap and rollback, leaving the writer slot `None`.
-    writer_poisoned: Arc<AtomicBool>,
+    /// Consolidated lock-free counters, flags, and replay ring in a single `Arc` allocation.
+    shared: Arc<StorageSharedState>,
     /// Set to `true` when cold-boot synchronous `verify_db_integrity` was skipped via a valid
     /// `<db_path>.clean` sidecar sentinel.
     boot_integrity_skipped: bool,
-    /// Set to `true` once shutdown or drop begins so deferred background readers exit early.
-    shutting_down: Arc<AtomicBool>,
 }
 
 impl StorageHandle {
@@ -179,9 +202,9 @@ impl StorageHandle {
     }
 
     fn open_with_sync(db_path: &Path, fast_test_sync: bool) -> BistreResult<Arc<Self>> {
-        let db_path = db_path.to_path_buf();
-        let opened = boot_snapshot::open_and_init_writer(&db_path, fast_test_sync)?;
-        let read_pool = ReadPool::new(db_path.clone());
+        let opened = boot_snapshot::open_and_init_writer(db_path, fast_test_sync)?;
+        let db_path: Arc<Path> = Arc::from(db_path);
+        let read_pool = ReadPool::new(Arc::clone(&db_path));
         let cjk_active = !opened.fts_stale;
         let writer = WriterLifecycle::Pending {
             conn: opened.conn,
@@ -192,16 +215,12 @@ impl StorageHandle {
             db_path,
             writer: Mutex::new(writer),
             read_pool,
-            latest_cursor: Arc::new(AtomicU64::new(opened.latest_cursor)),
-            storage_epoch: Arc::new(AtomicU64::new(0)),
-            event_ring: Arc::new(harness_recovery::EventReplayRing::default()),
-            fts_stale: Arc::new(AtomicBool::new(opened.fts_stale)),
-            cjk_index_active: Arc::new(AtomicBool::new(cjk_active)),
-            write_commits: Arc::new(AtomicU64::new(0)),
-            draft_commits: Arc::new(AtomicU64::new(0)),
-            writer_poisoned: Arc::new(AtomicBool::new(false)),
+            shared: Arc::new(StorageSharedState::new(
+                opened.latest_cursor,
+                opened.fts_stale,
+                cjk_active,
+            )),
             boot_integrity_skipped: opened.boot_integrity_skipped,
-            shutting_down: Arc::new(AtomicBool::new(false)),
         }))
     }
 
@@ -215,14 +234,14 @@ impl StorageHandle {
     /// Returns `true` once [`Self::shutdown`] or [`Drop`] has started.
     #[must_use]
     pub fn is_shutting_down(&self) -> bool {
-        self.shutting_down.load(Ordering::Acquire)
+        self.shared.shutting_down.load(Ordering::Acquire)
     }
 
     /// Reclaims idle SQLite memory without triggering deferred writer pragmas or WAL writes:
     /// drains idle pooled readers and runs `PRAGMA shrink_memory` on the writer connection.
     pub fn reclaim_idle_memory(&self) -> BistreResult<()> {
         self.read_pool.drain_idle();
-        if !self.writer_poisoned.load(Ordering::Acquire)
+        if !self.shared.writer_poisoned.load(Ordering::Acquire)
             && !self.is_shutting_down()
             && let Some(writer_tx) = self.running_writer_tx()
         {
@@ -254,14 +273,14 @@ impl StorageHandle {
     #[doc(hidden)]
     #[must_use]
     pub fn write_commit_count(&self) -> u64 {
-        self.write_commits.load(Ordering::Acquire)
+        self.shared.write_commits.load(Ordering::Acquire)
     }
 
     /// Monotonic revision incremented on every committed write except `save_draft`.
     #[must_use]
     pub fn non_draft_revision(&self) -> u64 {
-        let total = self.write_commits.load(Ordering::Acquire);
-        total.saturating_sub(self.draft_commits.load(Ordering::Acquire))
+        let total = self.shared.write_commits.load(Ordering::Acquire);
+        total.saturating_sub(self.shared.draft_commits.load(Ordering::Acquire))
     }
 
     /// Borrows a warm read-only connection from the bounded pool; callers drop it promptly.
@@ -298,14 +317,14 @@ impl StorageHandle {
     /// Upserts a persistent unsent draft for `thread_id`.
     pub fn save_draft(&self, thread_id: String, text: String) -> BistreResult<DraftRecord> {
         let now = now_unix_ms();
-        let draft_commits = Arc::clone(&self.draft_commits);
+        let shared = Arc::clone(&self.shared);
         self.write(move |conn| {
             thread_repo::exec_cached(
                 conn,
                 "INSERT INTO drafts (thread_id, text, updated_at_ms) VALUES (?1, ?2, ?3) ON CONFLICT(thread_id) DO UPDATE SET text = excluded.text, updated_at_ms = excluded.updated_at_ms",
                 params![thread_id, text, now],
             )?;
-            draft_commits.fetch_add(1, Ordering::Release);
+            shared.draft_commits.fetch_add(1, Ordering::Release);
             Ok(DraftRecord {
                 thread_id,
                 text,
@@ -351,7 +370,7 @@ impl StorageHandle {
         let fts_stale_val = (key == "search.fts_stale").then_some(stored == "1");
         self.write(move |conn| upsert_kv_meta_on(conn, &key, &stored))?;
         if let Some(stale) = fts_stale_val {
-            self.fts_stale.store(stale, Ordering::Release);
+            self.shared.fts_stale.store(stale, Ordering::Release);
         }
         Ok(())
     }
@@ -361,7 +380,7 @@ impl StorageHandle {
         let clear_fts_stale = key == "search.fts_stale";
         self.write(move |conn| boot_snapshot::delete_kv_meta_on(conn, &key))?;
         if clear_fts_stale {
-            self.fts_stale.store(false, Ordering::Release);
+            self.shared.fts_stale.store(false, Ordering::Release);
         }
         Ok(())
     }
@@ -375,7 +394,7 @@ impl StorageHandle {
     /// Drains pooled readers and the single-writer actor, truncates the WAL file, and writes
     /// `<db_path>.clean` only when `mark_clean` is `true` and the WAL checkpoint succeeds.
     pub fn shutdown_with_clean_marker(&self, mark_clean: bool) -> BistreResult<CheckpointStats> {
-        self.shutting_down.store(true, Ordering::Release);
+        self.shared.shutting_down.store(true, Ordering::Release);
         let _quiesce = self.read_pool.quiesce();
         self.read_pool.drain_idle();
         let state = std::mem::replace(
@@ -422,8 +441,8 @@ impl StorageHandle {
 
 impl Drop for StorageHandle {
     fn drop(&mut self) {
-        self.shutting_down.store(true, Ordering::Release);
-        self.event_ring.clear();
+        self.shared.shutting_down.store(true, Ordering::Release);
+        self.shared.event_ring.clear();
         self.read_pool.drain_idle();
         let state = std::mem::replace(
             &mut *lock_or_recover(&self.writer, "writer"),

@@ -1,7 +1,7 @@
 //! Dedicated single-writer SQLite actor thread, type-erased write dispatch,
 //! transaction wrappers, and clean shutdown lifecycle.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
@@ -137,7 +137,7 @@ fn execute_writer_task(
 
 fn spawn_writer_thread(
     conn: Option<Connection>,
-    db_path: PathBuf,
+    db_path: Arc<Path>,
     read_pool: ReadPool,
     boot_state: boot_snapshot::WriterBootState,
     baseline_meta: (u64, bool),
@@ -224,7 +224,7 @@ impl StorageHandle {
         };
         let (tx, handle) = spawn_writer_thread(
             conn,
-            self.db_path.clone(),
+            Arc::clone(&self.db_path),
             self.read_pool.clone(),
             boot_state,
             baseline_meta,
@@ -253,20 +253,20 @@ impl StorageHandle {
     }
 
     fn write_conn_slot_erased(&self, f: ConnSlotOp) -> BistreResult<ErasedValue> {
-        if self.writer_poisoned.load(Ordering::Acquire) {
+        if self.shared.writer_poisoned.load(Ordering::Acquire) {
             return Err(writer_poisoned_error());
         }
-        if self.shutting_down.load(Ordering::Acquire) {
+        if self.shared.shutting_down.load(Ordering::Acquire) {
             return Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized));
         }
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-        let poisoned = Arc::clone(&self.writer_poisoned);
+        let shared = Arc::clone(&self.shared);
         let task: WriteTask = Box::new(move |slot_res| {
             let outcome = match slot_res {
                 Ok(slot) => {
                     let outcome = f(slot);
                     if slot.is_none() {
-                        poisoned.store(true, Ordering::Release);
+                        shared.writer_poisoned.store(true, Ordering::Release);
                     }
                     outcome
                 }
@@ -320,13 +320,13 @@ impl StorageHandle {
     }
 
     pub(crate) fn write_erased(&self, f: ConnWriteOp) -> BistreResult<ErasedValue> {
-        let db_path = self.db_path.clone();
-        let write_commits = Arc::clone(&self.write_commits);
+        let db_path = Arc::clone(&self.db_path);
+        let shared = Arc::clone(&self.shared);
         self.write_conn_slot_erased(Box::new(move |conn_slot| {
             let conn = conn_slot.as_mut().ok_or_else(writer_poisoned_error)?;
             let outcome = f(conn);
             if outcome.is_ok() {
-                write_commits.fetch_add(1, Ordering::Release);
+                shared.write_commits.fetch_add(1, Ordering::Release);
             } else if let Err(err) = &outcome {
                 maybe_reopen_writer(conn, err, &db_path);
             }
@@ -340,13 +340,13 @@ impl StorageHandle {
         label: &'static str,
         f: impl FnOnce(&mut Connection) -> BistreResult<()> + Send + 'static,
     ) -> BistreResult<bool> {
-        if self.writer_poisoned.load(Ordering::Acquire) {
+        if self.shared.writer_poisoned.load(Ordering::Acquire) {
             return Err(writer_poisoned_error());
         }
-        if self.shutting_down.load(Ordering::Acquire) {
+        if self.shared.shutting_down.load(Ordering::Acquire) {
             return Err(BistreError::new(DiagnosticKey::RuntimeNotInitialized));
         }
-        let db_path = self.db_path.clone();
+        let db_path = Arc::clone(&self.db_path);
         let task: WriteTask = Box::new(move |slot_res| {
             let conn_slot = match slot_res {
                 Ok(slot) => slot,

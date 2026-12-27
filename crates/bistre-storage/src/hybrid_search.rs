@@ -159,7 +159,7 @@ impl StorageHandle {
         limit: i64,
     ) -> BistreResult<Vec<RawNodeCandidate>> {
         let scan = || scan_hybrid_nodes(conn, terms, scope, limit);
-        if self.fts_stale.load(Ordering::Acquire) {
+        if self.shared.fts_stale.load(Ordering::Acquire) {
             return scan();
         }
         if is_cjk {
@@ -188,7 +188,7 @@ impl StorageHandle {
         limit: i64,
     ) -> BistreResult<Vec<RawMemoryCandidate>> {
         let scan = || scan_hybrid_memories(conn, terms, scope_opt, access, limit);
-        if self.fts_stale.load(Ordering::Acquire) || is_cjk {
+        if self.shared.fts_stale.load(Ordering::Acquire) || is_cjk {
             return scan();
         }
         self.run_fts_and_or_fallback(

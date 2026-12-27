@@ -193,6 +193,7 @@ version = "2.8.0"
 dependencies = [
  "bistre-protocol",
  "bistre-storage",
+ "libc",
  "proptest",
  "rusqlite",
  "serde",

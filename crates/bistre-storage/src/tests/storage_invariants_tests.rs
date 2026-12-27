@@ -228,7 +228,7 @@ fn scoped_search_enforces_thread_workspace_errors() -> TestResult {
     );
 
     // Stale-FTS scan respects allow_cross_thread == false.
-    storage.fts_stale.store(true, Ordering::Release);
+    storage.shared.fts_stale.store(true, Ordering::Release);
     let stale_hits = storage.search_nodes_scoped(
         "zephyr",
         &ScopedHistoryQuery {
@@ -238,7 +238,7 @@ fn scoped_search_enforces_thread_workspace_errors() -> TestResult {
         },
         10,
     )?;
-    storage.fts_stale.store(false, Ordering::Release);
+    storage.shared.fts_stale.store(false, Ordering::Release);
     assert_eq!(stale_hits.len(), 1);
     assert_eq!(
         stale_hits.first().map(|h| h.thread_id.as_str()),

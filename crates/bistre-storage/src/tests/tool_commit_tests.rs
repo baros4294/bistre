@@ -603,7 +603,7 @@ fn replay_live_events_sqlite_fallback_resync() -> TestRes {
     };
     let audit_cursor =
         storage.append_engine_event_log(Some("thread_audit".to_owned()), &audit_event)?;
-    storage.event_ring.clear();
+    storage.shared.event_ring.clear();
     let unstripped_only = storage.replay_live_events_after(0, 10)?;
     assert_eq!(unstripped_only.len(), 1);
     assert_eq!(
@@ -628,7 +628,7 @@ fn replay_live_events_sqlite_fallback_resync() -> TestRes {
     let stripped_cursor =
         storage.append_engine_event_log(Some("thread_audit".to_owned()), &stripped_event)?;
     assert!(stripped_cursor > audit_cursor);
-    storage.event_ring.clear();
+    storage.shared.event_ring.clear();
     let with_resync = storage.replay_live_events_after(0, 10)?;
     assert_eq!(with_resync.len(), 2);
     assert_eq!(with_resync.first().map(|r| r.cursor), Some(audit_cursor));

@@ -203,7 +203,7 @@ fn hybrid_search_cjk_nodes_and_memories_with_corrupt_rebuild() -> BistreResult<(
     );
 
     // Also verify scan fallback + FTS rebuild preserves CJK memory recall.
-    store.fts_stale.store(true, Ordering::Release);
+    store.shared.fts_stale.store(true, Ordering::Release);
     let scan_hits = store.hybrid_search(&q)?;
     assert_eq!(scan_hits.len(), 2);
     store.set_kv_meta("search.fts_stale".to_owned(), "1".to_owned())?;
@@ -280,7 +280,7 @@ fn hybrid_search_enforces_strict_workspace_isolation() -> BistreResult<()> {
     )?;
 
     for stale in [false, true] {
-        store.fts_stale.store(stale, Ordering::Release);
+        store.shared.fts_stale.store(stale, Ordering::Release);
         let mut q = HybridSearchQuery::new("prism_secret", &a1.id);
         q.allow_cross_thread = true;
         let hits = store.hybrid_search(&q)?;
@@ -292,7 +292,7 @@ fn hybrid_search_enforces_strict_workspace_isolation() -> BistreResult<()> {
                 .all(|h| h.thread_id != b1.id && h.thread_id != a_priv.id)
         );
     }
-    store.fts_stale.store(false, Ordering::Release);
+    store.shared.fts_stale.store(false, Ordering::Release);
     Ok(())
 }
 
