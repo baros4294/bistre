@@ -51,7 +51,23 @@ jobs:
       pull-requests: write # open or update release train PR against main
       actions: write # dispatch PR-scoped ci.yml when falling back to github.token
     steps:
+      - name: Check scheduled release train hold
+        id: hold
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          hold_until_epoch=1798412400 # 2026-12-27T23:00:00Z (06:00 GMT+7 Mon 28 Dec 2026)
+          now_epoch="$(date -u +%s)"
+          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ "$now_epoch" -lt "$hold_until_epoch" ]; then
+            echo "Skipping v2.9.0: release train is held until 2026-12-27T23:00:00Z for v3.0.0 (now_epoch=${now_epoch}, hold_until=${hold_until_epoch})."
+            printf 'held=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf 'held=false\n' >> "$GITHUB_OUTPUT"
       - name: Checkout main with full tag history
+        if: steps.hold.outputs.held != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
@@ -59,6 +75,7 @@ jobs:
           persist-credentials: false
       - name: Read pinned Rust version
         id: toolchain
+        if: steps.hold.outputs.held != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -70,12 +87,13 @@ jobs:
           printf 'rust_version=%s\n' "$rust_version" >> "$GITHUB_OUTPUT"
       - name: Restore cached bistre-tool binary
         id: tool-bin-cache
+        if: steps.hold.outputs.held != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/release/bistre-tool
           key: bistre-tool-bin-v1-${{ runner.os }}-${{ steps.toolchain.outputs.rust_version }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
       - name: Build bistre-tool on cache miss
-        if: steps.tool-bin-cache.outputs.cache-hit != 'true'
+        if: steps.hold.outputs.held != 'true' && steps.tool-bin-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
           RUST_VERSION: ${{ steps.toolchain.outputs.rust_version }}
@@ -84,6 +102,7 @@ jobs:
           bash .github/scripts/install-rust.sh
           cargo build --locked --release -p bistre-tool
       - name: Evaluate commits and open or update release train PR
+        if: steps.hold.outputs.held != 'true'
         shell: bash
         env:
           AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }} # zizmor: ignore[secrets-outside-env] -- repo secret so release-train PR pushes trigger pull_request CI directly
