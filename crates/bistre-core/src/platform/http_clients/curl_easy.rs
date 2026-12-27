@@ -17,7 +17,7 @@ use super::curl_ffi::{
     CURLOPT_TCP_KEEPINTVL, CURLOPT_TCP_NODELAY, CURLOPT_URL, CurlLib, CurlTransferSink, OwnedSlist,
     SafeEasy,
 };
-use super::transport_linux::DriverCmd;
+use super::transport_linux::{DriverCmd, send_cancel};
 
 const BODY_CHANNEL_CAP: usize = 32;
 
@@ -79,11 +79,16 @@ fn process_header_line(ctx: &mut TransferCtx, raw: &[u8]) {
                         tracing::trace!(id, "curl unpause channel busy or closed");
                     }
                 });
+                let cancel_tx = ctx.unpause_tx.clone();
+                let cancel = Box::new(move || {
+                    send_cancel(&cancel_tx, id);
+                });
                 let resp = TransportResponse {
                     status,
                     headers: std::mem::take(&mut ctx.headers),
                     body: body_rx,
                     unpause: Some(unpause),
+                    cancel: Some(cancel),
                 };
                 if tx.send(Ok(resp)).is_err() {
                     tracing::trace!(id, "http response receiver dropped before headers");
