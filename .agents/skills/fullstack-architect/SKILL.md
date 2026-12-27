@@ -1,6 +1,6 @@
 ---
 name: fullstack-architect
-description: Plan, build, and audit Bistre end to end (Rust core, FFI, Flutter pure-widgets UI) with strict layer boundaries, fail-closed safety, responsive ergonomics, WCAG 2.2 AA accessibility, frequency-aware motion, and screenshot, golden, and 60 fps animated WebP walkthrough verified UI craft. Use before any UI or UX change, new feature, architecture decision, ADR/spec edit, or pre-merge audit.
+description: Plan, build, and audit Bistre end to end (Rust core, FFI, Flutter pure-widgets UI) with strict layer boundaries, fail-closed safety, responsive ergonomics, WCAG 2.2 AA accessibility, frequency-aware motion, and screenshot, golden, and 60 fps H.264 MP4 walkthrough verified UI craft. Use before any UI or UX change, new feature, architecture decision, ADR/spec edit, or pre-merge audit.
 ---
 
 # fullstack-architect
@@ -32,7 +32,7 @@ Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and
 3. Plan: pick tokens, type roles, spacing, and 10 Ink Primitives (`apps/bistre_app/lib/design/primitives/ink_primitives.dart`) from `docs/UI_DESIGN.md`, including the RTL mirror.
 4. Review against the brief: follow `SOUL.md` (delete before adding; replace a layout that fights the task instead of patching around it) and `AGENTS.md` invariant 2 (flag risky product/surface removals or preference-sensitive changes for user approval before opening a PR).
 5. Build one semantic block at a time without reskinning untouched surfaces.
-6. Critique with pixels and motion: run `just test-goldens` and inspect PNGs across light, dark, phone, desktop, 200% text, and RTL against `docs/UI_DESIGN.md`, removing unnecessary borders, labels, icons, or tints. For any UI/UX, layout, or motion change, also regenerate and audit the full 60 fps animated WebP walkthrough (`just demo-webp`, backed by `apps/bistre_app/test/demo_capture.dart` at `16 ms` VSYNC steps and `python3 tools/assemble_demo_webp.py` with ANMF chunk verification and optional `--keyframes-dir`, outputting `docs/assets/bistre-demo-60fps.webp`) alongside static screenshots and updated Linux gallery goldens, verifying end-to-end motion smoothness, easing and spring settlement, frame-to-frame continuity, zero layout jank, glitches, overflows, or clipping, zero blank or flash frames, and clean state transitions across the recorded walkthrough. Mark unrendered checks `NOT RUN`.
+6. Critique with pixels and motion: run `just test-goldens` and inspect PNGs across light, dark, phone, desktop, 200% text, and RTL against `docs/UI_DESIGN.md`, removing unnecessary borders, labels, icons, or tints. For any UI/UX, layout, or motion change, record and explicitly audit a full 60 fps H.264 MP4 walkthrough alongside static Before/After screenshots and updated Linux gallery goldens: capture deterministic `16 ms` VSYNC steps under Flutter (Full HD `1920x1080` desktop with animated pointer cursor + click feedback and `390x844` mobile with smooth thumb/touch tracking at comfortable medium pacing), encode as high-bitrate 60 fps H.264 MP4 instead of animated WebP or GIF89a (`ffmpeg -framerate 60 -i frame_%04d.png -c:v libx264 -pix_fmt yuv420p -crf 16 -preset slow -movflags +faststart walkthrough.mp4`), upload `.mp4` assets to `stitch/pr-assets` and embed them natively in PR descriptions (never leaving local `/tmp/` paths), and verify via `ffprobe` (`h264`, `yuv420p`, `60 fps`, `faststart`) plus visual inspection of extracted start, mid-transition, and settled keyframes for end-to-end motion smoothness, easing and spring settlement, frame-to-frame continuity, zero layout jank, glitches, overflows, or clipping, zero blank or flash frames, and clean state transitions across the recorded walkthrough. Mark unrendered checks `NOT RUN`.
 7. Update `docs/UI_DESIGN.md` and `l10n/catalog/*.bistre-l10n.json` (`en`, `vi`, `ar` via `just i18n-gen`) in the same change.
 
 ### 3.2 Visual Craft
@@ -55,7 +55,7 @@ Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and
 1. Contracts first: types, `DiagnosticKey`s, DTOs, schema, and tokens.
 2. Delete obsolete paths, replace weak layers from scratch, reuse existing code before adding new code, and keep only what beats the baseline on ground-truth metrics or deletes complexity.
 3. Ship thin vertical slices (UI -> FFI -> core -> storage) with automated checks that fail without the fix.
-4. Verify with `just check` / `just check-all`, plus `just test-goldens`, static screenshots, and a full 60 fps animated WebP walkthrough (`just demo-webp`, outputting `docs/assets/bistre-demo-60fps.webp` at `16 ms` VSYNC steps) audit for UI/UX, layout, or motion edits, and sync owning docs under `docs/`.
+4. Verify with `just check` / `just check-all`, plus `just test-goldens`, static Before/After screenshots, and an explicit 60 fps H.264 MP4 walkthrough (`yuv420p`, `-movflags +faststart`, `16 ms` VSYNC steps, uploaded to `stitch/pr-assets`, audited via `ffprobe` and start/mid-transition/settled keyframes) for UI/UX, layout, or motion edits, and sync owning docs under `docs/`.
 
 ## 5. Audit Output
 
