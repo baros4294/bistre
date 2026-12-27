@@ -5523,6 +5523,44 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "provider.setup.step_announcement": {
+      "message": "Step {step} of {total}: {stage}",
+      "context": "Screen-reader live-region announcement for the active onboarding progress stage",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {
+        "stage": {
+          "type": "String"
+        },
+        "step": {
+          "type": "int"
+        },
+        "total": {
+          "type": "int"
+        }
+      }
+    },
+    "provider.setup.step_credentials": {
+      "message": "Credentials",
+      "context": "Second stage label in onboarding progress rail",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "provider.setup.step_provider": {
+      "message": "Provider",
+      "context": "First stage label in onboarding progress rail",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "provider.setup.step_verify": {
+      "message": "Verify",
+      "context": "Third stage label in onboarding progress rail",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "provider.setup.title": {
       "message": "Connect an AI provider",
       "context": "Onboarding card title when no API key is saved yet",
@@ -7089,20 +7127,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.appearance.preset_warm_dark": {
-      "message": "Warm Dark",
-      "context": "Theme preset card label for default warm dark palette",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "settings.appearance.preset_warm_sepia": {
-      "message": "Warm Sepia",
-      "context": "Theme preset card label for default warm sepia light palette",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
     "settings.appearance.preview_body": {
       "message": "Clear type keeps long reading and coding sessions easy on the eyes.",
       "context": "Sample paragraph rendered inside live typography preview",
@@ -7197,20 +7221,6 @@
       "context": "Setting row label for Light/Dark theme",
       "tone": "calm_editorial",
       "max_chars": 28,
-      "placeholders": {}
-    },
-    "settings.appearance.theme_presets": {
-      "message": "Color presets",
-      "context": "Row heading above the 9 visual theme preview cards in Appearance settings",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.appearance.theme_sample_aa": {
-      "message": "Aa",
-      "context": "Sample typography letters rendered inside each miniature theme preview card",
-      "tone": "calm_editorial",
-      "max_chars": 6,
       "placeholders": {}
     },
     "settings.appearance.theme_section": {

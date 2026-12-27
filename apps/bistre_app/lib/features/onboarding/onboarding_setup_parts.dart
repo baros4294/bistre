@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -9,14 +8,14 @@ import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/controls/press_feedback.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
-import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
-import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../settings/shell/settings_helpers.dart' show providerLabIcon;
+
+export 'onboarding_provider_roster.dart';
 
 /// Searchable vertical provider dropdown + local/custom server option for [ProviderQuickSetupCard].
 Widget buildQuickSetupProviderSelector(
@@ -197,6 +196,7 @@ class OnboardingProgressRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
     final step2Shape = hasError
         ? BistreStatusShape.cross
         : hasCredentials
@@ -222,43 +222,58 @@ class OnboardingProgressRail extends StatelessWidget {
         : verifying
         ? theme.accentBrass
         : theme.accentWax;
-    final stageStatus = verifying
-        ? '03'
+    final stageProvider = l10n.t(L10nKey.providerSetupStepProvider);
+    final stageCredentials = l10n.t(L10nKey.providerSetupStepCredentials);
+    final stageVerify = l10n.t(L10nKey.providerSetupStepVerify);
+    final (activeStep, activeStage) = verifying
+        ? (3, stageVerify)
         : hasCredentials
-        ? '02'
-        : '01';
+        ? (2, stageCredentials)
+        : (1, stageProvider);
+    final announcement = l10n.t(L10nKey.providerSetupStepAnnouncement, {
+      'step': activeStep,
+      'total': 3,
+      'stage': activeStage,
+    });
 
     return Semantics(
       liveRegion: true,
-      label: stageStatus,
+      label: announcement,
+      excludeSemantics: true,
       child: RepaintBoundary(
         key: const Key('onboarding_progress_rail'),
         child: bistreColumn([
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _stageNode(
-                theme,
-                indexLabel: '01',
-                shape: BistreStatusShape.filledCheck,
-                color: theme.statusOk,
-                active: true,
-              ),
-              _stageNode(
-                theme,
-                indexLabel: '02',
-                shape: step2Shape,
-                color: step2Color,
-                active: true,
-              ),
-              _stageNode(
-                theme,
-                indexLabel: '03',
-                shape: step3Shape,
-                color: step3Color,
-                active: hasCredentials || verifying,
-              ),
-            ],
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: compact ? 8 : 12,
+              runSpacing: 6,
+              children: [
+                _stageNode(
+                  theme,
+                  label: stageProvider,
+                  shape: BistreStatusShape.filledCheck,
+                  color: theme.statusOk,
+                  active: true,
+                ),
+                _stageNode(
+                  theme,
+                  label: stageCredentials,
+                  shape: step2Shape,
+                  color: step2Color,
+                  active: true,
+                ),
+                _stageNode(
+                  theme,
+                  label: stageVerify,
+                  shape: step3Shape,
+                  color: step3Color,
+                  active: hasCredentials || verifying,
+                ),
+              ],
+            ),
           ),
           FolioProgressBar(
             progress: _barProgress,
@@ -272,7 +287,7 @@ class OnboardingProgressRail extends StatelessWidget {
 
   Widget _stageNode(
     BistreThemeData theme, {
-    required String indexLabel,
+    required String label,
     required BistreStatusShape shape,
     required Color color,
     required bool active,
@@ -284,185 +299,9 @@ class OnboardingProgressRail extends StatelessWidget {
       size: 11,
     ),
     InkText.caption(
-      indexLabel,
+      label,
       color: active ? theme.inkPrimary : theme.inkMuted,
       fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-      tabularFigures: true,
     ),
   ], spacing: 6);
-}
-
-/// Hairline-separated vertical provider roster in the desktop split left register.
-/// Uses GPU-composited [SlidingRubricSelectionRail] spring choreography and keyboard
-/// arrow traversal across unlimited vertical items.
-class OnboardingProviderRoster extends StatelessWidget {
-  const OnboardingProviderRoster({
-    super.key,
-    required this.starters,
-    required this.selectedId,
-    required this.customId,
-    required this.onSelected,
-    this.reduceMotionOverride = false,
-  });
-
-  final List<EngineProvider> starters;
-  final String selectedId, customId;
-  final ValueChanged<String> onSelected;
-  final bool reduceMotionOverride;
-
-  void _stepSelection(List<String> ids, int delta) {
-    if (ids.isEmpty) return;
-    final current = ids.indexOf(selectedId);
-    final next = current < 0 ? 0 : (current + delta).clamp(0, ids.length - 1);
-    if (ids[next] != selectedId) onSelected(ids[next]);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final rows = <({String id, String label, Widget icon})>[
-      for (final p in starters)
-        (id: p.id, label: p.name, icon: providerLabIcon(p, size: 16)),
-      (
-        id: customId,
-        label: l10n.t(L10nKey.providerSetupLocalOption),
-        icon: BistreUiIcon.server.glyph(15, theme.inkSecondary),
-      ),
-    ];
-    final ids = <String>[for (final r in rows) r.id];
-
-    final rail = CallbackShortcuts(
-      bindings: <ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-            _stepSelection(ids, 1),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-            _stepSelection(ids, -1),
-      },
-      child: FocusTraversalGroup(
-        child: SlidingRubricSelectionRail<String>(
-          selected: ids.contains(selectedId) ? selectedId : null,
-          itemIds: ids,
-          reduceMotionOverride: reduceMotionOverride,
-          borderRadius: BorderRadius.zero,
-          fillColor: theme.bgElevated,
-          borderColor: const Color(0x00000000),
-          barHeight: 18,
-          barStartInset: 10,
-          builder: (_, keyFor, gliding) => bistreColumn([
-            for (var i = 0; i < rows.length; i++)
-              KeyedSubtree(
-                key: keyFor(rows[i].id),
-                child: _RosterRow(
-                  rowKey: ValueKey<String>('onboarding_roster_${rows[i].id}'),
-                  label: rows[i].label,
-                  icon: rows[i].icon,
-                  selected: rows[i].id == selectedId,
-                  suppressActiveChrome: gliding && rows[i].id == selectedId,
-                  showTopBorder: i > 0,
-                  onTap: () => onSelected(rows[i].id),
-                ),
-              ),
-          ]),
-        ),
-      ),
-    );
-
-    if (rows.length <= 6) {
-      return KeyedSubtree(
-        key: const Key('onboarding_provider_roster'),
-        child: rail,
-      );
-    }
-    return SizedBox(
-      key: const Key('onboarding_provider_roster'),
-      height: 272,
-      child: SingleChildScrollView(child: rail),
-    );
-  }
-}
-
-class _RosterRow extends StatelessWidget {
-  const _RosterRow({
-    required this.rowKey,
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.suppressActiveChrome,
-    required this.showTopBorder,
-    required this.onTap,
-  });
-
-  final Key rowKey;
-  final String label;
-  final Widget icon;
-  final bool selected, suppressActiveChrome, showTopBorder;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final hairline = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
-
-    return BistreInteractive(
-      key: rowKey,
-      onTap: onTap,
-      semanticsLabel: label,
-      selected: selected,
-      focusBorderRadius: 0,
-      pressScale: 0.99,
-      builder: (_, hovered, focused) {
-        final showActive = selected && !suppressActiveChrome;
-        final bg = showActive
-            ? theme.bgElevated
-            : hovered
-            ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
-            : null;
-        return EaseDecoration(
-          decoration: BoxDecoration(
-            color: bg,
-            border: showTopBorder
-                ? Border(top: BorderSide(color: hairline, width: 1))
-                : null,
-          ),
-          child: Stack(
-            alignment: AlignmentDirectional.centerStart,
-            children: [
-              if (showActive || focused)
-                PositionedDirectional(
-                  start: 10,
-                  width: kRubricMarkWidth,
-                  height: 18,
-                  child: bistrePanel(
-                    focused ? theme.accentBrass : theme.accentWax,
-                    radius: BistreRadius.tiny,
-                  ),
-                ),
-              BistreSpacing.steb(24, 12, 20, 12).pad(
-                bistreRow(
-                  [
-                    SizedBox(width: 18, height: 18, child: Center(child: icon)),
-                    InkText(
-                      label,
-                      role: selected
-                          ? InkTextRole.labelStrong
-                          : InkTextRole.bodyCompact,
-                      color: selected ? theme.inkPrimary : theme.inkSecondary,
-                      singleLine: true,
-                    ).exp,
-                    if (selected)
-                      BistreUiIcon.chevronEnd.glyph(12, theme.accentBrass),
-                  ],
-                  spacing: 10,
-                  max: true,
-                ),
-              ),
-            ],
-          ),
-        ).constrain(minHeight: 46);
-      },
-    );
-  }
 }

@@ -164,18 +164,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
   void _mutateSetting(EngineSettingMutation mutation) =>
       unawaited(widget.controller.applySettingMutation(mutation, quiet: true));
 
-  void _selectThemePreset(FolioController ctrl, String id) =>
-      unawaited(() async {
-        await ctrl.applySettingMutation(
-          EngineSettingMutation.textValue('theme', id),
-          quiet: true,
-        );
-        await ctrl.applySettingMutation(
-          const EngineSettingMutation.textValue('accent_preset', 'preset'),
-          quiet: true,
-        );
-      }());
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -235,40 +223,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
           sectionIds: const ['appearance.theme'],
           excludeRowIds: const {'accent_preset', 'custom_accent_hex'},
           wrapInSection: false,
-        ),
-        BistreSpacing.xy(BistreSpacing.s16, compact ? 4 : 10).pad(
-          ThemePresetChoices(
-            activePresetId: BistreThemePreset.activePresetId(
-              s.theme,
-              isDark: ctrl.isDark,
-            ),
-            l10n: l10n,
-            onSelectPreset: (id) => _selectThemePreset(ctrl, id),
-          ),
-        ),
-        BistreSettingRow(
-          anchorKey: 'appearance.theme_presets',
-          label: tr(L10nKey.settingsAppearanceThemePresets),
-          trailing: BistreDropdown<String>(
-            key: const ValueKey('appearance_theme_presets_dropdown'),
-            semanticsLabel: tr(L10nKey.settingsAppearanceThemePresets),
-            searchable: true,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-            selected: BistreThemePreset.activePresetId(
-              s.theme,
-              isDark: ctrl.isDark,
-            ),
-            onSelected: (id) => _selectThemePreset(ctrl, id),
-            options: [
-              for (final preset in BistreThemePreset.presets)
-                BistreDropdownOption<String>(
-                  value: preset.id,
-                  label: appearanceThemeLabel(l10n, preset.id),
-                  leading: appearanceThemeSwatch(preset),
-                  searchTerms: <String>[preset.id],
-                ),
-            ],
-          ),
         ),
         BistreSettingAnchor(
           anchorKey: 'appearance.custom_accent_hex',
