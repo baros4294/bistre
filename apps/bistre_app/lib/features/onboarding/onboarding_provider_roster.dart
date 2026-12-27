@@ -9,7 +9,6 @@ import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
-import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -68,42 +67,53 @@ class _OnboardingProviderRosterState extends State<OnboardingProviderRoster> {
     BistreThemeData theme,
     List<_RosterEntry> rows,
     List<String> ids,
-  ) => CallbackShortcuts(
-    bindings: <ShortcutActivator, VoidCallback>{
-      const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-          _stepSelection(ids, 1),
-      const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-          _stepSelection(ids, -1),
-    },
-    child: FocusTraversalGroup(
-      child: SlidingRubricSelectionRail<String>(
-        selected: ids.contains(widget.selectedId) ? widget.selectedId : null,
-        itemIds: ids,
-        reduceMotionOverride: widget.reduceMotionOverride,
-        borderRadius: BorderRadius.zero,
-        fillColor: theme.bgElevated,
-        borderColor: const Color(0x00000000),
-        barHeight: 18,
-        barStartInset: 10,
-        builder: (_, keyFor, gliding) => bistreColumn([
-          for (var i = 0; i < rows.length; i++)
-            KeyedSubtree(
-              key: keyFor(rows[i].id),
-              child: _RosterRow(
-                rowKey: ValueKey<String>('onboarding_roster_${rows[i].id}'),
-                label: rows[i].label,
-                icon: rows[i].icon,
-                selected: rows[i].id == widget.selectedId,
-                suppressActiveChrome:
-                    gliding && rows[i].id == widget.selectedId,
-                showTopBorder: i > 0,
-                onTap: () => widget.onSelected(rows[i].id),
+  ) {
+    final railColor = theme.reducedEffects
+        ? theme.borderControl
+        : BistreAccentOption.readableInk(theme.accentBrass, <Color>[
+            theme.bgElevated,
+            theme.bgSurface,
+          ], theme.inkPrimary);
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+            _stepSelection(ids, 1),
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+            _stepSelection(ids, -1),
+      },
+      child: FocusTraversalGroup(
+        child: SlidingRubricSelectionRail<String>(
+          selected: ids.contains(widget.selectedId) ? widget.selectedId : null,
+          itemIds: ids,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          borderRadius: BorderRadius.zero,
+          fillColor: theme.bgElevated,
+          borderColor: const Color(0x00000000),
+          barStartInset: 0,
+          barWidth: 2,
+          barColor: railColor,
+          fullHeightBar: true,
+          barRadius: BorderRadius.zero,
+          builder: (_, keyFor, gliding) => bistreColumn([
+            for (var i = 0; i < rows.length; i++)
+              KeyedSubtree(
+                key: keyFor(rows[i].id),
+                child: _RosterRow(
+                  rowKey: ValueKey<String>('onboarding_roster_${rows[i].id}'),
+                  label: rows[i].label,
+                  icon: rows[i].icon,
+                  selected: rows[i].id == widget.selectedId,
+                  suppressActiveChrome:
+                      gliding && rows[i].id == widget.selectedId,
+                  showTopBorder: i > 0,
+                  onTap: () => widget.onSelected(rows[i].id),
+                ),
               ),
-            ),
-        ]),
+          ]),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -161,6 +171,18 @@ class _OnboardingProviderRosterState extends State<OnboardingProviderRoster> {
               maxLines: 1,
               inset: true,
               submitOnEnter: false,
+              trailing: _query.trim().isEmpty
+                  ? null
+                  : Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: InkText.caption(
+                        '${visible.length} / ${rows.length}',
+                        key: const Key('onboarding_roster_match_count'),
+                        color: theme.inkMuted,
+                        tabularFigures: true,
+                        singleLine: true,
+                      ),
+                    ),
               onChanged: (v) => setState(() => _query = v),
               onSubmitted: () {},
             ),
@@ -229,6 +251,18 @@ class _RosterRow extends StatelessWidget {
             : hovered
             ? BistreHsv.blendOver(theme.hoverTint, theme.bgSurface)
             : null;
+        final railTone = theme.reducedEffects
+            ? theme.borderControl
+            : BistreAccentOption.readableInk(theme.accentBrass, <Color>[
+                bg ?? theme.bgSurface,
+                theme.bgElevated,
+              ], theme.inkPrimary);
+        final chevronTone = BistreAccentOption.readableInk(
+          theme.accentBrass,
+          <Color>[bg ?? theme.bgElevated],
+          theme.inkPrimary,
+          minRatio: theme.reducedEffects ? 7.0 : 4.5,
+        );
         return EaseDecoration(
           decoration: BoxDecoration(
             color: bg,
@@ -241,15 +275,18 @@ class _RosterRow extends StatelessWidget {
             children: [
               if (showActive || focused)
                 PositionedDirectional(
-                  start: 10,
-                  width: kRubricMarkWidth,
-                  height: 18,
-                  child: bistrePanel(
-                    focused ? theme.accentBrass : theme.accentWax,
-                    radius: BistreRadius.tiny,
+                  start: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 2,
+                  child: ColoredBox(
+                    key: ValueKey<String>(
+                      'onboarding_roster_rail_${selected ? 'active' : 'focus'}',
+                    ),
+                    color: railTone,
                   ),
                 ),
-              BistreSpacing.steb(24, 12, 20, 12).pad(
+              BistreSpacing.steb(20, 12, 20, 12).pad(
                 bistreRow(
                   [
                     SizedBox(width: 18, height: 18, child: Center(child: icon)),
@@ -262,7 +299,7 @@ class _RosterRow extends StatelessWidget {
                       singleLine: true,
                     ).exp,
                     if (selected)
-                      BistreUiIcon.chevronEnd.glyph(12, theme.accentBrass),
+                      BistreUiIcon.chevronEnd.glyph(12, chevronTone),
                   ],
                   spacing: 10,
                   max: true,
@@ -270,7 +307,9 @@ class _RosterRow extends StatelessWidget {
               ),
             ],
           ),
-        ).constrain(minHeight: 46);
+        ).constrain(
+          minHeight: isTouchPlatform || isPhoneWidth(context) ? 48 : 46,
+        );
       },
     );
   }

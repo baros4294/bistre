@@ -65,7 +65,7 @@ crates/bistre-daemon          Active-scoped desktop daemon (IPC, housekeeping, O
 
 ## Development
 
-Prerequisites: Rust `1.100.0` (`rust-toolchain.toml`), Flutter `3.50.1` (`.github/workflows/ci.yml`), Android NDK `30.0.16248370` (for Android), and `just`.
+Prerequisites: Rust `1.100.1` (`rust-toolchain.toml`), Flutter `3.50.1` (`.github/workflows/ci.yml`), Android NDK `30.0.16248370` (for Android), and `just`.
 
 ```bash
 # Run desktop app in debug mode (uses isolated .bistre-dev/ storage)

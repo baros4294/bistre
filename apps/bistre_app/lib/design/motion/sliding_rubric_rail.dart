@@ -70,6 +70,10 @@ class SlidingRubricSelectionRail<T> extends StatefulWidget {
     this.borderColor,
     this.barHeight = 16,
     this.barStartInset = 11,
+    this.barWidth = kRubricMarkWidth,
+    this.barColor,
+    this.fullHeightBar = false,
+    this.barRadius = BistreRadius.tiny,
   });
 
   final T? selected;
@@ -80,10 +84,10 @@ class SlidingRubricSelectionRail<T> extends StatefulWidget {
     bool gliding,
   )
   builder;
-  final bool reduceMotionOverride;
-  final BorderRadius borderRadius;
-  final Color? fillColor, borderColor;
-  final double barHeight, barStartInset;
+  final bool reduceMotionOverride, fullHeightBar;
+  final BorderRadius borderRadius, barRadius;
+  final Color? fillColor, borderColor, barColor;
+  final double barHeight, barStartInset, barWidth;
 
   @override
   State<SlidingRubricSelectionRail<T>> createState() =>
@@ -208,10 +212,11 @@ class _SlidingRubricSelectionRailState<T>
     final border =
         widget.borderColor ??
         (theme.reducedEffects ? theme.borderControl : null);
-    final barTop = ((rect.height - widget.barHeight) * 0.5).clamp(
-      0.0,
-      rect.height,
-    );
+    final barH = widget.fullHeightBar ? rect.height : widget.barHeight;
+    final barTop = widget.fullHeightBar
+        ? 0.0
+        : ((rect.height - barH) * 0.5).clamp(0.0, rect.height);
+    final barTone = widget.barColor ?? theme.accentWax;
     return SizedBox(
       width: rect.width,
       height: rect.height,
@@ -226,9 +231,11 @@ class _SlidingRubricSelectionRailState<T>
             PositionedDirectional(
               start: widget.barStartInset,
               top: barTop,
-              width: kRubricMarkWidth,
-              height: widget.barHeight,
-              child: bistrePanel(theme.accentWax, radius: BistreRadius.tiny),
+              width: widget.barWidth,
+              height: barH,
+              child: widget.barRadius == BorderRadius.zero
+                  ? ColoredBox(color: barTone)
+                  : bistrePanel(barTone, radius: widget.barRadius),
             ),
           ],
         ),

@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_haptics.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/folio_activity_indicators.dart'
@@ -112,7 +115,10 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         ? false
         : isWebSearch
         ? (searchHits.isNotEmpty || cleanOutput.isNotEmpty)
-        : (hasDiff || cleanOutput.isNotEmpty || fullShellCmd.isNotEmpty);
+        : (hasDiff ||
+              cleanOutput.isNotEmpty ||
+              fullShellCmd.isNotEmpty ||
+              args.isNotEmpty);
 
     final iconColor = switch (e.status) {
       'failed' => theme.statusErr,
@@ -144,105 +150,134 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
 
     final hideRowDiffMeta = awaiting && hasDiff;
     final showRowHeader = !(awaiting && widget.suppressApprovalHeader);
+    final showRail = _expanded || running || failed || awaiting;
+    final railColor = theme.reducedEffects
+        ? theme.borderControl
+        : (failed
+              ? theme.statusErr
+              : (awaiting ? theme.accentWax : theme.accentBrass));
+    final headerPad = BistreSpacing.steb(
+      showRail ? 6 : 0,
+      awaiting ? 4 : 2,
+      0,
+      awaiting ? 4 : 2,
+    );
     return bistreColumn([
       if (showRowHeader)
         Semantics(
           container: true,
-          child: (awaiting ? BistreSpacing.symV(4) : BistreSpacing.symV(2)).pad(
-            bistreRow(
-              [
-                ActivityRowTap(
-                  semanticsLabel: target.isEmpty ? label : '$label $target',
-                  expanded: !awaiting && canExpand ? _expanded : null,
-                  onPressed: awaiting ? null : rowTap,
-                  child: bistreRow(
-                    [
-                      if (running)
-                        StreamingPulseDot(
-                          color: theme.accentBrass,
-                          size: 7,
-                          reduceMotionOverride:
-                              widget.reduceMotionOverride ||
-                              theme.reducedEffects,
-                        )
-                      else
-                        rowIcon.glyph(12, iconColor),
-                      if (mcpNs != null) _pill(theme, mcpNs),
-                      bistreRow(
+          child: Stack(
+            children: [
+              headerPad.pad(
+                bistreRow(
+                  [
+                    ActivityRowTap(
+                      semanticsLabel: target.isEmpty ? label : '$label $target',
+                      expanded: !awaiting && canExpand ? _expanded : null,
+                      onPressed: awaiting ? null : rowTap,
+                      child: bistreRow(
                         [
-                          InkText.caption(
-                            label,
-                            color: failed ? theme.statusErr : theme.inkPrimary,
-                            singleLine: true,
-                          ).flexible,
-                          if (target.isNotEmpty && !hideRowDiffMeta)
-                            Expanded(
-                              flex: 3,
-                              child: InkText.caption(
-                                target,
-                                color: isWebFetch && !failed
-                                    ? theme.accentBrass
-                                    : theme.inkMuted,
+                          if (running)
+                            StreamingPulseDot(
+                              color: theme.accentBrass,
+                              size: 7,
+                              reduceMotionOverride:
+                                  widget.reduceMotionOverride ||
+                                  theme.reducedEffects,
+                            )
+                          else
+                            rowIcon.glyph(12, iconColor),
+                          if (mcpNs != null) _pill(theme, mcpNs),
+                          bistreRow(
+                            [
+                              InkText.caption(
+                                label,
+                                color: failed
+                                    ? theme.statusErr
+                                    : theme.inkPrimary,
                                 singleLine: true,
-                                textDirection: TextDirection.ltr,
+                              ).flexible,
+                              if (target.isNotEmpty && !hideRowDiffMeta)
+                                Expanded(
+                                  flex: 3,
+                                  child: InkText.caption(
+                                    target,
+                                    color: isWebFetch && !failed
+                                        ? theme.accentBrass
+                                        : theme.inkMuted,
+                                    singleLine: true,
+                                    textDirection: TextDirection.ltr,
+                                  ),
+                                ),
+                            ],
+                            spacing: 6,
+                            max: true,
+                          ).exp,
+                          if (countPill != null) _pill(theme, countPill),
+                          if (!hideRowDiffMeta &&
+                              diffCounts != null &&
+                              (diffCounts.added > 0 || diffCounts.removed > 0))
+                            _diffBadges(l10n, theme, diffCounts),
+                          if (e.durationMs > 0)
+                            InkText.caption(
+                              l10n.formatDuration(
+                                e.durationMs,
+                                subSecondDecimals: true,
                               ),
+                              color: theme.inkMuted,
+                              singleLine: true,
+                              tabularFigures: true,
+                              textDirection: TextDirection.ltr,
+                            ),
+                          if (!awaiting &&
+                              canExpand &&
+                              (!running || fullShellCmd.isNotEmpty))
+                            VSyncDisclosureChevron(
+                              open: _expanded,
+                              size: 11,
+                              color: _expanded
+                                  ? theme.inkSecondary
+                                  : theme.inkMuted,
+                              reduceMotionOverride: widget.reduceMotionOverride,
                             ),
                         ],
                         spacing: 6,
                         max: true,
-                      ).exp,
-                      if (countPill != null) _pill(theme, countPill),
-                      if (!hideRowDiffMeta &&
-                          diffCounts != null &&
-                          (diffCounts.added > 0 || diffCounts.removed > 0))
-                        _diffBadges(l10n, theme, diffCounts),
-                      if (e.durationMs > 0)
-                        InkText.caption(
-                          l10n.formatDuration(
-                            e.durationMs,
-                            subSecondDecimals: true,
-                          ),
-                          color: theme.inkMuted,
-                          singleLine: true,
-                          tabularFigures: true,
-                          textDirection: TextDirection.ltr,
-                        ),
-                      if (!awaiting &&
-                          canExpand &&
-                          (!running || fullShellCmd.isNotEmpty))
-                        VSyncDisclosureChevron(
-                          open: _expanded,
-                          size: 11,
-                          color: _expanded
-                              ? theme.inkSecondary
-                              : theme.inkMuted,
-                          reduceMotionOverride: widget.reduceMotionOverride,
-                        ),
-                    ],
-                    spacing: 6,
-                    max: true,
+                      ),
+                    ).exp,
+                    if (widget.subagentActions ??
+                            SubagentActionsScope.actionsFor(context, e)
+                        case final actions?)
+                      ...buildSubagentInspectButtons(
+                        l10n,
+                        actions.onInspect,
+                        onReviewConflict: actions.onReviewConflict,
+                      ),
+                    if (e.checkpointId case final cpId?
+                        when widget.onRewindCheckpoint != null)
+                      EngravedButton(
+                        label: l10n.t(L10nKey.toolRewind),
+                        compact: true,
+                        borderless: true,
+                        onPressed: () => widget.onRewindCheckpoint!(cpId),
+                      ),
+                  ],
+                  spacing: 6,
+                  max: true,
+                ),
+              ),
+              if (showRail)
+                PositionedDirectional(
+                  start: 0,
+                  top: 2,
+                  bottom: 2,
+                  width: 2,
+                  child: DecoratedBox(
+                    key: const Key('tool_timeline_active_rail'),
+                    decoration: BoxDecoration(color: railColor),
                   ),
-                ).exp,
-                if (widget.subagentActions ??
-                        SubagentActionsScope.actionsFor(context, e)
-                    case final actions?)
-                  ...buildSubagentInspectButtons(
-                    l10n,
-                    actions.onInspect,
-                    onReviewConflict: actions.onReviewConflict,
-                  ),
-                if (e.checkpointId case final cpId?
-                    when widget.onRewindCheckpoint != null)
-                  EngravedButton(
-                    label: l10n.t(L10nKey.toolRewind),
-                    compact: true,
-                    borderless: true,
-                    onPressed: () => widget.onRewindCheckpoint!(cpId),
-                  ),
-              ],
-              spacing: 6,
-              max: true,
-            ),
+                ),
+            ],
           ),
         ),
       if (awaiting || _hadApproval)
@@ -254,7 +289,11 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                 '${l10n.t(L10nKey.subagentStatusAwaitingApproval)}: $label',
             excludeSemantics: false,
             child: bistreColumn([
-              ToolApprovalPreview(entry: e, frameless: true),
+              ToolApprovalPreview(
+                entry: e,
+                frameless: true,
+                reduceMotionOverride: widget.reduceMotionOverride,
+              ),
               BistreSpacing.only(t: 10).pad(
                 ToolApprovalControls(
                   entry: e,
@@ -274,28 +313,91 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
         DisclosureReveal(
           open: _expanded,
           reduceMotionOverride: widget.reduceMotionOverride,
-          childBuilder: (_) => BistreSpacing.only(t: 4).pad(
-            isWebSearch && searchHits.isNotEmpty
-                ? _buildWebSearchDropdown(theme, l10n, searchHits)
-                : bistreColumn([
-                    if (fullShellCmd.isNotEmpty) ...[
-                      toolShellCommandBox(theme, l10n, fullShellCmd),
-                      if (hasDiff || cleanOutput.isNotEmpty)
-                        const SizedBox(height: 6),
-                    ],
-                    if (hasDiff)
-                      ToolDiffViewer(
-                        diffText: effectiveDiff,
-                        callId: e.id,
-                        maxHeight: 220,
-                        frameless: true,
-                      )
-                    else if (cleanOutput.isNotEmpty)
-                      toolMonoScrollBox(theme, clipText(cleanOutput, 2400)),
-                  ]),
+          childBuilder: (_) => _buildExpandedLedger(
+            theme,
+            l10n,
+            isWebSearch: isWebSearch,
+            searchHits: searchHits,
+            fullShellCmd: fullShellCmd,
+            hasDiff: hasDiff,
+            effectiveDiff: effectiveDiff,
+            args: args,
+            cleanOutput: cleanOutput,
+            failed: failed,
           ),
         ),
     ]);
+  }
+
+  Widget _buildExpandedLedger(
+    BistreThemeData theme,
+    BistreLocalizationController l10n, {
+    required bool isWebSearch,
+    required List<ParsedWebSearchHit> searchHits,
+    required String fullShellCmd,
+    required bool hasDiff,
+    required String? effectiveDiff,
+    required Map<String, Object?> args,
+    required String cleanOutput,
+    required bool failed,
+  }) {
+    if (isWebSearch && searchHits.isNotEmpty) {
+      return BistreSpacing.only(t: 4)
+          .pad(_buildWebSearchDropdown(theme, l10n, searchHits));
+    }
+    final prettyArgs = !hasDiff && fullShellCmd.isEmpty && args.isNotEmpty
+        ? clipText(const JsonEncoder.withIndent('  ').convert(args), 1600)
+        : '';
+    final clippedOut = !hasDiff && cleanOutput.isNotEmpty
+        ? clipText(cleanOutput, 2400)
+        : '';
+    return BistreSpacing.only(t: 4).pad(
+      bistreColumn([
+        if (fullShellCmd.isNotEmpty)
+          toolShellCommandBox(
+            theme,
+            l10n,
+            fullShellCmd,
+            reduceMotionOverride: widget.reduceMotionOverride,
+          ),
+        if (prettyArgs.isNotEmpty)
+          toolMonoScrollBox(
+            theme,
+            prettyArgs,
+            maxHeight: 132,
+            headerLabel: l10n.t(L10nKey.studioTelemetryPayload),
+            copySemanticsLabel: l10n.t(L10nKey.chatCodeCopy),
+            copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+            reduceMotionOverride: widget.reduceMotionOverride,
+            startRailColor: theme.accentBrass,
+            onCopy: () {
+              BistreHaptics.confirm();
+              unawaited(Clipboard.setData(ClipboardData(text: prettyArgs)));
+            },
+          ),
+        if (hasDiff)
+          ToolDiffViewer(
+            diffText: effectiveDiff!,
+            callId: widget.entry.id,
+            maxHeight: 220,
+            frameless: true,
+          )
+        else if (clippedOut.isNotEmpty)
+          toolMonoScrollBox(
+            theme,
+            clippedOut,
+            headerLabel: l10n.t(L10nKey.subagentEventToolResult),
+            copySemanticsLabel: l10n.t(L10nKey.chatCodeCopy),
+            copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+            reduceMotionOverride: widget.reduceMotionOverride,
+            startRailColor: failed ? theme.statusErr : theme.borderControl,
+            onCopy: () {
+              BistreHaptics.confirm();
+              unawaited(Clipboard.setData(ClipboardData(text: cleanOutput)));
+            },
+          ),
+      ], spacing: 6),
+    );
   }
 
   Widget _buildWebSearchDropdown(

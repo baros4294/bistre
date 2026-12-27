@@ -109,7 +109,13 @@ class FolioErrorFallback extends StatelessWidget {
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
-    final accent = theme.statusErr;
+    final accent = BistreAccentOption.readableInk(
+      theme.statusErr,
+      <Color>[theme.bgElevated],
+      theme.inkPrimary,
+      minRatio: theme.reducedEffects ? 7.0 : 4.5,
+    );
+    final railColor = theme.reducedEffects ? theme.borderControl : accent;
     final stamp = formatFolioTimestamp(context, occurredAt ?? DateTime.now());
     final copyLabel = l10n?.t(L10nKey.chatFixCopyDetails) ?? 'Copy details';
     final copiedLabel = l10n?.t(L10nKey.bootCopied) ?? 'Copied';
@@ -128,10 +134,10 @@ class FolioErrorFallback extends StatelessWidget {
             start: 0,
             top: 0,
             bottom: 0,
-            width: 2.5,
+            width: 2,
             child: ColoredBox(
               key: const Key('folio_error_fallback_rail'),
-              color: accent,
+              color: railColor,
             ),
           ),
           BistreSpacing.steb(16, 12, 12, 12).pad(
@@ -147,11 +153,15 @@ class FolioErrorFallback extends StatelessWidget {
                       liveRegion: true,
                       child: InkText.label(title, color: theme.inkPrimary),
                     ).exp,
-                    InkText.caption(
-                      stamp,
-                      color: theme.inkMuted,
-                      tabularFigures: true,
-                      singleLine: true,
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: InkText.caption(
+                        stamp,
+                        key: const Key('folio_error_fallback_timestamp'),
+                        color: theme.inkMuted,
+                        tabularFigures: true,
+                        singleLine: true,
+                      ),
                     ),
                     BistreCopyIconButton(
                       key: const Key('folio_error_fallback_copy'),

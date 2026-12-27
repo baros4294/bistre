@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
@@ -7,7 +5,6 @@ import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -176,12 +173,21 @@ class _FolioWelcomeCanvas extends StatelessWidget {
       ),
     ];
 
-    final singleCol =
-        compact || MediaQuery.textScalerOf(context).scale(1.0) >= 1.5;
-    final reduce = controller.reduceMotionOverride || theme.reducedEffects;
+    final showIndices =
+        !compact && MediaQuery.textScalerOf(context).scale(1.0) < 1.5;
+    final reduce = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: controller.reduceMotionOverride,
+    );
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
+    final colophonAccent = BistreAccentOption.readableInk(
+      theme.accentWax,
+      <Color>[theme.bgCanvas],
+      theme.inkPrimary,
+      minRatio: theme.reducedEffects ? 7.0 : 4.5,
+    );
 
     return FocusTraversalGroup(
       child: Column(
@@ -198,7 +204,7 @@ class _FolioWelcomeCanvas extends StatelessWidget {
               children: [
                 bistreRow([
                   Container(width: 32, height: 1, color: hairline),
-                  BistreUiIcon.assistant.glyph(22, theme.accentWax),
+                  BistreUiIcon.assistant.glyph(22, colophonAccent),
                   Container(width: 32, height: 1, color: hairline),
                 ], spacing: 14),
                 const SizedBox(height: 10),
@@ -218,9 +224,7 @@ class _FolioWelcomeCanvas extends StatelessWidget {
                           workspace,
                           color: theme.inkMuted,
                           singleLine: true,
-                          textDirection: Platform.isWindows
-                              ? TextDirection.ltr
-                              : null,
+                          textDirection: TextDirection.ltr,
                         ).flexible,
                       ], spacing: 5),
                     ],
@@ -259,66 +263,23 @@ class _FolioWelcomeCanvas extends StatelessWidget {
                         bottom: BorderSide(color: theme.borderHairline),
                       ),
               ),
-              child: singleCol
-                  ? bistreColumn([
-                      for (var i = 0; i < starters.length; i++) ...[
-                        if (i > 0) const FolioDivider(),
-                        _WelcomeStarterRow(
-                          rowKey: ValueKey<String>('welcome_starter_$i'),
-                          indexLabel: '0${i + 1}',
-                          showIndex: false,
-                          icon: starters[i].$1,
-                          title: l10n.t(starters[i].$2),
-                          delayMs: 70 + i * 30,
-                          reduceMotionOverride: reduce,
-                          onTap: () => controller.insertDraftText(
-                            l10n.t(starters[i].$3),
-                          ),
-                        ),
-                      ],
-                    ])
-                  : bistreColumn([
-                      for (var i = 0; i < starters.length; i += 2) ...[
-                        if (i > 0) const FolioDivider(),
-                        IntrinsicHeight(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              _WelcomeStarterRow(
-                                rowKey: ValueKey<String>('welcome_starter_$i'),
-                                indexLabel: '0${i + 1}',
-                                showIndex: true,
-                                icon: starters[i].$1,
-                                title: l10n.t(starters[i].$2),
-                                delayMs: 70 + i * 25,
-                                reduceMotionOverride: reduce,
-                                onTap: () => controller.insertDraftText(
-                                  l10n.t(starters[i].$3),
-                                ),
-                              ).exp,
-                              if (i + 1 < starters.length) ...[
-                                Container(width: 1, color: hairline),
-                                _WelcomeStarterRow(
-                                  rowKey: ValueKey<String>(
-                                    'welcome_starter_${i + 1}',
-                                  ),
-                                  indexLabel: '0${i + 2}',
-                                  showIndex: true,
-                                  icon: starters[i + 1].$1,
-                                  title: l10n.t(starters[i + 1].$2),
-                                  delayMs: 70 + (i + 1) * 25,
-                                  reduceMotionOverride: reduce,
-                                  onTap: () => controller.insertDraftText(
-                                    l10n.t(starters[i + 1].$3),
-                                  ),
-                                ).exp,
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ]),
-            ),
+              child: bistreColumn([
+                for (var i = 0; i < starters.length; i++) ...[
+                  if (i > 0) const FolioDivider(),
+                  _WelcomeStarterRow(
+                    rowKey: ValueKey<String>('welcome_starter_$i'),
+                    indexLabel: '${i + 1}'.padLeft(2, '0'),
+                    showIndex: showIndices,
+                    icon: starters[i].$1,
+                    title: l10n.t(starters[i].$2),
+                    delayMs: 65 + i * 25,
+                    reduceMotionOverride: reduce,
+                    onTap: () =>
+                        controller.insertDraftText(l10n.t(starters[i].$3)),
+                  ),
+                ],
+              ]),
+            ).constrain(maxWidth: 560),
           ],
         ],
       ),
@@ -365,52 +326,77 @@ class _WelcomeStarterRow extends StatelessWidget {
         builder: (_, hovered, focused) {
           final active = hovered || focused;
           final fill = active ? theme.hoverTint : const Color(0x00000000);
+          final surface = active
+              ? BistreHsv.blendOver(theme.hoverTint, theme.bgCanvas)
+              : theme.bgCanvas;
+          final minRatio = theme.reducedEffects ? 7.0 : 4.5;
+          final brassInk = BistreAccentOption.readableInk(
+            theme.accentBrass,
+            <Color>[surface],
+            theme.inkPrimary,
+            minRatio: minRatio,
+          );
+          final railColor = theme.reducedEffects
+              ? theme.borderControl
+              : brassInk;
           return EaseDecoration(
-            decoration: BoxDecoration(
-              color: fill,
-              border: BorderDirectional(
-                start: BorderSide(
-                  color: focused
-                      ? theme.accentBrass
-                      : hovered
-                      ? theme.accentWax
-                      : const Color(0x00000000),
-                  width: kRubricMarkWidth,
-                ),
-              ),
-            ),
-            child: BistreSpacing.steb(13, 13, 14, 13).pad(
-              bistreRow(
-                [
-                  if (showIndex)
-                    InkText.caption(
-                      indexLabel,
-                      color: active ? theme.accentBrass : theme.inkMuted,
-                      tabularFigures: true,
-                    ),
-                  SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: Center(
-                      child: icon.glyph(
-                        15,
-                        active ? theme.accentWax : theme.accentBrass,
+            decoration: BoxDecoration(color: fill),
+            child: Stack(
+              children: [
+                if (active)
+                  PositionedDirectional(
+                    start: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 2,
+                    child: ColoredBox(color: railColor),
+                  ),
+                BistreSpacing.steb(16, 13, 14, 13).pad(
+                  bistreRow(
+                    [
+                      if (showIndex)
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: InkText(
+                            indexLabel,
+                            role: InkTextRole.sectionEyebrow,
+                            color: active ? brassInk : theme.inkMuted,
+                            tabularFigures: true,
+                            singleLine: true,
+                          ),
+                        ),
+                      SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: Center(
+                          child: icon.glyph(
+                            15,
+                            active
+                                ? BistreAccentOption.readableInk(
+                                    theme.accentWax,
+                                    <Color>[surface],
+                                    theme.inkPrimary,
+                                    minRatio: minRatio,
+                                  )
+                                : brassInk,
+                          ),
+                        ),
                       ),
-                    ),
+                      InkText.compact(
+                        title,
+                        color: theme.inkPrimary,
+                        fontWeight: FontWeight.w500,
+                      ).exp,
+                      BistreUiIcon.chevronEnd.glyph(
+                        12,
+                        active ? brassInk : theme.inkMuted,
+                      ),
+                    ],
+                    spacing: 12,
+                    max: true,
                   ),
-                  InkText.compact(
-                    title,
-                    color: theme.inkPrimary,
-                    fontWeight: FontWeight.w500,
-                  ).exp,
-                  BistreUiIcon.chevronEnd.glyph(
-                    12,
-                    active ? theme.accentBrass : theme.inkMuted,
-                  ),
-                ],
-                spacing: 10,
-                max: true,
-              ),
+                ),
+              ],
             ),
           ).constrain(
             minHeight: isTouchPlatform || isPhoneWidth(context) ? 48 : 46,

@@ -40,6 +40,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
        media = MediaVoiceStore() {
     session = SessionStore(
       pendingCrashReport: pendingCrashReport,
+      clock: clock,
       shouldPace: () =>
           !session.lowMemoryMode &&
           !session.safeMode &&

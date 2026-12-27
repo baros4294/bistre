@@ -1663,10 +1663,9 @@ def format_outputs(plan: Dict[str, Any]) -> Dict[str, str]:
             [
                 {
                     "os": "ubuntu-24.04",
-                    "shard": shard,
-                    "shards": 2,
+                    "shard": 1,
+                    "shards": 1,
                 }
-                for shard in (1, 2)
             ]
             if rust_linux
             else []
