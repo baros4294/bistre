@@ -92,10 +92,7 @@ impl StorageHandle {
     ) -> BistreResult<InterruptedRecoveryBatch> {
         let safe_set: HashSet<String> = replay_safe_tools.iter().map(|&s| s.to_owned()).collect();
         let now = now_unix_ms();
-        let (latest_cursor, event_ring) = (
-            Arc::clone(&self.latest_cursor),
-            Arc::clone(&self.event_ring),
-        );
+        let shared = Arc::clone(&self.shared);
 
         self.write(move |conn| {
             let (batch, logged_events) = crate::run_tx(conn, |tx| {
@@ -148,8 +145,8 @@ impl StorageHandle {
                 ))
             })?;
             for rec in logged_events {
-                latest_cursor.fetch_max(rec.cursor, Ordering::Release);
-                event_ring.push(rec);
+                shared.latest_cursor.fetch_max(rec.cursor, Ordering::Release);
+                shared.event_ring.push(rec);
             }
             Ok(batch)
         })
@@ -164,7 +161,7 @@ impl StorageHandle {
         after_cursor: u64,
         limit: u32,
     ) -> Option<Vec<CursorEventRecord>> {
-        self.event_ring.read_after(
+        self.shared.event_ring.read_after(
             after_cursor,
             usize::try_from(limit.clamp(1, 500)).unwrap_or(500),
         )

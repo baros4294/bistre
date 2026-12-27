@@ -220,8 +220,8 @@ impl StorageHandle {
         })?;
         for (cursor, ev) in logged {
             publish_cursor_event(
-                &self.latest_cursor,
-                &self.event_ring,
+                &self.shared.latest_cursor,
+                &self.shared.event_ring,
                 cursor,
                 Some(thread_id.clone()),
                 &ev,

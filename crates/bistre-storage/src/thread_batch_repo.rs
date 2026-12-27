@@ -122,12 +122,12 @@ impl StorageHandle {
         if ids.is_empty() {
             return Ok(0);
         }
-        let event_ring = std::sync::Arc::clone(&self.event_ring);
-        let fts_stale = std::sync::Arc::clone(&self.fts_stale);
-        let cjk_index_active = std::sync::Arc::clone(&self.cjk_index_active);
+        let shared = std::sync::Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
-            let fts_active = !fts_stale.load(std::sync::atomic::Ordering::Acquire);
-            let cjk_active = cjk_index_active.load(std::sync::atomic::Ordering::Acquire);
+            let fts_active = !shared.fts_stale.load(std::sync::atomic::Ordering::Acquire);
+            let cjk_active = shared
+                .cjk_index_active
+                .load(std::sync::atomic::Ordering::Acquire);
             let mut count = 0u32;
             for id in &ids {
                 if delete_thread_rows_in_tx(tx, id, fts_active, cjk_active)?.is_some() {
@@ -135,7 +135,7 @@ impl StorageHandle {
                 }
             }
             for id in &ids {
-                event_ring.purge_thread(id);
+                shared.event_ring.purge_thread(id);
             }
             Ok(count)
         })

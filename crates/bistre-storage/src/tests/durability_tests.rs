@@ -1050,3 +1050,67 @@ fn non_empty_migration_preserves_latest_cursor_and_rebuilds_stale_fts_on_boot() 
     reopened.shutdown()?;
     Ok(())
 }
+
+/// A symlinked `.clean` sentinel (pointing to a valid sentinel or dangling) must fail closed on
+/// `O_NOFOLLOW`, unlink the symlink without touching its target, and run sync integrity checks.
+#[cfg(unix)]
+#[test]
+fn clean_sentinel_rejects_symlink_and_unlinks_it() -> TestResult {
+    let dir = tempdir()?;
+    let db_path = dir.path().join("symlink_sentinel.sqlite");
+    let sentinel = clean_shutdown_sentinel_path(&db_path);
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+    // Move the valid sentinel aside and replace `<db_path>.clean` with a symlink to it.
+    let target = dir.path().join("real_sentinel.clean");
+    std::fs::rename(&sentinel, &target)?;
+    std::os::unix::fs::symlink(&target, &sentinel)?;
+
+    let reopened = StorageHandle::open(&db_path)?;
+    assert!(!reopened.boot_integrity_skipped());
+    assert!(matches!(
+        std::fs::symlink_metadata(&sentinel),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound
+    ));
+    assert!(std::fs::symlink_metadata(&target)?.is_file());
+    reopened.shutdown()?;
+
+    // Dangling symlink must also fail closed and be unlinked.
+    std::fs::remove_file(&sentinel)?;
+    std::os::unix::fs::symlink(dir.path().join("does_not_exist"), &sentinel)?;
+    let reopened2 = StorageHandle::open(&db_path)?;
+    assert!(!reopened2.boot_integrity_skipped());
+    assert!(matches!(
+        std::fs::symlink_metadata(&sentinel),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound
+    ));
+    reopened2.shutdown()?;
+    Ok(())
+}
+
+/// A directory planted at `<db_path>.clean` fails closed and triggers synchronous integrity checks,
+/// and `StorageHandle` preserves `Send + Sync` guarantees with consolidated shared state.
+#[test]
+fn clean_sentinel_rejects_directory_and_handle_is_send_sync() -> TestResult {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<StorageHandle>();
+
+    let dir = tempdir()?;
+    let db_path = dir.path().join("dir_sentinel.sqlite");
+    let sentinel = clean_shutdown_sentinel_path(&db_path);
+    {
+        let storage = StorageHandle::open(&db_path)?;
+        storage.shutdown()?;
+    }
+    std::fs::remove_file(&sentinel)?;
+    std::fs::create_dir(&sentinel)?;
+
+    let reopened = StorageHandle::open(&db_path)?;
+    assert!(!reopened.boot_integrity_skipped());
+    assert!(std::fs::symlink_metadata(&sentinel)?.is_dir());
+    std::fs::remove_dir(&sentinel)?;
+    reopened.shutdown()?;
+    Ok(())
+}

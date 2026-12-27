@@ -98,7 +98,7 @@ impl StorageHandle {
             return Ok(Vec::new());
         };
         let scan = || search_nodes_by_scan(conn, &terms, thread_id, filter, capped_limit);
-        if self.fts_stale.load(Ordering::Acquire) {
+        if self.shared.fts_stale.load(Ordering::Acquire) {
             return scan();
         }
 
@@ -145,7 +145,7 @@ impl StorageHandle {
 
     /// Marks the FTS indexes stale in memory and persists `search.fts_stale = '1'` once.
     pub(crate) fn mark_fts_stale(&self) {
-        if self.fts_stale.swap(true, Ordering::AcqRel) {
+        if self.shared.fts_stale.swap(true, Ordering::AcqRel) {
             return;
         }
         if let Err(err) = self.set_kv_meta("search.fts_stale".to_owned(), "1".to_owned()) {

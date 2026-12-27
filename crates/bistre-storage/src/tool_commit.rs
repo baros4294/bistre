@@ -211,8 +211,7 @@ impl StorageHandle {
             created_at_ms: commit.now_ms,
         };
         let failed_step_id = Uuid::now_v7().to_string();
-        let latest_cursor = std::sync::Arc::clone(&self.latest_cursor);
-        let event_ring = std::sync::Arc::clone(&self.event_ring);
+        let shared = std::sync::Arc::clone(&self.shared);
 
         self.write_node_change(move |conn| {
             let (persisted, full_event, cursor) = crate::run_tx(conn, |tx| {
@@ -247,8 +246,8 @@ impl StorageHandle {
                 Ok((persisted, full_event, cursor))
             })?;
             publish_cursor_event(
-                &latest_cursor,
-                &event_ring,
+                &shared.latest_cursor,
+                &shared.event_ring,
                 cursor,
                 Some(persisted.thread_id.clone()),
                 &full_event,

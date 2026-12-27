@@ -1,5 +1,8 @@
 //! Thread and message-tree repository (`impl StorageHandle`): threads, nodes, branches, and compaction summaries.
 
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
 use super::{
     BistreResult, Connection, DEFAULT_ASSISTANT_ID, DEFAULT_WORKSPACE_ID, DiagnosticKey,
     NodeRecord, NodeRole, StorageHandle, ThreadMode, ThreadPatch, ThreadSummary, Uuid,
@@ -187,15 +190,15 @@ impl StorageHandle {
     }
 
     fn write_node_change_erased(&self, mut op: NodeChangeOp) -> BistreResult<crate::ErasedValue> {
-        let fts_stale = std::sync::Arc::clone(&self.fts_stale);
-        let cjk_index_active = std::sync::Arc::clone(&self.cjk_index_active);
+        let shared = Arc::clone(&self.shared);
         self.write_erased(Box::new(move |conn| {
             let mut retried = false;
             loop {
                 match op(conn) {
                     Err(err) if !retried && err.key == DiagnosticKey::StorageSearchIndexCorrupt => {
                         retried = true;
-                        recover_corrupt_search_index(conn, &fts_stale, &cjk_index_active, &err)?;
+                        let (fts, cjk) = (&shared.fts_stale, &shared.cjk_index_active);
+                        recover_corrupt_search_index(conn, fts, cjk, &err)?;
                     }
                     other => return other,
                 }
@@ -216,12 +219,10 @@ impl StorageHandle {
 
     /// Deletes a chat and everything derived from it in one transaction.
     pub fn delete_thread(&self, thread_id: String) -> BistreResult<()> {
-        let event_ring = std::sync::Arc::clone(&self.event_ring);
-        let fts_stale = std::sync::Arc::clone(&self.fts_stale);
-        let cjk_index_active = std::sync::Arc::clone(&self.cjk_index_active);
+        let shared = Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
-            let fts_active = !fts_stale.load(std::sync::atomic::Ordering::Acquire);
-            let cjk_active = cjk_index_active.load(std::sync::atomic::Ordering::Acquire);
+            let fts_active = !shared.fts_stale.load(Ordering::Acquire);
+            let cjk_active = shared.cjk_index_active.load(Ordering::Acquire);
             if crate::thread_batch_repo::delete_thread_rows_in_tx(
                 tx, &thread_id, fts_active, cjk_active,
             )?
@@ -229,7 +230,7 @@ impl StorageHandle {
             {
                 return Err(not_found());
             }
-            event_ring.purge_thread(&thread_id);
+            shared.event_ring.purge_thread(&thread_id);
             Ok(())
         })
     }
@@ -351,7 +352,7 @@ impl StorageHandle {
         let leaf_id = leaf_id.to_owned();
         let carried_kv: Vec<String> = carried_kv.iter().map(|&s| s.to_owned()).collect();
         let now = now_unix_ms();
-        let cjk_index_active = std::sync::Arc::clone(&self.cjk_index_active);
+        let shared = Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
             let carried_refs: Vec<&str> = carried_kv.iter().map(String::as_str).collect();
             let snap = crate::node_lookup::SnapshotConn::from_tx(tx);
@@ -369,7 +370,7 @@ impl StorageHandle {
                 now,
                 &source_id,
             )?;
-            let cjk_active = cjk_index_active.load(std::sync::atomic::Ordering::Acquire);
+            let cjk_active = shared.cjk_index_active.load(Ordering::Acquire);
             crate::fork_plan::insert_fork_plan_rows(tx, &plan, now, cjk_active)?;
             Ok(summary)
         })
@@ -403,11 +404,10 @@ impl StorageHandle {
     where
         F: FnMut(&rusqlite::Transaction<'_>, bool, bool) -> BistreResult<bool> + Send + 'static,
     {
-        let fts_stale = std::sync::Arc::clone(&self.fts_stale);
-        let cjk_index_active = std::sync::Arc::clone(&self.cjk_index_active);
+        let shared = Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
-            let fts_active = !fts_stale.load(std::sync::atomic::Ordering::Acquire);
-            let cjk_active = cjk_index_active.load(std::sync::atomic::Ordering::Acquire);
+            let fts_active = !shared.fts_stale.load(Ordering::Acquire);
+            let cjk_active = shared.cjk_index_active.load(Ordering::Acquire);
             let _removed = f(tx, fts_active, cjk_active)?;
             Ok(())
         })
@@ -461,8 +461,8 @@ fn recover_corrupt_search_index(
         exec_batch(tx, schema::DROP_SEARCH_TRIGGERS_SQL)?;
         crate::boot_snapshot::set_kv_meta_on(tx, "search.fts_stale", "1")
     })?;
-    fts_stale.store(true, std::sync::atomic::Ordering::Release);
-    cjk_index_active.store(false, std::sync::atomic::Ordering::Release);
+    fts_stale.store(true, Ordering::Release);
+    cjk_index_active.store(false, Ordering::Release);
     Ok(())
 }
 

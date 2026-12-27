@@ -1,6 +1,7 @@
 //! Clean-shutdown `.clean` sidecar sentinel codec, SQLite header verification,
 //! and sidecar permission hardening.
 
+use std::ffi::OsString;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -123,9 +124,8 @@ pub(crate) fn read_sqlite_change_counter(db_path: &Path) -> std::io::Result<Opti
     Ok(read_db_header_info(db_path)?.map(|(stamp, _, _)| stamp.change_counter))
 }
 
-pub(crate) fn wal_is_absent_or_empty(db_path: &Path) -> bool {
-    let wal_path = append_os_suffix(db_path, "-wal");
-    match std::fs::metadata(&wal_path) {
+fn wal_path_is_absent_or_empty(wal_path: &Path) -> bool {
+    match std::fs::metadata(wal_path) {
         Ok(meta) => meta.is_file() && meta.len() == 0,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => true,
         Err(err) => {
@@ -133,6 +133,10 @@ pub(crate) fn wal_is_absent_or_empty(db_path: &Path) -> bool {
             false
         }
     }
+}
+
+pub(crate) fn wal_is_absent_or_empty(db_path: &Path) -> bool {
+    wal_path_is_absent_or_empty(&append_os_suffix(db_path, "-wal"))
 }
 
 /// Writes a private `0o600` `<db_path>.clean` sentinel recording the current 4-byte SQLite
@@ -166,39 +170,101 @@ pub(crate) fn remove_clean_shutdown_sentinel(db_path: &Path) {
     }
 }
 
+enum SentinelReadOutcome {
+    NotFound,
+    Invalid,
+    Valid([u8; CLEAN_SENTINEL_LEN]),
+}
+
+#[cfg(unix)]
+fn read_clean_sentinel_bytes(sentinel_path: &Path) -> SentinelReadOutcome {
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    let mut file = match std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+        .open(sentinel_path)
+    {
+        Ok(f) => f,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return SentinelReadOutcome::NotFound;
+        }
+        Err(err) => {
+            tracing::debug!(error = %err, "clean sentinel open failed; failing closed");
+            return SentinelReadOutcome::Invalid;
+        }
+    };
+    let expected_len = u64::try_from(CLEAN_SENTINEL_LEN).unwrap_or(0);
+    let meta = match file.metadata() {
+        Ok(m) => m,
+        Err(err) => {
+            tracing::debug!(error = %err, "clean sentinel fstat failed; failing closed");
+            return SentinelReadOutcome::Invalid;
+        }
+    };
+    if !meta.is_file() || meta.len() != expected_len {
+        return SentinelReadOutcome::Invalid;
+    }
+    let mut buf = [0_u8; CLEAN_SENTINEL_LEN];
+    match file.read_exact(&mut buf) {
+        Ok(()) => SentinelReadOutcome::Valid(buf),
+        Err(err) => {
+            tracing::debug!(error = %err, "clean sentinel read failed; failing closed");
+            SentinelReadOutcome::Invalid
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn read_clean_sentinel_bytes(sentinel_path: &Path) -> SentinelReadOutcome {
+    let meta = match std::fs::symlink_metadata(sentinel_path) {
+        Ok(m) => m,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return SentinelReadOutcome::NotFound;
+        }
+        Err(err) => {
+            tracing::debug!(error = %err, "clean sentinel stat failed; failing closed");
+            return SentinelReadOutcome::Invalid;
+        }
+    };
+    let expected_len = u64::try_from(CLEAN_SENTINEL_LEN).unwrap_or(0);
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() != expected_len {
+        return SentinelReadOutcome::Invalid;
+    }
+    let mut buf = [0_u8; CLEAN_SENTINEL_LEN];
+    match std::fs::File::open(sentinel_path).and_then(|mut f| f.read_exact(&mut buf)) {
+        Ok(()) => SentinelReadOutcome::Valid(buf),
+        Err(err) => {
+            tracing::debug!(error = %err, "clean sentinel read failed; failing closed");
+            SentinelReadOutcome::Invalid
+        }
+    }
+}
+
 /// Reads and unlinks `<db_path>.clean` before returning, returning `Some` only when the sentinel
 /// is a valid regular file, unlinking succeeds, no non-empty `-wal` file exists, and the recorded
 /// SQLite header change counter and file stamp match `db_path`. Fails closed on any error.
 pub(crate) fn consume_clean_shutdown_sentinel(db_path: &Path) -> Option<CleanBootSentinel> {
-    let sentinel = clean_shutdown_sentinel_path(db_path);
-    let meta = match std::fs::symlink_metadata(&sentinel) {
-        Ok(m) => m,
-        Err(err) => {
-            if err.kind() != std::io::ErrorKind::NotFound {
-                tracing::debug!(error = %err, "clean sentinel stat failed; failing closed");
-            }
-            return None;
-        }
+    let base = db_path.as_os_str();
+    let mut sidecar = OsString::with_capacity(base.len() + CLEAN_SHUTDOWN_SENTINEL_SUFFIX.len());
+    sidecar.push(base);
+    sidecar.push(CLEAN_SHUTDOWN_SENTINEL_SUFFIX);
+
+    let raw = match read_clean_sentinel_bytes(Path::new(&sidecar)) {
+        SentinelReadOutcome::NotFound => return None,
+        SentinelReadOutcome::Invalid => None,
+        SentinelReadOutcome::Valid(buf) => Some(buf),
     };
-    let expected_len = u64::try_from(CLEAN_SENTINEL_LEN).unwrap_or(0);
-    let raw = if !meta.file_type().is_symlink() && meta.is_file() && meta.len() == expected_len {
-        let mut buf = [0_u8; CLEAN_SENTINEL_LEN];
-        match std::fs::File::open(&sentinel).and_then(|mut f| f.read_exact(&mut buf)) {
-            Ok(()) => Some(buf),
-            Err(err) => {
-                tracing::debug!(error = %err, "clean sentinel read failed; failing closed");
-                None
-            }
-        }
-    } else {
-        None
-    };
-    if let Err(err) = std::fs::remove_file(&sentinel) {
+    if let Err(err) = std::fs::remove_file(Path::new(&sidecar)) {
         tracing::debug!(error = %err, "clean sentinel unlink failed; failing closed");
         return None;
     }
     let expected = raw.as_ref().and_then(|b| CleanSentinelRecord::decode(b))?;
-    if !wal_is_absent_or_empty(db_path) {
+
+    sidecar.clear();
+    sidecar.push(base);
+    sidecar.push("-wal");
+    if !wal_path_is_absent_or_empty(Path::new(&sidecar)) {
         return None;
     }
     match read_db_header_info(db_path) {

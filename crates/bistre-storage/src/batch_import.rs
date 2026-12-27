@@ -25,9 +25,11 @@ impl StorageHandle {
     /// transaction so a failure mid-import rolls back every thread cleanly (`D3-05`).
     pub fn import_threads_atomic(&self, threads: Vec<ImportedThreadInput>) -> BistreResult<u32> {
         let now = now_unix_ms();
-        let cjk_index_active = std::sync::Arc::clone(&self.cjk_index_active);
+        let shared = std::sync::Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
-            let cjk_active = cjk_index_active.load(std::sync::atomic::Ordering::Acquire);
+            let cjk_active = shared
+                .cjk_index_active
+                .load(std::sync::atomic::Ordering::Acquire);
             let mut imported_count = 0_u32;
             for bundle in &threads {
                 insert_imported_thread(tx, bundle, now, cjk_active)?;

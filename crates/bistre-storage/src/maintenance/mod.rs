@@ -91,7 +91,7 @@ impl StorageHandle {
         src_path: &Path,
         kv_overrides: &[(&str, &str)],
     ) -> BistreResult<restore::StagedDatabaseRestore> {
-        if self.writer_poisoned.load(Ordering::Acquire) {
+        if self.shared.writer_poisoned.load(Ordering::Acquire) {
             return Err(crate::writer_poisoned_error());
         }
         restore::stage_backup_with_kv(src_path, &self.db_path, kv_overrides)
@@ -102,23 +102,27 @@ impl StorageHandle {
         &self,
         staged: restore::StagedDatabaseRestore,
     ) -> BistreResult<RestoreDatabaseResult> {
-        if self.writer_poisoned.load(Ordering::Acquire) {
+        if self.shared.writer_poisoned.load(Ordering::Acquire) {
             return Err(crate::writer_poisoned_error());
         }
         let _quiesce = self.read_pool.quiesce();
         self.read_pool.drain_idle();
-        let db_path = self.db_path.clone();
+        let db_path = std::sync::Arc::clone(&self.db_path);
         let swapped = self.write_conn_slot(move |writer_conn| {
             restore::swap_live_database(writer_conn, &db_path, staged)
         })?;
-        self.latest_cursor
+        self.shared
+            .latest_cursor
             .store(swapped.seed_cursor, Ordering::Release);
-        self.event_ring.clear();
-        self.storage_epoch.fetch_add(1, Ordering::AcqRel);
-        self.fts_stale.store(swapped.fts_stale, Ordering::Release);
-        self.cjk_index_active
+        self.shared.event_ring.clear();
+        self.shared.storage_epoch.fetch_add(1, Ordering::AcqRel);
+        self.shared
+            .fts_stale
+            .store(swapped.fts_stale, Ordering::Release);
+        self.shared
+            .cjk_index_active
             .store(!swapped.fts_stale, Ordering::Release);
-        self.write_commits.fetch_add(1, Ordering::Release);
+        self.shared.write_commits.fetch_add(1, Ordering::Release);
         Ok(restore::build_restore_result(&swapped))
     }
 

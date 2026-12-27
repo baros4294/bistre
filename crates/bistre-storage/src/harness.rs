@@ -304,15 +304,19 @@ impl StorageHandle {
         // The disk log keeps ids and states only; full frames live only in the bounded RAM ring.
         let event_json = crate::tool_commit::serialize_stripped_event(event)?;
         let (full, ring_tid, now) = (event.clone(), thread_id.clone(), now_unix_ms());
-        let (lc, ring) = (
-            Arc::clone(&self.latest_cursor),
-            Arc::clone(&self.event_ring),
-        );
+        let shared = Arc::clone(&self.shared);
         self.write(move |conn| {
             let cur = crate::run_tx(conn, |tx| {
                 crate::tool_commit::append_event_log_on(tx, thread_id.as_deref(), &event_json, now)
             })?;
-            crate::tool_commit::publish_cursor_event(&lc, &ring, cur, ring_tid, &full, now);
+            crate::tool_commit::publish_cursor_event(
+                &shared.latest_cursor,
+                &shared.event_ring,
+                cur,
+                ring_tid,
+                &full,
+                now,
+            );
             Ok(cur)
         })
     }
@@ -379,8 +383,8 @@ impl StorageHandle {
     /// Loads `storage_epoch` before `latest_cursor` so Acquire-Release synchronization with
     /// `commit_staged_restore` never pairs a new epoch with a stale pre-restore cursor.
     pub fn latest_event_cursor(&self) -> BistreResult<EventStreamCursor> {
-        let epoch = self.storage_epoch.load(Ordering::Acquire);
-        let cursor = self.latest_cursor.load(Ordering::Acquire);
+        let epoch = self.shared.storage_epoch.load(Ordering::Acquire);
+        let cursor = self.shared.latest_cursor.load(Ordering::Acquire);
         Ok(EventStreamCursor::new(epoch, cursor))
     }
 }
