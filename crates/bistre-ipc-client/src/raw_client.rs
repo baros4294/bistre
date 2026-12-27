@@ -6,11 +6,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
 use bistre_protocol::{
-    AppHealthSnapshot, BistreError, BistreResult, DaemonRpcResponse, DiagnosticKey, EngineEvent,
-    EventStreamCursor, RpcMutabilityKind, RpcWaitKind, SequencedEngineEvent,
-    boot_snapshot_event_cursor, classify_rpc_method, decode_boot_snapshot_ui,
+    AppHealthSnapshot, BinaryRpcPayload, BistreError, BistreResult, DaemonRpcResponse,
+    DiagnosticKey, EngineEvent, EventStreamCursor, RpcMutabilityKind, RpcWaitKind,
+    SequencedEngineEvent, boot_snapshot_event_cursor, classify_rpc_method, decode_boot_snapshot_ui,
+    decode_linux_clipboard, decode_opt_raw_bytes,
 };
 use parking_lot::Mutex;
 use serde_json::Value;
@@ -144,22 +144,60 @@ impl IpcRawClient {
         method: &str,
         params_json: &str,
     ) -> BistreResult<DaemonRpcResponse> {
+        self.call_raw_inner(method, params_json, None).await
+    }
+
+    /// Dispatches one RPC call carrying a raw binary body (`FrameKind::RpcRequestBin`) to
+    /// `bistre-daemon` and returns the full [`DaemonRpcResponse`].
+    pub async fn call_raw_bin_response(
+        &self,
+        method: &str,
+        params_json: &str,
+        binary_body: &[u8],
+    ) -> BistreResult<DaemonRpcResponse> {
+        self.call_raw_inner(method, params_json, Some(binary_body))
+            .await
+    }
+
+    async fn call_raw_inner(
+        &self,
+        method: &str,
+        params_json: &str,
+        binary_body: Option<&[u8]>,
+    ) -> BistreResult<DaemonRpcResponse> {
         let (wait, mutability) = classify_rpc_method(method);
         let limit = wait_duration(wait);
         let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
-        let response = match self
-            .pool
-            .call_raw_json(
-                request_id,
-                method,
-                params_json,
-                limit,
-                &self.coordinator,
-                Some(&self.data_dir),
-                self.relaunch.as_ref(),
-            )
-            .await
-        {
+        let call_res = match binary_body {
+            Some(body) => {
+                self.pool
+                    .call_raw_bin(
+                        request_id,
+                        method,
+                        params_json,
+                        body,
+                        limit,
+                        &self.coordinator,
+                        Some(&self.data_dir),
+                        self.relaunch.as_ref(),
+                    )
+                    .await
+            }
+            None => {
+                self.pool
+                    .call_raw_json(
+                        request_id,
+                        method,
+                        params_json,
+                        limit,
+                        &self.coordinator,
+                        Some(&self.data_dir),
+                        self.relaunch.as_ref(),
+                    )
+                    .await
+            }
+        };
+        let response = match call_res {
             Ok(resp) => resp,
             Err(MuxCallError::NotSent(err)) => return Err(err),
             Err(MuxCallError::Transport(err)) => {
@@ -196,38 +234,44 @@ impl IpcRawClient {
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))
     }
 
-    /// Calls a daemon RPC returning base64-encoded bytes and decodes them into raw `Vec<u8>`.
-    pub async fn call_base64_bytes(&self, method: &str, params: Value) -> BistreResult<Vec<u8>> {
+    /// Calls a daemon RPC returning [`BinaryRpcPayload::RawBytes`] without base64 or JSON encoding.
+    pub async fn call_raw_bytes(&self, method: &str, params: Value) -> BistreResult<Vec<u8>> {
         let params_json = serde_json::to_string(&params)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
-        let raw = self.call_raw_json(method, &params_json).await?;
-        let encoded: String = serde_json::from_str(&raw)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))?;
-        decode_base64(&encoded)
+        let resp = self.call_raw_response(method, &params_json).await?;
+        match resp.binary_payload {
+            Some(BinaryRpcPayload::RawBytes(bytes)) => Ok(bytes),
+            _ => Err(BistreError::with_detail(
+                DiagnosticKey::InternalError,
+                "rpc_decode",
+            )),
+        }
     }
 
-    /// Calls a daemon RPC returning `Option<String>` base64 bytes and decodes them into `Option<Vec<u8>>`.
-    pub async fn call_opt_base64_bytes(
+    /// Calls a daemon RPC returning [`BinaryRpcPayload::OptRawBytes`] without base64 or JSON encoding.
+    pub async fn call_opt_raw_bytes(
         &self,
         method: &str,
         params: Value,
     ) -> BistreResult<Option<Vec<u8>>> {
         let params_json = serde_json::to_string(&params)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
-        let raw = self.call_raw_json(method, &params_json).await?;
-        let encoded: Option<String> = serde_json::from_str(&raw)
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))?;
-        encoded.map(|s| decode_base64(&s)).transpose()
+        let resp = self.call_raw_response(method, &params_json).await?;
+        match resp.binary_payload {
+            Some(BinaryRpcPayload::OptRawBytes(bytes)) => decode_opt_raw_bytes(&bytes),
+            _ => Err(BistreError::with_detail(
+                DiagnosticKey::InternalError,
+                "rpc_decode",
+            )),
+        }
     }
 
-    /// Sends a base64-encoded dictation WAV clip to `bistre-daemon` for transcription.
+    /// Sends raw dictation WAV bytes to `bistre-daemon` for transcription over binary IPC.
     pub async fn transcribe_dictation_audio(&self, wav_bytes: &[u8]) -> BistreResult<String> {
-        let encoded = base64::engine::general_purpose::STANDARD.encode(wav_bytes);
-        let params_json = serde_json::to_string(&[encoded])
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
         let raw = self
-            .call_raw_json("transcribe_dictation_audio", &params_json)
-            .await?;
+            .call_raw_bin_response("transcribe_dictation_audio", "null", wav_bytes)
+            .await?
+            .into_payload_json()?;
         serde_json::from_str(&raw)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))
     }
@@ -238,35 +282,30 @@ impl IpcRawClient {
             .await
     }
 
-    /// Forwards a short RIFF/WAVE clip to `bistre-daemon` for Linux playback.
+    /// Forwards raw RIFF/WAVE bytes to `bistre-daemon` for Linux playback over binary IPC.
     pub async fn linux_play_wav_bytes(&self, wav_bytes: &[u8]) -> BistreResult<bool> {
-        let encoded = base64::engine::general_purpose::STANDARD.encode(wav_bytes);
-        let params_json = serde_json::to_string(&[encoded])
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "ipc_encode"))?;
         let raw = self
-            .call_raw_json("_host_linux_play_wav", &params_json)
-            .await?;
+            .call_raw_bin_response("_host_linux_play_wav", "null", wav_bytes)
+            .await?
+            .into_payload_json()?;
         serde_json::from_str(&raw)
             .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))
     }
 
-    /// Requests copied files or PNG bytes from the Linux clipboard via `bistre-daemon`.
+    /// Requests copied files or raw PNG bytes from the Linux clipboard via `bistre-daemon`.
     pub async fn linux_clipboard_attachments(
         &self,
     ) -> BistreResult<(Vec<String>, Option<Vec<u8>>)> {
-        let payload = self.call_raw("_host_linux_clipboard", Value::Null).await?;
-        let files: Vec<String> = payload
-            .get("files")
-            .map(bistre_protocol::from_json_value)
-            .transpose()
-            .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "rpc_decode"))?
-            .unwrap_or_default();
-        let png = payload
-            .get("png_base64")
-            .and_then(Value::as_str)
-            .map(decode_base64)
-            .transpose()?;
-        Ok((files, png))
+        let resp = self
+            .call_raw_response("_host_linux_clipboard", "null")
+            .await?;
+        match resp.binary_payload {
+            Some(BinaryRpcPayload::LinuxClipboardBytes(bytes)) => decode_linux_clipboard(&bytes),
+            _ => Err(BistreError::with_detail(
+                DiagnosticKey::InternalError,
+                "rpc_decode",
+            )),
+        }
     }
 
     /// Consumes the initial health snapshot captured during `open_desktop` if still fresh,
@@ -335,10 +374,4 @@ const fn wait_duration(wait: RpcWaitKind) -> Duration {
         RpcWaitKind::Reply => IPC_REPLY_TIMEOUT,
         RpcWaitKind::Work => IPC_WORK_REPLY_TIMEOUT,
     }
-}
-
-fn decode_base64(raw: &str) -> BistreResult<Vec<u8>> {
-    base64::engine::general_purpose::STANDARD
-        .decode(raw)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_base64"))
 }
