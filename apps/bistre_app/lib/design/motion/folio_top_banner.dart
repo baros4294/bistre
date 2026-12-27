@@ -99,7 +99,7 @@ class FolioTopBanner extends StatelessWidget {
         child:
             BistreSpacing.steb(
               isCompact ? 10 : 16,
-              2 + topGap,
+              isCompact && topGap > 0 ? topGap : 2 + topGap,
               isCompact ? 10 : 16,
               2 + bottomGap,
             ).pad(
