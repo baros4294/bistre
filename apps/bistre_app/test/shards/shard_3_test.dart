@@ -1,3 +1,4 @@
+import '../chat/branch_compare_canvas_test.dart' as s18;
 import '../chat/chat_compaction_directives_test.dart' as s08;
 import '../chat/chat_streaming_perf_test.dart' as s07;
 import '../chat/chat_timeline_test.dart' as s05;
@@ -36,6 +37,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('shell/shell_settings_chat_nav_test.dart', s15.main),
   ShardSuite('chat/wave4b_rich_content_cards_test.dart', s16.main),
   ShardSuite('chat/wave4c_composer_chrome_polish_test.dart', s17.main),
+  ShardSuite('chat/branch_compare_canvas_test.dart', s18.main),
 ];
 
 void main() => runShard(shard3Suites);
