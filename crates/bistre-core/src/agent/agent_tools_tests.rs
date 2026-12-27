@@ -944,27 +944,10 @@ fn dispatch_single_tool_never_passes_unverified_catalog_workspace_roots() {
     );
 }
 
-fn spawn_test_yield_ticker(
-    done: Arc<std::sync::atomic::AtomicBool>,
-) -> (
-    Arc<std::sync::atomic::AtomicUsize>,
-    tokio::task::JoinHandle<()>,
-) {
-    let ticks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let t_ticks = Arc::clone(&ticks);
-    let handle = tokio::spawn(async move {
-        while !done.load(std::sync::atomic::Ordering::Relaxed) {
-            tokio::task::yield_now().await;
-            t_ticks.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
-    });
-    (ticks, handle)
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn dispatch_single_tool_offloads_storage_and_skill_handlers()
+#[test]
+fn dispatch_single_tool_offloads_storage_and_skill_handlers()
 -> Result<(), Box<dyn std::error::Error>> {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use crate::tests::off_worker_rpc_tests::assert_runs_on_blocking_pool;
 
     let dir = tempdir()?;
     let ws = dir.path().join("ws");
@@ -1018,36 +1001,32 @@ async fn dispatch_single_tool_offloads_storage_and_skill_handlers()
         (crate::goal::GOAL_COMPLETE, json!({"summary": "done"})),
     ];
 
+    let mut verified_count = 0usize;
     for (name, args) in cases {
-        let done = Arc::new(AtomicBool::new(false));
-        let (ticks, ticker) = spawn_test_yield_ticker(Arc::clone(&done));
-        let _res = dispatch_single_tool(
-            &engine.storage,
-            &services,
-            &catalog,
-            &thread.id,
-            "r_offload",
-            None,
-            name,
-            &args,
-            None,
-            &cancel,
-        )
-        .await;
-        done.store(true, Ordering::Relaxed);
-        ticker.await?;
-        assert!(
-            ticks.load(Ordering::Relaxed) >= 1,
-            "{name} must yield the current_thread Tokio worker while offloaded"
-        );
+        let _res = assert_runs_on_blocking_pool(|| {
+            dispatch_single_tool(
+                &engine.storage,
+                &services,
+                &catalog,
+                &thread.id,
+                "r_offload",
+                None,
+                name,
+                &args,
+                None,
+                &cancel,
+            )
+        })?;
+        verified_count += 1;
     }
+    assert_eq!(verified_count, 5);
     Ok(())
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn dispatch_with_progress_and_android_shell_offload_sqlite_io()
+#[test]
+fn dispatch_with_progress_and_android_shell_offload_sqlite_io()
 -> Result<(), Box<dyn std::error::Error>> {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use crate::tests::off_worker_rpc_tests::assert_runs_on_blocking_pool;
 
     let dir = tempdir()?;
     let engine =
@@ -1082,8 +1061,8 @@ async fn dispatch_with_progress_and_android_shell_offload_sqlite_io()
         "turn:prog".to_owned(),
         services.now_unix_ms(),
     )?);
-    let provider = engine
-        .create_provider(
+    let provider = assert_runs_on_blocking_pool(|| {
+        engine.create_provider(
             "Test".to_owned(),
             ProviderDialect::OpenAi,
             "http://127.0.0.1:1/v1".to_owned(),
@@ -1092,7 +1071,7 @@ async fn dispatch_with_progress_and_android_shell_offload_sqlite_io()
             String::new(),
             Some("test-key-value".to_owned()),
         )
-        .await?;
+    })??;
     let keys = crate::credentials::KeyRing::new(Vec::new());
     let cancel = Arc::new(crate::AtomicStopSignal::new());
     let approval_stop = Arc::new(crate::AtomicStopSignal::new());
@@ -1108,27 +1087,15 @@ async fn dispatch_with_progress_and_android_shell_offload_sqlite_io()
     };
     let (events_tx, _) = tokio::sync::broadcast::channel(16);
 
-    for (name, args, risk) in [
-        (
-            "todo",
-            json!({"action": "list"}),
-            ToolRiskTier::Tier0ReadOnly,
-        ),
-        (
-            crate::goal::GOAL_COMPLETE,
-            json!({"summary": "done"}),
-            ToolRiskTier::Tier1ReversibleEdit,
-        ),
-    ] {
-        let call = crate::replay_policy::StoredToolCall {
-            call_id: format!("c_{name}"),
-            name: name.to_owned(),
-            arguments_json: args.to_string(),
-            thought_signature: None,
-        };
-        let done = Arc::new(AtomicBool::new(false));
-        let (ticks, ticker) = spawn_test_yield_ticker(Arc::clone(&done));
-        let _out = dispatch_with_progress(
+    let todo_args = json!({"action": "list"});
+    let todo_call = crate::replay_policy::StoredToolCall {
+        call_id: "c_todo".to_owned(),
+        name: "todo".to_owned(),
+        arguments_json: todo_args.to_string(),
+        thought_signature: None,
+    };
+    let todo_out = assert_runs_on_blocking_pool(|| {
+        dispatch_with_progress(
             &engine.storage,
             &services,
             &catalog,
@@ -1137,31 +1104,53 @@ async fn dispatch_with_progress_and_android_shell_offload_sqlite_io()
             &thread.id,
             "r_prog",
             None,
-            &call,
-            risk,
-            &args,
+            &todo_call,
+            ToolRiskTier::Tier0ReadOnly,
+            &todo_args,
         )
-        .await;
-        done.store(true, Ordering::Relaxed);
-        ticker.await?;
-        assert!(ticks.load(Ordering::Relaxed) >= 1, "{name} must offload");
-    }
+    })??;
+    assert!(todo_out.ok, "todo list should succeed while offloaded");
 
-    let done = Arc::new(AtomicBool::new(false));
-    let (ticks, ticker) = spawn_test_yield_ticker(Arc::clone(&done));
-    let android_res = crate::agent::shell_launch::dispatch_android_shell(
-        &engine.storage,
-        &services,
-        &catalog,
-        &helper,
-        &events_tx,
-        &thread.id,
-        "r_prog",
-        &json!({"command": "echo hi"}),
-    )
-    .await;
-    done.store(true, Ordering::Relaxed);
-    ticker.await?;
+    let goal_args = json!({"summary": "done", "verification": "checked"});
+    let goal_call = crate::replay_policy::StoredToolCall {
+        call_id: "c_goal".to_owned(),
+        name: crate::goal::GOAL_COMPLETE.to_owned(),
+        arguments_json: goal_args.to_string(),
+        thought_signature: None,
+    };
+    let goal_res = assert_runs_on_blocking_pool(|| {
+        dispatch_with_progress(
+            &engine.storage,
+            &services,
+            &catalog,
+            &helper,
+            &events_tx,
+            &thread.id,
+            "r_prog",
+            None,
+            &goal_call,
+            ToolRiskTier::Tier1ReversibleEdit,
+            &goal_args,
+        )
+    })?;
+    let Err(goal_err) = goal_res else {
+        return Err("goal_complete without open goal must fail closed".into());
+    };
+    assert_eq!(goal_err.detail_code.as_deref(), Some("no_open_goal"));
+
+    let shell_args = json!({"command": "echo hi"});
+    let android_res = assert_runs_on_blocking_pool(|| {
+        crate::agent::shell_launch::dispatch_android_shell(
+            &engine.storage,
+            &services,
+            &catalog,
+            &helper,
+            &events_tx,
+            &thread.id,
+            "r_prog",
+            &shell_args,
+        )
+    })?;
     let Err(android_err) = android_res else {
         return Err("termux bridge must fail closed when disabled".into());
     };
@@ -1169,6 +1158,5 @@ async fn dispatch_with_progress_and_android_shell_offload_sqlite_io()
         android_err.detail_code.as_deref(),
         Some("termux_bridge_disabled")
     );
-    assert!(ticks.load(Ordering::Relaxed) >= 1);
     Ok(())
 }

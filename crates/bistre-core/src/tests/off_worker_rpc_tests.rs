@@ -27,7 +27,7 @@ fn open_test_engine(dir: &std::path::Path) -> BistreResult<Arc<InProcessEngine>>
 /// Proves `fut` dispatches onto Tokio's blocking pool by occupying the sole blocking thread of
 /// a `current_thread` runtime and asserting the first poll returns `Poll::Pending` until the
 /// async side releases the blocking pool.
-pub(super) fn assert_runs_on_blocking_pool<T, Fut>(
+pub(crate) fn assert_runs_on_blocking_pool<T, Fut>(
     make_fut: impl FnOnce() -> Fut,
 ) -> Result<T, Box<dyn std::error::Error>>
 where

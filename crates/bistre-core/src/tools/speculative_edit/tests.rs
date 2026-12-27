@@ -811,10 +811,10 @@ fn speculative_edit_prod_submodules_stay_within_sloc_budget() -> TestResult {
     Ok(())
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn run_speculative_edit_keeps_current_thread_worker_responsive_on_commit_and_rollback()
--> TestResult {
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+#[test]
+fn run_speculative_edit_keeps_current_thread_worker_responsive_on_commit_and_rollback() -> TestResult
+{
+    use crate::tests::off_worker_rpc_tests::assert_runs_on_blocking_pool;
 
     let env = setup_env()?;
     let roots = [env.ws.clone()];
@@ -828,28 +828,17 @@ async fn run_speculative_edit_keeps_current_thread_worker_responsive_on_commit_a
         ],
         "verify": [{"command": pass_check_cmd()}]
     });
-    let done = Arc::new(AtomicBool::new(false));
-    let ticks = Arc::new(AtomicUsize::new(0));
-    let (d, t) = (Arc::clone(&done), Arc::clone(&ticks));
-    let ticker = tokio::spawn(async move {
-        while !d.load(Ordering::Relaxed) {
-            tokio::task::yield_now().await;
-            t.fetch_add(1, Ordering::Relaxed);
-        }
-    });
-    let committed = run_speculative_edit(
-        &env.storage,
-        &env.ledger,
-        &roots,
-        (&env.thread_id, Some("r_commit"), None),
-        &commit_args,
-        &cancel,
-    )
-    .await?;
-    done.store(true, Ordering::Relaxed);
-    ticker.await?;
+    let committed = assert_runs_on_blocking_pool(|| {
+        run_speculative_edit(
+            &env.storage,
+            &env.ledger,
+            &roots,
+            (&env.thread_id, Some("r_commit"), None),
+            &commit_args,
+            &cancel,
+        )
+    })??;
     assert!(committed.ok);
-    assert!(ticks.load(Ordering::Relaxed) >= 1);
 
     // Rollback path: preflight + begin + apply + failing async verify + rollback.
     let rollback_args = json!({
@@ -858,31 +847,20 @@ async fn run_speculative_edit_keeps_current_thread_worker_responsive_on_commit_a
         ],
         "verify": [{"command": fail_check_cmd()}]
     });
-    let done2 = Arc::new(AtomicBool::new(false));
-    let ticks2 = Arc::new(AtomicUsize::new(0));
-    let (d2, t2) = (Arc::clone(&done2), Arc::clone(&ticks2));
-    let ticker2 = tokio::spawn(async move {
-        while !d2.load(Ordering::Relaxed) {
-            tokio::task::yield_now().await;
-            t2.fetch_add(1, Ordering::Relaxed);
-        }
-    });
-    let rolled_back = run_speculative_edit(
-        &env.storage,
-        &env.ledger,
-        &roots,
-        (&env.thread_id, Some("r_rollback"), None),
-        &rollback_args,
-        &cancel,
-    )
-    .await?;
-    done2.store(true, Ordering::Relaxed);
-    ticker2.await?;
+    let rolled_back = assert_runs_on_blocking_pool(|| {
+        run_speculative_edit(
+            &env.storage,
+            &env.ledger,
+            &roots,
+            (&env.thread_id, Some("r_rollback"), None),
+            &rollback_args,
+            &cancel,
+        )
+    })??;
     assert!(!rolled_back.ok);
     assert_eq!(
         std::fs::read_to_string(env.ws.join("src/b.txt"))?,
         "one\ntwo\n"
     );
-    assert!(ticks2.load(Ordering::Relaxed) >= 1);
     Ok(())
 }
