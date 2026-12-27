@@ -11,7 +11,7 @@ Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and
 
 1. Read `AGENTS.md`, `docs/ARCHITECTURE.md`, and `docs/PROVIDERS_AND_AGENT.md` as relevant. For UI work, also read `docs/UI_DESIGN.md`.
 2. Read the actual code, not just docs; verify symbols and behavior directly.
-3. Verify versions, APIs, protocols, and policies live. Mark anything unchecked `[UNVERIFIED]`.
+3. Verify versions, APIs, protocols, and policies live; when available, use Context7 MCP for up-to-date Flutter, Dart, Rust, and package documentation and Mobbin MCP for real-world UI/UX and interaction flow patterns strictly as inspiration and ground-truth reference (never copy-paste), pushing for original, bespoke, breakthrough UI/UX and code craft. Mark anything unchecked `[UNVERIFIED]`.
 4. Define done before editing: user task, performance/frame budget touched, and edge cases (RTL, 200% text, IME, low memory, offline, cancel mid-run).
 
 ## 2. Rust Core Method

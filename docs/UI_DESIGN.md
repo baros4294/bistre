@@ -4,7 +4,7 @@
 
 ## Masterpiece Craft Mandate
 
-Go all out for extraordinary, masterpiece-level craft across UI/UX, motion, architecture, and performance. Explicitly reject timid, safe, or lazy incremental tweaks: when a screen, interaction, or motion curve feels cramped, noisy, or compromised, replace the weak layer from scratch rather than patching around it (see `SOUL.md`). Every UI change must uphold show-don't-tell communication, unlimited-item scaling, vsync-native motion, and WCAG 2.2 AA accessibility.
+Go all out for extraordinary, masterpiece-level craft across UI/UX, motion, architecture, and performance. Explicitly reject timid, safe, or lazy incremental tweaks: when a screen, interaction, or motion curve feels cramped, noisy, or compromised, replace the weak layer from scratch rather than patching around it (see `SOUL.md`). When available, use Context7 MCP for up-to-date Flutter, Dart, Rust, and package documentation and Mobbin MCP for real-world UI/UX and interaction flow patterns strictly as inspiration and ground-truth reference, never copy-paste; push for original, bespoke, breakthrough UI/UX and code craft. Every UI change must uphold show-don't-tell communication, unlimited-item scaling, vsync-native motion, and WCAG 2.2 AA accessibility.
 
 ## Palette Tokens
 
