@@ -1,3 +1,4 @@
+import '../assistants/wave48_assistant_editor_redesign_test.dart' as s32;
 import '../bridge/engine_event_bin_test.dart' as s21;
 import '../chat/chat_runs_approvals_test.dart' as s05;
 import '../chat/voice_playback_dictation_test.dart' as s13;
@@ -60,6 +61,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('shell/wave31_sidebar_redesign_test.dart', s29.main),
   ShardSuite('design/wave40_shortcuts_palette_focus_test.dart', s30.main),
   ShardSuite('shell/wave46_export_bookmarks_schedules_test.dart', s31.main),
+  ShardSuite('assistants/wave48_assistant_editor_redesign_test.dart', s32.main),
 ];
 
 void main() => runShard(shard4Suites);
