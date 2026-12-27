@@ -304,7 +304,8 @@ async fn engine_execute_rewind_blocks_active_run_invalidates_ledger_and_honors_m
     );
     engine
         .run_registry
-        .complete_and_remove(&thread.id, "rewind-test-run", &done_tx);
+        .detach_slot(&thread.id, "rewind-test-run", done_tx)
+        .complete();
 
     let code_only = exec(RewindMode::CodeOnly).await?;
     assert_eq!(code_only.restored_files, vec!["f.txt".to_owned()]);

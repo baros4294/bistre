@@ -21,7 +21,9 @@ impl InProcessEngine {
         let (thread_id, title) = thread;
         let run_id = durable_run.id.clone();
         let wake = Arc::new(tokio::sync::Notify::new());
-        let services = self.stream_services(&wake)?;
+        let mut services = self.stream_services(&wake)?;
+        services.unpriced_allowed =
+            lock_or_recover(&self.unpriced_allowed, "unpriced_allowed").remove(thread_id);
         let (done_tx, stop_signal, power_lease) =
             self.register_run_handles(thread_id, title, durable_run, &stream_node_id, &wake);
         Ok(Box::new(ActiveRunGuard {
@@ -87,25 +89,24 @@ impl ActiveRunState {
             &exit,
         );
 
+        lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
+        services.host_actions.clear_run(&run_id);
+        active_runs.fetch_sub(1, Ordering::SeqCst);
+        let detached_slot = run_registry.detach_slot(&thread_id, &run_id, done_tx);
+        drop(maintenance_permit);
+        drop(power_lease);
+
         let fin = EngineEvent::RunFinished {
             thread_id: thread_id.clone(),
             node_id: exit.node_id,
             cancelled,
             failed,
         };
-        emit_logged(&storage, &events_tx, Some(thread_id.clone()), fin);
+        emit_logged(&storage, &events_tx, Some(thread_id), fin);
 
-        lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
-        lock_or_recover(&services.unpriced_allowed, "unpriced_allowed").remove(&thread_id);
-        services.host_actions.clear_run(&run_id);
-        active_runs.fetch_sub(1, Ordering::SeqCst);
-
-        run_registry.complete_and_remove(&thread_id, &run_id, &done_tx);
-
-        drop(maintenance_permit);
-        drop(power_lease);
         let status = power.status();
         emit(&events_tx, EngineEvent::PowerStatusChanged { status });
+        detached_slot.complete();
     }
 }
 
