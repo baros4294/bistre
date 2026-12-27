@@ -163,20 +163,12 @@ pub async fn init_and_boot_snapshot_bin(
     Ok(boot_bytes)
 }
 
-/// Reclaims idle SQLite page/reader caches (in-process engine) and returns freed native heap
-/// pages to the OS allocator (`mallopt(M_PURGE)` on Android, `malloc_trim(0)` on glibc Linux).
+/// Reclaims idle SQLite page/reader/writer caches across either the in-process engine or
+/// `bistre-daemon` over IPC, then returns freed native heap pages in this process to the OS.
 pub async fn reclaim_idle_memory() -> Result<(), String> {
-    #[cfg(feature = "in-process-engine")]
-    if let Some(engine) = crate::state::current_in_process_direct() {
-        bistre_core::task_spawn::spawn_blocking_erased(move || {
-            engine.storage().reclaim_idle_memory()
-        })
-        .await
-        .map_err(|_| DiagnosticKey::InternalError.as_key().to_owned())?
-        .map_err(ffi_err)?;
+    if let Ok(engine) = current_engine() {
+        engine.reclaim_idle_memory().await.map_err(ffi_err)?;
     }
-    #[cfg(not(feature = "in-process-engine"))]
-    std::future::ready(()).await;
     crate::reclaim_allocator_memory();
     Ok(())
 }

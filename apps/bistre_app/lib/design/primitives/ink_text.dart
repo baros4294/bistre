@@ -1,6 +1,9 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
+import '../theme/lazy_font_gate.dart';
 import 'bistre_keycap.dart';
 import 'ink_text_style.dart';
 
@@ -95,6 +98,10 @@ class InkText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (role == InkTextRole.codeBlock && !LazyFontGate.mono.isLoaded) {
+      unawaited(LazyFontGate.mono.ensureLoaded());
+    }
+    LazyFontGate.ensureArabicForText(data);
     final text = Text(
       data,
       style: resolveInkTextStyle(

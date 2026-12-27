@@ -1189,3 +1189,47 @@ async fn binary_blob_and_host_rpcs_roundtrip_over_daemon_ipc() -> TestResult {
     }
     Ok(())
 }
+
+/// `reclaim_idle_memory` reaches the daemon over IPC, evicts the SQLite writer thread back to
+/// `Pending { conn_open: false }`, keeps `AttachedApps::last_activity_ms` untouched, and lets the
+/// next write respawn the writer transparently.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reclaim_idle_memory_evicts_daemon_writer_without_bumping_activity() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine = test_engine(dir.path())?;
+    let endpoint = test_endpoint(dir.path());
+    let apps = Arc::new(AttachedApps::default());
+    let server = serve(Arc::clone(&engine), &endpoint, Arc::clone(&apps))?;
+    let ipc = LocalIpcEngine::connect(endpoint, None).await?;
+
+    ipc.set_kv_meta("reclaim-probe".to_owned(), "before".to_owned())
+        .await?;
+    assert!(matches!(
+        engine.storage.writer_lifecycle_state(),
+        bistre_storage::WriterLifecycleState::Running { .. }
+    ));
+
+    let activity_before = apps.last_activity_ms();
+    tokio::time::sleep(Duration::from_millis(15)).await;
+    ipc.reclaim_idle_memory().await?;
+
+    assert_eq!(
+        engine.storage.writer_lifecycle_state(),
+        bistre_storage::WriterLifecycleState::Pending { conn_open: false }
+    );
+    assert_eq!(apps.last_activity_ms(), activity_before);
+
+    ipc.set_kv_meta("reclaim-probe".to_owned(), "after".to_owned())
+        .await?;
+    assert_eq!(
+        ipc.get_kv_meta("reclaim-probe".to_owned()).await?,
+        Some("after".to_owned())
+    );
+    assert!(matches!(
+        engine.storage.writer_lifecycle_state(),
+        bistre_storage::WriterLifecycleState::Running { .. }
+    ));
+
+    server.abort();
+    Ok(())
+}

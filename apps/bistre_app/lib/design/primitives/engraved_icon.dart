@@ -24,9 +24,12 @@ class BistreIconTintScope extends InheritedWidget {
       color != oldWidget.color;
 }
 
-/// Releases cached exact-DPR tinted icon textures (called on idle / OS memory pressure).
-void clearEngravedVectorRasterCache() =>
-    _VectorPicturePainter.clearRasterCache();
+/// Releases cached vector pictures and exact-DPR tinted icon textures
+/// (called on idle / OS memory pressure).
+void clearEngravedVectorRasterCache() {
+  _VectorPicturePainter.clearRasterCache();
+  _EngravedIconState.clearPictureCache();
+}
 
 /// 10. `EngravedIcon`: Resolution-independent GPU `ui.Picture` renderer for pre-compiled
 /// `.vec` (`vector_graphics`) icons. Draws crisp mathematical vector paths directly at
@@ -45,12 +48,17 @@ class EngravedIcon extends StatefulWidget {
   final double size;
   final Color? color;
 
-  /// Releases cached exact-DPR tinted icon textures (called on idle or OS memory pressure).
-  static void clearRasterCache() => _VectorPicturePainter.clearRasterCache();
+  /// Releases cached vector pictures and exact-DPR tinted icon textures
+  /// (called on idle or OS memory pressure).
+  static void clearRasterCache() => clearEngravedVectorRasterCache();
 
   @visibleForTesting
   static int get rasterCacheLengthForTest =>
       _VectorPicturePainter.rasterCacheLength;
+
+  @visibleForTesting
+  static int get pictureCacheLengthForTest =>
+      _EngravedIconState.pictureCacheLength;
 
   @override
   State<EngravedIcon> createState() => _EngravedIconState();
@@ -61,6 +69,30 @@ class _EngravedIconState extends State<EngravedIcon> {
   static final Map<String, PictureInfo> _pictureCache = {};
   static final Map<String, Future<PictureInfo>> _inFlight =
       <String, Future<PictureInfo>>{};
+  static int _pictureGeneration = 0;
+
+  static int get pictureCacheLength => _pictureCache.length;
+
+  /// Disposes every cached `PictureInfo`, deferring via `addPostFrameCallback`
+  /// when called during an active paint frame so live painters never draw a
+  /// disposed `ui.Picture`.
+  static void clearPictureCache() {
+    _pictureGeneration++;
+    if (_pictureCache.isEmpty) return;
+    final doomed = _pictureCache.values.toList(growable: false);
+    _pictureCache.clear();
+    void disposeAll() {
+      for (final info in doomed) {
+        info.picture.dispose();
+      }
+    }
+
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+      disposeAll();
+    } else {
+      SchedulerBinding.instance.addPostFrameCallback((_) => disposeAll());
+    }
+  }
 
   static void _putPicture(String path, PictureInfo loaded) {
     final prev = _pictureCache.remove(path);
@@ -86,6 +118,7 @@ class _EngravedIconState extends State<EngravedIcon> {
 
   PictureInfo? _pictureInfo;
   String? _picturePath, _loadedPath;
+  int _pictureGen = -1;
 
   @override
   void didChangeDependencies() {
@@ -96,12 +129,18 @@ class _EngravedIconState extends State<EngravedIcon> {
   @override
   void didUpdateWidget(EngravedIcon oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.assetPath != widget.assetPath) _syncPicture();
+    if (oldWidget.assetPath != widget.assetPath ||
+        _pictureGen != _pictureGeneration) {
+      _syncPicture();
+    }
   }
 
   void _syncPicture() {
     final path = widget.assetPath;
-    if (_loadedPath == path && _picturePath == path && _pictureInfo != null) {
+    if (_loadedPath == path &&
+        _picturePath == path &&
+        _pictureInfo != null &&
+        _pictureGen == _pictureGeneration) {
       return;
     }
     _loadedPath = path;
@@ -110,11 +149,13 @@ class _EngravedIconState extends State<EngravedIcon> {
       _pictureCache[path] = cached;
       _pictureInfo = cached;
       _picturePath = path;
+      _pictureGen = _pictureGeneration;
       return;
     }
     // Clear stale picture before async load so prior assetPath never poisons raster cache.
     _pictureInfo = null;
     _picturePath = null;
+    _pictureGen = -1;
     unawaited(_loadAndApply(path));
   }
 
@@ -130,9 +171,12 @@ class _EngravedIconState extends State<EngravedIcon> {
         }
       });
       if (!mounted || widget.assetPath != path) return;
+      final current = _pictureCache[path];
+      if (!identical(current, info)) return;
       setState(() {
         _pictureInfo = info;
         _picturePath = path;
+        _pictureGen = _pictureGeneration;
       });
     } on Object {
       final _ = _inFlight.remove(path);
@@ -141,9 +185,15 @@ class _EngravedIconState extends State<EngravedIcon> {
 
   @override
   Widget build(BuildContext context) {
+    final cached = _pictureCache[widget.assetPath];
     final info =
-        _pictureCache[widget.assetPath] ??
-        (_picturePath == widget.assetPath ? _pictureInfo : null);
+        cached ??
+        (_picturePath == widget.assetPath && _pictureGen == _pictureGeneration
+            ? _pictureInfo
+            : null);
+    if (info == null && !_inFlight.containsKey(widget.assetPath)) {
+      unawaited(_loadAndApply(widget.assetPath));
+    }
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final effectiveColor = BistreIconTintScope.maybeOf(context) ?? widget.color;
     final Widget vector = SizedBox.square(
@@ -155,6 +205,7 @@ class _EngravedIconState extends State<EngravedIcon> {
               painter: _VectorPicturePainter(
                 assetPath: widget.assetPath,
                 pictureInfo: info,
+                pictureGeneration: _pictureGeneration,
                 devicePixelRatio: dpr,
                 color: effectiveColor,
               ),
@@ -169,12 +220,14 @@ class _VectorPicturePainter extends CustomPainter {
   const _VectorPicturePainter({
     required this.assetPath,
     required this.pictureInfo,
+    required this.pictureGeneration,
     required this.devicePixelRatio,
     this.color,
   });
 
   final String assetPath;
   final PictureInfo pictureInfo;
+  final int pictureGeneration;
   final double devicePixelRatio;
   final Color? color;
 
@@ -195,9 +248,7 @@ class _VectorPicturePainter extends CustomPainter {
       }
     }
 
-    final phase = SchedulerBinding.instance.schedulerPhase;
-    if (phase == SchedulerPhase.idle ||
-        phase == SchedulerPhase.postFrameCallbacks) {
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
       disposeAll();
     } else {
       SchedulerBinding.instance.addPostFrameCallback((_) => disposeAll());
@@ -243,6 +294,7 @@ class _VectorPicturePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (pictureGeneration != _EngravedIconState._pictureGeneration) return;
     final srcSize = pictureInfo.size;
     if (!size.isFinite ||
         size.isEmpty ||

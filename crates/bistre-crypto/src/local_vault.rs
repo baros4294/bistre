@@ -113,6 +113,17 @@ impl LocalSecretVault {
         Self::with_protection(data_dir.as_ref(), protection)
     }
 
+    /// Creates a fail-closed locked handle when lazy vault opening hits an unexpected I/O error.
+    #[must_use]
+    pub fn locked_unavailable(data_dir: impl AsRef<Path>, reason: &str) -> Self {
+        Self {
+            vault_path: data_dir.as_ref().join(LOCAL_VAULT_FILE),
+            state: Mutex::new(VaultProtection::Locked {
+                reason: Some(reason.to_owned()),
+            }),
+        }
+    }
+
     pub(crate) fn with_protection(dir: &Path, initial: VaultProtection) -> BistreResult<Self> {
         bistre_protocol::ensure_private_dir(dir)
             .map_err(|_| BistreError::new(DiagnosticKey::CryptoVaultUnavailable))?;

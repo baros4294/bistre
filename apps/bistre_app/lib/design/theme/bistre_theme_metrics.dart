@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'bistre_theme.dart' show BistreTheme;
+import 'lazy_font_gate.dart';
 
 export 'bistre_decorations.dart'
     show
@@ -55,14 +56,69 @@ class BistreTypography {
   const BistreTypography._();
 
   static const String fontProse = 'Inter', fontMono = 'JetBrainsMono';
-  static final List<String> _proseFallback =
-      'Inter,BistreArabicFallback,Segoe UI,Noto Sans Arabic,Tahoma,Arial'.split(
-        ',',
-      );
-  static final List<String> _monoFallback =
-      'JetBrainsMono,Cascadia Mono,Consolas,DejaVu Sans Mono,'
-              'Liberation Mono,Noto Sans Mono,Inter,BistreArabicFallback'
-          .split(',');
+  static const List<String> _proseFallbackBase = <String>[
+    'Inter',
+    'Segoe UI',
+    'Noto Sans Arabic',
+    'Tahoma',
+    'Arial',
+  ];
+  static const List<String> _proseFallbackArabic = <String>[
+    'Inter',
+    'BistreArabicFallback',
+    'Segoe UI',
+    'Noto Sans Arabic',
+    'Tahoma',
+    'Arial',
+  ];
+  static const List<String> _monoFallbackBase = <String>[
+    'Cascadia Mono',
+    'Consolas',
+    'DejaVu Sans Mono',
+    'Liberation Mono',
+    'Noto Sans Mono',
+    'Inter',
+  ];
+  static const List<String> _monoFallbackLoaded = <String>[
+    'JetBrainsMono',
+    'Cascadia Mono',
+    'Consolas',
+    'DejaVu Sans Mono',
+    'Liberation Mono',
+    'Noto Sans Mono',
+    'Inter',
+  ];
+  static const List<String> _monoFallbackArabic = <String>[
+    'Cascadia Mono',
+    'Consolas',
+    'DejaVu Sans Mono',
+    'Liberation Mono',
+    'Noto Sans Mono',
+    'Inter',
+    'BistreArabicFallback',
+  ];
+  static const List<String> _monoFallbackBoth = <String>[
+    'JetBrainsMono',
+    'Cascadia Mono',
+    'Consolas',
+    'DejaVu Sans Mono',
+    'Liberation Mono',
+    'Noto Sans Mono',
+    'Inter',
+    'BistreArabicFallback',
+  ];
+
+  static List<String> _resolveFallback({required bool mono}) {
+    final arabicReady = LazyFontGate.arabic.isLoaded;
+    if (!mono) {
+      return arabicReady ? _proseFallbackArabic : _proseFallbackBase;
+    }
+    final monoReady = LazyFontGate.mono.isLoaded;
+    if (monoReady && arabicReady) return _monoFallbackBoth;
+    if (monoReady) return _monoFallbackLoaded;
+    if (arabicReady) return _monoFallbackArabic;
+    return _monoFallbackBase;
+  }
 
   static const _tabular = [FontFeature.tabularFigures()];
 
@@ -75,19 +131,26 @@ class BistreTypography {
     bool mono = false,
     double? letterSpacing,
     bool tabularFigures = false,
-  }) => TextStyle(
-    fontFamily: (mono ? c.monoFontFamily : c.proseFontFamily).trim().isEmpty
+  }) {
+    final configured = (mono ? c.monoFontFamily : c.proseFontFamily).trim();
+    final requested = configured.isEmpty
         ? (mono ? fontMono : fontProse)
-        : (mono ? c.monoFontFamily : c.proseFontFamily),
-    fontFamilyFallback: mono ? _monoFallback : _proseFallback,
-    fontSize: size,
-    height: height,
-    leadingDistribution: TextLeadingDistribution.even,
-    fontWeight: weight,
-    color: color,
-    letterSpacing: letterSpacing,
-    fontFeatures: tabularFigures ? _tabular : null,
-  );
+        : configured;
+    final family = mono && requested == fontMono && !LazyFontGate.mono.isLoaded
+        ? null
+        : requested;
+    return TextStyle(
+      fontFamily: family,
+      fontFamilyFallback: _resolveFallback(mono: mono),
+      fontSize: size,
+      height: height,
+      leadingDistribution: TextLeadingDistribution.even,
+      fontWeight: weight,
+      color: color,
+      letterSpacing: letterSpacing,
+      fontFeatures: tabularFigures ? _tabular : null,
+    );
+  }
 
   static const _d = BistreTypographyConfig.defaults;
 

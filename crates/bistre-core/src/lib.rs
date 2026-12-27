@@ -170,7 +170,7 @@ pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Longest a new run waits for the previous run in the same chat to stop.
 pub(crate) const PREVIOUS_RUN_STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
-const EVENT_BUS_CAPACITY: usize = 256;
+const EVENT_BUS_CAPACITY: usize = 64;
 
 /// Boxed future type for object-safe async `EngineClient` implementations.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -179,7 +179,10 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub struct InProcessEngine {
     data_dir: PathBuf,
     storage: Arc<StorageHandle>,
-    vault: Arc<LocalSecretVault>,
+    /// Lazily opened OS-backed secret vault (`None` until first secret access or vault file check).
+    vault: std::sync::OnceLock<Arc<LocalSecretVault>>,
+    /// Pending initial vault key consumed on first `vault()` initialization.
+    pending_vault_key: Mutex<Option<VaultKey>>,
     http: http_clients::SwappableHttpPool,
     /// Update feeds and artifacts (`http_clients::ota_client`); never carries credentials.
     #[cfg(feature = "desktop-host")]
@@ -232,8 +235,8 @@ pub struct InProcessEngine {
     live_voice: std::sync::OnceLock<Arc<voice::LiveVoiceManager>>,
     /// Native host-bridge coordinator and ephemeral screenshot buffer (`computer_use`), lazily initialized.
     host_actions: std::sync::OnceLock<Arc<computer_use::HostActionBroker>>,
-    /// Event-driven background shell task coordinator.
-    bg_tasks: Arc<BackgroundTaskManager>,
+    /// Event-driven background shell task coordinator, lazily initialized on first use.
+    bg_tasks: std::sync::OnceLock<Arc<BackgroundTaskManager>>,
     /// Signaled whenever `settings.ui_prefs` or `settings.tray_labels` changes in `kv_meta`.
     tray_config_changed: Arc<Notify>,
     /// Bounded TTL cache for draft-invariant composer context breakdowns.
@@ -320,33 +323,18 @@ impl InProcessEngine {
         } else {
             StorageHandle::open(&db_path)?
         };
-        let vault = Arc::new(LocalSecretVault::open(&dir, vault_key)?);
         let power = PowerCoordinator::new(power_backend);
-        engine::engine_queries::run_boot_housekeeping(
-            #[cfg(feature = "desktop-host")]
-            &dir,
-            &storage,
-            &vault,
-            &power,
-            preseeded_http.as_ref(),
-        )?;
         let (events_tx, _) = broadcast::channel(EVENT_BUS_CAPACITY);
-        platform::vault_rpc::emit_degraded_vault_diagnostic(&vault, &events_tx);
-        engine::engine_queries::recover_interrupted_on_boot(&storage, &events_tx);
-        let bg_tasks = Arc::new(BackgroundTaskManager::new(
-            dir.clone(),
-            Arc::clone(&storage),
-            events_tx.clone(),
-        ));
+        let boot_http = preseeded_http.clone();
         let http = engine::engine_queries::init_http_lock(preseeded_http);
         #[cfg(feature = "desktop-host")]
         let ota_http =
             http_clients::SwappableHttpPool::with_optional_client(None, http_clients::ota_client);
-        record_slow_cold_start("engine_open", started.elapsed().as_millis());
-        Ok(Arc::new(Self {
-            data_dir: dir,
-            storage,
-            vault,
+        let engine = Arc::new(Self {
+            data_dir: dir.clone(),
+            storage: Arc::clone(&storage),
+            vault: std::sync::OnceLock::new(),
+            pending_vault_key: Mutex::new(vault_key),
             http,
             #[cfg(feature = "desktop-host")]
             ota_http,
@@ -361,8 +349,8 @@ impl InProcessEngine {
             pending_approvals: Arc::new(Mutex::new(HashMap::new())),
             thread_auto_approvals: Arc::new(Mutex::new(agent_tools::ApprovalMemory::default())),
             unpriced_allowed: Mutex::new(std::collections::HashSet::new()),
-            power,
-            events_tx,
+            power: Arc::clone(&power),
+            events_tx: events_tx.clone(),
             active_runs: Arc::new(AtomicU32::new(0)),
             maintenance_barrier: Arc::new(tokio::sync::RwLock::new(())),
             maintenance_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -376,12 +364,82 @@ impl InProcessEngine {
             ota_target: std::sync::OnceLock::new(),
             live_voice: std::sync::OnceLock::new(),
             host_actions: std::sync::OnceLock::new(),
-            bg_tasks,
+            bg_tasks: std::sync::OnceLock::new(),
             tray_config_changed: Arc::new(Notify::new()),
             breakdown_cache: context_breakdown::InvariantBreakdownCache::default(),
             exact_token_cache: bistre_protocol::token_count_wire::ExactTokenCountCache::default(),
             replay,
+        });
+        engine::engine_queries::run_boot_housekeeping(
+            #[cfg(feature = "desktop-host")]
+            &dir,
+            &engine,
+            &storage,
+            &power,
+            boot_http.as_ref(),
+        )?;
+        let (vault_state, vault_detail) = engine.vault_state_detail();
+        platform::vault_rpc::emit_degraded_vault_state(vault_state, vault_detail, &events_tx);
+        engine::engine_queries::recover_interrupted_on_boot(&storage, &events_tx);
+        record_slow_cold_start("engine_open", started.elapsed().as_millis());
+        Ok(engine)
+    }
+
+    /// Returns the lazily opened `LocalSecretVault`, opening it on first secret access.
+    pub(crate) fn vault(&self) -> Arc<LocalSecretVault> {
+        Arc::clone(self.vault.get_or_init(|| {
+            let key =
+                bistre_protocol::lock_or_recover(&self.pending_vault_key, "pending_vault_key")
+                    .take();
+            match LocalSecretVault::open(&self.data_dir, key) {
+                Ok(v) => Arc::new(v),
+                Err(err) => {
+                    events::warn_err(&err, "lazy local secret vault open failed");
+                    Arc::new(LocalSecretVault::locked_unavailable(
+                        &self.data_dir,
+                        "vault_unavailable",
+                    ))
+                }
+            }
         }))
+    }
+
+    /// Returns `(VaultState, Option<detail>)` without opening or allocating `LocalSecretVault`
+    /// when no vault file exists on disk yet.
+    pub(crate) fn vault_state_detail(&self) -> (bistre_protocol::VaultState, Option<String>) {
+        if let Some(vault) = self.vault.get() {
+            return vault.state_detail();
+        }
+        if !bistre_crypto::local_vault_exists(&self.data_dir) {
+            let has_key = cfg!(windows)
+                || bistre_protocol::lock_or_recover(&self.pending_vault_key, "pending_vault_key")
+                    .is_some();
+            return if has_key {
+                (bistre_protocol::VaultState::Unlocked, None)
+            } else {
+                (
+                    bistre_protocol::VaultState::Locked,
+                    Some("no_vault_key".to_owned()),
+                )
+            };
+        }
+        self.vault().state_detail()
+    }
+
+    /// Returns the lazily initialized `BackgroundTaskManager`.
+    pub(crate) fn bg_tasks(&self) -> &Arc<BackgroundTaskManager> {
+        self.bg_tasks.get_or_init(|| {
+            Arc::new(BackgroundTaskManager::new(
+                self.data_dir.clone(),
+                Arc::clone(&self.storage),
+                self.events_tx.clone(),
+            ))
+        })
+    }
+
+    /// Returns `Some(&BackgroundTaskManager)` only if already initialized.
+    pub(crate) fn bg_tasks_if_init(&self) -> Option<&Arc<BackgroundTaskManager>> {
+        self.bg_tasks.get()
     }
 
     /// Returns the shared `PowerCoordinator` so desktop daemons or Android shims can report power transitions.

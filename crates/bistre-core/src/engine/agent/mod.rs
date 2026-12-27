@@ -51,8 +51,8 @@ impl InProcessEngine {
         self.list_cron_jobs() -> Vec<CronJobRecord> => off_worker(&self.storage, bistre_storage::StorageHandle::list_cron_jobs).await;
         self.inspect_next_request(thread_id: String, draft: String) -> crate::context_breakdown::InspectedRequest => self.inspect_next_request_inner(thread_id, draft).await;
         self.transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String => self.transcribe_dictation_audio_inner(wav_bytes).await;
-        self.list_background_tasks(thread_id: Option<String>, limit: u32) -> Vec<bistre_protocol::BackgroundTaskRecord> => self.bg_tasks.list_tasks(thread_id.as_deref(), usize::try_from(limit).unwrap_or(50));
-        self.kill_background_task(task_id: String) -> bool => Ok(self.bg_tasks.kill_task(&task_id));
+        self.list_background_tasks(thread_id: Option<String>, limit: u32) -> Vec<bistre_protocol::BackgroundTaskRecord> => { let lim = usize::try_from(limit).unwrap_or(50); if let Some(bg) = self.bg_tasks_if_init() { bg.list_tasks(thread_id.as_deref(), lim) } else { self.storage.list_background_tasks(thread_id.as_deref(), lim) } };
+        self.kill_background_task(task_id: String) -> bool => Ok(self.bg_tasks_if_init().is_some_and(|bg| bg.kill_task(&task_id)));
         self.generate_thread_title(thread_id: String) -> ThreadSummary => self.generate_thread_title_inner(&thread_id).await;
         self.translate_node(thread_id: String, node_id: String, target_language: Option<String>) -> NodeRecord => self.translate_node_inner(&thread_id, &node_id, target_language.as_deref()).await;
         self.list_nodes_window(thread_id: String, before_node_id: Option<String>, limit: usize) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes_window(&thread_id, before_node_id.as_deref(), limit)).await;
@@ -67,12 +67,12 @@ impl InProcessEngine {
         self.list_thread_grounding(thread_id: String) -> Vec<crate::engine_grounding::NodeGrounding> => self.list_thread_grounding_inner(thread_id).await;
         self.upsert_cron_job(job: CronJobRecord) -> CronJobRecord => upsert_cron_job_impl(&self.storage, job);
         self.delete_cron_job(job_id: String) -> () => delete_cron_job_impl(&self.storage, job_id);
-        self.set_mcp_token(server_id: String, token: String) -> () => { let (s, v, t) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault), self.mcp_http().clone()); crate::off_worker::blocking(move || mcp::mcp_engine::rotate_mcp_token(&s, &v, &t, &server_id, &token)).await };
-        self.has_mcp_token(server_id: String) -> bool => { let v = std::sync::Arc::clone(&self.vault); crate::off_worker::blocking(move || v.contains(&mcp::bearer_vault_key(&server_id))).await };
-        self.set_mcp_env_var(server_id: String, key: String, value: String) -> Vec<String> => { let (s, v) = (std::sync::Arc::clone(&self.storage), std::sync::Arc::clone(&self.vault)); crate::off_worker::blocking(move || mcp::mcp_engine::set_mcp_env_var(&s, &v, &server_id, &key, &value)).await };
+        self.set_mcp_token(server_id: String, token: String) -> () => { let (s, v, t) = (std::sync::Arc::clone(&self.storage), self.vault(), self.mcp_http().clone()); crate::off_worker::blocking(move || mcp::mcp_engine::rotate_mcp_token(&s, &v, &t, &server_id, &token)).await };
+        self.has_mcp_token(server_id: String) -> bool => { let v = self.vault(); crate::off_worker::blocking(move || v.contains(&mcp::bearer_vault_key(&server_id))).await };
+        self.set_mcp_env_var(server_id: String, key: String, value: String) -> Vec<String> => { let (s, v) = (std::sync::Arc::clone(&self.storage), self.vault()); crate::off_worker::blocking(move || mcp::mcp_engine::set_mcp_env_var(&s, &v, &server_id, &key, &value)).await };
         self.list_mcp_env_keys(server_id: String) -> Vec<String> => { let s = std::sync::Arc::clone(&self.storage); crate::off_worker::blocking(move || Ok(mcp::mcp_engine::list_mcp_env_keys(&s, &server_id))).await };
-        self.discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport => { let r = mcp::discover_mcp_server_with_vault(self.mcp_http(), &server, &self.vault).await?; let sb = self.load_mcp_bearer(&server.id); let eff = crate::mcp_refresh::effective_bearer_token(&self.vault, &server.id, sb.as_deref()); let auth = crate::mcp_refresh::auth_context(eff.as_deref())?; crate::mcp_refresh::store_tools(&self.storage, &server.id, &r.tools, utc_now_unix_ms(), &auth); Ok(r) };
-        self.set_kv_meta(key: String, value: String) -> () => { self.revoke_approvals_for_key(&key); let v = if key == "agent.mcp_servers" { mcp::mcp_engine::prepare_mcp_servers_kv_write(&self.storage, &self.vault, self.mcp_http(), value)? } else { value }; let tray = matches!(key.as_str(), "settings.ui_prefs" | "settings.tray_labels"); self.storage.set_kv_meta(key, v)?; if tray { self.tray_config_changed.notify_waiters(); } Ok(()) };
+        self.discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport => { let v = self.vault(); let r = mcp::discover_mcp_server_with_vault(self.mcp_http(), &server, &v).await?; let sb = self.load_mcp_bearer(&server.id); let eff = crate::mcp_refresh::effective_bearer_token(&v, &server.id, sb.as_deref()); let auth = crate::mcp_refresh::auth_context(eff.as_deref())?; crate::mcp_refresh::store_tools(&self.storage, &server.id, &r.tools, utc_now_unix_ms(), &auth); Ok(r) };
+        self.set_kv_meta(key: String, value: String) -> () => { self.revoke_approvals_for_key(&key); let v = if key == "agent.mcp_servers" { let vault = self.vault(); mcp::mcp_engine::prepare_mcp_servers_kv_write(&self.storage, &vault, self.mcp_http(), value)? } else { value }; let tray = matches!(key.as_str(), "settings.ui_prefs" | "settings.tray_labels"); self.storage.set_kv_meta(key, v)?; if tray { self.tray_config_changed.notify_waiters(); } Ok(()) };
         self.shutdown() -> () => self.shutdown_inner().await;
         self.notify_power_event(event: SystemPowerEvent) -> u32 => self.notify_power_event_inner(event).await;
         self.context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> crate::ContextBreakdown => self.context_breakdown_inner(thread_id, leaf_node_id, draft).await;
@@ -108,7 +108,7 @@ impl InProcessEngine {
 
     pub(crate) fn load_mcp_bearer(&self, server_id: &str) -> Option<String> {
         let raw = crate::events::ok_or_warn(
-            self.vault.get(&mcp::bearer_vault_key(server_id)),
+            self.vault().get(&mcp::bearer_vault_key(server_id)),
             "mcp bearer lookup failed",
         )?;
         let s = crate::ok_opt(String::from_utf8(raw?.to_vec()))?;

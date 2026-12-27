@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/display_frame.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/theme/bistre_theme.dart';
-import '../../../design/theme/math_font_gate.dart';
+import '../../../design/theme/lazy_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../feed/search_highlight_spans.dart';
 import 'math_folio_view.dart';
@@ -83,8 +83,11 @@ void _appendRunSpan(
   final style = _applyRunStyle(baseStyle, run);
   switch (run.kind) {
     case 'text':
+      LazyFontGate.ensureArabicForText(run.text);
       _appendTextOrHighlight(spans, run.text, style, theme, highlightCursor);
     case 'code':
+      unawaited(LazyFontGate.mono.ensureLoaded());
+      LazyFontGate.ensureArabicForText(run.text);
       final baseSize = baseStyle.fontSize ?? theme.typography.baseFontSizePx;
       final codeStyle =
           BistreTypography.codeBlock(
@@ -148,13 +151,15 @@ InlineSpan _buildLatexSpan(
   if (!renderMath) {
     return TextSpan(text: '\$${run.text}\$', style: style);
   }
-  unawaited(MathFontGate.ensureLoaded());
+  unawaited(LazyFontGate.math.ensureLoaded());
   return TextSpan(
     text: MathFolioView.renderInlineUnicode(run.text),
     semanticsLabel: l10n == null
         ? null
         : MathFolioView.renderInlineSpoken(run.text, l10n),
-    style: style.copyWith(fontFamily: MathFontGate.family),
+    style: LazyFontGate.math.isLoaded
+        ? style.copyWith(fontFamily: LazyFontGate.math.family)
+        : style,
   );
 }
 

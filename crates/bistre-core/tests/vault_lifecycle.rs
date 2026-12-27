@@ -208,6 +208,14 @@ async fn pending_wipe_clears_vault_before_reopen() -> TestResult {
     let dir = TempDir::new()?;
     {
         let engine = InProcessEngine::open(dir.path(), Some(key_bytes(0x55)?))?;
+        let seeded = create_test_provider(
+            &engine,
+            "BeforeWipe",
+            "https://api.openai.com/v1",
+            "sk-pre-wipe-secret",
+        )
+        .await?;
+        assert!(seeded.has_api_key);
         engine.request_data_wipe().await?;
         assert!(engine.data_wipe_pending().await?);
     }

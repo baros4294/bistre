@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
-import 'package:bistre_app/design/theme/math_font_gate.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -112,12 +112,14 @@ Future<ShellHarness> pumpRichPrefsChat(
   await tester.pumpWidget(const SizedBox());
   if (!_mathFontLoaded) {
     await tester.runAsync(() async {
-      await MathFontGate.ensureLoaded(
-        source: Future<ByteData>.value(
-          ByteData.sublistView(
-            File('assets/fonts/noto-sans-math-regular.ttf').readAsBytesSync(),
+      await LazyFontGate.math.ensureLoaded(
+        sources: [
+          Future<ByteData>.value(
+            ByteData.sublistView(
+              File('assets/fonts/noto-sans-math-regular.ttf').readAsBytesSync(),
+            ),
           ),
-        ),
+        ],
       );
       await Future<void>.delayed(Duration.zero);
     });
