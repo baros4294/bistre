@@ -24,6 +24,10 @@ Widget buildDiagnosticBannerSurface(
   Offset beginOffset = const Offset(0, 0.12),
   Key? copyKey,
   Key? dismissKey,
+  BistreUiIcon? icon,
+  bool stackActions = false,
+  bool animate = true,
+  bool fade = false,
 }) {
   final allActions = <Widget>[
     ...actions,
@@ -46,66 +50,105 @@ Widget buildDiagnosticBannerSurface(
   final border = theme.reducedEffects
       ? dotColor
       : dotColor.withValues(alpha: theme.isDark ? 0.35 : 0.25);
+  final leading = icon != null
+      ? buildBannerIconBadge(theme, icon: icon, color: dotColor)
+      : Builder(
+          builder: (context) => BistreSpacing.only(
+            t:
+                (((theme.typography.baseFontSizePx - 1.0).clamp(12.0, 24.0) *
+                        1.44 *
+                        textScaleOf(context)) -
+                    6) /
+                2,
+          ).pad(bistreDot(dotColor, 6)),
+        );
+  final panel = bistrePanel(
+    bg,
+    key: animate ? null : key,
+    radius: BistreRadius.surface,
+    border: border,
+    boxShadow: theme.cardShadow,
+    padding: icon != null
+        ? BistreSpacing.steb(BistreSpacing.s12, 10, 10, 10)
+        : BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
+    child: bistreRow(
+      [
+        LabelControlLayout(
+          gap: BistreSpacing.s8,
+          stackGap: stackActions ? BistreSpacing.s8 : 6,
+          forceStacked: stackActions && allActions.isNotEmpty ? true : null,
+          label: bistreRow(
+            [
+              leading,
+              Semantics(
+                liveRegion: true,
+                child: bistreColumn([
+                  InkText.compact(message, fontWeight: FontWeight.w500),
+                  if (reason case final r? when r.isNotEmpty)
+                    InkText.caption(r, color: theme.inkSecondary),
+                ], start: true),
+              ).exp,
+            ],
+            spacing: BistreSpacing.s8,
+            crossAxisAlignment: icon != null
+                ? CrossAxisAlignment.center
+                : CrossAxisAlignment.start,
+          ),
+          control: allActions.isEmpty
+              ? const SizedBox.shrink()
+              : bistreWrap(
+                  allActions,
+                  spacing: stackActions ? 8 : 6,
+                  runSpacing: stackActions ? 6 : 4,
+                  center: true,
+                ),
+        ).exp,
+        if (onDismiss case final dismiss?)
+          bistreCloseButton(
+            l10n.t(L10nKey.shellDismiss),
+            dismiss,
+            key: dismissKey,
+            dimension: 26,
+          ),
+      ],
+      spacing: BistreSpacing.s8,
+      max: true,
+      crossAxisAlignment: CrossAxisAlignment.start,
+    ),
+  );
+  if (!animate) return panel;
   return FolioFadeSlide(
     key: key,
     beginOffset: beginOffset,
+    fade: fade,
     reduceMotionOverride: reduceMotionOverride,
-    child: bistrePanel(
-      bg,
-      radius: BistreRadius.surface,
-      border: border,
-      boxShadow: theme.cardShadow,
-      padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
-      child: bistreRow(
-        [
-          LabelControlLayout(
-            gap: BistreSpacing.s8,
-            label: bistreRow(
-              [
-                Builder(
-                  builder: (context) => BistreSpacing.only(
-                    t:
-                        (((theme.typography.baseFontSizePx - 1.0).clamp(
-                                  12.0,
-                                  24.0,
-                                ) *
-                                1.44 *
-                                textScaleOf(context)) -
-                            6) /
-                        2,
-                  ).pad(bistreDot(dotColor, 6)),
-                ),
-                Semantics(
-                  liveRegion: true,
-                  child: bistreColumn([
-                    InkText.compact(message, fontWeight: FontWeight.w500),
-                    if (reason case final r? when r.isNotEmpty)
-                      InkText.caption(r, color: theme.inkSecondary),
-                  ], start: true),
-                ).exp,
-              ],
-              spacing: BistreSpacing.s8,
-              crossAxisAlignment: CrossAxisAlignment.start,
-            ),
-            control: allActions.isEmpty
-                ? const SizedBox.shrink()
-                : bistreWrap(allActions, spacing: 6, center: true),
-          ).exp,
-          if (onDismiss case final dismiss?)
-            bistreCloseButton(
-              l10n.t(L10nKey.shellDismiss),
-              dismiss,
-              key: dismissKey,
-              dimension: 26,
-            ),
-        ],
-        spacing: BistreSpacing.s8,
-        max: true,
-        crossAxisAlignment: CrossAxisAlignment.start,
-      ),
-    ),
+    child: panel,
   );
 }
+
+/// Crisp semantic icon badge used by elevated composer banners (spending limit, retry backoff).
+Widget buildBannerIconBadge(
+  BistreThemeData theme, {
+  required BistreUiIcon icon,
+  required Color color,
+}) => Builder(
+  builder: (context) {
+    final dim = (22.0 * iconScaleOf(context)).clamp(22.0, 32.0);
+    return bistrePanel(
+      theme.reducedEffects
+          ? theme.bgSurface
+          : color.withValues(alpha: theme.isDark ? 0.16 : 0.11),
+      radius: BistreRadius.chip,
+      border: theme.reducedEffects
+          ? color
+          : color.withValues(alpha: theme.isDark ? 0.36 : 0.26),
+      child: SizedBox.square(
+        dimension: dim,
+        child: icon.glyph(13, color).centered,
+      ),
+    );
+  },
+);
 
 /// Geometrically distinct compact status shapes so status never relies on color alone (WCAG 1.4.1).
 enum BistreStatusShape { ring, triangle, dot, cross, filledCheck, dash }

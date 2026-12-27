@@ -230,20 +230,8 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           ),
         ),
       ),
-      const SizedBox(height: 4),
-      InkText.caption(
-        l10n.joinMeta([
-          limit == null
-              ? _tokensLabel(l10n, used)
-              : tr(L10nKey.chatContextGaugeOfLimit, {
-                  'used': l10n.compactCount(used),
-                  'limit': l10n.compactCount(limit),
-                }),
-          if (b.promptCacheHitPct case final hitPct?)
-            tr(L10nKey.chatContextPromptCacheHit, {'percent': hitPct}),
-        ]),
-        tabularFigures: true,
-      ),
+      const SizedBox(height: 6),
+      _buildUsageMetaRow(theme, l10n, used: used, limit: limit, b: b),
       const SizedBox(height: BistreSpacing.s8),
       LayoutBuilder(
         builder: (ctx, c) {
@@ -275,8 +263,51 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           ),
         ),
       const SizedBox(height: BistreSpacing.s8),
+      const FolioDivider(),
+      const SizedBox(height: BistreSpacing.s8),
       ..._buildFooter(l10n, b),
     ]);
+  }
+
+  Widget _buildUsageMetaRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n, {
+    required int used,
+    required int? limit,
+    required EngineContextBreakdown b,
+  }) {
+    final usageText = limit == null
+        ? _tokensLabel(l10n, used)
+        : l10n.t(L10nKey.chatContextGaugeOfLimit, {
+            'used': l10n.compactCount(used),
+            'limit': l10n.compactCount(limit),
+          });
+    final hitPct = b.promptCacheHitPct;
+    if (hitPct == null) {
+      return InkText.caption(usageText, tabularFigures: true);
+    }
+    final cacheText = l10n
+        .t(L10nKey.chatContextPromptCacheHit, {'percent': hitPct})
+        .replaceAll(RegExp(r'\s+(?=\d)'), '\u00A0');
+    return bistreWrap(
+      [
+        InkText.caption(usageText, tabularFigures: true),
+        bistrePanel(
+          theme.bgSurface,
+          radius: BistreRadius.chip,
+          border: theme.borderHairline,
+          padding: BistreSpacing.xy(6, 1),
+          child: InkText.caption(
+            cacheText,
+            color: theme.inkSecondary,
+            tabularFigures: true,
+          ),
+        ),
+      ],
+      spacing: 6,
+      runSpacing: 4,
+      center: true,
+    );
   }
 
   _RowLayout _measureRows(
@@ -426,7 +457,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         actions.isEmpty
             ? estimate
             : LabelControlLayout(
-                gap: 8,
+                gap: BistreSpacing.s12,
                 label: estimate,
                 control: actions.first,
               ),

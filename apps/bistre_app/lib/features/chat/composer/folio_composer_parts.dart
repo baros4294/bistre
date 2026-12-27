@@ -1,10 +1,15 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/action_stream.dart';
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_status_mark.dart'
+    show buildBannerIconBadge;
 import '../../../design/layout/label_control_layout.dart';
+import '../../../design/motion/bistre_motion_widgets.dart'
+    show FolioProgressBar;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -118,6 +123,7 @@ class ComposerBackoffNotice extends StatefulWidget {
     required this.onRetryNow,
     this.attempt,
     this.reasonDetail,
+    this.reduceMotionOverride = false,
   });
 
   final DateTime retryAt;
@@ -126,6 +132,7 @@ class ComposerBackoffNotice extends StatefulWidget {
   final int? attempt;
   final VoidCallback onRetryNow;
   final String? reasonDetail;
+  final bool reduceMotionOverride;
 
   @override
   State<ComposerBackoffNotice> createState() => _ComposerBackoffNoticeState();
@@ -148,13 +155,14 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
     if (oldWidget.retryAt != widget.retryAt) _startTicker();
   }
 
-  /// Seconds left, counted down by the ticker from the wait's length when it started.
-  int _seconds = 0;
+  /// Seconds left and initial wait length, counted down by the ticker.
+  int _seconds = 0, _totalSeconds = 1;
 
   void _startTicker() {
     _ticker?.cancel();
     final ms = widget.retryAt.difference(DateTime.now()).inMilliseconds;
     _seconds = ms <= 0 ? 0 : (ms + 999) ~/ 1000;
+    _totalSeconds = math.max(1, _seconds);
     if (_seconds <= 0) return;
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
@@ -175,6 +183,7 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
         l10n = BistreLocalizations.of(context);
     final dur = l10n.formatDuration(_seconds * 1000);
     final detail = widget.reasonDetail?.trim() ?? '';
+    final progress = (_seconds / _totalSeconds).clamp(0.0, 1.0);
     final bg = theme.reducedEffects
         ? theme.bgElevated
         : BistreHsv.blendOver(
@@ -189,36 +198,55 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
       radius: BistreRadius.surface,
       border: border,
       boxShadow: theme.cardShadow,
-      child: BistreSpacing.steb(12, 8, 8, 8).pad(
-        bistreRow(
-          [
-            BistreUiIcon.refresh.glyph(13, theme.statusWarn),
-            LabelControlLayout(
-              gap: BistreSpacing.s8,
-              label: bistreColumn([
-                InkText.caption(
-                  l10n.t(
-                    widget.attempt == null
-                        ? L10nKey.chatBackoffNotice
-                        : L10nKey.chatBackoffNoticeAttempt,
-                    {'duration': dur, 'attempt': ?widget.attempt},
-                  ),
-                  color: theme.inkSecondary,
-                  tabularFigures: true,
+      child: ClipRRect(
+        borderRadius: BistreRadius.surface,
+        child: bistreColumn([
+          BistreSpacing.steb(12, 9, 10, 9).pad(
+            bistreRow(
+              [
+                buildBannerIconBadge(
+                  theme,
+                  icon: BistreUiIcon.refresh,
+                  color: theme.statusWarn,
                 ),
-                if (detail.isNotEmpty)
-                  InkText.caption(l10n.tRawKey(detail), singleLine: true),
-              ], start: true),
-              control: EngravedButton(
-                label: l10n.t(L10nKey.chatActionRetryNow),
-                compact: true,
-                onPressed: widget.onRetryNow,
-              ),
-            ).exp,
-          ],
-          spacing: 8,
-          max: true,
-        ),
+                LabelControlLayout(
+                  gap: BistreSpacing.s8,
+                  label: bistreColumn([
+                    InkText.caption(
+                      l10n.t(
+                        widget.attempt == null
+                            ? L10nKey.chatBackoffNotice
+                            : L10nKey.chatBackoffNoticeAttempt,
+                        {'duration': dur, 'attempt': ?widget.attempt},
+                      ),
+                      color: theme.inkPrimary,
+                      fontWeight: FontWeight.w500,
+                      tabularFigures: true,
+                    ),
+                    if (detail.isNotEmpty)
+                      InkText.caption(
+                        l10n.tRawKey(detail),
+                        color: theme.inkSecondary,
+                        singleLine: true,
+                      ),
+                  ], start: true),
+                  control: EngravedButton(
+                    label: l10n.t(L10nKey.chatActionRetryNow),
+                    compact: true,
+                    onPressed: widget.onRetryNow,
+                  ),
+                ).exp,
+              ],
+              spacing: 10,
+              max: true,
+            ),
+          ),
+          FolioProgressBar(
+            progress: progress,
+            color: theme.statusWarn,
+            reduceMotionOverride: widget.reduceMotionOverride,
+          ),
+        ]),
       ),
     );
   }
