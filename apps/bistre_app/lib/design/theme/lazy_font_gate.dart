@@ -17,15 +17,26 @@ class LazyFontFace {
   bool get isLoaded => ready.value;
 
   @visibleForTesting
-  bool get isLoadRequested => _loading != null;
+  bool get isLoadRequested => _loadRequested;
 
   bool _disposed = false;
+  bool _loadRequested = false;
+  bool _loadCompleted = false;
   Future<void>? _loading;
 
   /// Starts (or joins) the one-time registration; idempotent and never throws.
   /// `sources` overrides the bundled asset bytes (tests and the gallery read files from disk).
-  Future<void> ensureLoaded({List<Future<ByteData>>? sources}) => _loading ??=
-      _load(sources ?? [for (final path in assets) rootBundle.load(path)]);
+  Future<void> ensureLoaded({List<Future<ByteData>>? sources}) {
+    if (ready.value || _loadCompleted) return Future<void>.value();
+    final existing = _loading;
+    if (existing != null) return existing;
+    _loadRequested = true;
+    final future = _load(
+      sources ?? [for (final path in assets) rootBundle.load(path)],
+    );
+    _loading = future;
+    return future;
+  }
 
   Future<void> _load(List<Future<ByteData>> byteFutures) async {
     try {
@@ -40,6 +51,9 @@ class LazyFontFace {
       // Missing asset in a stripped test bundle: fall back to system glyphs.
     } on PlatformException {
       // Same fallback on hosts that refuse runtime font registration.
+    } finally {
+      _loadCompleted = true;
+      _loading = null;
     }
   }
 
@@ -53,6 +67,8 @@ class LazyFontFace {
   @visibleForTesting
   void resetForTest() {
     _loading = null;
+    _loadRequested = false;
+    _loadCompleted = false;
     ready.value = false;
   }
 }

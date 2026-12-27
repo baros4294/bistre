@@ -328,4 +328,11 @@ void main() {
       );
     },
   );
+
+  test('LazyFontGate.ensureLoaded after testWidgets completion resolves in real-async zone', () async {
+    await LazyFontGate.mono.ensureLoaded();
+    await LazyFontGate.arabic.ensureLoaded();
+    expect(LazyFontGate.mono.isLoaded, isTrue);
+    expect(LazyFontGate.arabic.isLoaded, isTrue);
+  });
 }
