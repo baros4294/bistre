@@ -6,6 +6,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -167,10 +168,14 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                                   spacing: 2,
                                   start: true,
                                 ).exp,
-                                (_expandedSkillPath == sk.path
-                                        ? BistreUiIcon.chevronUp
-                                        : BistreUiIcon.chevronDown)
-                                    .glyph(13, theme.inkMuted),
+                                VSyncDisclosureChevron(
+                                  open: _expandedSkillPath == sk.path,
+                                  vertical: true,
+                                  size: 13,
+                                  color: theme.inkMuted,
+                                  reduceMotionOverride:
+                                      ctrl.reduceMotionOverride,
+                                ),
                               ],
                             ),
                           ),
@@ -182,6 +187,7 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
                       open:
                           _expandedSkillPath == sk.path &&
                           _expandedSkillBody.isNotEmpty,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
                       child: bistreColumn([
                         BistreSpacing.xy(0, 8).pad(const FolioDivider()),
                         SingleChildScrollView(

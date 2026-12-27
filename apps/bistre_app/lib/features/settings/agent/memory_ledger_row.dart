@@ -65,11 +65,16 @@ class MemoryLedgerRow extends StatelessWidget {
     required this.onCancelEdit,
     required this.onCommitEdit,
     required this.onDelete,
+    this.onCopy,
+    this.recentlySaved = false,
+    this.reduceMotionOverride = false,
   });
 
   final EngineMemoryEntry entry;
   final EdgeInsetsGeometry rowPadding;
   final bool isEditing;
+  final bool recentlySaved;
+  final bool reduceMotionOverride;
   final TextEditingController editController;
   final FocusNode editFocus;
   final String placeholder;
@@ -79,8 +84,9 @@ class MemoryLedgerRow extends StatelessWidget {
   final VoidCallback onCancelEdit;
   final Future<void> Function() onCommitEdit;
   final Future<void> Function() onDelete;
+  final VoidCallback? onCopy;
 
-  static const double _kRailWidth = 2.5;
+  static const double _kRailWidth = 2.0;
   static const double _kRailStartInset = 12.0;
 
   @override
@@ -107,14 +113,12 @@ class MemoryLedgerRow extends StatelessWidget {
             : hasFocusWithin
             ? t.hoverTint.withValues(alpha: 0.72)
             : pinnedTint;
-        final Color? railColor = hasFocusWithin
-            ? (t.reducedEffects ? t.borderControl : t.accentWax)
-            : entry.pinned
+        final Color? railColor = hasFocusWithin || entry.pinned
             ? (t.reducedEffects ? t.borderControl : t.accentBrass)
             : hovered
             ? (t.reducedEffects
                   ? t.borderControl
-                  : t.accentWax.withValues(alpha: 0.65))
+                  : t.accentBrass.withValues(alpha: 0.72))
             : null;
         final body = _buildRestingBody(t, l, showActions: showActions);
         final framed = Stack(
@@ -150,8 +154,19 @@ class MemoryLedgerRow extends StatelessWidget {
     required bool showActions,
   }) {
     final ts = timestampLabel;
-    final hasMeta = entry.pinned || (ts != null && ts.isNotEmpty);
+    final hasMeta =
+        entry.pinned || recentlySaved || (ts != null && ts.isNotEmpty);
     final actions = bistreRow([
+      if (onCopy != null)
+        BistreCopyIconButton(
+          key: ValueKey<String>('memory_copy_${entry.id}'),
+          onCopy: onCopy!,
+          size: 14,
+          dimension: 28,
+          color: t.inkMuted,
+          semanticsLabel: l.t(L10nKey.chatActionCopy),
+          copiedSemanticsLabel: l.t(L10nKey.chatActionCopied),
+        ),
       BistreIconButton(
         key: ValueKey<String>('memory_pin_${entry.id}'),
         icon: entry.pinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
@@ -197,12 +212,21 @@ class MemoryLedgerRow extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     if (ts != null && ts.isNotEmpty)
-                      InkText.caption(
-                        ts,
-                        key: ValueKey<String>('memory_ts_${entry.id}'),
-                        color: t.inkMuted,
-                        tabularFigures: true,
+                      Directionality(
                         textDirection: TextDirection.ltr,
+                        child: InkText.caption(
+                          ts,
+                          key: ValueKey<String>('memory_ts_${entry.id}'),
+                          color: t.inkMuted,
+                          tabularFigures: true,
+                          textDirection: TextDirection.ltr,
+                        ),
+                      ),
+                    if (recentlySaved)
+                      BistreSavedHairlinePulse(
+                        key: ValueKey<String>('memory_saved_pulse_${entry.id}'),
+                        active: recentlySaved,
+                        reduceMotionOverride: reduceMotionOverride,
                       ),
                   ],
                   spacing: BistreSpacing.s8,

@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -50,6 +52,7 @@ class SharedMemoryList extends StatefulWidget {
 
 class _SharedMemoryListState extends State<SharedMemoryList> {
   static const int _kSearchThreshold = 2;
+  static const int _kVirtualizeThreshold = 12;
 
   final TextEditingController _editCtrl = TextEditingController();
   final TextEditingController _searchCtrl = TextEditingController();
@@ -57,6 +60,8 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
   final FocusNode _editFocus = FocusNode();
   final FocusNode _searchFocus = FocusNode(debugLabel: 'memory_search');
   String? _editingId;
+  String? _recentlySavedId;
+  Timer? _savedPulseTimer;
   String _query = '';
   bool _searchFocused = false;
   late List<EngineMemoryEntry> _ordered;
@@ -77,6 +82,7 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
 
   @override
   void dispose() {
+    _savedPulseTimer?.cancel();
     _searchFocus
       ..removeListener(_onSearchFocusChange)
       ..dispose();
@@ -131,73 +137,121 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
   Future<void> _commitEdit(EngineMemoryEntry mem) async {
     final next = _editCtrl.text.trim();
     if (next.isEmpty) return;
-    setState(() => _editingId = null);
+    _savedPulseTimer?.cancel();
+    setState(() {
+      _editingId = null;
+      _recentlySavedId = mem.id;
+    });
     await widget.controller.memoryCronController.updateMemoryEntry(mem, next);
+    if (!mounted) return;
+    _savedPulseTimer = Timer(BistreMotion.copiedFeedback, () {
+      if (mounted) setState(() => _recentlySavedId = null);
+    });
+  }
+
+  void _clearSearch() {
+    _searchCtrl.clear();
+    setState(() => _query = '');
   }
 
   Widget _buildHeader(
     BistreThemeData t,
     BistreLocalizationController l, {
     required bool showSearch,
-  }) => BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s12).pad(
-    bistreColumn([
-      bistreWrap(
-        [
-          EngravedButton(
-            key: const Key('memory_add_open_btn'),
-            focusNode: _addBtnFocus,
-            label: l.t(L10nKey.memoryAddAction),
-            primary: true,
-            compact: true,
-            icon: BistreUiIcon.plus,
-            iconColor: t.onAccentWax,
-            onPressed: () => unawaited(_openAddModal()),
-          ),
-          if (widget.entries.isNotEmpty)
-            InkText.caption(
-              l.t(L10nKey.memorySavedCount, {'count': widget.entries.length}),
-              key: const Key('memory_saved_count'),
-              color: t.inkMuted,
-              fontWeight: FontWeight.w600,
-              tabularFigures: true,
-            ),
-        ],
-        spacing: BistreSpacing.s12,
-        runSpacing: BistreSpacing.s8,
-        alignment: WrapAlignment.spaceBetween,
-        center: true,
-      ),
-      if (showSearch)
-        bistrePanel(
-          t.bgSurface,
-          radius: BistreRadius.control,
-          border: _searchFocused
-              ? t.accentBrass
-              : (t.reducedEffects ? t.borderControl : t.borderHairline),
-          padding: BistreSpacing.xy(10, 6),
-          child: bistreRow([
-            BistreUiIcon.search.glyph(
-              13,
-              _searchFocused ? t.accentBrass : t.inkMuted,
-            ),
-            const SizedBox(width: 8),
-            QuillInput(
-              key: const Key('memory_search_input'),
-              controller: _searchCtrl,
-              focusNode: _searchFocus,
-              placeholder: l.t(L10nKey.memoryTitle),
-              semanticsLabel: l.t(L10nKey.memoryTitle),
-              maxLines: 1,
-              submitOnEnter: false,
-              frameless: true,
+    required int visibleCount,
+    required int totalCount,
+  }) {
+    final searchFill = _searchFocused || t.reducedEffects
+        ? t.bgElevated
+        : t.recessedSurfaceOn(t.bgCanvas, lightDepth: 0.045);
+    final searchBorder = _searchFocused
+        ? t.accentBrass
+        : (t.reducedEffects ? t.borderControl : t.borderHairline);
+    final isFiltering = _query.trim().isNotEmpty;
+    return BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s12).pad(
+      bistreColumn([
+        bistreWrap(
+          [
+            EngravedButton(
+              key: const Key('memory_add_open_btn'),
+              focusNode: _addBtnFocus,
+              label: l.t(L10nKey.memoryAddAction),
+              primary: true,
               compact: true,
-              onChanged: (v) => setState(() => _query = v),
-              onSubmitted: () {},
-            ).exp,
-          ], max: true),
+              icon: BistreUiIcon.plus,
+              iconColor: t.onAccentWax,
+              onPressed: () => unawaited(_openAddModal()),
+            ),
+            if (widget.entries.isNotEmpty)
+              InkText.caption(
+                l.t(L10nKey.memorySavedCount, {'count': widget.entries.length}),
+                key: const Key('memory_saved_count'),
+                color: t.inkMuted,
+                fontWeight: FontWeight.w600,
+                tabularFigures: true,
+              ),
+          ],
+          spacing: BistreSpacing.s12,
+          runSpacing: BistreSpacing.s8,
+          alignment: WrapAlignment.spaceBetween,
+          center: true,
         ),
-    ], spacing: 10),
-  );
+        if (showSearch)
+          EaseDecoration(
+            decoration: bistreBox(
+              color: searchFill,
+              radius: BistreRadius.control,
+              borderColor: searchBorder,
+              borderWidth: 1,
+            ),
+            child: BistreSpacing.xy(10, 6).pad(
+              bistreRow([
+                BistreUiIcon.search.glyph(
+                  13,
+                  _searchFocused ? t.accentBrass : t.inkMuted,
+                ),
+                const SizedBox(width: 8),
+                QuillInput(
+                  key: const Key('memory_search_input'),
+                  controller: _searchCtrl,
+                  focusNode: _searchFocus,
+                  placeholder: l.t(L10nKey.memoryTitle),
+                  semanticsLabel: l.t(L10nKey.memoryTitle),
+                  maxLines: 1,
+                  submitOnEnter: false,
+                  frameless: true,
+                  compact: true,
+                  onChanged: (v) => setState(() => _query = v),
+                  onSubmitted: () {},
+                ).exp,
+                if (isFiltering) ...[
+                  const SizedBox(width: 8),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: InkText.caption(
+                      '$visibleCount / $totalCount',
+                      key: const Key('memory_match_count'),
+                      color: t.inkMuted,
+                      tabularFigures: true,
+                      singleLine: true,
+                    ),
+                  ),
+                ],
+                if (_query.isNotEmpty) ...[
+                  const SizedBox(width: 4),
+                  bistreCloseButton(
+                    l.t(L10nKey.settingsClearSearch),
+                    _clearSearch,
+                    size: 12,
+                    dimension: 24,
+                  ),
+                ],
+              ], max: true),
+            ),
+          ),
+      ], spacing: 10),
+    );
+  }
 
   Widget _buildEmptyState(BistreThemeData t, BistreLocalizationController l) =>
       BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24).pad(
@@ -221,6 +275,36 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
         ),
       );
 
+  Widget _buildRow(
+    EngineMemoryEntry entry,
+    DateTime now,
+    BistreLocalizationController l,
+    bool use24Hour,
+  ) => MemoryLedgerRow(
+    entry: entry,
+    rowPadding: widget.rowPadding,
+    isEditing: _editingId == entry.id,
+    recentlySaved: _recentlySavedId == entry.id,
+    reduceMotionOverride: widget.controller.reduceMotionOverride,
+    editController: _editCtrl,
+    editFocus: _editFocus,
+    placeholder: widget.placeholder,
+    timestampLabel: formatMemoryTimestamp(
+      entry.updatedAtMs,
+      now: now,
+      l10n: l,
+      use24Hour: use24Hour,
+    ),
+    onCopy: () => unawaited(widget.controller.copyText(entry.content)),
+    onTogglePin: () =>
+        widget.controller.memoryCronController.toggleMemoryPinned(entry),
+    onBeginEdit: () => _beginEdit(entry),
+    onCancelEdit: () => setState(() => _editingId = null),
+    onCommitEdit: () => _commitEdit(entry),
+    onDelete: () =>
+        widget.controller.memoryCronController.deleteMemoryEntry(entry.id),
+  );
+
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
@@ -232,7 +316,13 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     final visible = trimmed.isEmpty ? _ordered : _index.search(trimmed);
 
     return bistreColumn([
-      _buildHeader(t, l, showSearch: showSearch),
+      _buildHeader(
+        t,
+        l,
+        showSearch: showSearch,
+        visibleCount: visible.length,
+        totalCount: _ordered.length,
+      ),
       if (widget.divideInput || widget.withDividers) const FolioDivider(),
       if (_ordered.isEmpty)
         _buildEmptyState(t, l)
@@ -246,30 +336,26 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
             ),
           ),
         )
+      else if (visible.length > _kVirtualizeThreshold)
+        SizedBox(
+          height: 440,
+          child: ScrollEdgeFade(
+            fadeColor: t.bgCanvas,
+            child: ListView.separated(
+              key: const Key('memory_virtualized_list'),
+              padding: EdgeInsetsDirectional.zero,
+              itemCount: visible.length,
+              separatorBuilder: (_, _) => widget.withDividers
+                  ? const FolioDivider()
+                  : const SizedBox.shrink(),
+              itemBuilder: (_, i) => _buildRow(visible[i], now, l, use24Hour),
+            ),
+          ),
+        )
       else
         for (var i = 0; i < visible.length; i++) ...[
           if (widget.withDividers && i > 0) const FolioDivider(),
-          MemoryLedgerRow(
-            entry: visible[i],
-            rowPadding: widget.rowPadding,
-            isEditing: _editingId == visible[i].id,
-            editController: _editCtrl,
-            editFocus: _editFocus,
-            placeholder: widget.placeholder,
-            timestampLabel: formatMemoryTimestamp(
-              visible[i].updatedAtMs,
-              now: now,
-              l10n: l,
-              use24Hour: use24Hour,
-            ),
-            onTogglePin: () => widget.controller.memoryCronController
-                .toggleMemoryPinned(visible[i]),
-            onBeginEdit: () => _beginEdit(visible[i]),
-            onCancelEdit: () => setState(() => _editingId = null),
-            onCommitEdit: () => _commitEdit(visible[i]),
-            onDelete: () => widget.controller.memoryCronController
-                .deleteMemoryEntry(visible[i].id),
-          ),
+          _buildRow(visible[i], now, l, use24Hour),
         ],
     ]);
   }

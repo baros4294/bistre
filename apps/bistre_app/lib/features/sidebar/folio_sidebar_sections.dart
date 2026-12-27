@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_controls.dart';
+import '../../design/controls/press_feedback.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/primitives/user_avatar_thumb.dart';
@@ -312,8 +313,10 @@ class SidebarPinnedList extends StatelessWidget {
             max: true,
           ),
         ),
-        for (final n in pinnedNodes)
-          _buildPinnedNodeTile(theme, ctrl, onCloseThen, n),
+        for (var i = 0; i < pinnedNodes.length; i++) ...[
+          if (i > 0) BistreSpacing.xy(10, 0).pad(const FolioDivider()),
+          _buildPinnedNodeTile(theme, ctrl, onCloseThen, pinnedNodes[i]),
+        ],
       ],
     ];
     return ListView.builder(
@@ -332,34 +335,58 @@ Widget _buildPinnedNodeTile(
   FolioController ctrl,
   void Function(VoidCallback action) onCloseThen,
   EngineNode node,
-) => BistreSpacing.only(b: 4).pad(
+) => BistreSpacing.xy(0, 2).pad(
   // A pinned reply opens at that exact message.
   BistreInteractive(
     semanticsLabel: plainPreview(node.content),
     onTap: () =>
         onCloseThen(() => unawaited(ctrl.revealNode(node.threadId, node.id))),
-    builder: (_, hovered, focused) => bistrePanel(
-      hovered ? theme.hoverTint : null,
-      radius: BistreRadius.control,
-      border: focused
-          ? theme.accentBrass
-          : (theme.reducedEffects ? theme.borderControl : theme.borderHairline),
-      borderWidth: focused ? 1.5 : 1,
-      padding: BistreSpacing.steb(10, 7, 10, 7),
-      child: bistreRow(
-        [
-          SidebarPinMark(pinned: true, size: 12, color: theme.accentBrass),
-          InkText.caption(
-            node.content.replaceAll('\n', ' ').trim(),
-            color: theme.inkPrimary,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ).exp,
+    builder: (_, hovered, focused) {
+      final showRail = hovered || focused;
+      final railColor = theme.reducedEffects
+          ? theme.borderControl
+          : theme.accentBrass;
+      return Stack(
+        children: [
+          EaseDecoration(
+            decoration: bistreBox(
+              color: showRail ? theme.hoverTint : null,
+              radius: BistreRadius.chip,
+              borderColor: focused
+                  ? railColor
+                  : (theme.reducedEffects ? theme.borderControl : null),
+            ),
+            child: BistreSpacing.steb(10, 7, 10, 7).pad(
+              bistreRow(
+                [
+                  SidebarPinMark(
+                    pinned: true,
+                    size: 12,
+                    color: theme.accentBrass,
+                  ),
+                  InkText.caption(
+                    node.content.replaceAll('\n', ' ').trim(),
+                    color: theme.inkPrimary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ).exp,
+                ],
+                spacing: 7,
+                max: true,
+              ),
+            ),
+          ),
+          if (showRail)
+            PositionedDirectional(
+              start: 0,
+              top: 6,
+              bottom: 6,
+              width: 2.0,
+              child: ColoredBox(color: railColor),
+            ),
         ],
-        spacing: 7,
-        max: true,
-      ),
-    ),
+      );
+    },
   ),
 );
 
