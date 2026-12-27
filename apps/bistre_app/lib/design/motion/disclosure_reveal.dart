@@ -98,10 +98,12 @@ abstract class _DisclosureWidget extends StatefulWidget {
   const _DisclosureWidget({
     super.key,
     required this.open,
+    this.initialOpen,
     this.reduceMotionOverride = false,
   });
 
   final bool open, reduceMotionOverride;
+  final bool? initialOpen;
 }
 
 /// Zero-`saveLayer` disclosure reveal (DESIGN §6): grows and shrinks on a critically damped
@@ -114,6 +116,7 @@ class DisclosureReveal extends _DisclosureWidget {
   const DisclosureReveal({
     super.key,
     required super.open,
+    super.initialOpen,
     this.child,
     this.childBuilder,
     super.reduceMotionOverride = false,
@@ -133,9 +136,10 @@ mixin _DisclosureSpringStateMixin<T extends _DisclosureWidget>
     on State<T>, SingleTickerProviderStateMixin<T> {
   late final AnimationController _progress = AnimationController.unbounded(
     vsync: this,
-    value: widget.open ? 1 : 0,
+    value: (widget.initialOpen ?? widget.open) ? 1 : 0,
   );
   int _runToken = 0;
+  bool _initialTransitionStarted = false;
 
   double get _target => widget.open ? 1.0 : 0.0;
 
@@ -154,20 +158,7 @@ mixin _DisclosureSpringStateMixin<T extends _DisclosureWidget>
     return true;
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _snapIfReduced();
-  }
-
-  @override
-  void didUpdateWidget(covariant T oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
-        _snapIfReduced()) {
-      return;
-    }
-    if (oldWidget.open == widget.open) return;
+  void _animateToTarget() {
     final target = _target;
     final token = ++_runToken;
     if (_reduceMotion()) {
@@ -191,6 +182,30 @@ mixin _DisclosureSpringStateMixin<T extends _DisclosureWidget>
         if (mounted && token == _runToken) _progress.value = target;
       }),
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initialTransitionStarted &&
+        widget.initialOpen != null &&
+        widget.initialOpen != widget.open) {
+      _initialTransitionStarted = true;
+      _animateToTarget();
+      return;
+    }
+    _snapIfReduced();
+  }
+
+  @override
+  void didUpdateWidget(covariant T oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
+        _snapIfReduced()) {
+      return;
+    }
+    if (oldWidget.open == widget.open) return;
+    _animateToTarget();
   }
 
   @override

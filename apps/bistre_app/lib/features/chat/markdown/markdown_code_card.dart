@@ -388,6 +388,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
             if (_everFolded)
               DisclosureReveal(
                 open: !_folded,
+                initialOpen: !widget.startFolded,
                 child: bistreColumn([
                   const FolioDivider(),
                   if (isSvg && _previewSvg)

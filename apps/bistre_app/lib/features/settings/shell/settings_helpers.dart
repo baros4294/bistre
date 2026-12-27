@@ -131,12 +131,7 @@ mixin SettingsControllerListenerMixin<T extends StatefulWidget> on State<T> {
   }
 }
 
-/// Editorial reading measure for Settings content, scaled gracefully for large text sizes.
-double settingsContentMaxWidth(BuildContext context) =>
-    kSettingsContentMaxWidth *
-    MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.5);
-
-/// Returns [child] directly when [embedded], or wrapped in a padded [ScrollEdgeFade] scroll page.
+/// Returns [child] directly when [embedded], or wrapped in a full-width padded [ScrollEdgeFade] scroll page.
 Widget settingsScrollPage(
   BuildContext context, {
   required Widget child,
@@ -147,9 +142,7 @@ Widget settingsScrollPage(
     : ScrollEdgeFade.singleChild(
         fadeColor: BistreTheme.of(context).bgCanvas,
         padding: settingsPagePadding(context, top: 22, bottom: bottom),
-        child: child
-            .constrain(maxWidth: settingsContentMaxWidth(context))
-            .align(AlignmentDirectional.topStart),
+        child: child,
       );
 
 /// Scrolls a Settings view to the target [sectionKey] (`GlobalKey`) when [pendingKey] matches,
@@ -453,17 +446,13 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
         child: SingleChildScrollView(
           controller: hubScroll,
           padding: settingsPagePadding(context, top: top, bottom: bottom),
-          child:
-              bistreColumn(
-                    children,
-                    spacing:
-                        isPhoneWidth(context) || textScaleOf(context) >= 1.5
-                        ? 14.0
-                        : 20.0,
-                    max: true,
-                  )
-                  .constrain(maxWidth: settingsContentMaxWidth(context))
-                  .align(AlignmentDirectional.topStart),
+          child: bistreColumn(
+            children,
+            spacing: isPhoneWidth(context) || textScaleOf(context) >= 1.5
+                ? 14.0
+                : 20.0,
+            max: true,
+          ),
         ),
       ),
     );
@@ -482,7 +471,7 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
         : 20.0;
     final pageChildren = page == null
         ? [
-            BistreSettingsSection(
+            SettingsEditorialGrid(
               title: l10n.t(hubTitle),
               children: [
                 for (final (k, icon, label, hint, target) in items)

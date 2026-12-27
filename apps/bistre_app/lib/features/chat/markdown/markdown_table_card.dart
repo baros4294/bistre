@@ -10,7 +10,6 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'markdown_code_card.dart';
 import 'markdown_inline_spans.dart';
 
 /// Bounded LRU cache of measured GFM table column widths.
@@ -137,8 +136,9 @@ abstract final class MarkdownTableColumnCache {
   }
 }
 
-/// Framed GFM table card with cached fixed column widths and CSV/Markdown copy controls.
-class MarkdownTableCard extends StatelessWidget {
+/// Open architectural hairline GFM table with cached fixed column widths,
+/// subtle desktop row hover highlights, and quiet CSV/Markdown copy controls.
+class MarkdownTableCard extends StatefulWidget {
   const MarkdownTableCard({
     super.key,
     required this.block,
@@ -153,8 +153,23 @@ class MarkdownTableCard extends StatelessWidget {
   final ValueChanged<String> onOpenLink;
 
   @override
+  State<MarkdownTableCard> createState() => _MarkdownTableCardState();
+}
+
+class _MarkdownTableCardState extends State<MarkdownTableCard> {
+  int? _hoveredRow;
+
+  void _setHoveredRow(int? row) {
+    if (_hoveredRow != row) setState(() => _hoveredRow = row);
+  }
+
+  void _clearHoveredRow(int row) {
+    if (_hoveredRow == row) setState(() => _hoveredRow = null);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final colCount = block.header.length;
+    final colCount = widget.block.header.length;
     if (colCount == 0) return const SizedBox.shrink();
 
     final theme = BistreTheme.of(context);
@@ -162,7 +177,7 @@ class MarkdownTableCard extends StatelessWidget {
     final headerStyle = BistreTypography.labelStrong(
       theme.inkPrimary,
       config: theme.typography,
-    );
+    ).copyWith(fontFeatures: const <FontFeature>[FontFeature.tabularFigures()]);
     final cellStyle = BistreTypography.bodyCompact(
       theme.inkPrimary,
       config: theme.typography,
@@ -179,26 +194,38 @@ class MarkdownTableCard extends StatelessWidget {
       textScale: textScale,
       maxCellWidth: maxCellWidth,
     );
-    final cardBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
+    final outerRule = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
 
-    return buildMarkdownCardFrame(
-      theme,
-      surfaceColor: cardBg,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        _buildHeaderBar(theme, l10n, cardBg),
-        const FolioDivider(),
-        FocusableHorizontalScroller(
-          fadeColor: cardBg,
-          borderRadius: BistreRadius.surface,
-          child: _buildTable(
-            context,
-            theme,
-            l10n,
-            columnWidths: columnWidths,
-            headerStyle: headerStyle,
-            cellStyle: cellStyle,
-            textScale: textScale,
-            maxCellWidth: maxCellWidth,
+        _buildUtilityStrip(theme, l10n),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(color: outerRule),
+              bottom: BorderSide(color: outerRule),
+            ),
+          ),
+          child: FocusableHorizontalScroller(
+            fadeColor: theme.bgCanvas,
+            borderRadius: BistreRadius.tiny,
+            child: MouseRegion(
+              onExit: (_) => _setHoveredRow(null),
+              child: _buildTable(
+                context,
+                theme,
+                l10n,
+                columnWidths: columnWidths,
+                headerStyle: headerStyle,
+                cellStyle: cellStyle,
+                textScale: textScale,
+                maxCellWidth: maxCellWidth,
+              ),
+            ),
           ),
         ),
       ],
@@ -213,9 +240,9 @@ class MarkdownTableCard extends StatelessWidget {
     required double textScale,
     required double maxCellWidth,
   }) {
-    final colCount = block.header.length;
+    final colCount = widget.block.header.length;
     final colWidths = MarkdownTableColumnCache.resolve(
-      block,
+      widget.block,
       headerStyle: headerStyle,
       cellStyle: cellStyle,
       textScale: textScale,
@@ -245,8 +272,8 @@ class MarkdownTableCard extends StatelessWidget {
   }
 
   String _headerMetadata(BistreLocalizationController? l10n) {
-    final rows = block.rows.length;
-    final cols = block.header.length;
+    final rows = widget.block.rows.length;
+    final cols = widget.block.header.length;
     if (l10n != null) {
       return l10n.joinMeta([
         l10n.t(L10nKey.chatTableTitle),
@@ -258,41 +285,49 @@ class MarkdownTableCard extends StatelessWidget {
     return 'Table · $rowLabel × $colLabel';
   }
 
-  Widget _buildHeaderBar(
+  Widget _buildUtilityStrip(
     BistreThemeData theme,
     BistreLocalizationController? l10n,
-    Color cardBg,
-  ) => buildArtifactHeaderStrip(
-    theme,
-    sheetSurface: cardBg,
-    icon: BistreUiIcon.tableGrid,
-    label: InkText.caption(
-      _headerMetadata(l10n),
-      color: theme.inkSecondary,
-      singleLine: true,
-      tabularFigures: true,
+  ) => SelectionContainer.disabled(
+    child: Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(2, 2, 0, 5),
+      child: bistreRow([
+        BistreUiIcon.tableGrid.glyph(12, theme.inkMuted),
+        const SizedBox(width: 6),
+        InkText.caption(
+          _headerMetadata(l10n),
+          color: theme.inkMuted,
+          singleLine: true,
+          tabularFigures: true,
+        ).exp,
+        RepaintBoundary(
+          child: bistreRow([
+            BistreCopyIconButton(
+              icon: BistreUiIcon.exportIcon,
+              dimension: 26,
+              color: theme.inkMuted,
+              copiedColor: theme.statusOk,
+              deferChrome: true,
+              semanticsLabel: l10n?.t(L10nKey.chatTableCopyCsv) ?? 'Copy CSV',
+              copiedSemanticsLabel:
+                  l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
+              onCopy: () => widget.onCopyCode(widget.block.csv),
+            ),
+            BistreCopyIconButton(
+              dimension: 26,
+              color: theme.inkMuted,
+              copiedColor: theme.statusOk,
+              deferChrome: true,
+              semanticsLabel:
+                  l10n?.t(L10nKey.chatTableCopyMd) ?? 'Copy Markdown',
+              copiedSemanticsLabel:
+                  l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
+              onCopy: () => widget.onCopyCode(widget.block.markdown),
+            ),
+          ], spacing: 2),
+        ),
+      ], max: true),
     ),
-    actions: [
-      BistreCopyIconButton(
-        icon: BistreUiIcon.exportIcon,
-        dimension: 26,
-        color: theme.inkSecondary,
-        copiedColor: theme.statusOk,
-        deferChrome: true,
-        semanticsLabel: l10n?.t(L10nKey.chatTableCopyCsv) ?? 'Copy CSV',
-        copiedSemanticsLabel: l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
-        onCopy: () => onCopyCode(block.csv),
-      ),
-      BistreCopyIconButton(
-        dimension: 26,
-        color: theme.inkSecondary,
-        copiedColor: theme.statusOk,
-        deferChrome: true,
-        semanticsLabel: l10n?.t(L10nKey.chatTableCopyMd) ?? 'Copy Markdown',
-        copiedSemanticsLabel: l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
-        onCopy: () => onCopyCode(block.markdown),
-      ),
-    ],
   );
 
   Widget _buildTable(
@@ -305,23 +340,17 @@ class MarkdownTableCard extends StatelessWidget {
     required double textScale,
     required double maxCellWidth,
   }) {
-    final colCount = block.header.length;
+    final colCount = widget.block.header.length;
     final rowRule = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
     final headerRule = theme.reducedEffects
         ? theme.borderControl
-        : theme.borderControl.withValues(alpha: theme.isDark ? 0.42 : 0.36);
+        : theme.borderControl.withValues(alpha: theme.isDark ? 0.44 : 0.38);
     final headerBg = theme.reducedEffects
         ? theme.bgSurface
-        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.38 : 0.32);
-    final altRowDec = theme.reducedEffects
-        ? null
-        : BoxDecoration(
-            color: theme.bgSurface.withValues(
-              alpha: theme.isDark ? 0.10 : 0.12,
-            ),
-          );
+        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.30 : 0.36);
+    final hoverDec = BoxDecoration(color: theme.hoverTint);
 
     return Table(
       columnWidths: columnWidths,
@@ -331,7 +360,7 @@ class MarkdownTableCard extends StatelessWidget {
         TableRow(
           decoration: BoxDecoration(
             color: headerBg,
-            border: Border(bottom: BorderSide(color: headerRule)),
+            border: Border(bottom: BorderSide(color: headerRule, width: 1.25)),
           ),
           children: [
             for (var col = 0; col < colCount; col++)
@@ -341,7 +370,7 @@ class MarkdownTableCard extends StatelessWidget {
                   context,
                   theme,
                   l10n,
-                  block.header[col],
+                  widget.block.header[col],
                   headerStyle,
                   col,
                   maxCellWidth: maxCellWidth,
@@ -350,29 +379,33 @@ class MarkdownTableCard extends StatelessWidget {
               ),
           ],
         ),
-        for (var r = 0; r < block.rows.length; r++)
+        for (var r = 0; r < widget.block.rows.length; r++)
           TableRow(
-            decoration: r.isOdd ? altRowDec : null,
+            decoration: _hoveredRow == r ? hoverDec : null,
             children: [
               for (var col = 0; col < colCount; col++)
-                Semantics(
-                  container: true,
-                  label: block.header[col].plain.isEmpty
-                      ? null
-                      : block.header[col].plain,
-                  child: _buildCell(
-                    context,
-                    theme,
-                    l10n,
-                    col < block.rows[r].length
-                        ? block.rows[r][col]
-                        : const DisplayTableCell(
-                            runs: <DisplayRun>[],
-                            plain: '',
-                          ),
-                    cellStyle,
-                    col,
-                    maxCellWidth: maxCellWidth,
+                MouseRegion(
+                  onEnter: (_) => _setHoveredRow(r),
+                  onExit: (_) => _clearHoveredRow(r),
+                  child: Semantics(
+                    container: true,
+                    label: widget.block.header[col].plain.isEmpty
+                        ? null
+                        : widget.block.header[col].plain,
+                    child: _buildCell(
+                      context,
+                      theme,
+                      l10n,
+                      col < widget.block.rows[r].length
+                          ? widget.block.rows[r][col]
+                          : const DisplayTableCell(
+                              runs: <DisplayRun>[],
+                              plain: '',
+                            ),
+                      cellStyle,
+                      col,
+                      maxCellWidth: maxCellWidth,
+                    ),
                   ),
                 ),
             ],
@@ -390,18 +423,18 @@ class MarkdownTableCard extends StatelessWidget {
     int col, {
     required double maxCellWidth,
     bool isHeader = false,
-  }) => BistreSpacing.xy(16, isHeader ? 10 : 11).pad(
+  }) => BistreSpacing.xy(14, isHeader ? 9 : 10).pad(
     buildMarkdownRunRichText(
       context,
       theme,
       l10n,
       cell.runs,
       style,
-      renderMath: renderMath,
-      onOpenLink: onOpenLink,
+      renderMath: widget.renderMath,
+      onOpenLink: widget.onOpenLink,
       dir: cell.dir,
-      textAlign: col < block.alignments.length
-          ? block.alignments[col]
+      textAlign: col < widget.block.alignments.length
+          ? widget.block.alignments[col]
           : TextAlign.start,
     ).constrain(maxWidth: maxCellWidth),
   );

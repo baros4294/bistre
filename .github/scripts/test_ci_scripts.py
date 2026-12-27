@@ -1051,6 +1051,7 @@ def _run_automerge_with_stub_gh(
     merge_outcomes_by_pr: dict[str, list[tuple[int, str]]] | None = None,
     pull_details_by_pr: dict[str, list[dict[str, object]]] | None = None,
     max_passes: int | None = None,
+    now_epoch: int | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
@@ -1153,6 +1154,18 @@ def _run_automerge_with_stub_gh(
             encoding="utf-8",
         )
         os.chmod(stub_gh, stat.S_IRWXU)
+        if now_epoch is not None:
+            stub_date = root / "date"
+            stub_date.write_text(
+                "#!/usr/bin/env python3\n"
+                "import sys\n"
+                "if sys.argv[1:] == ['-u', '+%s']:\n"
+                f"    print({now_epoch})\n"
+                "else:\n"
+                "    raise SystemExit(f'unexpected date args: {sys.argv[1:]}')\n",
+                encoding="utf-8",
+            )
+            os.chmod(stub_date, stat.S_IRWXU)
         env = {
             **os.environ,
             "PATH": f"{root}{os.pathsep}{os.environ.get('PATH', '')}",
@@ -1443,23 +1456,80 @@ class AutomergeWorkflowTests(unittest.TestCase):
         script = _extract_automerge_run_script(workflow_text)
 
         bot_proc, bot_calls = _run_automerge_with_stub_gh(
-            script, "", "ghs_fallback_token", head_ref="chore/release-train", author="github-actions[bot]"
+            script,
+            "",
+            "ghs_fallback_token",
+            head_ref="chore/release-train",
+            author="github-actions[bot]",
+            now_epoch=1798412400,
         )
         self.assertEqual(bot_proc.returncode, 0)
         self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in bot_calls))
 
         owner_proc, owner_calls = _run_automerge_with_stub_gh(
-            script, "ghp_custom_token", "ghs_fallback_token", head_ref="chore/release-train", author="baros4294", token_owner="baros4294"
+            script,
+            "ghp_custom_token",
+            "ghs_fallback_token",
+            head_ref="chore/release-train",
+            author="baros4294",
+            token_owner="baros4294",
+            now_epoch=1798412400,
         )
         self.assertEqual(owner_proc.returncode, 0)
         self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in owner_calls))
 
         stranger_proc, stranger_calls = _run_automerge_with_stub_gh(
-            script, "ghp_custom_token", "ghs_fallback_token", head_ref="chore/release-train", author="untrusted-user", token_owner="baros4294"
+            script,
+            "ghp_custom_token",
+            "ghs_fallback_token",
+            head_ref="chore/release-train",
+            author="untrusted-user",
+            token_owner="baros4294",
+            now_epoch=1798412400,
         )
         self.assertEqual(stranger_proc.returncode, 0)
         self.assertIn("is not in automerge allowlist; skipping.", stranger_proc.stdout)
         self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in stranger_calls))
+
+    def test_automerge_holds_release_train_until_v3_0_0_cut(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        held_proc, held_calls = _run_automerge_with_stub_gh(
+            script,
+            "",
+            "ghs_fallback_token",
+            head_ref="chore/release-train",
+            author="github-actions[bot]",
+            now_epoch=1798412399,
+        )
+        self.assertEqual(held_proc.returncode, 0, held_proc.stderr)
+        self.assertIn("2026-12-27T23:00:00Z", held_proc.stdout)
+        self.assertIn("v2.9.0", held_proc.stdout)
+        self.assertIn("v3.0.0", held_proc.stdout)
+        self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in held_calls))
+
+        stitch_proc, stitch_calls = _run_automerge_with_stub_gh(
+            script,
+            "ghp_custom_token",
+            "ghs_fallback_token",
+            head_ref="stitch/unrelated-pr",
+            author="bot",
+            now_epoch=1798412399,
+        )
+        self.assertEqual(stitch_proc.returncode, 0, stitch_proc.stderr)
+        self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in stitch_calls))
+
+        released_proc, released_calls = _run_automerge_with_stub_gh(
+            script,
+            "",
+            "ghs_fallback_token",
+            head_ref="chore/release-train",
+            author="github-actions[bot]",
+            now_epoch=1798412400,
+        )
+        self.assertEqual(released_proc.returncode, 0, released_proc.stderr)
+        self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in released_calls))
 
     def test_automerge_skips_dirty_pr_in_queue_mode_and_merges_clean_prs(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
@@ -1566,6 +1636,50 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertIn("i/o timeout", train_text)
         self.assertIn("tls handshake timeout", train_text)
         self.assertIn("temporary failure in name resolution", train_text)
+
+    def test_release_train_holds_until_v3_0_0_cut_unless_dispatched(self) -> None:
+        train_text = (REPO_ROOT / ".github/workflows/release-train.yml").read_text(encoding="utf-8")
+        self.assertNotIn("\u2014", train_text)
+        self.assertGreaterEqual(train_text.count("steps.hold.outputs.held != 'true'"), 5)
+        hold_script = _extract_automerge_run_script(train_text)
+
+        cases = (
+            ("schedule", 1798412399, "held=true", True),
+            ("workflow_run", 1798412399, "held=true", True),
+            ("workflow_dispatch", 1798412399, "held=false", False),
+            ("schedule", 1798412400, "held=false", False),
+        )
+        for event_name, now_epoch, expected_output, expect_log in cases:
+            with tempfile.TemporaryDirectory() as td:
+                root = pathlib.Path(td)
+                gh_output = root / "github_output"
+                gh_output.write_text("", encoding="utf-8")
+                stub_date = root / "date"
+                stub_date.write_text(
+                    "#!/usr/bin/env python3\n"
+                    "import sys\n"
+                    "if sys.argv[1:] == ['-u', '+%s']:\n"
+                    f"    print({now_epoch})\n"
+                    "else:\n"
+                    "    raise SystemExit(f'unexpected date args: {sys.argv[1:]}')\n",
+                    encoding="utf-8",
+                )
+                os.chmod(stub_date, stat.S_IRWXU)
+                env = {
+                    **os.environ,
+                    "PATH": f"{root}{os.pathsep}{os.environ.get('PATH', '')}",
+                    "EVENT_NAME": event_name,
+                    "GITHUB_OUTPUT": str(gh_output),
+                }
+                proc = subprocess.run(
+                    ["bash", "-c", hold_script], env=env, check=False, capture_output=True, text=True
+                )
+                self.assertEqual(proc.returncode, 0, f"{event_name}@{now_epoch}: {proc.stderr}")
+                self.assertEqual(gh_output.read_text(encoding="utf-8").strip(), expected_output)
+                if expect_log:
+                    self.assertIn("v2.9.0", proc.stdout)
+                    self.assertIn("2026-12-27T23:00:00Z", proc.stdout)
+                    self.assertIn("v3.0.0", proc.stdout)
 
 
 def _run_release_tag_with_stub_gh(
