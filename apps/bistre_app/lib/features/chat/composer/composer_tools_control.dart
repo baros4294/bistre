@@ -1,14 +1,16 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
-import '../../../design/controls/press_feedback.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -19,6 +21,8 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../settings/agent/mcp_env_editor.dart' show updateMcpServerConfig;
 import '../../settings/agent/mcp_permission_helpers.dart'
     show cachedMcpToolsFor;
+import '../../shell/chrome/model_picker_metadata.dart'
+    show editorialActiveRailDecoration;
 import '../../shell/controller/folio_controller.dart';
 import '../feed/content_direction.dart';
 import 'composer_phone_controls.dart';
@@ -279,58 +283,137 @@ class _ComposerMcpServersSectionState
     extends State<_ComposerMcpServersSection> {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
+  final ScrollController _listScroll = ScrollController();
   String _query = '';
+  int _highlightedIndex = 0;
+  bool _keyboardHighlight = false;
 
   @override
   void dispose() {
     _searchCtrl.dispose();
     _searchFocus.dispose();
+    _listScroll.dispose();
     super.dispose();
+  }
+
+  void _toggleServer(EngineMcpServerConfig srv) {
+    unawaited(
+      updateMcpServerConfig(
+        widget.controller,
+        srv.copyWith(enabled: !srv.enabled),
+        quiet: true,
+      ),
+    );
+  }
+
+  KeyEventResult _handleKey(
+    KeyEvent event,
+    List<EngineMcpServerConfig> filtered,
+  ) {
+    if ((event is! KeyDownEvent && event is! KeyRepeatEvent) ||
+        filtered.isEmpty) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.enter &&
+        !isImeComposing(_searchCtrl.value)) {
+      _toggleServer(filtered[_highlightedIndex.clamp(0, filtered.length - 1)]);
+      return KeyEventResult.handled;
+    }
+    final next = BistreListboxStep.nextIndex(
+      event,
+      currentIndex: _highlightedIndex,
+      itemCount: filtered.length,
+      allowHomeEnd: _searchCtrl.text.isEmpty,
+      allowRepeat: true,
+      composingValue: _searchCtrl.value,
+    );
+    if (next == null) return KeyEventResult.ignored;
+    setState(() {
+      _highlightedIndex = next;
+      _keyboardHighlight = true;
+    });
+    BistreListboxScroll.revealScrollIndex(
+      context,
+      _listScroll,
+      index: next,
+      itemCount: filtered.length,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+    );
+    return KeyEventResult.handled;
   }
 
   Widget _buildServerRow(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    EngineMcpServerConfig srv,
-  ) {
+    EngineMcpServerConfig srv, {
+    required int index,
+    required bool highlighted,
+  }) {
     final ctrl = widget.controller;
     final toolCount = cachedMcpToolsFor(ctrl, srv.id).length;
     final active = srv.enabled && !widget.toolsOff;
-    return BistreSpacing.xy(0, 4).pad(
-      LabelControlLayout(
-        gap: 8,
-        stackGap: 4,
-        label: bistreRow(
-          [
-            bistreDot(active ? theme.statusOk : theme.inkMuted, 6),
-            bistreColumn([
-              InkText.caption(
-                srv.name,
-                color: active ? theme.inkPrimary : theme.inkMuted,
-                fontWeight: active ? FontWeight.w500 : FontWeight.w400,
-                singleLine: true,
-              ),
-              if (toolCount > 0)
-                InkText.caption(
-                  l10n.t(L10nKey.settingsAgentMcpToolsCount, {
-                    'count': toolCount,
-                  }),
-                  color: theme.inkMuted,
-                  singleLine: true,
-                  tabularFigures: true,
-                ),
-            ], start: true).exp,
-          ],
-          spacing: 8,
-          max: true,
+    return BistreInteractive(
+      onTap: () => _toggleServer(srv),
+      selected: highlighted,
+      semanticsLabel: srv.name,
+      onHoverChanged: (inside) {
+        if (!inside) return;
+        if (_highlightedIndex != index || _keyboardHighlight) {
+          setState(() {
+            _highlightedIndex = index;
+            _keyboardHighlight = false;
+          });
+        }
+      },
+      builder: (_, hovered, _) => DecoratedBox(
+        decoration: editorialActiveRailDecoration(
+          theme,
+          selected: active,
+          hovered: hovered,
+          highlighted: highlighted,
         ),
-        control: BistreSwitch(
-          key: ValueKey<String>('composer_mcp_toggle_${srv.id}'),
-          value: srv.enabled,
-          semanticsLabel: srv.name,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          onChanged: (on) => unawaited(
-            updateMcpServerConfig(ctrl, srv.copyWith(enabled: on), quiet: true),
+        child: BistreSpacing.steb(8, 5, 4, 5).pad(
+          LabelControlLayout(
+            gap: 8,
+            stackGap: 4,
+            label: bistreRow(
+              [
+                bistreDot(active ? theme.statusOk : theme.inkMuted, 6),
+                bistreColumn([
+                  InkText.caption(
+                    srv.name,
+                    color: active ? theme.inkPrimary : theme.inkMuted,
+                    fontWeight: active ? FontWeight.w500 : FontWeight.w400,
+                    singleLine: true,
+                  ),
+                  if (toolCount > 0)
+                    InkText.caption(
+                      l10n.t(L10nKey.settingsAgentMcpToolsCount, {
+                        'count': toolCount,
+                      }),
+                      color: theme.inkMuted,
+                      singleLine: true,
+                      tabularFigures: true,
+                    ),
+                ], start: true).exp,
+              ],
+              spacing: 8,
+              max: true,
+            ),
+            control: BistreSwitch(
+              key: ValueKey<String>('composer_mcp_toggle_${srv.id}'),
+              value: srv.enabled,
+              semanticsLabel: srv.name,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              onChanged: (on) => unawaited(
+                updateMcpServerConfig(
+                  ctrl,
+                  srv.copyWith(enabled: on),
+                  quiet: true,
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -344,7 +427,8 @@ class _ComposerMcpServersSectionState
     final ctrl = widget.controller;
     final servers = ctrl.mcpServers;
     final enabledCount = servers.where((s) => s.enabled).length;
-    final filtered = _query.trim().isEmpty
+    final trimmedQuery = _query.trim();
+    final filtered = trimmedQuery.isEmpty
         ? servers
         : FuzzySearchIndex<EngineMcpServerConfig>(
             servers,
@@ -353,90 +437,107 @@ class _ComposerMcpServersSectionState
               s.transport,
               ...cachedMcpToolsFor(ctrl, s.id),
             ],
-          ).search(_query);
+          ).search(trimmedQuery);
+    final safeIdx = filtered.isEmpty
+        ? 0
+        : _highlightedIndex.clamp(0, filtered.length - 1);
+    final countText = trimmedQuery.isNotEmpty
+        ? '${filtered.length} / ${servers.length}'
+        : '$enabledCount / ${servers.length}';
 
-    return bistreColumn([
-      bistreRow([
-        BistreUiIcon.mcpPlug.glyph(12, theme.inkSecondary),
-        const SizedBox(width: 6),
-        InkText.caption(
-          l10n.t(L10nKey.settingsSubtabAgentMcp),
-          color: theme.inkSecondary,
-          isHeader: true,
-        ).exp,
-        InkText.caption(
-          '$enabledCount / ${servers.length}',
-          key: const Key('composer_mcp_count'),
-          color: theme.inkMuted,
-          tabularFigures: true,
-          singleLine: true,
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, event) => _handleKey(event, filtered),
+      child: bistreColumn([
+        BistreListboxLiveAnnouncement(
+          announcement: _keyboardHighlight && filtered.isNotEmpty
+              ? filtered[safeIdx].name
+              : '',
         ),
-      ], max: true),
-      if (servers.length > 4)
-        EaseDecoration(
-          decoration: bistreBox(
-            color: theme.bgSurface,
-            radius: BistreRadius.control,
-            borderColor: theme.reducedEffects
-                ? theme.borderControl
-                : theme.borderHairline,
+        bistreRow([
+          BistreUiIcon.mcpPlug.glyph(12, theme.inkSecondary),
+          const SizedBox(width: 6),
+          InkText.caption(
+            l10n.t(L10nKey.settingsSubtabAgentMcp),
+            color: theme.inkSecondary,
+            isHeader: true,
+          ).exp,
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: InkText.caption(
+              countText,
+              key: const Key('composer_mcp_count'),
+              color: theme.inkMuted,
+              tabularFigures: true,
+              singleLine: true,
+            ),
           ),
-          child: BistreSpacing.xy(8, 4).pad(
-            bistreRow([
-              BistreUiIcon.search.glyph(12, theme.inkSecondary),
-              const SizedBox(width: 6),
-              QuillInput(
-                key: const Key('composer_mcp_search'),
-                controller: _searchCtrl,
-                focusNode: _searchFocus,
-                placeholder: l10n.t(L10nKey.settingsAgentMcpSearchServers),
-                semanticsLabel: l10n.t(L10nKey.settingsAgentMcpSearchServers),
-                maxLines: 1,
-                submitOnEnter: false,
-                frameless: true,
-                showFocusBorder: false,
-                onSubmitted: () {},
-                onChanged: (v) => setState(() => _query = v),
-              ).exp,
-              if (_query.isNotEmpty)
-                bistreCloseButton(
-                  l10n.t(L10nKey.settingsClearSearch),
-                  () {
-                    _searchCtrl.clear();
-                    setState(() => _query = '');
-                  },
-                  size: 11,
-                  dimension: 20,
+        ], max: true),
+        if (servers.length > 4)
+          QuillInput(
+            key: const Key('composer_mcp_search'),
+            controller: _searchCtrl,
+            focusNode: _searchFocus,
+            placeholder: l10n.t(L10nKey.settingsAgentMcpSearchServers),
+            semanticsLabel: l10n.t(L10nKey.settingsAgentMcpSearchServers),
+            maxLines: 1,
+            compact: true,
+            submitOnEnter: false,
+            leading: BistreUiIcon.search.glyph(12, theme.inkSecondary),
+            trailing: _query.isNotEmpty
+                ? bistreCloseButton(
+                    l10n.t(L10nKey.settingsClearSearch),
+                    () {
+                      _searchCtrl.clear();
+                      setState(() {
+                        _query = '';
+                        _highlightedIndex = 0;
+                      });
+                    },
+                    size: 11,
+                    dimension: 20,
+                  )
+                : null,
+            onSubmitted: () {
+              if (filtered.isNotEmpty) _toggleServer(filtered[safeIdx]);
+            },
+            onChanged: (v) => setState(() {
+              _query = v;
+              _highlightedIndex = 0;
+              _keyboardHighlight = true;
+            }),
+          ),
+        if (filtered.isEmpty)
+          BistreLiveStatus.text(
+            l10n.t(L10nKey.commonNoMatches),
+            color: theme.inkMuted,
+            padding: BistreSpacing.xy(2, 6),
+            debounce: BistreLiveStatus.defaultDebounce,
+          )
+        else
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 204),
+            child: ScrollEdgeFade(
+              fadeColor: theme.bgElevated,
+              child: ListView.separated(
+                key: const Key('composer_mcp_list'),
+                controller: _listScroll,
+                shrinkWrap: filtered.length <= 5,
+                padding: EdgeInsetsDirectional.zero,
+                itemCount: filtered.length,
+                separatorBuilder: (_, _) => const FolioDivider(),
+                itemBuilder: (_, index) => _buildServerRow(
+                  theme,
+                  l10n,
+                  filtered[index],
+                  index: index,
+                  highlighted: _keyboardHighlight && index == safeIdx,
                 ),
-            ], max: true),
+              ),
+            ),
           ),
-        ),
-      if (filtered.isEmpty)
-        BistreLiveStatus.text(
-          l10n.t(L10nKey.commonNoMatches),
-          color: theme.inkMuted,
-          padding: BistreSpacing.xy(2, 6),
-          debounce: BistreLiveStatus.defaultDebounce,
-        )
-      else if (filtered.length > 5)
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 196),
-          child: ListView.separated(
-            key: const Key('composer_mcp_list'),
-            padding: EdgeInsets.zero,
-            itemCount: filtered.length,
-            separatorBuilder: (_, _) => const FolioDivider(),
-            itemBuilder: (_, index) =>
-                _buildServerRow(theme, l10n, filtered[index]),
-          ),
-        )
-      else
-        bistreColumn([
-          for (var i = 0; i < filtered.length; i++) ...[
-            if (i > 0) const FolioDivider(),
-            _buildServerRow(theme, l10n, filtered[i]),
-          ],
-        ]),
-    ], spacing: 6);
+      ], spacing: 6),
+    );
   }
 }

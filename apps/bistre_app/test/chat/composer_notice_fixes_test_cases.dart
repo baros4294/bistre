@@ -117,7 +117,7 @@ void registerComposerNoticeFixTests() {
             final dec = w.decoration;
             if (dec is! BoxDecoration || dec.border is! Border) return false;
             final b = dec.border! as Border;
-            return b.top.color == theme.accentBrass && b.top.width == 1.5;
+            return b.top.color == theme.accentBrass && b.top.width == 2.0;
           }),
         );
         expect(outerFocusBorder, findsOneWidget);
