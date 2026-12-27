@@ -5,18 +5,18 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/controls/bistre_settings_section.dart';
 import '../../../design/layout/label_control_layout.dart';
+import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart'
     show SettingsInputActionBar, settingsDropdownOptions;
 
-/// Keyless web search configuration card (`Off | Free | SearXNG | Custom`).
+/// Keyless web search configuration section (`Off | Free | SearXNG | Custom`).
 class WebSearchSettingsCard extends StatefulWidget {
   const WebSearchSettingsCard({super.key, required this.controller});
 
@@ -120,61 +120,61 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
     final l10n = BistreLocalizations.of(context);
     final showUrlInput =
         _selectedMode == 'searxng' || _selectedMode == 'custom';
+    final reduceMotion = widget.controller.reduceMotionOverride;
 
-    return BistreSettingAnchor(
+    return BistreSettingsSection(
       anchorKey: 'agent.web_search',
-      borderRadius: BistreRadius.surface,
-      child: SettingsEditorialPanel(
-        tone: FolioTone.elevated,
-        padding: const EdgeInsetsDirectional.all(18),
-        child: bistreColumn(
-          [
-            LabelControlLayout(
-              label: bistreRow([
-                const BistreIcon.accent(BistreUiIcon.globe),
-                SettingsPageHeader(
-                  title: l10n.t(L10nKey.settingsAgentWebSearch),
-                  role: InkTextRole.titleMedium,
-                ).flexible,
-              ], spacing: 8),
-              control: BistreDropdown(
-                key: const ValueKey('web_search_provider_dropdown'),
-                semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),
-                searchable: true,
-                selected: _selectedMode,
-                restoreFocusOnlyIfUnclaimed: true,
-                onSelected: _onModeSelected,
-                options: settingsDropdownOptions(l10n, const [
-                  ('off', L10nKey.settingsAppearanceOff),
-                  ('auto', L10nKey.settingsAgentWebFree),
-                  ('searxng', L10nKey.settingsAgentWebSearxng),
-                  ('custom', L10nKey.settingsAgentWebCustom),
-                ]),
-              ),
+      children: [
+        BistreSpacing.xy(BistreSpacing.s4, 12).pad(
+          LabelControlLayout(
+            label: bistreRow([
+              const BistreIcon.accent(BistreUiIcon.globe),
+              SettingsPageHeader(
+                title: l10n.t(L10nKey.settingsAgentWebSearch),
+                role: InkTextRole.titleMedium,
+              ).flexible,
+            ], spacing: 8),
+            control: BistreDropdown<String>(
+              key: const ValueKey('web_search_provider_dropdown'),
+              semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),
+              searchable: true,
+              reduceMotionOverride: reduceMotion,
+              selected: _selectedMode,
+              restoreFocusOnlyIfUnclaimed: true,
+              onSelected: _onModeSelected,
+              options: settingsDropdownOptions(l10n, const [
+                ('off', L10nKey.settingsAppearanceOff),
+                ('auto', L10nKey.settingsAgentWebFree),
+                ('searxng', L10nKey.settingsAgentWebSearxng),
+                ('custom', L10nKey.settingsAgentWebCustom),
+              ]),
             ),
-            if (showUrlInput)
-              SettingsInputActionBar(
-                controller: _urlCtrl,
-                focusNode: _urlFocus,
-                placeholder: _selectedMode == 'searxng'
-                    ? l10n.t(L10nKey.settingsAgentWebSearxngPlaceholder)
-                    : l10n.t(L10nKey.providerFieldBaseUrl),
-                errorText: _urlInvalid
-                    ? l10n.t(L10nKey.settingsAgentInvalidUrl)
-                    : null,
-                actionLabel: l10n.t(L10nKey.threadSave),
-                submitOnEnter: true,
-                technical: true,
-                onChanged: (_) {
-                  if (_urlInvalid) setState(() => _urlInvalid = false);
-                },
-                onSubmit: () => unawaited(_saveCurrentUrl()),
-              ),
-          ],
-          spacing: 10,
-          start: true,
+          ),
         ),
-      ),
+        DisclosureReveal(
+          open: showUrlInput,
+          reduceMotionOverride: reduceMotion,
+          childBuilder: (_) => BistreSpacing.xy(BistreSpacing.s4, 12).pad(
+            SettingsInputActionBar(
+              controller: _urlCtrl,
+              focusNode: _urlFocus,
+              placeholder: _selectedMode == 'searxng'
+                  ? l10n.t(L10nKey.settingsAgentWebSearxngPlaceholder)
+                  : l10n.t(L10nKey.providerFieldBaseUrl),
+              errorText: _urlInvalid
+                  ? l10n.t(L10nKey.settingsAgentInvalidUrl)
+                  : null,
+              actionLabel: l10n.t(L10nKey.threadSave),
+              submitOnEnter: true,
+              technical: true,
+              onChanged: (_) {
+                if (_urlInvalid) setState(() => _urlInvalid = false);
+              },
+              onSubmit: () => unawaited(_saveCurrentUrl()),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
