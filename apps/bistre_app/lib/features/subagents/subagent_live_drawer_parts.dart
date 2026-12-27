@@ -65,7 +65,7 @@ Widget buildSubagentDrawerHeader(
       : theme.bgSurface.withValues(alpha: 0.45);
   return ColoredBox(
     color: headerBg,
-    child: BistreSpacing.only(s: 16, t: 14, e: 12, b: 12).pad(
+    child: BistreSpacing.only(s: 16, t: 16, e: 14, b: 14).pad(
       bistreColumn([
         BistrePanelHeader(
           title: l10n.t(L10nKey.subagentDrawerTitle),
@@ -113,7 +113,7 @@ Widget buildSubagentDrawerHeader(
           runSpacing: 6,
           center: true,
         ),
-      ], spacing: 8),
+      ], spacing: 10),
     ),
   );
 }
@@ -207,7 +207,7 @@ class SubagentStepRow extends StatelessWidget {
         : null;
     final sLabel = l.t(subagentStepStatusKey(row.errorFlag, row.status));
     final sColor = subagentStepStatusColor(t, row.errorFlag, row.status);
-    return BistreSpacing.only(b: 8).pad(
+    return BistreSpacing.only(b: 10).pad(
       DecoratedBox(
         decoration: BoxDecoration(
           color: t.bgSurface,
@@ -217,7 +217,7 @@ class SubagentStepRow extends StatelessWidget {
           ),
           boxShadow: t.cardShadow,
         ),
-        child: BistreSpacing.xy(10, 2).pad(
+        child: BistreSpacing.xy(12, 3).pad(
           bistreColumn([
             PressFeedback(
               pressScale: kRowPressScale,
@@ -380,14 +380,11 @@ class SubagentDirectComposer extends StatelessWidget {
           ? L10nKey.subagentComposerPlaceholderRunning
           : L10nKey.subagentComposerPlaceholderStopped,
     );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.reducedEffects
-            ? theme.bgSurface
-            : theme.bgSurface.withValues(alpha: 0.45),
-        border: Border(top: BorderSide(color: theme.borderHairline)),
-      ),
-      child: BistreSpacing.steb(16, 12, 16, 14).pad(
+    return ColoredBox(
+      color: theme.reducedEffects
+          ? theme.bgSurface
+          : theme.bgSurface.withValues(alpha: 0.45),
+      child: BistreSpacing.steb(16, 14, 16, 16).pad(
         bistreColumn([
           QuillInput(
             controller: controller,
@@ -422,7 +419,7 @@ class SubagentDirectComposer extends StatelessWidget {
             runSpacing: 6,
             alignment: WrapAlignment.end,
           ),
-        ], spacing: 8),
+        ], spacing: 10),
       ),
     );
   }

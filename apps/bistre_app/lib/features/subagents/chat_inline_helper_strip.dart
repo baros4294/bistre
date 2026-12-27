@@ -92,9 +92,15 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
       focusBorderRadius: 10,
       onTap: () => setState(() => _open = !_open),
       builder: (_, hovered, _) => bistrePanel(
-        hovered ? theme.hoverTint : theme.bgElevated,
-        radius: BistreRadius.card,
-        padding: BistreSpacing.xy(12, 8),
+        hovered
+            ? theme.hoverTint
+            : theme.reducedEffects
+            ? theme.bgSurface
+            : theme.bgSurface.withValues(alpha: theme.isDark ? 0.38 : 0.45),
+        radius: _open
+            ? const BorderRadius.vertical(top: Radius.circular(11))
+            : BistreRadius.card,
+        padding: BistreSpacing.xy(14, 10),
         child: bistreRow(
           [
             InkText(
@@ -131,13 +137,19 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
   ) {
     final profile = l10n.t(subagentProfileKey(run));
     final approvals = pendingSubagentApprovalsFor(widget.controller, run);
-    final summary =
-        '${l10n.t(subagentStatusKey(run.status))} · '
-        '${formatSubagentElapsed(run, widget.controller.now())} · '
-        '${formatMicrosUsd(run.costMicros, showSubCent: true, isolateLtr: l10n.textDirection == TextDirection.rtl)}';
+    final statusLabel = l10n.t(subagentStatusKey(run.status));
+    final metrics = l10n.joinMeta([
+      formatSubagentElapsed(run, widget.controller.now()),
+      formatMicrosUsd(
+        run.costMicros,
+        showSubCent: true,
+        isolateLtr: l10n.textDirection == TextDirection.rtl,
+      ),
+    ]);
+    final summary = l10n.joinMeta([statusLabel, metrics]);
     void inspect() => SubagentOverlayCoordinator.openDrawer(context, run);
 
-    return BistreSpacing.xy(12, 8).pad(
+    return BistreSpacing.xy(14, 10).pad(
       bistreColumn([
         bistreWrap(
           [
@@ -148,18 +160,29 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
               builder: (_, hovered, _) => bistrePanel(
                 hovered ? theme.hoverTint : theme.bgElevated,
                 radius: BistreRadius.tiny,
-                padding: BistreSpacing.xy(2, 2),
+                padding: BistreSpacing.xy(4, 3),
                 child: bistreWrap(
                   [
-                    subagentStatusDot(subagentStatusColor(theme, run.status)),
-                    InkText.label(profile, color: theme.inkPrimary),
+                    bistreRow([
+                      subagentStatusDot(
+                        subagentStatusColor(theme, run.status),
+                        7,
+                      ),
+                      InkText.label(profile, color: theme.inkPrimary),
+                    ], spacing: 8),
                     InkText.caption(
-                      summary,
+                      statusLabel,
+                      color: theme.inkSecondary,
+                      singleLine: true,
+                    ),
+                    InkText.caption(
+                      metrics,
                       color: theme.inkMuted,
+                      singleLine: true,
                       tabularFigures: true,
                     ),
                   ],
-                  spacing: 8,
+                  spacing: 10,
                   runSpacing: 2,
                   center: true,
                 ),
