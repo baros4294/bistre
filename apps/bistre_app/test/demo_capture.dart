@@ -17,8 +17,11 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
+import 'package:bistre_app/features/shell/chrome/global_search_modal.dart';
+import 'package:bistre_app/features/shell/chrome/inline_find_bar.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -35,6 +38,7 @@ import 'support/gallery_harness.dart';
 import 'support/gallery_scenes.dart';
 import 'support/recording_stub_gateway.dart' show StubCall;
 import 'support/shell_harness.dart' show configureTestView;
+import 'support/test_helpers.dart' show mockHostChannel;
 
 const Size _kDesktopPhysicalSize = Size(1920, 1080);
 const double _kDesktopDevicePixelRatio = 1.5;
@@ -60,8 +64,6 @@ const int _kWelcomeOrientationHoldFrames =
     114; // 1.9 s welcome orientation with caption visible.
 const int _kSimpleDwellFrames = 90; // 1.5 s toggles, menus, and simple states.
 const int _kScreenDwellFrames = 165; // 2.75 s new screens, modals, and tabs.
-const int _kRichContentDwellFrames =
-    180; // 3.0 s rich artifacts and dark-mode views.
 const int _kStreamedReplyDwellFrames =
     195; // 3.25 s completed streamed replies.
 const int _kFinalHeroHoldFrames = 165; // 2.75 s settled hero before loop wrap.
@@ -110,6 +112,7 @@ void main() {
     resetGalleryView(tester);
     configureTestView(tester, _kDesktopPhysicalSize, registerTearDown: false);
     tester.view.devicePixelRatio = _kDesktopDevicePixelRatio;
+    _mockDemoDesktopHost(tester);
 
     final (ctrl, gw, l10n) = await bootGalleryController(
       clock: galleryClock,
@@ -177,6 +180,7 @@ void main() {
     resetGalleryView(tester);
     configureTestView(tester, _kMobilePhysicalSize, registerTearDown: false);
     tester.view.devicePixelRatio = _kMobileDevicePixelRatio;
+    _mockDemoDesktopHost(tester);
 
     final (ctrl, gw, l10n) = await bootGalleryController(
       clock: galleryClock,
@@ -246,6 +250,22 @@ BistreThemeData _resolveDemoTheme(FolioController ctrl) =>
     ctrl.settings.theme == 'night'
     ? BistreThemeData.warmDark
     : BistreThemeData.warmSepia;
+
+void _mockDemoDesktopHost(WidgetTester tester) {
+  mockHostChannel(tester, (call) {
+    switch (call.method) {
+      case 'startMicCapture':
+      case 'stopMicCapture':
+      case 'playMediaFile':
+      case 'playWavBytes':
+      case 'stopAudioPlayback':
+      case 'stopVoiceDictation':
+        return true;
+      default:
+        return null;
+    }
+  });
+}
 
 void _seedDemoFixtures(GalleryGateway gw) {
   final now = galleryClock().millisecondsSinceEpoch;
@@ -352,6 +372,64 @@ void _seedDemoFixtures(GalleryGateway gw) {
       ),
     ],
   );
+
+  gw.on<EngineInspectedRequest>(
+    'inspectNextRequest',
+    (_) => const EngineInspectedRequest(
+      method: 'POST',
+      url: 'https://generativelanguage.googleapis.com/v1beta/models/test-pro-model:streamGenerateContent',
+      dialect: 'gemini',
+      model: kTestProModel,
+      headers: <(String, String)>[
+        ('content-type', 'application/json'),
+        ('x-goog-api-key', '••••9c2d'),
+      ],
+      bodyJson: '{"model":"test-pro-model","system_instruction":"Review Rust and Dart changes with strict soundness.","temperature":0.4,"max_output_tokens":4096}',
+    ),
+  );
+
+  gw.on<List<EngineSearchHit>>('searchNodes', (call) {
+    final query = (call.arg(0) as String? ?? '').trim().toLowerCase();
+    if (query.isEmpty) return const <EngineSearchHit>[];
+    return <EngineSearchHit>[
+      EngineSearchHit(
+        nodeId: 'n-1',
+        threadId: 't-1',
+        threadTitle: 'Refactor SQLite WAL actor',
+        workspaceId: 'ws',
+        role: 'user',
+        snippet: 'How should we keep SQLite WAL checkpoints fast without blocking UI reads?',
+        highlightRanges: const <EngineSearchHighlightRange>[
+          (start: 26, end: 29),
+        ],
+        createdAtMs: now - 500000,
+      ),
+      EngineSearchHit(
+        nodeId: 'n-2b',
+        threadId: 't-1',
+        threadTitle: 'Refactor SQLite WAL actor',
+        workspaceId: 'ws',
+        role: 'assistant',
+        snippet: 'Keep one dedicated writer thread and run PASSIVE WAL checkpoints between bursts.',
+        highlightRanges: const <EngineSearchHighlightRange>[
+          (start: 49, end: 52),
+        ],
+        createdAtMs: now - 300000,
+      ),
+      EngineSearchHit(
+        nodeId: 'n-rich-2',
+        threadId: 't-rich',
+        threadTitle: 'Architecture & Benchmark Report',
+        workspaceId: 'ws',
+        role: 'assistant',
+        snippet: 'Bistre storage layer uses SQLite WAL mode with zero-copy projections.',
+        highlightRanges: const <EngineSearchHighlightRange>[
+          (start: 33, end: 36),
+        ],
+        createdAtMs: now - 430000000,
+      ),
+    ];
+  });
 }
 
 Future<void> _recordDesktopShowcase(
@@ -379,7 +457,32 @@ Future<void> _recordDesktopShowcase(
   );
   await rec.hold(_kWelcomeOrientationHoldFrames);
 
-  // Beat 2: Choose a model from the vertical searchable model picker.
+  // Beat 2: Multi-thread sidebar organization & Assistant Directory persona selection.
+  await _showCaption(
+    rec,
+    cap,
+    'Organize threads and pick specialized assistants',
+    placement: DemoCaptionPlacement.desktopTopRight,
+  );
+  final assistantsTab = find.text(l10n.t(L10nKey.sidebarTabAssistant));
+  if (assistantsTab.evaluate().isNotEmpty) {
+    await _glideAndTap(tester, rec, ptr, assistantsTab, fadeIn: true);
+    await rec.hold(_kSimpleDwellFrames);
+
+    final rustArchitect = find.text('Rust Architect');
+    if (rustArchitect.evaluate().isNotEmpty) {
+      await _glideAndTap(tester, rec, ptr, rustArchitect);
+      await rec.hold(54);
+    }
+
+    final chatsTab = find.text(l10n.t(L10nKey.sidebarTabChat));
+    if (chatsTab.evaluate().isNotEmpty) {
+      await _glideAndTap(tester, rec, ptr, chatsTab);
+      await rec.hold(48);
+    }
+  }
+
+  // Beat 3: Choose a model from the vertical searchable model and provider selector.
   await _showCaption(
     rec,
     cap,
@@ -398,7 +501,7 @@ Future<void> _recordDesktopShowcase(
     }
   }
 
-  // Beat 3: Compose and send a real prompt at ~55-65 WPM human typing speed.
+  // Beat 4: Compose and send a real prompt at ~55-65 WPM human typing speed.
   await _showCaption(
     rec,
     cap,
@@ -429,7 +532,7 @@ Future<void> _recordDesktopShowcase(
     ),
   );
 
-  // Beat 4: Watch thinking, tool execution, and 60 fps streamed reply.
+  // Beat 5: Watch thinking, tool execution, and 60 fps streamed reply.
   await _showCaption(
     rec,
     cap,
@@ -446,7 +549,7 @@ Future<void> _recordDesktopShowcase(
     parentUserId: liveUserNodeId,
   );
 
-  // Beat 5: Inspect saved history & rich technical artifacts (LaTeX, GFM Table, Mermaid).
+  // Beat 6: Inspect saved history & rich technical artifacts (LaTeX, GFM Table, Mermaid).
   await _showCaption(
     rec,
     cap,
@@ -460,22 +563,93 @@ Future<void> _recordDesktopShowcase(
     find.text('Architecture & Benchmark Report'),
   );
   await _scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 2);
+  await rec.hold(_kSimpleDwellFrames);
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 66);
   await rec.hold(_kScreenDwellFrames);
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 72);
-  await rec.hold(_kRichContentDwellFrames);
 
-  // Beat 6: Inspect Studio Workbench (Work + Files tabs) on an active engineering thread.
+  // Beat 7: Inline Find bar escalating into Global Cross-Chat Search.
   await _showCaption(
     rec,
     cap,
-    'Inspect tasks and files in Studio',
+    'Find inside threads or search all chats',
     placement: DemoCaptionPlacement.desktopTopRight,
   );
-  await _glideAndTap(tester, rec, ptr, find.text('Refactor SQLite WAL actor'));
+  final searchHeaderBtn = find.bySemanticsLabel(
+    l10n.t(L10nKey.shellHeaderSearchMessages),
+  );
+  if (searchHeaderBtn.evaluate().isNotEmpty) {
+    await _glideAndTap(tester, rec, ptr, searchHeaderBtn);
+    await rec.animate(10);
+    final inlineFindField = find.descendant(
+      of: find.byType(InlineFindBar),
+      matching: find.byType(EditableText),
+    );
+    if (inlineFindField.evaluate().isNotEmpty) {
+      await _typeGradually(tester, rec, inlineFindField, 'WAL');
+      await rec.hold(54);
+    }
+    final allChatsBtn = find.byKey(
+      const ValueKey<String>('inline_find_all_chats'),
+    );
+    if (allChatsBtn.evaluate().isNotEmpty) {
+      await _glideAndTap(tester, rec, ptr, allChatsBtn);
+      await rec.animate(12);
+      final globalSearchField = find.descendant(
+        of: find.byType(GlobalSearchModal),
+        matching: find.byType(EditableText),
+      );
+      if (globalSearchField.evaluate().isNotEmpty) {
+        final editable = tester.widget<EditableText>(globalSearchField.first);
+        if (editable.controller.text.trim().isEmpty) {
+          await _typeGradually(tester, rec, globalSearchField.first, 'WAL');
+        }
+      }
+      // Wait for GlobalSearchModal's 120 ms debounce timer and FTS5 hits.
+      await tester.pump(const Duration(milliseconds: 160));
+      await rec.animate(12);
+      await rec.hold(_kSimpleDwellFrames);
+      final searchHit = find.descendant(
+        of: find.byType(GlobalSearchModal),
+        matching: find.text('Refactor SQLite WAL actor'),
+      );
+      if (searchHit.evaluate().isNotEmpty) {
+        await _glideAndTap(tester, rec, ptr, searchHit.first);
+        await tester.pumpAndSettle();
+      } else {
+        ctrl.closeGlobalSearch();
+      }
+    }
+  }
+  if (ctrl.searchPanelOpen) {
+    ctrl.toggleSearchPanel();
+    await rec.animate(8);
+  }
+
+  // Beat 8: Live Voice acoustic waveform & streaming transcript overlay.
+  await ctrl.providerCatalogController.setActiveProviderAndModel(
+    'openai',
+    kTestChatModel,
+    forOpenChat: true,
+  );
+  await rec.animate(4);
+  await _showCaption(
+    rec,
+    cap,
+    'Talk hands-free with live voice transcripts',
+    placement: DemoCaptionPlacement.desktopTopRight,
+  );
+  await _recordLiveVoiceBeat(tester, ctrl, gw, l10n, rec, ptr, isMobile: false);
+
+  // Beat 9: Studio Workbench (Runs, Tools, Prompt Inspector, and Files).
   await ctrl.refreshTodos();
   await ctrl.libraryController.ensureLibraryLoaded();
-  await rec.animate(10);
-
+  await rec.animate(6);
+  await _showCaption(
+    rec,
+    cap,
+    'Inspect runs, tools, prompts, and files',
+    placement: DemoCaptionPlacement.desktopTopRight,
+  );
   final studioBtn = find.byKey(
     const ValueKey<String>('chat_header_studio_btn'),
   );
@@ -485,7 +659,13 @@ Future<void> _recordDesktopShowcase(
     ctrl.openStudioPane();
     await rec.animate(12);
   }
-  await rec.hold(_kScreenDwellFrames);
+  await rec.hold(_kSimpleDwellFrames);
+
+  final promptSection = find.text(l10n.t(L10nKey.studioTabPrompt));
+  if (promptSection.evaluate().isNotEmpty) {
+    await _glideAndTap(tester, rec, ptr, promptSection);
+    await rec.hold(_kSimpleDwellFrames);
+  }
 
   final filesTab = find.text(l10n.t(L10nKey.studioTabFiles));
   if (filesTab.evaluate().isNotEmpty) {
@@ -494,7 +674,7 @@ Future<void> _recordDesktopShowcase(
     ctrl.setWorkbenchTab(WorkbenchTab.files);
     await rec.animate(8);
   }
-  await rec.hold(_kScreenDwellFrames);
+  await rec.hold(_kSimpleDwellFrames);
 
   if (studioBtn.evaluate().isNotEmpty) {
     await _glideAndTap(tester, rec, ptr, studioBtn);
@@ -503,36 +683,107 @@ Future<void> _recordDesktopShowcase(
     await rec.animate(10);
   }
 
-  // Beat 7: Switch cleanly between Warm Sepia and Warm Dark themes.
+  // Beat 10: Command Palette -> Settings (BistreSwitch, Sound Preview, Shortcuts, Warm Dark).
+  await _showCaption(
+    rec,
+    cap,
+    'Jump anywhere with the command menu',
+    placement: DemoCaptionPlacement.desktopTopRight,
+  );
+  final overflowBtn = find.byKey(
+    const ValueKey<String>('chat_header_overflow'),
+  );
+  if (overflowBtn.evaluate().isNotEmpty) {
+    await _glideAndTap(tester, rec, ptr, overflowBtn);
+    await rec.hold(30);
+    final paletteRow = find.text(l10n.t(L10nKey.shortcutPalette));
+    if (paletteRow.evaluate().isNotEmpty) {
+      await _glideAndTap(tester, rec, ptr, paletteRow);
+    } else {
+      ctrl.toggleCommandPalette();
+      await rec.animate(10);
+    }
+  } else {
+    ctrl.toggleCommandPalette();
+    await rec.animate(10);
+  }
+  await rec.hold(_kSimpleDwellFrames);
+
+  final paletteSettings = find.text(l10n.t(L10nKey.shortcutSettings));
+  if (paletteSettings.evaluate().isNotEmpty) {
+    await _glideAndTap(
+      tester,
+      rec,
+      ptr,
+      paletteSettings,
+      action: () async {
+        await tester.tap(paletteSettings.first);
+        await tester.pump(_kFrameStep);
+      },
+    );
+  } else {
+    ctrl.closeCommandPalette();
+    ctrl.openSettings(SettingsTab.general);
+    await tester.pump(_kFrameStep);
+    await rec.animate(10);
+  }
+  await tester.pumpAndSettle();
+
+  await _showCaption(
+    rec,
+    cap,
+    'Tune switches, sound cues, and shortcuts',
+    placement: DemoCaptionPlacement.desktopTopRight,
+  );
+  final generalTab = find.text(l10n.t(L10nKey.settingsTabGeneral));
+  if (generalTab.evaluate().isNotEmpty) {
+    await _glideAndTap(tester, rec, ptr, generalTab);
+  } else {
+    ctrl.openSettings(SettingsTab.general);
+    await rec.animate(10);
+  }
+  await rec.hold(48);
+
+  final generalSwitch = find.byType(BistreSwitch);
+  if (generalSwitch.evaluate().isNotEmpty) {
+    await _glideAndTap(tester, rec, ptr, generalSwitch.first);
+    await rec.hold(42);
+  }
+
+  final previewSoundBtn = find.text(
+    l10n.t(L10nKey.settingsDesktopNotifyPreview),
+  );
+  if (previewSoundBtn.evaluate().isNotEmpty) {
+    await tester.ensureVisible(previewSoundBtn.first);
+    await tester.pumpAndSettle();
+    await _glideAndTap(tester, rec, ptr, previewSoundBtn);
+    await rec.hold(42);
+  }
+
+  final shortcutsRow = find.byKey(
+    const ValueKey<String>('general_shortcuts_row'),
+  );
+  if (shortcutsRow.evaluate().isNotEmpty) {
+    await tester.ensureVisible(shortcutsRow.first);
+    await tester.pumpAndSettle();
+    await _glideAndTap(tester, rec, ptr, shortcutsRow);
+    await rec.hold(_kSimpleDwellFrames);
+  }
+
   await _showCaption(
     rec,
     cap,
     'Switch between Warm Sepia and Warm Dark',
     placement: DemoCaptionPlacement.desktopTopRight,
   );
-  final settingsBtn = find.text(l10n.t(L10nKey.settingsTitle));
-  if (settingsBtn.evaluate().isNotEmpty) {
-    await _glideAndTap(
-      tester,
-      rec,
-      ptr,
-      settingsBtn,
-      action: () async {
-        await tester.tap(settingsBtn.first);
-        // Skip the initial opacity=0 frame of FolioFadeSlide so zero blank frames appear.
-        await tester.pump(_kFrameStep);
-      },
-    );
-    final appearanceTab = find.text(l10n.t(L10nKey.settingsTabAppearance));
-    if (appearanceTab.evaluate().isNotEmpty) {
-      await _glideAndTap(tester, rec, ptr, appearanceTab);
-    }
+  final appearanceTab = find.text(l10n.t(L10nKey.settingsTabAppearance));
+  if (appearanceTab.evaluate().isNotEmpty) {
+    await _glideAndTap(tester, rec, ptr, appearanceTab);
   } else {
     ctrl.openSettings(SettingsTab.appearance);
-    await tester.pump(_kFrameStep);
-    await rec.animate(12);
+    await rec.animate(10);
   }
-  await rec.hold(_kSimpleDwellFrames);
+  await rec.hold(60);
 
   final themeTrigger = find.text(
     l10n.t(L10nKey.settingsAppearancePresetWarmSepia),
@@ -548,7 +799,7 @@ Future<void> _recordDesktopShowcase(
   } else {
     await _switchThemeCleanly(tester, ctrl, 'night');
   }
-  await rec.hold(_kScreenDwellFrames);
+  await rec.hold(_kSimpleDwellFrames);
 
   // Return to live chat in Warm Dark.
   final backToChat = find.text(l10n.t(L10nKey.settingsBackToChat));
@@ -564,9 +815,9 @@ Future<void> _recordDesktopShowcase(
     'Same calm typography in Warm Dark',
     placement: DemoCaptionPlacement.desktopTopRight,
   );
-  await rec.hold(_kRichContentDwellFrames);
+  await rec.hold(_kScreenDwellFrames);
 
-  // Beat 8: Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
+  // Beat 11: Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
   await _hideCaption(rec, cap);
   await _fadeOutPointer(rec, ptr, steps: 6);
   await _restoreCleanWelcomeState(
@@ -663,12 +914,30 @@ Future<void> _recordMobileShowcase(
     mobileTouch: ptr,
   );
 
-  // Beat 5: Browse history via mobile drawer and read rich technical notes.
+  // Beat 5: Mobile navigation drawer, Assistants directory, and rich technical notes.
   await _hideCaption(rec, cap);
   final sidebarToggle = find.bySemanticsLabel(l10n.t(L10nKey.sidebarToggle));
   await _touchTap(tester, rec, ptr, sidebarToggle, fadeIn: true);
   await tester.pumpAndSettle();
+  await _showCaption(
+    rec,
+    cap,
+    'Organize threads and pick specialized assistants',
+    placement: DemoCaptionPlacement.mobileAboveComposer,
+  );
   await rec.hold(48);
+
+  final assistantsTab = find.text(l10n.t(L10nKey.sidebarTabAssistant));
+  if (assistantsTab.evaluate().isNotEmpty) {
+    await _touchTap(tester, rec, ptr, assistantsTab);
+    await rec.hold(66);
+    final chatsTab = find.text(l10n.t(L10nKey.sidebarTabChat));
+    if (chatsTab.evaluate().isNotEmpty) {
+      await _touchTap(tester, rec, ptr, chatsTab);
+      await rec.hold(42);
+    }
+  }
+  await _hideCaption(rec, cap);
 
   await _touchTap(
     tester,
@@ -684,7 +953,7 @@ Future<void> _recordMobileShowcase(
     'Read equations, tables, and diagrams inline',
     placement: DemoCaptionPlacement.mobileAboveComposer,
   );
-  await rec.hold(_kScreenDwellFrames);
+  await rec.hold(_kSimpleDwellFrames);
   await _scrollFeedWithTouch(
     tester,
     rec,
@@ -694,10 +963,140 @@ Future<void> _recordMobileShowcase(
     startPoint: const Offset(205, 540),
     endPoint: const Offset(190, 230),
   );
-  await rec.hold(_kRichContentDwellFrames);
+  await rec.hold(_kScreenDwellFrames);
 
-  // Beat 6: Switch cleanly between Warm Sepia and Warm Dark themes on mobile.
+  // Beat 6: Mobile Inline Find bar -> Global Cross-Chat Search -> jump to engineering thread.
   await _hideCaption(rec, cap);
+  final overflowBtn = find.byKey(
+    const ValueKey<String>('chat_header_overflow'),
+  );
+  if (overflowBtn.evaluate().isNotEmpty) {
+    await _touchTap(tester, rec, ptr, overflowBtn, fadeIn: true);
+    await tester.pumpAndSettle();
+    final searchRow = find.text(l10n.t(L10nKey.shellHeaderSearchMessages));
+    if (searchRow.evaluate().isNotEmpty) {
+      await _touchTap(tester, rec, ptr, searchRow);
+      await tester.pumpAndSettle();
+      await _showCaption(
+        rec,
+        cap,
+        'Find inside threads or search all chats',
+        placement: DemoCaptionPlacement.mobileAboveComposer,
+      );
+      final inlineFindField = find.descendant(
+        of: find.byType(InlineFindBar),
+        matching: find.byType(EditableText),
+      );
+      if (inlineFindField.evaluate().isNotEmpty) {
+        await _typeGradually(tester, rec, inlineFindField, 'WAL');
+        await rec.hold(48);
+      }
+      final allChatsBtn = find.byKey(
+        const ValueKey<String>('inline_find_all_chats'),
+      );
+      if (allChatsBtn.evaluate().isNotEmpty) {
+        await _hideCaption(rec, cap);
+        await _touchTap(tester, rec, ptr, allChatsBtn);
+        await tester.pumpAndSettle();
+        final globalSearchField = find.descendant(
+          of: find.byType(GlobalSearchModal),
+          matching: find.byType(EditableText),
+        );
+        if (globalSearchField.evaluate().isNotEmpty) {
+          final editable = tester.widget<EditableText>(globalSearchField.first);
+          if (editable.controller.text.trim().isEmpty) {
+            await tester.tap(globalSearchField.first);
+            await tester.pump(_kFrameStep);
+            await _typeGradually(tester, rec, globalSearchField.first, 'WAL');
+          }
+        }
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
+        await rec.animate(10);
+        await _showCaption(
+          rec,
+          cap,
+          'Search across every local conversation',
+          placement: DemoCaptionPlacement.mobileAboveComposer,
+        );
+        await rec.hold(_kSimpleDwellFrames);
+        await _hideCaption(rec, cap);
+        final searchHit = find.descendant(
+          of: find.byType(GlobalSearchModal),
+          matching: find.text('Refactor SQLite WAL actor'),
+        );
+        if (searchHit.evaluate().isNotEmpty) {
+          await _touchTap(tester, rec, ptr, searchHit.first);
+          await tester.pumpAndSettle();
+        } else {
+          ctrl.closeGlobalSearch();
+        }
+      }
+    }
+  }
+  if (ctrl.searchPanelOpen) {
+    ctrl.toggleSearchPanel();
+    await rec.animate(8);
+  }
+
+  // Beat 7: Live Voice acoustic waveform & transcript overlay on mobile.
+  await ctrl.providerCatalogController.setActiveProviderAndModel(
+    'openai',
+    kTestChatModel,
+    forOpenChat: true,
+  );
+  await tester.pump(const Duration(seconds: 5));
+  await tester.pumpAndSettle();
+  await _showCaption(
+    rec,
+    cap,
+    'Talk hands-free with live voice transcripts',
+    placement: DemoCaptionPlacement.mobileTopSafe,
+  );
+  await _recordLiveVoiceBeat(tester, ctrl, gw, l10n, rec, ptr, isMobile: true);
+
+  // Beat 8: Mobile Studio Workbench (Runs, Prompt Inspector, and Files).
+  await _hideCaption(rec, cap);
+  await ctrl.refreshTodos();
+  await ctrl.libraryController.ensureLibraryLoaded();
+  if (overflowBtn.evaluate().isNotEmpty) {
+    await _touchTap(tester, rec, ptr, overflowBtn, fadeIn: true);
+    await tester.pumpAndSettle();
+    final studioRow = find.text(l10n.t(L10nKey.studioTitle));
+    if (studioRow.evaluate().isNotEmpty) {
+      await _touchTap(tester, rec, ptr, studioRow);
+      await tester.pumpAndSettle();
+    } else {
+      ctrl.openStudioPane();
+      await rec.animate(10);
+    }
+  } else {
+    ctrl.openStudioPane();
+    await rec.animate(10);
+  }
+  await _showCaption(
+    rec,
+    cap,
+    'Inspect runs, tools, prompts, and files',
+    placement: DemoCaptionPlacement.mobileAboveComposer,
+  );
+  await rec.hold(_kSimpleDwellFrames);
+
+  final filesTab = find.text(l10n.t(L10nKey.studioTabFiles));
+  if (filesTab.evaluate().isNotEmpty) {
+    await _touchTap(tester, rec, ptr, filesTab);
+    await rec.hold(_kSimpleDwellFrames);
+  }
+  await _hideCaption(rec, cap);
+  final closeStudioBtn = find.bySemanticsLabel(l10n.t(L10nKey.shellClose));
+  if (closeStudioBtn.evaluate().isNotEmpty) {
+    await _touchTap(tester, rec, ptr, closeStudioBtn);
+  } else {
+    ctrl.closeWorkbench();
+    await rec.animate(10);
+  }
+
+  // Beat 9: Mobile Settings (General switches & Warm Dark Appearance).
   await _touchTap(tester, rec, ptr, sidebarToggle);
   await tester.pumpAndSettle();
 
@@ -715,26 +1114,45 @@ Future<void> _recordMobileShowcase(
       },
     );
     await tester.pumpAndSettle();
-    await _showCaption(
-      rec,
-      cap,
-      'Switch between Warm Sepia and Warm Dark',
-      placement: DemoCaptionPlacement.mobileBottomSafe,
-    );
-    await rec.hold(_kSimpleDwellFrames);
-    await _hideCaption(rec, cap);
+
+    final generalCard = find.text(l10n.t(L10nKey.settingsTabGeneral));
+    if (generalCard.evaluate().isNotEmpty) {
+      await _touchTap(tester, rec, ptr, generalCard);
+      await tester.pumpAndSettle();
+      await _showCaption(
+        rec,
+        cap,
+        'Configure preferences and switches cleanly',
+        placement: DemoCaptionPlacement.mobileBottomSafe,
+      );
+      await rec.hold(_kSimpleDwellFrames);
+      await _hideCaption(rec, cap);
+      final backToSettingsFromGen = find.text(l10n.t(L10nKey.settingsTitle));
+      if (backToSettingsFromGen.evaluate().isNotEmpty) {
+        await _touchTap(tester, rec, ptr, backToSettingsFromGen);
+        await tester.pumpAndSettle();
+      }
+    }
 
     final appearanceCard = find.text(l10n.t(L10nKey.settingsTabAppearance));
     if (appearanceCard.evaluate().isNotEmpty) {
+      await _showCaption(
+        rec,
+        cap,
+        'Switch between Warm Sepia and Warm Dark',
+        placement: DemoCaptionPlacement.mobileBottomSafe,
+      );
+      await rec.hold(42);
+      await _hideCaption(rec, cap);
       await _touchTap(tester, rec, ptr, appearanceCard);
       await tester.pumpAndSettle();
-      await rec.hold(_kSimpleDwellFrames);
+      await rec.hold(48);
     }
   } else {
     ctrl.openSettings(SettingsTab.appearance);
     await tester.pump(_kFrameStep);
     await rec.animate(10);
-    await rec.hold(_kSimpleDwellFrames);
+    await rec.hold(60);
   }
 
   final themeTrigger = find.text(
@@ -751,14 +1169,14 @@ Future<void> _recordMobileShowcase(
   } else {
     await _switchThemeCleanly(tester, ctrl, 'night');
   }
-  await rec.hold(_kScreenDwellFrames);
+  await rec.hold(_kSimpleDwellFrames);
 
   // Step back from Appearance -> Settings root -> live chat in Warm Dark.
   await _hideCaption(rec, cap);
   final backToSettings = find.text(l10n.t(L10nKey.settingsTitle));
   if (backToSettings.evaluate().isNotEmpty) {
     await _touchTap(tester, rec, ptr, backToSettings);
-    await rec.hold(_kSimpleDwellFrames ~/ 2);
+    await rec.hold(36);
   }
   final backToChat = find.text(l10n.t(L10nKey.settingsBackToChat));
   if (backToChat.evaluate().isNotEmpty) {
@@ -775,9 +1193,9 @@ Future<void> _recordMobileShowcase(
     'Same calm typography in Warm Dark',
     placement: DemoCaptionPlacement.mobileAboveComposer,
   );
-  await rec.hold(_kRichContentDwellFrames);
+  await rec.hold(_kScreenDwellFrames);
 
-  // Beat 7: Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
+  // Beat 10: Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
   await _hideCaption(rec, cap);
   await _restoreCleanWelcomeState(
     tester,
@@ -787,6 +1205,86 @@ Future<void> _recordMobileShowcase(
     initialThreads: initialThreads,
   );
   await rec.hold(_kFinalHeroHoldFrames);
+}
+
+Future<void> _recordLiveVoiceBeat(
+  WidgetTester tester,
+  FolioController ctrl,
+  GalleryGateway gw,
+  BistreLocalizationController l10n,
+  _DemoRecorder rec,
+  DemoPointerController ptr, {
+  required bool isMobile,
+}) async {
+  final voiceBtn = find.bySemanticsLabel(l10n.t(L10nKey.composerLiveVoicePill));
+  if (voiceBtn.evaluate().isEmpty) return;
+
+  if (isMobile) {
+    await _touchTap(tester, rec, ptr, voiceBtn, fadeIn: true);
+  } else {
+    await _glideAndTap(tester, rec, ptr, voiceBtn, fadeIn: true);
+  }
+  await rec.animate(10);
+
+  final sid = ctrl.voiceController.liveVoiceSessionId ?? 'live_stub_1';
+  gw.emit(LiveVoiceStateEvent(sessionId: sid, state: 'listening'));
+  await rec.animate(12);
+
+  // Drive a natural vocal amplitude envelope across 84 frames (1.4 s) with live transcript.
+  const transcriptParts = <String>[
+    'Summarize ',
+    'the SQLite WAL ',
+    'checkpoint benchmarks',
+  ];
+  for (var i = 0; i < 84; i++) {
+    if (i == 10) {
+      gw.emit(
+        LiveVoiceTranscriptEvent(
+          sessionId: sid,
+          role: 'user',
+          text: transcriptParts[0],
+          isFinal: false,
+        ),
+      );
+    } else if (i == 32) {
+      gw.emit(
+        LiveVoiceTranscriptEvent(
+          sessionId: sid,
+          role: 'user',
+          text: transcriptParts[1],
+          isFinal: false,
+        ),
+      );
+    } else if (i == 56) {
+      gw.emit(
+        LiveVoiceTranscriptEvent(
+          sessionId: sid,
+          role: 'user',
+          text: transcriptParts[2],
+          isFinal: false,
+        ),
+      );
+    }
+    final t = i / 84.0;
+    final env = math.sin(t * math.pi);
+    final wave = 0.25 + 0.65 * env * (0.55 + 0.45 * math.sin(i * 0.42).abs());
+    ctrl.voiceController.voiceAmplitudeNotifier.value = wave.clamp(0.0, 1.0);
+    await rec.captureFrame();
+  }
+  ctrl.voiceController.voiceAmplitudeNotifier.value = 0.08;
+  await rec.hold(42);
+
+  final endLiveBtn = find.bySemanticsLabel(l10n.t(L10nKey.voicePillEndLive));
+  if (endLiveBtn.evaluate().isNotEmpty) {
+    if (isMobile) {
+      await _touchTap(tester, rec, ptr, endLiveBtn);
+    } else {
+      await _glideAndTap(tester, rec, ptr, endLiveBtn);
+    }
+  } else {
+    await ctrl.voiceController.stopLiveVoice();
+    await rec.animate(10);
+  }
 }
 
 Future<void> _showCaption(
@@ -826,13 +1324,24 @@ Future<void> _restoreCleanWelcomeState(
   required List<EngineThread> initialThreads,
 }) async {
   FocusManager.instance.primaryFocus?.unfocus();
+  if (ctrl.workbenchOpen) ctrl.closeWorkbench();
+  if (ctrl.searchPanelOpen) ctrl.toggleSearchPanel();
+  ctrl.closeGlobalSearch();
+  ctrl.closeCommandPalette();
+  await ctrl.voiceController.stopLiveVoice();
   await _switchThemeCleanly(tester, ctrl, 'day');
   gw.nodes.removeWhere((n) => n.threadId == welcomeThreadId);
   gw.threads
     ..clear()
     ..addAll(initialThreads);
+  await ctrl.assistantCatalogController.selectAssistant('default_assistant');
   await ctrl.threadController.selectThread(welcomeThreadId);
   await ctrl.threadController.renameThread(welcomeThreadId, 'New chat');
+  gw.threads
+    ..clear()
+    ..addAll(initialThreads);
+  ctrl.threadStore.threads = List<EngineThread>.of(initialThreads);
+  ctrl.threadStore.notify();
   await ctrl.providerCatalogController.setActiveProviderAndModel(
     'openai',
     kTestChatModel,

@@ -196,8 +196,8 @@ class FrameDiscoveryAndSourceAuditTests(unittest.TestCase):
 
             with mock.patch.object(mod, "_run_tool", side_effect=fake_run_step):
                 final_crf, size_bytes = mod.encode_mp4(frames, out_mp4, max_bytes=1024)
-            self.assertEqual(seen_crfs, ["1", "4", "8"])
-            self.assertEqual(final_crf, 8)
+            self.assertEqual(seen_crfs, ["1", "4", "6"])
+            self.assertEqual(final_crf, 6)
             self.assertEqual(size_bytes, 512)
 
             exhausted_crfs: list[str] = []
@@ -212,8 +212,8 @@ class FrameDiscoveryAndSourceAuditTests(unittest.TestCase):
             with mock.patch.object(mod, "_run_tool", side_effect=fake_run_over):
                 with self.assertRaises(mod.DemoMp4Error) as ctx:
                     mod.encode_mp4(frames, out_mp4, max_bytes=1024)
-            self.assertEqual(exhausted_crfs, ["1", "4", "8", "10"])
-            self.assertIn("CRF 10", str(ctx.exception))
+            self.assertEqual(exhausted_crfs, [str(c) for c in mod.CRF_LADDER])
+            self.assertIn(f"CRF {mod.CRF_LADDER[-1]}", str(ctx.exception))
             self.assertIn("exceeding cap", str(ctx.exception))
 
 

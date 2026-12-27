@@ -32,7 +32,7 @@ except ImportError:
 
 MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
 DEFAULT_CRF = 1
-CRF_LADDER: tuple[int, ...] = (1, 4, 8, 10)
+CRF_LADDER: tuple[int, ...] = (1, 4, 6, 8, 10, 12, 14, 16)
 TARGET_PROFILE = "high"
 TARGET_LEVEL = "4.2"
 MAX_H264_LEVEL = 42
