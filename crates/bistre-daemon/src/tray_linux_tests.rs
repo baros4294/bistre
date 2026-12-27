@@ -117,7 +117,9 @@ async fn attach_duplex_client(
 ) -> Result<(tokio::io::DuplexStream, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
     let (mut client, server) = tokio::io::duplex(4096);
     let (eng, apps) = (Arc::clone(&rt.engine), Arc::clone(&rt.apps));
-    let task = tokio::spawn(async move { serve_ipc_connection(eng.as_ref(), server, &apps).await });
+    let task = bistre_core::task_spawn::spawn_erased(async move {
+        serve_ipc_connection(eng.as_ref(), server, &apps).await;
+    });
     subscribe_on(&mut client).await?;
     assert!(rt.apps.any());
     Ok((client, task))
@@ -338,7 +340,7 @@ async fn wire_sni_tray_handles_activate_menu_and_watcher() -> TestResult {
     let (client, attach_task) = attach_duplex_client(&runtime).await?;
 
     let (client_stream, mut server) = tokio::net::UnixStream::pair()?;
-    let server_task = tokio::spawn(async move {
+    let server_task = bistre_core::task_spawn::spawn_erased_value(async move {
         let mut buf = [0_u8; 1024];
         let mut acc = Vec::new();
         while !acc.ends_with(b"\r\n") {

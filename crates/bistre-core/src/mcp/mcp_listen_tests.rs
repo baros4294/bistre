@@ -137,7 +137,7 @@ async fn change_debouncer_coalesces_burst_within_window() {
     let (tx, rx) = tokio::sync::mpsc::channel(16);
     let fires = Arc::new(AtomicUsize::new(0));
     let fires_bg = Arc::clone(&fires);
-    let handle = tokio::spawn(run_change_debouncer(
+    let handle = crate::task_spawn::spawn_erased(run_change_debouncer(
         rx,
         LIST_CHANGED_DEBOUNCE,
         LIST_CHANGED_MAX_WAIT,

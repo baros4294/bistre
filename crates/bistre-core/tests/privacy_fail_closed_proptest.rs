@@ -351,7 +351,7 @@ async fn startup_drain_deletes_due_remote_files() -> TestResult {
     let seen_paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let seen_server = Arc::clone(&seen_paths);
 
-    let server_task = tokio::spawn(async move {
+    let server_task = bistre_core::task_spawn::spawn_erased(async move {
         for _ in 0..2 {
             let Ok((mut sock, _)) = listener.accept().await else {
                 break;

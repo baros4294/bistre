@@ -59,7 +59,7 @@ impl ContainedChild {
         #[cfg(windows)]
         {
             let child = Arc::clone(&self.inner);
-            tokio::task::spawn_blocking(move || child.wait_blocking())
+            crate::task_spawn::spawn_blocking_erased(move || child.wait_blocking())
                 .await
                 .map_err(|_| std::io::Error::other("windows child wait task aborted"))?
         }

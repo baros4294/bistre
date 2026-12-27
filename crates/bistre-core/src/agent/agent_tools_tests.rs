@@ -312,7 +312,7 @@ async fn end_to_end_agentic_tool_loop_reads_file_and_handles_approval_deny()
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
 
-    let server = tokio::spawn(async move {
+    let server = crate::task_spawn::spawn_erased(async move {
         for _ in 0..4 {
             let Ok((mut sock, _)) = listener.accept().await else {
                 break;

@@ -119,7 +119,7 @@ pub(crate) fn keep_listening(
             tracing::warn!(server = %server.id, "too many mcp listen streams; not listening");
             continue;
         }
-        let task = tokio::spawn(listen_loop(
+        let task = crate::task_spawn::spawn_erased(listen_loop(
             Arc::clone(storage),
             Arc::clone(vault),
             transport.clone(),
@@ -217,7 +217,7 @@ async fn listen_loop(
     let current_bearer = Arc::new(Mutex::new(bearer));
     let (change_tx, change_rx) = tokio::sync::mpsc::channel(DEBOUNCE_QUEUE);
     let _debouncer = CancelBridgeGuard(Some(
-        tokio::spawn(run_change_debouncer(
+        crate::task_spawn::spawn_erased(run_change_debouncer(
             change_rx,
             LIST_CHANGED_DEBOUNCE,
             LIST_CHANGED_MAX_WAIT,

@@ -35,13 +35,14 @@ use std::time::{Duration, Instant};
 
 use bistre_core::ipc_client::daemon_ipc_endpoint;
 use bistre_core::power::PowerGuardBackend;
+use bistre_core::task_spawn::{ErasedJoinHandle, spawn_blocking_erased, spawn_erased};
 use bistre_core::{InProcessEngine, daemon_launch::WriterLock, daemon_serve::AttachedApps};
 use bistre_protocol::{BistreResult, SystemPowerEvent, ensure_private_dir};
 use cli::{DaemonCli, cli_fail, cli_out, parse_cli, seed_synthetic_chats};
 use housekeeping::spawn_housekeeping_task;
 use ipc_server::{IPC_DRAIN_GRACE, spawn_ipc_server_task, stop_running_daemon};
 use tokio::sync::watch;
-use tokio::task::{JoinHandle, spawn_blocking};
+use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 /// Shared deadline-aware shutdown budget distinguishing urgent Windows session logoff
@@ -87,12 +88,12 @@ impl ShutdownBudget {
 fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> JoinHandle<()> {
     use tokio::sync::broadcast::error::RecvError;
     let mut power_rx = engine.power_coordinator().subscribe();
-    tokio::spawn(async move {
+    spawn_erased(async move {
         loop {
             match power_rx.recv().await {
                 Ok(evt) => {
                     let eng = Arc::clone(&engine);
-                    let res = spawn_blocking(move || eng.reconcile_power_event(evt)).await;
+                    let res = spawn_blocking_erased(move || eng.reconcile_power_event(evt)).await;
                     if !matches!(res, Ok(Ok(_))) {
                         tracing::warn!(?res, "power event failed");
                     }
@@ -208,7 +209,7 @@ async fn run_main() -> Result<ExitCode, ExitCode> {
     let (lock, engine) = bootstrap_daemon(&cli.data_dir).await?;
     if cli.seed_synthetic > 0 {
         let (eng, count) = (Arc::clone(&engine), cli.seed_synthetic);
-        let seeded = spawn_blocking(move || seed_synthetic_chats(&eng, count)).await;
+        let seeded = spawn_blocking_erased(move || seed_synthetic_chats(&eng, count)).await;
         shutdown_unlock(&engine, lock).await;
         if matches!(seeded, Ok(Ok(()))) {
             return Ok(ExitCode::SUCCESS);
@@ -249,7 +250,7 @@ async fn spawn_resident_tasks(
         return Err(ExitCode::FAILURE);
     }
     let eng_resume = Arc::clone(engine);
-    drop(spawn_blocking(move || {
+    drop(spawn_blocking_erased(move || {
         if let Err(err) = eng_resume.reconcile_power_event(SystemPowerEvent::DidResume) {
             tracing::warn!(key = err.key.as_key(), "startup resume failed");
         }
@@ -340,7 +341,7 @@ async fn run_resident(cli: DaemonCli, lock: WriterLock, engine: Arc<InProcessEng
 
 struct ResidentTasks {
     ipc_stop_tx: watch::Sender<Option<ShutdownBudget>>,
-    ipc_task: JoinHandle<BistreResult<()>>,
+    ipc_task: ErasedJoinHandle<BistreResult<()>>,
     idle_task: JoinHandle<()>,
     power_task: JoinHandle<()>,
     #[cfg(unix)]
@@ -438,7 +439,7 @@ mod tests {
     fn daemon_runtime_bounds_workers_blocking_pool() -> std::io::Result<()> {
         assert_eq!(DAEMON_RUNTIME_LIMITS, (2, 8, Duration::from_secs(2)));
         let rt = build_daemon_runtime()?;
-        let val = rt.block_on(async { spawn_blocking(|| 42_u32).await });
+        let val = rt.block_on(async { spawn_blocking_erased(|| 42_u32).await });
         assert!(matches!(val, Ok(42)));
         Ok(())
     }

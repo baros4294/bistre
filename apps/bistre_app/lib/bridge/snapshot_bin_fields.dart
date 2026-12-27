@@ -138,64 +138,64 @@ EngineSettings readSettingsBin(BinReader r) => EngineSettings(
   maskWindowTitleAndNotifications: r.readBool(),
 );
 
+EngineProvider readProviderBin(BinReader r) => EngineProvider(
+  id: r.readString(),
+  name: r.readString(),
+  dialect: _readDialect(r),
+  baseUrl: r.readString(),
+  defaultModel: r.readString(),
+  keyHint: r.readString(),
+  hasApiKey: r.readBool(),
+  isEnabled: r.readBool(),
+  isBuiltin: r.readBool(),
+  useServerStateCache: r.readBool(),
+  iconSlug: r.readString(),
+  customIconPath: r.readString(),
+  createdAtMs: r.readI64(),
+  updatedAtMs: r.readI64(),
+  isLocal: r.readBool(),
+  requiresApiKey: r.readBool(),
+);
+
 List<EngineProvider> readProvidersBin(BinReader r) {
   final n = r.readLen();
   if (n == 0) return const <EngineProvider>[];
   return List<EngineProvider>.generate(
     n,
-    (_) => EngineProvider(
-      id: r.readString(),
-      name: r.readString(),
-      dialect: _readDialect(r),
-      baseUrl: r.readString(),
-      defaultModel: r.readString(),
-      keyHint: r.readString(),
-      hasApiKey: r.readBool(),
-      isEnabled: r.readBool(),
-      isBuiltin: r.readBool(),
-      useServerStateCache: r.readBool(),
-      iconSlug: r.readString(),
-      customIconPath: r.readString(),
-      createdAtMs: r.readI64(),
-      updatedAtMs: r.readI64(),
-      isLocal: r.readBool(),
-      requiresApiKey: r.readBool(),
-    ),
+    (_) => readProviderBin(r),
     growable: false,
   );
 }
+
+EngineAssistant readAssistantBin(BinReader r) => EngineAssistant(
+  id: r.readString(),
+  name: r.readString(),
+  roleSubtitle: r.readString(),
+  systemPrompt: r.readString(),
+  defaultMode: readThreadMode(r),
+  badgeCode: r.readString(),
+  iconSlug: r.readString(),
+  defaultProviderId: r.readString(),
+  defaultModelId: r.readString(),
+  temperatureMilli: r.readOptU32(),
+  maxOutputTokens: r.readOptU32(),
+  topPMilli: r.readOptU32(),
+  isBuiltin: r.readBool(),
+  createdAtMs: r.readI64(),
+);
 
 List<EngineAssistant> readAssistantsBin(BinReader r) {
   final n = r.readLen();
   if (n == 0) return const <EngineAssistant>[];
   return List<EngineAssistant>.generate(
     n,
-    (_) => EngineAssistant(
-      id: r.readString(),
-      name: r.readString(),
-      roleSubtitle: r.readString(),
-      systemPrompt: r.readString(),
-      defaultMode: readThreadMode(r),
-      badgeCode: r.readString(),
-      iconSlug: r.readString(),
-      defaultProviderId: r.readString(),
-      defaultModelId: r.readString(),
-      temperatureMilli: r.readOptU32(),
-      maxOutputTokens: r.readOptU32(),
-      topPMilli: r.readOptU32(),
-      isBuiltin: r.readBool(),
-      createdAtMs: r.readI64(),
-    ),
+    (_) => readAssistantBin(r),
     growable: false,
   );
 }
 
-List<EngineSteeringMessage> readSteeringBin(BinReader r) {
-  final n = r.readLen();
-  if (n == 0) return const <EngineSteeringMessage>[];
-  return List<EngineSteeringMessage>.generate(
-    n,
-    (_) => EngineSteeringMessage(
+EngineSteeringMessage readSteeringMessageBin(BinReader r) =>
+    EngineSteeringMessage(
       id: r.readString(),
       threadId: r.readString(),
       runId: r.readOptString(),
@@ -204,7 +204,14 @@ List<EngineSteeringMessage> readSteeringBin(BinReader r) {
       status: r.readString(),
       lane: _readSteeringLane(r),
       createdAtMs: r.readI64(),
-    ),
+    );
+
+List<EngineSteeringMessage> readSteeringBin(BinReader r) {
+  final n = r.readLen();
+  if (n == 0) return const <EngineSteeringMessage>[];
+  return List<EngineSteeringMessage>.generate(
+    n,
+    (_) => readSteeringMessageBin(r),
     growable: false,
   );
 }
@@ -278,25 +285,27 @@ List<EngineTodoItemRecord> readTodosBin(BinReader r) {
   }, growable: false);
 }
 
+EngineBackgroundTask readBackgroundTaskBin(BinReader r) => EngineBackgroundTask(
+  id: r.readString(),
+  threadId: r.readString(),
+  runId: r.readOptString(),
+  label: r.readString(),
+  command: r.readString(),
+  status: _readBackgroundTaskStatus(r),
+  isDaemon: r.readBool(),
+  exitCode: r.readOptI32(),
+  outputTail: r.readString(),
+  outputOverflowPath: r.readOptString(),
+  startedAtMs: r.readI64(),
+  finishedAtMs: r.readOptI64(),
+);
+
 List<EngineBackgroundTask> readBackgroundTasksBin(BinReader r) {
   final n = r.readLen();
   if (n == 0) return const <EngineBackgroundTask>[];
   return List<EngineBackgroundTask>.generate(
     n,
-    (_) => EngineBackgroundTask(
-      id: r.readString(),
-      threadId: r.readString(),
-      runId: r.readOptString(),
-      label: r.readString(),
-      command: r.readString(),
-      status: _readBackgroundTaskStatus(r),
-      isDaemon: r.readBool(),
-      exitCode: r.readOptI32(),
-      outputTail: r.readString(),
-      outputOverflowPath: r.readOptString(),
-      startedAtMs: r.readI64(),
-      finishedAtMs: r.readOptI64(),
-    ),
+    (_) => readBackgroundTaskBin(r),
     growable: false,
   );
 }
@@ -355,20 +364,22 @@ List<EngineChatFile> readChatFilesBin(BinReader r) {
   );
 }
 
+EngineThreadSummary readThreadSummaryBin(BinReader r) => EngineThreadSummary(
+  threadId: r.readString(),
+  totalNodes: r.readU64(),
+  userTurns: r.readU64(),
+  assistantTurns: r.readU64(),
+  pinnedCount: r.readU64(),
+  totalInputTokens: r.readU64(),
+  totalOutputTokens: r.readU64(),
+  settledCostMicros: r.readI64(),
+  historyRev: r.readI64(),
+);
+
 EngineThreadSummary? readOptThreadSummaryBin(BinReader r) =>
     switch (r.readU8()) {
       0 => null,
-      1 => EngineThreadSummary(
-        threadId: r.readString(),
-        totalNodes: r.readU64(),
-        userTurns: r.readU64(),
-        assistantTurns: r.readU64(),
-        pinnedCount: r.readU64(),
-        totalInputTokens: r.readU64(),
-        totalOutputTokens: r.readU64(),
-        settledCostMicros: r.readI64(),
-        historyRev: r.readI64(),
-      ),
+      1 => readThreadSummaryBin(r),
       _ => throw const FormatException('binary_opt_summary_tag'),
     };
 

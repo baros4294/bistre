@@ -3,7 +3,9 @@ import 'dart:typed_data';
 
 import '../platform/vault_key_host.dart';
 import 'api.dart' as frb;
+import 'engine_catalog_rpc.dart';
 import 'engine_records.dart';
+import 'record_bin.dart';
 
 /// Runtime vault unlock and confirmed archive/reset gateway surface.
 abstract interface class EngineVaultGateway {
@@ -20,13 +22,22 @@ mixin FrbVaultRpcMixin implements EngineVaultGateway {
     final keyResult = await (preloadedKey ?? obtainAndroidVaultKey());
     final key = keyResult is AndroidVaultKeyReady ? keyResult.bytes : null;
     try {
-      final raw = jsonDecode(
-        await frb.initRuntime(dataDir: dataDir, vaultKey: key),
-      ) as Map<String, Object?>;
+      await frb.initRuntime(dataDir: dataDir, vaultKey: key);
+      final health = await frbRpcBin('health', decodeHealthBin);
       if (keyResult is AndroidVaultKeyFailure) {
-        raw['vault_detail'] = keyResult.diagnosticDetail;
+        return EngineHealth(
+          coreVersion: health.coreVersion,
+          schemaVersion: health.schemaVersion,
+          walModeActive: health.walModeActive,
+          threadCount: health.threadCount,
+          nodeCount: health.nodeCount,
+          activeRuns: health.activeRuns,
+          statusKey: health.statusKey,
+          vaultState: health.vaultState,
+          vaultDetail: keyResult.diagnosticDetail,
+        );
       }
-      return EngineHealth.fromJson(raw);
+      return health;
     } finally {
       wipeVaultKeyBytes(key);
     }

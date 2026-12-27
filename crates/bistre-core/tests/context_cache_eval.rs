@@ -26,7 +26,7 @@ async fn spawn_scripted_http(
     let addr = listener.local_addr()?;
     let captured: Arc<Mutex<Vec<CapturedReq>>> = Arc::new(Mutex::new(Vec::new()));
     let cap_clone = Arc::clone(&captured);
-    tokio::spawn(async move {
+    bistre_core::task_spawn::spawn_erased(async move {
         for (status, content_type, resp_body) in responses {
             let Ok((mut sock, _)) = listener.accept().await else {
                 break;

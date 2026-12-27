@@ -10,6 +10,7 @@ enum InkTextRole {
   bodyCompact,
   labelStrong,
   captionMeta,
+  sectionEyebrow,
   codeBlock,
   kbdKey,
 }
@@ -26,7 +27,7 @@ TextStyle resolveInkTextStyle(
   final baseColor =
       color ??
       switch (role) {
-        InkTextRole.captionMeta => theme.inkMuted,
+        InkTextRole.captionMeta || InkTextRole.sectionEyebrow => theme.inkMuted,
         InkTextRole.labelStrong => theme.inkSecondary,
         _ => theme.inkPrimary,
       };
@@ -72,6 +73,17 @@ TextStyle resolveInkTextStyle(
       config: theme.typography,
       tabularFigures: tabularFigures,
     ),
+    InkTextRole.sectionEyebrow =>
+      BistreTypography.captionMeta(
+        baseColor,
+        config: theme.typography,
+        tabularFigures: tabularFigures,
+      ).copyWith(
+        fontSize: (theme.typography.baseFontSizePx * 0.72).clamp(10.0, 12.0),
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.75,
+        fontFeatures: const <FontFeature>[FontFeature.enable('smcp')],
+      ),
     InkTextRole.codeBlock => BistreTypography.codeBlock(
       baseColor,
       config: theme.typography,

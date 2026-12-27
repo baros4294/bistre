@@ -233,13 +233,10 @@ void main() {
   });
 
   group('EngineSettings privacy masking bridge field', () {
-    test('defaults maskWindowTitleAndNotifications to false, round-trips JSON, and checks equality', () {
+    test('defaults maskWindowTitleAndNotifications to false, serializes toJson, and checks equality', () {
       const defaults = EngineSettings();
       expect(defaults.maskWindowTitleAndNotifications, isFalse);
       expect(defaults.toJson()['mask_window_title_and_notifications'], isFalse);
-
-      final fromEmpty = EngineSettings.fromJson(const <String, Object?>{});
-      expect(fromEmpty.maskWindowTitleAndNotifications, isFalse);
 
       final masked = defaults.copyWith(maskWindowTitleAndNotifications: true);
       expect(masked.maskWindowTitleAndNotifications, isTrue);
@@ -247,10 +244,9 @@ void main() {
 
       final json = masked.toJson();
       expect(json['mask_window_title_and_notifications'], isTrue);
-      final decoded = EngineSettings.fromJson(json);
-      expect(decoded.maskWindowTitleAndNotifications, isTrue);
-      expect(decoded, equals(masked));
-      expect(decoded.hashCode, equals(masked.hashCode));
+      const sameMasked = EngineSettings(maskWindowTitleAndNotifications: true);
+      expect(sameMasked, equals(masked));
+      expect(sameMasked.hashCode, equals(masked.hashCode));
 
       final withDisabled = masked.copyWith(
         disabledThinkingLevels: const <String>['low', 'max'],

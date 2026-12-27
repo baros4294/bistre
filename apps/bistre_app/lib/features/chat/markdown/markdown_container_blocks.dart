@@ -50,7 +50,10 @@ Widget buildMarkdownBlockQuote(
         spacing: 6,
         children: [
           if (calloutKey != null)
-            InkText.label(l10n?.t(calloutKey) ?? calloutKey.key, color: accent),
+            InkText.label(
+              l10n?.t(calloutKey) ?? calloutKey.name,
+              color: accent,
+            ),
           for (final child in blocks)
             if (blockBuilder(context, theme, l10n, child, quoteStyle, gap: gap)
                 case final w?)
@@ -160,7 +163,7 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     final l10n = BistreLocalizations.maybeOf(context);
     final summary = widget.summary.isEmpty
         ? (l10n?.t(L10nKey.chatDetailsDefaultSummary) ??
-              L10nKey.chatDetailsDefaultSummary.key)
+              L10nKey.chatDetailsDefaultSummary.name)
         : widget.summary;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -105,7 +105,8 @@ class _BootFailedPageState extends State<BootFailedPage> {
         l10n = BistreLocalizations.of(context),
         diagKey = widget.diagnosticKey ?? '',
         dir = widget.bootDataDir?.trim() ?? '';
-    final detail = diagKey.isNotEmpty && diagKey != L10nKey.bootFailed.key
+    final detail =
+        diagKey.isNotEmpty && L10nKey.tryFromKey(diagKey) != L10nKey.bootFailed
         ? (l10n.hasKey(diagKey) ? l10n.tRawKey(diagKey) : diagKey)
         : null;
     final isDesktop =

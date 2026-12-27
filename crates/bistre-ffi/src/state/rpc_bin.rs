@@ -25,6 +25,42 @@ pub(super) fn is_rpc_bin_method(method: &str) -> bool {
             | "list_nodes_window"
             | "list_nodes_window_around"
             | "list_pinned_nodes"
+            | "health"
+            | "load_settings"
+            | "save_settings"
+            | "import_settings_json"
+            | "reset_user_settings"
+            | "get_default_models"
+            | "list_providers"
+            | "create_provider"
+            | "update_provider"
+            | "set_provider_api_key"
+            | "clear_provider_api_key"
+            | "list_assistants"
+            | "create_assistant"
+            | "update_assistant"
+            | "create_thread"
+            | "update_thread"
+            | "fork_thread"
+            | "generate_thread_title"
+            | "list_thread_summary"
+            | "append_node"
+            | "send_and_stream_reply"
+            | "send_and_stream_reply_with_attachments"
+            | "send_and_stream_reply_with_context"
+            | "edit_user_node_and_stream"
+            | "edit_reply"
+            | "translate_node"
+            | "enqueue_steering"
+            | "list_pending_steering"
+            | "promote_steering"
+            | "take_steering_message"
+            | "list_checkpoints"
+            | "list_todos_for_branch"
+            | "list_background_tasks"
+            | "get_background_task_output"
+            | "get_thread_goal"
+            | "set_thread_goal"
     )
 }
 
@@ -36,6 +72,56 @@ fn encode_bin_slice<T>(
     let mut out = Vec::new();
     encode(items, &mut out)?;
     Ok(out)
+}
+
+#[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+fn extract_record_payload(
+    method: &str,
+    payload: bistre_protocol::BinaryRpcPayload,
+) -> Option<Vec<u8>> {
+    use bistre_protocol::BinaryRpcPayload as P;
+    match (method, payload) {
+        ("health", P::HealthBytes(b))
+        | (
+            "load_settings" | "save_settings" | "import_settings_json" | "reset_user_settings",
+            P::SettingsBytes(b),
+        )
+        | ("get_default_models", P::DefaultModelsBytes(b))
+        | ("list_providers", P::ProvidersBytes(b))
+        | (
+            "create_provider"
+            | "update_provider"
+            | "set_provider_api_key"
+            | "clear_provider_api_key",
+            P::ProviderBytes(b),
+        )
+        | ("list_assistants", P::AssistantsBytes(b))
+        | ("create_assistant" | "update_assistant", P::AssistantBytes(b))
+        | (
+            "create_thread" | "update_thread" | "fork_thread" | "generate_thread_title",
+            P::ThreadBytes(b),
+        )
+        | ("list_thread_summary", P::ThreadNodeSummaryBytes(b))
+        | (
+            "append_node"
+            | "send_and_stream_reply"
+            | "send_and_stream_reply_with_attachments"
+            | "send_and_stream_reply_with_context"
+            | "edit_user_node_and_stream"
+            | "edit_reply"
+            | "translate_node",
+            P::ProjectedNodeBytes(b),
+        )
+        | ("enqueue_steering", P::SteeringMessageBytes(b))
+        | ("list_pending_steering", P::SteeringMessagesBytes(b))
+        | ("promote_steering" | "take_steering_message", P::OptSteeringMessageBytes(b))
+        | ("list_checkpoints", P::CheckpointsBytes(b))
+        | ("list_todos_for_branch", P::TodosBytes(b))
+        | ("list_background_tasks", P::BackgroundTasksBytes(b))
+        | ("get_background_task_output", P::OptBackgroundTaskBytes(b))
+        | ("get_thread_goal" | "set_thread_goal", P::OptGoalBytes(b)) => Some(b),
+        _ => None,
+    }
 }
 
 #[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
@@ -79,7 +165,14 @@ pub(super) fn extract_rpc_bin_payload(
             }
             Ok(bytes)
         }
-        (m, _) if is_rpc_bin_method(m) => Err(BistreError::with_detail(
+        (m, Some(other)) => extract_record_payload(m, other).ok_or_else(|| {
+            if is_rpc_bin_method(m) {
+                BistreError::with_detail(DiagnosticKey::InternalError, "rpc_bin_payload_mismatch")
+            } else {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_bin_method")
+            }
+        }),
+        (m, None) if is_rpc_bin_method(m) => Err(BistreError::with_detail(
             DiagnosticKey::InternalError,
             "rpc_bin_payload_mismatch",
         )),
@@ -188,9 +281,12 @@ pub(super) async fn dispatch_in_process_rpc_bin(
             let nodes = client.list_pinned_nodes(thread_id).await?;
             encode_bin_slice(&nodes, bistre_protocol::encode_projected_nodes)
         }
-        _ => Err(BistreError::with_detail(
-            DiagnosticKey::InvalidInput,
-            "rpc_bin_method",
-        )),
+        _ => match bistre_core::try_dispatch_binary_record_rpc(client, method, params_json).await {
+            Some(res) => res.map(bistre_protocol::BinaryRpcPayload::into_bytes),
+            None => Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "rpc_bin_method",
+            )),
+        },
     }
 }

@@ -293,7 +293,7 @@ async fn stop_interrupts_a_request_waiting_for_its_first_token() -> TestResult {
     );
     let cancel = Arc::new(AtomicStopSignal::new());
     let stopper = Arc::clone(&cancel);
-    tokio::spawn(async move {
+    crate::task_spawn::spawn_erased(async move {
         tokio::time::sleep(Duration::from_millis(150)).await;
         trigger_cancel(&stopper);
     });
@@ -1084,7 +1084,7 @@ async fn spawn_delayed_http_server(
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
-    let handle = tokio::spawn(async move {
+    let handle = crate::task_spawn::spawn_erased(async move {
         let Ok((mut sock, _)) = listener.accept().await else {
             return;
         };

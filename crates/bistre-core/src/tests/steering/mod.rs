@@ -72,10 +72,10 @@ fn spawn_steering_sse_server(
     listener: TcpListener,
     turn0_tx: tokio::sync::oneshot::Sender<()>,
     queued_rx: tokio::sync::oneshot::Receiver<()>,
-) -> tokio::task::JoinHandle<Vec<String>> {
+) -> crate::task_spawn::ErasedJoinHandle<Vec<String>> {
     let mut turn0_tx = Some(turn0_tx);
     let mut queued_rx = Some(queued_rx);
-    tokio::spawn(async move {
+    crate::task_spawn::spawn_erased_value(async move {
         let mut req_bodies = Vec::new();
         for turn in 0..3 {
             let Ok((mut socket, _)) = listener.accept().await else {

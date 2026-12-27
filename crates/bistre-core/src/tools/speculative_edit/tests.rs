@@ -307,7 +307,7 @@ async fn cancellation_during_verification_rolls_back_cleanly() -> TestResult {
     let env = setup_env()?;
     let cancel = CancellationToken::new();
     let cancel_clone = cancel.clone();
-    tokio::spawn(async move {
+    crate::task_spawn::spawn_erased(async move {
         tokio::time::sleep(std::time::Duration::from_millis(120)).await;
         cancel_clone.cancel();
     });
@@ -624,7 +624,7 @@ async fn tokio_abort_during_verification_triggers_drop_guard_rollback() -> TestR
             { "command": sleep_check_cmd(), "timeout_secs": 10 }
         ]
     });
-    let handle = tokio::spawn(async move {
+    let handle = crate::task_spawn::spawn_erased_value(async move {
         let cancel = CancellationToken::new();
         run_speculative_edit(
             &storage,

@@ -15,7 +15,9 @@ async fn accept_backoff_cancels_on_stop_signal() {
     let (stop_tx, mut stop_rx) = watch::channel(None);
     let mut backoff = AcceptBackoff { failures: 5 };
     let started = Instant::now();
-    let handle = tokio::spawn(async move { backoff.wait_or_stop(&mut stop_rx).await });
+    let handle = bistre_core::task_spawn::spawn_erased_value(async move {
+        backoff.wait_or_stop(&mut stop_rx).await
+    });
     tokio::time::sleep(Duration::from_millis(20)).await;
     stop_tx.send_replace(Some(crate::ShutdownBudget::normal()));
     let continued = handle.await.is_ok_and(|v| v);

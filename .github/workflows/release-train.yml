@@ -77,6 +77,8 @@ jobs:
       - name: Build bistre-tool on cache miss
         if: steps.tool-bin-cache.outputs.cache-hit != 'true'
         shell: bash
+        env:
+          RUST_VERSION: ${{ steps.toolchain.outputs.rust_version }}
         run: |
           set -euo pipefail
           bash .github/scripts/install-rust.sh

@@ -12,6 +12,7 @@ import 'engine_harness_records.dart';
 import 'engine_records.dart';
 import 'frb_harness_rpc_mixin.dart';
 import 'frb_thread_rpc_mixin.dart';
+import 'record_bin.dart';
 import 'snapshot_bin.dart';
 import 'vault_rpc_mixin.dart';
 
@@ -43,9 +44,9 @@ class FrbBistreEngineGateway
   bool _libInitialized = false;
 
   Future<EngineProvider> _provider(String m, [List<Object?> p = const []]) =>
-      frbRpcObj(m, EngineProvider.fromJson, p);
+      frbRpcBin(m, decodeProviderBin, p);
   Future<EngineSettings> _settings(String m, [List<Object?> p = const []]) =>
-      frbRpcObj(m, EngineSettings.fromJson, p);
+      frbRpcBin(m, decodeSettingsBin, p);
 
   @override
   Future<EngineHealth> init(String dataDir) async {
@@ -103,15 +104,14 @@ class FrbBistreEngineGateway
     request.toJson(),
   ]);
   @override
-  Future<EngineHealth> getHealth() =>
-      frbRpcObj('health', EngineHealth.fromJson);
+  Future<EngineHealth> getHealth() => frbRpcBin('health', decodeHealthBin);
   @override
   Future<EngineStorageStats> getStorageStats() =>
       frbRpcObj('storage_stats', EngineStorageStats.fromJson);
 
   @override
   Future<List<EngineProvider>> listProviders() =>
-      frbRpcList('list_providers', EngineProvider.fromJson);
+      frbRpcBin('list_providers', decodeProvidersBin);
   @override
   Future<EngineProvider> createProvider({
     required String name,
@@ -187,7 +187,7 @@ class FrbBistreEngineGateway
 
   @override
   Future<List<EngineAssistant>> listAssistants() =>
-      frbRpcList('list_assistants', EngineAssistant.fromJson);
+      frbRpcBin('list_assistants', decodeAssistantsBin);
   @override
   Future<EngineAssistant> createAssistant({
     required String name,
@@ -195,7 +195,7 @@ class FrbBistreEngineGateway
     required String systemPrompt,
     required String defaultMode,
     required String badgeCode,
-  }) => frbRpcObj('create_assistant', EngineAssistant.fromJson, [
+  }) => frbRpcBin('create_assistant', decodeAssistantBin, [
     name,
     roleSubtitle,
     systemPrompt,
@@ -219,7 +219,7 @@ class FrbBistreEngineGateway
     bool clearMaxOutputTokens = false,
     int? topPMilli,
     bool clearTopP = false,
-  }) => frbRpcObj('update_assistant', EngineAssistant.fromJson, [
+  }) => frbRpcBin('update_assistant', decodeAssistantBin, [
     assistantId,
     frbWithClearables(
       {

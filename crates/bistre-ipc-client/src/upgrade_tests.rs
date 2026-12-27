@@ -150,7 +150,7 @@ fn spawn_mock_daemon(
         stop: Arc::clone(&stop),
     });
 
-    let task = tokio::spawn(async move {
+    let task = crate::task_spawn::spawn_erased(async move {
         let mut held_lock = lock;
         loop {
             let accepted = tokio::select! {
@@ -161,7 +161,7 @@ fn spawn_mock_daemon(
                 break;
             };
             let conn_ctx = Arc::clone(&ctx);
-            tokio::spawn(async move {
+            crate::task_spawn::spawn_erased(async move {
                 handle_mock_conn(&mut stream, &conn_ctx).await;
             });
         }
@@ -705,7 +705,7 @@ async fn probe_handshake_does_not_fallback_to_legacy_health() -> TestResult {
     let listener = tokio::net::UnixListener::bind(&endpoint)?;
     let health_calls = Arc::new(AtomicUsize::new(0));
     let health_calls_c = Arc::clone(&health_calls);
-    let server = tokio::spawn(async move {
+    let server = crate::task_spawn::spawn_erased(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
             let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
                 continue;

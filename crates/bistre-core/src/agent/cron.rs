@@ -209,7 +209,7 @@ fn reconcile_single_cron_job(storage: &StorageHandle, job_id: &str, thread_id: &
 async fn try_settle_cron_job(storage: &Arc<StorageHandle>, job_id: &str, thread_id: &str) -> bool {
     let storage_for_status = Arc::clone(storage);
     let (jid, tid) = (job_id.to_owned(), thread_id.to_owned());
-    match tokio::task::spawn_blocking(move || {
+    match crate::task_spawn::spawn_blocking_erased(move || {
         reconcile_single_cron_job(&storage_for_status, &jid, &tid)
     })
     .await
