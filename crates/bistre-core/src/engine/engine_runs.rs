@@ -7,8 +7,8 @@ use bistre_storage::wal_maintenance::StreamingWalCheckpointer;
 
 use crate::agent_tools::ActiveToolCatalog;
 use crate::engine::run_machine::{
-    RunKind, RunMachineConfig, RunMachineState,
-    interpreter::{RunMachineHydration, run_effect_loop, sleep_or_wake},
+    HydratedToolBatch, RunKind, RunMachineConfig, RunMachineState,
+    interpreter::{RunMachineHydration, RunResumeTarget, run_effect_loop, sleep_or_wake},
 };
 use crate::events::note_write;
 use crate::provider_backoff::ProviderBackoff;
@@ -265,6 +265,21 @@ fn build_initial_machine_state(
     state.step_index = hydration.step_index;
     state.run_step_seq = hydration.run_step_seq;
     state.total_cost = hydration.total_cost;
+    match &hydration.resume_target {
+        RunResumeTarget::StartStep => {}
+        RunResumeTarget::ReplayToolBatch {
+            assistant_node_id,
+            calls,
+        } => {
+            state.hydrate_tool_batch(HydratedToolBatch {
+                assistant_node_id: assistant_node_id.clone(),
+                calls: calls.clone(),
+            });
+        }
+        RunResumeTarget::BackoffWait { retry_after_ms } => {
+            state.hydrate_backoff_wait(*retry_after_ms);
+        }
+    }
     state
 }
 

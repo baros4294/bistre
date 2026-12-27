@@ -108,6 +108,7 @@ async fn persisted_backoff_reconciles_wait_until() -> TestRes {
         actions,
         vec![RecoveryAction::WaitUntil {
             run_id: run.id.clone(),
+            thread_id: thread.id.clone(),
             retry_after_ms,
         }]
     );
@@ -604,6 +605,7 @@ async fn backoff_wait_cooldown_survives_will_suspend_and_did_resume() -> TestRes
         actions,
         vec![RecoveryAction::WaitUntil {
             run_id: run.id.clone(),
+            thread_id: thread.id,
             retry_after_ms: retry_until,
         }]
     );
