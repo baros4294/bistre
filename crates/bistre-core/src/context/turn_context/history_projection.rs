@@ -3,10 +3,12 @@
 
 use bistre_protocol::dag::{
     FoldBranchRequest, FoldBudget, FoldOutcome, NodeId, default_dag_node_tokens,
-    deterministic_fold_summary, fold_branch_in_dag, plan_branch_fold, project_dag_nodes_to_records,
+    deterministic_fold_summary, fold_branch_in_dag, project_dag_nodes_to_records,
     project_folded_context,
 };
-use bistre_protocol::{BistreResult, NodeRecord, NodeRole, ThreadMode, TrustPreset};
+use bistre_protocol::{
+    BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, ThreadMode, TrustPreset,
+};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
@@ -316,7 +318,7 @@ fn fold_active_branch_with_budget(
     if dag.get(&head_id).is_none() {
         return Ok(None);
     }
-    let active = project_folded_context(&dag, &head_id)?;
+    let active_len = project_folded_context(&dag, &head_id)?.len();
     let pinned_raw = storage.get_kv_meta(&format!("thread_context_start:{thread_id}"))?;
     let pinned_node = pinned_raw
         .as_deref()
@@ -326,15 +328,7 @@ fn fold_active_branch_with_budget(
             Ok(id) => Some(id),
             Err(_) => None,
         });
-    let budget = budget_for_len(active.len());
-    let Some(plan) = plan_branch_fold(
-        &active,
-        &budget,
-        pinned_node.as_ref(),
-        default_dag_node_tokens,
-    ) else {
-        return Ok(None);
-    };
+    let budget = budget_for_len(active_len);
     let req = FoldBranchRequest {
         thread_id,
         head_id: &head_id,
@@ -344,8 +338,8 @@ fn fold_active_branch_with_budget(
         created_at_ms: now_ms,
     };
     let FoldOutcome::Folded {
-        fold_node,
-        reanchored_tail,
+        fold_node_id,
+        reanchored_tail_ids,
         ..
     } = fold_branch_in_dag(
         &mut dag,
@@ -356,14 +350,18 @@ fn fold_active_branch_with_budget(
     else {
         return Ok(None);
     };
-    let tail_id_map: Vec<(NodeId, NodeId)> = plan
-        .kept_node_ids
-        .iter()
-        .zip(reanchored_tail.iter())
-        .map(|(&old_id, new_node)| (old_id, new_node.id))
-        .collect();
+    let fold_node = dag
+        .get(&fold_node_id)
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+    let mut reanchored_tail = Vec::with_capacity(reanchored_tail_ids.len());
+    for &(_, new_id) in &reanchored_tail_ids {
+        let node = dag
+            .get(&new_id)
+            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+        reanchored_tail.push(node.clone());
+    }
     let persisted_head =
-        storage.persist_branch_fold(&head_id, &fold_node, &reanchored_tail, &tail_id_map)?;
+        storage.persist_branch_fold(&head_id, fold_node, &reanchored_tail, &reanchored_tail_ids)?;
     Ok(Some(persisted_head))
 }
 
@@ -379,15 +377,11 @@ pub(crate) fn project_branch_via_dag_fold(
         return Ok(Vec::new());
     }
     let Ok(head_id) = NodeId::parse(leaf_id) else {
-        return Err(bistre_protocol::BistreError::new(
-            bistre_protocol::DiagnosticKey::StorageNotFound,
-        ));
+        return Err(BistreError::new(DiagnosticKey::StorageNotFound));
     };
     let dag = storage.load_thread_dag(thread_id)?;
     if dag.get(&head_id).is_none() {
-        return Err(bistre_protocol::BistreError::new(
-            bistre_protocol::DiagnosticKey::StorageNotFound,
-        ));
+        return Err(BistreError::new(DiagnosticKey::StorageNotFound));
     }
     let projected = project_folded_context(&dag, &head_id)?;
     let records = project_dag_nodes_to_records(&projected);
