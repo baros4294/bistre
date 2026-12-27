@@ -255,29 +255,28 @@ fn execute_durable_stream_loop_startup_offloads_on_current_thread() -> TestResul
         let harness = OffloadHarness::new()?;
         harness.stop_signal.request_user_cancel();
 
-        let (stream_node_id, cancelled, failed) =
-            assert_future_runs_on_blocking_pool(Box::pin(execute_durable_stream_loop(
-                &harness.storage,
-                &harness.services,
-                &harness.events_tx,
-                &harness.stop_signal,
-                &harness.thread_id,
-                &harness.run_id,
-                harness.leaf_id.clone(),
-                "stream-node-start".to_owned(),
-                &harness.provider,
-                &harness.keys,
-                TEST_CHAT_MODEL,
-                "You are a helpful assistant.",
-                GenerationParams::default(),
-                false,
-                4,
-                RunMachineHydration::default(),
-            )))
-            .await?;
-        assert_eq!(stream_node_id, "stream-node-start");
-        assert!(cancelled);
-        assert!(!failed);
+        let exit = assert_future_runs_on_blocking_pool(Box::pin(execute_durable_stream_loop(
+            &harness.storage,
+            &harness.services,
+            &harness.events_tx,
+            &harness.stop_signal,
+            &harness.thread_id,
+            &harness.run_id,
+            harness.leaf_id.clone(),
+            "stream-node-start".to_owned(),
+            &harness.provider,
+            &harness.keys,
+            TEST_CHAT_MODEL,
+            "You are a helpful assistant.",
+            GenerationParams::default(),
+            false,
+            4,
+            RunMachineHydration::default(),
+        )))
+        .await?;
+        assert_eq!(exit.node_id, "stream-node-start");
+        assert!(exit.cancelled);
+        assert!(!exit.failed);
         let persisted = harness
             .storage
             .get_agent_run(&harness.run_id)?
