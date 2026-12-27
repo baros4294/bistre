@@ -59,9 +59,9 @@ class TestPruneCaches(unittest.TestCase):
         )
         self.assertEqual(
             prune_caches.key_prefix(
-                "bistre-tool-bin-v1-Linux-1.100.0-" + "a" * 64
+                "bistre-tool-bin-v1-Linux-1.100.1-" + "a" * 64
             ),
-            "bistre-tool-bin-v1-Linux-1.100.0",
+            "bistre-tool-bin-v1-Linux-1.100.1",
         )
         self.assertEqual(
             prune_caches.key_prefix(
@@ -293,12 +293,12 @@ class TestPruneCaches(unittest.TestCase):
         )
         self.assertTrue(
             prune_caches.is_active_key(
-                "bistre-ffi-debug-v2-Linux-1.100.0-" + "a" * 64, prefixes
+                "bistre-ffi-debug-v2-Linux-1.100.1-" + "a" * 64, prefixes
             )
         )
         self.assertFalse(
             prune_caches.is_active_key(
-                "bistre-ffi-debug-v1-Linux-1.100.0-" + "a" * 64, prefixes
+                "bistre-ffi-debug-v1-Linux-1.100.1-" + "a" * 64, prefixes
             )
         )
         self.assertFalse(
@@ -419,7 +419,7 @@ class TestPruneCaches(unittest.TestCase):
         protected_keys = (
             "mold-valgrind-debs-v1-Linux-ubuntu-24.04",
             "mold-debs-v1-Linux-ubuntu-24.04",
-            "bistre-tool-bin-v1-Linux-1.100.0-" + "a" * 64,
+            "bistre-tool-bin-v1-Linux-1.100.1-" + "a" * 64,
             "mingw-debs-v1-Linux-ubuntu-24.04",
             "ci-security-tools-v1-Linux-actionlint-1.7.12-zizmor-1.33.1",
         )

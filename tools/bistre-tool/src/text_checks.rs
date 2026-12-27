@@ -347,8 +347,9 @@ pub(crate) fn parse_analyzer_exclude_entries(text: &str) -> Vec<(usize, String)>
 }
 
 /// Verifies desktop `bistre-ffi` (default IPC-only features) does not pull in heavy core crates,
-/// and Android `bistre-ffi --no-default-features --features in-process-engine` excludes
-/// desktop-only `minisign-verify` and `tokio`'s `process` feature.
+/// Android `bistre-ffi --no-default-features --features in-process-engine` excludes desktop-only
+/// crates (`minisign-verify`, `regex-lite`, `tokio/{process,net,io-util}`), and `bistre-daemon`
+/// excludes `regex-lite` from its production dependency graph.
 pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
     let out = run_cmd(
         "cargo",
@@ -441,6 +442,24 @@ pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
             "android bistre-ffi (in-process-engine) leaked desktop-only dependencies: {}",
             android_leaked.join(", ")
         ));
+    }
+
+    let daemon_out = run_cmd(
+        "cargo",
+        &["tree", "--locked", "-p", "bistre-daemon", "-e", "normal"],
+        repo_root,
+    )?;
+    if !daemon_out.status.success() {
+        return Err(format!(
+            "cargo tree -p bistre-daemon failed: {}",
+            String::from_utf8_lossy(&daemon_out.stderr)
+        ));
+    }
+    if String::from_utf8_lossy(&daemon_out.stdout).contains("regex-lite v") {
+        return Err(
+            "bistre-daemon production dependency graph leaked forbidden dependency: regex-lite"
+                .to_owned(),
+        );
     }
     Ok(())
 }
