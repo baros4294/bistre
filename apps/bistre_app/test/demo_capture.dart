@@ -268,8 +268,10 @@ Future<void> _recordShowcase(
   ctrl.toggleLatestForkCompare();
   await rec.animate(14);
 
-  // Beat 7: Editorial Settings + smooth Warm Sepia -> Warm Dark theme shift.
+  // Beat 7: Editorial Settings + Warm Sepia to Warm Dark theme shift.
   ctrl.openSettings(SettingsTab.appearance);
+  // Advance past FolioFadeSlide's initial opacity-0 frame to avoid a blank flash.
+  await tester.pump(_kFrameStep);
   await rec.animate(18);
   await rec.hold(32);
 
@@ -277,21 +279,23 @@ Future<void> _recordShowcase(
     const EngineSettingMutation.textValue('theme', 'night'),
     quiet: true,
   );
-  await rec.animate(22);
+  // Settle AnimatedContainer controls with the new theme so no mixed-theme frame appears.
+  await tester.pumpAndSettle();
   await rec.hold(36);
 
   // Return to live chat in Warm Dark.
   ctrl.closeSettings();
-  await rec.animate(18);
+  await tester.pumpAndSettle();
   await rec.hold(44);
 
-  // Beat 8: Seamless loop back to Warm Sepia Editorial Welcome.
+  // Beat 8: Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
   await ctrl.applySettingMutation(
     const EngineSettingMutation.textValue('theme', 'day'),
     quiet: true,
   );
-  await ctrl.threadController.createNewFolio();
-  await rec.animate(20);
+  await tester.tap(find.text('New chat').first);
+  await tester.pumpAndSettle();
+  await rec.hold(18);
 }
 
 Future<void> _recordLiveStreamingBeat(
@@ -365,8 +369,10 @@ Future<void> _recordLiveStreamingBeat(
     gw.emit(
       DeltaBatchEvent(threadId: 't-1', nodeId: 'live-demo', textDelta: chunk),
     );
-    await rec.animate(5);
+    await rec.animate(6);
   }
+  // Allow the 60 fps streaming typewriter to finish draining the full sentence.
+  await rec.animate(24);
   await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 6);
   await rec.hold(36);
 

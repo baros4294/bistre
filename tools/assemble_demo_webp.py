@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageStat
 
 
 def assemble_webp(
@@ -90,11 +90,22 @@ def assemble_webp(
         min_d = min(anmf_durations) if anmf_durations else 0
         max_d = max(anmf_durations) if anmf_durations else 0
         total_ms = sum(anmf_durations)
+        blank_frames: list[int] = []
+        for idx in range(n_frames):
+            check.seek(idx)
+            stddev = ImageStat.Stat(check.convert("RGB")).stddev
+            if max(stddev) < 2.0:
+                blank_frames.append(idx)
         print(
             f"Verified WebP: size={check.size}, anmf_frames={n_frames}, "
             f"total_ms={total_ms}, min_delay_ms={min_d}, max_delay_ms={max_d}, "
-            f"loop={check.info.get('loop')}"
+            f"loop={check.info.get('loop')}, blank_frames={len(blank_frames)}"
         )
+        if blank_frames:
+            raise SystemExit(
+                f"ERROR: Found {len(blank_frames)} blank/solid frame(s) in "
+                f"{output_path}: {blank_frames[:10]}"
+            )
 
         if keyframes_dir is not None:
             keyframes_dir.mkdir(parents=True, exist_ok=True)
