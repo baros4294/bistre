@@ -24,10 +24,12 @@ class GlobalSearchPreviewPane extends StatelessWidget {
     required this.use24Hour,
     required this.reduceMotionOverride,
     required this.onActivate,
+    this.query = '',
   });
 
   final FolioController controller;
   final EngineSearchHit hit;
+  final String query;
   final bool use24Hour;
   final bool reduceMotionOverride;
   final VoidCallback onActivate;
@@ -39,7 +41,13 @@ class GlobalSearchPreviewPane extends StatelessWidget {
     required Color surfaceBg,
   }) {
     final dir = contentDirection(snippet) ?? Directionality.of(context);
-    final ranges = GlobalSearchHitCard.safeRanges(snippet, hit.highlightRanges);
+    final engineRanges = GlobalSearchHitCard.safeRanges(
+      snippet,
+      hit.highlightRanges,
+    );
+    final ranges = engineRanges.isNotEmpty || query.isEmpty
+        ? engineRanges
+        : findSearchMatchRanges(snippet, query);
     final base = BistreTypography.bodyProse(
       theme.inkPrimary,
       config: theme.typography,

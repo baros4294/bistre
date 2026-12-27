@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
@@ -102,21 +100,60 @@ Widget buildQuickSetupPresetSelector(
   ], spacing: BistreSpacing.s8);
 }
 
-/// Spatially stable inline error slot for [ProviderQuickSetupCard].
-Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) =>
-    (message == null
-            ? const SizedBox.shrink()
-            : bistreRow(
-                [
-                  BistreSpacing.only(t: 7)
-                      .pad(BistreUiIcon.info.glyph(14, theme.statusErr)),
-                  QuillInlineError(message: message).exp,
-                ],
-                spacing: BistreSpacing.s8,
-                max: true,
-                crossAxisAlignment: CrossAxisAlignment.start,
-              ))
-        .constrain(minHeight: 20);
+/// Spatially stable inline error slot for [ProviderQuickSetupCard] with
+/// directional `2.5 px` semantic start rail and crisp `1 px` hairline frame.
+Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) {
+  if (message == null) return const SizedBox.shrink().constrain(minHeight: 20);
+  final hairline = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
+  final bg = theme.reducedEffects
+      ? theme.bgElevated
+      : BistreHsv.blendOver(
+          theme.statusErr.withValues(alpha: theme.isDark ? 0.08 : 0.045),
+          theme.bgElevated,
+        );
+  return DecoratedBox(
+    key: const Key('quick_setup_error_banner'),
+    decoration: BoxDecoration(
+      color: bg,
+      border: BorderDirectional(
+        top: BorderSide(color: hairline),
+        bottom: BorderSide(color: hairline),
+        end: BorderSide(color: hairline),
+      ),
+    ),
+    child: Stack(
+      children: [
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          bottom: 0,
+          width: 2.5,
+          child: ColoredBox(
+            key: const Key('quick_setup_error_rail'),
+            color: theme.statusErr,
+          ),
+        ),
+        BistreSpacing.steb(12, 8, 10, 8).pad(
+          bistreRow(
+            [
+              BistreSpacing.only(t: 2)
+                  .pad(BistreUiIcon.info.glyph(14, theme.statusErr)),
+              Semantics(
+                liveRegion: true,
+                child: QuillInlineError(message: message),
+              ).exp,
+            ],
+            spacing: BistreSpacing.s8,
+            max: true,
+            crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+        ),
+      ],
+    ),
+  ).constrain(minHeight: 20);
+}
 
 /// Quiet borderless secondary action link used in [ProviderQuickSetupCard]'s footer.
 Widget buildQuickSetupFooterLink(
@@ -126,8 +163,8 @@ Widget buildQuickSetupFooterLink(
   VoidCallback? onTap, {
   bool showChevron = false,
   bool flushStart = false,
-}) => TapTargetExpander(
-  minSize: math.max(minTapTarget, 44.0),
+}) => AdaptiveTapTarget(
+  compact: true,
   child: BistreInteractive(
     key: linkKey,
     enabled: onTap != null,

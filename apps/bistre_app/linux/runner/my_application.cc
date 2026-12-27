@@ -24,28 +24,7 @@ struct _MyApplication {
   FlMethodCall* active_dialog_call;
   GQueue* pending_handoffs;
   guint64 next_handoff_seq;
-  guint post_boot_trim_source_id;
 };
-
-#ifdef __GLIBC__
-constexpr guint kPostBootTrimDelaySeconds = 3;
-
-static gboolean post_boot_trim_cb(gpointer user_data) {
-  MyApplication* self = MY_APPLICATION(user_data);
-  if (self != nullptr) {
-    self->post_boot_trim_source_id = 0;
-  }
-  malloc_trim(0);
-  return G_SOURCE_REMOVE;
-}
-#endif
-
-static void cancel_post_boot_trim(MyApplication* self) {
-  if (self != nullptr && self->post_boot_trim_source_id != 0) {
-    g_source_remove(self->post_boot_trim_source_id);
-    self->post_boot_trim_source_id = 0;
-  }
-}
 
 // Most files one drop sends, as on Windows.
 constexpr guint kMaxDroppedFiles = 16;
@@ -374,6 +353,12 @@ static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
       }
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(list));
+  } else if (g_strcmp0(method, "trimHostMemory") == 0) {
+#ifdef __GLIBC__
+    malloc_trim(0);
+#endif
+    g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   }
@@ -455,7 +440,6 @@ static void window_destroy_cb(GtkWidget* widget, gpointer user_data) {
   (void)widget;
   MyApplication* self = MY_APPLICATION(user_data);
   if (self != nullptr) {
-    cancel_post_boot_trim(self);
     self->window = nullptr;
     clear_host_channel(self);
   }
@@ -463,15 +447,8 @@ static void window_destroy_cb(GtkWidget* widget, gpointer user_data) {
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
-  gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
-#ifdef __GLIBC__
-  if (self != nullptr && self->post_boot_trim_source_id == 0) {
-    self->post_boot_trim_source_id =
-        g_timeout_add_seconds(kPostBootTrimDelaySeconds, post_boot_trim_cb, self);
-  }
-#else
   (void)self;
-#endif
+  gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
 static void create_main_window(MyApplication* self);
@@ -700,7 +677,6 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
-  cancel_post_boot_trim(self);
   self->window = nullptr;
   clear_host_channel(self);
   clear_pending_handoffs(self);

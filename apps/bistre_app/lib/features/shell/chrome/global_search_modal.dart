@@ -176,7 +176,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         ? 0
         : selectedIndex.clamp(0, hits.length - 1);
     final canActivate = _panelState is AsyncPanelReady && hits.isNotEmpty;
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
+    final use24Hour = l10n.use24HourClock;
     final twoPane =
         canActivate &&
         media.width >= 740 &&
@@ -247,6 +247,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
                   child: GlobalSearchPreviewPane(
                     controller: ctrl,
                     hit: hits[clampedIndex],
+                    query: queryController.text.trim(),
                     use24Hour: use24Hour,
                     reduceMotionOverride: ctrl.reduceMotionOverride,
                     onActivate: () => _activateHit(hits[clampedIndex]),
@@ -416,15 +417,6 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     required bool use24Hour,
     required bool compactPreview,
   }) {
-    Widget quietNotice(String text) => Center(
-      child: BistreSpacing.xy(BistreSpacing.s24, BistreSpacing.s24).pad(
-        InkText.compact(
-          text,
-          color: theme.inkMuted,
-          textAlign: TextAlign.center,
-        ),
-      ),
-    );
     Widget emptyState(String text, {bool offerClearFilters = false}) =>
         FolioEmptyState(
           icon: BistreUiIcon.search,
@@ -448,7 +440,12 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
           child: const SizedBox(height: 44, width: double.infinity),
         );
       }
-      return quietNotice(l10n.t(L10nKey.searchMinCharsPrompt));
+      return FolioEmptyState.compact(
+        key: const Key('global_search_min_chars_state'),
+        icon: BistreUiIcon.search,
+        title: l10n.t(L10nKey.searchMinCharsPrompt),
+        padding: BistreSpacing.xy(20, 16),
+      );
     }
     final emptyLabel = l10n.t(L10nKey.shellSearchResults, {'count': 0});
     final effectivePanel = _panelState is AsyncPanelReady && _hits.isEmpty
@@ -480,6 +477,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
                   tileKey: tileKeys.putIfAbsent(i, GlobalKey.new),
                   controller: widget.controller,
                   hit: visibleHits[i],
+                  query: trimmed,
                   isSelected: i == clampedIndex,
                   externalSelectionHighlight: true,
                   expandedSnippet: compactPreview && i == clampedIndex,

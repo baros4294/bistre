@@ -24,6 +24,7 @@ class GlobalSearchHitCard extends StatelessWidget {
     required this.use24Hour,
     required this.onHoverEnter,
     required this.onTap,
+    this.query = '',
     this.tileKey,
     this.externalSelectionHighlight = false,
     this.expandedSnippet = false,
@@ -31,6 +32,7 @@ class GlobalSearchHitCard extends StatelessWidget {
 
   final FolioController controller;
   final EngineSearchHit hit;
+  final String query;
   final bool isSelected, use24Hour, externalSelectionHighlight, expandedSnippet;
   final VoidCallback onHoverEnter, onTap;
   final Key? tileKey;
@@ -145,7 +147,10 @@ class GlobalSearchHitCard extends StatelessWidget {
     String snippet,
   ) {
     final dir = contentDirection(snippet) ?? Directionality.of(context);
-    final ranges = safeRanges(snippet, hit.highlightRanges);
+    final engineRanges = safeRanges(snippet, hit.highlightRanges);
+    final ranges = engineRanges.isNotEmpty || query.isEmpty
+        ? engineRanges
+        : findSearchMatchRanges(snippet, query);
     final lines = expandedSnippet ? 4 : 2;
     if (ranges.isEmpty) {
       return InkText.compact(

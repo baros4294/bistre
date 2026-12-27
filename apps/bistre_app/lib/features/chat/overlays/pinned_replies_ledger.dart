@@ -125,7 +125,6 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
     final media = MediaQuery.sizeOf(context);
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
@@ -158,6 +157,13 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
                       key: const Key('pinned_ledger_no_matches'),
                       icon: BistreUiIcon.search,
                       title: l10n.t(L10nKey.commonNoMatches),
+                      actionLabel: l10n.t(L10nKey.settingsClearSearch),
+                      actionKey: const Key('pinned_ledger_clear_search'),
+                      onAction: () {
+                        _queryCtrl.clear();
+                        setState(() => _query = '');
+                      },
+                      announce: true,
                       padding: BistreSpacing.xy(BistreSpacing.s12, 16),
                     )
                   else
@@ -174,7 +180,6 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
                             key: ValueKey<String>('pinned_item_${node.id}'),
                             node: node,
                             indexNumber: originalIdx > 0 ? originalIdx : i + 1,
-                            use24Hour: use24Hour,
                             onJump: () {
                               widget.onClose();
                               unawaited(
@@ -207,7 +212,6 @@ class _PinnedLedgerRow extends StatefulWidget {
     super.key,
     required this.node,
     required this.indexNumber,
-    required this.use24Hour,
     required this.onJump,
     required this.onCopy,
     required this.onUnpin,
@@ -215,7 +219,6 @@ class _PinnedLedgerRow extends StatefulWidget {
 
   final EngineNode node;
   final int indexNumber;
-  final bool use24Hour;
   final VoidCallback onJump, onCopy, onUnpin;
 
   @override
@@ -252,7 +255,6 @@ class _PinnedLedgerRowState extends State<_PinnedLedgerRow> {
     final stamp = node.createdAtMs > 0
         ? l10n.formatIsoDateTime(
             DateTime.fromMillisecondsSinceEpoch(node.createdAtMs),
-            use24Hour: widget.use24Hour,
           )
         : '';
     final idxLabel = widget.indexNumber.toString().padLeft(2, '0');

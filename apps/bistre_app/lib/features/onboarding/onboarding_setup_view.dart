@@ -690,7 +690,8 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     final l10n = BistreLocalizations.of(context);
     final starters = _starterProviders();
     final selected = _resolveSelected(starters);
-    final reduce = widget.controller.reduceMotionOverride;
+    final reduce =
+        widget.controller.reduceMotionOverride || theme.reducedEffects;
     final hasCreds = _hasEnteredCredentials(selected);
     final hasErr = _errorMessage != null || _fieldError != null;
     final border = theme.reducedEffects

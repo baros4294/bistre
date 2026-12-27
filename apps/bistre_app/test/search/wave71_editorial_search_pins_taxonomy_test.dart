@@ -140,6 +140,44 @@ void main() {
           expect(threadDropdown.searchable, isTrue);
           expect(threadDropdown.quiet, isTrue);
 
+          // Preview colophon uses 24-hour HH:mm clock by default (no AM/PM).
+          final colophonText = t.widget<InkText>(
+            find.byKey(
+              const ValueKey<String>('global_search_preview_colophon'),
+            ),
+          );
+          expect(colophonText.data, isNot(contains('AM')));
+          expect(colophonText.data, isNot(contains('PM')));
+
+          // Opening the thread filter shows "Search chats..." (never "Search all settings...").
+          await t.tap(threadDropdownFinder);
+          await pumpFrames(t, 4);
+          expect(find.text('Search chats...'), findsWidgets);
+          expect(find.text('Search all settings...'), findsNothing);
+          await t.sendKeyEvent(LogicalKeyboardKey.escape);
+          await pumpFrames(t, 4);
+
+          // Fallback query highlighting highlights "deploy" in both hit cards and preview pane.
+          final previewRichTexts = t.widgetList<Text>(
+            find.descendant(
+              of: find.byType(GlobalSearchPreviewPane),
+              matching: find.byType(Text),
+            ),
+          );
+          expect(
+            previewRichTexts.any((w) {
+              final span = w.textSpan;
+              if (span is! TextSpan || span.children == null) return false;
+              return span.children!.any(
+                (c) =>
+                    c is TextSpan &&
+                    (c.text?.toLowerCase() == 'deploy') &&
+                    c.style?.backgroundColor != null,
+              );
+            }),
+            isTrue,
+          );
+
           // Keyboard ArrowDown / ArrowUp navigates active hit and updates preview.
           await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
           await pumpFrames(t, 4);
@@ -303,6 +341,10 @@ void main() {
             expect(find.byType(GlobalSearchHitCard), findsWidgets);
             expect(t.takeException(), isNull);
           }, locale: cfg.locale);
+          await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await t.pump();
         }
       },
     );

@@ -76,7 +76,8 @@ void _writeSettings(BinWriter w) {
     ..writeString('')
     ..writeBool(false)
     ..writeStrings(const <String>['low'])
-    ..writeBool(false);
+    ..writeBool(false)
+    ..writeString('24h');
 }
 
 void _writeProjectedNode(BinWriter w, String id, String threadId) {
