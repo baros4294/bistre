@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use bistre_protocol::{ProviderDialect, StoredAttachment};
 use http::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
-use serde_json::{Value, json};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::attachments::{GEMINI_POLL_MAX_WAIT, MAX_ATTACHMENT_BYTES, read_attachment_bytes};
@@ -14,6 +15,60 @@ use crate::credentials::apply_auth_header;
 
 const FILES_API_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 const FILES_API_POLL_TIMEOUT: Duration = Duration::from_secs(15);
+
+#[derive(Serialize)]
+struct GeminiUploadMeta<'a> {
+    file: GeminiUploadMetaFile<'a>,
+}
+
+#[derive(Serialize)]
+struct GeminiUploadMetaFile<'a> {
+    display_name: &'a str,
+    mime_type: &'a str,
+}
+
+#[derive(Deserialize)]
+struct GeminiFileFields {
+    uri: Option<String>,
+    state: Option<String>,
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct GeminiFileResponse {
+    file: Option<GeminiFileFields>,
+    uri: Option<String>,
+    state: Option<String>,
+    name: Option<String>,
+}
+
+impl GeminiFileResponse {
+    pub(crate) fn uri(&self) -> Option<&str> {
+        self.file
+            .as_ref()
+            .and_then(|f| f.uri.as_deref())
+            .or(self.uri.as_deref())
+    }
+
+    pub(crate) fn state(&self) -> Option<&str> {
+        self.file
+            .as_ref()
+            .and_then(|f| f.state.as_deref())
+            .or(self.state.as_deref())
+    }
+
+    pub(crate) fn name(&self) -> Option<&str> {
+        self.file
+            .as_ref()
+            .and_then(|f| f.name.as_deref())
+            .or(self.name.as_deref())
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ProviderFileIdResponse {
+    pub(crate) id: Option<String>,
+}
 
 pub(crate) fn read_attachment_bytes_capped(
     data_dir: &Path,
@@ -74,13 +129,14 @@ pub(crate) async fn build_gemini_multipart_upload(
         let Some(bytes) = read_attachment_bytes_capped(&dir, &att_owned) else {
             return Ok(None);
         };
-        let metadata_json = json!({
-            "file": {
-                "display_name": att_owned.name,
-                "mime_type": att_owned.mime_type,
-            }
-        })
-        .to_string();
+        let Ok(metadata_json) = serde_json::to_string(&GeminiUploadMeta {
+            file: GeminiUploadMetaFile {
+                display_name: &att_owned.name,
+                mime_type: &att_owned.mime_type,
+            },
+        }) else {
+            return Ok(None);
+        };
         let mut body = Vec::with_capacity(bytes.len() + metadata_json.len() + 256);
         body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
         body.extend_from_slice(b"Content-Type: application/json; charset=UTF-8\r\n\r\n");
@@ -155,13 +211,13 @@ pub(crate) async fn build_provider_files_multipart_upload(
     Some((headers, body))
 }
 
-pub(crate) async fn post_multipart_json(
+pub(crate) async fn post_multipart_json<T: DeserializeOwned>(
     client: &crate::http_clients::HttpClient,
     url: &str,
     headers: HeaderMap,
     body: Vec<u8>,
     label: &str,
-) -> Option<Value> {
+) -> Option<T> {
     let resp = match client
         .post(url)
         .headers(headers)
@@ -204,16 +260,9 @@ pub(crate) async fn post_multipart_json(
     let text = crate::events::ok_or_log(std::str::from_utf8(&bytes), |err| {
         tracing::warn!(%err, label, "files api reply unreadable");
     })?;
-    crate::events::ok_or_log(serde_json::from_str::<Value>(text), |err| {
+    crate::events::ok_or_log(serde_json::from_str::<T>(text), |err| {
         tracing::warn!(%err, label, "files api reply unreadable");
     })
-}
-
-pub(crate) fn gemini_field<'a>(parsed: &'a Value, key: &str) -> Option<&'a str> {
-    parsed
-        .pointer(&format!("/file/{key}"))
-        .or_else(|| parsed.get(key))
-        .and_then(Value::as_str)
 }
 
 pub(crate) async fn poll_gemini_file_active(
@@ -259,10 +308,10 @@ pub(crate) async fn poll_gemini_file_active(
         let Ok(text) = std::str::from_utf8(&bytes) else {
             return false;
         };
-        let Ok(val) = serde_json::from_str::<Value>(text) else {
+        let Ok(val) = serde_json::from_str::<GeminiFileResponse>(text) else {
             return false;
         };
-        let state = gemini_field(&val, "state").unwrap_or("ACTIVE");
+        let state = val.state().unwrap_or("ACTIVE");
         if state.eq_ignore_ascii_case("ACTIVE") {
             return true;
         }

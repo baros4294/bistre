@@ -5,8 +5,11 @@
 //! credential headers, non-token names, control characters (line breaks are injection), and
 //! values that are not printable ASCII after zero-width characters are removed. An invalid entry is an error, never silently dropped.
 
+use std::fmt;
+
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use http::header::{HeaderName, HeaderValue};
+use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 
 use crate::credentials::sanitize_header_value;
@@ -47,6 +50,138 @@ fn is_token_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)
 }
 
+struct TextValue(Option<String>);
+
+impl<'de> serde::Deserialize<'de> for TextValue {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct TextOrNonText;
+
+        impl<'de> Visitor<'de> for TextOrNonText {
+            type Value = TextValue;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a JSON string or non-text value")
+            }
+
+            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(TextValue(Some(v.to_owned())))
+            }
+
+            fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+                Ok(TextValue(Some(v)))
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(TextValue(None))
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(TextValue(None))
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(TextValue(None))
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(TextValue(None))
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(TextValue(None))
+            }
+
+            fn visit_none<E>(self) -> Result<Self::Value, E> {
+                Ok(TextValue(None))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(TextValue(None))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(TextValue(None))
+            }
+        }
+
+        deserializer.deserialize_any(TextOrNonText)
+    }
+}
+
+fn validate_header(name: &str, value: &str) -> BistreResult<CustomHeader> {
+    // A line break or other control character is header injection, not paste noise:
+    // refuse it rather than strip it. Zero-width characters and a BOM are removed.
+    if value.chars().any(char::is_control) {
+        return Err(invalid(&format!("header_value_invalid:{name}")));
+    }
+    let clean = sanitize_header_value(value);
+    if clean.len() > MAX_CUSTOM_HEADER_VALUE || !clean.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
+        return Err(invalid(&format!("header_value_invalid:{name}")));
+    }
+    let header_name =
+        HeaderName::from_bytes(name.as_bytes()).map_err(|_| invalid("header_name_invalid"))?;
+    let header_value = HeaderValue::from_str(&clean)
+        .map_err(|_| invalid(&format!("header_value_invalid:{name}")))?;
+    Ok(CustomHeader {
+        name: header_name,
+        value: header_value,
+    })
+}
+
+struct CustomHeadersSeed<'a> {
+    err: &'a mut Option<BistreError>,
+}
+
+impl<'de> DeserializeSeed<'de> for CustomHeadersSeed<'_> {
+    type Value = Vec<CustomHeader>;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        deserializer.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for CustomHeadersSeed<'_> {
+    type Value = Vec<CustomHeader>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a JSON object of custom headers")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut headers = Vec::new();
+        while let Some(raw_name) = map.next_key::<String>()? {
+            if headers.len() >= MAX_CUSTOM_HEADERS {
+                *self.err = Some(invalid("too_many_headers"));
+                return Err(serde::de::Error::custom("too_many_headers"));
+            }
+            let name = raw_name.trim().to_ascii_lowercase();
+            if name.is_empty() || !name.bytes().all(is_token_char) {
+                *self.err = Some(invalid("header_name_invalid"));
+                return Err(serde::de::Error::custom("header_name_invalid"));
+            }
+            if RESERVED.split_ascii_whitespace().any(|r| r == name) {
+                *self.err = Some(invalid(&format!("header_reserved:{name}")));
+                return Err(serde::de::Error::custom("header_reserved"));
+            }
+            let Some(value) = map.next_value::<TextValue>()?.0 else {
+                *self.err = Some(invalid(&format!("header_value_not_text:{name}")));
+                return Err(serde::de::Error::custom("header_value_not_text"));
+            };
+            let header = match validate_header(&name, &value) {
+                Ok(h) => h,
+                Err(err) => {
+                    *self.err = Some(err);
+                    return Err(serde::de::Error::custom("header_value_invalid"));
+                }
+            };
+            headers.push(header);
+        }
+        Ok(headers)
+    }
+}
+
 /// Parses the `headers_json` text: an empty string is no headers; anything else must be a
 /// JSON object of string names to string values that all pass validation.
 pub(crate) fn parse_custom_headers(raw: &str) -> BistreResult<Vec<CustomHeader>> {
@@ -54,45 +189,22 @@ pub(crate) fn parse_custom_headers(raw: &str) -> BistreResult<Vec<CustomHeader>>
     if trimmed.is_empty() {
         return Ok(Vec::new());
     }
-    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(trimmed) else {
-        return Err(invalid("headers_not_object"));
-    };
-    if map.len() > MAX_CUSTOM_HEADERS {
-        return Err(invalid("too_many_headers"));
+    let mut de = serde_json::Deserializer::from_str(trimmed);
+    let mut validation_err = None;
+    let parsed = CustomHeadersSeed {
+        err: &mut validation_err,
     }
-    map.into_iter()
-        .map(|(name, value)| {
-            let name = name.trim().to_ascii_lowercase();
-            if name.is_empty() || !name.bytes().all(is_token_char) {
-                return Err(invalid("header_name_invalid"));
-            }
-            if RESERVED.split_ascii_whitespace().any(|r| r == name) {
-                return Err(invalid(&format!("header_reserved:{name}")));
-            }
-            let Value::String(value) = value else {
-                return Err(invalid(&format!("header_value_not_text:{name}")));
-            };
-            // A line break or other control character is header injection, not paste noise:
-            // refuse it rather than strip it. Zero-width characters and a BOM are removed.
-            if value.chars().any(char::is_control) {
-                return Err(invalid(&format!("header_value_invalid:{name}")));
-            }
-            let clean = sanitize_header_value(&value);
-            if clean.len() > MAX_CUSTOM_HEADER_VALUE
-                || !clean.bytes().all(|b| (0x20..=0x7e).contains(&b))
-            {
-                return Err(invalid(&format!("header_value_invalid:{name}")));
-            }
-            let header_name = HeaderName::from_bytes(name.as_bytes())
-                .map_err(|_| invalid("header_name_invalid"))?;
-            let header_value = HeaderValue::from_str(&clean)
-                .map_err(|_| invalid(&format!("header_value_invalid:{name}")))?;
-            Ok(CustomHeader {
-                name: header_name,
-                value: header_value,
-            })
-        })
-        .collect()
+    .deserialize(&mut de);
+    if let Some(err) = validation_err {
+        return Err(err);
+    }
+    match (parsed, de.end()) {
+        (Ok(mut headers), Ok(())) => {
+            headers.sort_by(|a, b| a.name().as_str().cmp(b.name().as_str()));
+            Ok(headers)
+        }
+        _ => Err(invalid("headers_not_object")),
+    }
 }
 
 /// Parses the `body_json` text: empty means no extra fields; otherwise a JSON object.

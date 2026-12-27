@@ -12,6 +12,8 @@ import '../chat/wave38_voice_waveform_dictation_test.dart' as s30;
 import '../chat/wave44_chat_reading_stream_vsync_test.dart' as s34;
 import '../chat/wave47_composer_dock_attachments_popover_test.dart' as s32;
 import '../chat/wave63_streaming_timeline_scroll_test.dart' as s37;
+import '../chat/wave64_attachments_lightbox_context_ring_test.dart' as s38;
+import '../chat/wave66_branch_compare_export_test.dart' as s39;
 import '../design/bidi_primitives_overlays_test.dart' as s13;
 import '../design/demo_pointer_overlay_test.dart' as s26;
 import '../design/design_invariants_test.dart' as s02;
@@ -31,7 +33,7 @@ import '../settings/settings_mcp_dirty_test.dart' as s09;
 import '../settings/settings_ota_updates_test.dart' as s08;
 import '../settings/settings_providers_status_test.dart' as s12;
 import '../settings/wave17_settings_studio_vsync_test.dart' as s22;
-import '../settings/wave67_settings_providers_mcp_workspace_test.dart' as s38;
+import '../settings/wave67_settings_providers_mcp_workspace_test.dart' as s40;
 import '../shell/shell_lifecycle_threads_test.dart' as s07;
 import '../shell/wave16_drawer_shell_onboarding_vsync_test.dart' as s21;
 import '../shell/wave21_onboarding_redesign_test.dart' as s24;
@@ -81,8 +83,13 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('audio/wave59_audio_accessibility_scrubbing_test.dart', s36.main),
   ShardSuite('chat/wave63_streaming_timeline_scroll_test.dart', s37.main),
   ShardSuite(
-    'settings/wave67_settings_providers_mcp_workspace_test.dart',
+    'chat/wave64_attachments_lightbox_context_ring_test.dart',
     s38.main,
+  ),
+  ShardSuite('chat/wave66_branch_compare_export_test.dart', s39.main),
+  ShardSuite(
+    'settings/wave67_settings_providers_mcp_workspace_test.dart',
+    s40.main,
   ),
 ];
 

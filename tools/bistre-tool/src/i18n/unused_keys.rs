@@ -93,7 +93,7 @@ fn collect_prod_key_refs(repo_root: &Path) -> (BTreeSet<String>, BTreeSet<String
             continue;
         }
         if let Some(src) = read_string_opt(&path) {
-            let prod = strip_inline_cfg_test(&src);
+            let prod = crate::checks::strip_inline_cfg_test(&src);
             extract_key_literals(prod, false, &mut literals);
         }
     }
@@ -118,46 +118,6 @@ fn is_rust_test_file(path: &Path) -> bool {
     path.file_name()
         .and_then(|n| n.to_str())
         .is_some_and(|n| n == "tests.rs" || n.ends_with("_tests.rs"))
-}
-
-fn strip_inline_cfg_test(src: &str) -> &str {
-    let marker = "#[cfg(test)]";
-    let mut search_from = 0;
-    while let Some(rel) = src.get(search_from..).and_then(|s| s.find(marker)) {
-        let abs = search_from + rel;
-        if is_inline_mod_block(src.get(abs + marker.len()..).unwrap_or("")) {
-            return src.get(..abs).unwrap_or(src);
-        }
-        search_from = abs + marker.len();
-    }
-    src
-}
-
-fn is_inline_mod_block(mut rest: &str) -> bool {
-    loop {
-        rest = rest.trim_start();
-        if let Some(after_attr) = rest.strip_prefix("#[")
-            && let Some(close) = after_attr.find(']')
-        {
-            rest = after_attr.get(close + 1..).unwrap_or("");
-            continue;
-        }
-        break;
-    }
-    let Some(after_mod) = rest.strip_prefix("mod") else {
-        return false;
-    };
-    if !after_mod
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_whitespace())
-    {
-        return false;
-    }
-    let after_ident = after_mod
-        .trim_start()
-        .trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
-    after_ident.trim_start().starts_with('{')
 }
 
 fn extract_l10n_idents(src: &str, out: &mut BTreeSet<String>) {

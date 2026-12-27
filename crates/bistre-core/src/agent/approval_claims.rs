@@ -80,20 +80,26 @@ pub(super) fn build_network_hosts(catalog: &ActiveToolCatalog) -> NetworkHostSco
     if catalog.trust_preset == TrustPreset::Off {
         return NetworkHostScope::DenyAll;
     }
-    let web_fetch_allowed = catalog.permissions.get("web_fetch") != Some(&ToolPermission::Off);
-    let public_search = catalog
-        .web_search_endpoint
-        .as_deref()
-        .is_some_and(|e| matches!(e.trim(), "auto" | "duckduckgo"));
-    if web_fetch_allowed || public_search {
+    let web_fetch_allowed = crate::agent_tools::resolve_compound_permission(
+        &catalog.permissions,
+        "web_fetch",
+        &Value::Null,
+    ) != Some(ToolPermission::Off);
+    if web_fetch_allowed {
         return NetworkHostScope::AnyPublic;
     }
     let mut hosts = Vec::new();
-    if let Some(ep) = catalog.web_search_endpoint.as_deref() {
-        let raw = ep.trim().strip_prefix("searxng:").unwrap_or(ep.trim());
-        if let Some(host) = NetworkHostScope::extract_url_host(raw) {
-            hosts.push(host);
-        }
+    let web_search_allowed = crate::agent_tools::resolve_compound_permission(
+        &catalog.permissions,
+        "web_search",
+        &Value::Null,
+    ) != Some(ToolPermission::Off);
+    if web_search_allowed
+        && let Some(ep) = catalog.web_search_endpoint.as_deref()
+        && let Ok(resolved_url) = crate::web_search::resolve_search_endpoint_url(ep)
+        && let Some(host) = NetworkHostScope::extract_url_host(&resolved_url)
+    {
+        hosts.push(host);
     }
     for (srv, _) in catalog.mcp_dispatch.values() {
         if !srv.url.trim().is_empty()

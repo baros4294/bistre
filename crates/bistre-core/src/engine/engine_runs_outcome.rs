@@ -41,6 +41,7 @@ impl DurableRun<'_> {
             strip,
             pending_wallet,
         );
+        self.resume_paused = false;
         self.reset_turn_wal();
         if committed_id.is_none()
             && let Some(fail_key) = commit_fail

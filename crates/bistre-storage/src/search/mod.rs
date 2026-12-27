@@ -5,6 +5,7 @@ mod maintenance;
 mod sql_builder;
 mod tokenizer;
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use rusqlite::{Connection, params, types::Value};
@@ -17,8 +18,8 @@ use crate::StorageHandle;
 
 pub(crate) use maintenance::{
     clear_memory_cjk_in_tx, delete_fts_for_doomed_nodes_in_tx, delete_fts_for_thread_in_tx,
-    delete_memory_cjk_for_thread_in_tx, delete_memory_cjk_row, rebuild_stale_search_index,
-    sync_memory_cjk_upsert, sync_node_cjk_insert,
+    delete_memory_cjk_for_thread_in_tx, delete_memory_cjk_row, disable_corrupt_search_index_on,
+    rebuild_stale_search_index, sync_memory_cjk_upsert, sync_node_cjk_insert,
 };
 #[cfg(test)]
 pub(crate) use sql_builder::build_scan_query;
@@ -169,15 +170,17 @@ impl StorageHandle {
         self.or_scan_on_fts_corrupt(res, scan)
     }
 
-    /// Marks the FTS indexes stale in memory and persists `search.fts_stale = '1'` once.
+    /// Marks the FTS indexes stale in memory, drops search triggers, and persists
+    /// `search.fts_stale = '1'` once.
     pub(crate) fn mark_fts_stale(&self) {
         if self.shared.fts_stale.swap(true, Ordering::AcqRel) {
             return;
         }
-        if let Err(err) = self.set_kv_meta("search.fts_stale".to_owned(), "1".to_owned()) {
+        let shared = Arc::clone(&self.shared);
+        if let Err(err) = self.write(move |conn| disable_corrupt_search_index_on(conn, &shared)) {
             tracing::error!(
                 key = err.key.as_key(),
-                "search index corrupt: failed to persist search.fts_stale flag"
+                "search index corrupt: failed to drop search triggers and persist search.fts_stale flag"
             );
         }
     }

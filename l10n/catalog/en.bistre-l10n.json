@@ -4946,6 +4946,13 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "palette.section.models": {
+      "message": "Switch model",
+      "context": "Command menu model list heading",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "placeholder.amount_usd": {
       "message": "Amount",
       "context": "Generic placeholder for spending limit dollar amount textbox",
@@ -5694,6 +5701,34 @@
       "context": "Rewind action that rewinds the chat branch without touching workspace files",
       "tone": "concise_action",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "rewind.scope_both": {
+      "message": "Both",
+      "context": "Noun-only segmented scope option for rewinding both conversation and code",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "rewind.scope_code": {
+      "message": "Code",
+      "context": "Noun-only segmented scope option for rewinding workspace code files only",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "rewind.scope_conversation": {
+      "message": "Conversation",
+      "context": "Noun-only segmented scope option for rewinding chat conversation only",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.scope_label": {
+      "message": "Rewind scope",
+      "context": "Accessibility group label for the rewind scope segmented control",
+      "tone": "calm_editorial",
+      "max_chars": 28,
       "placeholders": {}
     },
     "rewind.submitting": {

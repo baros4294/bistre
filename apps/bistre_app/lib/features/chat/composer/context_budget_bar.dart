@@ -20,12 +20,16 @@ class ContextBudgetMeter extends StatefulWidget {
     required this.trackColor,
     this.height = 3.0,
     this.highContrast = false,
+    this.highlightedIndex,
   });
 
   final List<ContextBudgetSegment> segments;
   final Color trackColor;
   final double height;
   final bool highContrast;
+
+  /// Optional index into [segments] illuminated when hovering/focusing a ledger row.
+  final int? highlightedIndex;
 
   @override
   State<ContextBudgetMeter> createState() => _ContextBudgetMeterState();
@@ -127,6 +131,8 @@ class _ContextBudgetMeterState extends State<ContextBudgetMeter>
           if (slices.isEmpty) {
             return ColoredBox(color: widget.trackColor);
           }
+          final activeIdx = widget.highlightedIndex;
+          final dimFactor = widget.highContrast ? 0.45 : 0.30;
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
@@ -134,7 +140,13 @@ class _ContextBudgetMeterState extends State<ContextBudgetMeter>
                 if (i > 0) const SizedBox(width: 1),
                 Expanded(
                   flex: math.max(1, (slices[i].fraction * _kFlexScale).round()),
-                  child: ColoredBox(color: slices[i].color),
+                  child: ColoredBox(
+                    color: activeIdx != null && activeIdx != i
+                        ? slices[i].color.withValues(
+                            alpha: slices[i].color.a * dimFactor,
+                          )
+                        : slices[i].color,
+                  ),
                 ),
               ],
             ],
