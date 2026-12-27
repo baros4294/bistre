@@ -9,9 +9,9 @@ pub(crate) use generate_content::{
     gemini_generate_content_tools,
 };
 pub(crate) use interactions::{
-    GeminiInteractionStep, append_gemini_interactions_transient_images,
+    GeminiInteractionStep, GeminiInteractionTurn, append_gemini_interactions_transient_images,
     build_gemini_interactions_input, convert_gemini_step_list_to_turn_list,
-    convert_gemini_turn_list_to_step_list,
+    convert_gemini_turn_list_to_step_list, steps_to_turns,
 };
 
 #[cfg(test)]

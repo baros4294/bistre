@@ -23,7 +23,8 @@ use crate::attachments::read_attachment_as_text_block;
 use crate::replay_policy::{ParsedTurnWireMeta, StoredToolCall};
 
 pub(crate) use anthropic::{
-    AnthropicContent, AnthropicMessage, append_anthropic_transient_images, build_anthropic_messages,
+    AnthropicCacheControl, AnthropicContent, AnthropicMessage, append_anthropic_transient_images,
+    build_anthropic_messages,
 };
 pub(crate) use openai::{
     OpenAiResponsesContent, OpenAiResponsesItem, append_openai_responses_transient_images,

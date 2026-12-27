@@ -4375,7 +4375,13 @@ fn slop_checks_catches_narration_comments_parrot_docstrings_and_compat_shims() {
     let mut compat_bad = Vec::new();
     scan_slop_file(
         "crates/bistre-protocol/src/old.rs",
-        "#[deprecated(note = \"use v2\")]\npub fn old_fn() {}\n// Kept for compatibility with v1.\n",
+        concat!(
+            "#[deprecated(note = \"use v2\")]\n",
+            "pub fn old_fn() {}\n",
+            "// Kept for compatibility with v1.\n",
+            "// Single-shot unary path (backward-compatible with older clients).\n",
+            "/// Preserves backwards-compatibility with v0 payloads.\n",
+        ),
         &mut compat_bad,
     );
     assert_eq!(
@@ -4383,7 +4389,7 @@ fn slop_checks_catches_narration_comments_parrot_docstrings_and_compat_shims() {
             .iter()
             .filter(|f| f.rule == "no-dead-compat-shim")
             .count(),
-        2
+        4
     );
 
     let mut good = Vec::new();

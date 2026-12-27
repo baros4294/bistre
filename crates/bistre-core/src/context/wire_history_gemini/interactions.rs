@@ -84,6 +84,64 @@ pub(crate) enum GeminiInteractionStep<'a> {
     },
 }
 
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum GeminiTurnPart<'a> {
+    Part(GeminiInteractionPart<'a>),
+    Step(GeminiInteractionStep<'a>),
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct GeminiInteractionTurn<'a> {
+    pub(crate) role: &'static str,
+    pub(crate) content: Vec<GeminiTurnPart<'a>>,
+}
+
+/// Converts typed Gemini Interactions `step_list` items into `turn_list` (`[{role, content}]`)
+/// without allocating a `serde_json::Value` DOM.
+pub(crate) fn steps_to_turns<'a>(
+    steps: Vec<GeminiInteractionStep<'a>>,
+) -> Vec<GeminiInteractionTurn<'a>> {
+    let mut turns: Vec<GeminiInteractionTurn<'a>> = Vec::with_capacity(steps.len());
+    let mut cur_role: Option<&'static str> = None;
+    let mut cur_parts: Vec<GeminiTurnPart<'a>> = Vec::new();
+    let flush = |turns: &mut Vec<GeminiInteractionTurn<'a>>,
+                 cur_role: &mut Option<&'static str>,
+                 cur_parts: &mut Vec<GeminiTurnPart<'a>>| {
+        if let Some(role) = cur_role.take()
+            && !cur_parts.is_empty()
+        {
+            turns.push(GeminiInteractionTurn {
+                role,
+                content: core::mem::take(cur_parts),
+            });
+        }
+    };
+    for step in steps {
+        let target_role = match &step {
+            GeminiInteractionStep::Thought { .. }
+            | GeminiInteractionStep::FunctionCall { .. }
+            | GeminiInteractionStep::Content {
+                kind: "model_output",
+                ..
+            } => "model",
+            _ => "user",
+        };
+        if cur_role != Some(target_role) {
+            flush(&mut turns, &mut cur_role, &mut cur_parts);
+            cur_role = Some(target_role);
+        }
+        match step {
+            GeminiInteractionStep::Content { content, .. } => {
+                cur_parts.extend(content.into_iter().map(GeminiTurnPart::Part));
+            }
+            other => cur_parts.push(GeminiTurnPart::Step(other)),
+        }
+    }
+    flush(&mut turns, &mut cur_role, &mut cur_parts);
+    turns
+}
+
 fn text_step<'a>(kind: &'static str, text: Cow<'a, str>) -> GeminiInteractionStep<'a> {
     GeminiInteractionStep::Content {
         kind,

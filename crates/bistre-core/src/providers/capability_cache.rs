@@ -184,61 +184,10 @@ pub(crate) fn record_capability(
     }
 }
 
-/// Applies cached negative capabilities proactively to an outbound JSON request body so
-/// subsequent turns skip known HTTP 400 round-trips. Returns `true` if any field changed.
-pub fn apply_cached_capabilities(caps: &[CachedCapability], body: &mut Value) -> bool {
-    use crate::error_policy::Http400Heal;
-    let mut changed = false;
-    for &cap in caps {
-        match cap {
-            CachedCapability::GeminiStepList => {
-                changed |= Http400Heal::ConvertGeminiTurnsToSteps.apply(body);
-            }
-            CachedCapability::GeminiTurnList => {
-                changed |= Http400Heal::ConvertGeminiStepsToTurns.apply(body);
-            }
-            CachedCapability::NoStreamOptions => {
-                changed |= Http400Heal::StripStreamOptions.apply(body);
-            }
-            CachedCapability::UseMaxCompletionTokens => {
-                if let Some(obj) = body.as_object_mut()
-                    && let Some(v) = obj.remove("max_tokens")
-                {
-                    obj.insert("max_completion_tokens".to_owned(), v);
-                    changed = true;
-                }
-            }
-            CachedCapability::NoSamplingWithThinking => {
-                changed |= Http400Heal::StripSamplingParams.apply(body);
-            }
-            CachedCapability::NoAnthropicThinkingDisplay => {
-                changed |= Http400Heal::StripAnthropicThinkingDisplay.apply(body);
-            }
-            CachedCapability::GeminiThinkingBudget => {
-                changed |= Http400Heal::GeminiThinkingLevelToBudget.apply(body);
-            }
-            CachedCapability::NoReasoning => {
-                changed |= Http400Heal::DropReasoning.apply(body);
-            }
-            CachedCapability::NoServiceTier => {
-                changed |= Http400Heal::StripServiceTier.apply(body);
-            }
-            CachedCapability::NoAnthropicAdaptiveThinking => {
-                changed |= Http400Heal::StripAnthropicAdaptiveThinking.apply(body);
-            }
-            CachedCapability::NoAnthropicTopLevelCache => {
-                changed |= Http400Heal::DowngradeAnthropicTopLevelCacheToBlock.apply(body);
-            }
-            CachedCapability::NoGeminiApiRevision => {}
-        }
-    }
-    changed
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bistre_protocol::ProviderDialect;
+    use bistre_protocol::{GenerationParams, ProviderDialect};
     use serde_json::json;
 
     #[test]
@@ -271,20 +220,37 @@ mod tests {
         );
         assert_eq!(expired, Vec::new());
 
-        let mut body = json!({
-            "stream_options": {"include_usage": true},
-            "max_tokens": 1024,
-        });
-        apply_cached_capabilities(
-            &[
+        let history = crate::test_support::user_turn("hi");
+        let opts = crate::providers::StreamRequestOptions {
+            cached_caps: vec![
                 CachedCapability::NoStreamOptions,
                 CachedCapability::UseMaxCompletionTokens,
             ],
-            &mut body,
+            ..crate::providers::StreamRequestOptions::default()
+        };
+        let req = crate::request_body::build_stream_request_full(
+            ProviderDialect::CustomOpenAi,
+            "https://api.example.com/v1",
+            "test-model",
+            "",
+            &history,
+            GenerationParams {
+                max_output_tokens: Some(1_024),
+                ..GenerationParams::default()
+            },
+            false,
+            None,
+            &HashMap::new(),
+            &opts,
         );
+        assert!(matches!(
+            req.body,
+            Some(crate::privacy_policy::WireBody::JsonBytes(_))
+        ));
+        let body = req.body_value();
         assert!(body.get("stream_options").is_none());
         assert!(body.get("max_tokens").is_none());
-        assert_eq!(body.get("max_completion_tokens"), Some(&json!(1024)));
+        assert_eq!(body.get("max_completion_tokens"), Some(&json!(1_024)));
         Ok(())
     }
 }
