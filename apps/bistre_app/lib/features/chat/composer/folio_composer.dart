@@ -15,7 +15,7 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../overlays/turn_rewind_overlay.dart' show EmptyComposerEscapeTracker;
 import 'composer_asides.dart';
@@ -536,7 +536,7 @@ class _FolioComposerState extends State<FolioComposer> {
     final theme = BistreTheme.of(context), ctrl = widget.controller;
     final leadingIcons = <Widget>[
       ..._baseLeadingButtons(l10n),
-      if (BistreDesktopHost.canCaptureMic)
+      if (BistreHostBridge.canCaptureMic)
         ValueListenableBuilder<int>(
           valueListenable: ctrl.voiceControlsState,
           builder: (_, _, _) => composerVoiceIconButton(
@@ -614,8 +614,8 @@ class _FolioComposerState extends State<FolioComposer> {
           hasAttachments: ctrl.attachments.isNotEmpty,
           streaming: ctrl.isStreaming,
           dictating: ctrl.voiceController.dictatingActive,
-          canDictate: BistreDesktopHost.canDictateOrCaptureMic,
-          canCaptureMic: BistreDesktopHost.canCaptureMic,
+          canDictate: BistreHostBridge.canDictateOrCaptureMic,
+          canCaptureMic: BistreHostBridge.canCaptureMic,
           liveVoiceActive: ctrl.voiceController.liveVoiceActive,
           compact: compact,
           reduceMotionOverride: ctrl.reduceMotionOverride,

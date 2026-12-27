@@ -15,9 +15,9 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../settings/agent/mcp_permission_helpers.dart'
-    show setMcpToolEnabledFromContext;
 import '../../shell/controller/folio_controller.dart';
+import '../../shell/controller/mcp_permission_helpers.dart'
+    show setMcpToolEnabledFromContext;
 import 'composer_slash_commands.dart';
 import 'composer_toolbar_layout.dart';
 import 'composer_trigger_menu.dart';

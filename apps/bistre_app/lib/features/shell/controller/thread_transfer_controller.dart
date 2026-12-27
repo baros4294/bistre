@@ -6,8 +6,8 @@ import 'package:flutter/services.dart';
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
 import '../../../platform/file_transfer_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../../platform/pasted_file_staging.dart';
 import 'folio_controller.dart';
 import 'kv_persistence_helper.dart';
@@ -117,26 +117,26 @@ class ThreadTransferController {
       attachment.path.isNotEmpty && (Platform.isWindows || Platform.isLinux);
 
   Future<void> openFolderOf(ComposerAttachment attachment) =>
-      BistreDesktopHost.openFolder(File(attachment.path).parent.path);
+      BistreHostBridge.openFolder(File(attachment.path).parent.path);
 
   bool canOpenInAppOf(ComposerAttachment attachment) =>
-      BistreDesktopHost.canOpenFiles &&
+      BistreHostBridge.canOpenFiles &&
       attachment.path.isNotEmpty &&
-      !BistreDesktopHost.blockedOpenExtensions.contains(
+      !BistreHostBridge.blockedOpenExtensions.contains(
         _extensionOf(attachment.name),
       );
 
   Future<void> openInAppOf(ComposerAttachment attachment) async {
-    if (!await BistreDesktopHost.openFile(attachment.path)) {
+    if (!await BistreHostBridge.openFile(attachment.path)) {
       _folio.showToast(L10nKey.viewerOpenFailed, tone: ToastTone.error);
     }
   }
 
   bool canSaveCopyOf(ComposerAttachment attachment) =>
-      BistreDesktopHost.canSaveFiles && attachment.path.isNotEmpty;
+      BistreHostBridge.canSaveFiles && attachment.path.isNotEmpty;
 
   bool canCopyPictureOf(ComposerAttachment attachment) =>
-      BistreDesktopHost.canCopyPictures &&
+      BistreHostBridge.canCopyPictures &&
       attachment.path.isNotEmpty &&
       attachment.mimeType.startsWith('image/') &&
       attachment.mimeType != 'image/svg+xml';
@@ -158,7 +158,7 @@ class ThreadTransferController {
   Future<void> copyPictureOf(ComposerAttachment attachment) async {
     final ok = await _folio.runNonFatal(
       'copy_picture',
-      () => BistreDesktopHost.copyPicture(attachment.path),
+      () => BistreHostBridge.copyPicture(attachment.path),
       false,
     );
     _folio.showToast(
@@ -175,7 +175,7 @@ class ThreadTransferController {
 
   Future<void> playOf(ComposerAttachment attachment) async {
     _med.playingAttachment = attachment;
-    final started = await BistreDesktopHost.playMediaFile(
+    final started = await BistreHostBridge.playMediaFile(
       path: attachment.path,
       title: attachment.name,
       video: attachment.mimeType.startsWith('video/'),
@@ -189,7 +189,7 @@ class ThreadTransferController {
     if (attachment != null) unawaited(openInAppOf(attachment));
   }
 
-  Future<void> stopPlayback() => BistreDesktopHost.stopAudioPlayback();
+  Future<void> stopPlayback() => BistreHostBridge.stopAudioPlayback();
 
   Future<void> saveFileWithOutcome({
     required String title,
@@ -232,7 +232,7 @@ class ThreadTransferController {
   }) async {
     final lang = language.trim().toLowerCase();
     final ext = RegExp(r'^[a-z0-9]{1,8}$').hasMatch(lang) ? lang : 'txt';
-    if (!BistreDesktopHost.canSaveFiles) return _folio.copyText(code);
+    if (!BistreHostBridge.canSaveFiles) return _folio.copyText(code);
     await saveFileWithOutcome(
       title: saveTitle,
       defaultName: 'snippet.$ext',
@@ -293,7 +293,7 @@ class ThreadTransferController {
     );
     if (content == null) return;
     final ext = exportFileExtension(format);
-    if (!BistreDesktopHost.canSaveFiles) {
+    if (!BistreHostBridge.canSaveFiles) {
       return copyExportedThreadToClipboard(content, format);
     }
     await saveFileWithOutcome(
@@ -339,7 +339,7 @@ class ThreadTransferController {
 
   Future<void> openDataFolder() async {
     final dir = _cat.storageStats?.dataDir ?? '';
-    if (dir.isNotEmpty) await BistreDesktopHost.openFolder(dir);
+    if (dir.isNotEmpty) await BistreHostBridge.openFolder(dir);
   }
 
   Future<bool> backupDatabaseTo(String destPath, {bool notifySuccess = true}) =>

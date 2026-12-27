@@ -2,12 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../app/listenable_selector.dart' show ListenableSelector;
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../../shell/screen/folio_shell_overlays.dart' show ListenableSelector;
 import '../timeline/committed_tool_steps.dart';
 import '../timeline/turn_timeline.dart';
 import '../timeline/unified_thinking_tool_drawer.dart';

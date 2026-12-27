@@ -13,7 +13,7 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../settings/providers/provider_verify_helper.dart';
-import '../settings/shell/settings_helpers.dart' show providerLabIcon;
+import '../settings/shared/settings_helpers.dart' show providerLabIcon;
 import '../shell/controller/folio_controller.dart';
 import 'onboarding_setup_parts.dart';
 

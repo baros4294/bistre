@@ -9,8 +9,8 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../shell/chrome/model_picker_popover.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../model_picker/model_picker_popover.dart';
 import 'folio_passage_item.dart' show PassageItem;
 
 typedef PassageActionBtn = Widget? Function(

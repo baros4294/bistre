@@ -5,7 +5,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/folio_error_fallback.dart';
 import 'package:bistre_app/features/chat/feed/branch_compare_header.dart';
 import 'package:bistre_app/features/chat/feed/branch_compare_views.dart';
-import 'package:bistre_app/features/settings/shell/schema_settings_sheet.dart';
+import 'package:bistre_app/features/settings/shared/schema_settings_sheet.dart';
 import 'package:bistre_app/features/shell/chrome/thread_export_sheet.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';

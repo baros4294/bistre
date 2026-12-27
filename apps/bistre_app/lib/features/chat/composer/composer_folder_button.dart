@@ -5,12 +5,12 @@ import 'package:flutter/widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../../platform/desktop_host.dart';
+import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 
 /// Picks a workspace folder via the native OS folder picker and activates it.
 Future<void> chooseChatFolder(FolioController ctrl, String title) async {
-  final picked = await BistreDesktopHost.pickLocalFolder(title: title);
+  final picked = await BistreHostBridge.pickLocalFolder(title: title);
   if (picked == null || picked.isEmpty) return;
   await ctrl.threadWorkspaceController.addAndActivateWorkspaceFolder(picked);
 }

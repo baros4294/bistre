@@ -9,15 +9,109 @@ import 'package:flutter/widgets.dart';
 
 import '../bridge/api.dart' as core;
 import '../l10n/l10n_keys.g.dart';
-import 'android_host_contract.dart';
 import 'calm_chime.dart';
 import 'crash_recorder.dart';
 import 'desktop_host_helpers.dart';
-import 'desktop_window_bounds.dart';
+import 'host_bridge.dart';
+import 'host_channel.dart';
 import 'target_platform.dart';
 
 export 'calm_chime.dart' show NotificationCue;
 export 'desktop_window_bounds.dart';
+export 'host_bridge.dart' show kMaxPastedImageBytes;
+
+/// Wires desktop-only host actions and MethodChannel callbacks into [BistreHostBridge].
+void registerDesktopHostHooks() {
+  BistreHostBridge.desktop = const _LiveDesktopHostDelegate();
+  BistreHostBridge.registerExtraHostCallHandler(
+    BistreDesktopHost._handleDesktopOnlyHostCall,
+  );
+}
+
+class _LiveDesktopHostDelegate implements DesktopHostDelegate {
+  const _LiveDesktopHostDelegate();
+
+  @override
+  Future<void> setWindowTitle(String title) =>
+      BistreDesktopHost.setWindowTitle(title);
+  @override
+  Future<DesktopWindowBounds?> readWindowBounds() =>
+      BistreDesktopHost.readWindowBounds();
+  @override
+  Future<void> restoreWindowBounds(DesktopWindowBounds bounds) =>
+      BistreDesktopHost.restoreWindowBounds(bounds);
+  @override
+  Future<void> syncWindowTheme({
+    required bool isDark,
+    required Color captionColor,
+    required Color textColor,
+    required Color borderColor,
+  }) => BistreDesktopHost.syncWindowTheme(
+    isDark: isDark,
+    captionColor: captionColor,
+    textColor: textColor,
+    borderColor: borderColor,
+  );
+  @override
+  VoidCallback attachSystemThemeListener(VoidCallback callback) =>
+      BistreDesktopHost.attachSystemThemeListener(callback);
+  @override
+  void detachSystemThemeListener(VoidCallback callback) =>
+      BistreDesktopHost.detachSystemThemeListener(callback);
+  @override
+  Future<void> setTrayEnabled(bool enabled) =>
+      BistreDesktopHost.setTrayEnabled(enabled);
+  @override
+  Future<void> setTrayLabels({required String open, required String quit}) =>
+      BistreDesktopHost.setTrayLabels(open: open, quit: quit);
+  @override
+  Future<bool> setAutoStart(bool enabled) =>
+      BistreDesktopHost.setAutoStart(enabled);
+  @override
+  Future<void> quitWindow() => BistreDesktopHost.quitWindow();
+  @override
+  Future<bool> playNotificationSound({
+    NotificationCue cue = NotificationCue.complete,
+    bool respectSystemQuiet = false,
+  }) => BistreDesktopHost.playNotificationSound(
+    cue: cue,
+    respectSystemQuiet: respectSystemQuiet,
+  );
+  @override
+  bool claimFailureAlert(String threadId, String key) =>
+      BistreDesktopHost.claimFailureAlert(threadId, key);
+  @override
+  void clearFailureAlertForThread(String threadId) =>
+      BistreDesktopHost.clearFailureAlertForThread(threadId);
+  @override
+  String formatDesktopAlertBody({
+    required String kind,
+    required String threadTitle,
+    required bool masked,
+    String? detail,
+  }) => BistreDesktopHost.formatDesktopAlertBody(
+    kind: kind,
+    threadTitle: threadTitle,
+    masked: masked,
+    detail: detail,
+  );
+  @override
+  Future<void> notifyIfUnfocused({
+    required String body,
+    bool playSound = false,
+    NotificationCue cue = NotificationCue.complete,
+    String urgency = 'normal',
+    String? threadId,
+    bool Function()? shouldSkip,
+  }) => BistreDesktopHost.notifyIfUnfocused(
+    body: body,
+    playSound: playSound,
+    cue: cue,
+    urgency: urgency,
+    threadId: threadId,
+    shouldSkip: shouldSkip,
+  );
+}
 
 /// Thin native desktop host bridge (`bistre/desktop_host`).
 ///
@@ -29,9 +123,6 @@ export 'desktop_window_bounds.dart';
 /// - Multi-monitor-safe window geometry persistence
 ///
 /// Safely degrades to no-op on Android, Linux, or widget tests.
-/// Largest pasted picture taken from the clipboard (bytes of PNG).
-const int kMaxPastedImageBytes = 32 * 1024 * 1024;
-
 /// Largest picture file Copy picture reads, in bytes.
 const int kMaxCopiedPictureFileBytes = 64 * 1024 * 1024;
 
@@ -45,11 +136,7 @@ class BistreDesktopHost {
   static const MethodChannel _channel = MethodChannel('bistre/desktop_host');
   static final _systemThemeListeners = <VoidCallback>{};
   static final _windowBoundsListeners = <void Function(DesktopWindowBounds)>{};
-  static final _micPcmListeners = <void Function(String)>{};
-  static final _filesDroppedListeners = <void Function(List<String>)>{};
-  static final _mediaPlaybackFailedListeners = <VoidCallback>{};
   static final _hostPasteListeners = <VoidCallback>{};
-  static bool _channelHandlerAttached = false;
   static Directory? _chimeTempDir;
   static final Map<NotificationCue, File> _chimeTempFiles =
       <NotificationCue, File>{};
@@ -150,31 +237,16 @@ class BistreDesktopHost {
   static void _notify<T>(Set<void Function(T)> listeners, T value) =>
       List<void Function(T)>.of(listeners).forEach((l) => l(value));
 
-  static Future<void> _handleHostCall(MethodCall call) async {
+  static Future<void> _handleDesktopOnlyHostCall(MethodCall call) async {
     switch (call.method) {
       case 'onSystemThemeChanged':
         _notifyVoid(_systemThemeListeners);
       case 'onHostPaste':
         _notifyVoid(_hostPasteListeners);
-      case 'onMediaPlaybackFailed':
-        _notifyVoid(_mediaPlaybackFailedListeners);
-      case 'onFilesDropped':
-        if (call.arguments case final List<Object?> raw) {
-          _notify(
-            _filesDroppedListeners,
-            raw.whereType<String>().where((p) => p.isNotEmpty).toList(),
-          );
-        }
-      case 'onMicPcmChunk':
-        if (call.arguments case final String b64 when b64.isNotEmpty) {
-          _notify(_micPcmListeners, b64);
-        }
       case 'onWindowBoundsChanged':
         if (DesktopWindowBounds.tryParseMap(call.arguments) case final b?) {
           _notify(_windowBoundsListeners, b);
         }
-      default:
-        BistreAndroidHostCallbacks.handleHostCall(call);
     }
   }
 
@@ -183,20 +255,18 @@ class BistreDesktopHost {
   static bool get _isSupportedHost => _isDesktop || kTargetIsAndroid;
 
   static void ensureChannelHandler() {
-    // Windows sends theme, bounds, mic, paste, and drops; Android and Linux send drops.
-    if (_channelHandlerAttached || !_isSupportedHost) return;
-    _channelHandlerAttached = true;
-    _channel.setMethodCallHandler(_handleHostCall);
+    registerDesktopHostHooks();
+    BistreHostBridge.ensureChannelHandler();
   }
 
   /// A file [playMediaFile] started could not be decoded. Returns an unsubscribe callback.
   static VoidCallback attachMediaPlaybackFailedListener(
     VoidCallback callback,
-  ) => _addListener(_mediaPlaybackFailedListeners, callback);
+  ) => BistreHostBridge.attachMediaPlaybackFailedListener(callback);
 
   /// Removes [callback] from playback-failure listeners.
   static void detachMediaPlaybackFailedListener(VoidCallback callback) =>
-      _mediaPlaybackFailedListeners.remove(callback);
+      BistreHostBridge.detachMediaPlaybackFailedListener(callback);
 
   /// Synthetic host paste (such as Windows Win+V Clipboard History click-to-paste).
   static VoidCallback attachHostPasteListener(VoidCallback callback) =>
@@ -240,12 +310,12 @@ class BistreDesktopHost {
   /// most 16 per drop (Android copies each into the app's cache first).
   static VoidCallback attachFilesDroppedListener(
     void Function(List<String> paths) callback,
-  ) => _addListener(_filesDroppedListeners, callback);
+  ) => BistreHostBridge.attachFilesDroppedListener(callback);
 
   /// Removes [callback] from drop listeners.
   static void detachFilesDroppedListener(
     void Function(List<String> paths) callback,
-  ) => _filesDroppedListeners.remove(callback);
+  ) => BistreHostBridge.detachFilesDroppedListener(callback);
 
   /// The files or the picture (PNG/JPEG/WebP bytes, at most [kMaxPastedImageBytes]) copied to the
   /// clipboard: Windows and Android through the host, Linux through core (`wl-paste` or
@@ -624,7 +694,12 @@ class BistreDesktopHost {
 
   @visibleForTesting
   static Future<bool> Function(String action, Map<String, Object?> args)?
-  debugLinuxHostCallOverride;
+  get debugLinuxHostCallOverride => BistreHostBridge.debugLinuxHostCallOverride;
+
+  @visibleForTesting
+  static set debugLinuxHostCallOverride(
+    Future<bool> Function(String action, Map<String, Object?> args)? value,
+  ) => BistreHostBridge.debugLinuxHostCallOverride = value;
 
   static Future<bool> _invokeHostOrLinux(
     String method,
@@ -647,7 +722,13 @@ class BistreDesktopHost {
   static bool get canCopyPictures => _isSupportedHost;
 
   @visibleForTesting
-  static void Function(ui.ImmutableBuffer buffer)? debugOnCopyPictureBuffer;
+  static void Function(ui.ImmutableBuffer buffer)?
+  get debugOnCopyPictureBuffer => BistreHostBridge.debugOnCopyPictureBuffer;
+
+  @visibleForTesting
+  static set debugOnCopyPictureBuffer(
+    void Function(ui.ImmutableBuffer buffer)? value,
+  ) => BistreHostBridge.debugOnCopyPictureBuffer = value;
 
   /// Puts the picture at [filePath] on the clipboard; `false` when it was not copied. Android
   /// shares the file itself; a desktop gets its pixels (and on Windows a PNG as well), decoded
@@ -784,13 +865,11 @@ class BistreDesktopHost {
   /// Registers a listener for 16 kHz 16-bit mono PCM mic chunks (base64) during Live Voice.
   static VoidCallback attachMicPcmListener(
     void Function(String pcmBase64) callback,
-  ) => _addListener(_micPcmListeners, callback);
+  ) => BistreHostBridge.attachMicPcmListener(callback);
 
   /// Removes [callback] from mic PCM listeners, or clears all when [callback] is omitted.
   static void detachMicPcmListener([void Function(String)? callback]) =>
-      callback == null
-      ? _micPcmListeners.clear()
-      : _micPcmListeners.remove(callback);
+      BistreHostBridge.detachMicPcmListener(callback);
 
   /// Live Voice and dictation fallback need the host's microphone stream (Windows, Linux, Android).
   static bool get canCaptureMic => _isSupportedHost;
@@ -832,9 +911,7 @@ class BistreDesktopHost {
   /// Requests native host heap compaction and working-set / Impeller memory trim
   /// during the post-settle idle pass (Linux `malloc_trim(0)`, Windows `_heapmin` +
   /// `HeapCompact` + `EmptyWorkingSet`, Android Dart/Impeller low-memory trim).
-  static Future<bool> trimHostMemory() async =>
-      _isSupportedHost &&
-      await _invokeBool(AndroidHostContract.methodTrimHostMemory);
+  static Future<bool> trimHostMemory() => BistreHostBridge.trimHostMemory();
 
   /// Executes one approved `computer_use` (desktop) or `phone_use` (Android) host action
   /// through the native platform bridge and returns `{ok, outputText, imageBase64?}`.

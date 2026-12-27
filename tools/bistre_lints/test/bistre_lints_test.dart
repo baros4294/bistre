@@ -697,7 +697,7 @@ Widget buildSchema(List<dynamic> choices) => BistreSegmentedControl<String>(
   ],
 );
 ''',
-      filePath: '/repo/apps/bistre_app/lib/features/settings/shell/schema_settings_sheet.dart',
+      filePath: '/repo/apps/bistre_app/lib/features/settings/shared/schema_settings_sheet.dart',
     );
     expect(allowedSchemaSegmented.horizontalExtensibleChips, isEmpty);
   });
