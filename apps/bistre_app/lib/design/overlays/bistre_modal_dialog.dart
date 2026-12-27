@@ -110,8 +110,8 @@ Future<bool> showBistreConfirmDialog(
                 key: const Key('bistre_confirm_accept'),
                 label: confirmLabel,
                 compact: true,
+                destructive: true,
                 icon: BistreUiIcon.trash,
-                iconColor: theme.statusErr,
                 onPressed: () => Navigator.of(routeCtx).pop(true),
               ),
             ],
@@ -189,7 +189,17 @@ class BistreModalDialog extends StatelessWidget {
                     role: InkTextRole.titleMedium,
                     singleLine: singleLineTitle,
                     subtitle: subtitle,
-                    leading: icon == null ? null : BistreIcon.accent(icon!),
+                    leading: icon == null
+                        ? null
+                        : bistrePanel(
+                            theme.bgSurface,
+                            radius: BistreRadius.chip,
+                            border: theme.reducedEffects
+                                ? theme.borderControl
+                                : theme.borderHairline,
+                            padding: const EdgeInsetsDirectional.all(6),
+                            child: BistreIcon.accent(icon!, size: 14),
+                          ),
                     badge: headerTrailing,
                     badgeGap: BistreSpacing.s8,
                     trailing: bistreCloseButton(
@@ -202,7 +212,10 @@ class BistreModalDialog extends StatelessWidget {
                   ),
                   if (showDivider) const FolioDivider(),
                   child.flexible,
-                  if (footer != null) footer!,
+                  if (footer != null) ...[
+                    if (showDivider) const FolioDivider(),
+                    footer!,
+                  ],
                 ], spacing: BistreSpacing.s12),
               ).constrain(
                 maxWidth: maxWidth,

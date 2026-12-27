@@ -207,26 +207,48 @@ class BranchCompareHeader extends StatelessWidget {
         ),
       ],
     );
-    final diffBadge = bistrePanel(
-      theme.bgSurface,
-      radius: BistreRadius.full,
-      border: theme.borderHairline,
-      padding: BistreSpacing.xy(9, 4),
-      child: InkText.caption(
-        key: const ValueKey<String>('branch_compare_diff_badge'),
-        formatBranchCompareDiffSummary(
-          l10n,
-          added: frame.addedLines,
-          removed: frame.removedLines,
+    final diffSummary = formatBranchCompareDiffSummary(
+      l10n,
+      added: frame.addedLines,
+      removed: frame.removedLines,
+    );
+    final diffBadge = Semantics(
+      label: diffSummary,
+      child: bistrePanel(
+        theme.bgElevated,
+        radius: BistreRadius.full,
+        border: theme.reducedEffects
+            ? theme.borderControl
+            : theme.borderHairline,
+        padding: BistreSpacing.xy(9, 4),
+        child: KeyedSubtree(
+          key: const ValueKey<String>('branch_compare_diff_badge'),
+          child: bistreRow([
+            InkText.caption(
+              '+${frame.addedLines}',
+              color: frame.addedLines > 0 ? theme.statusOk : theme.inkMuted,
+              fontWeight: FontWeight.w600,
+              tabularFigures: true,
+              singleLine: true,
+              textDirection: TextDirection.ltr,
+            ),
+            InkText.caption('/', color: theme.inkMuted, singleLine: true),
+            InkText.caption(
+              '-${frame.removedLines}',
+              color: frame.removedLines > 0 ? theme.statusErr : theme.inkMuted,
+              fontWeight: FontWeight.w600,
+              tabularFigures: true,
+              singleLine: true,
+              textDirection: TextDirection.ltr,
+            ),
+          ], spacing: 4),
         ),
-        color: theme.inkSecondary,
-        tabularFigures: true,
-        singleLine: true,
       ),
     );
     final switchBtn = promoteTarget != null
         ? EngravedButton(
             label: l10n.t(L10nKey.chatBranchCompareSwitch),
+            icon: BistreUiIcon.check,
             compact: true,
             primary: true,
             onPressed: () => onPromote(promoteTarget!),
@@ -252,12 +274,26 @@ class BranchCompareHeader extends StatelessWidget {
             ],
           );
 
+    final headerBg = theme.reducedEffects
+        ? theme.bgSurface
+        : BistreHsv.blendOver(
+            theme.bgSurface.withValues(alpha: theme.isDark ? 0.72 : 0.64),
+            theme.bgElevated,
+          );
     return DecoratedBox(
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: theme.borderHairline)),
+        color: headerBg,
+        border: Border(
+          bottom: BorderSide(
+            color: theme.reducedEffects
+                ? theme.borderControl
+                : theme.borderHairline,
+          ),
+        ),
       ),
-      child: BistreSpacing.only(
-        b: BistreSpacing.s8,
+      child: BistreSpacing.xy(
+        BistreSpacing.s12,
+        BistreSpacing.s12,
       ).pad(bistreColumn([pickerRow, controlsRow], spacing: BistreSpacing.s8)),
     );
   }
