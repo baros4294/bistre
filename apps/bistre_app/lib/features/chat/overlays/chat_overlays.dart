@@ -4,9 +4,9 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -14,7 +14,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../studio/runs_dock_panel.dart';
-import '../feed/content_direction.dart';
 import '../feed/usage_details_pill.dart';
 
 export 'attachment_lightbox_viewer.dart'
@@ -23,106 +22,7 @@ export 'attachment_lightbox_viewer.dart'
         LightboxZoomController,
         kMaxPreviewDecodePx,
         kMaxViewerTextBytes;
-
-/// Modal listing all pinned messages in the active conversation.
-class PinnedRepliesModal extends StatelessWidget {
-  const PinnedRepliesModal({
-    super.key,
-    required this.controller,
-    required this.onClose,
-  });
-
-  final FolioController controller;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
-    final pinned = controller.pinnedNodes, media = MediaQuery.sizeOf(context);
-    return BistreModalDialog(
-      icon: BistreUiIcon.pin,
-      title: l10n.t(L10nKey.chatPinnedTitle, {'count': pinned.length}),
-      closeLabel: l10n.t(L10nKey.shellClose),
-      onClose: onClose,
-      showDivider: true,
-      maxWidth: (media.width * 0.92).clamp(280.0, 560.0),
-      maxHeight: media.height * 0.76,
-      reduceMotionOverride: controller.reduceMotionOverride,
-      child: pinned.isEmpty
-          ? FolioEmptyState(
-              key: const Key('pinned_replies_empty_state'),
-              icon: BistreUiIcon.pin,
-              title: l10n.t(L10nKey.chatPinnedEmpty),
-              cue: l10n.t(L10nKey.chatPinnedEmptyHint),
-              padding: BistreSpacing.xy(BistreSpacing.s16, 20),
-            )
-          : ScrollEdgeFade(
-              fadeColor: t.bgElevated,
-              child: ListView.separated(
-                shrinkWrap: pinned.length <= 6,
-                itemCount: pinned.length,
-                separatorBuilder: (_, _) =>
-                    const SizedBox(height: BistreSpacing.s8),
-                itemBuilder: (_, i) => _pinnedCard(t, l10n, pinned[i]),
-              ),
-            ),
-    );
-  }
-
-  Widget _pinnedCard(
-    BistreThemeData t,
-    BistreLocalizationController l10n,
-    EngineNode node,
-  ) => FolioSurface(
-    child: bistreColumn([
-      bistreWrap(
-        [
-          InkText.label(
-            l10n.t(
-              node.role == 'user'
-                  ? L10nKey.shellRoleUser
-                  : L10nKey.shellRoleAssistant,
-            ),
-            color: t.accentBrass,
-          ),
-          bistreWrap([
-            for (final (k, fn) in [
-              (
-                L10nKey.chatPinnedShow,
-                () {
-                  onClose();
-                  unawaited(controller.revealNode(node.threadId, node.id));
-                },
-              ),
-              (
-                L10nKey.chatActionCopy,
-                () => unawaited(controller.copyText(node.content)),
-              ),
-              (
-                L10nKey.chatUnpinReply,
-                () => unawaited(
-                  controller.threadBranchController.togglePinNode(node.id),
-                ),
-              ),
-            ])
-              EngravedButton(label: l10n.t(k), compact: true, onPressed: fn),
-          ], spacing: BistreSpacing.s4),
-        ],
-        spacing: BistreSpacing.s4,
-        alignment: WrapAlignment.spaceBetween,
-        center: true,
-      ),
-      OwnDirection(
-        text: node.content.trim(),
-        child: InkText.compact(
-          node.content.trim(),
-          maxLines: 4,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-    ], spacing: BistreSpacing.s4),
-  );
-}
+export 'pinned_replies_ledger.dart' show PinnedRepliesModal;
 
 /// Modal displaying extracted web source citations and collapsible raw turn metadata JSON.
 class TurnDetailsModal extends StatefulWidget {
@@ -172,6 +72,13 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     final sources = c.threadBranchController.groundingFor(widget.node.id),
         pretty = _prettyMeta(),
         media = MediaQuery.sizeOf(context);
+    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
+    final createdStamp = widget.node.createdAtMs > 0
+        ? _l.formatIsoDateTime(
+            DateTime.fromMillisecondsSinceEpoch(widget.node.createdAtMs),
+            use24Hour: use24Hour,
+          )
+        : '';
     return BistreModalDialog(
       icon: BistreUiIcon.info,
       title: _l.t(L10nKey.chatTurnDetails),
@@ -191,23 +98,43 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
       child: ScrollEdgeFade.singleChild(
         fadeColor: theme.bgElevated,
         child: bistreColumn([
-          // The plain summary first: model, tokens, time, cost.
-          if (widget.node.usageMeta case final usage?)
-            FolioSurface(
-              child: bistreColumn([
-                InkText(
-                  usage.providerName.isEmpty
-                      ? _l.isolate(usage.modelId)
-                      : _l.t(L10nKey.shellModelOnProvider, {
-                          'model': _l.isolate(usage.modelId),
-                          'provider': _l.isolate(usage.providerName),
-                        }),
-                  role: InkTextRole.labelStrong,
-                  isHeader: true,
-                ),
-                buildUsageBreakdownRows(context, usage),
-              ], spacing: BistreSpacing.s8),
+          // The plain summary first: model, timestamp, tokens, time, cost.
+          if (widget.node.usageMeta case final usage?) ...[
+            bistreColumn([
+              bistreWrap(
+                [
+                  InkText(
+                    usage.providerName.isEmpty
+                        ? _l.isolate(usage.modelId)
+                        : _l.t(L10nKey.shellModelOnProvider, {
+                            'model': _l.isolate(usage.modelId),
+                            'provider': _l.isolate(usage.providerName),
+                          }),
+                    role: InkTextRole.labelStrong,
+                    isHeader: true,
+                  ),
+                  if (createdStamp.isNotEmpty)
+                    InkText.caption(
+                      createdStamp,
+                      color: theme.inkMuted,
+                      tabularFigures: true,
+                    ),
+                ],
+                spacing: BistreSpacing.s8,
+                alignment: WrapAlignment.spaceBetween,
+                center: true,
+              ),
+              buildUsageBreakdownRows(context, usage),
+            ], spacing: BistreSpacing.s8),
+            const FolioDivider(),
+          ] else if (createdStamp.isNotEmpty) ...[
+            InkText.caption(
+              createdStamp,
+              color: theme.inkMuted,
+              tabularFigures: true,
             ),
+            const FolioDivider(),
+          ],
           if (sources.isNotEmpty) ...[
             InkText.label(
               _l.t(L10nKey.chatTurnSources, {'count': sources.length}),
