@@ -28,7 +28,7 @@ void main() {
   setUpAll(loadBundledFonts);
 
   testWidgets(
-    'bistreComposerSheet uses soft hairline + ambient shadows and preserves High Contrast outlines',
+    'bistreComposerSheet uses crisp 1px hairline, 2px accentBrass focus frame, zero heavy shadows, and High Contrast outlines',
     (tester) async {
       for (final preset in BistreThemePreset.presets) {
         final theme = preset.theme;
@@ -51,7 +51,8 @@ void main() {
                     .decoration
                 as BoxDecoration;
         expect((idleBox.border! as Border).top.color, theme.borderHairline);
-        expect(idleBox.boxShadow, hasLength(2));
+        expect((idleBox.border! as Border).top.width, 1.0);
+        expect(idleBox.boxShadow, isEmpty);
 
         await pumpThemed(
           tester,
@@ -72,7 +73,8 @@ void main() {
                     .decoration
                 as BoxDecoration;
         expect((focusedBox.border! as Border).top.color, theme.accentBrass);
-        expect(focusedBox.boxShadow, hasLength(4));
+        expect((focusedBox.border! as Border).top.width, 2.0);
+        expect(focusedBox.boxShadow, isEmpty);
       }
 
       final hc = BistreThemeData.resolve(

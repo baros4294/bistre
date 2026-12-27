@@ -193,22 +193,33 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     BistreThemeData theme,
     BistreLocalizationController? l10n,
     HeadingDisplayBlock block,
-  ) => Semantics(
-    header: true,
-    child: Padding(
-      padding: EdgeInsetsDirectional.only(top: block.level <= 2 ? 12 : 6),
-      child: buildMarkdownRunRichText(
-        context,
-        theme,
-        l10n,
-        block.runs,
-        _headingStyle(theme, block.level),
-        renderMath: widget.renderMath,
-        onOpenLink: _openLink,
-        dir: block.dir,
+  ) {
+    final headingText = buildMarkdownRunRichText(
+      context,
+      theme,
+      l10n,
+      block.runs,
+      _headingStyle(theme, block.level),
+      renderMath: widget.renderMath,
+      onOpenLink: _openLink,
+      dir: block.dir,
+    );
+    final showRule = block.level == 1 && !widget.compact;
+    return Semantics(
+      header: true,
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(top: block.level <= 2 ? 12 : 6),
+        child: showRule
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: [headingText, const FolioDivider()],
+              )
+            : headingText,
       ),
-    ),
-  );
+    );
+  }
 
   Widget _buildDetails(
     BistreThemeData theme,
@@ -332,10 +343,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       onCopyCode: widget.onCopyCode,
       onOpenLink: _openLink,
     ),
-    DividerDisplayBlock() => const Padding(
-      padding: EdgeInsetsDirectional.symmetric(vertical: 6),
-      child: FolioDivider(),
-    ),
+    DividerDisplayBlock() => const _EditorialSectionRule(),
   };
 
   TextStyle _headingStyle(BistreThemeData theme, int level) => switch (level) {
@@ -352,4 +360,59 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       config: theme.typography,
     ),
   };
+}
+
+class _EditorialSectionRule extends StatelessWidget {
+  const _EditorialSectionRule();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final fleuronColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.accentBrass.withValues(alpha: theme.isDark ? 0.62 : 0.56);
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(vertical: 10),
+      child: RepaintBoundary(
+        child: Row(
+          children: [
+            const Expanded(child: FolioDivider()),
+            Padding(
+              padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
+              child: CustomPaint(
+                size: const Size(7, 7),
+                painter: _EditorialFleuronPainter(color: fleuronColor),
+              ),
+            ),
+            const Expanded(child: FolioDivider()),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+final class _EditorialFleuronPainter extends CustomPainter {
+  const _EditorialFleuronPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.isFinite || size.isEmpty) return;
+    final cx = size.width * 0.5;
+    final cy = size.height * 0.5;
+    final half = size.shortestSide * 0.5;
+    final diamond = Path()
+      ..moveTo(cx, cy - half)
+      ..lineTo(cx + half, cy)
+      ..lineTo(cx, cy + half)
+      ..lineTo(cx - half, cy)
+      ..close();
+    canvas.drawPath(diamond, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_EditorialFleuronPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

@@ -16,6 +16,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
 import 'global_search_hit_card.dart';
+import 'global_search_preview_pane.dart';
 import 'search_vector_glyphs.dart';
 
 /// Keyboard-navigable cross-chat search modal (`Ctrl+Shift+F`) with
@@ -143,6 +144,26 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         ? 0
         : selectedIndex.clamp(0, hits.length - 1);
     final canActivate = _panelState is AsyncPanelReady && hits.isNotEmpty;
+    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
+    final twoPane =
+        canActivate &&
+        MediaQuery.sizeOf(context).width >= 740 &&
+        MediaQuery.textScalerOf(context).scale(1.0) < 1.5;
+    final resultsColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildFilterBar(theme, l10n, clampedIndex),
+        const FolioDivider(),
+        _buildResultsBody(
+          context,
+          theme,
+          l10n,
+          clampedIndex,
+          use24Hour: use24Hour,
+          compactPreview: !twoPane,
+        ).flexible,
+      ],
+    );
     return PaletteModalFrame(
       onDismiss: widget.onClose,
       reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -155,8 +176,8 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         onActivate: () => _activateHit(hits[clampedIndex]),
       ),
       topPadding: 56,
-      maxWidth: 640,
-      maxHeight: 540,
+      maxWidth: twoPane ? 840 : 640,
+      maxHeight: twoPane ? 560 : 540,
       queryController: queryController,
       queryFocus: queryFocus,
       placeholder: l10n.t(L10nKey.searchGlobalPlaceholder),
@@ -172,9 +193,38 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         onPressed: widget.onClose,
       ),
       children: [
-        _buildFilterBar(theme, l10n, clampedIndex),
-        const FolioDivider(),
-        _buildResultsBody(context, theme, l10n, clampedIndex).flexible,
+        if (twoPane)
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(flex: 11, child: resultsColumn),
+                const FolioDivider(vertical: true),
+                Expanded(
+                  flex: 9,
+                  child: GlobalSearchPreviewPane(
+                    controller: ctrl,
+                    hit: hits[clampedIndex],
+                    use24Hour: use24Hour,
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    onActivate: () => _activateHit(hits[clampedIndex]),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else ...[
+          _buildFilterBar(theme, l10n, clampedIndex),
+          const FolioDivider(),
+          _buildResultsBody(
+            context,
+            theme,
+            l10n,
+            clampedIndex,
+            use24Hour: use24Hour,
+            compactPreview: true,
+          ).flexible,
+        ],
       ],
     );
   }
@@ -288,8 +338,10 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     BuildContext context,
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    int clampedIndex,
-  ) {
+    int clampedIndex, {
+    required bool use24Hour,
+    required bool compactPreview,
+  }) {
     Widget quietNotice(String text) => Center(
       child: BistreSpacing.xy(BistreSpacing.s24, BistreSpacing.s24).pad(
         InkText.compact(
@@ -329,7 +381,6 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
       return quietNotice(l10n.t(L10nKey.searchMinCharsPrompt));
     }
     final emptyLabel = l10n.t(L10nKey.shellSearchResults, {'count': 0});
-    final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false;
     return FolioAsyncPanel<List<EngineSearchHit>>(
       state: _panelState,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
@@ -355,6 +406,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
                 hit: hits[i],
                 isSelected: i == clampedIndex,
                 externalSelectionHighlight: true,
+                expandedSnippet: compactPreview && i == clampedIndex,
                 use24Hour: use24Hour,
                 onHoverEnter: () {
                   if (selectedIndex != i) setState(() => selectedIndex = i);
