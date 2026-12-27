@@ -228,6 +228,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         ctrl.libraryController.chatFiles.isNotEmpty ||
         ctrl.checkpoints.isNotEmpty;
     final payload = (files: shown, checkpoints: checkpoints);
+    final totalShown = shown.length + _groupCheckpoints(checkpoints).length;
     final emptyLabel = l10n.t(
       _filter == ChatFileFilter.all
           ? L10nKey.studioFilesEmpty
@@ -248,23 +249,36 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             .pad(InkText.compact(emptyLabel, color: theme.inkMuted));
     final content = bistreColumn(
       [
-        BistreDropdown<ChatFileFilter>(
-          key: const ValueKey<String>('studio_files_filter_dropdown'),
-          alignStart: true,
-          semanticsLabel: l10n.t(L10nKey.studioTabFiles),
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          selected: _filter,
-          onSelected: (v) => ctrl.setStudioFilesFilter(v.name),
-          options: [
-            for (final (v, k) in const [
-              (ChatFileFilter.all, L10nKey.studioFilesAll),
-              (ChatFileFilter.sent, L10nKey.studioFilesSent),
-              (ChatFileFilter.made, L10nKey.studioFilesMade),
-              (ChatFileFilter.edited, L10nKey.studioFilesEdited),
-            ])
-              BistreDropdownOption(value: v, label: l10n.t(k)),
+        bistreRow(
+          [
+            BistreDropdown<ChatFileFilter>(
+              key: const ValueKey<String>('studio_files_filter_dropdown'),
+              alignStart: true,
+              semanticsLabel: l10n.t(L10nKey.studioTabFiles),
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              selected: _filter,
+              onSelected: (v) => ctrl.setStudioFilesFilter(v.name),
+              options: [
+                for (final (v, k) in const [
+                  (ChatFileFilter.all, L10nKey.studioFilesAll),
+                  (ChatFileFilter.sent, L10nKey.studioFilesSent),
+                  (ChatFileFilter.made, L10nKey.studioFilesMade),
+                  (ChatFileFilter.edited, L10nKey.studioFilesEdited),
+                ])
+                  BistreDropdownOption(value: v, label: l10n.t(k)),
+              ],
+            ).align(AlignmentDirectional.centerStart).exp,
+            if (totalShown > 0)
+              InkText.caption(
+                '$totalShown',
+                color: theme.inkMuted,
+                tabularFigures: true,
+                singleLine: true,
+              ),
           ],
-        ).align(AlignmentDirectional.centerStart),
+          spacing: 8,
+          max: true,
+        ),
         FolioAsyncPanel<_ChatFilesData>(
           state: panelState,
           reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -299,6 +313,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
       ctrl.visibleBranchNodes,
     );
     final meta = l10n.joinMeta(<String>[
+      if (group.checkpoints.length > 1) '${group.checkpoints.length}x',
       if (cp.createdAtMs > 0)
         l10n.formatClockTime(
           DateTime.fromMillisecondsSinceEpoch(cp.createdAtMs),
@@ -309,19 +324,6 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     final hasDiff = group.combinedDiff.isNotEmpty;
     final expanded = hasDiff && _expandedDiffIds.contains(cp.id);
 
-    Widget actionBtn(
-      L10nKey k,
-      VoidCallback onPressed, {
-      Key? key,
-      BistreUiIcon? icon,
-    }) => EngravedButton(
-      key: key,
-      label: l10n.t(k),
-      compact: true,
-      leading: icon?.glyph(12, theme.inkSecondary),
-      onPressed: onPressed,
-    );
-
     final headerContent = BistreSpacing.xy(4, 6).pad(
       bistreColumn(
         [
@@ -329,8 +331,10 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             [
               (group.allCreated ? BistreUiIcon.document : BistreUiIcon.edit)
                   .glyph(13, accent),
-              InkText.label(
+              InkText(
                 group.filePath,
+                role: InkTextRole.labelStrong,
+                fontWeight: expanded ? FontWeight.w600 : FontWeight.w500,
                 color: theme.inkPrimary,
                 singleLine: true,
                 textDirection: TextDirection.ltr,
@@ -340,16 +344,18 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                   l10n.t(L10nKey.toolDiffAdded, {'count': group.added}),
                   color: theme.statusOk,
                   tabularFigures: true,
+                  singleLine: true,
                 ),
                 InkText.caption(
                   l10n.t(L10nKey.toolDiffRemoved, {'count': group.removed}),
                   color: theme.statusErr,
                   tabularFigures: true,
+                  singleLine: true,
                 ),
                 VSyncDisclosureChevron(
                   open: expanded,
                   size: 11,
-                  color: theme.inkMuted,
+                  color: expanded ? theme.inkSecondary : theme.inkMuted,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
                 ),
               ],
@@ -395,31 +401,37 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             expanded: expanded,
             onTap: () => _openGroupDiff(group),
             builder: (_, hovered, _) => bistrePanel(
-              hovered ? theme.hoverTint : null,
+              hovered
+                  ? theme.hoverTint
+                  : (expanded
+                        ? (theme.reducedEffects
+                              ? theme.bgElevated
+                              : theme.bgElevated.withValues(alpha: 0.55))
+                        : null),
               radius: BistreRadius.control,
               child: headerContent,
             ),
           )
         : headerContent;
 
-    final rowContent = BistreSpacing.symV(4).pad(
+    return BistreSpacing.symV(4).pad(
       bistreColumn(
         [
           header,
           BistreSpacing.only(s: 24, t: 2, b: 4).pad(
             bistreWrap([
-              actionBtn(
-                L10nKey.studioCommentAdd,
-                () => ctrl.attachmentController.attachInlineFileComment(
-                  group.filePath,
-                  range,
-                ),
+              EngravedButton(
+                label: l10n.t(L10nKey.studioCommentAdd),
+                compact: true,
+                onPressed: () => ctrl.attachmentController
+                    .attachInlineFileComment(group.filePath, range),
               ),
-              actionBtn(
-                L10nKey.toolRewind,
-                () => ctrl.openRewindMenu(checkpointId: cp.id),
+              EngravedButton(
                 key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
-                icon: BistreUiIcon.rewind,
+                label: l10n.t(L10nKey.toolRewind),
+                compact: true,
+                leading: BistreUiIcon.rewind.glyph(12, theme.inkSecondary),
+                onPressed: () => ctrl.openRewindMenu(checkpointId: cp.id),
               ),
             ], spacing: 6),
           ),
@@ -427,10 +439,19 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             open: expanded,
             reduceMotionOverride: ctrl.reduceMotionOverride,
             childBuilder: (_) => BistreSpacing.only(t: 4, b: 4).pad(
-              ToolDiffViewer(
-                diffText: group.combinedDiff,
-                callId: cp.id,
-                maxHeight: 240,
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  border: BorderDirectional(
+                    start: BorderSide(color: theme.accentBrass, width: 2),
+                  ),
+                ),
+                child: BistreSpacing.only(s: 8).pad(
+                  ToolDiffViewer(
+                    diffText: group.combinedDiff,
+                    callId: cp.id,
+                    maxHeight: 240,
+                  ),
+                ),
               ),
             ),
           ),
@@ -439,19 +460,6 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         max: true,
         start: true,
       ),
-    );
-
-    if (!expanded) return rowContent;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.reducedEffects
-            ? theme.bgElevated
-            : theme.bgElevated.withValues(alpha: 0.65),
-        border: BorderDirectional(
-          start: BorderSide(color: theme.accentBrass, width: 2),
-        ),
-      ),
-      child: BistreSpacing.only(s: 6, e: 4).pad(rowContent),
     );
   }
 }

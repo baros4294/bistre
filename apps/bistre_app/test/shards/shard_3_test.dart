@@ -20,6 +20,7 @@ import '../shell/pasted_attachment_privacy_test.dart' as s03;
 import '../shell/shell_mobile_nav_test.dart' as s09;
 import '../shell/shell_settings_chat_nav_test.dart' as s15;
 import '../studio/studio_subagents_editorial_test.dart' as s20;
+import '../studio/wave33_studio_workbench_test.dart' as s23;
 import 'shard_harness.dart';
 
 /// Balanced Flutter test shard 3 (20 suites, lightweight warmup first).
@@ -44,6 +45,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('chat/branch_compare_canvas_test.dart', s18.main),
   ShardSuite('chat/home_composer_redesign_motion_test.dart', s19.main),
   ShardSuite('studio/studio_subagents_editorial_test.dart', s20.main),
+  ShardSuite('studio/wave33_studio_workbench_test.dart', s23.main),
   ShardSuite('chat/wave22_diff_review_workbench_test.dart', s21.main),
   ShardSuite('settings/settings_full_width_layout_test.dart', s22.main),
 ];
