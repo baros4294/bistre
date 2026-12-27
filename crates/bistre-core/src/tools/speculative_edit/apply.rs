@@ -10,7 +10,7 @@ use bistre_protocol::{
 };
 
 use super::session::{PreImageEntry, SpeculativeEditSession};
-use super::snapshot_key;
+use crate::agent_context::root_qualified_path;
 use crate::mcp::mcp_cancel::CancellationToken;
 use crate::tool_spill::{err_internal, err_invalid, err_not_found, err_stale_read};
 use crate::tools::secret_paths::{
@@ -62,7 +62,7 @@ fn apply_one_operation(
         Err(err) if err.key == DiagnosticKey::StorageNotFound => None,
         Err(err) => return Err(err),
     };
-    let snap_key = snapshot_key(roots, root, rel);
+    let snap_key = root_qualified_path(roots, root, rel);
     let is_first_touch = !session.has_pre_image(&snap_key);
     let pre_digest = existing.as_deref().map(bytes_blake3);
 
@@ -96,7 +96,7 @@ fn apply_one_operation(
         ids.0.to_owned(),
         ids.1.map(str::to_owned),
         ids.2.map(str::to_owned),
-        rel.to_owned(),
+        snap_key.clone(),
         pre_state.digest().to_owned(),
         after_digest.clone(),
         pre_blob,

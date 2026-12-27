@@ -236,6 +236,7 @@ pub(crate) fn run_workspace_file_tool(
                 crate::tools::run_workspace_edit(
                     storage,
                     read_ledger,
+                    roots,
                     root,
                     thread_id,
                     run_id,
