@@ -113,7 +113,7 @@ void resetAndroidTlsVerifierStateForTest() {
   _androidTlsVerifierInFlight = null;
 }
 
-/// Android only: lazily initializes `rustls-platform-verifier` via JNI before the first
+/// Android only: lazily initializes the native HTTP/TLS JNI bridge before the first
 /// HTTPS request and fails closed if initialization returns false or throws.
 Future<void> ensureAndroidTlsVerifierInitialized({
   @visibleForTesting bool? isAndroidOverride,

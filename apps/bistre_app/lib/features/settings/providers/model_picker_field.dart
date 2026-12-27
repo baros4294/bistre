@@ -369,10 +369,13 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                   node: _overlayScope,
                   onKeyEvent: _onOverlayKey,
                   child:
-                      FolioSurface(
+                      bistrePanel(
+                        theme.bgElevated,
                         key: const ValueKey<String>('model_picker_popover'),
-                        tone: FolioTone.elevated,
-                        borderRadius: BistreRadius.r12,
+                        radius: BistreRadius.circular(BistreRadius.r12),
+                        border: theme.reducedEffects
+                            ? theme.borderControl
+                            : theme.borderHairline,
                         padding: BistreSpacing.xy(8, 8),
                         boxShadow: theme.floatingShadow,
                         child: bistreColumn([

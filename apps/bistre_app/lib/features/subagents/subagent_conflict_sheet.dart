@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/controls/bistre_status_mark.dart';
 import '../../design/controls/bistre_two_press_confirm.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/primitives/bistre_icons.dart';
@@ -188,25 +189,37 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
     final wt = widget.details.worktreePath?.trim() ?? '';
     final status = localizeSubagentCheckStatus(l, widget.details.testStatus);
     final rawStatus = widget.details.testStatus.trim().toLowerCase();
-    final badgeStatus = switch (rawStatus) {
-      'passed' || 'ok' || 'completed' => WaxSealStatus.ok,
+    final (statusShape, statusColor) = switch (rawStatus) {
+      'passed' ||
+      'ok' ||
+      'completed' => (BistreStatusShape.filledCheck, t.statusOk),
       'failed' ||
       'error' ||
       'timed_out' ||
       'indeterminate_halt' ||
-      'daemon_restart' => WaxSealStatus.error,
-      final s when s.startsWith('failed') || s.startsWith('diag.') =>
-        WaxSealStatus.error,
+      'daemon_restart' => (BistreStatusShape.triangle, t.statusErr),
+      final s when s.startsWith('failed') || s.startsWith('diag.') => (
+        BistreStatusShape.triangle,
+        t.statusErr,
+      ),
       _ =>
         widget.details.isReviewPending
-            ? WaxSealStatus.neutral
-            : WaxSealStatus.warn,
+            ? (BistreStatusShape.ring, t.inkSecondary)
+            : (BistreStatusShape.dot, t.statusWarn),
     };
     return bistreWrap(
       [
-        WaxSealBadge(
-          label: l.t(L10nKey.subagentConflictTestStatus, {'status': status}),
-          status: badgeStatus,
+        KeyedSubtree(
+          key: const Key('subagent_conflict_status_label'),
+          child: bistreRow([
+            BistreStatusMark(shape: statusShape, color: statusColor, size: 9),
+            InkText.caption(
+              l.t(L10nKey.subagentConflictTestStatus, {'status': status}),
+              color: statusColor,
+              fontWeight: FontWeight.w500,
+              singleLine: true,
+            ),
+          ], spacing: 6),
         ),
         InkText.caption(
           l.t(L10nKey.subagentConflictFilesChanged, {'count': fileCount}),

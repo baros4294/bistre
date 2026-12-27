@@ -486,3 +486,73 @@ fn recurring_second_fire_clears_last_run_id_and_preserves_claim_during_reconcili
     assert_eq!(settled.last_run_id, None);
     Ok(())
 }
+
+#[test]
+fn terminal_settlement_releases_claim_atomically_and_prunes_stale_claims() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("cron.sqlite"))?;
+    let t0 = utc(2026, 6, 1, 11, 0);
+    let saved = storage.upsert_cron_job(sample_job("Atomic settle", "every 1m", "Ping", t0))?;
+
+    // 1. Atomic settlement releases the claim before/with terminal SQLite status, so an immediate
+    // poll at the next due slot never sees a stale claim or silently advances `next_run_ms`.
+    let first = poll_due_cron_jobs_with_next_due(&storage, t0)?;
+    assert_eq!(first.due_jobs.len(), 1);
+    assert!(CRON_CLAIMS.has_claim(&storage, &saved.id));
+
+    let thread = storage.create_thread(None, "Atomic settle", ThreadMode::Act, None, None)?;
+    let run = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 5,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    CRON_CLAIMS.record_started(&storage, saved.id.clone(), thread.id.clone());
+    storage.update_agent_run(
+        run.id,
+        AgentRunUpdate {
+            status: Some(RunStatus::Completed),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+    assert!(CRON_CLAIMS.settle_if_terminal(&storage, &saved.id, &thread.id));
+    assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+
+    let t1 = t0 + 60_000;
+    let second = poll_due_cron_jobs_with_next_due(&storage, t1)?;
+    assert_eq!(second.due_jobs.len(), 1);
+    assert_eq!(second.next_due_ms, Some(t1 + 60_000));
+
+    // 2. Even if SQLite transitions to a terminal status outside `CRON_CLAIMS`, polling must prune
+    // the stale in-memory claim rather than skipping the due run and advancing `next_run_ms`.
+    storage.update_cron_job_run_state(saved.id.clone(), Some(thread.id), "completed".to_owned())?;
+    let t2 = t1 + 60_000;
+    let third = poll_due_cron_jobs_with_next_due(&storage, t2)?;
+    assert_eq!(third.due_jobs.len(), 1);
+    assert_eq!(third.next_due_ms, Some(t2 + 60_000));
+
+    // 3. Disabling or deleting a claimed job prunes its stale claim during reconciliation.
+    let mut disabled = third.due_jobs.into_iter().next().ok_or("third job")?;
+    disabled.enabled = false;
+    storage.upsert_cron_job(disabled)?;
+    let after_disable = poll_due_cron_jobs_with_next_due(&storage, t2 + 60_000)?;
+    assert_eq!(after_disable.due_jobs.len(), 0);
+    assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+
+    let mut reenabled = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
+    reenabled.enabled = true;
+    reenabled.last_status = "completed".to_owned();
+    storage.upsert_cron_job(reenabled)?;
+    let fourth = poll_due_cron_jobs_with_next_due(&storage, t2 + 60_000)?;
+    assert_eq!(fourth.due_jobs.len(), 1);
+    assert!(CRON_CLAIMS.has_claim(&storage, &saved.id));
+
+    storage.delete_cron_job(saved.id.clone())?;
+    let after_delete = poll_due_cron_jobs_with_next_due(&storage, t2 + 120_000)?;
+    assert_eq!(after_delete.due_jobs.len(), 0);
+    assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
+    Ok(())
+}

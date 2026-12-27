@@ -11,6 +11,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart'
     show SettingsInputActionBar, settingsDropdownOptions;
@@ -116,7 +117,6 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final showUrlInput =
         _selectedMode == 'searxng' || _selectedMode == 'custom';
@@ -124,10 +124,9 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
     return BistreSettingAnchor(
       anchorKey: 'agent.web_search',
       borderRadius: BistreRadius.surface,
-      child: FolioSurface(
+      child: SettingsEditorialPanel(
         tone: FolioTone.elevated,
         padding: const EdgeInsetsDirectional.all(18),
-        boxShadow: theme.cardShadow,
         child: bistreColumn(
           [
             LabelControlLayout(

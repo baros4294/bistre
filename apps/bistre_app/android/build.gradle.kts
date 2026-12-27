@@ -4,7 +4,6 @@ allprojects {
             google {
                 content {
                     excludeGroup("io.flutter")
-                    excludeGroup("org.rustls")
                 }
             }
             maven {
@@ -12,7 +11,6 @@ allprojects {
                 url = uri("https://maven-central.storage-download.googleapis.com/maven2")
                 content {
                     excludeGroup("io.flutter")
-                    excludeGroup("org.rustls")
                 }
             }
         }
@@ -21,7 +19,6 @@ allprojects {
         google {
             content {
                 excludeGroup("io.flutter")
-                excludeGroup("org.rustls")
             }
         }
         maven {
@@ -36,13 +33,11 @@ allprojects {
             url = uri("https://maven-central.storage-download.googleapis.com/maven2")
             content {
                 excludeGroup("io.flutter")
-                excludeGroup("org.rustls")
             }
         }
         mavenCentral {
             content {
                 excludeGroup("io.flutter")
-                excludeGroup("org.rustls")
             }
         }
     }

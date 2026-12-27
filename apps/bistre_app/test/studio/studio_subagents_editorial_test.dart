@@ -5,10 +5,15 @@ import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/controls/bistre_status_mark.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_asides.dart';
+import 'package:bistre_app/features/chat/composer/shared_todo_ledger_bar.dart';
+import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
+import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/features/studio/runs_dock_panel.dart';
+import 'package:bistre_app/features/subagents/chat_inline_helper_strip.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer.dart';
 import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -402,6 +407,90 @@ void main() {
         await pumpFrames(t, 4);
         expect(t.takeException(), isNull);
       }
+    },
+  );
+
+  testWidgets(
+    'onboarding, chat workflow asides, and inline helper strip render editorial hairline surfaces without FolioSurface, WaxSealBadge, or card shadows',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Workflow check', updatedAtMs: 3000);
+      final mainRun = _agentRun(id: 'm-1', threadId: thread.id);
+      final subRun = _agentRun(
+        id: 's-1',
+        threadId: thread.id,
+        mode: 'worker',
+        parentRunId: mainRun.id,
+        subRunId: 'sub-1',
+      );
+      final ctrl = await _bootController(gw, runs: [mainRun, subRun]);
+      addTearDown(ctrl.dispose);
+      await ctrl.sessionOpsController.enqueueSteeringMessage(
+        'Keep WAL reads lock-free',
+      );
+      ctrl.session.chatState.sideQuestion = 'Why WAL?';
+      ctrl.session.chatState.sideAnswer = 'Readers stay lock-free.';
+
+      const todos = <EngineTodoItemRecord>[
+        EngineTodoItemRecord(
+          id: 'todo-1',
+          threadId: 't-1',
+          title: 'Verify editorial hairline cards',
+          status: 'in_progress',
+        ),
+      ];
+
+      await pumpThemed(
+        t,
+        SingleChildScrollView(
+          child: Column(
+            key: const Key('editorial_surfaces_root'),
+            children: [
+              ProviderQuickSetupCard(controller: ctrl, onOpenProviders: () {}),
+              PlanApprovalCard(
+                plan: (title: 'WAL plan', summary: 'Isolate writer actor.'),
+                onApprove: () {},
+                onRevise: () {},
+              ),
+              AskUserCard(
+                question: (question: 'Proceed?', options: const ['Yes', 'No']),
+                onAnswer: (_) {},
+              ),
+              Builder(
+                builder: (ctx) =>
+                    buildComposerSteeringBanner(ctx, ctrl, (_) {}),
+              ),
+              ComposerAsides(controller: ctrl),
+              const SharedTodoLedgerBar(todos: todos),
+              ChatInlineHelperStrip(controller: ctrl),
+            ],
+          ),
+        ),
+        size: const Size(760, 1200),
+      );
+      await pumpFrames(t, 6);
+
+      final root = find.byKey(const Key('editorial_surfaces_root'));
+      expect(
+        find.descendant(of: root, matching: find.byType(FolioSurface)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: root, matching: find.byType(WaxSealBadge)),
+        findsNothing,
+      );
+      final quickSetupBox =
+          t
+                  .widget<DecoratedBox>(
+                    find.byKey(const Key('quick_setup_card_surface')),
+                  )
+                  .decoration
+              as BoxDecoration;
+      expect(quickSetupBox.boxShadow, isNull);
+      expect(_hasCardShadow(t, find.byType(ComposerAsides)), isFalse);
+      expect(_hasCardShadow(t, find.byType(SharedTodoLedgerBar)), isFalse);
+      expect(_hasCardShadow(t, find.byType(ChatInlineHelperStrip)), isFalse);
+      expect(t.takeException(), isNull);
     },
   );
 }

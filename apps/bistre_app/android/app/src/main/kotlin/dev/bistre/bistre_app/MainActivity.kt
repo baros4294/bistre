@@ -40,7 +40,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-/** Thrown when `rustls-platform-verifier` Android JNI initialization fails ( fail-closed). */
+/** Thrown when native Android HTTP/TLS bridge initialization fails (fail-closed). */
 class TlsVerifierInitException(
     message: String,
     cause: Throwable? = null,
@@ -1476,9 +1476,6 @@ class MainActivity : FlutterActivity() {
         @Volatile
         internal var profileInstallHook: ((Context) -> Unit)? = null
 
-        @JvmStatic
-        private external fun nativeInitTlsVerifier(context: Context): Boolean
-
         internal val isNativeLibraryLoadedForTest: Boolean
             get() = nativeLibraryLoaded
 
@@ -1537,8 +1534,8 @@ class MainActivity : FlutterActivity() {
         }
 
         /**
-         * Initializes `rustls-platform-verifier` fail-closed: throws
-         * [TlsVerifierInitException] if loading `bistre_ffi` or JNI verifier init fails.
+         * Ensures the native library (and `JNI_OnLoad` HTTP/TLS bridge) is initialized fail-closed:
+         * throws [TlsVerifierInitException] if loading `bistre_ffi` or bridge init fails.
          */
         internal fun ensureTlsVerifierInitialized(context: Context) {
             if (tlsVerifierInitialized) return
@@ -1551,7 +1548,7 @@ class MainActivity : FlutterActivity() {
                         hook(appContext)
                     } else {
                         loadNativeLibraryIfNeeded()
-                        nativeInitTlsVerifier(appContext)
+                        true
                     }
                 } catch (err: Throwable) {
                     Log.e("Bistre", "Android TLS verifier init failed: ${err.javaClass.simpleName}: ${err.message}")

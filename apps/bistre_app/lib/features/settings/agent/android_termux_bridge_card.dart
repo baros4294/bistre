@@ -11,6 +11,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/power_guard_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/android_setup_modals.dart';
+import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_rows.dart';
 
 /// Optional Android Termux Bridge settings card.
@@ -48,7 +49,10 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
         if (status.installed && status.permissionGranted)
           BistreStatusNote(label: statusLabel)
         else
-          WaxSealBadge(label: statusLabel, status: WaxSealStatus.neutral),
+          SettingsStatusIndicator(
+            label: statusLabel,
+            tone: SettingsStatusTone.neutral,
+          ),
         if (status.installed &&
             status.permissionDeclared &&
             !status.permissionGranted)
@@ -79,10 +83,9 @@ class AndroidTermuxBridgeCard extends StatelessWidget {
     return BistreSettingAnchor(
       anchorKey: 'agent.termux',
       borderRadius: BistreRadius.surface,
-      child: FolioSurface(
+      child: SettingsEditorialPanel(
         tone: FolioTone.elevated,
         padding: const EdgeInsetsDirectional.all(18),
-        boxShadow: theme.cardShadow,
         child: bistreColumn([
           bistreRow([
             const BistreIcon.accent(BistreUiIcon.code),
