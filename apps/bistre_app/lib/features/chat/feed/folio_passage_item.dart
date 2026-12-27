@@ -356,56 +356,42 @@ class _PassageItemState extends State<PassageItem>
     );
     final Widget inner;
     if (!isAssistant) {
-      final bubbleFill = theme.reducedEffects
+      final promptFill = theme.reducedEffects
           ? theme.bgSurface
           : BistreHsv.blendOver(
-              theme.accentWax.withValues(alpha: theme.isDark ? 0.14 : 0.085),
-              theme.bgSurface,
+              theme.bgSurface.withValues(alpha: theme.isDark ? 0.62 : 0.56),
+              theme.bgCanvas,
             );
-      final bubbleRadius = phone
-          ? const BorderRadiusDirectional.only(
-              topStart: Radius.circular(18),
-              topEnd: Radius.circular(18),
-              bottomStart: Radius.circular(18),
-              bottomEnd: Radius.circular(6),
-            )
-          : const BorderRadiusDirectional.only(
-              topStart: Radius.circular(20),
-              topEnd: Radius.circular(20),
-              bottomStart: Radius.circular(20),
-              bottomEnd: Radius.circular(6),
-            );
-      final userBubble = bistrePanel(
-        bubbleFill,
-        radius: bubbleRadius,
-        border: theme.reducedEffects
-            ? theme.borderControl
-            : theme.borderHairline,
-        boxShadow: folioCardShadows(theme),
-        padding: phone
-            ? BistreSpacing.steb(14, 11, 14, 11)
-            : BistreSpacing.steb(18, 13, 18, 13),
-        child: bistreColumn(
-          [
-            if (hasCustomUserHeader) speakerHeader,
-            contentBody,
-            if (phone) _phoneBar(actionBar, pad: EdgeInsetsDirectional.zero),
-          ],
-          spacing: 6,
-          start: true,
-        ),
-      );
-      inner = BistreSpacing.only(t: 14, b: 12).pad(
-        bistreColumn([
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: phone ? double.infinity : 560,
-              ),
-              child: userBubble,
-            ),
+      final promptRail = theme.reducedEffects
+          ? theme.borderControl
+          : theme.accentWax.withValues(alpha: theme.isDark ? 0.64 : 0.52);
+      final userRegister = DecoratedBox(
+        decoration: BoxDecoration(
+          color: promptFill,
+          border: BorderDirectional(
+            start: BorderSide(color: promptRail, width: 2.5),
           ),
+        ),
+        child:
+            (phone
+                    ? BistreSpacing.steb(12, 10, 12, 10)
+                    : BistreSpacing.steb(16, 12, 16, 12))
+                .pad(
+                  bistreColumn(
+                    [
+                      if (hasCustomUserHeader) speakerHeader,
+                      contentBody,
+                      if (phone)
+                        _phoneBar(actionBar, pad: EdgeInsetsDirectional.zero),
+                    ],
+                    spacing: 6,
+                    start: true,
+                  ),
+                ),
+      );
+      inner = BistreSpacing.only(t: 14, b: 10).pad(
+        bistreColumn([
+          userRegister,
           if (!phone && !hasCustomUserHeader)
             BistreSpacing.only(t: 4).pad(
               Align(
@@ -416,10 +402,10 @@ class _PassageItemState extends State<PassageItem>
         ]),
       );
     } else {
-      inner = BistreSpacing.only(t: 16, b: 22).pad(
+      inner = BistreSpacing.only(t: 14, b: 20).pad(
         bistreColumn([
           speakerHeader,
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           contentBody,
           if (phone) _phoneBar(actionBar),
           if (widget.showBottomDivider) ...[
@@ -601,6 +587,7 @@ class _PassageItemState extends State<PassageItem>
     final metaStyle = BistreTypography.captionMeta(
       theme.inkMuted,
       config: theme.typography,
+      tabularFigures: true,
     );
     const metaGap = WidgetSpan(child: SizedBox(width: BistreSpacing.s8));
     final showLeadingIcon = !isAssistant || widget.prefs.showModelIcon;
@@ -608,23 +595,17 @@ class _PassageItemState extends State<PassageItem>
       [
         if (showLeadingIcon)
           if (isAssistant)
-            bistrePanel(
-              theme.bgSurface,
-              radius: BistreRadius.chip,
-              border: theme.reducedEffects ? theme.borderControl : null,
-              padding: const EdgeInsetsDirectional.all(5),
-              child: LabIcon(
-                iconSlug: usage?.iconSlug.isNotEmpty == true
-                    ? usage!.iconSlug
-                    : widget.activeProvider?.iconSlug,
-                customIconPath: widget.activeProvider?.customIconPath,
-                dialect: widget.activeProvider?.dialect,
-                providerName: usage?.providerName.isNotEmpty == true
-                    ? usage!.providerName
-                    : widget.activeProvider?.name,
-                modelId: usage?.modelId,
-                size: 14,
-              ),
+            LabIcon(
+              iconSlug: usage?.iconSlug.isNotEmpty == true
+                  ? usage!.iconSlug
+                  : widget.activeProvider?.iconSlug,
+              customIconPath: widget.activeProvider?.customIconPath,
+              dialect: widget.activeProvider?.dialect,
+              providerName: usage?.providerName.isNotEmpty == true
+                  ? usage!.providerName
+                  : widget.activeProvider?.name,
+              modelId: usage?.modelId,
+              size: 16,
             )
           else if (widget.prefs.showUserAvatar &&
               widget.userAvatarPath.isNotEmpty)
@@ -840,6 +821,8 @@ class _PassageItemState extends State<PassageItem>
       builder: (_, hovered, child) => RestAccessibleActions(
         visible: baseShow || hovered,
         collapseWhenHidden: false,
+        reduceMotionOverride: widget.reduceMotionOverride,
+        revealOffset: const Offset(0, 0.14),
         onFocusWithinChanged: (v) {
           if (_actionFocusWithin != v) setState(() => _actionFocusWithin = v);
         },

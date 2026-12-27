@@ -7,6 +7,7 @@ import '../chat/wave13_reading_stream_test.dart' as s19;
 import '../chat/wave15_voice_attachments_toasts_motion_test.dart' as s20;
 import '../chat/wave19_stream_code_recovery_motion_test.dart' as s23;
 import '../chat/wave35_attachment_lightbox_vsync_test.dart' as s29;
+import '../chat/wave44_chat_reading_stream_vsync_test.dart' as s30;
 import '../design/bidi_primitives_overlays_test.dart' as s13;
 import '../design/demo_pointer_overlay_test.dart' as s26;
 import '../design/design_invariants_test.dart' as s02;
@@ -60,6 +61,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('design/wave26_empty_loading_craft_test.dart', s27.main),
   ShardSuite('search/wave29_editorial_search_test.dart', s28.main),
   ShardSuite('chat/wave35_attachment_lightbox_vsync_test.dart', s29.main),
+  ShardSuite('chat/wave44_chat_reading_stream_vsync_test.dart', s30.main),
 ];
 
 void main() => runShard(shard2Suites);
