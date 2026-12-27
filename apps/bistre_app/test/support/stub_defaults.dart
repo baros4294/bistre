@@ -14,7 +14,6 @@ import 'subagent_stub_defaults.dart';
 export 'fake_context.dart' show scheduleSimulatedReply;
 
 typedef _Gw = RecordingStubGateway;
-typedef _Pt = EnginePromptTemplate;
 
 Future<List<T>> _empty<T>(_Gw gw, String m) => gw.gated(m, () => const []);
 Future<T> Function(_Gw, String) _c<T>(T v) =>
@@ -206,34 +205,6 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'createAssistant' => g(() => _createAssistant(gw, c)),
     'updateAssistant' => g(() => _updateAssistant(gw, c)),
     'deleteAssistant' => g<void>(() => _deleteAssistant(gw, s(0))),
-    'listPromptTemplates' => g(
-      () => [
-        for (final p in gw.promptTemplates)
-          if ((c.named['scope'] == null || p.scope == c.named['scope']) &&
-              (c.named['includeHidden'] == true || !p.isHidden))
-            p,
-      ],
-    ),
-    'savePromptTemplate' => g(() => _savePrompt(gw, c.arg(0)! as _Pt)),
-    'deletePromptTemplate' => g<void>(
-      () => gw.promptTemplates.removeWhere((p) => p.id == s(0)),
-    ),
-    'setPromptTemplateHidden' => g(
-      () => _patchPrompt(gw, s(0), hidden: c.named['isHidden']! as bool),
-    ),
-    'incrementPromptTemplateUsage' => g<void>(
-      () => _patchPrompt(gw, s(0), bump: true),
-    ),
-    'exportPromptTemplatesJson' => g(
-      () => jsonEncode({
-        'format_version': 1,
-        'prompts': [
-          for (final p in gw.promptTemplates)
-            if (!p.isBuiltin) p.toJson(),
-        ],
-      }),
-    ),
-    'importPromptTemplatesJson' => g(() => _importPrompts(gw, s(0))),
     'listThreads' => g(() => _sortedThreads(gw)),
     'listThreadsPage' => g(() {
       final all = _sortedThreads(gw);
@@ -692,41 +663,6 @@ EngineProvider _setApiKey(_Gw gw, StubCall c, {required bool has}) {
     keyHint: has ? _keyHint(key) : '',
     hasApiKey: has && key.isNotEmpty,
   );
-}
-
-_Pt _savePrompt(_Gw gw, _Pt p) {
-  final now = ++gw.clock, trimmed = p.id.trim();
-  final saved = p.copyWith(
-    id: trimmed.isEmpty
-        ? 'prompt-${gw.promptTemplates.length + 1}-$now'
-        : trimmed,
-    isBuiltin: false,
-    createdAtMs: p.createdAtMs > 0 ? p.createdAtMs : now,
-    updatedAtMs: now,
-  );
-  final i = gw.promptTemplates.indexWhere((x) => x.id == saved.id);
-  i >= 0 ? gw.promptTemplates[i] = saved : gw.promptTemplates.insert(0, saved);
-  return saved;
-}
-
-_Pt _patchPrompt(_Gw gw, String id, {bool? hidden, bool bump = false}) {
-  final i = gw.promptTemplates.indexWhere((p) => p.id == id);
-  if (i < 0) return const _Pt(title: '', body: '');
-  final cur = gw.promptTemplates[i];
-  return gw.promptTemplates[i] = cur.copyWith(
-    isHidden: hidden ?? cur.isHidden,
-    usageCount: bump ? cur.usageCount + 1 : cur.usageCount,
-    updatedAtMs: ++gw.clock,
-  );
-}
-
-int _importPrompts(_Gw gw, String raw) {
-  final d = jsonDecode(raw), items = d is Map ? d['prompts'] : d;
-  if (items is! List) return 0;
-  return [
-    for (final e in items.whereType<Map<String, Object?>>())
-      _savePrompt(gw, _Pt.fromJson(e)),
-  ].length;
 }
 
 Future<T> _peekStub<T>(

@@ -1,17 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/widgets.dart';
 
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/async_panel_state.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../chat/composer/prompt_library_ops.dart';
 import 'folio_controller.dart';
 
-/// Manages chat files, checkpoints loading, app skill installation, prompt
-/// presets, and scheduled data wipe state.
+/// Manages chat files, checkpoints loading, app skill installation, and
+/// scheduled data wipe state.
 class LibraryController {
   LibraryController(this._folio);
 
@@ -20,7 +18,6 @@ class LibraryController {
   BistreEngineGateway get _gw => _folio.gateway;
   CatalogStore get _cat => _folio.catalog;
   ThreadStore get _ts => _folio.threadStore;
-  UiPrefsStore get _prefs => _folio.prefs;
 
   List<EngineChatFile> get chatFiles =>
       _cat.library.chatFilesSlot.threadId == _ts.activeThread?.id
@@ -69,25 +66,6 @@ class LibraryController {
   bool get installingSkill => _cat.library.installingSkill;
   bool get dataWipePending => _cat.library.wipePending;
 
-  List<PromptPreset> get promptPresets {
-    final systemPrompts = _cat.library.promptTemplates
-        .where((p) => p.isSystemScope && !p.isHidden)
-        .toList(growable: false);
-    if (_cat.library.promptsLoaded || systemPrompts.isNotEmpty) {
-      return <PromptPreset>[
-        for (final p in systemPrompts)
-          PromptPreset(id: p.id, name: p.title, text: p.body),
-      ];
-    }
-    final raw = _prefs.settings.promptPresetsJson;
-    if (_cat.library.presetsSourceJson != raw) {
-      _cat.library
-        ..presetsSourceJson = raw
-        ..presets = _parsePresets(raw);
-    }
-    return _cat.library.presets;
-  }
-
   Future<int> refreshChatFiles({
     bool notifyOnComplete = true,
     int? generation,
@@ -117,31 +95,12 @@ class LibraryController {
 
   Future<void> refreshLibrary() =>
       _folio.nonFatalVoid('library_refresh', () async {
-        final raw = _prefs.settings.promptPresetsJson;
-        final prompts = await _gw.listPromptTemplates(includeHidden: true);
         _cat.library
           ..loaded = true
-          ..promptsLoaded = true
           ..appSkills = await _gw.listAppSkills()
-          ..wipePending = await _gw.dataWipePending()
-          ..promptTemplates = List<EnginePromptTemplate>.unmodifiable(prompts)
-          ..presetsSourceJson = raw
-          ..presets = _parsePresets(raw);
+          ..wipePending = await _gw.dataWipePending();
         _folio.notify(StoreMask.catalogComposer);
       });
-
-  List<PromptPreset> _parsePresets(String? raw) {
-    final decoded = tryDecodeJson(
-      raw,
-      (e) => _folio.noteNonFatal('prompt_presets_parse', e),
-    );
-    if (decoded is! List) return const <PromptPreset>[];
-    return <PromptPreset>[
-      for (final item in decoded.take(kMaxPromptPresets))
-        if (item case {'name': final String name, 'text': final String text})
-          PromptPreset(name: name, text: text),
-    ];
-  }
 
   Future<bool> installSkill(String source) async {
     final clean = source.trim();
@@ -198,35 +157,4 @@ class LibraryController {
 
   Future<void> requestDataWipe() => _setDataWipe(_gw.requestDataWipe);
   Future<void> cancelDataWipe() => _setDataWipe(_gw.cancelDataWipe);
-
-  Future<void> savePromptPreset(String text) async {
-    final clean = text.trim();
-    if (clean.isEmpty) return;
-    final firstLine = clean.split('\n').first.trim();
-    final name = firstLine.characters.take(kPromptPresetNameChars).toString();
-    final existing = _cat.library.promptTemplates
-        .where((p) => p.isSystemScope && p.title == name && !p.isBuiltin)
-        .firstOrNull;
-    await _folio.savePromptTemplate(
-      EnginePromptTemplate(
-        id: existing?.id ?? '',
-        title: name,
-        body: clean,
-        tags: existing?.tags ?? const <String>[],
-        scope: 'system',
-      ),
-    );
-  }
-
-  Future<void> deletePromptPreset(PromptPreset preset) async {
-    final targetId = preset.id.isNotEmpty
-        ? preset.id
-        : _cat.library.promptTemplates
-              .where((p) => p.isSystemScope && p.title == preset.name)
-              .firstOrNull
-              ?.id;
-    if (targetId != null) {
-      await _folio.deletePromptTemplate(targetId, showDeletedToast: false);
-    }
-  }
 }

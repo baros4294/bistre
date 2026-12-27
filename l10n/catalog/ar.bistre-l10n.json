@@ -3864,214 +3864,6 @@
         }
       }
     },
-    "composer.prompts.all_tags": {
-      "message": "الكل",
-      "context": "Tag filter chip showing prompts from every tag",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
-    "composer.prompts.badge": {
-      "message": "قالب",
-      "context": "Short badge on prompt template entries in the slash menu",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
-    "composer.prompts.body_hint": {
-      "message": "اكتب نص القالب القابل لإعادة الاستخدام",
-      "context": "Placeholder for the plain prompt body text input",
-      "tone": "calm_editorial",
-      "max_chars": 60,
-      "placeholders": {}
-    },
-    "composer.prompts.body_label": {
-      "message": "نص القالب",
-      "context": "Field label for the prompt template body",
-      "tone": "calm_editorial",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "composer.prompts.button": {
-      "message": "القوالب",
-      "context": "Composer toolbar button opening the prompt library popover",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "composer.prompts.delete": {
-      "message": "حذف القالب",
-      "context": "Action button to delete a saved custom prompt template",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "composer.prompts.delete_confirm": {
-      "message": "تأكيد الحذف",
-      "context": "Short second-press confirmation label for deleting a saved prompt template in the composer prompt popover",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "composer.prompts.duplicate": {
-      "message": "تكرار",
-      "context": "Action button to duplicate a prompt template into an editable copy",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "composer.prompts.edit": {
-      "message": "تعديل",
-      "context": "Action button to edit a custom prompt template",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
-    "composer.prompts.editor_edit_title": {
-      "message": "تعديل القالب",
-      "context": "Dialog title when editing an existing custom prompt template",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "composer.prompts.editor_new_title": {
-      "message": "قالب جديد",
-      "context": "Dialog title when creating a new prompt template",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "composer.prompts.empty": {
-      "message": "لا توجد قوالب مطابقة.",
-      "context": "Empty state shown in prompt picker when search or tag filter has no results",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "composer.prompts.empty_library": {
-      "message": "لا توجد قوالب محفوظة بعد.",
-      "context": "Empty state shown in prompt picker when the user has not saved any prompts yet",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "composer.prompts.export": {
-      "message": "تصدير",
-      "context": "Button in prompt picker to export custom prompts to JSON",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "composer.prompts.hide": {
-      "message": "إخفاء",
-      "context": "Action button to hide a built-in prompt template",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
-    "composer.prompts.import": {
-      "message": "استيراد",
-      "context": "Button in prompt picker to import custom prompts from JSON",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
-    "composer.prompts.insert_variable": {
-      "message": "إدراج متغير",
-      "context": "Action button inserting a reusable placeholder token into the prompt body",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "composer.prompts.json_filter": {
-      "message": "ملف JSON لمكتبة القوالب",
-      "context": "File picker filter label for prompt library JSON import/export",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "composer.prompts.nav_hint": {
-      "message": "أعلى/أسفل للتنقل · Enter للاختيار · Esc للإغلاق",
-      "context": "Compact keyboard navigation hint in the prompt library popover footer",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
-    "composer.prompts.new": {
-      "message": "قالب جديد",
-      "context": "Button in prompt picker to create a new reusable prompt",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "composer.prompts.save_draft": {
-      "message": "حفظ المسودة",
-      "context": "Button in prompt picker to save the current composer text as a prompt",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "composer.prompts.search": {
-      "message": "ابحث في القوالب...",
-      "context": "Search input placeholder in the composer prompt picker",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "composer.prompts.show_hidden": {
-      "message": "إظهار المخفية",
-      "context": "Toggle chip in prompt picker to reveal hidden built-in prompts",
-      "tone": "concise_action",
-      "max_chars": 28,
-      "placeholders": {}
-    },
-    "composer.prompts.tags_add": {
-      "message": "إضافة \"{tag}\"",
-      "context": "Inline action inside the vertical prompt tag picker to create a new tag",
-      "tone": "concise_action",
-      "max_chars": 36,
-      "placeholders": {
-        "tag": {
-          "type": "string",
-          "example": "review"
-        }
-      }
-    },
-    "composer.prompts.tags_hint": {
-      "message": "اختر أو أضف وسوماً...",
-      "context": "Placeholder for the searchable vertical prompt tag picker",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "composer.prompts.tags_label": {
-      "message": "الوسوم",
-      "context": "Field label for comma-separated prompt tags",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "composer.prompts.title_hint": {
-      "message": "اسم قصير للقالب",
-      "context": "Placeholder for the prompt template title input",
-      "tone": "calm_editorial",
-      "max_chars": 36,
-      "placeholders": {}
-    },
-    "composer.prompts.title_label": {
-      "message": "العنوان",
-      "context": "Field label for the prompt template title",
-      "tone": "calm_editorial",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "composer.prompts.unhide": {
-      "message": "إظهار",
-      "context": "Action button to restore a hidden built-in prompt template",
-      "tone": "concise_action",
-      "max_chars": 16,
-      "placeholders": {}
-    },
     "composer.queue_action": {
       "message": "إضافة",
       "context": "Button label to enqueue a mid-stream steering message",
@@ -4214,6 +4006,13 @@
       "context": "Phone composer + button: opens the tray with attach, tools, thinking, and live voice",
       "tone": "concise_action",
       "max_chars": 32,
+      "placeholders": {}
+    },
+    "composer.trigger.nav_hint": {
+      "message": "أعلى/أسفل للتنقل · Enter للاختيار · Esc للإغلاق",
+      "context": "Compact keyboard navigation hint in the composer trigger menu footer",
+      "tone": "calm_editorial",
+      "max_chars": 64,
       "placeholders": {}
     },
     "composer.voice_dictate": {
@@ -7141,13 +6940,6 @@
         }
       }
     },
-    "settings.appearance.px_unit": {
-      "message": "بكسل",
-      "context": "Settings > Appearance: plain pixel unit suffix beside numeric slider input",
-      "tone": "concise_action",
-      "max_chars": 12,
-      "placeholders": {}
-    },
     "settings.appearance.preset_deep_sepia": {
       "message": "بني عميق",
       "context": "Theme preset card label for deeper warm sand sepia palette",
@@ -7195,6 +6987,13 @@
       "context": "Label for local UI/reading font selector",
       "tone": "calm_editorial",
       "max_chars": 44,
+      "placeholders": {}
+    },
+    "settings.appearance.px_unit": {
+      "message": "بكسل",
+      "context": "Settings > Appearance: plain pixel unit suffix beside numeric slider input",
+      "tone": "concise_action",
+      "max_chars": 12,
       "placeholders": {}
     },
     "settings.appearance.reading_width_label": {
@@ -9436,7 +9235,7 @@
       "placeholders": {}
     },
     "settings.storage.reset_settings_hint": {
-      "message": "يعيد ضبط التفضيلات والمساعدين والأوامر والذكريات والاختصارات مع إبقاء المحادثات ومفاتيح API.",
+      "message": "يعيد ضبط التفضيلات والمساعدين والذكريات والاختصارات مع إبقاء المحادثات ومفاتيح API.",
       "context": "Description of Reset user settings",
       "tone": "calm_editorial",
       "max_chars": 140,
@@ -11458,27 +11257,6 @@
       "context": "Toast after pinning chat",
       "tone": "concise_action",
       "max_chars": 36,
-      "placeholders": {}
-    },
-    "toast.preset_saved": {
-      "message": "حُفظت التعليمات",
-      "context": "Toast after the instructions were saved as a prompt preset",
-      "tone": "calm_editorial",
-      "max_chars": 40,
-      "placeholders": {}
-    },
-    "toast.prompt_deleted": {
-      "message": "تم حذف القالب",
-      "context": "Toast after deleting a saved prompt template",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "toast.prompts_exported": {
-      "message": "تم تصدير القوالب",
-      "context": "Toast after exporting saved prompt templates as JSON",
-      "tone": "calm_editorial",
-      "max_chars": 44,
       "placeholders": {}
     },
     "toast.provider.connection_failed": {

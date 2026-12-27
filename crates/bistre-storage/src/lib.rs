@@ -25,7 +25,6 @@ mod harness_recovery;
 mod hybrid_search;
 mod maintenance;
 mod node_lookup;
-mod prompt_repo;
 mod query_util;
 mod read_pool;
 mod remote_deletions;

@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -69,15 +68,6 @@ void registerWave7PopoverOnboardingCraftCases() {
     'Composer @ mention and / slash popovers separate from composer sheet and show keycap footer',
     (t) async {
       final gw = seedTripGateway(meta: const {'model_id': 'test-pro-model'});
-      gw.promptTemplates.add(
-        const EnginePromptTemplate(
-          id: 'p1',
-          title: 'WAL Audit',
-          body: 'Inspect WAL checkpoints.',
-          tags: ['rust'],
-          createdAtMs: 1,
-        ),
-      );
       await openChatShell(t, gw, (s) async {
         final field = find.descendant(
           of: find.byType(FolioComposer),
@@ -105,56 +95,6 @@ void registerWave7PopoverOnboardingCraftCases() {
           expect(t.takeException(), isNull);
         }
       });
-    },
-  );
-
-  testWidgets(
-    'Composer prompts popover highlights full row including actions and groups Import with Export',
-    (t) async {
-      final gw = seedTripGateway(meta: const {'model_id': 'test-pro-model'});
-      gw.promptTemplates.addAll(const [
-        EnginePromptTemplate(
-          id: 'p1',
-          title: 'WAL Checkpoint Audit',
-          body: 'Review {{file}} for WAL lock contention.',
-          tags: ['rust'],
-          createdAtMs: 1,
-        ),
-        EnginePromptTemplate(
-          id: 'p2',
-          title: 'Concise Release Summary',
-          body: 'Summarize changes in 3 bullets.',
-          tags: ['release'],
-          createdAtMs: 2,
-        ),
-      ]);
-      await openChatShell(t, gw, (s) async {
-        await s.controller.libraryController.ensureLibraryLoaded();
-        await t.pumpAndSettle();
-        await tapVisible(t, find.byKey(const Key('composer_prompts_button')));
-
-        final activeRow = find.byKey(const Key('composer_prompt_active_row'));
-        expect(activeRow, findsOneWidget);
-        final rowRect = t.getRect(activeRow);
-        final deleteBtn = find.byKey(const ValueKey('prompt_delete_p1'));
-        expect(deleteBtn, findsOneWidget);
-        final deleteRect = t.getRect(deleteBtn);
-        expect(deleteRect.right, lessThanOrEqualTo(rowRect.right + 0.5));
-        expect(deleteRect.left, greaterThanOrEqualTo(rowRect.left - 0.5));
-
-        final saveRect = t.getRect(
-          find.byKey(const Key('composer_prompts_save_draft_btn')),
-        );
-        final importRect = t.getRect(
-          find.byKey(const Key('composer_prompts_import_btn')),
-        );
-        final exportRect = t.getRect(
-          find.byKey(const Key('composer_prompts_export_btn')),
-        );
-        expect(exportRect.left - importRect.right, closeTo(8.0, 2.0));
-        expect(importRect.left - saveRect.right, greaterThan(16.0));
-        expect(t.takeException(), isNull);
-      }, layout: ShellLayout.desktop);
     },
   );
 

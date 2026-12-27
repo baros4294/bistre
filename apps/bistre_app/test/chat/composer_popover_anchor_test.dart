@@ -6,14 +6,12 @@ import 'package:bistre_app/features/chat/composer/composer_popover_anchor.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
-import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
 import '../support/shell_harness.dart';
-import '../support/test_helpers.dart';
 
 Rect _composerSheetRect(WidgetTester t) {
   final scope = t.widget<ComposerPopoverAnchorScope>(
@@ -62,15 +60,6 @@ RecordingStubGateway _seededGateway() {
       createdAtMs: 2,
     ),
   ]);
-  gw.promptTemplates.add(
-    const EnginePromptTemplate(
-      id: 'p1',
-      title: 'Audit checklist',
-      body: 'Check every invariant.',
-      tags: ['rust'],
-      createdAtMs: 1,
-    ),
-  );
   for (var i = 1; i <= 8; i++) {
     gw.providers.add(
       EngineProvider(
@@ -94,7 +83,7 @@ RecordingStubGateway _seededGateway() {
 
 void main() {
   testWidgets(
-    'Prompts and Tools popovers sit >= 8px above composer sheet with zero input/model overlap on desktop LTR and RTL',
+    'Tools popover sits >= 8px above composer sheet with zero input/model overlap on desktop LTR and RTL',
     (t) async {
       for (final locale in ['en', 'ar']) {
         await openChatShell(
@@ -115,19 +104,6 @@ void main() {
             final modelRect = t.getRect(
               find.byKey(const Key('composer_model_switcher')),
             );
-
-            // Prompts popover clears sheet, input, and model switcher.
-            await t.tap(find.byKey(const Key('composer_prompts_button')));
-            await t.pumpAndSettle();
-            final promptsRect = _popoverSurfaceRect(t);
-            expect(
-              promptsRect.bottom,
-              lessThanOrEqualTo(sheetRect.top - 8.0 + 0.5),
-            );
-            expect(promptsRect.overlaps(inputRect), isFalse);
-            expect(promptsRect.overlaps(modelRect), isFalse);
-
-            await t.sendKeyEvent(LogicalKeyboardKey.escape);
             await t.pumpAndSettle();
 
             // Tools popover clears sheet, input, and model switcher.
@@ -204,37 +180,6 @@ void main() {
           scale: 2.0,
         );
       }
-    },
-  );
-
-  testWidgets(
-    'ComposerPromptsControl renders InkTextRole.kbdKey pills inside composer_prompts_nav_hint with localized semantics',
-    (t) async {
-      await withShell(t, (s) async {
-        await t.tap(find.byKey(const Key('composer_prompts_button')));
-        await t.pumpAndSettle();
-
-        final hintFinder = find.byKey(const Key('composer_prompts_nav_hint'));
-        expect(hintFinder, findsOneWidget);
-
-        final kbdTexts = find.descendant(
-          of: hintFinder,
-          matching: find.byWidgetPredicate(
-            (w) => w is InkText && w.role == InkTextRole.kbdKey,
-          ),
-        );
-        expect(kbdTexts, findsNWidgets(4));
-
-        final labels = t
-            .widgetList<InkText>(kbdTexts)
-            .map((w) => w.data)
-            .toList();
-        expect(labels, ['↑', '↓', 'Enter', 'Esc']);
-        expect(
-          t.getSemantics(hintFinder).label,
-          s.t(L10nKey.composerPromptsNavHint),
-        );
-      }, gw: _seededGateway());
     },
   );
 

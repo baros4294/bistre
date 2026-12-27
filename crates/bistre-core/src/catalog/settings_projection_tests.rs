@@ -136,10 +136,6 @@ async fn extended_app_settings_mutations_persist_atomically() -> TestResult {
             SettingId::DisabledThinkingLevels,
             SettingValue::Text(r#"["high","off","high"]"#.to_owned()),
         ),
-        (
-            SettingId::PromptPresetsJson,
-            SettingValue::Text(r#"[{"id":"p1","title":"Review"}]"#.to_owned()),
-        ),
     ];
     let mut last_res = None;
     for (id, value) in cases {
@@ -163,10 +159,6 @@ async fn extended_app_settings_mutations_persist_atomically() -> TestResult {
     assert_eq!(reloaded.custom_shortcuts_json, r#"{"new_chat":"Ctrl+N"}"#);
     assert_eq!(reloaded.user_avatar_path, "/tmp/avatar.png");
     assert_eq!(reloaded.disabled_thinking_levels, vec!["high", "off"]);
-    assert_eq!(
-        reloaded.prompt_presets_json,
-        r#"[{"id":"p1","title":"Review"}]"#
-    );
     assert_ne!(res.projection.sections.len(), 0);
     Ok(())
 }
