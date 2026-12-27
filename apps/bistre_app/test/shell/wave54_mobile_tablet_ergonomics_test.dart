@@ -56,6 +56,69 @@ void main() {
   );
 
   testWidgets(
+    'Wave 54 AdaptiveTapTarget updates hit area across 900 dp without rebuilding button subtrees',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final sizeN = ValueNotifier<Size>(const Size(930, 800));
+      addTearDown(sizeN.dispose);
+      final buttons = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          BistreIconButton(
+            icon: BistreUiIcon.search,
+            semanticsLabel: 'Search',
+            onPressed: () {},
+          ),
+          EngravedButton(label: 'Run', compact: true, onPressed: () {}),
+        ],
+      );
+      await pumpThemed(
+        tester,
+        ValueListenableBuilder<Size>(
+          valueListenable: sizeN,
+          child: ViewportLayoutScope(child: buttons),
+          builder: (context, size, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(size: size),
+            child: child!,
+          ),
+        ),
+        size: const Size(930, 800),
+        withOverlay: false,
+      );
+      double expanderSize(Finder of) => tester
+          .widget<TapTargetExpander>(
+            find.descendant(of: of, matching: find.byType(TapTargetExpander)),
+          )
+          .minSize;
+      expect(expanderSize(find.byType(BistreIconButton)), 40.0);
+      expect(expanderSize(find.byType(EngravedButton)), 44.0);
+
+      var buttonRebuilds = 0;
+      final prev = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (Element e, bool builtOnce) {
+        if (e.widget is BistreIconButton || e.widget is EngravedButton) {
+          buttonRebuilds++;
+        }
+        prev?.call(e, builtOnce);
+      };
+      try {
+        sizeN.value = const Size(870, 800);
+        await tester.pump();
+        expect(expanderSize(find.byType(BistreIconButton)), 48.0);
+        expect(expanderSize(find.byType(EngravedButton)), 48.0);
+        sizeN.value = const Size(930, 800);
+        await tester.pump();
+        expect(expanderSize(find.byType(BistreIconButton)), 40.0);
+        expect(expanderSize(find.byType(EngravedButton)), 44.0);
+      } finally {
+        debugOnRebuildDirtyWidget = prev;
+      }
+      expect(buttonRebuilds, 0);
+    },
+  );
+
+  testWidgets(
     'Wave 54 BistreBottomSheet frames full-bleed on phone and centered 560 dp on tablet with >= 48 dp handle hit area',
     (tester) async {
       // Phone portrait 360x780: full-bleed width.

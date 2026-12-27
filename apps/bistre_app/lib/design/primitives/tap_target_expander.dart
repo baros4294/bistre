@@ -22,6 +22,25 @@ double minTapTargetFor(BuildContext context, {bool compact = false}) {
   return compact ? 44.0 : 40.0;
 }
 
+/// Wraps [child] in a [TapTargetExpander] whose hit area tracks [minTapTargetFor]
+/// without subscribing parent widgets to viewport width breakpoint crossings.
+class AdaptiveTapTarget extends StatelessWidget {
+  const AdaptiveTapTarget({
+    super.key,
+    required this.child,
+    this.compact = false,
+  });
+
+  final Widget child;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) => TapTargetExpander(
+    minSize: minTapTargetFor(context, compact: compact),
+    child: child,
+  );
+}
+
 /// Accepts taps within a [minSize] square centred on its child, while laying out and painting
 /// at the child's own size, so small icons get a full tap area without growing their rows.
 class TapTargetExpander extends SingleChildRenderObjectWidget {
