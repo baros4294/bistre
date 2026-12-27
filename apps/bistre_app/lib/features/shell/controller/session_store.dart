@@ -7,7 +7,6 @@ import '../../../platform/android_host_contract.dart';
 import '../../chat/timeline/tool_timeline_view.dart';
 import 'folio_controller_models.dart';
 import 'live_turn_notifier.dart';
-import 'shell_state_adapter.dart';
 import 'stores/session_run_helpers.dart';
 import 'ui_display_prefs.dart';
 
@@ -68,6 +67,47 @@ final class ThreadDiagnosticState {
 
   final String key;
   final String? detail, reason;
+
+  static final RegExp _diagKeyRe = RegExp(r'\bdiag\.[a-z0-9_.]+\b');
+  static final RegExp _detailRe = RegExp(
+    r'(\()?diag\.[a-z0-9_.]+(:|\s\()([^\r\n]+)',
+  );
+  static final RegExp _diagReasonRe = RegExp(r'(?:^|;)reason=([^;]+)');
+
+  static String extractKey(Object error) =>
+      _diagKeyRe.firstMatch(error.toString())?.group(0) ??
+      'diag.internal.error';
+
+  static String? extractDetail(Object error) {
+    final match = _detailRe.firstMatch(error.toString());
+    if (match == null) return null;
+    final wrapped = match.group(1) != null || match.group(2)!.endsWith('(');
+    var raw = match.group(3)!.trim();
+    if (wrapped && raw.endsWith(')')) {
+      raw = raw.substring(0, raw.length - 1).trim();
+    }
+    return raw.isEmpty ? null : raw;
+  }
+
+  static String? extractReason(String? detail) {
+    final raw = _diagReasonRe.firstMatch(detail ?? '')?.group(1)?.trim();
+    return (raw == null || raw.isEmpty) ? null : raw;
+  }
+
+  factory ThreadDiagnosticState.parse(
+    String rawError, {
+    String? detail,
+    String? reason,
+  }) {
+    final key = extractKey(rawError);
+    final resolvedDetail = detail ?? extractDetail(rawError);
+    final resolvedReason = reason ?? extractReason(resolvedDetail);
+    return ThreadDiagnosticState(
+      key: key,
+      detail: resolvedDetail,
+      reason: resolvedReason,
+    );
+  }
 }
 
 /// Standalone store for engine boot lifecycle, active runs, live streaming,
@@ -76,14 +116,8 @@ class SessionStore extends ChangeNotifier {
   SessionStore({
     String? pendingCrashReport,
     required bool Function() shouldPace,
-    ShellStateAdapter? shellState,
   }) : pendingCrashReport = pendingCrashReport,
-       _ownsShellState = shellState == null,
-       shellState = shellState ?? ShellStateAdapter(),
        liveTurn = LiveTurnNotifier()..shouldPace = shouldPace;
-
-  final bool _ownsShellState;
-  final ShellStateAdapter shellState;
 
   static ToolActivityEntry entryFromApproval(
     ToolApprovalRequestedEvent event,
@@ -196,12 +230,13 @@ class SessionStore extends ChangeNotifier {
   static final RegExp _reAttempt = RegExp(r'(?:^|;)attempt=(\d+)');
 
   BootState bootState = BootState.loading;
-  String? bootDataDir, pendingCrashReport;
-  String? get activeThreadId => shellState.current.activeThreadId;
-  set activeThreadId(String? id) {
-    if (shellState.current.activeThreadId == id) return;
-    shellState.setActiveThread(id);
-  }
+  String? bootDataDir, pendingCrashReport, activeThreadId;
+  ThreadDiagnosticState? _globalDiagnostic;
+  ThreadDiagnosticState? _settingsDiagnostic;
+  final Map<String, ThreadDiagnosticState> _diagnosticsByThread =
+      <String, ThreadDiagnosticState>{};
+  final Map<String, ThreadBackoffState> _backoffByThread =
+      <String, ThreadBackoffState>{};
 
   EngineHealth? health;
   bool lowMemoryMode = false, safeMode = false, postBootDeferred = false;
@@ -230,7 +265,6 @@ class SessionStore extends ChangeNotifier {
   void Function()? onFocusComposerRequested;
   AndroidPendingPickerResult? lastRecoveredPickerResult;
   int lastAndroidVoiceFlags = 0;
-  final Set<String> _backoffThreadIds = <String>{};
   final pendingSteeringByThread = <String, List<EngineSteeringMessage>>{};
 
   final unreadDone = <String>{};
@@ -284,9 +318,9 @@ class SessionStore extends ChangeNotifier {
   }
 
   void clearDisconnectDiagnostic() {
-    final key = shellState.current.banner.activeDiagnostic?.key;
+    final key = _activeDiagnostic?.key;
     if (key == 'diag.daemon.disconnected' || key == 'diag.daemon.unavailable') {
-      shellState.clearDiagnostic(scope: 'global');
+      _globalDiagnostic = null;
     }
   }
 
@@ -585,28 +619,18 @@ class SessionStore extends ChangeNotifier {
     }
   }
 
-  // ---: Per-Thread Backoff, Diagnostics & Steering Isolation (Rust-backed) ---
+  // ---: Per-Thread Backoff, Diagnostics & Steering Isolation ---
 
-  static ThreadBackoffState _toBackoffState(ShellBackoff b) =>
-      ThreadBackoffState(
-        retryAt: b.retryAtMs == null
-            ? null
-            : DateTime.fromMillisecondsSinceEpoch(b.retryAtMs!),
-        attempt: b.attempt,
-        reasonDetail: b.reasonDetail,
-      );
-
-  static ThreadDiagnosticState _toDiagState(ShellDiagnostic d) =>
-      ThreadDiagnosticState(key: d.key, detail: d.detail, reason: d.reason);
-
-  ThreadBackoffState? backoffFor(String? threadId) {
-    if (threadId == null || !_backoffThreadIds.contains(threadId)) return null;
-    if (threadId == activeThreadId) {
-      final b = shellState.current.banner.activeBackoff;
-      return b == null ? null : _toBackoffState(b);
+  ThreadDiagnosticState? get _activeDiagnostic {
+    final tid = activeThreadId;
+    if (tid != null && _diagnosticsByThread.containsKey(tid)) {
+      return _diagnosticsByThread[tid];
     }
-    return const ThreadBackoffState();
+    return _globalDiagnostic;
   }
+
+  ThreadBackoffState? backoffFor(String? threadId) =>
+      threadId == null ? null : _backoffByThread[threadId];
 
   DateTime? get backoffRetryAt => backoffFor(activeThreadId)?.retryAt;
   int? get backoffAttempt => backoffFor(activeThreadId)?.attempt;
@@ -614,8 +638,7 @@ class SessionStore extends ChangeNotifier {
 
   void clearBackoffFor(String? threadId) {
     if (threadId == null) return;
-    _backoffThreadIds.remove(threadId);
-    shellState.clearBackoff(threadId);
+    _backoffByThread.remove(threadId);
   }
 
   void recordBackoffFromDetail(String? threadId, String? rawDetail) {
@@ -626,27 +649,20 @@ class SessionStore extends ChangeNotifier {
       clearBackoffFor(threadId);
       return;
     }
-    _backoffThreadIds.add(threadId);
-    shellState.setBackoff(
-      threadId: threadId,
-      retryAtMs: DateTime.now()
-          .add(Duration(milliseconds: ms))
-          .millisecondsSinceEpoch,
+    _backoffByThread[threadId] = ThreadBackoffState(
+      retryAt: DateTime.now().add(Duration(milliseconds: ms)),
       attempt: int.tryParse(_reAttempt.firstMatch(raw)?.group(1) ?? ''),
       reasonDetail: _reReason.firstMatch(raw)?.group(1),
     );
   }
 
-  ThreadDiagnosticState? diagnosticFor(String? threadId) {
-    if (threadId != null && threadId != activeThreadId) return null;
-    final d = shellState.current.banner.activeDiagnostic;
-    return d == null ? null : _toDiagState(d);
-  }
+  ThreadDiagnosticState? diagnosticFor(String? threadId) =>
+      (threadId != null && threadId.isNotEmpty
+          ? _diagnosticsByThread[threadId]
+          : null) ??
+      _globalDiagnostic;
 
-  ThreadDiagnosticState? get settingsDiagnostic {
-    final d = shellState.current.banner.settingsDiagnostic;
-    return d == null ? null : _toDiagState(d);
-  }
+  ThreadDiagnosticState? get settingsDiagnostic => _settingsDiagnostic;
 
   void setDiagnosticFor(
     String? threadId,
@@ -656,23 +672,31 @@ class SessionStore extends ChangeNotifier {
   }) {
     final hasTid = threadId != null && threadId.isNotEmpty;
     if (key == null) {
-      shellState.clearDiagnostic(
-        scope: hasTid ? 'thread' : 'global',
-        threadId: hasTid ? threadId : null,
-      );
+      if (hasTid) {
+        clearDiagnosticFor(threadId);
+      } else {
+        _globalDiagnostic = null;
+      }
       return;
     }
-    shellState.setDiagnostic(
-      scope: hasTid ? 'thread' : 'global',
-      threadId: hasTid ? threadId : null,
-      rawError: key,
-      explicitDetail: detail,
-      explicitReason: reason,
+    final diag = ThreadDiagnosticState.parse(
+      key,
+      detail: detail,
+      reason: reason,
     );
+    if (hasTid) {
+      _diagnosticsByThread[threadId] = diag;
+    } else {
+      _globalDiagnostic = diag;
+    }
   }
 
   void clearDiagnosticFor(String? threadId) {
-    shellState.clearDiagnostic(scope: 'thread', threadId: threadId);
+    final tid = (threadId != null && threadId.isNotEmpty)
+        ? threadId
+        : activeThreadId;
+    if (tid != null) _diagnosticsByThread.remove(tid);
+    _globalDiagnostic = null;
   }
 
   void setSettingsDiagnostic(String? key, {String? detail, String? reason}) {
@@ -680,37 +704,34 @@ class SessionStore extends ChangeNotifier {
       clearSettingsDiagnostic();
       return;
     }
-    shellState.setDiagnostic(
-      scope: 'settings',
-      rawError: key,
-      explicitDetail: detail,
-      explicitReason: reason,
+    _settingsDiagnostic = ThreadDiagnosticState.parse(
+      key,
+      detail: detail,
+      reason: reason,
     );
     _bump(settingsDiagnosticRevision);
   }
 
   void clearSettingsDiagnostic() {
-    if (shellState.current.banner.settingsDiagnostic == null) return;
-    shellState.clearDiagnostic(scope: 'settings');
+    if (_settingsDiagnostic == null) return;
+    _settingsDiagnostic = null;
     _bump(settingsDiagnosticRevision);
   }
 
-  String? get lastDiagnosticKey =>
-      shellState.current.banner.activeDiagnostic?.key;
+  String? get lastDiagnosticKey => _activeDiagnostic?.key;
   set lastDiagnosticKey(String? key) {
     final tid = activeThreadId;
     if (key == null) {
       clearDiagnosticFor(tid);
       return;
     }
-    final prev = shellState.current.banner.activeDiagnostic;
+    final prev = _activeDiagnostic;
     setDiagnosticFor(tid, key, detail: prev?.detail, reason: prev?.reason);
   }
 
-  String? get lastDiagnosticReason =>
-      shellState.current.banner.activeDiagnostic?.reason;
+  String? get lastDiagnosticReason => _activeDiagnostic?.reason;
   set lastDiagnosticReason(String? reason) {
-    final prev = shellState.current.banner.activeDiagnostic;
+    final prev = _activeDiagnostic;
     if (prev == null) return;
     setDiagnosticFor(
       activeThreadId,
@@ -755,8 +776,8 @@ class SessionStore extends ChangeNotifier {
     backgroundTurns.remove(threadId);
     unreadDone.remove(threadId);
     toolActivitiesByThread.remove(threadId);
-    _backoffThreadIds.remove(threadId);
-    shellState.clearThreadData(threadId);
+    _diagnosticsByThread.remove(threadId);
+    _backoffByThread.remove(threadId);
     pendingSteeringByThread.remove(threadId);
     if (liveTurn.value?.threadId == threadId) liveTurn.clear();
   }
@@ -795,7 +816,6 @@ class SessionStore extends ChangeNotifier {
     secondaryMetadataTimer?.cancel();
     postBootIdleReclaimTimer?.cancel();
     unawaited(eventSub?.cancel());
-    if (_ownsShellState) shellState.dispose();
     super.dispose();
   }
 }

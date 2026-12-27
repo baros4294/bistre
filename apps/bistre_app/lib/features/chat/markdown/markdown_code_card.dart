@@ -15,6 +15,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import 'code_chunk_controller.dart';
 import 'code_wrap_scope.dart';
+import 'streaming_code_block_view.dart' show StreamingCodeSpanCache;
 
 export 'code_wrap_scope.dart' show kCodeChunkLines;
 
@@ -32,6 +33,7 @@ class FencedCodeCard extends StatefulWidget {
     this.onSave,
     this.startFolded = false,
     this.isOpen = false,
+    this.initialSpanCache,
   }) : assert(onCopy != null || onCopyCode != null);
 
   final String language, code;
@@ -42,6 +44,7 @@ class FencedCodeCard extends StatefulWidget {
   final ValueChanged<String>? onCopyCode;
   final void Function(String code, String language)? onSave;
   final bool startFolded, isOpen;
+  final StreamingCodeSpanCache? initialSpanCache;
 
   @override
   State<FencedCodeCard> createState() => _FencedCodeCardState();
@@ -120,7 +123,7 @@ Widget buildArtifactHeaderStrip(
   );
 }
 
-BistreUiIcon _codeLanguageIcon(String language) =>
+BistreUiIcon codeLanguageIcon(String language) =>
     switch (language.trim().toLowerCase()) {
       'sh' ||
       'bash' ||
@@ -222,6 +225,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
         wrap,
         language: widget.language,
         isOpen: widget.isOpen,
+        initialSpanCache: widget.initialSpanCache,
       );
     } else {
       final buf = widget.sourceBuffer ?? widget.code;
@@ -268,7 +272,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       const codePad = EdgeInsetsDirectional.fromSTEB(16, 14, 20, 14);
       // Chunk rows paint without their newline; copying puts it back.
       const codeText = CodeChunkColumn();
-      final langIcon = _codeLanguageIcon(widget.language);
+      final langIcon = codeLanguageIcon(widget.language);
       // Source code is always left-to-right even inside RTL Arabic conversations.
       // Right-click menu exposes the same actions as the code card header.
       // Caching the shell behind `_CodeBodyScope` lets streaming deltas jump straight to the
@@ -434,10 +438,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
       resetVersion: _chunks.resetVersion,
       completedChunks: _chunks.completedChunks,
       tailVersion: _chunks.tailVersion,
-      pendingLines: _chunks.pendingLines,
       tailWidget: _chunks.tailWidget,
-      activeLineVersion: _chunks.activeLineVersion,
-      activeLineWidget: _chunks.activeLineWidget,
       svgCode: isSvg && _previewSvg ? _resolvedCode : '',
       child: _cachedShell!,
     );

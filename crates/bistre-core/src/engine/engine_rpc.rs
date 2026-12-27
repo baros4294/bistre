@@ -17,11 +17,7 @@ use serde::{Serialize, de::DeserializeOwned};
 mod local_ipc;
 pub(crate) use crate::engine_client::with_engine_rpc_table;
 use crate::tool_spill::{err_internal, err_invalid};
-use crate::{
-    AppSettings, AssistantPatch, AttachmentInput, BistreResult, CronJobRecord, EngineClient,
-    NodeRole, ProviderDialect, ProviderPatch, SearchNodesFilter, SteeringLane, SystemPowerEvent,
-    ThreadMode, ThreadPatch, mcp,
-};
+use crate::{BistreResult, CronJobRecord, EngineClient, SearchNodesFilter, SystemPowerEvent, mcp};
 #[cfg(feature = "daemon-server")]
 pub(crate) use bistre_ipc_client::SUBSCRIBE_EVENTS;
 #[cfg(feature = "desktop-ipc")]
@@ -36,7 +32,7 @@ pub(crate) const BYTE_METHODS: [&str; 3] = [
 ];
 
 macro_rules! rpc_method_names {
-    ($($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+    ($($wait:ident $mutability:ident $wire:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         #[cfg(test)]
         pub(crate) const ENGINE_RPC_METHODS: &[&str] = &[$(stringify!($name),)* BYTE_METHODS[0], BYTE_METHODS[1], BYTE_METHODS[2]];
         #[cfg(test)]
@@ -52,7 +48,7 @@ with_engine_rpc_table!(rpc_method_names);
 
 #[cold]
 #[inline(never)]
-fn rpc_params_err() -> bistre_protocol::BistreError {
+pub(crate) fn rpc_params_err() -> bistre_protocol::BistreError {
     err_invalid("rpc_params")
 }
 
@@ -84,9 +80,11 @@ fn parse_scoped_approval_payload(raw: &RawValue) -> BistreResult<ToolApprovalRes
 }
 
 #[inline(never)]
-fn split_param_array<'a>(params: &'a RawValue, expected: usize) -> BistreResult<Vec<&'a RawValue>> {
-    let items: Vec<&'a RawValue> =
-        serde_json::from_str(params.get()).map_err(|_| rpc_params_err())?;
+pub(crate) fn split_param_array_str<'a>(
+    params: &'a str,
+    expected: usize,
+) -> BistreResult<Vec<&'a RawValue>> {
+    let items: Vec<&'a RawValue> = serde_json::from_str(params).map_err(|_| rpc_params_err())?;
     if items.len() != expected {
         return Err(rpc_params_err());
     }
@@ -94,7 +92,10 @@ fn split_param_array<'a>(params: &'a RawValue, expected: usize) -> BistreResult<
 }
 
 #[inline(never)]
-fn parse_param_at<T: DeserializeOwned>(items: &[&RawValue], idx: usize) -> BistreResult<T> {
+pub(crate) fn parse_param_at<T: DeserializeOwned>(
+    items: &[&RawValue],
+    idx: usize,
+) -> BistreResult<T> {
     let raw = items.get(idx).ok_or_else(rpc_params_err)?;
     serde_json::from_str(raw.get()).map_err(|_| rpc_params_err())
 }
@@ -104,7 +105,7 @@ macro_rules! parse_rpc_args {
         let (): () = parse_params($params)?;
     };
     ($params:expr; $($arg:ident : $ty:ty),+ $(,)?) => {
-        let _rpc_items = split_param_array($params, count_rpc_args!($($arg),+))?;
+        let _rpc_items = split_param_array_str($params.get(), count_rpc_args!($($arg),+))?;
         let mut _rpc_idx: usize = 0;
         $(
             let $arg: $ty = parse_param_at(&_rpc_items, _rpc_idx)?;
@@ -205,42 +206,11 @@ fn dispatch_export_thread<'a>(
     )))
 }
 
-fn dispatch_enqueue_steering<'a>(
-    engine: &'a dyn EngineClient,
-    params: &RawValue,
-) -> BistreResult<RpcBoxFuture<'a>> {
-    let items: Vec<&RawValue> = serde_json::from_str(params.get()).map_err(|_| rpc_params_err())?;
-    let (thread_id, content, lane, attachments, context_items) = match items.len() {
-        5 => (
-            parse_param_at(&items, 0)?,
-            parse_param_at(&items, 1)?,
-            parse_param_at(&items, 2)?,
-            parse_param_at(&items, 3)?,
-            parse_param_at(&items, 4)?,
-        ),
-        3 => (
-            parse_param_at(&items, 0)?,
-            parse_param_at(&items, 1)?,
-            parse_param_at(&items, 2)?,
-            Vec::new(),
-            Vec::new(),
-        ),
-        _ => return Err(rpc_params_err()),
-    };
-    Ok(finish_rpc(engine.enqueue_steering(
-        thread_id,
-        content,
-        lane,
-        attachments,
-        context_items,
-    )))
-}
-
 fn dispatch_respond_tool_approval_scoped<'a>(
     engine: &'a dyn EngineClient,
     params: &RawValue,
 ) -> BistreResult<RpcBoxFuture<'a>> {
-    let items = split_param_array(params, 4)?;
+    let items = split_param_array_str(params.get(), 4)?;
     let t: String = parse_param_at(&items, 0)?;
     let r: String = parse_param_at(&items, 1)?;
     let c: String = parse_param_at(&items, 2)?;
@@ -251,36 +221,65 @@ fn dispatch_respond_tool_approval_scoped<'a>(
 
 const SPECIAL_RPC_HANDLERS: &[(&str, RpcHandler)] = &[
     ("export_thread", dispatch_export_thread),
-    ("enqueue_steering", dispatch_enqueue_steering),
     (
         "respond_tool_approval_scoped",
         dispatch_respond_tool_approval_scoped,
     ),
 ];
 
-macro_rules! rpc_handler_table {
-    ($const_name:ident; $($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
-        const $const_name: &[(&str, RpcHandler)] = &[
-            $((
+macro_rules! rpc_json_handler_table {
+    (@acc $const_name:ident; [$($out:tt)*];) => {
+        const $const_name: &[(&str, RpcHandler)] = &[$($out)*];
+    };
+    (@acc $const_name:ident; [$($out:tt)*];
+        $wait:ident $mutability:ident Json fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty; $($rest:tt)*
+    ) => {
+        rpc_json_handler_table!(@acc $const_name; [
+            $($out)*
+            (
                 stringify!($name),
                 |engine, params| {
                     parse_rpc_args!(params; $($arg : $ty),*);
                     Ok(finish_rpc(engine.$name($($arg),*)))
                 },
-            ),)*
-        ];
+            ),
+        ]; $($rest)*);
+    };
+    (@acc $const_name:ident; [$($out:tt)*];
+        $wait:ident $mutability:ident Bin fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty; $($rest:tt)*
+    ) => {
+        rpc_json_handler_table!(@acc $const_name; [$($out)*]; $($rest)*);
+    };
+    ($const_name:ident; $($items:tt)*) => {
+        rpc_json_handler_table!(@acc $const_name; []; $($items)*);
     };
 }
 
-macro_rules! main_rpc_table { ($($t:tt)*) => { rpc_handler_table!(MAIN_RPC_HANDLERS; $($t)*); }; }
-macro_rules! rewind_rpc_table { ($($t:tt)*) => { rpc_handler_table!(REWIND_RPC_HANDLERS; $($t)*); }; }
-macro_rules! settings_rpc_table { ($($t:tt)*) => { rpc_handler_table!(SETTINGS_RPC_HANDLERS; $($t)*); }; }
-macro_rules! render_rpc_table { ($($t:tt)*) => { rpc_handler_table!(RENDER_RPC_HANDLERS; $($t)*); }; }
+macro_rules! main_rpc_table { ($($t:tt)*) => { rpc_json_handler_table!(MAIN_RPC_HANDLERS; $($t)*); }; }
+macro_rules! rewind_rpc_table { ($($t:tt)*) => { rpc_json_handler_table!(REWIND_RPC_HANDLERS; $($t)*); }; }
+macro_rules! settings_rpc_table { ($($t:tt)*) => { rpc_json_handler_table!(SETTINGS_RPC_HANDLERS; $($t)*); }; }
+macro_rules! render_rpc_table { ($($t:tt)*) => { rpc_json_handler_table!(RENDER_RPC_HANDLERS; $($t)*); }; }
 
 with_engine_rpc_table!(main_rpc_table);
 crate::tools::engine_ops::with_rewind_rpc_table!(rewind_rpc_table);
 crate::catalog::settings_projection::with_settings_rpc_table!(settings_rpc_table);
 crate::engine::render_projection::with_render_rpc_table!(render_rpc_table);
+
+const ALL_JSON_TABLES: &[&[(&str, RpcHandler)]] = &[
+    SPECIAL_RPC_HANDLERS,
+    MAIN_RPC_HANDLERS,
+    REWIND_RPC_HANDLERS,
+    SETTINGS_RPC_HANDLERS,
+    RENDER_RPC_HANDLERS,
+];
+
+#[cfg(test)]
+pub(crate) fn json_rpc_handler_names() -> Vec<&'static str> {
+    ALL_JSON_TABLES
+        .iter()
+        .flat_map(|t| t.iter().map(|&(name, _)| name))
+        .collect()
+}
 
 #[inline(never)]
 fn dispatch_engine_rpc_inner<'a>(
@@ -288,14 +287,7 @@ fn dispatch_engine_rpc_inner<'a>(
     method: &str,
     params: &RawValue,
 ) -> BistreResult<RpcBoxFuture<'a>> {
-    const ALL_TABLES: &[&[(&str, RpcHandler)]] = &[
-        SPECIAL_RPC_HANDLERS,
-        MAIN_RPC_HANDLERS,
-        REWIND_RPC_HANDLERS,
-        SETTINGS_RPC_HANDLERS,
-        RENDER_RPC_HANDLERS,
-    ];
-    for table in ALL_TABLES {
+    for table in ALL_JSON_TABLES {
         for &(name, handler) in *table {
             if name == method {
                 return handler(engine, params);

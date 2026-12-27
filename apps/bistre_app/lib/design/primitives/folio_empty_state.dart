@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../theme/bistre_decorations.dart' show iconScaleOf;
 import '../theme/bistre_theme.dart';
 import 'bistre_icons.dart';
 import 'bistre_live_status.dart';
@@ -79,6 +80,26 @@ class FolioEmptyState extends StatelessWidget {
     final iconColor = emphasizeRail || hasAction
         ? theme.accentBrass
         : theme.inkSecondary;
+    final rawIconSize = isCompact ? 13.0 : 15.0;
+    final scaledIconSize = rawIconSize * iconScaleOf(context);
+    final titleRole = isCompact
+        ? InkTextRole.bodyCompact
+        : InkTextRole.labelStrong;
+    final titleColor = isCompact ? theme.inkSecondary : theme.inkPrimary;
+    final titleStyle = resolveInkTextStyle(
+      titleRole,
+      theme,
+      color: titleColor,
+      boldText: MediaQuery.boldTextOf(context),
+    );
+    final firstLineHeight =
+        MediaQuery.textScalerOf(context).scale(titleStyle.fontSize ?? 14.0) *
+        (titleStyle.height ?? 1.38);
+    final iconTopInset = ((firstLineHeight - scaledIconSize) / 2).clamp(
+      0.0,
+      double.infinity,
+    );
+    final contentIndent = scaledIconSize + BistreSpacing.s8;
 
     final body = DecoratedBox(
       decoration: BoxDecoration(
@@ -102,29 +123,23 @@ class FolioEmptyState extends StatelessWidget {
               spacing: BistreSpacing.s8,
               children: [
                 Padding(
-                  padding: EdgeInsetsDirectional.only(top: isCompact ? 2 : 3),
-                  child: icon.glyph(isCompact ? 13 : 15, iconColor),
+                  padding: EdgeInsetsDirectional.only(top: iconTopInset),
+                  child: icon.glyph(rawIconSize, iconColor),
                 ),
                 Expanded(
-                  child: InkText(
-                    title,
-                    role: isCompact
-                        ? InkTextRole.bodyCompact
-                        : InkTextRole.labelStrong,
-                    color: isCompact ? theme.inkSecondary : theme.inkPrimary,
-                  ),
+                  child: InkText(title, role: titleRole, color: titleColor),
                 ),
               ],
             ),
             if (hasCue)
               Padding(
-                padding: EdgeInsetsDirectional.only(start: isCompact ? 21 : 23),
+                padding: EdgeInsetsDirectional.only(start: contentIndent),
                 child: InkText.caption(cue!, color: theme.inkMuted),
               ),
             if (hasAction)
               Padding(
                 padding: EdgeInsetsDirectional.only(
-                  start: isCompact ? 21 : 23,
+                  start: contentIndent,
                   top: 2,
                 ),
                 child: EngravedButton(

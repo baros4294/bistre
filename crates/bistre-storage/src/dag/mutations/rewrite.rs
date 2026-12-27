@@ -270,7 +270,7 @@ pub(super) fn rewrite_descendants(
 
     for desc in ordered {
         let desc_hex = desc.id.to_hex().as_str().to_owned();
-        let (new_parents, payload) = match desc.payload {
+        let (new_parents, payload) = match std::sync::Arc::unwrap_or_clone(desc.payload) {
             NodePayload::BranchFold {
                 summary,
                 folded_branch_head,

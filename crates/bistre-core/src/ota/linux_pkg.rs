@@ -120,8 +120,8 @@ pub(crate) fn reconcile_rollback_on_boot(staging_dir: &Path, running: &str) -> B
                 state: RollbackState::RolledBack,
                 ..receipt
             };
-            let encoded = serde_json::to_vec_pretty(&updated)
-                .map_err(|_| err_internal("ota_rollback_write"))?;
+            let encoded =
+                serde_json::to_vec(&updated).map_err(|_| err_internal("ota_rollback_write"))?;
             bistre_protocol::atomic_write_bytes_private(&receipt_path, &encoded)
                 .map_err(|_| err_internal("ota_rollback_write"))?;
             Ok(false)

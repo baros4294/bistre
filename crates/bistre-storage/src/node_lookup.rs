@@ -213,7 +213,7 @@ pub(crate) fn load_active_branch_folds_on(
                     out.push(fold.clone());
                 }
                 let is_root_fold = matches!(
-                    &fold.payload,
+                    fold.payload.as_ref(),
                     bistre_protocol::NodePayload::BranchFold {
                         folded_branch_head,
                         ..

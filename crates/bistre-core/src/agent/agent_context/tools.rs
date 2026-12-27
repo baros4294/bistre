@@ -1,6 +1,7 @@
 //! Cached schemas for `skill_load` and `agent_memory`, memory tool execution, and
 //! multi-root workspace file tool dispatch.
 
+#[cfg(feature = "desktop-host")]
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -8,8 +9,11 @@ use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
 use bistre_storage::{MemoryAccessScope, StorageHandle};
 use serde_json::Value;
 
+#[cfg(feature = "desktop-host")]
 use super::resolve_workspace_path;
-use crate::tools::{ReadLedger, ToolExecutionOutput, file_digest, tool_glob, tool_grep};
+use crate::tools::ToolExecutionOutput;
+#[cfg(feature = "desktop-host")]
+use crate::tools::{ReadLedger, file_digest, tool_glob, tool_grep};
 
 static SKILL_LOAD_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     crate::tools::parse_schema(
@@ -183,6 +187,7 @@ pub(crate) fn run_agent_memory(
 }
 
 /// Execution context for one workspace file tool invocation.
+#[cfg(feature = "desktop-host")]
 pub(crate) struct WorkspaceToolRun<'a> {
     pub(crate) storage: &'a StorageHandle,
     pub(crate) read_ledger: &'a ReadLedger,
@@ -201,6 +206,7 @@ pub(crate) fn req_str<'a>(args: &'a Value, key: &str) -> BistreResult<&'a str> {
 
 /// Executes workspace file tools (`read`, `edit`, `grep`, `glob`) across one or more mounted
 /// workspace roots (`agent.workspace_folders`), preserving `cap-std` confinement per root.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn run_workspace_file_tool(
     ctx: &WorkspaceToolRun<'_>,
     tool_name: &str,
@@ -269,6 +275,13 @@ pub(crate) fn run_workspace_file_tool(
     };
     crate::rules::append_lazy_rules_for_tool(storage, roots, thread_id, tool_name, args, &mut out);
     Ok(out)
+}
+
+#[cfg(not(feature = "desktop-host"))]
+pub(crate) fn run_workspace_file_tool_unsupported() -> BistreResult<ToolExecutionOutput> {
+    Err(crate::tool_spill::err_invalid(
+        "workspace_tools_unsupported",
+    ))
 }
 
 /// Reads an optional non-negative integer JSON argument as `usize`, logging overflow.
