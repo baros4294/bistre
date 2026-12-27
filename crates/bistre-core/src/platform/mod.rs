@@ -20,6 +20,6 @@ pub(crate) mod process_win32;
 pub(crate) mod ssrf;
 pub(crate) mod storage_files;
 pub(crate) mod storage_gc;
-pub mod url_parse;
+pub use bistre_protocol::url_parse;
 pub mod vault_key;
 pub(crate) mod vault_rpc;

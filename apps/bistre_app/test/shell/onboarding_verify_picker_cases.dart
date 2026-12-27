@@ -112,8 +112,12 @@ void registerOnboardingVerifyAndPickerTests() {
             .controller
             .text;
 
-        await tapVisible(t, find.text('Local or custom server').last);
-        await t.pumpAndSettle();
+        await tapVisible(
+          t,
+          find.byKey(
+            const ValueKey<String>('onboarding_roster___custom_local__'),
+          ),
+        );
         expect(urlText(), 'http://127.0.0.1:11434/v1');
         expect(
           find.text(

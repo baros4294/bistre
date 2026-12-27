@@ -75,7 +75,9 @@ void main() {
         ),
       );
       final search = find.descendant(
-        of: find.byKey(const Key('onboarding_roster_search')),
+        of: find.byKey(
+          const ValueKey<String>('onboarding_roster_search_input'),
+        ),
         matching: find.byType(EditableText),
       );
       await tester.enterText(search, 'zzz-no-match');

@@ -319,6 +319,10 @@ void main() {
           find.byKey(const Key('onboarding_provider_roster')),
           findsOneWidget,
         );
+        expect(
+          find.byKey(const Key('quick_setup_provider_dropdown')),
+          findsNothing,
+        );
         for (final label in const [
           'OpenAI',
           'Google Gemini',
@@ -327,7 +331,10 @@ void main() {
         ]) {
           expect(find.text(label), findsAtLeastNWidgets(1));
         }
-        await tapVisible(t, find.text('Anthropic').last);
+        await tapVisible(
+          t,
+          find.byKey(const ValueKey<String>('onboarding_roster_anthropic')),
+        );
         expect(find.text('Paste your Anthropic API key'), findsOneWidget);
         final editable = editableIn('quick_setup_api_key_input');
         expect(t.widget<EditableText>(editable).obscureText, isTrue);
@@ -360,7 +367,12 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         await tapVisible(t, find.byKey(const Key('quick_setup_submit')));
         expect(find.text('Paste an API key to continue.'), findsOneWidget);
-        await tapVisible(t, find.text('Local or custom server').last);
+        await tapVisible(
+          t,
+          find.byKey(
+            const ValueKey<String>('onboarding_roster___custom_local__'),
+          ),
+        );
         await tapVisible(
           t,
           find.byKey(const Key('quick_setup_preset_dropdown')),

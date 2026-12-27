@@ -38,8 +38,9 @@ pub const STORAGE_DETAIL_HEAD_CONFLICT: &str = "branch_fold_head_conflict";
 impl StorageHandle {
     /// Persists a content-addressed [`DagNode`] and its parent edges atomically.
     pub fn put_dag_node(&self, node: DagNode) -> BistreResult<DagNode> {
+        let shared = std::sync::Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
-            insert_dag_node_in_tx(tx, &node)?;
+            insert_dag_node_in_tx(tx, &node, shared.fts_active())?;
             Ok(node.clone())
         })
     }
@@ -116,6 +117,7 @@ impl StorageHandle {
             reanchored_tail.to_vec(),
             tail_id_map.to_vec(),
         );
+        let shared = std::sync::Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
             let current_head: Option<Option<String>> = query_opt(
                 tx,
@@ -133,8 +135,9 @@ impl StorageHandle {
                     STORAGE_DETAIL_HEAD_CONFLICT,
                 ));
             }
+            let fts_active = shared.fts_active();
             for node in std::iter::once(&fold).chain(&tail) {
-                insert_dag_node_in_tx(tx, node)?;
+                insert_dag_node_in_tx(tx, node, fts_active)?;
             }
             let head_id = tail.last().unwrap_or(&fold).id;
             let head_hex = head_id.to_hex();

@@ -1,5 +1,7 @@
 //! Workspace checkpoints, attachments, memory entries, and schedules (`impl StorageHandle`).
 
+use std::sync::Arc;
+
 use bistre_protocol::{BistreError, DiagnosticKey};
 use rusqlite::{params_from_iter, types::Value};
 
@@ -28,6 +30,7 @@ pub(crate) fn upsert_memory_entry_on(
     conn: &Connection,
     entry: &MemoryEntryRecord,
     conflict: MemorySourceThreadConflict,
+    fts_active: bool,
 ) -> BistreResult<()> {
     let overwrite = i64::from(conflict == MemorySourceThreadConflict::OverwriteSourceThread);
     let rowid: i64 = crate::query_one(
@@ -46,7 +49,7 @@ pub(crate) fn upsert_memory_entry_on(
         ],
         |r| r.get(0),
     )?;
-    crate::search::sync_memory_cjk_upsert(conn, rowid, &entry.key, &entry.content)
+    crate::search::sync_memory_cjk_upsert(conn, rowid, &entry.key, &entry.content, fts_active)
 }
 
 pub(crate) fn upsert_cron_job_on(conn: &Connection, job: &CronJobRecord) -> BistreResult<()> {
@@ -205,6 +208,7 @@ impl StorageHandle {
                 a.workspace_id.map(str::to_owned),
             )
         });
+        let shared = Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
             if let (Some((tid, pid, wid)), Some(existing_id)) = (&owner, &caller_id) {
                 let existing: Option<(String, String)> = crate::query_opt(
@@ -223,6 +227,7 @@ impl StorageHandle {
                 tx,
                 &to_write,
                 MemorySourceThreadConflict::OverwriteSourceThread,
+                shared.fts_active(),
             )
         })?;
         Ok(entry)
@@ -256,6 +261,7 @@ impl StorageHandle {
 
     /// Deletes a memory entry by ID.
     pub fn delete_memory_entry(&self, entry_id: String) -> BistreResult<()> {
+        let shared = Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
             let rowid: Option<i64> = crate::query_opt(
                 tx,
@@ -264,7 +270,7 @@ impl StorageHandle {
                 |r| r.get(0),
             )?;
             if let Some(rowid) = rowid {
-                crate::search::delete_memory_cjk_row(tx, rowid)?;
+                crate::search::delete_memory_cjk_row(tx, rowid, shared.fts_active())?;
             }
             Ok(())
         })
@@ -281,6 +287,7 @@ impl StorageHandle {
         q.bind.push(Value::Text(entry_id));
         append_memory_access(&mut q, "", None, access);
         q.sql.push_str(" RETURNING rowid");
+        let shared = Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
             let rowid: Option<i64> =
                 crate::query_opt(tx, &q.sql, params_from_iter(q.bind.iter()), |r| r.get(0))?;
@@ -290,7 +297,7 @@ impl StorageHandle {
                     "memory_entry_not_found",
                 ));
             };
-            crate::search::delete_memory_cjk_row(tx, rowid)
+            crate::search::delete_memory_cjk_row(tx, rowid, shared.fts_active())
         })
     }
 
@@ -334,6 +341,19 @@ impl StorageHandle {
             .map(|_| ())
     }
 
+    /// Reads durable active/parked runs (excluding `indeterminate_halt`) and enabled cron jobs
+    /// in a single read-only SQLite snapshot.
+    pub fn durable_work_counts(&self) -> BistreResult<DurableWorkCounts> {
+        let (runs, crons): (i64, i64) =
+            crate::query_one(&*self.open_reader()?, DURABLE_WORK_COUNTS_SQL, [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
+        Ok(DurableWorkCounts {
+            active_or_parked_runs: u32::try_from(runs.max(0)).unwrap_or(u32::MAX),
+            enabled_cron_jobs: u32::try_from(crons.max(0)).unwrap_or(u32::MAX),
+        })
+    }
+
     /// Counts currently enabled scheduled cron jobs (used by active-scoped daemon lifecycle).
     pub fn count_enabled_cron_jobs(&self) -> BistreResult<u32> {
         let sql = "SELECT COUNT(*) FROM cron_jobs WHERE enabled != 0";
@@ -341,3 +361,19 @@ impl StorageHandle {
         Ok(u32::try_from(count).unwrap_or(0))
     }
 }
+
+/// Counts of durable work that keep an active-scoped daemon alive.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DurableWorkCounts {
+    /// Durable runs in keep-alive statuses (`running`, `waiting_approval`, `waiting_for_tasks`,
+    /// `backoff_wait`, `sleep_paused`). Excludes `indeterminate_halt`.
+    pub active_or_parked_runs: u32,
+    /// Currently enabled scheduled cron jobs.
+    pub enabled_cron_jobs: u32,
+}
+
+const DURABLE_WORK_COUNTS_SQL: &str = concat!(
+    "SELECT (SELECT COUNT(*) FROM agent_runs WHERE ",
+    crate::harness::daemon_keep_alive_run_status_sql!(),
+    "), (SELECT COUNT(*) FROM cron_jobs WHERE enabled != 0)"
+);

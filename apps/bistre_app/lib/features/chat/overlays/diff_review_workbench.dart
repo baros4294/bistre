@@ -37,6 +37,64 @@ class DiffReviewFileItem {
   final bool hasConflict, isBinary;
 }
 
+/// Structured two-zone footer layout keeping leading scope/destructive controls
+/// visually distinct from trailing confirmation actions on wide and narrow viewports.
+class DiffReviewWorkbenchFooter extends StatelessWidget {
+  const DiffReviewWorkbenchFooter({
+    super.key,
+    this.leading,
+    required this.trailing,
+  });
+
+  final Widget? leading;
+  final Widget trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final trailingZone = KeyedSubtree(
+      key: const ValueKey<String>('workbench_footer_trailing'),
+      child: trailing,
+    );
+    final lead = leading;
+    if (lead == null) {
+      return SizedBox(
+        width: double.infinity,
+        child: bistreWrap(
+          [trailingZone],
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.end,
+          center: true,
+        ),
+      );
+    }
+    final leadingZone = KeyedSubtree(
+      key: const ValueKey<String>('workbench_footer_leading'),
+      child: lead,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 520) {
+          return bistreColumn([
+            leadingZone.align(AlignmentDirectional.centerStart),
+            trailingZone.align(AlignmentDirectional.centerEnd),
+          ], spacing: 8);
+        }
+        return SizedBox(
+          width: double.infinity,
+          child: bistreWrap(
+            [leadingZone, trailingZone],
+            spacing: 12,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            center: true,
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// Shared borderless split-pane workbench for turn rewind and subagent conflict review.
 ///
 /// Renders ONE outer elevated surface with crisp architectural [FolioDivider] hairlines
@@ -55,7 +113,8 @@ class DiffReviewWorkbench extends StatefulWidget {
     required this.footer,
     this.modalKey,
     this.icon,
-    this.headerMeta,
+    this.headerMetaItems = const <Widget>[],
+    this.headerUtilities = const <Widget>[],
     this.railHeader,
     this.stageBanner,
     this.stageOverlay,
@@ -78,8 +137,8 @@ class DiffReviewWorkbench extends StatefulWidget {
   final List<DiffReviewFileItem> files;
   final String? selectedFilePath;
   final ValueChanged<String> onSelectFile;
-  final Widget? headerMeta,
-      railHeader,
+  final List<Widget> headerMetaItems, headerUtilities;
+  final Widget? railHeader,
       stageBanner,
       stageOverlay,
       stageFooterBanner,
@@ -326,10 +385,54 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
         spacing: 8,
         max: true,
       ),
-      if (widget.headerMeta != null)
-        widget.headerMeta!.align(AlignmentDirectional.centerStart),
+      if (widget.headerMetaItems.isNotEmpty ||
+          widget.headerUtilities.isNotEmpty)
+        _buildHeaderMetaRow(t),
     ], spacing: 6),
   );
+
+  Widget _buildHeaderMetaRow(BistreThemeData t) {
+    final metaChildren = <Widget>[];
+    for (var i = 0; i < widget.headerMetaItems.length; i++) {
+      if (i > 0) {
+        metaChildren.add(
+          ExcludeSemantics(child: InkText.caption('\u00B7', color: t.inkMuted)),
+        );
+      }
+      metaChildren.add(widget.headerMetaItems[i]);
+    }
+    return SizedBox(
+      width: double.infinity,
+      child: bistreWrap(
+        [
+          if (metaChildren.isNotEmpty)
+            KeyedSubtree(
+              key: const ValueKey<String>('workbench_header_meta'),
+              child: bistreWrap(
+                metaChildren,
+                spacing: 6,
+                runSpacing: 4,
+                center: true,
+              ),
+            ),
+          if (widget.headerUtilities.isNotEmpty)
+            KeyedSubtree(
+              key: const ValueKey<String>('workbench_header_utilities'),
+              child: bistreWrap(
+                widget.headerUtilities,
+                spacing: 6,
+                runSpacing: 4,
+                center: true,
+              ),
+            ),
+        ],
+        spacing: 10,
+        runSpacing: 6,
+        alignment: WrapAlignment.spaceBetween,
+        center: true,
+      ),
+    );
+  }
 
   Widget _buildModeToggle(
     BistreThemeData t,

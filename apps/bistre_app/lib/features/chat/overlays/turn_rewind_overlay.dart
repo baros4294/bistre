@@ -296,9 +296,9 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       onClose: widget.onClose,
       reduceMotionOverride: _ctrl.reduceMotionOverride,
       liveAnnouncement: _statusAnnouncement(blocked, files.length),
-      headerMeta: singleTurn
-          ? _buildCollapsedTurnPill(turns.first, ready)
-          : null,
+      headerMetaItems: singleTurn
+          ? _buildSingleTurnHeaderMeta(turns.first, ready)
+          : const <Widget>[],
       railHeader: !_isCheckpointMode && turns.length > 1
           ? _buildTurnList(turns, ready)
           : null,
@@ -337,7 +337,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     );
   }
 
-  Widget _buildCollapsedTurnPill(
+  List<Widget> _buildSingleTurnHeaderMeta(
     RewindTurnEntry entry,
     EngineRewindPreview? ready,
   ) {
@@ -345,31 +345,32 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
     final filesLabel = count > 0
         ? _l.t(L10nKey.rewindFilesCount, {'count': '$count'})
         : null;
-    return BistreInteractive(
-      key: const ValueKey<String>('rewind_collapsed_turn_pill'),
-      onTap: () {},
-      selected: true,
-      semanticsLabel: joinSemanticsLabel(entry.summary, filesLabel),
-      builder: (_, _, _) => ExcludeSemantics(
-        child: bistreRow([
-          bistreDot(_t.accentBrass, 6),
-          InkText.caption(
-            entry.summary,
-            color: _t.inkSecondary,
-            singleLine: true,
-          ).constrain(maxWidth: 280).flexible,
-          if (filesLabel != null) ...[
-            InkText.caption('\u00B7', color: _t.inkMuted),
+    return <Widget>[
+      Semantics(
+        key: const ValueKey<String>('rewind_collapsed_turn_pill'),
+        container: true,
+        label: joinSemanticsLabel(entry.summary, filesLabel),
+        child: ExcludeSemantics(
+          child: bistreRow([
+            bistreDot(_t.accentBrass, 6),
             InkText.caption(
-              filesLabel,
-              color: _t.accentBrass,
-              fontWeight: FontWeight.w600,
-              tabularFigures: true,
-            ),
-          ],
-        ], spacing: 6),
+              entry.summary,
+              color: _t.inkSecondary,
+              singleLine: true,
+            ).constrain(maxWidth: 280).flexible,
+          ], spacing: 6),
+        ),
       ),
-    );
+      if (filesLabel != null)
+        ExcludeSemantics(
+          child: InkText.caption(
+            filesLabel,
+            color: _t.accentBrass,
+            fontWeight: FontWeight.w600,
+            tabularFigures: true,
+          ),
+        ),
+    ];
   }
 
   KeyEventResult _handleTurnRailKey(
@@ -581,25 +582,27 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
         ready != null &&
         (_isCheckpointMode || _selectedTurnId != null);
     if (_isCheckpointMode) {
-      return bistreWrap(
-        [
-          EngravedButton(
-            label: _l.t(L10nKey.shellClose),
-            compact: true,
-            onPressed: widget.onClose,
-          ),
-          EngravedButton(
-            key: const ValueKey<String>('rewind_confirm_code_only'),
-            label: _l.t(L10nKey.rewindRestoreCode),
-            compact: true,
-            primary: true,
-            onPressed: canAct
-                ? () => unawaited(_confirm(EngineRewindMode.codeOnly))
-                : null,
-          ),
-        ],
-        spacing: 8,
-        alignment: WrapAlignment.end,
+      return DiffReviewWorkbenchFooter(
+        trailing: bistreWrap(
+          [
+            EngravedButton(
+              label: _l.t(L10nKey.shellClose),
+              compact: true,
+              onPressed: widget.onClose,
+            ),
+            EngravedButton(
+              key: const ValueKey<String>('rewind_confirm_code_only'),
+              label: _l.t(L10nKey.rewindRestoreCode),
+              compact: true,
+              primary: true,
+              onPressed: canAct
+                  ? () => unawaited(_confirm(EngineRewindMode.codeOnly))
+                  : null,
+            ),
+          ],
+          spacing: 8,
+          alignment: WrapAlignment.end,
+        ),
       );
     }
     final selIdx = turns.indexWhere((e) => e.turn.id == _selectedTurnId);
@@ -624,6 +627,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       canAct:
           canAct &&
           (_selectedMode != EngineRewindMode.codeOnly || files.isNotEmpty),
+      reduceMotionOverride: _ctrl.reduceMotionOverride,
       onConfirm: () => unawaited(_confirm(_selectedMode)),
     );
   }

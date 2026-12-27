@@ -111,6 +111,22 @@ enum GrantKind {
     AnyArguments,
 }
 
+fn has_obfuscated_path_traversal(path: &str) -> bool {
+    if path.contains('\\') {
+        return true;
+    }
+    path.as_bytes().windows(3).any(|w| {
+        matches!(
+            w,
+            [b'%', hi, lo]
+                if matches!(
+                    (hi.to_ascii_lowercase(), lo.to_ascii_lowercase()),
+                    (b'2', b'e' | b'f') | (b'5', b'c')
+                )
+        )
+    })
+}
+
 /// Extracts a safe thread-grant scope for `web_fetch` (normalized origin + first path segment)
 /// or allowlisted direct-argv `shell` invocations verified outside the workspace (`3D-P0-2`).
 fn grant_scope(
@@ -125,6 +141,9 @@ fn grant_scope(
             let Ok(parsed) = crate::url_parse::Url::parse(raw.trim()) else {
                 return None;
             };
+            if has_obfuscated_path_traversal(parsed.path()) {
+                return None;
+            }
             let host = parsed.host_str()?.to_ascii_lowercase();
             let port = parsed.port_or_known_default()?;
             let first_seg = parsed

@@ -650,6 +650,52 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertIn("github.event_name == 'pull_request'", plan_bench_line)
         self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", plan_bench_line)
 
+    def test_ci_workflow_push_main_callgrind_only_and_release_bistre_tool(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+
+        bench_job = ci_text.split("  rust-bench-stress:\n", 1)[1].split("  ci-gate:\n", 1)[0]
+        bench_if = next(
+            line.split("if:", 1)[1].strip()
+            for line in bench_job.splitlines()
+            if line.strip().startswith("if:")
+        )
+        gate_job = ci_text.split("  ci-gate:\n", 1)[1]
+        plan_bench_expr = next(
+            line.split("PLAN_BENCH_STRESS:", 1)[1].strip()
+            for line in gate_job.splitlines()
+            if "PLAN_BENCH_STRESS:" in line
+        )
+        self.assertEqual(plan_bench_expr, f"${{{{ {bench_if} }}}}")
+        self.assertIn(
+            "(github.event_name == 'push' && github.ref == 'refs/heads/main')",
+            bench_if,
+        )
+
+        save_debs_block = bench_job.split(
+            "      - name: Save cached mold and valgrind packages on main\n", 1
+        )[1].splitlines()[0]
+        save_rust_line = next(
+            line for line in bench_job.splitlines() if "cache-save-if:" in line
+        )
+        install_tools_line = next(
+            line for line in bench_job.splitlines() if "install-tools:" in line
+        )
+        stress_if_line = bench_job.split(
+            "      - name: Run bounded-memory cgroup stress check (main, merge_group, schedule)\n",
+            1,
+        )[1].splitlines()[0]
+
+        self.assertIn("github.event_name == 'push'", save_debs_block)
+        self.assertIn("github.event_name == 'push'", save_rust_line)
+        self.assertNotIn("github.event_name == 'push'", install_tools_line)
+        self.assertNotIn("github.event_name == 'push'", stress_if_line)
+        self.assertIn("github.event_name == 'workflow_dispatch'", stress_if_line)
+
+        guard_job = ci_text.split("  guard-and-lint:\n", 1)[1].split("  dart-lint:\n", 1)[0]
+        self.assertIn("cargo build --locked --release -p bistre-tool", guard_job)
+        self.assertIn("cargo test --locked --release -p bistre-tool", guard_job)
+        self.assertNotIn("cargo test --locked -p bistre-tool", guard_job)
+
     def test_plan_single_pr_packaging_and_lockfiles(self) -> None:
         pkg_file = "packaging/linux/dev.bistre.bistre_app.metainfo.xml"
         self.assertEqual(
@@ -4580,6 +4626,55 @@ class InstallRustScriptTests(unittest.TestCase):
         self.assertIn("release.yml", audited_workflows)
         self.assertEqual(violations, [], "\n".join(violations))
 
+    def _assert_ffi_and_flutter_cache_invariants(self, workflow_name: str, wf_text: str) -> None:
+        expected_hash_inputs = CiWorkflowCacheOwnershipTests._default_linux_workspace_deps(
+            "bistre-ffi"
+        ) | {"Cargo.toml", "Cargo.lock"}
+        self.assertIn(
+            "./.github/actions/setup-flutter",
+            wf_text,
+            f"{workflow_name} must use ./.github/actions/setup-flutter for SDK and pub caching",
+        )
+        self.assertNotIn(
+            "subosito/flutter-action@",
+            wf_text,
+            f"{workflow_name} must not bypass ./.github/actions/setup-flutter",
+        )
+        self.assertNotIn(
+            "flutter pub get --enforce-lockfile",
+            wf_text,
+            f"{workflow_name} must rely on ./.github/actions/setup-flutter for pub get",
+        )
+        self.assertIn("printf 'rust_version=%s\\n' \"$rust_version\" >> \"$GITHUB_OUTPUT\"", wf_text)
+        self.assertIn("path: target/debug/libbistre_ffi.so", wf_text)
+        key_pattern = (
+            r"key:\s*bistre-ffi-debug-v2-\$\{\{\s*runner\.os\s*\}\}-\$\{\{\s*steps\.toolchain\.outputs\.rust_version\s*\}\}-\$\{\{\s*hashFiles\(([^)]+)\)\s*\}\}"
+        )
+        key_matches = re.findall(key_pattern, wf_text)
+        self.assertEqual(
+            len(key_matches),
+            1,
+            f"{workflow_name} must restore bistre-ffi-debug-v2 once with steps.toolchain.outputs.rust_version",
+        )
+        parsed_args = set(re.findall(r"'([^']+)'", key_matches[0]))
+        self.assertEqual(
+            parsed_args,
+            expected_hash_inputs,
+            f"{workflow_name} bistre-ffi-debug-v2 hashFiles must match bistre-ffi default Linux workspace deps",
+        )
+        self.assertIn("if: steps.ffi-lib-cache.outputs.cache-hit != 'true'", wf_text)
+        self.assertIn("./.github/actions/setup-rust", wf_text)
+        self.assertIn("RUST_VERSION: ${{ steps.toolchain.outputs.rust_version }}", wf_text)
+        self.assertIn("cache-shared-key: rust-fortress-v4-ubuntu-24.04", wf_text)
+        self.assertIn('cache-workspace-crates: "true"', wf_text)
+        self.assertIn('cache-save-if: "false"', wf_text)
+        self.assertIn("cargo build --locked -p bistre-ffi", wf_text)
+        self.assertNotIn(
+            "actions/cache/save@",
+            wf_text,
+            f"{workflow_name} must remain read-only on bistre-ffi-debug-v2",
+        )
+
     def test_publish_demo_assets_workflow_enforces_rebuild_only_invariants(self) -> None:
         wf_text = (REPO_ROOT / ".github/workflows/publish-demo-assets.yml").read_text(encoding="utf-8")
         self.assertNotIn("\u2014", wf_text)
@@ -4588,6 +4683,7 @@ class InstallRustScriptTests(unittest.TestCase):
         self.assertIn("BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none test/demo_capture.dart", wf_text)
         self.assertIn("python3 tools/assemble_demo_mp4.py --all", wf_text)
         self.assertIn('git -C "$tmp_repo" push --force "$origin_url" "HEAD:refs/heads/assets"', wf_text)
+        self._assert_ffi_and_flutter_cache_invariants("publish-demo-assets.yml", wf_text)
         for retired in (
             "steps.mode",
             "mode=bootstrap",
@@ -4597,6 +4693,20 @@ class InstallRustScriptTests(unittest.TestCase):
             "docs/assets/bistre-demo-mobile-60fps.mp4",
         ):
             self.assertNotIn(retired, wf_text, f"Retired bootstrap token `{retired}` must not remain")
+
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        flutter_goldens_job = ci_text.split("  flutter-goldens:\n", 1)[1].split("  flutter-desktop:\n", 1)[0]
+        self.assertIn("flutter test --no-pub test/demo_capture.dart", flutter_goldens_job)
+        self.assertNotIn("BISTRE_CAPTURE_DEMO", flutter_goldens_job)
+
+    def test_sync_goldens_workflow_enforces_ffi_and_cache_invariants(self) -> None:
+        wf_text = (REPO_ROOT / ".github/workflows/sync-goldens.yml").read_text(encoding="utf-8")
+        self.assertNotIn("\u2014", wf_text)
+        self.assertIn("permissions: {}", wf_text)
+        self.assertIn('if [ "$CURRENT_REF" != "refs/heads/main" ]', wf_text)
+        self.assertIn("env BISTRE_GOLDENS=write flutter test -P gallery test/gallery_test.dart", wf_text)
+        self.assertIn("env BISTRE_GOLDENS=compare flutter test -P gallery test/gallery_test.dart", wf_text)
+        self._assert_ffi_and_flutter_cache_invariants("sync-goldens.yml", wf_text)
 
 
 if __name__ == "__main__":

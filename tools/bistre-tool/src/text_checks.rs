@@ -169,11 +169,11 @@ fn scan_forbidden_pretty_json(rel: &str, text: &str, findings: &mut Vec<Finding>
     }
     let to_str_pretty = ["to_string_", "pretty"].concat();
     let to_vec_pretty = ["to_vec_", "pretty"].concat();
-    for (idx, line) in text.lines().enumerate() {
+    for (idx, line) in crate::checks::strip_inline_cfg_test(text)
+        .lines()
+        .enumerate()
+    {
         let trimmed = line.trim_start();
-        if trimmed == "#[cfg(test)]" {
-            break;
-        }
         if trimmed.starts_with("//") {
             continue;
         }
