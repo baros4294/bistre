@@ -1,7 +1,7 @@
 //! Compact little-endian binary wire codec for [`ShellStateSnapshot`] and
 //! [`ShellStateDelta`]. Eliminates UI-isolate JSON decoding for shell reducer updates.
 
-use crate::binary_ipc::{BinReader, BinWriter, MAX_BINARY_ARRAY_ITEMS};
+use crate::binary_ipc::{BinReader, BinWriter};
 use crate::{BistreError, BistreResult, DiagnosticKey};
 
 use super::{
@@ -13,55 +13,6 @@ const BIN_WIRE_VERSION: u8 = 1;
 
 fn decode_err() -> BistreError {
     BistreError::with_detail(DiagnosticKey::InvalidInput, "shell_state_bin")
-}
-
-fn read_len(r: &mut BinReader<'_>) -> BistreResult<usize> {
-    let n = usize::try_from(r.read_u32()?).map_err(|_| decode_err())?;
-    if n > MAX_BINARY_ARRAY_ITEMS {
-        return Err(decode_err());
-    }
-    Ok(n)
-}
-
-fn write_len(w: &mut BinWriter<'_>, len: usize) -> BistreResult<()> {
-    let n = u32::try_from(len).map_err(|_| decode_err())?;
-    w.write_u32(n);
-    Ok(())
-}
-
-fn write_strings(w: &mut BinWriter<'_>, items: &[String]) -> BistreResult<()> {
-    write_len(w, items.len())?;
-    for s in items {
-        w.write_str(s)?;
-    }
-    Ok(())
-}
-
-fn read_strings(r: &mut BinReader<'_>) -> BistreResult<Vec<String>> {
-    let n = read_len(r)?;
-    let mut out = Vec::with_capacity(n.min(64));
-    for _ in 0..n {
-        out.push(r.read_string()?);
-    }
-    Ok(out)
-}
-
-fn write_opt_i64(w: &mut BinWriter<'_>, v: Option<i64>) {
-    match v {
-        Some(n) => {
-            w.write_u8(1);
-            w.write_i64(n);
-        }
-        None => w.write_u8(0),
-    }
-}
-
-fn read_opt_i64(r: &mut BinReader<'_>) -> BistreResult<Option<i64>> {
-    match r.read_u8()? {
-        0 => Ok(None),
-        1 => Ok(Some(r.read_i64()?)),
-        _ => Err(decode_err()),
-    }
 }
 
 const fn sidebar_tab_to_u8(tab: ShellSidebarTab) -> u8 {
@@ -95,64 +46,50 @@ const fn boot_state_from_u8(v: u8) -> ShellBootState {
 }
 
 fn write_opt_diagnostic(w: &mut BinWriter<'_>, diag: Option<&ShellDiagnostic>) -> BistreResult<()> {
-    match diag {
-        Some(d) => {
-            w.write_u8(1);
-            w.write_str(&d.diagnostic_key)?;
-            w.write_opt_str(d.detail.as_deref())?;
-            w.write_opt_str(d.reason.as_deref())?;
-        }
-        None => w.write_u8(0),
-    }
-    Ok(())
+    w.write_opt(diag, |w, d| {
+        w.write_str(&d.diagnostic_key)?;
+        w.write_opt_str(d.detail.as_deref())?;
+        w.write_opt_str(d.reason.as_deref())
+    })
 }
 
 fn read_opt_diagnostic(r: &mut BinReader<'_>) -> BistreResult<Option<ShellDiagnostic>> {
-    match r.read_u8()? {
-        0 => Ok(None),
-        1 => Ok(Some(ShellDiagnostic {
+    r.read_opt(|r| {
+        Ok(ShellDiagnostic {
             diagnostic_key: r.read_string()?,
             detail: r.read_opt_string()?,
             reason: r.read_opt_string()?,
-        })),
-        _ => Err(decode_err()),
-    }
+        })
+    })
 }
 
 fn write_opt_backoff(w: &mut BinWriter<'_>, backoff: Option<&ShellBackoff>) -> BistreResult<()> {
-    match backoff {
-        Some(b) => {
-            w.write_u8(1);
-            write_opt_i64(w, b.retry_at_ms);
-            w.write_opt_u32(b.attempt);
-            w.write_opt_str(b.reason_detail.as_deref())?;
-        }
-        None => w.write_u8(0),
-    }
-    Ok(())
+    w.write_opt(backoff, |w, b| {
+        w.write_opt_i64(b.retry_at_ms);
+        w.write_opt_u32(b.attempt);
+        w.write_opt_str(b.reason_detail.as_deref())
+    })
 }
 
 fn read_opt_backoff(r: &mut BinReader<'_>) -> BistreResult<Option<ShellBackoff>> {
-    match r.read_u8()? {
-        0 => Ok(None),
-        1 => Ok(Some(ShellBackoff {
-            retry_at_ms: read_opt_i64(r)?,
+    r.read_opt(|r| {
+        Ok(ShellBackoff {
+            retry_at_ms: r.read_opt_i64()?,
             attempt: r.read_opt_u32()?,
             reason_detail: r.read_opt_string()?,
-        })),
-        _ => Err(decode_err()),
-    }
+        })
+    })
 }
 
 fn write_sidebar(w: &mut BinWriter<'_>, s: &ShellSidebarView) -> BistreResult<()> {
     w.write_bool(s.sidebar_open);
     w.write_u8(sidebar_tab_to_u8(s.sidebar_tab));
     w.write_str(&s.filter_query)?;
-    write_strings(w, &s.ordered_thread_ids)?;
-    write_strings(w, &s.filtered_thread_ids)?;
-    write_strings(w, &s.pinned_thread_ids)?;
-    write_strings(w, &s.filtered_pinned_node_ids)?;
-    write_strings(w, &s.filtered_assistant_ids)?;
+    w.write_strings(&s.ordered_thread_ids)?;
+    w.write_strings(&s.filtered_thread_ids)?;
+    w.write_strings(&s.pinned_thread_ids)?;
+    w.write_strings(&s.filtered_pinned_node_ids)?;
+    w.write_strings(&s.filtered_assistant_ids)?;
     Ok(())
 }
 
@@ -161,11 +98,11 @@ fn read_sidebar(r: &mut BinReader<'_>) -> BistreResult<ShellSidebarView> {
         sidebar_open: r.read_bool()?,
         sidebar_tab: sidebar_tab_from_u8(r.read_u8()?),
         filter_query: r.read_string()?,
-        ordered_thread_ids: read_strings(r)?,
-        filtered_thread_ids: read_strings(r)?,
-        pinned_thread_ids: read_strings(r)?,
-        filtered_pinned_node_ids: read_strings(r)?,
-        filtered_assistant_ids: read_strings(r)?,
+        ordered_thread_ids: r.read_strings()?,
+        filtered_thread_ids: r.read_strings()?,
+        pinned_thread_ids: r.read_strings()?,
+        filtered_pinned_node_ids: r.read_strings()?,
+        filtered_assistant_ids: r.read_strings()?,
     })
 }
 
@@ -211,8 +148,8 @@ fn write_banner(w: &mut BinWriter<'_>, b: &ShellBannerState) -> BistreResult<()>
     w.write_u32(b.background_streaming_count);
     w.write_bool(b.has_any_active_run);
     w.write_u32(b.active_run_count);
-    write_strings(w, &b.streaming_thread_ids)?;
-    write_strings(w, &b.unread_done_thread_ids)?;
+    w.write_strings(&b.streaming_thread_ids)?;
+    w.write_strings(&b.unread_done_thread_ids)?;
     write_opt_diagnostic(w, b.active_diagnostic.as_ref())?;
     write_opt_diagnostic(w, b.settings_diagnostic.as_ref())?;
     write_opt_backoff(w, b.active_backoff.as_ref())?;
@@ -230,8 +167,8 @@ fn read_banner(r: &mut BinReader<'_>) -> BistreResult<ShellBannerState> {
         background_streaming_count: r.read_u32()?,
         has_any_active_run: r.read_bool()?,
         active_run_count: r.read_u32()?,
-        streaming_thread_ids: read_strings(r)?,
-        unread_done_thread_ids: read_strings(r)?,
+        streaming_thread_ids: r.read_strings()?,
+        unread_done_thread_ids: r.read_strings()?,
         active_diagnostic: read_opt_diagnostic(r)?,
         settings_diagnostic: read_opt_diagnostic(r)?,
         active_backoff: read_opt_backoff(r)?,

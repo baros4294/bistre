@@ -6,47 +6,35 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
-
 /// Schema version for [`BranchCompareFrame`] wire payloads.
 pub const BRANCH_COMPARE_SCHEMA_VERSION: u32 = 1;
 
 const MAX_PREVIEW_CHARS: usize = 96;
 
 /// One sibling branch root submitted for inline comparison projection.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BranchSiblingInput {
     pub id: String,
-    #[serde(default)]
     pub role: String,
-    #[serde(default)]
     pub model_id: String,
-    #[serde(default)]
     pub content: String,
-    #[serde(default)]
     pub created_at_ms: i64,
-    #[serde(default)]
     pub descendant_count: u32,
-    #[serde(default)]
     pub input_tokens: u64,
-    #[serde(default)]
     pub output_tokens: u64,
 }
 
 /// Request payload for [`project_branch_compare`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BranchCompareRequest {
     pub parent_key: String,
-    #[serde(default)]
     pub active_index: usize,
-    #[serde(default)]
     pub compare_index: Option<usize>,
-    #[serde(default)]
     pub siblings: Vec<BranchSiblingInput>,
 }
 
 /// Projected summary for one sibling branch at a fork point.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BranchSiblingSummary {
     pub id: String,
     pub index: usize,
@@ -62,7 +50,7 @@ pub struct BranchSiblingSummary {
 }
 
 /// Projected inline side-by-side branch comparison frame.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BranchCompareFrame {
     pub schema_version: u32,
     pub parent_key: String,
