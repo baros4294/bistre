@@ -11,6 +11,7 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'search_vector_glyphs.dart';
 
 /// Shared top-aligned editorial command sheet used by `CommandPalette` and
 /// `GlobalSearchModal`.
@@ -82,13 +83,12 @@ class PaletteModalFrame extends StatelessWidget {
       },
       child: BistreSpacing.steb(12, 8, 8, 8).pad(
         bistreRow([
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: queryController,
-            builder: (_, val, _) => BistreUiIcon.search.glyph(
-              15,
-              val.text.isNotEmpty || queryFocus.hasFocus
-                  ? theme.accentBrass
-                  : theme.inkMuted,
+          ListenableBuilder(
+            listenable: Listenable.merge([queryController, queryFocus]),
+            builder: (_, _) => SearchLensGlyph(
+              active: queryController.text.isNotEmpty || queryFocus.hasFocus,
+              size: 16,
+              reduceMotionOverride: reduceMotionOverride,
             ),
           ),
           const SizedBox(width: 10),
@@ -110,8 +110,7 @@ class PaletteModalFrame extends StatelessWidget {
                 ? const SizedBox.shrink()
                 : BistreIconButton(
                     key: const ValueKey<String>('palette_clear_query'),
-                    icon: BistreUiIcon.close,
-                    size: 12,
+                    iconBuilder: (c) => SearchClearGlyph(color: c),
                     dimension: 26,
                     semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
                     onPressed: () {

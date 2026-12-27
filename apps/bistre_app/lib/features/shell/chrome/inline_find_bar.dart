@@ -13,6 +13,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
+import 'search_vector_glyphs.dart';
 
 /// GPU-composited VSYNC reveal/dismiss host for [InlineFindBar].
 ///
@@ -185,27 +186,30 @@ class InlineFindBar extends StatelessWidget {
     return KeyEventResult.ignored;
   }
 
-  Widget _iconBtn(BistreUiIcon icon, String label, VoidCallback? onPressed) =>
-      BistreIconButton(
-        icon: icon,
-        size: 14,
-        dimension: 28,
-        semanticsLabel: label,
-        onPressed: onPressed,
-      );
+  Widget _glyphBtn(
+    Widget Function(Color color) iconBuilder,
+    String label,
+    VoidCallback? onPressed,
+  ) => BistreIconButton(
+    iconBuilder: iconBuilder,
+    dimension: 28,
+    semanticsLabel: label,
+    onPressed: onPressed,
+  );
 
   Widget _buildInputRow(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     String hint,
-  ) => ValueListenableBuilder<TextEditingValue>(
-    valueListenable: textController,
-    builder: (_, val, _) {
-      final hasText = val.text.isNotEmpty;
+  ) => ListenableBuilder(
+    listenable: Listenable.merge([textController, focusNode]),
+    builder: (_, _) {
+      final hasText = textController.text.isNotEmpty;
       return bistreRow([
-        BistreUiIcon.search.glyph(
-          13,
-          hasText ? theme.accentBrass : theme.inkMuted,
+        SearchLensGlyph(
+          active: hasText || focusNode.hasFocus,
+          size: 14,
+          reduceMotionOverride: controller.reduceMotionOverride,
         ),
         const SizedBox(width: 8),
         QuillInput(
@@ -224,9 +228,8 @@ class InlineFindBar extends StatelessWidget {
         if (hasText)
           BistreIconButton(
             key: const ValueKey<String>('inline_find_clear_query'),
-            icon: BistreUiIcon.close,
-            size: 11,
-            dimension: 24,
+            iconBuilder: (c) => SearchClearGlyph(color: c),
+            dimension: 26,
             semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
             onPressed: () {
               textController.clear();
@@ -318,19 +321,20 @@ class InlineFindBar extends StatelessWidget {
             : total == 0
             ? '0 / 0'
             : '${activeIdx >= 0 ? activeIdx + 1 : 1} / $total';
-        final prevBtn = _iconBtn(
-          BistreUiIcon.chevronUp,
+        final prevBtn = _glyphBtn(
+          (c) => FindChevronGlyph(direction: FindChevronDirection.up, color: c),
           l10n.t(L10nKey.chatFindPrev),
           hasMatches ? () => unawaited(search.stepInlineFind(-1)) : null,
         );
-        final nextBtn = _iconBtn(
-          BistreUiIcon.chevronDown,
+        final nextBtn = _glyphBtn(
+          (c) =>
+              FindChevronGlyph(direction: FindChevronDirection.down, color: c),
           l10n.t(L10nKey.chatFindNext),
           hasMatches ? () => unawaited(search.stepInlineFind(1)) : null,
         );
         final scopeBtn = _buildScopeAction(theme, l10n);
-        final closeBtn = _iconBtn(
-          BistreUiIcon.close,
+        final closeBtn = _glyphBtn(
+          (c) => SearchCloseGlyph(color: c),
           l10n.t(L10nKey.shellClose),
           onClose,
         );

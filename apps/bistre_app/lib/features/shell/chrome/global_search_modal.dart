@@ -15,6 +15,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
 import 'global_search_hit_card.dart';
+import 'search_vector_glyphs.dart';
 
 /// Keyboard-navigable cross-chat search modal (`Ctrl+Shift+F`) with
 /// speaker role and date-range filters backed by pre-LIMIT SQLite FTS5 queries.
@@ -163,10 +164,11 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         if (canActivate) _activateHit(hits[clampedIndex]);
       },
       onChanged: (_) => _scheduleSearch(),
-      trailing: bistreCloseButton(
-        l10n.t(L10nKey.shellClose),
-        widget.onClose,
-        size: 14,
+      trailing: BistreIconButton(
+        iconBuilder: (c) => SearchCloseGlyph(color: c),
+        dimension: 30,
+        semanticsLabel: l10n.t(L10nKey.shellClose),
+        onPressed: widget.onClose,
       ),
       children: [
         _buildFilterBar(theme, l10n, clampedIndex),
