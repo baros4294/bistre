@@ -23,6 +23,7 @@ class FolioTopBanner extends StatelessWidget {
     this.onDismiss,
     this.accentColor,
     this.progress,
+    this.topGap = 0.0,
     this.bottomGap = 0.0,
     this.reduceMotionOverride = false,
     this.livePulse = false,
@@ -43,8 +44,8 @@ class FolioTopBanner extends StatelessWidget {
   /// Optional bottom progress bar: `0.0..1.0` determinate, `< 0` indeterminate, `null` hidden.
   final double? progress;
 
-  /// Extra bottom breathing room reserved beneath the banner inside the disclosure reveal.
-  final double bottomGap;
+  /// Extra top and bottom breathing room reserved inside the disclosure reveal.
+  final double topGap, bottomGap;
 
   Widget _buildAction() => EngravedButton(
     label: actionLabel!,
@@ -98,7 +99,7 @@ class FolioTopBanner extends StatelessWidget {
         child:
             BistreSpacing.steb(
               isCompact ? 10 : 16,
-              2,
+              isCompact && topGap > 0 ? topGap : 2 + topGap,
               isCompact ? 10 : 16,
               2 + bottomGap,
             ).pad(

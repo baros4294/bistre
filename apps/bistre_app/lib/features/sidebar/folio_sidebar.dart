@@ -567,78 +567,80 @@ class _FolioSidebarState extends State<FolioSidebar> {
     BistreLocalizationController l10n,
     FolioController ctrl,
   ) {
-    return BistreSpacing.steb(12, 12, 10, 12).pad(
-      bistreRow([
-        bistrePanel(
-          theme.reducedEffects
-              ? theme.bgElevated
-              : BistreHsv.blendOver(
-                  theme.accentWax.withValues(alpha: theme.isDark ? 0.18 : 0.10),
-                  theme.bgElevated,
-                ),
-          radius: const BorderRadius.all(Radius.circular(9)),
-          border: theme.reducedEffects
-              ? theme.borderControl
-              : theme.accentWax.withValues(alpha: theme.isDark ? 0.28 : 0.18),
-          boxShadow: folioCardShadows(theme),
-          padding: const EdgeInsetsDirectional.all(5),
-          child: EngravedIcon(
-            assetPath: 'assets/icons/bistre_icon.vec',
-            semanticsLabel: l10n.t(L10nKey.appTitle),
-            size: 18,
-          ),
-        ),
-        const SizedBox(width: 9),
-        InkText.title(l10n.t(L10nKey.appTitle)).exp,
-        TapTargetExpander(
-          minSize: widget.onCloseSidebar != null ? minTapTarget : 30,
-          child: bistrePanel(
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: BistreSpacing.topBarHeight),
+      child: BistreSpacing.steb(12, 8, 10, 8).pad(
+        bistreRow([
+          bistrePanel(
             theme.reducedEffects
                 ? theme.bgElevated
                 : BistreHsv.blendOver(
                     theme.accentWax.withValues(
                       alpha: theme.isDark ? 0.16 : 0.09,
                     ),
-                    theme.bgSurface,
+                    theme.bgElevated,
                   ),
             radius: const BorderRadius.all(Radius.circular(8)),
             border: theme.reducedEffects ? theme.borderControl : null,
-            child: BistreIconButton(
-              icon: BistreUiIcon.newChat,
-              size: 15,
-              dimension: 30,
-              color: theme.inkPrimary,
-              semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
-              tooltip: widget.onCloseSidebar == null
-                  ? l10n.t(L10nKey.shellTooltipWithShortcut, {
-                      'label': l10n.t(L10nKey.sidebarNewFolio),
-                      'shortcut': 'Ctrl+N',
-                    })
-                  : l10n.t(L10nKey.sidebarNewFolio),
-              onPressed: () {
-                ctrl.setSidebarTab(SidebarTab.chat);
-                unawaited(ctrl.createNewFolio());
-                widget.onSelectThreadComplete();
-              },
+            padding: const EdgeInsetsDirectional.all(5),
+            child: EngravedIcon(
+              assetPath: 'assets/icons/bistre_icon.vec',
+              semanticsLabel: l10n.t(L10nKey.appTitle),
+              size: 18,
             ),
           ),
-        ),
-        // The phone drawer has no header behind it, so it keeps its own close button; the
-        // docked sidebar is toggled only from the chat header.
-        if (widget.onCloseSidebar case final close?) ...[
-          const SizedBox(width: 4),
+          const SizedBox(width: 9),
+          InkText.title(l10n.t(L10nKey.appTitle)).exp,
           TapTargetExpander(
-            minSize: minTapTarget,
-            child: BistreIconButton(
-              icon: BistreUiIcon.sidebar,
-              size: 15,
-              dimension: 30,
-              semanticsLabel: l10n.t(L10nKey.sidebarToggle),
-              onPressed: close,
+            minSize: widget.onCloseSidebar != null ? minTapTarget : 30,
+            child: bistrePanel(
+              theme.reducedEffects
+                  ? theme.bgElevated
+                  : BistreHsv.blendOver(
+                      theme.accentWax.withValues(
+                        alpha: theme.isDark ? 0.16 : 0.09,
+                      ),
+                      theme.bgSurface,
+                    ),
+              radius: const BorderRadius.all(Radius.circular(8)),
+              border: theme.reducedEffects ? theme.borderControl : null,
+              child: BistreIconButton(
+                icon: BistreUiIcon.newChat,
+                size: 15,
+                dimension: 30,
+                color: theme.inkPrimary,
+                semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
+                tooltip: widget.onCloseSidebar == null
+                    ? l10n.t(L10nKey.shellTooltipWithShortcut, {
+                        'label': l10n.t(L10nKey.sidebarNewFolio),
+                        'shortcut': 'Ctrl+N',
+                      })
+                    : l10n.t(L10nKey.sidebarNewFolio),
+                onPressed: () {
+                  ctrl.setSidebarTab(SidebarTab.chat);
+                  unawaited(ctrl.createNewFolio());
+                  widget.onSelectThreadComplete();
+                },
+              ),
             ),
           ),
-        ],
-      ], max: true),
+          // The phone drawer has no header behind it, so it keeps its own close button; the
+          // docked sidebar is toggled only from the chat header.
+          if (widget.onCloseSidebar case final close?) ...[
+            const SizedBox(width: 4),
+            TapTargetExpander(
+              minSize: minTapTarget,
+              child: BistreIconButton(
+                icon: BistreUiIcon.sidebar,
+                size: 15,
+                dimension: 30,
+                semanticsLabel: l10n.t(L10nKey.sidebarToggle),
+                onPressed: close,
+              ),
+            ),
+          ],
+        ], max: true),
+      ),
     );
   }
 

@@ -384,7 +384,18 @@ class BistreSpacing {
   const BistreSpacing._();
 
   static const double s4 = 4, s8 = 8, s12 = 12, s16 = 16, s24 = 24, s32 = 32;
-  static const double sidebarWidth = 268, inspectorWidth = 312;
+  static const double topBarHeight = 52;
+  static const double sidebarWidth = 268,
+      sidebarMinWidth = 220,
+      sidebarMaxWidth = 420;
+  static const double inspectorWidth = 312,
+      workbenchWidth = 320,
+      workbenchMinWidth = 260,
+      workbenchMaxWidth = 520;
+  static const double subagentDockedWidth = 360,
+      subagentDockedMinWidth = 280,
+      subagentDockedMaxWidth = 520;
+  static const double settingsNavMinWidth = 220, settingsNavMaxWidth = 400;
 
   /// Reading-column bounds and default, in logical px; core's `save_settings` clamps to
   /// the same bounds.

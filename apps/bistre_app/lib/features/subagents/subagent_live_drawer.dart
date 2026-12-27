@@ -31,6 +31,7 @@ class SubagentLiveDrawer extends StatefulWidget {
     required this.onClose,
     this.onOpenConflict,
     this.docked = false,
+    this.dockedWidth,
   });
 
   final FolioController controller;
@@ -38,6 +39,7 @@ class SubagentLiveDrawer extends StatefulWidget {
   final VoidCallback onClose;
   final ValueChanged<EngineAgentRun>? onOpenConflict;
   final bool docked;
+  final double? dockedWidth;
 
   @override
   State<SubagentLiveDrawer> createState() => _SubagentLiveDrawerState();
@@ -343,6 +345,13 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         : l10n.t(_controlErrorKey!);
     final panel = _buildDrawerPanel(context, theme, l10n, run, controlError);
     if (widget.docked) {
+      final explicitWidth = widget.dockedWidth;
+      if (explicitWidth != null) {
+        return SizedBox(
+          width: explicitWidth,
+          child: ColoredBox(color: theme.bgElevated, child: panel),
+        );
+      }
       final dockedWidth = (MediaQuery.sizeOf(context).width - 32.0).clamp(
         280.0,
         400.0,

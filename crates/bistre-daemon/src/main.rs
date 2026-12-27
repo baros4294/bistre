@@ -37,7 +37,8 @@ use bistre_core::ipc_client::daemon_ipc_endpoint;
 use bistre_core::power::PowerGuardBackend;
 use bistre_core::task_spawn::{ErasedJoinHandle, spawn_blocking_erased, spawn_erased};
 use bistre_core::{InProcessEngine, daemon_launch::WriterLock, daemon_serve::AttachedApps};
-use bistre_protocol::{BistreResult, SystemPowerEvent, ensure_private_dir};
+use bistre_crypto::containment::DaemonReadyNotifier;
+use bistre_protocol::{BistreResult, SystemPowerEvent};
 use cli::{DaemonCli, cli_fail, cli_out, parse_cli, seed_synthetic_chats};
 use housekeeping::spawn_housekeeping_task;
 use ipc_server::{IPC_DRAIN_GRACE, spawn_ipc_server_task, stop_running_daemon};
@@ -106,22 +107,6 @@ fn spawn_power_event_task(engine: Arc<InProcessEngine>) -> JoinHandle<()> {
 }
 
 async fn bootstrap_daemon(data_dir: &Path) -> Result<(WriterLock, Arc<InProcessEngine>), ExitCode> {
-    ensure_private_dir(data_dir).map_err(|err| {
-        tracing::error!(error = %err, "failed to create daemon data directory");
-        ExitCode::FAILURE
-    })?;
-    // Run any pending data wipe under WriterLock BEFORE resolving or creating any vault key,
-    // then release WriterLock so a slow or stalled Secret Service never holds `daemon.lock`.
-    if let Err(err) = bistre_core::daemon_launch::run_pending_wipe_under_lock(data_dir).await {
-        tracing::error!(diagnostic = %err, "pending data wipe failed");
-        let busy = err.key == bistre_protocol::DiagnosticKey::RuntimeAlreadyRunning;
-        return Err(ExitCode::from(u8::from(busy) + 1));
-    }
-
-    // Resolve the vault key without holding WriterLock so secret-service I/O stays unlocked.
-    let vault_key = bistre_core::vault_key::resolve_vault_key(data_dir).await;
-
-    // Re-acquire WriterLock before opening the single-writer engine.
     let lock = match WriterLock::try_acquire(data_dir) {
         Ok(Some(lock)) => lock,
         Ok(None) => {
@@ -133,6 +118,11 @@ async fn bootstrap_daemon(data_dir: &Path) -> Result<(WriterLock, Arc<InProcessE
             return Err(ExitCode::FAILURE);
         }
     };
+    if let Err(err) = bistre_core::data_wipe::run_pending(data_dir) {
+        tracing::error!(diagnostic = %err, "pending data wipe failed");
+        return Err(ExitCode::FAILURE);
+    }
+    let vault_key = bistre_core::vault_key::resolve_vault_key(data_dir).await;
     let engine =
         InProcessEngine::open_with_power_guard(data_dir, platform_power_backend(), vault_key)
             .map_err(|err| {
@@ -140,11 +130,6 @@ async fn bootstrap_daemon(data_dir: &Path) -> Result<(WriterLock, Arc<InProcessE
                 ExitCode::FAILURE
             })?;
     engine.power_coordinator().set_daemon_connected(true);
-    let pid = std::process::id().to_string();
-    let pid_path = data_dir.join("daemon.pid");
-    if let Err(err) = bistre_protocol::atomic_write_bytes_private(&pid_path, pid.as_bytes()) {
-        tracing::debug!(error = %err, "writing daemon.pid skipped");
-    }
     Ok((lock, engine))
 }
 
@@ -201,13 +186,16 @@ fn main() -> ExitCode {
 
 async fn run_main() -> Result<ExitCode, ExitCode> {
     bistre_core::install_redacted_panic_hook();
-    let cli = parse_cli()?;
+    let mut cli = parse_cli()?;
+    let ready_notifier = cli.take_ready_notifier();
     log_init::init_stderr_tracing(bistre_protocol::rust_log_level_from_env());
     if cli.stop {
+        drop(ready_notifier);
         return Ok(stop_running_daemon(&cli.data_dir).await);
     }
     let (lock, engine) = bootstrap_daemon(&cli.data_dir).await?;
     if cli.seed_synthetic > 0 {
+        drop(ready_notifier);
         let (eng, count) = (Arc::clone(&engine), cli.seed_synthetic);
         let seeded = spawn_blocking_erased(move || seed_synthetic_chats(&eng, count)).await;
         shutdown_unlock(&engine, lock).await;
@@ -218,6 +206,7 @@ async fn run_main() -> Result<ExitCode, ExitCode> {
         return Ok(ExitCode::FAILURE);
     }
     if cli.health_check {
+        drop(ready_notifier);
         let outcome = match engine.health().await {
             Ok(snap) => serde_json::to_string(&snap).map_or(ExitCode::SUCCESS, |j| cli_out(&j)),
             Err(err) => {
@@ -228,7 +217,7 @@ async fn run_main() -> Result<ExitCode, ExitCode> {
         shutdown_unlock(&engine, lock).await;
         return Ok(outcome);
     }
-    Ok(run_resident(cli, lock, engine).await)
+    Ok(run_resident(cli, lock, engine, ready_notifier).await)
 }
 
 async fn spawn_resident_tasks(
@@ -236,6 +225,7 @@ async fn spawn_resident_tasks(
     engine: &Arc<InProcessEngine>,
     endpoint: &str,
     shutdown_tx: &Arc<watch::Sender<bool>>,
+    mut ready_notifier: DaemonReadyNotifier,
 ) -> Result<ResidentTasks, ExitCode> {
     let apps = Arc::new(AttachedApps::default());
     // Bind local IPC FIRST so cold-starting apps connect immediately before background tasks run.
@@ -249,10 +239,15 @@ async fn spawn_resident_tasks(
         tracing::error!(outcome = ?ipc_task.await, "IPC listener failed before readiness");
         return Err(ExitCode::FAILURE);
     }
-    let eng_resume = Arc::clone(engine);
+    ready_notifier.notify();
+    let (eng_resume, pid_path) = (Arc::clone(engine), cli.data_dir.join("daemon.pid"));
     drop(spawn_blocking_erased(move || {
         if let Err(err) = eng_resume.reconcile_power_event(SystemPowerEvent::DidResume) {
             tracing::warn!(key = err.key.as_key(), "startup resume failed");
+        }
+        let pid = std::process::id().to_string();
+        if let Err(err) = bistre_protocol::atomic_write_bytes_private(&pid_path, pid.as_bytes()) {
+            tracing::debug!(error = %err, "writing daemon.pid skipped");
         }
     }));
     let power_task = spawn_power_event_task(Arc::clone(engine));
@@ -294,11 +289,18 @@ async fn spawn_resident_tasks(
     })
 }
 
-async fn run_resident(cli: DaemonCli, lock: WriterLock, engine: Arc<InProcessEngine>) -> ExitCode {
+async fn run_resident(
+    cli: DaemonCli,
+    lock: WriterLock,
+    engine: Arc<InProcessEngine>,
+    ready_notifier: DaemonReadyNotifier,
+) -> ExitCode {
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
     let shutdown_tx = Arc::new(shutdown_tx);
     let endpoint = daemon_ipc_endpoint(&cli.data_dir);
-    let Ok(tasks) = spawn_resident_tasks(&cli, &engine, &endpoint, &shutdown_tx).await else {
+    let Ok(tasks) =
+        spawn_resident_tasks(&cli, &engine, &endpoint, &shutdown_tx, ready_notifier).await
+    else {
         shutdown_unlock(&engine, lock).await;
         return ExitCode::FAILURE;
     };

@@ -10073,6 +10073,41 @@
       "max_chars": 18,
       "placeholders": {}
     },
+    "shell.resize_drawer": {
+      "message": "Resize subagent drawer",
+      "context": "Accessible label for the resizable split-pane divider on the docked subagent drawer",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "shell.resize_hint": {
+      "message": "Drag or use Left and Right arrows to resize, Enter or double-click to reset",
+      "context": "Accessible hint for a resizable split-pane divider",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "shell.resize_settings_nav": {
+      "message": "Resize settings navigation",
+      "context": "Accessible label for the resizable split-pane divider on the Settings navigation rail",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "shell.resize_sidebar": {
+      "message": "Resize sidebar",
+      "context": "Accessible label for the resizable split-pane divider on the chat sidebar",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "shell.resize_workbench": {
+      "message": "Resize Studio workbench",
+      "context": "Accessible label for the resizable split-pane divider on the docked Studio workbench",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "shell.role.assistant": {
       "message": "Bistre",
       "context": "Speaker label for assistant replies",
