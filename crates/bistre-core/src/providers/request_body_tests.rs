@@ -857,3 +857,292 @@ fn lazy_fallback_eligibility_matches_dialect_base_and_options() {
     });
     assert!(official_fb.is_none());
 }
+
+#[test]
+fn cached_caps_openai_and_compat_stay_zero_dom_json_bytes() {
+    let history = crate::test_support::user_turn("hi");
+    let params = GenerationParams {
+        temperature_milli: Some(700),
+        top_p_milli: Some(900),
+        max_output_tokens: Some(1_024),
+        reasoning_effort: ReasoningEffort::High,
+    };
+    let oai_opts = StreamRequestOptions {
+        service_tier: ServiceTier::Priority,
+        cached_caps: vec![
+            CachedCapability::NoSamplingWithThinking,
+            CachedCapability::NoReasoning,
+            CachedCapability::NoServiceTier,
+        ],
+        ..StreamRequestOptions::default()
+    };
+    let oai_req = build_stream_request_full(
+        ProviderDialect::OpenAi,
+        "https://api.openai.com/v1",
+        "m",
+        "",
+        &history,
+        params.clone(),
+        false,
+        None,
+        &HashMap::new(),
+        &oai_opts,
+    );
+    assert!(matches!(oai_req.body, Some(WireBody::JsonBytes(_))));
+    let oai = oai_req.body_value();
+    assert!(oai.get("temperature").is_none());
+    assert!(oai.get("top_p").is_none());
+    assert!(oai.get("reasoning").is_none());
+    assert!(oai.get("service_tier").is_none());
+    assert_eq!(oai.get("max_output_tokens"), Some(&json!(1_024)));
+
+    let compat_opts = StreamRequestOptions {
+        cached_caps: vec![
+            CachedCapability::NoStreamOptions,
+            CachedCapability::UseMaxCompletionTokens,
+            CachedCapability::NoSamplingWithThinking,
+            CachedCapability::NoReasoning,
+        ],
+        ..StreamRequestOptions::default()
+    };
+    let compat_req = build_stream_request_full(
+        ProviderDialect::CustomOpenAi,
+        "https://openrouter.ai/api/v1",
+        "m",
+        "",
+        &history,
+        params.clone(),
+        false,
+        None,
+        &HashMap::new(),
+        &compat_opts,
+    );
+    assert!(matches!(compat_req.body, Some(WireBody::JsonBytes(_))));
+    let compat = compat_req.body_value();
+    assert!(compat.get("stream_options").is_none());
+    assert!(compat.get("max_tokens").is_none());
+    assert_eq!(compat.get("max_completion_tokens"), Some(&json!(1_024)));
+    assert!(compat.get("temperature").is_none());
+    assert!(compat.get("top_p").is_none());
+    assert!(compat.get("reasoning_effort").is_none());
+
+    let mut extra = serde_json::Map::new();
+    extra.insert("store".to_owned(), Value::Bool(true));
+    extra.insert("custom_flag".to_owned(), Value::Bool(true));
+    let extra_opts = StreamRequestOptions {
+        extra_body_fields: Some(extra),
+        cached_caps: vec![CachedCapability::NoStreamOptions],
+        ..StreamRequestOptions::default()
+    };
+    let extra_req = build_stream_request_full(
+        ProviderDialect::CustomOpenAi,
+        "https://openrouter.ai/api/v1",
+        "m",
+        "",
+        &history,
+        params,
+        false,
+        None,
+        &HashMap::new(),
+        &extra_opts,
+    );
+    assert!(matches!(extra_req.body, Some(WireBody::JsonValue(_))));
+    let extra_body = extra_req.body_value();
+    assert_eq!(extra_body.get("custom_flag"), Some(&Value::Bool(true)));
+    assert_eq!(extra_body.get("store"), Some(&Value::Bool(false)));
+    assert_eq!(at(&extra_body, "/provider/zdr"), &Value::Bool(true));
+    assert!(extra_body.get("stream_options").is_none());
+}
+
+#[test]
+fn cached_caps_anthropic_stay_zero_dom_json_bytes() {
+    let history = crate::test_support::user_turn("hi");
+    let high = GenerationParams {
+        temperature_milli: Some(700),
+        top_p_milli: Some(900),
+        reasoning_effort: ReasoningEffort::High,
+        ..GenerationParams::default()
+    };
+    let no_display_opts = StreamRequestOptions {
+        cached_caps: vec![
+            CachedCapability::NoAnthropicThinkingDisplay,
+            CachedCapability::NoAnthropicTopLevelCache,
+        ],
+        ..StreamRequestOptions::default()
+    };
+    let no_display_req = build_stream_request_full(
+        ProviderDialect::Anthropic,
+        "https://api.anthropic.com/v1",
+        "m",
+        "",
+        &history,
+        high.clone(),
+        false,
+        None,
+        &HashMap::new(),
+        &no_display_opts,
+    );
+    assert!(matches!(no_display_req.body, Some(WireBody::JsonBytes(_))));
+    let no_display = no_display_req.body_value();
+    assert_eq!(at(&no_display, "/thinking"), &json!({"type": "adaptive"}));
+    assert!(no_display.get("cache_control").is_none());
+    assert_eq!(
+        at(&no_display, "/messages/0/content/0/cache_control"),
+        &json!({"type": "ephemeral"})
+    );
+
+    let no_adaptive_opts = StreamRequestOptions {
+        cached_caps: vec![CachedCapability::NoAnthropicAdaptiveThinking],
+        ..StreamRequestOptions::default()
+    };
+    let no_adaptive_req = build_stream_request_full(
+        ProviderDialect::Anthropic,
+        "https://api.anthropic.com/v1",
+        "m",
+        "",
+        &history,
+        high.clone(),
+        false,
+        None,
+        &HashMap::new(),
+        &no_adaptive_opts,
+    );
+    assert!(matches!(no_adaptive_req.body, Some(WireBody::JsonBytes(_))));
+    assert_eq!(
+        at(&no_adaptive_req.body_value(), "/thinking"),
+        &json!({"type": "enabled", "budget_tokens": 8_192})
+    );
+
+    let stripped_opts = StreamRequestOptions {
+        service_tier: ServiceTier::Fast,
+        cached_caps: vec![
+            CachedCapability::NoReasoning,
+            CachedCapability::NoSamplingWithThinking,
+            CachedCapability::NoServiceTier,
+        ],
+        ..StreamRequestOptions::default()
+    };
+    let stripped_req = build_stream_request_full(
+        ProviderDialect::Anthropic,
+        "https://api.anthropic.com/v1",
+        "m",
+        "",
+        &history,
+        high,
+        false,
+        None,
+        &HashMap::new(),
+        &stripped_opts,
+    );
+    assert!(matches!(stripped_req.body, Some(WireBody::JsonBytes(_))));
+    let stripped = stripped_req.body_value();
+    assert!(stripped.get("thinking").is_none());
+    assert!(stripped.get("output_config").is_none());
+    assert!(stripped.get("temperature").is_none());
+    assert!(stripped.get("top_p").is_none());
+    assert!(stripped.get("service_tier").is_none());
+    assert!(stripped.get("speed").is_none());
+}
+
+#[test]
+fn cached_caps_gemini_interactions_and_gc_stay_zero_dom_json_bytes() {
+    let history = crate::test_support::user_turn("hi");
+    let params = GenerationParams {
+        temperature_milli: Some(600),
+        top_p_milli: Some(850),
+        reasoning_effort: ReasoningEffort::High,
+        ..GenerationParams::default()
+    };
+    let turn_opts = StreamRequestOptions {
+        service_tier: ServiceTier::Priority,
+        cached_caps: vec![
+            CachedCapability::GeminiTurnList,
+            CachedCapability::GeminiThinkingBudget,
+            CachedCapability::NoSamplingWithThinking,
+            CachedCapability::NoServiceTier,
+            CachedCapability::NoGeminiApiRevision,
+        ],
+        ..StreamRequestOptions::default()
+    };
+    let inter_req = build_stream_request_full(
+        ProviderDialect::GoogleGemini,
+        "https://generativelanguage.googleapis.com",
+        "m",
+        "",
+        &history,
+        params.clone(),
+        false,
+        None,
+        &HashMap::new(),
+        &turn_opts,
+    );
+    assert!(matches!(inter_req.body, Some(WireBody::JsonBytes(_))));
+    assert!(inter_req.headers.get("Api-Revision").is_none());
+    let inter = inter_req.body_value();
+    assert_eq!(at(&inter, "/input/0/role"), "user");
+    assert_eq!(at(&inter, "/generation_config/thinking_budget"), 24_576);
+    assert!(inter.pointer("/generation_config/thinking_level").is_none());
+    assert!(inter.pointer("/generation_config/temperature").is_none());
+    assert!(inter.pointer("/generation_config/top_p").is_none());
+    assert!(inter.get("service_tier").is_none());
+
+    let step_opts = StreamRequestOptions {
+        cached_caps: vec![
+            CachedCapability::GeminiStepList,
+            CachedCapability::NoReasoning,
+        ],
+        ..StreamRequestOptions::default()
+    };
+    let step_req = build_stream_request_full(
+        ProviderDialect::GoogleGemini,
+        "https://generativelanguage.googleapis.com",
+        "m",
+        "",
+        &history,
+        params,
+        false,
+        None,
+        &HashMap::new(),
+        &step_opts,
+    );
+    assert!(matches!(step_req.body, Some(WireBody::JsonBytes(_))));
+    let step_body = step_req.body_value();
+    assert_eq!(at(&step_body, "/input/0/type"), "user_input");
+    assert!(
+        step_body
+            .pointer("/generation_config/thinking_summaries")
+            .is_none()
+    );
+
+    let low_params = GenerationParams {
+        temperature_milli: Some(600),
+        reasoning_effort: ReasoningEffort::Low,
+        ..GenerationParams::default()
+    };
+    let gc_req = build_stream_fallback_request_full(&StreamFallbackInput {
+        dialect: ProviderDialect::GoogleGemini,
+        base: "https://generativelanguage.googleapis.com",
+        model: "m",
+        system_prompt: "",
+        history: &history,
+        gen_params: &low_params,
+        data_dir: None,
+        gemini_uris: &HashMap::new(),
+        options: &turn_opts,
+    });
+    assert!(matches!(
+        gc_req.as_ref().and_then(|r| r.body.as_ref()),
+        Some(WireBody::JsonBytes(_))
+    ));
+    let gc = gc_req.map_or(Value::Null, |r| r.body_value());
+    assert_eq!(
+        at(&gc, "/generationConfig/thinkingConfig/thinkingBudget"),
+        1_024
+    );
+    assert!(
+        gc.pointer("/generationConfig/thinkingConfig/thinkingLevel")
+            .is_none()
+    );
+    assert!(gc.pointer("/generationConfig/temperature").is_none());
+    assert!(gc.get("serviceTier").is_none());
+}

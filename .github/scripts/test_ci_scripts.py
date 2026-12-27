@@ -1489,7 +1489,6 @@ class AutomergeWorkflowTests(unittest.TestCase):
             "ghs_fallback_token",
             head_ref="chore/release-train",
             author="github-actions[bot]",
-            now_epoch=1798412400,
         )
         self.assertEqual(bot_proc.returncode, 0)
         self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in bot_calls))
@@ -1501,7 +1500,6 @@ class AutomergeWorkflowTests(unittest.TestCase):
             head_ref="chore/release-train",
             author="baros4294",
             token_owner="baros4294",
-            now_epoch=1798412400,
         )
         self.assertEqual(owner_proc.returncode, 0)
         self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in owner_calls))
@@ -1513,67 +1511,27 @@ class AutomergeWorkflowTests(unittest.TestCase):
             head_ref="chore/release-train",
             author="untrusted-user",
             token_owner="baros4294",
-            now_epoch=1798412400,
         )
         self.assertEqual(stranger_proc.returncode, 0)
         self.assertIn("is not in automerge allowlist; skipping.", stranger_proc.stdout)
         self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in stranger_calls))
 
-    def test_automerge_holds_release_train_until_v3_0_0_cut(self) -> None:
+    def test_automerge_has_no_expired_release_train_hold_shim(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        self.assertNotIn("1798412400", workflow_text)
+        self.assertNotIn("2026-12-27T23:00:00Z", workflow_text)
         script = _extract_automerge_run_script(workflow_text)
 
-        held_proc, held_calls = _run_automerge_with_stub_gh(
+        proc, calls = _run_automerge_with_stub_gh(
             script,
             "",
             "ghs_fallback_token",
             head_ref="chore/release-train",
             author="github-actions[bot]",
-            now_epoch=1798412399,
         )
-        self.assertEqual(held_proc.returncode, 0, held_proc.stderr)
-        self.assertIn("2026-12-27T23:00:00Z", held_proc.stdout)
-        self.assertIn("v2.9.0", held_proc.stdout)
-        self.assertIn("v3.0.0", held_proc.stdout)
-        self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in held_calls))
-        close_calls = [c["args"] for c in held_calls if c["args"][:2] == ["pr", "close"]]
-        self.assertEqual(
-            close_calls,
-            [
-                [
-                    "pr",
-                    "close",
-                    "42",
-                    "--repo",
-                    "baros4294/bistre",
-                    "--delete-branch",
-                    "--comment",
-                    "Closing release train PR: v2.9.0 is intentionally skipped to go straight from v2.8.0 to v3.0.0 at 2026-12-27T23:00:00Z.",
-                ]
-            ],
-        )
-
-        stitch_proc, stitch_calls = _run_automerge_with_stub_gh(
-            script,
-            "ghp_custom_token",
-            "ghs_fallback_token",
-            head_ref="stitch/unrelated-pr",
-            author="bot",
-            now_epoch=1798412399,
-        )
-        self.assertEqual(stitch_proc.returncode, 0, stitch_proc.stderr)
-        self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in stitch_calls))
-
-        released_proc, released_calls = _run_automerge_with_stub_gh(
-            script,
-            "",
-            "ghs_fallback_token",
-            head_ref="chore/release-train",
-            author="github-actions[bot]",
-            now_epoch=1798412400,
-        )
-        self.assertEqual(released_proc.returncode, 0, released_proc.stderr)
-        self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in released_calls))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertFalse(any(c["args"][:2] == ["pr", "close"] for c in calls))
+        self.assertTrue(any(c["args"][:2] == ["pr", "merge"] for c in calls))
 
     def test_automerge_skips_dirty_pr_in_queue_mode_and_merges_clean_prs(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
@@ -1683,48 +1641,85 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertIn("tls handshake timeout", train_text)
         self.assertIn("temporary failure in name resolution", train_text)
 
-    def test_release_train_holds_until_v3_0_0_cut_unless_dispatched(self) -> None:
+    def test_release_train_forwards_bump_and_version_inputs_without_hold_shim(self) -> None:
         train_text = (REPO_ROOT / ".github/workflows/release-train.yml").read_text(encoding="utf-8")
         self.assertNotIn("\u2014", train_text)
-        self.assertGreaterEqual(train_text.count("steps.hold.outputs.held != 'true'"), 5)
-        hold_script = _extract_automerge_run_script(train_text)
+        self.assertNotIn("1798412400", train_text)
+        self.assertNotIn("steps.hold", train_text)
+        self.assertIn("INPUT_BUMP: ${{ inputs.bump }}", train_text)
+        self.assertIn("INPUT_VERSION: ${{ inputs.version }}", train_text)
+        self.assertIn(
+            'dry_json="$(./target/release/bistre-tool release-prepare --dry-run --json "${prepare_args[@]}")"',
+            train_text,
+        )
+        self.assertIn(
+            './target/release/bistre-tool release-prepare --json "${prepare_args[@]}" >/dev/null',
+            train_text,
+        )
+
+        eval_step = train_text.split("- name: Evaluate commits and open or update release train PR\n", 1)[1]
+        eval_script = _extract_automerge_run_script(eval_step)
 
         cases = (
-            ("schedule", 1798412399, "held=true", True),
-            ("workflow_dispatch", 1798412399, "held=false", False),
-            ("schedule", 1798412400, "held=false", False),
+            ("auto", "", ["release-prepare", "--dry-run", "--json"], 0),
+            ("major", "", ["release-prepare", "--dry-run", "--json", "--bump", "major"], 0),
+            ("auto", "3.0.0", ["release-prepare", "--dry-run", "--json", "--version", "3.0.0"], 0),
+            ("major", "3.0.0", [], 1),
         )
-        for event_name, now_epoch, expected_output, expect_log in cases:
+        for input_bump, input_version, expected_args, expected_rc in cases:
             with tempfile.TemporaryDirectory() as td:
                 root = pathlib.Path(td)
-                gh_output = root / "github_output"
-                gh_output.write_text("", encoding="utf-8")
-                stub_date = root / "date"
-                stub_date.write_text(
+                bin_dir = root / "target" / "release"
+                bin_dir.mkdir(parents=True)
+                log_path = root / "bistre_tool_calls.jsonl"
+                stub_tool = bin_dir / "bistre-tool"
+                stub_tool.write_text(
                     "#!/usr/bin/env python3\n"
-                    "import sys\n"
-                    "if sys.argv[1:] == ['-u', '+%s']:\n"
-                    f"    print({now_epoch})\n"
-                    "else:\n"
-                    "    raise SystemExit(f'unexpected date args: {sys.argv[1:]}')\n",
+                    "import json, pathlib, sys\n"
+                    f"log = pathlib.Path({str(log_path)!r})\n"
+                    "with log.open('a', encoding='utf-8') as f:\n"
+                    "    f.write(json.dumps(sys.argv[1:]) + '\\n')\n"
+                    "print(json.dumps({\n"
+                    "    'needs_release': True,\n"
+                    "    'base_tag': 'v2.8.0',\n"
+                    "    'current_semver': '2.8.0',\n"
+                    "    'next_semver': '3.0.0',\n"
+                    "    'bump': 'major',\n"
+                    "    'total_commits': 5,\n"
+                    "    'user_facing_commits': 2,\n"
+                    "}))\n",
                     encoding="utf-8",
                 )
-                os.chmod(stub_date, stat.S_IRWXU)
+                os.chmod(stub_tool, stat.S_IRWXU)
                 env = {
                     **os.environ,
-                    "PATH": f"{root}{os.pathsep}{os.environ.get('PATH', '')}",
-                    "EVENT_NAME": event_name,
-                    "GITHUB_OUTPUT": str(gh_output),
+                    "AUTOMERGE_TOKEN": "",
+                    "GITHUB_FALLBACK_TOKEN": "ghs_test",
+                    "REPO": "baros4294/bistre",
+                    "EVENT_NAME": "workflow_dispatch",
+                    "INPUT_DRY_RUN": "true",
+                    "INPUT_MIN_COMMITS": "1",
+                    "INPUT_BUMP": input_bump,
+                    "INPUT_VERSION": input_version,
                 }
                 proc = subprocess.run(
-                    ["bash", "-c", hold_script], env=env, check=False, capture_output=True, text=True
+                    ["bash", "-c", eval_script],
+                    cwd=root,
+                    env=env,
+                    check=False,
+                    capture_output=True,
+                    text=True,
                 )
-                self.assertEqual(proc.returncode, 0, f"{event_name}@{now_epoch}: {proc.stderr}")
-                self.assertEqual(gh_output.read_text(encoding="utf-8").strip(), expected_output)
-                if expect_log:
-                    self.assertIn("v2.9.0", proc.stdout)
-                    self.assertIn("2026-12-27T23:00:00Z", proc.stdout)
-                    self.assertIn("v3.0.0", proc.stdout)
+                self.assertEqual(
+                    proc.returncode,
+                    expected_rc,
+                    f"bump={input_bump!r}, version={input_version!r}: {proc.stderr}",
+                )
+                if expected_rc == 0:
+                    calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+                    self.assertEqual(calls, [expected_args])
+                else:
+                    self.assertFalse(log_path.exists())
 
 
 def _run_release_tag_with_stub_gh(
@@ -3357,6 +3352,112 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertIn("release-tools-linux-x64", prepare_ota_job)
         self.assertNotIn("install-rust.sh", prepare_ota_job)
         self.assertNotIn("cargo build", prepare_ota_job)
+
+    def test_release_workflow_omits_analyze_size_and_retries_gh_calls(self) -> None:
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        self.assertNotIn("--analyze-size", release_text)
+        self.assertIn(
+            "flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info",
+            release_text,
+        )
+        self.assertIn(
+            "flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info",
+            release_text,
+        )
+        self.assertIn(
+            "flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info",
+            release_text,
+        )
+
+        ci_job = release_text.split("  ci:\n", 1)[1].split("  build-release-tools:\n", 1)[0]
+        self.assertNotIn("actions/checkout", ci_job)
+        self.assertIn("actions: read", ci_job)
+        self.assertIn("gh_retry()", ci_job)
+        self.assertIn('passed="$(gh_retry run list', ci_job)
+        raw_ci_gh = [
+            line.strip()
+            for line in ci_job.splitlines()
+            if re.search(r'(?:^|\$\()\s*gh\s+(?:run|api|release)\b', line)
+        ]
+        self.assertEqual(raw_ci_gh, [], f"Unretried gh call in release.yml ci job: {raw_ci_gh}")
+
+        publish_job = release_text.split("  sign-and-publish:\n", 1)[1]
+        gh_lines = [
+            line.strip()
+            for line in publish_job.splitlines()
+            if re.search(r'\bgh\s+(?:api|release)\b', line)
+        ]
+        self.assertEqual(len(gh_lines), 6, f"Expected 6 gh calls in sign-and-publish, got: {gh_lines}")
+        for line in gh_lines:
+            self.assertIn(
+                "bash .github/scripts/with-download-retry.sh gh ",
+                line,
+                f"Unretried gh invocation in sign-and-publish: {line}",
+            )
+
+    def test_with_download_retry_keeps_stdout_clean_across_transient_retry(self) -> None:
+        script_path = SCRIPTS_DIR / "with-download-retry.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = pathlib.Path(tmp)
+            counter = tmp_dir / "attempts.txt"
+            flaky = tmp_dir / "flaky.sh"
+            flaky.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                f'count_file="{counter}"\n'
+                'n=0\n'
+                'if [ -f "$count_file" ]; then n="$(cat "$count_file")"; fi\n'
+                'n=$((n + 1))\n'
+                'printf "%s" "$n" > "$count_file"\n'
+                'if [ "$n" -eq 1 ]; then\n'
+                '  printf "partial-corrupt-stdout\\n"\n'
+                '  printf "gh: Service Unavailable (HTTP 503)\\n" >&2\n'
+                '  exit 1\n'
+                'fi\n'
+                'printf \'{"assets":[{"name":"bistre.tar.gz","size":42}]}\\n\'\n',
+                encoding="utf-8",
+            )
+            flaky.chmod(0o755)
+            env = {
+                **os.environ,
+                "WITH_DOWNLOAD_RETRY_BASE_DELAY_SECONDS": "0",
+                "WITH_DOWNLOAD_RETRY_JITTER_SECONDS": "0",
+            }
+            proc = subprocess.run(
+                ["bash", str(script_path), str(flaky)],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(counter.read_text(encoding="utf-8"), "2")
+            self.assertEqual(
+                json.loads(proc.stdout),
+                {"assets": [{"name": "bistre.tar.gz", "size": 42}]},
+            )
+            self.assertIn("partial-corrupt-stdout", proc.stderr)
+            self.assertIn("HTTP 503", proc.stderr)
+
+            non_transient = tmp_dir / "fail422.sh"
+            non_transient.write_text(
+                "#!/usr/bin/env bash\n"
+                'printf "ignored-stdout\\n"\n'
+                'printf "gh: Validation Failed (HTTP 422)\\n" >&2\n'
+                "exit 1\n",
+                encoding="utf-8",
+            )
+            non_transient.chmod(0o755)
+            fail_proc = subprocess.run(
+                ["bash", str(script_path), str(non_transient)],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(fail_proc.returncode, 1)
+            self.assertEqual(fail_proc.stdout, "")
+            self.assertIn("HTTP 422", fail_proc.stderr)
 
     def test_ci_workflow_optimizations_preserve_gates(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

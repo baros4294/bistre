@@ -67,7 +67,7 @@ static LLM_NARRATION_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 static DEAD_COMPAT_COMMENT_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     compile_re(concat!(
         "(?i)\\b(?:",
-        "backwards?\\s+compat(?:ible|ibility)?|",
+        "backwards?[\\s-]+compat(?:ible|ibility)?|",
         "legacy\\s+alias|",
         "kept\\s+for\\s+compatibility",
         ")\\b"

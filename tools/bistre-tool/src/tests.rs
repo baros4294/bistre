@@ -4082,6 +4082,190 @@ fn release_prepare_renders_and_prepends_changelog_without_em_dash() {
     assert_eq!(replaced.matches("## v2.9.0").count(), 1);
 }
 
+#[test]
+fn release_prepare_infers_major_bump_from_breaking_commits() {
+    use crate::version::{ReleaseBump, infer_release_bump};
+
+    assert_eq!(ReleaseBump::Major.as_str(), "major");
+    assert_eq!(ReleaseBump::parse("major"), Ok(ReleaseBump::Major));
+    assert_eq!(ReleaseBump::parse("minor"), Ok(ReleaseBump::Minor));
+    assert_eq!(ReleaseBump::parse("patch"), Ok(ReleaseBump::Patch));
+    assert!(ReleaseBump::parse("auto").is_err());
+
+    let bang_feat = vec!["feat!: drop legacy protocol".to_owned()];
+    assert_eq!(infer_release_bump(&bang_feat), Some(ReleaseBump::Major));
+
+    let bang_scoped_fix = vec![
+        "feat(ui): add palette".to_owned(),
+        "fix(api)!: tighten response framing".to_owned(),
+    ];
+    assert_eq!(
+        infer_release_bump(&bang_scoped_fix),
+        Some(ReleaseBump::Major)
+    );
+
+    let footer_breaking = vec![
+        "fix(core): race guard".to_owned(),
+        "feat(core): new rpc\n\nBREAKING CHANGE: removes v1 endpoint".to_owned(),
+    ];
+    assert_eq!(
+        infer_release_bump(&footer_breaking),
+        Some(ReleaseBump::Major)
+    );
+
+    let hyphen_footer =
+        vec!["chore(config): migrate\n\nBREAKING-CHANGE: renames config key".to_owned()];
+    assert_eq!(infer_release_bump(&hyphen_footer), Some(ReleaseBump::Major));
+
+    let feat_then_fix = vec![
+        "feat(ui): add sidebar".to_owned(),
+        "fix(ui): clamp tooltip".to_owned(),
+    ];
+    assert_eq!(infer_release_bump(&feat_then_fix), Some(ReleaseBump::Minor));
+}
+
+#[test]
+fn release_prepare_renders_breaking_changes_before_added_without_em_dash() {
+    use crate::version::render_changelog_section;
+
+    let em = char::from_u32(0x2014).unwrap_or('-');
+    let commits = vec![
+        format!("feat!: drop legacy rpc {em} v1 (#801)"),
+        "fix(api)!: tighten auth header (#802)".to_owned(),
+        "refactor(core): rewrite bus\n\nBREAKING CHANGE: removes v1 events".to_owned(),
+        "feat(ui): add dark theme (#803)".to_owned(),
+        "fix(ui): clamp menu (#804)".to_owned(),
+    ];
+    let section = render_changelog_section("v3.0.0", &commits);
+    assert!(section.starts_with("## v3.0.0\n"));
+    assert!(section.contains(
+        "### Breaking Changes\n\n- drop legacy rpc - v1 (#801)\n- tighten auth header (#802)\n- rewrite bus"
+    ));
+    assert!(section.contains("### Added\n\n- add dark theme (#803)"));
+    assert!(section.contains("### Fixed\n\n- clamp menu (#804)"));
+    assert!(section.find("### Breaking Changes") < section.find("### Added"));
+    assert!(!section.contains(em));
+}
+
+#[test]
+fn release_prepare_supports_bump_and_version_overrides_and_mutual_exclusion() -> Result<(), String>
+{
+    use crate::io_util::{create_scratch_dir, run_cmd};
+    use crate::version::{ReleaseBump, ReleasePrepareOptions, prepare_release};
+
+    let root = create_scratch_dir("bistre_release_prepare_overrides")?;
+    let git = |args: &[&str]| -> Result<(), String> {
+        let out = run_cmd("git", args, &root)?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            ))
+        }
+    };
+
+    git(&["init"])?;
+    git(&["config", "user.name", "Test User"])?;
+    git(&["config", "user.email", "test@example.com"])?;
+    write_version_sync_fixture(&root, "2.8.0")?;
+    git(&["add", "."])?;
+    git(&["commit", "-m", "chore: initial 2.8.0"])?;
+    git(&["tag", "v2.8.0"])?;
+    crate::io_util::write_string(&root.join("README.md"), "updated\n")?;
+    git(&["add", "README.md"])?;
+    git(&["commit", "-m", "feat(ui): add release train view"])?;
+
+    let bump_major = prepare_release(
+        &root,
+        &ReleasePrepareOptions {
+            dry_run: true,
+            to_ref: None,
+            bump_override: Some(ReleaseBump::Major),
+            version_override: None,
+        },
+    )?;
+    assert!(bump_major.needs_release);
+    assert_eq!(bump_major.next_semver.as_deref(), Some("3.0.0"));
+    assert_eq!(bump_major.bump, Some(ReleaseBump::Major));
+
+    let explicit_ver = prepare_release(
+        &root,
+        &ReleasePrepareOptions {
+            dry_run: true,
+            to_ref: None,
+            bump_override: None,
+            version_override: Some("3.0.0".to_owned()),
+        },
+    )?;
+    assert!(explicit_ver.needs_release);
+    assert_eq!(explicit_ver.next_semver.as_deref(), Some("3.0.0"));
+    assert_eq!(explicit_ver.bump, Some(ReleaseBump::Major));
+
+    let both_err = prepare_release(
+        &root,
+        &ReleasePrepareOptions {
+            dry_run: true,
+            to_ref: None,
+            bump_override: Some(ReleaseBump::Major),
+            version_override: Some("3.0.0".to_owned()),
+        },
+    );
+    assert!(both_err.is_err());
+
+    let equal_ver_err = prepare_release(
+        &root,
+        &ReleasePrepareOptions {
+            dry_run: true,
+            to_ref: None,
+            bump_override: None,
+            version_override: Some("2.8.0".to_owned()),
+        },
+    );
+    assert!(equal_ver_err.is_err());
+
+    let keyword_ver_err = prepare_release(
+        &root,
+        &ReleasePrepareOptions {
+            dry_run: true,
+            to_ref: None,
+            bump_override: None,
+            version_override: Some("major".to_owned()),
+        },
+    );
+    assert!(keyword_ver_err.is_err());
+
+    // When Cargo.toml already exceeds latest tag, default stays needs_release=false,
+    // while an explicit higher --version still prepares a release.
+    write_version_sync_fixture(&root, "2.9.0")?;
+    let already_ahead = prepare_release(
+        &root,
+        &ReleasePrepareOptions {
+            dry_run: true,
+            to_ref: None,
+            bump_override: None,
+            version_override: None,
+        },
+    )?;
+    assert!(!already_ahead.needs_release);
+
+    let ahead_with_override = prepare_release(
+        &root,
+        &ReleasePrepareOptions {
+            dry_run: true,
+            to_ref: None,
+            bump_override: None,
+            version_override: Some("3.0.0".to_owned()),
+        },
+    )?;
+    let _cleanup = std::fs::remove_dir_all(&root);
+    assert!(ahead_with_override.needs_release);
+    assert_eq!(ahead_with_override.next_semver.as_deref(), Some("3.0.0"));
+    Ok(())
+}
+
 fn write_version_sync_fixture(root: &std::path::Path, version: &str) -> Result<(), String> {
     crate::io_util::write_string(
         &root.join("Cargo.toml"),
@@ -4375,7 +4559,13 @@ fn slop_checks_catches_narration_comments_parrot_docstrings_and_compat_shims() {
     let mut compat_bad = Vec::new();
     scan_slop_file(
         "crates/bistre-protocol/src/old.rs",
-        "#[deprecated(note = \"use v2\")]\npub fn old_fn() {}\n// Kept for compatibility with v1.\n",
+        concat!(
+            "#[deprecated(note = \"use v2\")]\n",
+            "pub fn old_fn() {}\n",
+            "// Kept for compatibility with v1.\n",
+            "// Single-shot unary path (backward-compatible with older clients).\n",
+            "/// Preserves backwards-compatibility with v0 payloads.\n",
+        ),
         &mut compat_bad,
     );
     assert_eq!(
@@ -4383,7 +4573,7 @@ fn slop_checks_catches_narration_comments_parrot_docstrings_and_compat_shims() {
             .iter()
             .filter(|f| f.rule == "no-dead-compat-shim")
             .count(),
-        2
+        4
     );
 
     let mut good = Vec::new();

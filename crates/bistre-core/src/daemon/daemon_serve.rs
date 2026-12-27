@@ -190,7 +190,7 @@ pub async fn serve_ipc_connection_with_shutdown<S>(
         }
         return;
     }
-    // Single-shot unary RPC path (100% backward-compatible with legacy callers).
+    // Single-shot unary RPC connection path.
     let (resp_id, response) = spawn_unary_future(engine, request, apps).await;
     let mut scratch = Vec::new();
     write_unary_response(&mut stream, resp_id, response, &mut scratch).await;

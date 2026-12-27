@@ -38,6 +38,14 @@ pub(crate) enum AnthropicContent<'a> {
     Blocks(Vec<AnthropicBlock<'a>>),
 }
 
+#[derive(Debug, Clone, Copy, Serialize)]
+pub(crate) struct AnthropicCacheControl {
+    #[serde(rename = "type")]
+    pub(crate) kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) ttl: Option<&'static str>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub(crate) enum AnthropicBlock<'a> {
@@ -45,11 +53,15 @@ pub(crate) enum AnthropicBlock<'a> {
         #[serde(rename = "type")]
         kind: &'static str,
         text: Cow<'a, str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cache_control: Option<AnthropicCacheControl>,
     },
     Media {
         #[serde(rename = "type")]
         kind: &'static str,
         source: AnthropicMediaSource<'a>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cache_control: Option<AnthropicCacheControl>,
     },
     Thinking {
         #[serde(rename = "type")]
@@ -66,6 +78,8 @@ pub(crate) enum AnthropicBlock<'a> {
         #[serde(rename = "type")]
         kind: &'static str,
         content: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cache_control: Option<AnthropicCacheControl>,
     },
     ToolUse {
         #[serde(rename = "type")]
@@ -73,6 +87,8 @@ pub(crate) enum AnthropicBlock<'a> {
         id: &'a str,
         name: &'a str,
         input: ToolInputWire<'a>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cache_control: Option<AnthropicCacheControl>,
     },
     ToolResult {
         #[serde(rename = "type")]
@@ -81,7 +97,25 @@ pub(crate) enum AnthropicBlock<'a> {
         content: AnthropicContent<'a>,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         is_error: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cache_control: Option<AnthropicCacheControl>,
     },
+}
+
+impl AnthropicBlock<'_> {
+    fn set_cache_control(&mut self, cc: AnthropicCacheControl) -> bool {
+        match self {
+            Self::Text { cache_control, .. }
+            | Self::Media { cache_control, .. }
+            | Self::Compaction { cache_control, .. }
+            | Self::ToolUse { cache_control, .. }
+            | Self::ToolResult { cache_control, .. } => {
+                cache_control.get_or_insert(cc);
+                true
+            }
+            Self::Thinking { .. } | Self::RedactedThinking { .. } => false,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -90,14 +124,43 @@ pub(crate) struct AnthropicMessage<'a> {
     pub(crate) content: AnthropicContent<'a>,
 }
 
+impl AnthropicMessage<'_> {
+    /// Attaches block-level `cache_control` to the trailing non-thinking content block.
+    pub(crate) fn apply_trailing_cache_control(&mut self, cc: AnthropicCacheControl) {
+        match &mut self.content {
+            AnthropicContent::Text(text) if !text.is_empty() => {
+                let s = core::mem::replace(text, Cow::Borrowed(""));
+                self.content = AnthropicContent::Blocks(vec![AnthropicBlock::Text {
+                    kind: "text",
+                    text: s,
+                    cache_control: Some(cc),
+                }]);
+            }
+            AnthropicContent::Blocks(blocks) => {
+                for block in blocks.iter_mut().rev() {
+                    if block.set_cache_control(cc) {
+                        break;
+                    }
+                }
+            }
+            AnthropicContent::Text(_) => {}
+        }
+    }
+}
+
+fn text_block(text: Cow<'_, str>) -> AnthropicBlock<'_> {
+    AnthropicBlock::Text {
+        kind: "text",
+        text,
+        cache_control: None,
+    }
+}
+
 fn into_blocks(content: AnthropicContent<'_>) -> Vec<AnthropicBlock<'_>> {
     match content {
         AnthropicContent::Blocks(blocks) => blocks,
         AnthropicContent::Text(s) if s.is_empty() => Vec::new(),
-        AnthropicContent::Text(s) => vec![AnthropicBlock::Text {
-            kind: "text",
-            text: s,
-        }],
+        AnthropicContent::Text(s) => vec![text_block(s)],
     }
 }
 
@@ -159,7 +222,7 @@ fn anthropic_tool_result_message<'a>(
                 let content = match data_dir.filter(|_| !media.is_empty()) {
                     None => AnthropicContent::Text(text),
                     Some(dir) => {
-                        let mut blocks = vec![AnthropicBlock::Text { kind: "text", text }];
+                        let mut blocks = vec![text_block(text)];
                         blocks.extend(encode_anthropic_attachments_with_refs::<
                             std::collections::hash_map::RandomState,
                         >(dir, None, &media));
@@ -171,6 +234,7 @@ fn anthropic_tool_result_message<'a>(
                     tool_use_id: wire_id,
                     content,
                     is_error: res.is_error,
+                    cache_control: None,
                 });
             }
         }
@@ -222,6 +286,7 @@ fn build_anthropic_assistant_message<'a>(
                     blocks.push(AnthropicBlock::Compaction {
                         kind: "compaction",
                         content,
+                        cache_control: None,
                     });
                 }
                 _ => {}
@@ -250,7 +315,7 @@ fn build_anthropic_assistant_message<'a>(
         });
     }
     if !text.is_empty() {
-        blocks.push(AnthropicBlock::Text { kind: "text", text });
+        blocks.push(text_block(text));
     }
     for (call, wire_id) in active_calls {
         blocks.push(AnthropicBlock::ToolUse {
@@ -258,6 +323,7 @@ fn build_anthropic_assistant_message<'a>(
             id: wire_id,
             name: &call.name,
             input: replay_tool_input(&call.arguments_json),
+            cache_control: None,
         });
     }
     (!blocks.is_empty()).then_some(AnthropicMessage {
@@ -284,10 +350,9 @@ pub(crate) fn build_anthropic_messages<'a, S: std::hash::BuildHasher>(
                     &mut out,
                     AnthropicMessage {
                         role: "user",
-                        content: AnthropicContent::Blocks(vec![AnthropicBlock::Text {
-                            kind: "text",
-                            text: Cow::Borrowed(&node.content),
-                        }]),
+                        content: AnthropicContent::Blocks(vec![text_block(Cow::Borrowed(
+                            &node.content,
+                        ))]),
                     },
                 );
                 i += 1;
@@ -310,7 +375,7 @@ pub(crate) fn build_anthropic_messages<'a, S: std::hash::BuildHasher>(
                         let mut blocks =
                             encode_anthropic_attachments_with_refs(dir, Some(remote_refs), &atts);
                         if !text.is_empty() {
-                            blocks.push(AnthropicBlock::Text { kind: "text", text });
+                            blocks.push(text_block(text));
                         }
                         AnthropicContent::Blocks(blocks)
                     }
@@ -352,10 +417,9 @@ pub(crate) fn append_anthropic_transient_images<'a>(
         return;
     }
     let mut blocks = Vec::with_capacity(shots.len().saturating_add(1));
-    blocks.push(AnthropicBlock::Text {
-        kind: "text",
-        text: Cow::Borrowed(crate::computer_use::TRANSIENT_SCREENSHOT_LABEL),
-    });
+    blocks.push(text_block(Cow::Borrowed(
+        crate::computer_use::TRANSIENT_SCREENSHOT_LABEL,
+    )));
     for b64 in shots {
         blocks.push(AnthropicBlock::Media {
             kind: "image",
@@ -363,6 +427,7 @@ pub(crate) fn append_anthropic_transient_images<'a>(
                 media_type: Cow::Borrowed("image/png"),
                 data: Cow::Borrowed(b64),
             },
+            cache_control: None,
         });
     }
     if let Some(last) = items.last_mut()
@@ -395,6 +460,7 @@ fn encode_anthropic_attachments_with_refs<'a, S: std::hash::BuildHasher>(
             blocks.push(AnthropicBlock::Media {
                 kind,
                 source: AnthropicMediaSource::File { file_id },
+                cache_control: None,
             });
         } else if is_img || is_pdf {
             if let Ok(b64) = read_attachment_base64_for_dialect(
@@ -408,24 +474,19 @@ fn encode_anthropic_attachments_with_refs<'a, S: std::hash::BuildHasher>(
                         media_type: Cow::Owned(att.mime_type.clone()),
                         data: Cow::Owned(b64),
                     },
+                    cache_control: None,
                 });
             }
         } else if let Some(block) = read_attachment_as_text_block(dir, att) {
-            blocks.push(AnthropicBlock::Text {
-                kind: "text",
-                text: Cow::Owned(block),
-            });
+            blocks.push(text_block(Cow::Owned(block)));
         } else {
-            blocks.push(AnthropicBlock::Text {
-                kind: "text",
-                text: Cow::Owned(format!("[Attachment: {} ({})]", att.name, att.mime_type)),
-            });
+            blocks.push(text_block(Cow::Owned(format!(
+                "[Attachment: {} ({})]",
+                att.name, att.mime_type
+            ))));
         }
         if blocks.len() == before {
-            blocks.push(AnthropicBlock::Text {
-                kind: "text",
-                text: Cow::Owned(attachment_not_sent_note(att)),
-            });
+            blocks.push(text_block(Cow::Owned(attachment_not_sent_note(att))));
         }
     }
     blocks

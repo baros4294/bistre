@@ -16,6 +16,7 @@ use bistre_protocol::{
     UsageMetrics,
 };
 use http::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 pub(crate) use super::live_voice_wire::live_ws_target_with_auth;
@@ -169,12 +170,10 @@ async fn post_tts_with_rotation(
     base_url: &str,
     keys: &KeyRing,
     cfg: &MediaHttpConfig,
-    body: &Value,
+    payload: Vec<u8>,
     max_bytes: usize,
 ) -> BistreResult<Vec<u8>> {
     let slots = key_attempt_slots(keys, base_url)?;
-    let payload =
-        serde_json::to_vec(body).map_err(|_| crate::tool_spill::err_invalid("tts_json_encode"))?;
     for (idx, key) in slots.iter().enumerate() {
         let mut headers = HeaderMap::new();
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -301,13 +300,15 @@ async fn synthesize_gemini_tts(
     let root = ProviderDialect::GoogleGemini.api_root(base);
     let url = format!("{root}/v1beta/models/{model_slug}:generateContent");
     let body = json!({ "contents": [{ "role": "user", "parts": [{ "text": clean_text }] }], "generationConfig": { "responseModalities": ["AUDIO"], "speechConfig": { "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": voice_name } } } } });
+    let payload =
+        serde_json::to_vec(&body).map_err(|_| crate::tool_spill::err_invalid("tts_json_encode"))?;
     let raw_json = post_tts_with_rotation(
         http,
         &url,
         &provider.base_url,
         keys,
         cfg,
-        &body,
+        payload,
         MAX_TTS_AUDIO_BYTES.saturating_mul(2),
     )
     .await?;
@@ -344,6 +345,49 @@ async fn synthesize_gemini_tts(
     }
 }
 
+#[derive(Serialize)]
+struct OpenAiTtsBody<'a> {
+    model: &'a str,
+    input: &'a str,
+    voice: &'a str,
+    response_format: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    speed: Option<crate::request_body::MilliNumber>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    instructions: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    provider: Option<crate::request_body::OpenRouterProviderPref>,
+}
+
+fn build_openai_tts_body<'a>(
+    base: &str,
+    model: &'a str,
+    input: &'a str,
+    voice: &'a str,
+    response_format: &'a str,
+    speech_opts: &'a SpeechOptions<'a>,
+) -> OpenAiTtsBody<'a> {
+    let openrouter = crate::privacy_policy::is_canonical_openrouter_url(base);
+    let opts = speech_opts.audio;
+    OpenAiTtsBody {
+        model,
+        input,
+        voice,
+        response_format,
+        speed: opts
+            .and_then(|o| o.speed_milli)
+            .map(crate::request_body::MilliNumber),
+        instructions: opts.and_then(|o| o.instructions.as_deref()),
+        duration: opts.and_then(|o| o.duration_s),
+        provider: openrouter.then(|| crate::request_body::OpenRouterProviderPref {
+            data_collection: "deny",
+            zdr: speech_opts.private_requests.then_some(true),
+        }),
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit immutable parameters keep OpenAI TTS serialization pure and testable."
@@ -361,7 +405,7 @@ async fn synthesize_openai_tts(
 ) -> BistreResult<Vec<u8>> {
     let options = speech_opts.audio;
     let url = format!("{base}/audio/speech");
-    let openrouter = bistre_protocol::dialect::is_openrouter_base(base);
+    let openrouter = crate::privacy_policy::is_canonical_openrouter_url(base);
     let wire_fmt = if openrouter {
         "pcm"
     } else if speech_opts.require_pcm_wav {
@@ -371,43 +415,23 @@ async fn synthesize_openai_tts(
             .and_then(|o| o.output_format.as_deref())
             .unwrap_or("wav")
     };
-    let mut obj = serde_json::Map::new();
-    obj.insert("model".to_owned(), Value::String(clean_model.to_owned()));
-    obj.insert("input".to_owned(), Value::String(clean_text.to_owned()));
-    obj.insert("voice".to_owned(), Value::String(voice_name.to_owned()));
-    obj.insert(
-        "response_format".to_owned(),
-        Value::String(wire_fmt.to_owned()),
+    let body = build_openai_tts_body(
+        base,
+        clean_model,
+        clean_text,
+        voice_name,
+        wire_fmt,
+        speech_opts,
     );
-    if let Some(opts) = options {
-        if let Some(speed) = opts.speed_milli {
-            obj.insert(
-                "speed".to_owned(),
-                crate::request_body::milli_to_json_number(speed),
-            );
-        }
-        if let Some(instr) = opts.instructions.as_deref() {
-            obj.insert("instructions".to_owned(), Value::String(instr.to_owned()));
-        }
-        if let Some(duration_s) = opts.duration_s {
-            obj.insert("duration".to_owned(), Value::from(duration_s));
-        }
-    }
-    let mut body = Value::Object(obj);
-    if openrouter {
-        crate::privacy_policy::apply_openrouter_media_privacy(
-            &mut body,
-            base,
-            speech_opts.private_requests,
-        );
-    }
+    let payload =
+        serde_json::to_vec(&body).map_err(|_| crate::tool_spill::err_invalid("tts_json_encode"))?;
     let bytes = post_tts_with_rotation(
         http,
         &url,
         &provider.base_url,
         keys,
         cfg,
-        &body,
+        payload,
         MAX_TTS_AUDIO_BYTES,
     )
     .await?;
