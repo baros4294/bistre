@@ -1,6 +1,7 @@
 # Bistre Android R8 / ProGuard keep rules.
 # Preserve targeted JNI and reflective entrypoints only (no blanket Flutter wildcards).
 -keep class dev.bistre.bistre_app.AndroidHttpBridge { *; }
+-keep class dev.bistre.bistre_app.AndroidHttpCall { *; }
 -keep class dev.bistre.bistre_app.AndroidHttpResponseHandle { *; }
 -keep class dev.bistre.bistre_app.AndroidTlsSocketHandle { *; }
 -keepclassmembers class dev.bistre.bistre_app.BistreAgentService {
