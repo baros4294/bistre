@@ -31,6 +31,7 @@ import '../settings/settings_mcp_dirty_test.dart' as s09;
 import '../settings/settings_ota_updates_test.dart' as s08;
 import '../settings/settings_providers_status_test.dart' as s12;
 import '../settings/wave17_settings_studio_vsync_test.dart' as s22;
+import '../settings/wave67_settings_providers_mcp_workspace_test.dart' as s38;
 import '../shell/shell_lifecycle_threads_test.dart' as s07;
 import '../shell/wave16_drawer_shell_onboarding_vsync_test.dart' as s21;
 import '../shell/wave21_onboarding_redesign_test.dart' as s24;
@@ -79,6 +80,10 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('shell/wave45_onboarding_welcome_redesign_test.dart', s35.main),
   ShardSuite('audio/wave59_audio_accessibility_scrubbing_test.dart', s36.main),
   ShardSuite('chat/wave63_streaming_timeline_scroll_test.dart', s37.main),
+  ShardSuite(
+    'settings/wave67_settings_providers_mcp_workspace_test.dart',
+    s38.main,
+  ),
 ];
 
 void main() => runShard(shard2Suites);

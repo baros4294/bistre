@@ -165,6 +165,7 @@ class HistoryLimitRow extends StatelessWidget {
       label: l10n.t(L10nKey.settingsHistoryLimit),
       description: l10n.t(L10nKey.settingsHistoryLimitHint),
       selected: controller.historyMessageLimit,
+      searchable: true,
       onSelected: (v) => unawaited(controller.setHistoryMessageLimit(v)),
       options: [
         for (final limit in kHistoryLimits)
