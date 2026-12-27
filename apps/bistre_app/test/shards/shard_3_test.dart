@@ -10,6 +10,7 @@ import '../chat/wave22_diff_review_workbench_test.dart' as s21;
 import '../chat/wave28_context_ring_inspector_test.dart' as s25;
 import '../chat/wave4b_rich_content_cards_test.dart' as s16;
 import '../chat/wave4c_composer_chrome_polish_test.dart' as s17;
+import '../chat/wave50_context_memory_editorial_test.dart' as s28;
 import '../design/anti_slop_ui_guard_test.dart' as s23;
 import '../design/wave36_architectural_switch_test.dart' as s26;
 import '../feed_paging_test.dart' as s04;
@@ -56,6 +57,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('chat/wave28_context_ring_inspector_test.dart', s25.main),
   ShardSuite('design/wave36_architectural_switch_test.dart', s26.main),
   ShardSuite('settings/wave43_editorial_settings_craft_test.dart', s27.main),
+  ShardSuite('chat/wave50_context_memory_editorial_test.dart', s28.main),
 ];
 
 void main() => runShard(shard3Suites);
