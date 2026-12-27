@@ -146,9 +146,10 @@ impl StorageHandle {
         }
         let encoded = serde_json::to_string(&defaults)
             .map_err(|_| err_detail(DiagnosticKey::InternalError, "serialize_settings"))?;
+        let shared = std::sync::Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
             exec_batch(tx, RESET_SQL)?;
-            crate::search::clear_memory_cjk_in_tx(tx)?;
+            crate::search::clear_memory_cjk_in_tx(tx, shared.fts_active())?;
             exec_cached(
                 tx,
                 "UPDATE threads SET assistant_id = ?1",

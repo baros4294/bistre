@@ -203,29 +203,34 @@ class _BistreKeycapState extends State<BistreKeycap>
       ink = ratio >= 4.5 ? theme.accentWax : theme.inkPrimary;
     } else {
       fill = BistreHsv.blendOver(
-        theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.62),
+        theme.bgSurface.withValues(alpha: theme.isDark ? 0.64 : 0.54),
         theme.bgElevated,
       );
-      border = theme.borderHairline;
+      border = theme.isDark
+          ? theme.inkPrimary.withValues(alpha: 0.18)
+          : theme.borderHairline;
       ink = theme.inkPrimary;
     }
 
     final pad = widget.compact
         ? EdgeInsetsDirectional.fromSTEB(
             6.5,
-            reduced ? 2.5 : 2.0,
+            reduced ? 2.0 : 1.5,
             6.5,
-            reduced ? 2.5 : 3.0,
+            reduced ? 2.0 : 2.5,
           )
         : EdgeInsetsDirectional.fromSTEB(
             8.0,
-            reduced ? 3.0 : 2.5,
+            reduced ? 2.5 : 2.0,
             8.0,
-            reduced ? 3.0 : 3.5,
+            reduced ? 2.5 : 3.0,
           );
 
     final cap = ConstrainedBox(
-      constraints: BoxConstraints(minWidth: widget.compact ? 22 : 26),
+      constraints: BoxConstraints(
+        minWidth: widget.compact ? 22 : 26,
+        minHeight: widget.compact ? 20 : 24,
+      ),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: fill,

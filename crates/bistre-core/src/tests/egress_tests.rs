@@ -484,6 +484,151 @@ async fn a_paused_anthropic_turn_resumes_by_itself() -> TestResult {
     Ok(())
 }
 
+fn anthropic_last_message(req_body: &[u8]) -> Result<(String, String), Box<dyn std::error::Error>> {
+    let text = std::str::from_utf8(req_body)?;
+    let parsed: serde_json::Value = serde_json::from_str(text)?;
+    let last = parsed
+        .get("messages")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|msgs| msgs.last())
+        .ok_or("missing trailing message")?;
+    let role = last
+        .get("role")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let content = last.get("content").map_or_default(ToString::to_string);
+    Ok((role, content))
+}
+
+/// A paused Anthropic continuation that hits a retryable 5xx keeps the paused assistant turn
+/// at the tail of outbound history on retry, and a subsequent non-paused turn runs normally.
+#[tokio::test]
+async fn a_paused_anthropic_turn_preserves_paused_reply_across_retry() -> TestResult {
+    let server = MockServer::start(vec![
+        Scripted::sse(anthropic_frames("Searching...", "pause_turn")),
+        Scripted::json(
+            503,
+            &serde_json::json!({ "error": { "type": "overloaded_error", "message": "server is busy" } }),
+        )
+        .with_header("retry-after", "0"),
+        Scripted::sse(anthropic_frames(" found it.", "end_turn")),
+        Scripted::sse(anthropic_frames("Follow-up.", "end_turn")),
+    ])
+    .await?;
+    let (_dir, engine, thread_id) = anthropic_chat(&server).await?;
+    let mut rx = engine.subscribe_events();
+    engine
+        .send_and_stream_reply(thread_id.clone(), None, "find it".to_owned())
+        .await?;
+    let diags = diagnostics_until_finished(&mut rx, &thread_id).await?;
+    assert!(
+        diags
+            .iter()
+            .any(|(k, _)| *k == DiagnosticKey::RunBackoffWaiting),
+        "{diags:?}"
+    );
+    let nodes = engine.list_nodes(thread_id.clone()).await?;
+    let tail_id = nodes.last().map(|n| n.id.clone());
+    engine
+        .send_and_stream_reply(thread_id.clone(), tail_id, "next question".to_owned())
+        .await?;
+    diagnostics_until_finished(&mut rx, &thread_id).await?;
+    let seen = server.finish().await;
+    assert_eq!(seen.len(), 4, "pause + 503 + retry + follow-up");
+    let (retry_role, retry_content) =
+        anthropic_last_message(&seen.get(2).ok_or("third req")?.body)?;
+    assert_eq!(retry_role, "assistant");
+    assert!(
+        retry_content.contains("Searching..."),
+        "retried continuation must retain paused assistant turn: {retry_content}"
+    );
+    let (next_role, next_content) = anthropic_last_message(&seen.get(3).ok_or("fourth req")?.body)?;
+    assert_eq!(next_role, "user");
+    assert!(next_content.contains("next question"), "{next_content}");
+    Ok(())
+}
+
+/// A paused Anthropic continuation that hits `ProviderContextOverflow` compacts the branch via
+/// `force_fold_active_branch` and still preserves the paused assistant turn on retry.
+#[tokio::test]
+async fn a_paused_anthropic_turn_preserves_paused_reply_across_overflow_compaction() -> TestResult {
+    let server = MockServer::start(vec![
+        Scripted::sse(anthropic_frames("Paused work...", "pause_turn")),
+        Scripted::json(
+            400,
+            &serde_json::json!({
+                "error": {
+                    "type": "invalid_request_error",
+                    "message": "prompt is too long: 210000 tokens > 200000 maximum"
+                }
+            }),
+        ),
+        Scripted::sse(anthropic_frames(" finished.", "end_turn")),
+    ])
+    .await?;
+    let (_dir, engine, thread_id) = anthropic_chat(&server).await?;
+    let u1 = engine.storage.append_node(
+        thread_id.clone(),
+        None,
+        bistre_protocol::NodeRole::User,
+        "turn one user context".to_owned(),
+        None,
+    )?;
+    let a1 = engine.storage.append_node(
+        thread_id.clone(),
+        Some(u1.id),
+        bistre_protocol::NodeRole::Assistant,
+        "turn one assistant reply".to_owned(),
+        None,
+    )?;
+    let u2 = engine.storage.append_node(
+        thread_id.clone(),
+        Some(a1.id),
+        bistre_protocol::NodeRole::User,
+        "turn two user context".to_owned(),
+        None,
+    )?;
+    let a2 = engine.storage.append_node(
+        thread_id.clone(),
+        Some(u2.id),
+        bistre_protocol::NodeRole::Assistant,
+        "turn two assistant reply".to_owned(),
+        None,
+    )?;
+    let mut rx = engine.subscribe_events();
+    engine
+        .send_and_stream_reply(thread_id.clone(), Some(a2.id), "finish task".to_owned())
+        .await?;
+    diagnostics_until_finished(&mut rx, &thread_id).await?;
+    let seen = server.finish().await;
+    assert_eq!(seen.len(), 3, "pause + overflow + post-compaction retry");
+    let folds = engine
+        .storage
+        .list_dag_nodes(&thread_id, Some(bistre_protocol::NodeKind::BranchFold))?;
+    assert!(
+        !folds.is_empty(),
+        "expected force_fold_active_branch to persist a BranchFold node"
+    );
+    let third_text = std::str::from_utf8(&seen.get(2).ok_or("third req")?.body)?;
+    let third_json: serde_json::Value = serde_json::from_str(third_text)?;
+    let has_paused_assistant = third_json
+        .get("messages")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|msgs| {
+            msgs.iter().any(|m| {
+                m.get("role").and_then(serde_json::Value::as_str) == Some("assistant")
+                    && m.get("content")
+                        .is_some_and(|c| c.to_string().contains("Paused work..."))
+            })
+        });
+    assert!(
+        has_paused_assistant,
+        "compacted continuation must retain paused assistant turn: {third_text}"
+    );
+    Ok(())
+}
+
 /// Default runs have no artificial 24-step cap and finish cleanly past 25 rounds.
 #[tokio::test]
 async fn a_default_run_continues_past_25_rounds_without_step_limit() -> TestResult {

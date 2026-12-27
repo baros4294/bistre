@@ -379,4 +379,90 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'DiffReviewWorkbench inserts middot delimiters between headerMetaItems, separates headerUtilities, and stacks footer zones on narrow viewports',
+    (tester) async {
+      Widget buildWorkbench() => DiffReviewWorkbench(
+        icon: BistreUiIcon.rewind,
+        title: 'Review changes',
+        closeLabel: 'Close',
+        onClose: () {},
+        files: _sampleFiles(),
+        selectedFilePath: _sampleFiles().first.path,
+        onSelectFile: (_) {},
+        headerMetaItems: const <Widget>[
+          InkText.caption('Checks: passed'),
+          InkText.caption('3 files'),
+        ],
+        headerUtilities: <Widget>[
+          EngravedButton(
+            key: const ValueKey<String>('test_header_utility'),
+            label: 'Inspect',
+            compact: true,
+            quiet: true,
+            onPressed: () {},
+          ),
+        ],
+        footer: DiffReviewWorkbenchFooter(
+          leading: EngravedButton(
+            key: const ValueKey<String>('test_footer_lead'),
+            label: 'Discard',
+            compact: true,
+            onPressed: () {},
+          ),
+          trailing: EngravedButton(
+            key: const ValueKey<String>('test_footer_trail'),
+            label: 'Apply',
+            compact: true,
+            primary: true,
+            onPressed: () {},
+          ),
+        ),
+      );
+
+      await pumpThemed(
+        tester,
+        buildWorkbench(),
+        size: const Size(1280, 800),
+        settle: true,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('workbench_header_meta')),
+          matching: find.text('\u00B7'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('workbench_header_utilities')),
+          matching: find.byKey(const ValueKey<String>('test_header_utility')),
+        ),
+        findsOneWidget,
+      );
+      final wideLead = tester.getRect(
+        find.byKey(const ValueKey<String>('workbench_footer_leading')),
+      );
+      final wideTrail = tester.getRect(
+        find.byKey(const ValueKey<String>('workbench_footer_trailing')),
+      );
+      expect(wideLead.right, lessThan(wideTrail.left));
+
+      await pumpThemed(
+        tester,
+        buildWorkbench(),
+        size: const Size(390, 844),
+        settle: true,
+      );
+      final narrowLead = tester.getRect(
+        find.byKey(const ValueKey<String>('workbench_footer_leading')),
+      );
+      final narrowTrail = tester.getRect(
+        find.byKey(const ValueKey<String>('workbench_footer_trailing')),
+      );
+      expect(narrowLead.bottom, lessThanOrEqualTo(narrowTrail.top));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

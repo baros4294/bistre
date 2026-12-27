@@ -1,5 +1,7 @@
 //! FTS5 index synchronization, batched deletion, and stale-index rebuild routines.
 
+use std::sync::atomic::Ordering;
+
 use bistre_protocol::{BistreResult, DiagnosticKey};
 use rusqlite::{Connection, Transaction, params};
 
@@ -7,26 +9,18 @@ use crate::durability::{exec_batch, map_sqlite_err};
 
 use super::tokenizer::{extract_cjk_tokens, extract_memory_cjk_tokens};
 
-pub(crate) fn cjk_index_active(conn: &Connection) -> BistreResult<bool> {
-    let active: i64 = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'nodes_ai') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'nodes_fts_cjk')",
-            [],
-            |r| r.get(0),
-        )
-        .map_err(map_sqlite_err)?;
-    Ok(active != 0)
-}
-
-pub(crate) fn memory_cjk_index_active(conn: &Connection) -> BistreResult<bool> {
-    let active: i64 = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'memory_entries_ai') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memory_entries_fts_cjk')",
-            [],
-            |r| r.get(0),
-        )
-        .map_err(map_sqlite_err)?;
-    Ok(active != 0)
+/// Drops search triggers and persists `search.fts_stale = '1'` in one transaction, then marks
+/// `shared.fts_stale` in memory so subsequent reads and CJK write helpers skip FTS tables.
+pub(crate) fn disable_corrupt_search_index_on(
+    conn: &mut Connection,
+    shared: &crate::StorageSharedState,
+) -> BistreResult<()> {
+    crate::run_tx(conn, |tx| {
+        exec_batch(tx, crate::schema::DROP_SEARCH_TRIGGERS_SQL)?;
+        crate::boot_snapshot::set_kv_meta_on(tx, "search.fts_stale", "1")
+    })?;
+    shared.fts_stale.store(true, Ordering::Release);
+    Ok(())
 }
 
 /// Removes all FTS5 word and CJK index entries for `thread_id` in two set-based statements.
@@ -34,22 +28,20 @@ pub(crate) fn delete_fts_for_thread_in_tx(
     tx: &Transaction<'_>,
     thread_id: &str,
     fts_active: bool,
-    cjk_active: bool,
 ) -> BistreResult<()> {
-    if fts_active {
-        crate::thread_repo::exec_cached(
-            tx,
-            "INSERT INTO nodes_fts(nodes_fts, rowid, content) SELECT 'delete', rowid, content FROM nodes WHERE thread_id = ?1",
-            [thread_id],
-        )?;
+    if !fts_active {
+        return Ok(());
     }
-    if cjk_active {
-        crate::thread_repo::exec_cached(
-            tx,
-            "DELETE FROM nodes_fts_cjk WHERE rowid IN (SELECT rowid FROM nodes WHERE thread_id = ?1)",
-            [thread_id],
-        )?;
-    }
+    crate::thread_repo::exec_cached(
+        tx,
+        "INSERT INTO nodes_fts(nodes_fts, rowid, content) SELECT 'delete', rowid, content FROM nodes WHERE thread_id = ?1",
+        [thread_id],
+    )?;
+    crate::thread_repo::exec_cached(
+        tx,
+        "DELETE FROM nodes_fts_cjk WHERE rowid IN (SELECT rowid FROM nodes WHERE thread_id = ?1)",
+        [thread_id],
+    )?;
     Ok(())
 }
 
@@ -58,33 +50,35 @@ pub(crate) fn delete_fts_for_doomed_nodes_in_tx(
     tx: &Transaction<'_>,
     thread_id: &str,
     fts_active: bool,
-    cjk_active: bool,
 ) -> BistreResult<()> {
-    if fts_active {
-        crate::thread_repo::exec_cached(
-            tx,
-            "INSERT INTO nodes_fts(nodes_fts, rowid, content) SELECT 'delete', rowid, content FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
-            [thread_id],
-        )?;
+    if !fts_active {
+        return Ok(());
     }
-    if cjk_active {
-        crate::thread_repo::exec_cached(
-            tx,
-            "DELETE FROM nodes_fts_cjk WHERE rowid IN (SELECT rowid FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes))",
-            [thread_id],
-        )?;
-    }
+    crate::thread_repo::exec_cached(
+        tx,
+        "INSERT INTO nodes_fts(nodes_fts, rowid, content) SELECT 'delete', rowid, content FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
+        [thread_id],
+    )?;
+    crate::thread_repo::exec_cached(
+        tx,
+        "DELETE FROM nodes_fts_cjk WHERE rowid IN (SELECT rowid FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes))",
+        [thread_id],
+    )?;
     Ok(())
 }
 
-/// Indexes extracted CJK tokens for a newly inserted `nodes` row when search triggers are active.
+/// Indexes extracted CJK tokens for a newly inserted `nodes` row when FTS indexes are active.
 pub(crate) fn sync_node_cjk_insert(
     conn: &Connection,
     rowid: i64,
     content: &str,
+    fts_active: bool,
 ) -> BistreResult<()> {
+    if !fts_active {
+        return Ok(());
+    }
     let tokens = extract_cjk_tokens(content);
-    if tokens.is_empty() || !cjk_index_active(conn)? {
+    if tokens.is_empty() {
         return Ok(());
     }
     crate::thread_repo::exec_cached(
@@ -103,8 +97,9 @@ pub(crate) fn sync_memory_cjk_upsert(
     rowid: i64,
     key: &str,
     content: &str,
+    fts_active: bool,
 ) -> BistreResult<()> {
-    if !memory_cjk_index_active(conn)? {
+    if !fts_active {
         return Ok(());
     }
     crate::thread_repo::exec_cached(
@@ -125,8 +120,12 @@ pub(crate) fn sync_memory_cjk_upsert(
 }
 
 /// Removes a single deleted `memory_entries` row from `memory_entries_fts_cjk`.
-pub(crate) fn delete_memory_cjk_row(conn: &Connection, rowid: i64) -> BistreResult<()> {
-    if !memory_cjk_index_active(conn)? {
+pub(crate) fn delete_memory_cjk_row(
+    conn: &Connection,
+    rowid: i64,
+    fts_active: bool,
+) -> BistreResult<()> {
+    if !fts_active {
         return Ok(());
     }
     crate::thread_repo::exec_cached(
@@ -141,9 +140,9 @@ pub(crate) fn delete_memory_cjk_row(conn: &Connection, rowid: i64) -> BistreResu
 pub(crate) fn delete_memory_cjk_for_thread_in_tx(
     tx: &Transaction<'_>,
     thread_id: &str,
-    cjk_active: bool,
+    fts_active: bool,
 ) -> BistreResult<()> {
-    if !cjk_active || !memory_cjk_index_active(tx)? {
+    if !fts_active {
         return Ok(());
     }
     crate::thread_repo::exec_cached(
@@ -155,8 +154,8 @@ pub(crate) fn delete_memory_cjk_for_thread_in_tx(
 }
 
 /// Clears all entries from `memory_entries_fts_cjk` during factory settings reset.
-pub(crate) fn clear_memory_cjk_in_tx(tx: &Transaction<'_>) -> BistreResult<()> {
-    if !memory_cjk_index_active(tx)? {
+pub(crate) fn clear_memory_cjk_in_tx(tx: &Transaction<'_>, fts_active: bool) -> BistreResult<()> {
+    if !fts_active {
         return Ok(());
     }
     crate::thread_repo::exec_cached(tx, "DELETE FROM memory_entries_fts_cjk", []).map(|_| ())

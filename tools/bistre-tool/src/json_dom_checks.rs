@@ -14,10 +14,16 @@ fn is_guarded_file(rel: &str) -> bool {
     rel.starts_with("crates/bistre-core/src/context/")
         || rel.starts_with("crates/bistre-core/src/providers/wire_decode_gemini/")
         || rel == "crates/bistre-core/src/providers/wire_decode_anthropic.rs"
+        || rel == "crates/bistre-core/src/providers/capability_cache.rs"
         || rel == "crates/bistre-core/src/mcp/mcp_listen.rs"
         || rel == "crates/bistre-core/src/mcp/http_transport.rs"
         || rel == "crates/bistre-core/src/mcp/stdio_io.rs"
         || rel == "crates/bistre-core/src/media/attachment_storage.rs"
+        || rel == "crates/bistre-core/src/media/attachment_cache.rs"
+        || rel == "crates/bistre-core/src/media/attachment_multipart.rs"
+        || rel == "crates/bistre-core/src/media/stt_billing/resolution.rs"
+        || rel == "crates/bistre-core/src/steering.rs"
+        || rel == "crates/bistre-core/src/tools/web_search.rs"
         || rel == "crates/bistre-protocol/src/stage_handoff.rs"
         || rel == "crates/bistre-protocol/src/hybrid_search.rs"
 }

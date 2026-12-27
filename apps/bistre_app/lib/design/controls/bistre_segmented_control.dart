@@ -17,14 +17,18 @@ import 'bistre_interactive.dart';
 /// Compact segmented control strictly for 2-3 short mutually exclusive choices.
 class BistreSegmentedOption<T> {
   const BistreSegmentedOption({
+    this.key,
     required this.value,
     required this.label,
     this.leading,
+    this.enabled = true,
   });
 
+  final Key? key;
   final T value;
   final String label;
   final Widget? leading;
+  final bool enabled;
 }
 
 class BistreSegmentedControl<T> extends StatefulWidget {
@@ -388,15 +392,22 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
   ) {
     final isSelected = option.value == widget.selected;
     final showRestingPill = isSelected && !_gliding;
+    final labelColor = !option.enabled
+        ? theme.inkMuted
+        : (isSelected ? theme.inkPrimary : theme.inkSecondary);
     return KeyedSubtree(
       key: tileKey,
       child: TapTargetExpander(
         minSize: math.max(minTapTarget, 44.0),
         child: BistreInteractive(
-          onTap: () {
-            BistreHaptics.selection();
-            widget.onSelected(option.value);
-          },
+          key: option.key,
+          enabled: option.enabled,
+          onTap: option.enabled
+              ? () {
+                  BistreHaptics.selection();
+                  widget.onSelected(option.value);
+                }
+              : null,
           selected: isSelected,
           inMutuallyExclusiveGroup: true,
           semanticsLabel: option.label,
@@ -421,7 +432,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
                 if (option.leading != null) option.leading!,
                 InkText.caption(
                   option.label,
-                  color: isSelected ? theme.inkPrimary : theme.inkSecondary,
+                  color: labelColor,
                   fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                   singleLine: true,
                 ).flexible,

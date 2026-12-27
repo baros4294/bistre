@@ -134,7 +134,6 @@ pub(super) fn purge_doomed_graph_in_tx(
     tx: &Transaction<'_>,
     thread_id: &str,
     fts_active: bool,
-    cjk_active: bool,
 ) -> BistreResult<usize> {
     for sql in [
         "DELETE FROM dag_edges WHERE thread_id = ?1 AND (child_id IN (SELECT id FROM doomed_nodes) OR parent_id IN (SELECT id FROM doomed_nodes))",
@@ -142,7 +141,7 @@ pub(super) fn purge_doomed_graph_in_tx(
     ] {
         exec_cached(tx, sql, [thread_id])?;
     }
-    crate::search::delete_fts_for_doomed_nodes_in_tx(tx, thread_id, fts_active, cjk_active)?;
+    crate::search::delete_fts_for_doomed_nodes_in_tx(tx, thread_id, fts_active)?;
     let deleted = exec_cached(
         tx,
         "DELETE FROM nodes WHERE thread_id = ?1 AND id IN (SELECT id FROM doomed_nodes)",
@@ -162,8 +161,7 @@ pub(super) fn purge_doomed_nodes_in_tx(
     tx: &Transaction<'_>,
     thread_id: &str,
     fts_active: bool,
-    cjk_active: bool,
 ) -> BistreResult<usize> {
     purge_doomed_side_tables_in_tx(tx, thread_id)?;
-    purge_doomed_graph_in_tx(tx, thread_id, fts_active, cjk_active)
+    purge_doomed_graph_in_tx(tx, thread_id, fts_active)
 }

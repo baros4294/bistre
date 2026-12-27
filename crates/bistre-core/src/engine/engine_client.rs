@@ -45,11 +45,18 @@ pub struct StagedInstall {
 type EngineFuture<'a, T> = BoxFuture<'a, BistreResult<T>>;
 
 /// Calls `$callback!` with every `EngineClient` method the daemon answers:
-/// `Wait Mutability Wire fn name(arg: Type, ...) -> Return;`, where `Wire` is
-/// `Bin` (dispatched exclusively via `bin_rpc`) or `Json` (dispatched exclusively
-/// via `engine_rpc`). `subscribe_events` (a stream), `shutdown` (the app leaving,
-/// not the daemon stopping), and base64-byte methods (`synthesize_speech`,
-/// `get_checkpoint_blob`) are declared separately.
+/// `Wait Mutability Wire fn name(arg: Type, ...) -> Return;`, where `Wire` is:
+/// - `Bin`: 53 core typed binary RPCs dispatched exclusively via `bin_rpc`.
+/// - `BinExtra`: 38 secondary DTO binary RPCs dispatched via `bin_rpc_extra`
+///   (`BinaryRpcPayload::RpcBytes`), excluded from JSON dispatch in shipped
+///   non-`desktop-ipc` builds (`bistre-daemon`, Android `libbistre_ffi.so`) and
+///   kept in JSON dispatch only when `feature = "desktop-ipc"` is enabled for
+///   `LocalIpcEngine`.
+/// - `Json`: dispatched via `engine_rpc`.
+///
+/// `subscribe_events` (a stream), `shutdown` (the app leaving, not the daemon
+/// stopping), and base64-byte methods (`synthesize_speech`, `get_checkpoint_blob`)
+/// are declared separately.
 macro_rules! with_engine_rpc_table {
     ($callback:ident) => {
         $callback! {
@@ -63,11 +70,11 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating Bin fn set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile;
             Reply Mutating Bin fn clear_provider_api_key(provider_id: String) -> ProviderProfile;
             Reply Idempotent Json fn get_provider_api_keys(provider_id: String) -> Vec<String>;
-            Work Idempotent Json fn lookup_model_catalog_info(provider_id: String, model_id: String) -> Option<ModelCatalogInfo>;
-            Work Idempotent Json fn resolve_provider_model_catalog(provider_id: String, model_ids: Vec<String>) -> std::collections::BTreeMap<String, ModelCatalogInfo>;
+            Work Idempotent BinExtra fn lookup_model_catalog_info(provider_id: String, model_id: String) -> Option<ModelCatalogInfo>;
+            Work Idempotent BinExtra fn resolve_provider_model_catalog(provider_id: String, model_ids: Vec<String>) -> std::collections::BTreeMap<String, ModelCatalogInfo>;
             Reply Mutating Bin fn create_provider(name: String, dialect: ProviderDialect, base_url: String, default_model: String, icon_slug: String, custom_icon_path: String, api_key: Option<String>) -> ProviderProfile;
             Reply Mutating Json fn delete_provider(provider_id: String) -> ();
-            Work Idempotent Json fn fetch_provider_models(provider_id: String) -> Vec<ProviderModelInfo>;
+            Work Idempotent BinExtra fn fetch_provider_models(provider_id: String) -> Vec<ProviderModelInfo>;
             Reply Idempotent Bin fn list_assistants() -> Vec<AssistantRecord>;
             Reply Mutating Bin fn create_assistant(name: String, role_subtitle: String, system_prompt: String, default_mode: ThreadMode, badge_code: String) -> AssistantRecord;
             Reply Mutating Bin fn update_assistant(assistant_id: String, patch: AssistantPatch) -> AssistantRecord;
@@ -87,7 +94,7 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent Json fn export_settings_json() -> String;
             Reply Mutating Bin fn import_settings_json(raw_json: String, allow_loosening: bool) -> AppSettings;
             Reply Mutating Bin fn reset_user_settings() -> AppSettings;
-            Reply Idempotent Json fn list_storage_files() -> Vec<StorageFileEntry>;
+            Reply Idempotent BinExtra fn list_storage_files() -> Vec<StorageFileEntry>;
             Reply Mutating Json fn delete_storage_file(rel_path: String) -> bool;
             Work Mutating Json fn clean_unused_storage_files() -> u64;
             Work Mutating Json fn start_live_voice_session(provider_id: String, model_id: String, voice: String, system_prompt: String) -> String;
@@ -105,15 +112,15 @@ macro_rules! with_engine_rpc_table {
             Work Mutating Json fn ask_side_question(thread_id: String, question: String) -> String;
             Reply Idempotent Bin fn get_thread_goal(thread_id: String) -> Option<ThreadGoal>;
             Reply Mutating Bin fn set_thread_goal(thread_id: String, objective: String) -> Option<ThreadGoal>;
-            Reply Idempotent Json fn raw_exchange(request_id: String) -> Option<RawExchange>;
+            Reply Idempotent BinExtra fn raw_exchange(request_id: String) -> Option<RawExchange>;
             Reply Idempotent Json fn diagnostic_log() -> String;
             Reply Mutating Json fn clear_diagnostic_log() -> ();
             Work Mutating Json fn regenerate_reply_guided(thread_id: String, user_node_id: String, guidance: String, provider_id: Option<String>, model_id: Option<String>) -> String;
             Work Mutating Json fn continue_turn(thread_id: String, assistant_node_id: String) -> String;
             Work Mutating Json fn draft_next_message(thread_id: String, note: String) -> String;
-            Reply Idempotent Json fn list_chat_files(thread_id: String) -> Vec<ChatFile>;
-            Reply Idempotent Json fn list_app_skills() -> Vec<skills::SkillIndexEntry>;
-            Work Mutating Json fn save_reply_as_skill(thread_id: String, node_id: String) -> skills::SkillIndexEntry;
+            Reply Idempotent BinExtra fn list_chat_files(thread_id: String) -> Vec<ChatFile>;
+            Reply Idempotent BinExtra fn list_app_skills() -> Vec<skills::SkillIndexEntry>;
+            Work Mutating BinExtra fn save_reply_as_skill(thread_id: String, node_id: String) -> skills::SkillIndexEntry;
             Reply Mutating Json fn remove_app_skill(skill_path: String) -> ();
             Work Mutating Json fn export_chats_zip(dest_path: String) -> u32;
             Work Mutating Json fn import_chats_zip(src_path: String) -> u32;
@@ -124,29 +131,29 @@ macro_rules! with_engine_rpc_table {
             Work Mutating Json fn reset_vault(confirm: bool, key_base64: Option<String>) -> bistre_protocol::VaultState;
             Work Idempotent Json fn export_thread(thread_id: String, format: String, branch_scope: Option<String>, include_thinking: Option<bool>, include_tools: Option<bool>) -> String;
             Work Mutating Json fn backup_database(dest_path: String) -> ();
-            Work Mutating Json fn restore_database(src_path: String) -> bistre_protocol::RestoreDatabaseResult;
-            Reply Idempotent Json fn storage_stats() -> StorageStats;
+            Work Mutating BinExtra fn restore_database(src_path: String) -> bistre_protocol::RestoreDatabaseResult;
+            Reply Idempotent BinExtra fn storage_stats() -> StorageStats;
             Reply Idempotent Json fn wallet_daily_spend_micros() -> MoneyMicros;
-            Work Idempotent Json fn search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage;
+            Work Idempotent BinExtra fn search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage;
             Reply Idempotent Json fn thread_spend_micros(thread_id: String) -> MoneyMicros;
             Reply Idempotent Json fn wallet_usage_by_purpose(since_unix_ms: i64) -> Vec<PurposeUsage>;
             Reply Idempotent Json fn wallet_spend_breakdown(since_unix_ms: i64) -> WalletSpendBreakdown;
             Work Idempotent Json fn export_wallet_ledger(since_unix_ms: i64, format: String) -> String;
-            Work Idempotent Json fn check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult;
+            Work Idempotent BinExtra fn check_for_updates(feed_url_override: Option<String>) -> UpdateCheckResult;
             Work Mutating Json fn stage_update(expected_version: String) -> String;
             Work Mutating Json fn reinstall_update(expected_version: String) -> String;
             Reply Idempotent Json fn pending_update_version() -> Option<String>;
-            Work Mutating Json fn install_staged_update() -> crate::engine_client::StagedInstall;
+            Work Mutating BinExtra fn install_staged_update() -> crate::engine_client::StagedInstall;
             Reply Mutating Json fn cancel_active_run(thread_id: String) -> bool;
             Reply Mutating Json fn retry_run_now(thread_id: String) -> bool;
             Reply Idempotent Bin fn list_nodes(thread_id: String) -> Vec<NodeRecord>;
             Reply Mutating Json fn save_draft(thread_id: String, text: String) -> DraftRecord;
-            Reply Idempotent Json fn load_draft(thread_id: String) -> Option<DraftRecord>;
+            Reply Idempotent BinExtra fn load_draft(thread_id: String) -> Option<DraftRecord>;
             Reply Idempotent Bin fn load_settings() -> AppSettings;
             Reply Mutating Bin fn save_settings(settings: AppSettings) -> AppSettings;
             Reply Idempotent Json fn wallet_spend_micros() -> MoneyMicros;
-            Reply Idempotent Json fn search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit>;
-            Reply Idempotent Json fn search_nodes_filtered(query: String, thread_id: Option<String>, limit: u32, filter: SearchNodesFilter) -> Vec<SearchHit>;
+            Reply Idempotent BinExtra fn search_nodes(query: String, thread_id: Option<String>, limit: u32) -> Vec<SearchHit>;
+            Reply Idempotent BinExtra fn search_nodes_filtered(query: String, thread_id: Option<String>, limit: u32, filter: SearchNodesFilter) -> Vec<SearchHit>;
             Reply Idempotent Bin fn list_agent_runs(thread_id: Option<String>, only_active: bool, limit: u32) -> Vec<AgentRunRecord>;
             Reply Idempotent Bin fn list_background_tasks(thread_id: Option<String>, limit: u32) -> Vec<BackgroundTaskRecord>;
             Reply Mutating Json fn kill_background_task(task_id: String) -> bool;
@@ -157,42 +164,42 @@ macro_rules! with_engine_rpc_table {
             Reply Mutating Bin fn promote_steering(steering_id: String) -> Option<SteeringMessage>;
             Reply Mutating Bin fn take_steering_message(thread_id: String, steering_id: Option<String>) -> Option<SteeringMessage>;
             Reply Mutating Json fn delete_steering(steering_id: String) -> ();
-            Reply Idempotent Json fn power_guard_status() -> PowerGuardStatus;
+            Reply Idempotent BinExtra fn power_guard_status() -> PowerGuardStatus;
             Reply Mutating Json fn notify_power_event(event: SystemPowerEvent) -> u32;
-            Reply Mutating Json fn set_android_power_state(fgs_active: bool, battery_unrestricted: bool) -> PowerGuardStatus;
+            Reply Mutating BinExtra fn set_android_power_state(fgs_active: bool, battery_unrestricted: bool) -> PowerGuardStatus;
             Reply Mutating Bin fn resolve_indeterminate_run(run_id: String, confirm_completed: bool) -> AgentRunRecord;
             Reply Idempotent Json fn replay_events_after(after_cursor: u64, limit: u32) -> Vec<CursorEventRecord>;
             Reply Idempotent Json fn latest_event_cursor() -> bistre_protocol::EventStreamCursor;
             Reply Idempotent Json fn model_context_tokens(provider_id: String, model: String) -> Option<u32>;
-            Work Idempotent Json fn context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> ContextBreakdown;
-            Work Mutating Json fn prune_thread_context(thread_id: String, keep_recent_turns: u32, target_tokens: Option<u64>) -> PruneThreadContextResult;
+            Work Idempotent BinExtra fn context_breakdown(thread_id: String, leaf_node_id: String, draft: String) -> ContextBreakdown;
+            Work Mutating BinExtra fn prune_thread_context(thread_id: String, keep_recent_turns: u32, target_tokens: Option<u64>) -> PruneThreadContextResult;
             Work Mutating Json fn refresh_prices() -> ();
             Reply Mutating Json fn allow_unpriced_once(thread_id: String) -> ();
             Reply Mutating Json fn save_provider_overrides(provider_id: String, headers_json: String, body_json: String) -> ();
-            Reply Idempotent Json fn pending_tool_approvals() -> Vec<EngineEvent>;
+            Reply Idempotent BinExtra fn pending_tool_approvals() -> Vec<EngineEvent>;
             Reply Mutating Json fn respond_tool_approval(thread_id: String, run_id: String, call_id: String, response: ToolApprovalResponse) -> bool;
             Reply Mutating Json fn respond_host_action(request_id: String, ok: bool, output_text: String, image_base64: Option<String>) -> bool;
             Reply Idempotent Bin fn list_checkpoints(thread_id: String, limit: u32) -> Vec<CheckpointMetadata>;
             Reply Mutating Json fn set_context_start_pin(thread_id: String, node_id: Option<String>) -> Option<String>;
             Reply Idempotent Json fn get_context_start_pin(thread_id: String) -> Option<String>;
-            Work Idempotent Json fn discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport;
+            Work Idempotent BinExtra fn discover_mcp_server(server: mcp::McpServerConfig) -> mcp::McpDiscoveryReport;
             Work Mutating Json fn set_mcp_token(server_id: String, token: String) -> ();
             Work Idempotent Json fn has_mcp_token(server_id: String) -> bool;
             Reply Idempotent Json fn get_kv_meta(key: String) -> Option<String>;
             Reply Mutating Json fn set_kv_meta(key: String, value: String) -> ();
-            Reply Idempotent Json fn list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord>;
-            Reply Mutating Json fn upsert_memory_entry(id: Option<String>, scope: String, scope_id: String, key: String, content: String, pinned: bool) -> MemoryEntryRecord;
+            Reply Idempotent BinExtra fn list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord>;
+            Reply Mutating BinExtra fn upsert_memory_entry(id: Option<String>, scope: String, scope_id: String, key: String, content: String, pinned: bool) -> MemoryEntryRecord;
             Reply Mutating Json fn delete_memory_entry(entry_id: String) -> ();
-            Work Idempotent Json fn discover_skills(thread_id: Option<String>) -> Vec<skills::SkillIndexEntry>;
+            Work Idempotent BinExtra fn discover_skills(thread_id: Option<String>) -> Vec<skills::SkillIndexEntry>;
             Reply Idempotent Json fn load_skill_body(thread_id: Option<String>, skill_path: String) -> String;
-            Reply Idempotent Json fn list_thread_grounding(thread_id: String) -> Vec<NodeGrounding>;
-            Reply Idempotent Json fn workspace_hooks_status(workspace_root: String) -> Option<hooks::WorkspaceHooksStatus>;
+            Reply Idempotent BinExtra fn list_thread_grounding(thread_id: String) -> Vec<NodeGrounding>;
+            Reply Idempotent BinExtra fn workspace_hooks_status(workspace_root: String) -> Option<hooks::WorkspaceHooksStatus>;
             Reply Mutating Json fn approve_workspace_hooks(workspace_root: String, digest: String) -> ();
-            Reply Idempotent Json fn list_cron_jobs() -> Vec<CronJobRecord>;
-            Reply Mutating Json fn upsert_cron_job(job: CronJobRecord) -> CronJobRecord;
+            Reply Idempotent BinExtra fn list_cron_jobs() -> Vec<CronJobRecord>;
+            Reply Mutating BinExtra fn upsert_cron_job(job: CronJobRecord) -> CronJobRecord;
             Reply Mutating Json fn delete_cron_job(job_id: String) -> ();
             Work Mutating Json fn start_scheduled_run(job: CronJobRecord) -> String;
-            Work Idempotent Json fn inspect_next_request(thread_id: String, draft: String) -> InspectedRequest;
+            Work Idempotent BinExtra fn inspect_next_request(thread_id: String, draft: String) -> InspectedRequest;
             Work Mutating Bin fn generate_thread_title(thread_id: String) -> ThreadSummary;
             Work Mutating Bin fn translate_node(thread_id: String, node_id: String, target_language: Option<String>) -> NodeRecord;
             Reply Idempotent Bin fn list_nodes_window(thread_id: String, before_node_id: Option<String>, limit: usize) -> Vec<NodeRecord>;
@@ -200,13 +207,13 @@ macro_rules! with_engine_rpc_table {
             Reply Idempotent Bin fn list_thread_summary(thread_id: String) -> ThreadNodeSummary;
             Reply Idempotent Bin fn list_pinned_nodes(thread_id: String) -> Vec<NodeRecord>;
             Reply Idempotent Bin fn list_tree_outline(thread_id: String) -> Vec<TreeOutlineNode>;
-            Reply Idempotent Json fn list_unread_done_summary() -> Vec<UnreadDoneEntry>;
+            Reply Idempotent BinExtra fn list_unread_done_summary() -> Vec<UnreadDoneEntry>;
             Reply Idempotent Json fn thread_history_rev(thread_id: String) -> i64;
-            Reply Idempotent Json fn list_subagent_transcript(sub_run_id: String, cursor: Option<u32>, mode: SubagentInspectMode, step_range: Option<(u32, u32)>, max_chars: Option<u32>) -> SubagentTranscriptSlice;
-            Reply Mutating Json fn control_subagent(request: SubagentControlRequest) -> SubagentControlResult;
-            Reply Idempotent Json fn list_skills_state(thread_id: Option<String>) -> Vec<SkillStateEntry>;
-            Reply Mutating Json fn set_skill_enabled(slug: String, enabled: bool, thread_id: Option<String>) -> SkillStateEntry;
-            Work Idempotent Json fn resolve_context_mentions(thread_id: String, mentions: Vec<bistre_protocol::ContextMentionRequest>) -> bistre_protocol::ResolveContextResponse;
+            Reply Idempotent BinExtra fn list_subagent_transcript(sub_run_id: String, cursor: Option<u32>, mode: SubagentInspectMode, step_range: Option<(u32, u32)>, max_chars: Option<u32>) -> SubagentTranscriptSlice;
+            Reply Mutating BinExtra fn control_subagent(request: SubagentControlRequest) -> SubagentControlResult;
+            Reply Idempotent BinExtra fn list_skills_state(thread_id: Option<String>) -> Vec<SkillStateEntry>;
+            Reply Mutating BinExtra fn set_skill_enabled(slug: String, enabled: bool, thread_id: Option<String>) -> SkillStateEntry;
+            Work Idempotent BinExtra fn resolve_context_mentions(thread_id: String, mentions: Vec<bistre_protocol::ContextMentionRequest>) -> bistre_protocol::ResolveContextResponse;
             Reply Idempotent Bin fn list_todos_for_branch(thread_id: String, head_node_id: Option<String>) -> Vec<bistre_protocol::TodoItemRecord>;
             Reply Mutating Json fn create_todo(input: bistre_protocol::CreateTodoInput) -> bistre_protocol::TodoItemRecord;
             Reply Mutating Json fn update_todo(id: String, patch: bistre_protocol::UpdateTodoPatch) -> bistre_protocol::TodoItemRecord;
