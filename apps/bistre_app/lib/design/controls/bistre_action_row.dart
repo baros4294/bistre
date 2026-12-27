@@ -438,6 +438,18 @@ class _BistreCopyIconButtonState extends State<BistreCopyIconButton>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_morph != null &&
+        _morph!.isAnimating &&
+        BistreMotion.shouldReduceMotion(context)) {
+      _morph!
+        ..stop()
+        ..value = 1.0;
+    }
+  }
+
+  @override
   void dispose() {
     _timer?.cancel();
     _curve?.dispose();

@@ -310,6 +310,20 @@ class _TodoStatusGlyphState extends State<_TodoStatusGlyph>
   ]).animate(_pop);
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_pop.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
+      _pop
+        ..stop()
+        ..value = 1.0;
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant _TodoStatusGlyph oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.status != widget.status && widget.status == 'completed') {
@@ -407,6 +421,21 @@ class _TodoAnimatedProgressBarState extends State<_TodoAnimatedProgressBar>
     value: 1.0,
   );
   late double _from = widget.progress, _to = widget.progress;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_ctrl.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
+      _from = _to;
+      _ctrl
+        ..stop()
+        ..value = 1.0;
+    }
+  }
 
   @override
   void didUpdateWidget(covariant _TodoAnimatedProgressBar oldWidget) {
