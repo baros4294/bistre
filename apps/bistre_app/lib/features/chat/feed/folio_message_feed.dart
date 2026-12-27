@@ -135,6 +135,27 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               ),
             ),
           ),
+          if (visibleNodes.isNotEmpty && !theme.reducedEffects)
+            PositionedDirectional(
+              top: 0,
+              start: 0,
+              end: 0,
+              height: 12,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        theme.bgCanvas,
+                        theme.bgCanvas.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (visibleNodes.length >= 2)
             FolioFeedNavRail(
               controller: ctrl,

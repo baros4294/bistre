@@ -260,7 +260,9 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
                             height: rect.height,
                             child: bistrePanel(
                               theme.bgElevated,
-                              radius: BistreRadius.control,
+                              radius: const BorderRadius.all(
+                                Radius.circular(8),
+                              ),
                               border: theme.cardShadow.isEmpty
                                   ? theme.borderControl
                                   : theme.borderControl.withValues(alpha: 0),
@@ -347,7 +349,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
       child: _IntrinsicHintBox(
         intrinsicSize: Size(
           totalContentW + _chromeFor(BistreSegmentedControl._tilePadH, 4.0),
-          38.0,
+          33.0,
         ),
         child: LayoutBuilder(
           builder: (context, constraints) => bistrePanel(
@@ -355,15 +357,17 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
                 ? theme.bgSurface
                 : BistreHsv.blendOver(
                     theme.inkPrimary.withValues(
-                      alpha: theme.isDark ? 0.08 : 0.055,
+                      alpha: theme.isDark ? 0.11 : 0.065,
                     ),
                     theme.bgSurface,
                   ),
-            radius: BorderRadius.circular(11),
+            radius: const BorderRadius.all(Radius.circular(10)),
             border: theme.reducedEffects
                 ? theme.borderControl
-                : theme.borderHairline,
-            padding: const EdgeInsetsDirectional.all(3),
+                : theme.borderHairline.withValues(
+                    alpha: theme.borderHairline.a * 0.55,
+                  ),
+            padding: const EdgeInsetsDirectional.all(2.5),
             child: _buildContent(
               context,
               theme,
@@ -402,12 +406,12 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
             showRestingPill
                 ? theme.bgElevated
                 : (hovered && !isSelected ? theme.hoverTint : null),
-            radius: BistreRadius.control,
+            radius: const BorderRadius.all(Radius.circular(8)),
             border: showRestingPill && theme.cardShadow.isEmpty
                 ? theme.borderControl
                 : theme.borderControl.withValues(alpha: 0),
             boxShadow: showRestingPill ? theme.cardShadow : null,
-            padding: BistreSpacing.xy(padH, 6),
+            padding: BistreSpacing.xy(padH, 4),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
@@ -422,7 +426,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
                 ).flexible,
               ],
             ),
-          ).constrain(minHeight: 32),
+          ).constrain(minHeight: 28),
         ),
       ),
     );
