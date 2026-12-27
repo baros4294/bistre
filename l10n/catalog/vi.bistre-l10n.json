@@ -10421,6 +10421,81 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "sidebar.bulk.archive": {
+      "message": "Lưu trữ",
+      "context": "Bulk action bar button to archive selected chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.bulk.clear": {
+      "message": "Bỏ chọn",
+      "context": "Bulk action bar button to clear selected chats and exit selection mode",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.bulk.confirm_delete": {
+      "message": "Xác nhận xóa",
+      "context": "Inline confirmation button to permanently delete selected chats",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.bulk.delete": {
+      "message": "Xóa",
+      "context": "Bulk action bar button to delete selected chats",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "sidebar.bulk.exit": {
+      "message": "Xong chọn",
+      "context": "Sidebar header toggle tooltip when bulk selection mode is active",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.bulk.pin": {
+      "message": "Ghim",
+      "context": "Bulk action bar button to pin selected chats",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "sidebar.bulk.selected_count": {
+      "message": "Đã chọn {count}",
+      "context": "Tabular count of selected chats in the sidebar bulk action bar",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {
+        "count": {
+          "type": "string",
+          "example": "3"
+        }
+      }
+    },
+    "sidebar.bulk.toggle": {
+      "message": "Chọn cuộc trò chuyện",
+      "context": "Sidebar header button to enter bulk selection mode",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.bulk.unarchive": {
+      "message": "Bỏ lưu trữ",
+      "context": "Bulk action bar button to unarchive selected chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.bulk.unpin": {
+      "message": "Bỏ ghim",
+      "context": "Bulk action bar button to unpin selected chats",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "sidebar.clear_all": {
       "message": "Xóa tất cả",
       "context": "Quiet sidebar button to clear all conversations",
@@ -10452,6 +10527,13 @@
       "context": "Filter box inside left sidebar",
       "tone": "calm_editorial",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "sidebar.group.archived": {
+      "message": "Đã lưu trữ",
+      "context": "Sidebar section header for archived chats",
+      "tone": "calm_editorial",
+      "max_chars": 24,
       "placeholders": {}
     },
     "sidebar.group.older": {
@@ -10521,6 +10603,41 @@
       "message": "Đang trả lời",
       "context": "Spoken label of the small dot on a chat in the sidebar: this chat is replying right now",
       "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.scope.active": {
+      "message": "Đang hoạt động",
+      "context": "Sidebar scope dropdown option showing active non-archived chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.scope.all": {
+      "message": "Tất cả",
+      "context": "Sidebar scope dropdown option showing both active and archived chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.scope.archived": {
+      "message": "Đã lưu trữ",
+      "context": "Sidebar scope dropdown option showing only archived chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.scope.label": {
+      "message": "Lọc cuộc trò chuyện",
+      "context": "Semantics label for the sidebar vertical scope filter dropdown",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.scope.pinned": {
+      "message": "Đã ghim",
+      "context": "Sidebar scope dropdown option showing only pinned chats",
+      "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
@@ -11453,6 +11570,13 @@
         }
       }
     },
+    "thread.archive": {
+      "message": "Lưu trữ",
+      "context": "Context menu action to archive a chat",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "thread.cancel": {
       "message": "Hủy",
       "context": "Cancel action",
@@ -11509,10 +11633,31 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "thread.select": {
+      "message": "Chọn cuộc trò chuyện",
+      "context": "Context menu action to select a chat for bulk actions",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "thread.unarchive": {
+      "message": "Bỏ lưu trữ",
+      "context": "Context menu action to restore an archived chat",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "thread.unpin": {
       "message": "Bỏ ghim",
       "context": "Unpin chat from top of sidebar",
       "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "toast.archived": {
+      "message": "Đã lưu trữ",
+      "context": "Toast confirmation after archiving one or more chats",
+      "tone": "calm_editorial",
       "max_chars": 24,
       "placeholders": {}
     },
@@ -11861,6 +12006,13 @@
       "context": "Toast shown after translating a message into a new version.",
       "tone": "calm_editorial",
       "max_chars": 60,
+      "placeholders": {}
+    },
+    "toast.unarchived": {
+      "message": "Đã bỏ lưu trữ",
+      "context": "Toast confirmation after restoring archived chats",
+      "tone": "calm_editorial",
+      "max_chars": 24,
       "placeholders": {}
     },
     "toast.undo": {
