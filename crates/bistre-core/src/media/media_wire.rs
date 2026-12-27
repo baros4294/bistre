@@ -215,8 +215,16 @@ impl MediaCollector {
     /// Reads one raw JSON stream frame; returns the spoken reply's transcript text, if any.
     pub(crate) fn absorb(&mut self, dialect: ProviderDialect, payload: &str) -> Option<String> {
         match dialect {
-            ProviderDialect::CustomOpenAi | ProviderDialect::OpenAi => self.absorb_chat(payload),
+            ProviderDialect::CustomOpenAi | ProviderDialect::OpenAi => {
+                if !payload.contains("\"images\"") && !payload.contains("\"audio\"") {
+                    return None;
+                }
+                self.absorb_chat(payload)
+            }
             ProviderDialect::GoogleGemini => {
+                if !payload.contains("\"inlineData\"") && !payload.contains("\"mime_type\"") {
+                    return None;
+                }
                 self.absorb_gemini(payload);
                 None
             }

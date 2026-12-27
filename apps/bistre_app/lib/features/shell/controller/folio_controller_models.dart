@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/primitives/async_panel_state.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../../platform/calm_chime.dart' show CalmChime;
 import '../../../platform/desktop_host.dart' show BistreDesktopHost;
 import '../../../platform/power_guard_host.dart';
 import 'folio_controller_base.dart';
@@ -402,6 +403,7 @@ extension FolioControllerGuardExt on FolioControllerBase {
           detail: detail,
         ),
         playSound: prefs.uiPrefs.desktopNotifySound,
+        cue: CalmChime.cueForAlertKind(kind),
         urgency: kind == 'complete' ? 'normal' : 'critical',
         threadId: threadId,
         shouldSkip: () => session.disposed,

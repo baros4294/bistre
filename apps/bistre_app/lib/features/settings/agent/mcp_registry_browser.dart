@@ -9,7 +9,6 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_rows.dart' show SettingsInputActionBar;
 
 /// Search of the public MCP Registry inside the MCP servers card. Core leaves out servers
@@ -96,14 +95,20 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
         const SizedBox(height: BistreSpacing.s4),
         InkText.caption(l10n.t(L10nKey.settingsAgentMcpRegistryHint)),
         const SizedBox(height: BistreSpacing.s8),
-        for (final e in _entries) ...[
-          _registryRow(
-            theme,
-            l10n,
-            e,
-            added: _isAdded(e.server),
-            onAdd: () => unawaited(widget.controller.addMcpServer(e.server)),
-          ),
+        if (_entries.isNotEmpty) ...[
+          const FolioDivider(),
+          for (var i = 0; i < _entries.length; i++) ...[
+            if (i > 0) const FolioDivider(),
+            _registryRow(
+              theme,
+              l10n,
+              _entries[i],
+              added: _isAdded(_entries[i].server),
+              onAdd: () =>
+                  unawaited(widget.controller.addMcpServer(_entries[i].server)),
+            ),
+          ],
+          const FolioDivider(),
           const SizedBox(height: BistreSpacing.s8),
         ],
         BistreLiveStatus.text(
@@ -138,8 +143,8 @@ Widget _registryRow(
   final target = s.transport == 'http'
       ? s.url
       : <String>[s.command, ...s.args].join(' ');
-  return SettingsEditorialPanel(
-    child: bistreRow(
+  return BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s12).pad(
+    bistreRow(
       [
         bistreColumn(
           [
@@ -151,7 +156,11 @@ Widget _registryRow(
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-            InkText.caption(l10n.isolate(target), singleLine: true),
+            InkText.caption(
+              l10n.isolate(target),
+              color: theme.inkMuted,
+              singleLine: true,
+            ),
           ],
           spacing: 2,
           start: true,
