@@ -47,12 +47,18 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                   ReadingColumn(
                     child: KeyedSubtree(
                       key: const ValueKey<String>('chat_inline_helper_strip'),
-                      child: bistrePanel(
-                        theme.bgSurface,
-                        radius: BistreRadius.card,
-                        border: theme.reducedEffects
-                            ? theme.borderControl
-                            : theme.borderHairline,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: theme.bgElevated,
+                          border: theme.reducedEffects
+                              ? Border.all(color: theme.borderControl)
+                              : Border(
+                                  top: BorderSide(color: theme.borderHairline),
+                                  bottom: BorderSide(
+                                    color: theme.borderHairline,
+                                  ),
+                                ),
+                        ),
                         child: bistreColumn([
                           _buildHeader(ctx, theme, l10n, runs.length),
                           if (_open)
@@ -90,45 +96,71 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
     return BistreInteractive(
       semanticsLabel: label,
       expanded: _open,
-      focusBorderRadius: 10,
+      focusBorderRadius: 0,
       onTap: () => setState(() => _open = !_open),
-      builder: (_, hovered, _) => bistrePanel(
-        hovered
+      builder: (_, hovered, _) => ColoredBox(
+        color: hovered
             ? theme.hoverTint
             : theme.reducedEffects
             ? theme.bgSurface
             : theme.bgSurface.withValues(alpha: theme.isDark ? 0.38 : 0.45),
-        radius: _open
-            ? const BorderRadius.vertical(top: Radius.circular(9))
-            : BistreRadius.card,
-        padding: BistreSpacing.xy(14, 10),
-        child: bistreRow(
-          [
-            InkText(
-              label,
-              role: InkTextRole.labelStrong,
-              color: theme.inkPrimary,
-              singleLine: true,
-              tabularFigures: true,
-            ).exp,
-            RepaintBoundary(
-              child: AnimatedRotation(
-                turns: _open ? 0.0 : (isRtl ? 0.25 : -0.25),
-                duration: BistreMotion.microDuration(
-                  context,
-                  reduceMotionOverride: widget.controller.reduceMotionOverride,
+        child: BistreSpacing.xy(14, 9).pad(
+          bistreRow(
+            [
+              InkText(
+                label,
+                role: InkTextRole.labelStrong,
+                color: theme.inkPrimary,
+                singleLine: true,
+                tabularFigures: true,
+              ).exp,
+              RepaintBoundary(
+                child: AnimatedRotation(
+                  turns: _open ? 0.0 : (isRtl ? 0.25 : -0.25),
+                  duration: BistreMotion.microDuration(
+                    context,
+                    reduceMotionOverride:
+                        widget.controller.reduceMotionOverride,
+                  ),
+                  curve: BistreMotion.easeOut,
+                  child: BistreUiIcon.chevronDown.glyph(12, theme.inkMuted),
                 ),
-                curve: BistreMotion.easeOut,
-                child: BistreUiIcon.chevronDown.glyph(12, theme.inkMuted),
               ),
-            ),
-          ],
-          spacing: 8,
-          max: true,
+            ],
+            spacing: 8,
+            max: true,
+          ),
         ),
       ),
     );
   }
+
+  Widget _stripTextAction(
+    BistreThemeData theme,
+    String label,
+    VoidCallback? onTap, {
+    bool destructive = false,
+  }) => BistreInteractive(
+    semanticsLabel: label,
+    focusBorderRadius: BistreRadius.r6,
+    onTap: onTap,
+    builder: (_, hovered, _) => bistrePanel(
+      hovered && onTap != null ? theme.hoverTint : const Color(0x00000000),
+      radius: BistreRadius.tiny,
+      border: theme.reducedEffects ? theme.borderControl : null,
+      padding: BistreSpacing.xy(8, 5),
+      child: InkText.caption(
+        label,
+        color: onTap == null
+            ? theme.inkMuted
+            : destructive
+            ? theme.statusErr
+            : theme.inkSecondary,
+        fontWeight: FontWeight.w500,
+        singleLine: true,
+      ),
+    ),
+  );
 
   Widget _buildHelperRow(
     BuildContext context,
@@ -149,8 +181,14 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
     ]);
     final summary = l10n.joinMeta([statusLabel, metrics]);
     void inspect() => SubagentOverlayCoordinator.openDrawer(context, run);
+    final runBtns = approvals.isEmpty
+        ? buildSubagentRunButtons(context, widget.controller, run)
+        : const <Widget>[];
+    final hairlineColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
 
-    return BistreSpacing.xy(14, 10).pad(
+    return BistreSpacing.xy(14, 9).pad(
       bistreColumn([
         bistreWrap(
           [
@@ -193,6 +231,7 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                         ),
                       InkText.label(profile, color: theme.inkPrimary),
                     ], spacing: 8),
+                    Container(width: 1, height: 12, color: hairlineColor),
                     InkText.caption(
                       statusLabel,
                       color: theme.inkSecondary,
@@ -205,17 +244,34 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                       tabularFigures: true,
                     ),
                   ],
-                  spacing: 10,
+                  spacing: 8,
                   runSpacing: 2,
                   center: true,
                 ),
               ),
             ),
             if (approvals.isEmpty)
-              bistreWrap([
-                ...buildSubagentRunButtons(context, widget.controller, run),
-                if (run.isActive) subagentControlBtn(l10n, run),
-              ], spacing: 6),
+              bistreWrap(
+                [
+                  if (runBtns.length > 1) runBtns.first,
+                  _stripTextAction(
+                    theme,
+                    l10n.t(L10nKey.subagentActionInspect),
+                    inspect,
+                  ),
+                  if (run.isActive)
+                    _stripTextAction(
+                      theme,
+                      l10n.t(L10nKey.subagentActionStop),
+                      isSubagentBusy(run)
+                          ? null
+                          : () => triggerSubagentControl(run),
+                      destructive: true,
+                    ),
+                ],
+                spacing: 4,
+                center: true,
+              ),
           ],
           spacing: 8,
           runSpacing: 6,

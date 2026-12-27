@@ -1,5 +1,6 @@
 //! Paginated snapshot storage garbage collection and zero-TOCTOU bounded file reading.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::Read as _;
 use std::path::Path;
@@ -7,6 +8,8 @@ use std::time::{Duration, SystemTime};
 
 use bistre_protocol::BistreResult;
 use bistre_storage::StorageHandle;
+use serde::Deserialize;
+use serde_json::value::RawValue;
 
 use super::storage_files::{
     categorize_rel_path, has_ext_ci, is_protected_file, is_stale_update, walk_confined_files,
@@ -51,22 +54,70 @@ fn collect_live_storage_ref_set(
     Ok(live)
 }
 
+#[derive(Deserialize)]
+struct SteeringAttachmentRefWire<'a> {
+    #[serde(default, borrow, rename = "blob_rel_path")]
+    blob_rel: Option<&'a RawValue>,
+    #[serde(default, borrow, rename = "storage_rel_path")]
+    storage_rel: Option<&'a RawValue>,
+    #[serde(default, borrow, rename = "local_path")]
+    local: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct SteeringAttachmentsObjectWire<'a> {
+    #[serde(default, borrow)]
+    attachments: Option<&'a RawValue>,
+}
+
+fn raw_str<'a>(raw: Option<&'a RawValue>) -> Option<Cow<'a, str>> {
+    let s = raw?.get();
+    match serde_json::from_str::<&'a str>(s) {
+        Ok(borrowed) => Some(Cow::Borrowed(borrowed)),
+        Err(_) if s.starts_with('"') => match serde_json::from_str::<String>(s) {
+            Ok(owned) => Some(Cow::Owned(owned)),
+            Err(_) => None,
+        },
+        Err(_) => None,
+    }
+}
+
 fn collect_steering_attachment_refs(raw: &str, out: &mut HashSet<String>) {
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(raw) else {
+    let trimmed = raw.trim_start();
+    let items: Vec<&RawValue> = if trimmed.starts_with('[') {
+        let Ok(list) = serde_json::from_str(trimmed) else {
+            return;
+        };
+        list
+    } else if trimmed.starts_with('{') {
+        let Ok(obj) = serde_json::from_str::<SteeringAttachmentsObjectWire<'_>>(trimmed) else {
+            return;
+        };
+        let Some(att_raw) = obj.attachments else {
+            return;
+        };
+        let Ok(list) = serde_json::from_str(att_raw.get()) else {
+            return;
+        };
+        list
+    } else {
         return;
     };
-    let Some(items) = val
-        .as_array()
-        .or_else(|| val.get("attachments").and_then(serde_json::Value::as_array))
-    else {
-        return;
-    };
-    for item in items {
-        for key in ["blob_rel_path", "storage_rel_path", "local_path"] {
-            if let Some(p) = item.get(key).and_then(serde_json::Value::as_str)
-                && !p.trim().is_empty()
-            {
-                out.insert(p.trim().replace('\\', "/"));
+    for item_raw in items {
+        let Ok(item) = serde_json::from_str::<SteeringAttachmentRefWire<'_>>(item_raw.get()) else {
+            continue;
+        };
+        for path in [
+            raw_str(item.blob_rel),
+            raw_str(item.storage_rel),
+            raw_str(item.local),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let clean = path.trim();
+            if !clean.is_empty() {
+                out.insert(clean.replace('\\', "/"));
             }
         }
     }
@@ -187,4 +238,42 @@ pub(crate) fn read_file_bounded_once(path: &Path, max_bytes: u64) -> BistreResul
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::collect_steering_attachment_refs;
+
+    #[test]
+    fn collect_steering_refs_handles_arrays_wrappers_and_malformed_inputs() {
+        let mut out = HashSet::new();
+        collect_steering_attachment_refs(
+            r#"[{"blob_rel_path":" attachments\\a.png ","storage_rel_path":"b\\c.txt","local_path":"   ","unknown":{"k":1}},null,42]"#,
+            &mut out,
+        );
+        assert!(out.contains("attachments/a.png"));
+        assert!(out.contains("b/c.txt"));
+        assert_eq!(out.len(), 2);
+
+        let mut wrapped = HashSet::new();
+        collect_steering_attachment_refs(
+            r#"{"other":[1,2],"attachments":[{"blob_rel_path":123,"local_path":" tmp\\d.bin "}]}"#,
+            &mut wrapped,
+        );
+        assert_eq!(wrapped, HashSet::from(["tmp/d.bin".to_owned()]));
+
+        let mut ignored = HashSet::new();
+        for bad in [
+            "not json",
+            "null",
+            "{}",
+            r#"{"attachments":"wrong"}"#,
+            r#"{"attachments":null}"#,
+        ] {
+            collect_steering_attachment_refs(bad, &mut ignored);
+        }
+        assert!(ignored.is_empty());
+    }
 }
