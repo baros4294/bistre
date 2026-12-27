@@ -306,10 +306,8 @@ class ChatHeaderActions extends StatelessWidget {
             tooltip: overflowLabel,
             dimension: 34,
             onPressed: () => _openMobileActionSheet(context),
-            iconBuilder: (fg) {
-              final dot = bistreDot(fg, 2.4 * scale);
-              return bistreRow([dot, dot, dot], spacing: 2.6 * scale);
-            },
+            iconBuilder: (fg) =>
+                BistreOverflowDotsGlyph(color: fg, scale: scale),
           );
     final items = <Widget>[
       if (!isWide || !sidebarOpen)
@@ -332,11 +330,20 @@ class ChatHeaderActions extends StatelessWidget {
           children: [
             overflowButton,
             PositionedDirectional(
-              top: (8.0 * scale).roundToDouble(),
-              end: (8.0 * scale).roundToDouble(),
+              top: (6.0 * scale).roundToDouble(),
+              end: (6.0 * scale).roundToDouble(),
               child: IgnorePointer(
                 key: const ValueKey<String>('chat_header_ota_dot'),
-                child: bistreDot(theme.accentBrass, 6),
+                child: SizedBox.square(
+                  dimension: 8,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: theme.accentBrass,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: theme.bgCanvas, width: 1.5),
+                    ),
+                  ),
+                ),
               ),
             ),
           ],

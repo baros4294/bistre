@@ -160,15 +160,38 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
         width: double.infinity,
         height: 22,
         child: Center(
-          child: DecoratedBox(
-            key: const Key('bistre_sheet_grab_handle'),
-            decoration: BoxDecoration(
-              color: theme.reducedEffects
+          child: AnimatedBuilder(
+            animation: _dragOffset,
+            builder: (_, _) {
+              final drag = _dragOffset.value;
+              final detent = math.min(
+                BistreBottomSheet.maxDismissThresholdPx,
+                _measuredSheetHeight() *
+                    BistreBottomSheet.dismissHeightFraction,
+              );
+              final t = detent > 0 ? (drag / detent).clamp(0.0, 1.0) : 0.0;
+              final active = _dragging || drag > 0.5;
+              final restColor = theme.reducedEffects
                   ? theme.inkSecondary
-                  : theme.inkMuted.withValues(alpha: 0.42),
-              borderRadius: const BorderRadius.all(Radius.circular(1.5)),
-            ),
-            child: const SizedBox(width: 36, height: 3),
+                  : theme.inkMuted.withValues(alpha: 0.42);
+              final activeColor = t >= 1.0
+                  ? theme.accentWax
+                  : theme.inkSecondary;
+              final bar = DecoratedBox(
+                key: const Key('bistre_sheet_grab_handle'),
+                decoration: BoxDecoration(
+                  color: active ? activeColor : restColor,
+                  borderRadius: const BorderRadius.all(Radius.circular(1.5)),
+                ),
+                child: const SizedBox(width: 36, height: 3),
+              );
+              if (_reduced || !active) return bar;
+              return Transform.scale(
+                scaleX: 1.0 + 0.14 * t,
+                scaleY: 1.0,
+                child: bar,
+              );
+            },
           ),
         ),
       ),

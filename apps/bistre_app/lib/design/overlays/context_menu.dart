@@ -401,6 +401,79 @@ Widget contextMenuEntryList(
   );
 }
 
+/// Pixel-aligned three-dot overflow glyph with a subtle active/open optical morph.
+class BistreOverflowDotsGlyph extends StatelessWidget {
+  const BistreOverflowDotsGlyph({
+    super.key,
+    required this.color,
+    this.scale = 1.0,
+    this.large = true,
+    this.open = false,
+  });
+
+  final Color color;
+  final double scale;
+  final bool large;
+  final bool open;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = ((large ? 16.0 : 14.0) * scale).ceilToDouble();
+    final h = ((large ? 16.0 : 14.0) * scale).ceilToDouble();
+    return SizedBox(
+      width: w,
+      height: h,
+      child: CustomPaint(
+        size: Size(w, h),
+        painter: _OverflowDotsPainter(
+          color: color,
+          scale: scale,
+          large: large,
+          open: open,
+        ),
+      ),
+    );
+  }
+}
+
+class _OverflowDotsPainter extends CustomPainter {
+  const _OverflowDotsPainter({
+    required this.color,
+    required this.scale,
+    required this.large,
+    required this.open,
+  });
+
+  final Color color;
+  final double scale;
+  final bool large;
+  final bool open;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.width.isFinite || !size.height.isFinite) return;
+    final radius = (large ? 1.25 : 1.125) * scale;
+    final pitch = ((large ? 5.0 : 4.4) - (open ? 0.65 : 0.0)) * scale;
+    final cy = (size.height * 0.5).roundToDouble();
+    final cx = (size.width * 0.5).roundToDouble();
+    final paint = Paint()
+      ..color = color
+      ..isAntiAlias = true
+      ..style = PaintingStyle.fill;
+    canvas
+      ..drawCircle(Offset((cx - pitch).roundToDouble(), cy), radius, paint)
+      ..drawCircle(Offset(cx, cy), radius, paint)
+      ..drawCircle(Offset((cx + pitch).roundToDouble(), cy), radius, paint);
+  }
+
+  @override
+  bool shouldRepaint(_OverflowDotsPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.scale != scale ||
+      oldDelegate.large != large ||
+      oldDelegate.open != open;
+}
+
 /// Three-dot trigger opening a [BistreAnchoredPopover] with keyboard focus restoration.
 class BistreOverflowMenuButton extends StatefulWidget {
   const BistreOverflowMenuButton({
@@ -505,10 +578,12 @@ class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
       active: open,
       expanded: open,
       onPressed: onPressed,
-      iconBuilder: (fg) {
-        final dot = bistreDot(fg, (large ? 2.4 : 2.2) * scale);
-        return bistreRow([dot, dot, dot], spacing: (large ? 2.6 : 2.2) * scale);
-      },
+      iconBuilder: (fg) => BistreOverflowDotsGlyph(
+        color: fg,
+        scale: scale,
+        large: large,
+        open: open,
+      ),
     );
   }
 

@@ -229,4 +229,78 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'Wave 27 overflow glyph and bottom-sheet surfaces meet WCAG AA contrast across all 4 themes + HC',
+    (tester) async {
+      await pumpThemed(
+        tester,
+        const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            BistreOverflowDotsGlyph(color: Color(0xFF1E1B18)),
+            BistreOverflowDotsGlyph(color: Color(0xFF9E3B2E), open: true),
+          ],
+        ),
+        size: const Size(120, 48),
+      );
+      expect(find.byType(BistreOverflowDotsGlyph), findsNWidgets(2));
+      expect(find.byType(Opacity), findsNothing);
+      expect(find.byType(ShaderMask), findsNothing);
+
+      for (final (themeId, isDark) in const [
+        ('warm_sepia', false),
+        ('deep_sepia', false),
+        ('night', true),
+        ('pure_black', true),
+      ]) {
+        for (final hc in const [false, true]) {
+          final theme = BistreThemeData.resolve(
+            isDark: isDark,
+            themeId: themeId,
+            highContrast: hc,
+            reducedEffects: hc,
+          );
+          final activeWash = Color.alphaBlend(
+            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.09),
+            theme.bgElevated,
+          );
+          expect(
+            BistreAccentOption.contrastRatio(
+              theme.inkPrimary,
+              theme.bgElevated,
+            ),
+            greaterThanOrEqualTo(hc ? 7.0 : 4.5),
+            reason: '$themeId hc=$hc inkPrimary on bgElevated',
+          );
+          expect(
+            BistreAccentOption.contrastRatio(theme.inkPrimary, activeWash),
+            greaterThanOrEqualTo(hc ? 7.0 : 4.5),
+            reason: '$themeId hc=$hc inkPrimary on active export row wash',
+          );
+          expect(
+            BistreAccentOption.contrastRatio(
+              theme.inkSecondary,
+              theme.bgElevated,
+            ),
+            greaterThanOrEqualTo(4.5),
+            reason: '$themeId hc=$hc inkSecondary on bgElevated',
+          );
+          expect(
+            BistreAccentOption.contrastRatio(theme.accentWax, theme.bgElevated),
+            greaterThanOrEqualTo(3.0),
+            reason: '$themeId hc=$hc accentWax graphic/rubric on bgElevated',
+          );
+          expect(
+            BistreAccentOption.contrastRatio(
+              theme.onAccentWax,
+              theme.accentWax,
+            ),
+            greaterThanOrEqualTo(4.5),
+            reason: '$themeId hc=$hc onAccentWax check on accentWax',
+          );
+        }
+      }
+    },
+  );
 }

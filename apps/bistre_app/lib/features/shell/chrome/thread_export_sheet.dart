@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -47,11 +48,13 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
       inMutuallyExclusiveGroup: true,
       semanticsLabel: '$title, $sub',
       focusBorderRadius: BistreRadius.r6,
-      builder: (_, hov, _) => bistrePanel(
-        sel
-            ? t.accentBrass.withValues(alpha: t.isDark ? 0.14 : 0.09)
-            : (hov ? t.hoverTint : null),
-        radius: BistreRadius.chip,
+      builder: (_, hov, _) => EaseDecoration(
+        decoration: BoxDecoration(
+          color: sel
+              ? t.accentBrass.withValues(alpha: t.isDark ? 0.14 : 0.09)
+              : (hov ? t.hoverTint : t.hoverTint.withValues(alpha: 0)),
+          borderRadius: BistreRadius.chip,
+        ),
         child: BistreSpacing.xy(8, touchRow ? 10 : 8)
             .pad(
               bistreRow(
@@ -59,7 +62,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
                   SizedBox(
                     width: 3,
                     height: 22,
-                    child: DecoratedBox(
+                    child: EaseDecoration(
                       decoration: BoxDecoration(
                         color: sel
                             ? t.accentWax
@@ -68,6 +71,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
                           Radius.circular(1.5),
                         ),
                       ),
+                      child: const SizedBox.shrink(),
                     ),
                   ),
                   BistreIcon(
@@ -121,13 +125,18 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
             [
               SizedBox.square(
                 dimension: 18,
-                child: bistrePanel(
-                  on ? t.accentWax : t.bgElevated,
-                  radius: BistreRadius.tiny,
-                  border: on ? t.accentWax : t.borderControl,
+                child: EaseDecoration(
+                  decoration: BoxDecoration(
+                    color: on ? t.accentWax : t.bgElevated,
+                    borderRadius: BistreRadius.tiny,
+                    border: Border.all(
+                      color: on ? t.accentWax : t.borderControl,
+                      width: 1.25,
+                    ),
+                  ),
                   child: on
                       ? BistreUiIcon.check.glyph(12, t.onAccentWax).centered
-                      : null,
+                      : const SizedBox.shrink(),
                 ),
               ),
               InkText(label, color: t.inkPrimary).exp,
