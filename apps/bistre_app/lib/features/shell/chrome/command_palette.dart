@@ -9,6 +9,7 @@ import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/primitives/ink_text_style.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -214,13 +215,17 @@ class _CommandPaletteState extends State<CommandPalette>
     if (!availableHeight.isFinite || availableHeight <= 0 || entries.isEmpty) {
       return null;
     }
-    final captionStyle = BistreTypography.captionMeta(
-      theme.inkMuted,
-      config: theme.typography,
-    ).copyWith(fontWeight: FontWeight.w600);
-    final rowStyle = BistreTypography.labelStrong(
-      theme.inkPrimary,
-      config: theme.typography,
+    final eyebrowStyle = resolveInkTextStyle(
+      InkTextRole.sectionEyebrow,
+      theme,
+      color: theme.inkMuted,
+      boldText: false,
+    );
+    final rowStyle = resolveInkTextStyle(
+      InkTextRole.bodyCompact,
+      theme,
+      color: theme.inkPrimary,
+      boldText: false,
     );
     final kbdLineH = _measureLineHeight(
       'Esc',
@@ -235,15 +240,20 @@ class _CommandPaletteState extends State<CommandPalette>
       final entry = entries[i];
       final isHeader = i == 0 || entries[i - 1].section != entry.section;
       final headerH = isHeader
-          ? (i == 0 ? 8.0 : 16.0) +
-                _measureLineHeight(entry.section, captionStyle, scaler, dir)
+          ? (i == 0 ? 10.0 : 18.0) +
+                _measureLineHeight(entry.section, eyebrowStyle, scaler, dir)
           : 0.0;
       final rowLineH = _measureLineHeight(entry.label, rowStyle, scaler, dir);
-      final tileH = math.max(math.max(14.0, rowLineH), kbdLineH + 5.0) + 16.0;
+      final hasKeycaps =
+          entry.shortcut.isNotEmpty && entry.isKeyCombo && !isTouchPlatform;
+      final contentH = hasKeycaps
+          ? math.max(math.max(14.0, rowLineH), kbdLineH + 6.0)
+          : math.max(14.0, rowLineH);
+      final tileH = contentH + 18.0;
       final itemH = headerH + tileH;
-      if (used + itemH + _kListBottomPad <= availableHeight + 0.5) {
+      if (used + itemH <= availableHeight + 0.5) {
         used += itemH;
-        snapped = used + _kListBottomPad;
+        snapped = used;
       } else {
         overflowed = true;
         break;
@@ -320,15 +330,22 @@ class _CommandPaletteState extends State<CommandPalette>
                           8,
                           _kListBottomPad,
                         ),
-                        child: bistreColumn([
-                          for (var index = 0; index < entries.length; index++)
-                            _buildPaletteRow(
-                              theme,
-                              entries,
-                              index,
-                              clampedIndex,
-                            ),
-                        ]),
+                        child: PaletteSelectionGlide(
+                          activeKey: tileKeys.putIfAbsent(
+                            clampedIndex,
+                            GlobalKey.new,
+                          ),
+                          reduceMotionOverride: ctrl.reduceMotionOverride,
+                          child: bistreColumn([
+                            for (var index = 0; index < entries.length; index++)
+                              _buildPaletteRow(
+                                theme,
+                                entries,
+                                index,
+                                clampedIndex,
+                              ),
+                          ]),
+                        ),
                       );
                       return snappedHeight == null
                           ? list
@@ -353,35 +370,36 @@ class _CommandPaletteState extends State<CommandPalette>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (index == 0 || entries[index - 1].section != entry.section)
-          BistreSpacing.steb(10, index == 0 ? 4 : 12, 10, 4).pad(
-            InkText.caption(
+          BistreSpacing.steb(12, index == 0 ? 6 : 14, 12, 4).pad(
+            InkText(
               entry.section,
+              role: InkTextRole.sectionEyebrow,
               color: theme.inkMuted,
-              fontWeight: FontWeight.w600,
               isHeader: true,
             ),
           ),
         buildPaletteTile(
+          tileKey: tileKeys.putIfAbsent(index, GlobalKey.new),
           theme: theme,
           semanticsLabel: joinSemanticsLabel(entry.label, entry.shortcut),
           isSelected: isSelected,
+          externalSelectionHighlight: true,
           onHoverEnter: () {
             if (selectedIndex != index) setState(() => selectedIndex = index);
           },
           onTap: () => _runEntry(entry),
-          padding: BistreSpacing.xy(10, 8),
+          padding: BistreSpacing.xy(12, 9),
           child: bistreRow([
             entry.icon.glyph(
               14,
-              isSelected ? theme.accentBrass : theme.inkSecondary,
+              isSelected ? theme.accentWax : theme.inkSecondary,
             ),
             const SizedBox(width: 10),
             InkText(
               entry.label,
-              role: isSelected
-                  ? InkTextRole.labelStrong
-                  : InkTextRole.bodyCompact,
+              role: InkTextRole.bodyCompact,
               color: theme.inkPrimary,
+              fontWeight: isSelected ? FontWeight.w600 : null,
               singleLine: true,
             ).exp,
             if (entry.shortcut.isNotEmpty) ...[

@@ -119,23 +119,41 @@ class InkText extends StatelessWidget {
 }
 
 /// Renders a `+`-separated keyboard shortcut combo as compact keycap pills.
-Widget buildPaletteKeycaps(BistreThemeData theme, String combo) =>
-    Directionality(
-      textDirection: TextDirection.ltr,
-      child: bistreRow([
-        for (final k in combo.split('+'))
-          bistrePanel(
-            theme.bgElevated,
-            radius: BistreRadius.chip,
-            border: theme.reducedEffects
-                ? theme.borderControl
-                : theme.borderHairline,
-            padding: BistreSpacing.xy(7, 2.5),
-            child: InkText(
-              k,
-              role: InkTextRole.kbdKey,
-              color: theme.inkSecondary,
+Widget buildPaletteKeycaps(BistreThemeData theme, String combo) {
+  final fill = theme.reducedEffects
+      ? theme.bgElevated
+      : BistreHsv.blendOver(
+          theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.65),
+          theme.bgElevated,
+        );
+  final border = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
+  final bevel = theme.reducedEffects
+      ? null
+      : <BoxShadow>[
+          BoxShadow(
+            color: (theme.isDark ? theme.scrim : theme.inkPrimary).withValues(
+              alpha: theme.isDark ? 0.42 : 0.10,
             ),
+            offset: const Offset(0, 1),
           ),
-      ], spacing: 3),
-    );
+        ];
+  return Directionality(
+    textDirection: TextDirection.ltr,
+    child: bistreRow([
+      for (final k in combo.split('+'))
+        DecoratedBox(
+          decoration: bistreBox(
+            color: fill,
+            radius: BistreRadius.chip,
+            borderColor: border,
+            boxShadow: bevel,
+          ),
+          child: BistreSpacing.xy(6.5, 2.5).pad(
+            InkText(k, role: InkTextRole.kbdKey, color: theme.inkSecondary),
+          ),
+        ),
+    ], spacing: 3),
+  );
+}

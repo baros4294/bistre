@@ -476,47 +476,83 @@ class _BistreAnchoredPopoverState extends State<BistreAnchoredPopover> {
     final theme = BistreTheme.of(context);
     final dir = Directionality.of(context);
     final p = _resolvePlacement(context);
+    final followerAnchor = _anchorEdge(p.openBelow, false).resolve(dir);
+    final reduce = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    final parentAnim = FolioOverlayFade.maybeAnimationOf(context);
+    final surface = BistreOverlayFocusTrap(
+      focusScopeNode: _scope,
+      debugLabel: 'bistre_anchored_popover',
+      autofocus: widget.autofocus,
+      restoreFocus: false,
+      onDismiss: _dismiss,
+      child: _wrapSurface(
+        ConstrainedBox(
+          constraints: p.box,
+          child: FolioSurface(
+            key: widget.surfaceKey,
+            tone: FolioTone.elevated,
+            borderRadius: widget.borderRadius,
+            padding: widget.scrollable
+                ? EdgeInsetsDirectional.zero
+                : widget.padding,
+            boxShadow: folioFloatingShadows(theme),
+            child: widget.scrollable
+                ? ScrollEdgeFade.singleChild(
+                    fadeColor: theme.bgElevated,
+                    padding: widget.padding,
+                    child: widget.child,
+                  )
+                : widget.child,
+          ),
+        ),
+      ),
+    );
+    final dyBegin = p.openBelow ? -0.025 : 0.025;
+    final animatedSurface = reduce
+        ? surface
+        : parentAnim != null
+        ? RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: parentAnim,
+              child: surface,
+              builder: (_, child) {
+                final t = parentAnim.value;
+                final s = 0.95 + 0.05 * t;
+                final dy = dyBegin * (1.0 - t);
+                return FractionalTranslation(
+                  translation: Offset(0, dy),
+                  child: Transform(
+                    alignment: followerAnchor,
+                    transform: s == 1.0
+                        ? Matrix4.identity()
+                        : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
+                    child: child,
+                  ),
+                );
+              },
+            ),
+          )
+        : RepaintBoundary(
+            child: FolioFadeSlide(
+              beginOffset: Offset(0, dyBegin),
+              beginScale: 0.95,
+              scaleAlignment: followerAnchor,
+              fade: true,
+              duration: BistreMotion.arriving,
+              reduceMotionOverride: widget.reduceMotionOverride,
+              child: surface,
+            ),
+          );
     final follower = CompositedTransformFollower(
       link: widget.link,
       showWhenUnlinked: false,
       targetAnchor: _anchorEdge(p.openBelow, true).resolve(dir),
-      followerAnchor: _anchorEdge(p.openBelow, false).resolve(dir),
+      followerAnchor: followerAnchor,
       offset: Offset(p.shift, p.verticalOffset),
-      child: FolioFadeSlide(
-        beginOffset: Offset(0, p.openBelow ? -0.04 : 0.04),
-        beginScale: 0.94,
-        fade: true,
-        duration: BistreMotion.arriving,
-        reduceMotionOverride: widget.reduceMotionOverride,
-        child: BistreOverlayFocusTrap(
-          focusScopeNode: _scope,
-          debugLabel: 'bistre_anchored_popover',
-          autofocus: widget.autofocus,
-          restoreFocus: false,
-          onDismiss: _dismiss,
-          child: _wrapSurface(
-            ConstrainedBox(
-              constraints: p.box,
-              child: FolioSurface(
-                key: widget.surfaceKey,
-                tone: FolioTone.elevated,
-                borderRadius: widget.borderRadius,
-                padding: widget.scrollable
-                    ? EdgeInsetsDirectional.zero
-                    : widget.padding,
-                boxShadow: folioFloatingShadows(theme),
-                child: widget.scrollable
-                    ? ScrollEdgeFade.singleChild(
-                        fadeColor: theme.bgElevated,
-                        padding: widget.padding,
-                        child: widget.child,
-                      )
-                    : widget.child,
-              ),
-            ),
-          ),
-        ),
-      ),
+      child: animatedSurface,
     );
     if (!widget.autofocus) return Stack(children: [follower]);
     return modalRouteSemantics(
@@ -535,10 +571,13 @@ Widget anchoredPopoverTrigger({
   required LayerLink link,
   required WidgetBuilder overlayBuilder,
   required Widget Function(BuildContext context, bool isOpen) builder,
+  bool reduceMotionOverride = false,
 }) => FolioOverlay(
   key: key,
   controller: controller,
   overlayBuilder: overlayBuilder,
+  reduceMotionOverride: reduceMotionOverride,
+  scaleChild: false,
   child: CompositedTransformTarget(
     key: targetKey,
     link: link,
