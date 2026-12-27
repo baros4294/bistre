@@ -418,60 +418,78 @@ mod unix_roundtrip_tests {
         Ok(())
     }
 
+    fn mock_boot_snapshot_bytes() -> BistreResult<Vec<u8>> {
+        let snap = bistre_protocol::BootSnapshot {
+            health: bistre_protocol::AppHealthSnapshot {
+                core_version: crate::CORE_VERSION.to_owned(),
+                schema_version: 1,
+                wal_mode_active: true,
+                thread_count: 300,
+                node_count: 600,
+                active_runs: 0,
+                status_key: DiagnosticKey::Ok,
+                vault_state: bistre_protocol::VaultState::Unlocked,
+                vault_detail: None,
+            },
+            settings: bistre_protocol::AppSettings::default(),
+            providers: Vec::new(),
+            assistants: Vec::new(),
+            threads: Vec::new(),
+            ui_prefs: bistre_protocol::UiPrefsRecord::default(),
+            default_models: bistre_protocol::DefaultModelsPrefs::default(),
+            active_thread_id: None,
+            active_nodes: Vec::new(),
+            active_has_earlier_nodes: false,
+            active_thread_spend_micros: None,
+            active_pending_steering: Vec::new(),
+            active_context_start_pin: None,
+            active_checkpoints: Vec::new(),
+            active_draft: None,
+            active_render_projection: None,
+            active_history_rev: 0,
+            active_pinned_node_ids: Vec::new(),
+            active_pinned_nodes: Vec::new(),
+            active_reply_prefill: None,
+            active_spend_limit_micros: None,
+            active_excluded_node_ids: Vec::new(),
+            active_persistent_override: None,
+            active_todos: Vec::new(),
+            active_background_tasks: Vec::new(),
+            active_goal: None,
+            event_cursor: 7,
+        };
+        bistre_protocol::encode_boot_snapshot_ui(&snap)
+    }
+
     fn spawn_warm_desktop_daemon(
         endpoint: &str,
         mux_opens: Arc<AtomicUsize>,
     ) -> Result<tokio::task::JoinHandle<()>, Box<dyn std::error::Error>> {
-        use crate::client::DAEMON_VERSION_PROBE;
+        use crate::client::IPC_MUX_BOOT;
         use crate::locks::SUBSCRIBE_EVENTS;
 
+        let boot_bytes = mock_boot_snapshot_bytes()?;
         prepare_unix_socket_dir(endpoint)?;
         let listener = tokio::net::UnixListener::bind(endpoint)?;
         Ok(tokio::spawn(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
                 let mux_opens = Arc::clone(&mux_opens);
+                let boot_bytes = boot_bytes.clone();
                 tokio::spawn(async move {
                     let Ok(req) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await else {
                         return;
                     };
-                    if req.method == DAEMON_VERSION_PROBE {
-                        let health = bistre_protocol::AppHealthSnapshot {
-                            core_version: crate::CORE_VERSION.to_owned(),
-                            schema_version: 1,
-                            wal_mode_active: true,
-                            thread_count: 300,
-                            node_count: 600,
-                            active_runs: 0,
-                            status_key: DiagnosticKey::Ok,
-                            vault_state: bistre_protocol::VaultState::Unlocked,
-                            vault_detail: None,
-                        };
-                        let resp = DaemonRpcResponse::ok_json(
-                            req.request_id,
-                            serde_json::value::to_raw_value(&serde_json::json!({
-                                "protocol_version": IPC_PROTOCOL_VERSION,
-                                "core_version": crate::CORE_VERSION,
-                                "health": health,
-                            }))
-                            .unwrap_or_else(|_| Box::default()),
-                        );
-                        if let Err(err) = write_ipc_frame(&mut stream, &resp).await {
-                            tracing::debug!(diagnostic = %err, "mock probe write failed");
-                        }
-                        return;
-                    }
                     if req.method == SUBSCRIBE_EVENTS {
                         tokio::time::sleep(Duration::from_secs(30)).await;
                         return;
                     }
-                    if req.method == IPC_MUX_OPEN {
+                    if req.method == IPC_MUX_BOOT {
                         mux_opens.fetch_add(1, Ordering::SeqCst);
-                        let ack = DaemonRpcResponse::ok_json(
+                        let resp = DaemonRpcResponse::ok_binary(
                             req.request_id,
-                            serde_json::value::to_raw_value(&true)
-                                .unwrap_or_else(|_| Box::default()),
+                            bistre_protocol::BinaryRpcPayload::BootSnapshotBytes(boot_bytes),
                         );
-                        if write_ipc_frame(&mut stream, &ack).await.is_err() {
+                        if write_ipc_frame(&mut stream, &resp).await.is_err() {
                             return;
                         }
                         while let Ok(rpc) = read_ipc_frame::<_, DaemonRpcRequest>(&mut stream).await

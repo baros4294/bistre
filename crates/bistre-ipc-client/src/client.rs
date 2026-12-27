@@ -29,6 +29,9 @@ pub const DAEMON_SHUTDOWN: &str = "daemon_shutdown";
 pub const DAEMON_VERSION_PROBE: &str = "daemon_version_probe";
 /// Opt-in handshake method switching an IPC stream into persistent multiplexed unary mode.
 pub const IPC_MUX_OPEN: &str = "ipc_mux_open";
+/// Fused startup handshake verifying protocol/core version, returning `BootSnapshotBytes`,
+/// and upgrading the same stream directly into persistent multiplexed unary mode.
+pub const IPC_MUX_BOOT: &str = "ipc_mux_boot";
 
 fn canonical_hash_key(data_dir: &Path) -> String {
     let canon = canonical_data_dir(data_dir);

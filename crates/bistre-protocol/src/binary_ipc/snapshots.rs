@@ -230,6 +230,24 @@ pub fn encode_boot_snapshot_ui(snap: &BootSnapshot) -> BistreResult<Vec<u8>> {
     Ok(out)
 }
 
+/// Extracts the trailing little-endian `event_cursor` from an [`encode_boot_snapshot_ui`] payload
+/// without decoding the full snapshot.
+#[must_use]
+pub fn boot_snapshot_event_cursor(bytes: &[u8]) -> Option<u64> {
+    if bytes.len() < 9 || *bytes.first()? != SNAPSHOT_BIN_VERSION {
+        return None;
+    }
+    let tail = bytes.get(bytes.len() - 8..)?;
+    let [b0, b1, b2, b3, b4, b5, b6, b7] = *tail else {
+        return None;
+    };
+    let raw = i64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]);
+    match u64::try_from(raw) {
+        Ok(cursor) => Some(cursor),
+        Err(_) => None,
+    }
+}
+
 /// Decodes a UI-projected boot snapshot produced by [`encode_boot_snapshot_ui`], validating
 /// version, tags, bounds, and trailing bytes.
 pub fn decode_boot_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedBootSnapshot> {

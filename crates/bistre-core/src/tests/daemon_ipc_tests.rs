@@ -913,3 +913,139 @@ async fn daemon_ipc_dispatches_binary_projection_rpcs_without_json_roundtrip() -
     server.abort();
     Ok(())
 }
+
+/// Fused `ipc_mux_boot` delivers `BootSnapshotBytes` and promotes the same connection to the
+/// persistent mux loop while `subscribe_events` attaches asynchronously from `snap.event_cursor`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ipc_mux_boot_uses_single_mux_connection_and_resumes_events_asynchronously() -> TestResult {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let dir = tempfile::tempdir()?;
+    let engine = test_engine(dir.path())?;
+    let canon = crate::ipc_client::canonical_data_dir(dir.path());
+    let endpoint = crate::ipc_client::daemon_ipc_endpoint(&canon);
+    let apps = Arc::new(AttachedApps::default());
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let server = {
+        let (engine, apps, accepted) = (
+            Arc::clone(&engine),
+            Arc::clone(&apps),
+            Arc::clone(&accepted),
+        );
+        spawn_test_listener(&endpoint, move |stream| {
+            let (engine, apps, accepted) = (
+                Arc::clone(&engine),
+                Arc::clone(&apps),
+                Arc::clone(&accepted),
+            );
+            async move {
+                accepted.fetch_add(1, Ordering::SeqCst);
+                serve_ipc_connection(engine.as_ref(), stream, &apps).await;
+            }
+        })?
+    };
+
+    let (client, boot_bytes) =
+        bistre_ipc_client::raw_client::IpcRawClient::open_desktop_with_boot_snapshot(
+            dir.path(),
+            None,
+            80,
+        )
+        .await?;
+    let decoded = bistre_protocol::decode_boot_snapshot_ui(&boot_bytes)?;
+    let expected = engine.boot_snapshot(80).await?;
+    assert_eq!(decoded.event_cursor, expected.event_cursor);
+    assert_eq!(decoded.health.thread_count, expected.health.thread_count);
+    assert_eq!(
+        bistre_protocol::boot_snapshot_event_cursor(&boot_bytes),
+        Some(u64::try_from(expected.event_cursor)?)
+    );
+
+    let mut rx = client.subscribe_events();
+    log_diagnostic(&engine, "after-mux-boot");
+    assert!(
+        receive_detail(&mut rx, "after-mux-boot").await,
+        "deferred event follower must resume from boot snapshot cursor without dropping events"
+    );
+    assert!(
+        eventually(|| apps.any()).await,
+        "deferred subscribe_events must attach app"
+    );
+
+    let threads_reply = client
+        .call_raw("list_threads", serde_json::json!([null]))
+        .await?;
+    assert!(threads_reply.is_array());
+    assert_eq!(
+        accepted.load(Ordering::SeqCst),
+        2,
+        "desktop boot must use exactly 1 promoted ipc_mux_boot stream + 1 async subscribe_events stream"
+    );
+
+    client.shutdown().await;
+    server.abort();
+    Ok(())
+}
+
+/// `ipc_mux_boot` fails closed on protocol or core semver mismatch without entering the mux loop.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ipc_mux_boot_fails_closed_on_protocol_or_core_version_mismatch() -> TestResult {
+    use bistre_protocol::{DaemonRpcRequest, DaemonRpcResponse, IPC_PROTOCOL_VERSION};
+
+    let dir = tempfile::tempdir()?;
+    let engine = test_engine(dir.path())?;
+    let apps = Arc::new(AttachedApps::default());
+
+    let (mut client_proto, server_proto) = tokio::io::duplex(64 * 1024);
+    let srv_proto = tokio::spawn({
+        let (engine, apps) = (Arc::clone(&engine), Arc::clone(&apps));
+        async move { serve_ipc_connection(engine.as_ref(), server_proto, &apps).await }
+    });
+    let bad_proto_req = DaemonRpcRequest {
+        protocol_version: IPC_PROTOCOL_VERSION + 99,
+        request_id: 1,
+        method: bistre_ipc_client::client::IPC_MUX_BOOT.to_owned(),
+        params: serde_json::value::to_raw_value(&(bistre_ipc_client::CORE_VERSION, 80usize))?,
+    };
+    bistre_ipc_client::client::write_ipc_frame(&mut client_proto, &bad_proto_req).await?;
+    let proto_resp: DaemonRpcResponse =
+        bistre_ipc_client::client::read_ipc_frame(&mut client_proto).await?;
+    let proto_err = proto_resp
+        .error
+        .ok_or("protocol mismatch must fail closed")?;
+    assert_eq!(proto_err.key, DiagnosticKey::DaemonUnavailable);
+    assert!(
+        proto_err
+            .detail_code
+            .as_deref()
+            .is_some_and(|code| code.starts_with("ipc_protocol_mismatch:"))
+    );
+    srv_proto.await?;
+
+    let (mut client_ver, server_ver) = tokio::io::duplex(64 * 1024);
+    let srv_ver = tokio::spawn({
+        let (engine, apps) = (Arc::clone(&engine), Arc::clone(&apps));
+        async move { serve_ipc_connection(engine.as_ref(), server_ver, &apps).await }
+    });
+    let bad_ver_req = DaemonRpcRequest {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id: 2,
+        method: bistre_ipc_client::client::IPC_MUX_BOOT.to_owned(),
+        params: serde_json::value::to_raw_value(&("0.0.1", 80usize))?,
+    };
+    bistre_ipc_client::client::write_ipc_frame(&mut client_ver, &bad_ver_req).await?;
+    let ver_resp: DaemonRpcResponse =
+        bistre_ipc_client::client::read_ipc_frame(&mut client_ver).await?;
+    let ver_err = ver_resp
+        .error
+        .ok_or("core semver mismatch must fail closed")?;
+    assert_eq!(ver_err.key, DiagnosticKey::DaemonUnavailable);
+    assert!(
+        ver_err
+            .detail_code
+            .as_deref()
+            .is_some_and(|code| code.starts_with("daemon_core_version_mismatch:"))
+    );
+    srv_ver.await?;
+    Ok(())
+}

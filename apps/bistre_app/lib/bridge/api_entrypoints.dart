@@ -19,6 +19,21 @@ Future<String> initRuntime({
   return res;
 }
 
+Future<Uint8List> initAndBootSnapshotBin({
+  required String dataDir,
+  Uint8List? vaultKey,
+  int nodeWindowLimit = 80,
+}) async {
+  final res = await BistreNativeBridge.ensureInitialized()
+      .initAndBootSnapshotBin(
+        dataDir: dataDir,
+        vaultKey: vaultKey,
+        nodeWindowLimit: nodeWindowLimit,
+      );
+  BistreNativeBridge._runtimeInitialized = true;
+  return res;
+}
+
 Future<void> shutdownRuntime() async {
   BistreNativeBridge._runtimeInitialized = false;
   await BistreNativeBridge.ensureInitialized().shutdownRuntime();

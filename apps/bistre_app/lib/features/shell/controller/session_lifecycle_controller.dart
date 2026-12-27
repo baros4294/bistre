@@ -104,18 +104,31 @@ class SessionLifecycleController {
     _ses.safeMode = CrashRecorder.isSafeModeActive(dataDir);
     try {
       final sw = Stopwatch()..start();
-      _ses.health = await _gw.init(dataDir);
-      _ses.engineInitMs = sw.elapsedMilliseconds;
-      _folio.engineEventController.subscribeEvents();
-      sw.reset();
-      final snap = await SessionStore.loadBootPayload(
-        gateway: _gw,
-        initialHealth: _ses.health!,
-        nodeWindowLimit: ThreadStore.kInitialNodesPageSize,
-        onSnapshotFallback: (e) =>
-            _folio.noteNonFatal('boot_snapshot_fallback', e),
-      );
-      _ses.bootSnapshotMs = sw.elapsedMilliseconds;
+      EngineBootSnapshot? fusedSnap;
+      if (!Platform.isAndroid) {
+        fusedSnap = await _gw.initAndLoadBootSnapshot(dataDir);
+      }
+      final EngineBootSnapshot snap;
+      if (fusedSnap != null) {
+        _ses.health = fusedSnap.health;
+        _ses.engineInitMs = sw.elapsedMilliseconds;
+        _ses.bootSnapshotMs = 0;
+        _folio.engineEventController.subscribeEvents();
+        snap = fusedSnap;
+      } else {
+        _ses.health = await _gw.init(dataDir);
+        _ses.engineInitMs = sw.elapsedMilliseconds;
+        _folio.engineEventController.subscribeEvents();
+        sw.reset();
+        snap = await SessionStore.loadBootPayload(
+          gateway: _gw,
+          initialHealth: _ses.health!,
+          nodeWindowLimit: ThreadStore.kInitialNodesPageSize,
+          onSnapshotFallback: (e) =>
+              _folio.noteNonFatal('boot_snapshot_fallback', e),
+        );
+        _ses.bootSnapshotMs = sw.elapsedMilliseconds;
+      }
       if (_ses.disposed) return;
       await _applyBootSnapshot(
         dataDir,
@@ -221,6 +234,14 @@ class SessionLifecycleController {
     void run() {
       if (_ses.disposed) return;
       _ses.postBootDeferred = false;
+      final bootDir = _ses.bootDataDir;
+      if (bootDir != null && bootDir.isNotEmpty && bootDir != 'memory') {
+        final pendingCrash = CrashRecorder.readAndClearPending(bootDir);
+        if (pendingCrash != null) {
+          _folio.attachPendingCrashReport(pendingCrash);
+          _folio.notify(StoreMask.session);
+        }
+      }
       _folio.hostHandoffController.drainHostHandoffs(
         includeWorkspaceFolders: false,
       );
