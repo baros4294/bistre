@@ -72,6 +72,38 @@ fn grant_scope_web_fetch_pins_origin_and_first_path_segment() {
 }
 
 #[test]
+fn approval_memory_web_fetch_rejects_dot_segment_and_encoded_traversal() {
+    let mut memory = ApprovalMemory::default();
+    let approved = json!({"url": "https://example.com/public/index.html"});
+    assert!(memory.grant(
+        "t1",
+        "web_fetch",
+        &approved,
+        ToolRiskTier::Tier2ExternalSideEffect,
+        None
+    ));
+    assert!(memory.is_granted(
+        "t1",
+        "web_fetch",
+        &json!({"url": "https://example.com/public/docs/page"}),
+        None
+    ));
+    for bypass_url in [
+        "https://example.com/public/../admin/secret",
+        "https://example.com/public/%2e%2e/admin",
+        "https://example.com/public/%2E%2E/admin",
+        "https://example.com/./public/../../admin",
+        r"https://example.com/public\..\admin",
+        "https://example.com/public/%5c..%5cadmin",
+    ] {
+        assert!(
+            !memory.is_granted("t1", "web_fetch", &json!({"url": bypass_url}), None),
+            "web_fetch grant must reject traversal URL: {bypass_url}"
+        );
+    }
+}
+
+#[test]
 fn approval_memory_end_run_and_forget_thread_isolate_targets() {
     let mut memory = ApprovalMemory::default();
     let args = json!({"command": "git status"});

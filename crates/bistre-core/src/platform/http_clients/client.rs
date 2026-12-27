@@ -310,6 +310,33 @@ async fn execute_request(
     }
 }
 
+/// Converts an `http`/`https` URL into a credential-free, fragment-free `http::Uri`.
+fn url_to_uri(url: &Url) -> Result<http::Uri, &'static str> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("unsupported_uri_scheme");
+    }
+    let host = url.host_str().ok_or("missing_host")?;
+    let authority = match url.port() {
+        Some(p) => format!("{host}:{p}"),
+        None => host.to_owned(),
+    };
+    let path = if url.path().is_empty() {
+        "/"
+    } else {
+        url.path()
+    };
+    let path_and_query = match url.query() {
+        Some(q) => format!("{path}?{q}"),
+        None => path.to_owned(),
+    };
+    http::Uri::builder()
+        .scheme(url.scheme())
+        .authority(authority.as_str())
+        .path_and_query(path_and_query.as_str())
+        .build()
+        .map_err(|_| "invalid_http_uri")
+}
+
 async fn send_once(
     client: &HttpClient,
     method: &Method,
@@ -317,7 +344,7 @@ async fn send_once(
     headers: &HeaderMap,
     body: Bytes,
 ) -> Result<HttpResponse, HttpError> {
-    let uri = url.to_uri().map_err(|e| HttpError::msg(e.to_string()))?;
+    let uri = url_to_uri(url).map_err(HttpError::msg)?;
     let mut out_headers = headers.clone();
     if let Some(ua) = client.policy.user_agent
         && !out_headers.contains_key(HEADER_USER_AGENT)

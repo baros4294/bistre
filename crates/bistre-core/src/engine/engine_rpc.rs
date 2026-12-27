@@ -1,15 +1,24 @@
 //! The one table of `EngineClient` methods the daemon answers, and `LocalIpcEngine`, the app's
 //! side of that connection (ADR-0003).
 //!
-//! [`with_engine_rpc_table`] lists every method once. It generates both the daemon's dispatch
+//! [`with_engine_rpc_table`] lists every method once. It generates the daemon's JSON dispatch
 //! ([`dispatch_engine_rpc`]) and `LocalIpcEngine`'s `EngineClient` impl, so the compiler refuses
 //! a trait method missing from the table, and the daemon answers every method the app can call.
+//!
+//! Wire tags control dispatch table membership:
+//! - `Bin` (53 core methods): dispatched exclusively via `bin_rpc` and omitted from JSON dispatch.
+//! - `BinExtra` (38 secondary DTO methods): dispatched via `bin_rpc_extra` (`RpcBytes`), omitted
+//!   from JSON dispatch in shipped non-`desktop-ipc` builds (`bistre-daemon`, Android
+//!   `libbistre_ffi.so`), and retained in JSON dispatch when `feature = "desktop-ipc"` is enabled
+//!   for `LocalIpcEngine`.
+//! - `Json`: dispatched via `dispatch_engine_rpc`.
+//!
 //! Arguments travel as a JSON array in parameter order; raw byte payloads travel natively via
 //! binary IPC frames without base64 encoding.
 
-use bistre_protocol::{
-    SubagentControlRequest, SubagentInspectMode, ToolApprovalDecision, ToolApprovalResponse,
-};
+#[cfg(feature = "desktop-ipc")]
+use bistre_protocol::{SubagentControlRequest, SubagentInspectMode};
+use bistre_protocol::{ToolApprovalDecision, ToolApprovalResponse};
 use serde::{Serialize, de::DeserializeOwned};
 
 #[cfg(feature = "desktop-ipc")]
@@ -17,25 +26,26 @@ use serde::{Serialize, de::DeserializeOwned};
 mod local_ipc;
 pub(crate) use crate::engine_client::with_engine_rpc_table;
 use crate::tool_spill::{err_internal, err_invalid};
-use crate::{BistreResult, CronJobRecord, EngineClient, SearchNodesFilter, SystemPowerEvent, mcp};
+use crate::{BistreResult, CronJobRecord, EngineClient, SystemPowerEvent};
+#[cfg(feature = "desktop-ipc")]
+use crate::{SearchNodesFilter, mcp};
 #[cfg(feature = "daemon-server")]
 pub(crate) use bistre_ipc_client::SUBSCRIBE_EVENTS;
 #[cfg(feature = "desktop-ipc")]
 pub(crate) use local_ipc::LocalIpcEngine;
 
 /// The methods written by hand on both sides, because their bytes travel via binary IPC frames.
-#[cfg(any(feature = "desktop-ipc", test))]
+#[cfg(feature = "desktop-ipc")]
 pub(crate) const BYTE_METHODS: [&str; 3] = [
     "synthesize_speech",
     "get_checkpoint_blob",
     "transcribe_dictation_audio",
 ];
 
+#[cfg(all(test, feature = "desktop-ipc"))]
 macro_rules! rpc_method_names {
     ($($wait:ident $mutability:ident $wire:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
-        #[cfg(test)]
         pub(crate) const ENGINE_RPC_METHODS: &[&str] = &[$(stringify!($name),)* BYTE_METHODS[0], BYTE_METHODS[1], BYTE_METHODS[2]];
-        #[cfg(test)]
         pub(crate) const ENGINE_RPC_CLASSIFICATIONS: &[(&str, bistre_protocol::RpcWaitKind, bistre_protocol::RpcMutabilityKind)] = &[
             $((stringify!($name), bistre_protocol::RpcWaitKind::$wait, bistre_protocol::RpcMutabilityKind::$mutability),)*
             (BYTE_METHODS[0], bistre_protocol::RpcWaitKind::Work, bistre_protocol::RpcMutabilityKind::Mutating),
@@ -44,6 +54,7 @@ macro_rules! rpc_method_names {
         ];
     };
 }
+#[cfg(all(test, feature = "desktop-ipc"))]
 with_engine_rpc_table!(rpc_method_names);
 
 #[cold]
@@ -246,6 +257,21 @@ macro_rules! rpc_json_handler_table {
         ]; $($rest)*);
     };
     (@acc $const_name:ident; [$($out:tt)*];
+        $wait:ident $mutability:ident BinExtra fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty; $($rest:tt)*
+    ) => {
+        rpc_json_handler_table!(@acc $const_name; [
+            $($out)*
+            #[cfg(feature = "desktop-ipc")]
+            (
+                stringify!($name),
+                |engine, params| {
+                    parse_rpc_args!(params; $($arg : $ty),*);
+                    Ok(finish_rpc(engine.$name($($arg),*)))
+                },
+            ),
+        ]; $($rest)*);
+    };
+    (@acc $const_name:ident; [$($out:tt)*];
         $wait:ident $mutability:ident Bin fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty; $($rest:tt)*
     ) => {
         rpc_json_handler_table!(@acc $const_name; [$($out)*]; $($rest)*);
@@ -272,6 +298,57 @@ const ALL_JSON_TABLES: &[&[(&str, RpcHandler)]] = &[
     SETTINGS_RPC_HANDLERS,
     RENDER_RPC_HANDLERS,
 ];
+
+#[cfg(test)]
+macro_rules! rpc_bin_extra_names_table {
+    (@acc $const_name:ident; [$($out:tt)*];) => {
+        const $const_name: &[&str] = &[$($out)*];
+    };
+    (@acc $const_name:ident; [$($out:tt)*];
+        $wait:ident $mutability:ident BinExtra fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty; $($rest:tt)*
+    ) => {
+        rpc_bin_extra_names_table!(@acc $const_name; [$($out)* stringify!($name),]; $($rest)*);
+    };
+    (@acc $const_name:ident; [$($out:tt)*];
+        $wait:ident $mutability:ident $wire:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty; $($rest:tt)*
+    ) => {
+        rpc_bin_extra_names_table!(@acc $const_name; [$($out)*]; $($rest)*);
+    };
+    ($const_name:ident; $($items:tt)*) => {
+        rpc_bin_extra_names_table!(@acc $const_name; []; $($items)*);
+    };
+}
+
+#[cfg(test)]
+macro_rules! main_bin_extra_names { ($($t:tt)*) => { rpc_bin_extra_names_table!(MAIN_BIN_EXTRA_NAMES; $($t)*); }; }
+#[cfg(test)]
+macro_rules! rewind_bin_extra_names { ($($t:tt)*) => { rpc_bin_extra_names_table!(REWIND_BIN_EXTRA_NAMES; $($t)*); }; }
+#[cfg(test)]
+macro_rules! settings_bin_extra_names { ($($t:tt)*) => { rpc_bin_extra_names_table!(SETTINGS_BIN_EXTRA_NAMES; $($t)*); }; }
+#[cfg(test)]
+macro_rules! render_bin_extra_names { ($($t:tt)*) => { rpc_bin_extra_names_table!(RENDER_BIN_EXTRA_NAMES; $($t)*); }; }
+
+#[cfg(test)]
+with_engine_rpc_table!(main_bin_extra_names);
+#[cfg(test)]
+crate::tools::engine_ops::with_rewind_rpc_table!(rewind_bin_extra_names);
+#[cfg(test)]
+crate::catalog::settings_projection::with_settings_rpc_table!(settings_bin_extra_names);
+#[cfg(test)]
+crate::engine::render_projection::with_render_rpc_table!(render_bin_extra_names);
+
+#[cfg(test)]
+pub(crate) fn bin_extra_rpc_method_names() -> Vec<&'static str> {
+    [
+        MAIN_BIN_EXTRA_NAMES,
+        REWIND_BIN_EXTRA_NAMES,
+        SETTINGS_BIN_EXTRA_NAMES,
+        RENDER_BIN_EXTRA_NAMES,
+    ]
+    .into_iter()
+    .flat_map(|t| t.iter().copied())
+    .collect()
+}
 
 #[cfg(test)]
 pub(crate) fn json_rpc_handler_names() -> Vec<&'static str> {

@@ -1211,3 +1211,261 @@ fn reclaim_idle_memory_evicts_writer_and_preserves_reopen_and_clean_shutdown() -
     reopened.shutdown()?;
     Ok(())
 }
+
+/// Concurrent `write`, `try_write_queued`, and `reclaim_idle_memory` loops must record zero
+/// `RuntimeNotInitialized` errors, persist 100% of accepted queued writes, evict cleanly once
+/// idle, and produce a valid `.clean` shutdown sentinel.
+#[test]
+fn concurrent_writes_queued_writes_and_reclaim_lose_zero_writes() -> TestResult {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Barrier};
+
+    let dir = tempdir()?;
+    let db_path = dir.path().join("concurrent_reclaim.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let start = Arc::new(Barrier::new(5));
+    let writers_done = Arc::new(AtomicBool::new(false));
+    let mut sync_handles = Vec::new();
+    for tid in 0..2 {
+        let (st, bar) = (Arc::clone(&storage), Arc::clone(&start));
+        sync_handles.push(std::thread::spawn(move || -> Result<(), String> {
+            bar.wait();
+            for i in 0..40 {
+                st.set_kv_meta(format!("sync_{tid}_{i}"), format!("v_{i}"))
+                    .map_err(|e| format!("sync write failed: {:?}", e.key))?;
+            }
+            Ok(())
+        }));
+    }
+    let mut queued_handles = Vec::new();
+    for tid in 0..2 {
+        let (st, bar) = (Arc::clone(&storage), Arc::clone(&start));
+        queued_handles.push(std::thread::spawn(
+            move || -> Result<Vec<String>, String> {
+                bar.wait();
+                let mut accepted = Vec::new();
+                for i in 0..60 {
+                    let key = format!("queued_{tid}_{i}");
+                    let k_write = key.clone();
+                    let enqueued = st
+                        .try_write_queued("stress_queued", move |conn| {
+                            crate::upsert_kv_meta_on(conn, &k_write, "ok")
+                        })
+                        .map_err(|e| format!("queued write failed: {:?}", e.key))?;
+                    if enqueued {
+                        accepted.push(key);
+                    }
+                }
+                Ok(accepted)
+            },
+        ));
+    }
+    let reclaim_handle = {
+        let (st, bar, done) = (
+            Arc::clone(&storage),
+            Arc::clone(&start),
+            Arc::clone(&writers_done),
+        );
+        std::thread::spawn(move || -> Result<usize, String> {
+            bar.wait();
+            let mut count = 0usize;
+            while !done.load(Ordering::Acquire) {
+                st.reclaim_idle_memory()
+                    .map_err(|e| format!("reclaim failed: {:?}", e.key))?;
+                count += 1;
+            }
+            Ok(count)
+        })
+    };
+    for h in sync_handles {
+        h.join().map_err(|_| "sync thread panicked")??;
+    }
+    let mut accepted_keys = Vec::new();
+    for h in queued_handles {
+        accepted_keys.extend(h.join().map_err(|_| "queued thread panicked")??);
+    }
+    writers_done.store(true, Ordering::Release);
+    let reclaim_runs = reclaim_handle
+        .join()
+        .map_err(|_| "reclaim thread panicked")??;
+    assert!(reclaim_runs > 0);
+    assert_ne!(accepted_keys.len(), 0);
+
+    storage.reclaim_idle_memory()?;
+    assert_eq!(
+        storage.writer_lifecycle_state(),
+        crate::WriterLifecycleState::Pending { conn_open: false }
+    );
+    let mut missing_queued = 0usize;
+    for key in &accepted_keys {
+        if storage.get_kv_meta(key)?.as_deref() != Some("ok") {
+            missing_queued += 1;
+        }
+    }
+    assert_eq!(missing_queued, 0);
+    let mut missing_sync = 0usize;
+    for tid in 0..2 {
+        for i in 0..40 {
+            if storage.get_kv_meta(&format!("sync_{tid}_{i}"))?.as_deref()
+                != Some(format!("v_{i}").as_str())
+            {
+                missing_sync += 1;
+            }
+        }
+    }
+    assert_eq!(missing_sync, 0);
+    storage.shutdown()?;
+    assert!(std::fs::symlink_metadata(clean_shutdown_sentinel_path(&db_path))?.is_file());
+    let reopened = StorageHandle::open(&db_path)?;
+    assert!(reopened.boot_integrity_skipped());
+    reopened.shutdown()?;
+    Ok(())
+}
+
+/// Deterministic barrier proof: a `try_write_queued` task enqueued while `reclaim_idle_memory`
+/// is waiting behind an active write executes before eviction completes.
+#[test]
+fn queued_write_behind_active_write_executes_before_eviction_completes() -> TestResult {
+    use std::sync::{Arc, mpsc};
+
+    let dir = tempdir()?;
+    let db_path = dir.path().join("barrier_evict.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let (entered_tx, entered_rx) = mpsc::sync_channel::<()>(1);
+    let (release_tx, release_rx) = mpsc::sync_channel::<()>(1);
+
+    let barrier_handle = {
+        let st = Arc::clone(&storage);
+        std::thread::spawn(move || {
+            st.hold_write_barrier_for_test(
+                move || {
+                    assert!(entered_tx.send(()).is_ok());
+                },
+                move || {
+                    assert!(release_rx.recv().is_ok());
+                },
+            )
+        })
+    };
+    entered_rx.recv()?;
+
+    let reclaim_handle = {
+        let st = Arc::clone(&storage);
+        std::thread::spawn(move || st.reclaim_idle_memory())
+    };
+    while !storage.writer.is_evict_requested_for_test() {
+        std::thread::yield_now();
+    }
+
+    let accepted = storage.try_write_queued("barrier_queued", |conn| {
+        crate::upsert_kv_meta_on(conn, "queued_before_evict", "persisted")
+    })?;
+    assert!(accepted);
+
+    release_tx.send(())?;
+    barrier_handle.join().map_err(|_| "barrier panicked")??;
+    reclaim_handle.join().map_err(|_| "reclaim panicked")??;
+
+    assert_eq!(
+        storage.writer_lifecycle_state(),
+        crate::WriterLifecycleState::Pending { conn_open: false }
+    );
+    assert_eq!(
+        storage.get_kv_meta("queued_before_evict")?.as_deref(),
+        Some("persisted")
+    );
+    storage.shutdown()?;
+    Ok(())
+}
+
+/// `shutdown_with_clean_marker` under load drains all queued tasks before checkpointing,
+/// transitions to `Stopped` once, and returns `RuntimeNotInitialized` for subsequent writes.
+#[test]
+fn shutdown_under_load_drains_queued_tasks_and_rejects_subsequent_writes() -> TestResult {
+    use std::sync::{Arc, mpsc};
+
+    let dir = tempdir()?;
+    let db_path = dir.path().join("shutdown_under_load.sqlite");
+    let storage = StorageHandle::open(&db_path)?;
+    let (entered_tx, entered_rx) = mpsc::sync_channel::<()>(1);
+    let (release_tx, release_rx) = mpsc::sync_channel::<()>(1);
+
+    let barrier_handle = {
+        let st = Arc::clone(&storage);
+        std::thread::spawn(move || {
+            st.hold_write_barrier_for_test(
+                move || {
+                    assert!(entered_tx.send(()).is_ok());
+                },
+                move || {
+                    assert!(release_rx.recv().is_ok());
+                },
+            )
+        })
+    };
+    entered_rx.recv()?;
+
+    let mut accepted_count = 0usize;
+    for i in 0..16 {
+        let key = format!("drain_{i}");
+        if storage.try_write_queued("shutdown_drain", move |conn| {
+            crate::upsert_kv_meta_on(conn, &key, "drained")
+        })? {
+            accepted_count += 1;
+        }
+    }
+    assert_eq!(accepted_count, 16);
+
+    let shutdown_handle = {
+        let st = Arc::clone(&storage);
+        std::thread::spawn(move || st.shutdown_with_clean_marker(true))
+    };
+    while !storage.writer.is_stopping_for_test() {
+        std::thread::yield_now();
+    }
+
+    let dup_shutdown_err = storage
+        .shutdown_with_clean_marker(true)
+        .err()
+        .ok_or("second shutdown must fail with RuntimeNotInitialized")?;
+    assert_eq!(dup_shutdown_err.key, DiagnosticKey::RuntimeNotInitialized);
+    let queued_during_shutdown = storage
+        .try_write_queued("rejected_during_shutdown", |_| Ok(()))
+        .err()
+        .ok_or("queued write during shutdown must fail")?;
+    assert_eq!(
+        queued_during_shutdown.key,
+        DiagnosticKey::RuntimeNotInitialized
+    );
+
+    release_tx.send(())?;
+    barrier_handle.join().map_err(|_| "barrier panicked")??;
+    shutdown_handle.join().map_err(|_| "shutdown panicked")??;
+
+    assert_eq!(
+        storage.writer_lifecycle_state(),
+        crate::WriterLifecycleState::Stopped
+    );
+    let post_write_err = storage
+        .set_kv_meta("after_stop".to_owned(), "nope".to_owned())
+        .err()
+        .ok_or("sync write after shutdown must fail")?;
+    assert_eq!(post_write_err.key, DiagnosticKey::RuntimeNotInitialized);
+    let post_queued_err = storage
+        .try_write_queued("after_stop_queued", |_| Ok(()))
+        .err()
+        .ok_or("queued write after shutdown must fail")?;
+    assert_eq!(post_queued_err.key, DiagnosticKey::RuntimeNotInitialized);
+
+    let reopened = StorageHandle::open(&db_path)?;
+    assert!(reopened.boot_integrity_skipped());
+    let mut persisted = 0usize;
+    for i in 0..16 {
+        if reopened.get_kv_meta(&format!("drain_{i}"))?.as_deref() == Some("drained") {
+            persisted += 1;
+        }
+    }
+    assert_eq!(persisted, 16);
+    reopened.shutdown()?;
+    Ok(())
+}

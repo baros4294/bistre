@@ -479,12 +479,21 @@ class BranchFoldBannerCard extends StatelessWidget {
       runSpacing: BistreSpacing.s4,
       center: true,
     );
+    final ruleColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final fill = theme.reducedEffects
+        ? theme.bgSurface
+        : theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.54);
     return BistreSpacing.symV(8).pad(
       DecoratedBox(
+        key: const ValueKey<String>('branch_fold_banner'),
         decoration: BoxDecoration(
-          color: theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.50),
+          color: fill,
           border: BorderDirectional(
-            start: BorderSide(color: theme.accentBrass, width: 2),
+            start: BorderSide(color: theme.accentBrass, width: 2.5),
+            top: BorderSide(color: ruleColor),
+            bottom: BorderSide(color: ruleColor),
           ),
         ),
         child: BistreSpacing.steb(14, 10, 12, 10).pad(

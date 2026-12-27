@@ -127,7 +127,6 @@ pub(crate) fn delete_node_in_tx(
     node_id: &str,
     now: i64,
     fts_active: bool,
-    cjk_active: bool,
 ) -> BistreResult<()> {
     let deleted_parents = fetch_node_parents_in_tx(tx, thread_id, node_id)?;
     let primary_parent = deleted_parents.first();
@@ -169,10 +168,10 @@ pub(crate) fn delete_node_in_tx(
         "DELETE FROM dag_refs WHERE thread_id = ?1 AND head_node_id IN (SELECT id FROM doomed_nodes)",
         [thread_id],
     )?;
-    let _deleted = purge_doomed_graph_in_tx(tx, thread_id, fts_active, cjk_active)?;
+    let _deleted = purge_doomed_graph_in_tx(tx, thread_id, fts_active)?;
 
     for node in &outcome.rewritten {
-        insert_dag_node_in_tx(tx, node)?;
+        insert_dag_node_in_tx(tx, node, fts_active)?;
     }
     for dag_ref in &refs_to_restore {
         upsert_dag_ref_in_tx(tx, dag_ref)?;
@@ -216,7 +215,6 @@ pub(crate) fn delete_from_node_in_tx(
     node_id: &str,
     now: i64,
     fts_active: bool,
-    cjk_active: bool,
 ) -> BistreResult<()> {
     let parent_id: Option<String> = query_opt(
         tx,
@@ -253,7 +251,7 @@ pub(crate) fn delete_from_node_in_tx(
     })?;
     let doomed_set: HashSet<&str> = doomed_ids.iter().map(String::as_str).collect();
     remap_kv_refs_in_tx(tx, thread_id, &doomed_set, &HashMap::new())?;
-    let _deleted = purge_doomed_nodes_in_tx(tx, thread_id, fts_active, cjk_active)?;
+    let _deleted = purge_doomed_nodes_in_tx(tx, thread_id, fts_active)?;
     exec_cached(
         tx,
         "UPDATE threads SET active_head_node_id = CASE WHEN ?1 THEN ?2 ELSE active_head_node_id END, updated_at_ms = ?3 WHERE id = ?4",
@@ -268,7 +266,6 @@ pub(crate) fn clear_thread_messages_in_tx(
     thread_id: &str,
     now: i64,
     fts_active: bool,
-    cjk_active: bool,
 ) -> BistreResult<bool> {
     let upd = "UPDATE threads SET active_head_node_id = NULL, updated_at_ms = ?1 WHERE id = ?2";
     if exec_cached(tx, upd, params![now, thread_id])? == 0 {
@@ -282,6 +279,6 @@ pub(crate) fn clear_thread_messages_in_tx(
         [thread_id],
     )?;
     populate_doomed_thread_in_tx(tx, thread_id)?;
-    let deleted = purge_doomed_nodes_in_tx(tx, thread_id, fts_active, cjk_active)?;
+    let deleted = purge_doomed_nodes_in_tx(tx, thread_id, fts_active)?;
     Ok(deleted != 0)
 }

@@ -172,3 +172,40 @@ fn parse_ddg_html_handles_both_attr_orders_unwraps_uddg_and_strips_scripts() {
         })
     );
 }
+
+#[test]
+fn parse_json_hits_handles_results_items_top_array_fallbacks_and_limit() {
+    let from_items = parse_json_hits(
+        r#"{"items":[{"link":" https://a.example ","snippet":" s1 "},{"title":"","url":"https://b.example","description":"d2"},42,{"url":"https://c.example"}]}"#,
+        2,
+    );
+    assert_eq!(
+        from_items,
+        vec![
+            SearchHit {
+                title: "https://a.example".to_owned(),
+                url: "https://a.example".to_owned(),
+                snippet: "s1".to_owned(),
+            },
+            SearchHit {
+                title: "https://b.example".to_owned(),
+                url: "https://b.example".to_owned(),
+                snippet: "d2".to_owned(),
+            },
+        ]
+    );
+
+    let from_array = parse_json_hits(
+        r#"[{"title":" Top ","url":"https://top.example","content":" body "}]"#,
+        5,
+    );
+    assert_eq!(
+        from_array,
+        vec![SearchHit {
+            title: "Top".to_owned(),
+            url: "https://top.example".to_owned(),
+            snippet: "body".to_owned(),
+        }]
+    );
+    assert_eq!(parse_json_hits("not json", 5), Vec::new());
+}

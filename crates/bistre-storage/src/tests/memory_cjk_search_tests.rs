@@ -5,14 +5,17 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, HybridSourceKind, ThreadMode};
+use bistre_protocol::{
+    AppSettings, BistreError, BistreResult, DiagnosticKey, HybridSourceKind, MemoryEntryRecord,
+    ThreadMode,
+};
 use rusqlite::{Connection, params_from_iter};
 use tempfile::tempdir;
 
 use crate::scoped_search::{
     MemoryAccessScope, MemoryFtsIndex, MemoryScopeFilter, build_memory_fts_query,
 };
-use crate::{HybridSearchQuery, StorageHandle, map_sqlite_err};
+use crate::{HybridSearchQuery, SettingsBundleTxInput, StorageHandle, map_sqlite_err};
 
 fn io_err() -> BistreError {
     BistreError::new(DiagnosticKey::StorageIoError)
@@ -303,6 +306,47 @@ fn memory_cjk_write_paths_keep_index_synchronized() -> BistreResult<()> {
     Ok(())
 }
 
+fn trigger_exists(conn: &Connection, name: &str) -> BistreResult<bool> {
+    let exists: i64 = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = ?1)",
+            [name],
+            |r| r.get(0),
+        )
+        .map_err(map_sqlite_err)?;
+    Ok(exists != 0)
+}
+
+fn memory_cjk_secure_delete(conn: &Connection) -> BistreResult<i64> {
+    conn.query_row(
+        "SELECT v FROM memory_entries_fts_cjk_config WHERE k = 'secure-delete'",
+        [],
+        |r| r.get(0),
+    )
+    .map_err(map_sqlite_err)
+}
+
+fn corrupt_memory_cjk_index(store: &StorageHandle) -> BistreResult<()> {
+    store.write_tx(|tx| {
+        tx.execute("DELETE FROM memory_entries_fts_cjk_data WHERE id = 1", [])
+            .map_err(map_sqlite_err)?;
+        Ok(())
+    })
+}
+
+fn mk_memory(scope: &str, scope_id: &str, key: &str, content: &str) -> MemoryEntryRecord {
+    MemoryEntryRecord {
+        id: String::new(),
+        scope: scope.to_owned(),
+        scope_id: scope_id.to_owned(),
+        key: key.to_owned(),
+        content: content.to_owned(),
+        source_thread_id: None,
+        pinned: false,
+        updated_at_ms: 0,
+    }
+}
+
 #[test]
 fn memory_cjk_corrupt_index_falls_back_rebuilds_and_keeps_secure_delete() -> BistreResult<()> {
     let dir = tempdir().map_err(|_| io_err())?;
@@ -345,26 +389,25 @@ fn memory_cjk_corrupt_index_falls_back_rebuilds_and_keeps_secure_delete() -> Bis
         Ok(())
     })?;
 
-    // Corrupt CJK index triggers scan fallback and marks FTS stale.
+    // Corrupt CJK index triggers scan fallback, marks FTS stale, and drops search triggers.
     let hits = store.search_memory_entries("破損復旧", None, None, 10)?;
     assert_eq!(hits.len(), 1);
     assert!(store.shared.fts_stale.load(Ordering::Acquire));
     assert_eq!(store.get_kv_meta("search.fts_stale")?.as_deref(), Some("1"));
+    let r_stale = store.open_reader()?;
+    assert!(!trigger_exists(&r_stale, "memory_entries_ai")?);
+    assert!(!trigger_exists(&r_stale, "nodes_ai")?);
+    drop(r_stale);
     store.shutdown()?;
 
-    // Reopen rebuilds memory_entries_fts_cjk, clears stale flag, and preserves secure-delete = 1.
+    // Reopen rebuilds memory_entries_fts_cjk, clears stale flag, restores triggers, and keeps secure-delete = 1.
     let rebuilt = StorageHandle::open(&db_path)?;
     assert!(!rebuilt.shared.fts_stale.load(Ordering::Acquire));
     assert_eq!(rebuilt.get_kv_meta("search.fts_stale")?, None);
     let r2 = rebuilt.open_reader()?;
-    let sd_after: i64 = r2
-        .query_row(
-            "SELECT v FROM memory_entries_fts_cjk_config WHERE k = 'secure-delete'",
-            [],
-            |r| r.get(0),
-        )
-        .map_err(map_sqlite_err)?;
-    assert_eq!(sd_after, 1);
+    assert!(trigger_exists(&r2, "memory_entries_ai")?);
+    assert!(trigger_exists(&r2, "nodes_ai")?);
+    assert_eq!(memory_cjk_secure_delete(&r2)?, 1);
     let cjk_rows: i64 = r2
         .query_row("SELECT COUNT(*) FROM memory_entries_fts_cjk", [], |r| {
             r.get(0)
@@ -377,6 +420,160 @@ fn memory_cjk_corrupt_index_falls_back_rebuilds_and_keeps_secure_delete() -> Bis
             .len(),
         1
     );
+    Ok(())
+}
+
+fn upsert_mem(
+    store: &StorageHandle,
+    scope: &str,
+    scope_id: &str,
+    key: &str,
+    content: &str,
+    source_thread_id: Option<&str>,
+) -> BistreResult<MemoryEntryRecord> {
+    store.upsert_memory_entry(
+        None,
+        scope.to_owned(),
+        scope_id.to_owned(),
+        key.to_owned(),
+        content.to_owned(),
+        source_thread_id.map(str::to_owned),
+        false,
+    )
+}
+
+#[test]
+fn memory_cjk_corrupt_read_allows_mutations_and_rebuilds() -> BistreResult<()> {
+    let dir = tempdir().map_err(|_| io_err())?;
+    let db_path = dir.path().join("mem_cjk_corrupt_writes.db");
+    let store = StorageHandle::open(&db_path)?;
+    let t1 = store.create_thread(None, "keep", ThreadMode::Act, None, None)?;
+    let t2 = store.create_thread(None, "drop", ThreadMode::Act, None, None)?;
+    upsert_mem(
+        &store,
+        "global",
+        "",
+        "破損検知",
+        "初期メモリ破損検知",
+        Some(&t1.id),
+    )?;
+    upsert_mem(
+        &store,
+        "thread",
+        &t2.id,
+        "削除スレッド",
+        "スレッド削除対象メモリ",
+        Some(&t2.id),
+    )?;
+
+    corrupt_memory_cjk_index(&store)?;
+    assert_eq!(
+        store
+            .search_memory_entries("破損検知", None, None, 10)?
+            .len(),
+        1
+    );
+    let r_stale = store.open_reader()?;
+    assert!(!trigger_exists(&r_stale, "memory_entries_ai")?);
+    assert!(!trigger_exists(&r_stale, "nodes_ai")?);
+    drop(r_stale);
+
+    let latin = upsert_mem(
+        &store,
+        "global",
+        "",
+        "latin_stale",
+        "latin survives",
+        Some(&t1.id),
+    )?;
+    let cjk = upsert_mem(
+        &store,
+        "global",
+        "",
+        "新規漢字",
+        "破損後書込テスト",
+        Some(&t1.id),
+    )?;
+    let scope = MemoryAccessScope::new(&t1.id, None);
+    let scoped_latin = store.upsert_memory_entry_scoped(
+        &scope,
+        mk_memory("thread", &t1.id, "scoped_latin", "scoped english note"),
+    )?;
+    let scoped_cjk = store.upsert_memory_entry_scoped(
+        &scope,
+        mk_memory("thread", &t1.id, "範囲漢字", "範囲限定メモリ"),
+    )?;
+    store.delete_memory_entry(latin.id)?;
+    store.delete_memory_entry_scoped(scoped_cjk.id, &scope)?;
+    store.import_settings_bundle_atomic(SettingsBundleTxInput {
+        settings: AppSettings::default(),
+        kv_sets: Vec::new(),
+        kv_deletes: Vec::new(),
+        assistants: Vec::new(),
+        memories: vec![
+            mk_memory("global", "", "bundle_latin", "imported latin entry"),
+            mk_memory("global", "", "設定取込", "インポート漢字メモリ"),
+        ],
+        cron_jobs: Vec::new(),
+    })?;
+    store.delete_thread(t2.id)?;
+
+    for q in ["破損後書込", "設定取込", "imported"] {
+        assert_eq!(store.search_memory_entries(q, None, None, 10)?.len(), 1);
+    }
+    assert!(!scoped_latin.id.is_empty() && !cjk.id.is_empty());
+    store.shutdown()?;
+
+    let rebuilt = StorageHandle::open(&db_path)?;
+    let r2 = rebuilt.open_reader()?;
+    assert!(!rebuilt.shared.fts_stale.load(Ordering::Acquire));
+    assert_eq!(memory_cjk_secure_delete(&r2)?, 1);
+    assert!(trigger_exists(&r2, "memory_entries_ai")?);
+    assert!(trigger_exists(&r2, "nodes_ai")?);
+    for q in ["破損後書込", "設定取込", "imported"] {
+        assert_eq!(rebuilt.search_memory_entries(q, None, None, 10)?.len(), 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn memory_cjk_corrupt_read_allows_factory_reset_and_rebuilds() -> BistreResult<()> {
+    let dir = tempdir().map_err(|_| io_err())?;
+    let db_path = dir.path().join("mem_cjk_corrupt_reset.db");
+    let store = StorageHandle::open(&db_path)?;
+    store.upsert_memory_entry(
+        None,
+        "global".to_owned(),
+        String::new(),
+        "初期化対象".to_owned(),
+        "リセット前メモリ".to_owned(),
+        None,
+        false,
+    )?;
+
+    corrupt_memory_cjk_index(&store)?;
+    assert_eq!(
+        store
+            .search_memory_entries("初期化対象", None, None, 10)?
+            .len(),
+        1
+    );
+    store.reset_user_settings_tables()?;
+    assert_eq!(store.list_memory_entries(None)?, Vec::new());
+    store.shutdown()?;
+
+    let rebuilt = StorageHandle::open(&db_path)?;
+    let r2 = rebuilt.open_reader()?;
+    assert!(!rebuilt.shared.fts_stale.load(Ordering::Acquire));
+    assert_eq!(memory_cjk_secure_delete(&r2)?, 1);
+    assert!(trigger_exists(&r2, "memory_entries_ai")?);
+    assert!(trigger_exists(&r2, "nodes_ai")?);
+    let cjk_rows: i64 = r2
+        .query_row("SELECT COUNT(*) FROM memory_entries_fts_cjk", [], |r| {
+            r.get(0)
+        })
+        .map_err(map_sqlite_err)?;
+    assert_eq!(cjk_rows, 0);
     Ok(())
 }
 

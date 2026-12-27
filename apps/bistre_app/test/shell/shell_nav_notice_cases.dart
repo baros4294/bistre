@@ -134,7 +134,8 @@ void registerShellNavRailTests() {
             t.view.physicalSize = sz;
             await _navVis(t, s, 'always');
             await tapVisible(t, iconButtonByLabel(s.t(L10nKey.chatNavMap)));
-            final hdr = '${s.t(L10nKey.chatNavMap)} (2/2)';
+            final count = lc == 'ar' ? s.l10n.isolateLtr('(2/2)') : '(2/2)';
+            final hdr = '${s.t(L10nKey.chatNavMap)} $count';
             const gh = 'GitHub - baros4294/bistre';
             expect(_txt(hdr), findsOne);
             expect(find.textContaining(gh), findsNothing);
