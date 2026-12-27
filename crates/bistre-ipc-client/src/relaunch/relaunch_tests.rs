@@ -186,7 +186,7 @@ fn serve_mock_daemon(
         let mut server = opts.create(&ep)?;
         opts.first_pipe_instance(false);
         let task = crate::task_spawn::spawn_erased(async move {
-            let mut conns = tokio::task::JoinSet::new();
+            let mut conns = Vec::new();
             loop {
                 let connected = tokio::select! {
                     biased;
@@ -202,10 +202,18 @@ fn serve_mock_daemon(
                 let conn = std::mem::replace(&mut server, next);
                 let cursors = Arc::clone(&observed_cursors);
                 let subs = Arc::clone(&sub_count);
-                conns.spawn(handle_mock_connection(conn, cursors, subs, drop_first_sub));
+                conns.push(crate::task_spawn::spawn_erased(handle_mock_connection(
+                    conn,
+                    cursors,
+                    subs,
+                    drop_first_sub,
+                )));
             }
             drop(server);
-            conns.shutdown().await;
+            for handle in conns {
+                handle.abort();
+                drop(handle.await);
+            }
         });
         Ok(MockDaemonHandle { stop_tx, task })
     }
