@@ -3,16 +3,14 @@
 use std::path::Path;
 
 use bistre_protocol::{
-    BackgroundTaskStatus, BistreError, ChoicePresentation, ContextMentionKind, DiagnosticKey,
-    EngineEvent, GoalStatus, MoneyMicros, NodeRole, ProviderDialect, RenderBadgeKind,
-    RenderRowAction, RenderRowKind, RenderRowRole, RenderStepKind, RenderTone, RewindFileAction,
-    RewindMode, RpcMutabilityKind, RunStatus, RunStepKind, ServiceTier, SettingId, SettingPlatform,
-    SettingTabId, SpendPurpose, SteeringLane, SubagentControlAction, SubagentInspectMode,
-    SubagentTranscriptIndexRow, ThreadMode, ToolApprovalDecision, ToolRiskTier, TrustPreset,
-    UnattendedPolicy, VaultState, atomic_write_bytes, build_search_snippet, classify_rpc_method,
-    is_loopback_url, normalize_path_lexical, project_node_meta_single_pass,
-    relativize_under_data_dir, resolve_base_url, resolve_endpoint, resolve_under_data_dir,
-    run_machine::RunKind,
+    BackgroundTaskStatus, BistreError, ContextMentionKind, DiagnosticKey, EngineEvent, GoalStatus,
+    MoneyMicros, NodeRole, ProviderDialect, RewindFileAction, RewindMode, RpcMutabilityKind,
+    RunStatus, RunStepKind, ServiceTier, SettingId, SpendPurpose, SteeringLane,
+    SubagentControlAction, SubagentInspectMode, SubagentTranscriptIndexRow, ThreadMode,
+    ToolApprovalDecision, ToolRiskTier, TrustPreset, UnattendedPolicy, VaultState,
+    atomic_write_bytes, build_search_snippet, classify_rpc_method, is_loopback_url,
+    normalize_path_lexical, project_node_meta_single_pass, relativize_under_data_dir,
+    resolve_base_url, resolve_endpoint, resolve_under_data_dir, run_machine::RunKind,
 };
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -226,7 +224,6 @@ fn unit_enums_declare_serde_other() -> TestResult {
     let names: Vec<&str> = enums.iter().map(|(name, _)| name.as_str()).collect();
     let expected = vec![
         "BackgroundTaskStatus",
-        "ChoicePresentation",
         "ContextMentionKind",
         "DiagnosticKey",
         "GoalStatus",
@@ -236,12 +233,6 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "NodeRole",
         "PlanScope",
         "ProviderDialect",
-        "RenderBadgeKind",
-        "RenderRowAction",
-        "RenderRowKind",
-        "RenderRowRole",
-        "RenderStepKind",
-        "RenderTone",
         "RewindFileAction",
         "RewindMode",
         "RollbackAction",
@@ -250,8 +241,6 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "RunStepKind",
         "ServiceTier",
         "SettingId",
-        "SettingPlatform",
-        "SettingTabId",
         "SpendPurpose",
         "SteeringLane",
         "SubagentControlAction",
@@ -341,18 +330,6 @@ fn unknown_variant_enums_decode_fallback() -> TestResult {
         SubagentControlAction::Unknown
     );
     assert_eq!(
-        decode_unknown::<RenderBadgeKind>()?,
-        RenderBadgeKind::Unknown
-    );
-    assert_eq!(
-        decode_unknown::<RenderRowAction>()?,
-        RenderRowAction::Unknown
-    );
-    assert_eq!(decode_unknown::<RenderRowKind>()?, RenderRowKind::Unknown);
-    assert_eq!(decode_unknown::<RenderRowRole>()?, RenderRowRole::Unknown);
-    assert_eq!(decode_unknown::<RenderStepKind>()?, RenderStepKind::Unknown);
-    assert_eq!(decode_unknown::<RenderTone>()?, RenderTone::Unknown);
-    assert_eq!(
         serde_json::from_str::<EngineEvent>(r#"{"kind":"future_event_v99"}"#)?,
         EngineEvent::Unknown
     );
@@ -363,13 +340,7 @@ fn unknown_variant_enums_decode_fallback() -> TestResult {
 
 #[test]
 fn settings_ui_enums_decode_unknown_safely() -> TestResult {
-    assert_eq!(
-        decode_unknown::<ChoicePresentation>()?,
-        ChoicePresentation::Dropdown
-    );
-    assert_eq!(decode_unknown::<SettingPlatform>()?, SettingPlatform::All);
     assert_eq!(decode_unknown::<SettingId>()?, SettingId::Unknown);
-    assert_eq!(decode_unknown::<SettingTabId>()?, SettingTabId::Unknown);
     Ok(())
 }
 
@@ -589,32 +560,6 @@ fn custom_deserialize_protocol_types_round_trip() -> TestResult {
         SystemPowerEvent::AppResumed,
     ] {
         assert_rt(&ev)?;
-    }
-
-    for action in [
-        RenderRowAction::Copy,
-        RenderRowAction::CopyPlain,
-        RenderRowAction::Edit,
-        RenderRowAction::Reply,
-        RenderRowAction::Regenerate,
-        RenderRowAction::RegenerateWithModel,
-        RenderRowAction::Continue,
-        RenderRowAction::Delete,
-        RenderRowAction::BranchSwitch,
-        RenderRowAction::BranchNewChat,
-        RenderRowAction::PinContext,
-        RenderRowAction::PinReply,
-        RenderRowAction::ToggleExclude,
-        RenderRowAction::Translate,
-        RenderRowAction::SaveSkill,
-        RenderRowAction::InspectTurn,
-        RenderRowAction::Speak,
-        RenderRowAction::UnfoldBranch,
-        RenderRowAction::ApprovePlan,
-        RenderRowAction::RevisePlan,
-        RenderRowAction::AnswerQuestion,
-    ] {
-        assert_rt(&action)?;
     }
 
     Ok(())

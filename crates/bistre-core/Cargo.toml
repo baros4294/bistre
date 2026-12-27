@@ -29,6 +29,7 @@ desktop-host = [
 ]
 failpoints = ["bistre-storage/failpoints"]
 heavy-tests = []
+replay-harness = ["bistre-protocol/replay-harness"]
 
 [[test]]
 name = "office_text_alloc"
@@ -81,10 +82,12 @@ tokio = { workspace = true, features = ["net", "io-util"] }
 windows-sys.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
-jni.workspace = true
+jni-sys.workspace = true
 
 [dev-dependencies]
+bistre-core = { path = ".", features = ["replay-harness"] }
 bistre-storage = { workspace = true, features = ["test-support", "failpoints"] }
+jni-sys.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 proptest.workspace = true

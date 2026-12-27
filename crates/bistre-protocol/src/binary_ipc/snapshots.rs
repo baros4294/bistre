@@ -2,8 +2,6 @@
 //! `load_thread_snapshot`, projecting providers and nodes directly from Rust structs
 //! with zero `serde_json::Value` DOM allocation.
 
-use serde::Serialize;
-
 use crate::settings_ui::binary::{read_ui_prefs, write_ui_prefs};
 use crate::{
     AppHealthSnapshot, AppSettings, AssistantRecord, BackgroundTaskRecord, BistreResult,
@@ -33,7 +31,7 @@ use super::{BinReader, BinWriter, decode_err};
 pub const SNAPSHOT_BIN_VERSION: u8 = 4;
 
 /// UI-projected `BootSnapshot` decoded from [`encode_boot_snapshot_ui`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectedBootSnapshot {
     pub health: AppHealthSnapshot,
     pub settings: AppSettings,
@@ -113,7 +111,7 @@ impl ProjectedBootSnapshot {
 }
 
 /// UI-projected `ThreadSnapshot` decoded from [`encode_thread_snapshot_ui`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectedThreadSnapshot {
     pub thread_id: String,
     pub nodes: Vec<ProjectedNodeRecord>,

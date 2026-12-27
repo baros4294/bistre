@@ -53,6 +53,7 @@ pub(crate) async fn dispatch_with_progress(
         args,
         services.now_unix_ms(),
     )?;
+    #[cfg(any(test, feature = "replay-harness"))]
     let result = if let Some(transport) = &services.tool_transport {
         transport
             .execute_tool(call, args, risk, helper.cancel_flag)
@@ -64,6 +65,13 @@ pub(crate) async fn dispatch_with_progress(
         )
         .await
     };
+    #[cfg(not(any(test, feature = "replay-harness")))]
+    let result = dispatch_progress_local(
+        storage, services, catalog, helper, events_tx, thread_id, run_id, node_id, call, risk,
+        args, verified,
+    )
+    .await;
+    #[cfg(any(test, feature = "replay-harness"))]
     record_tool_replay_if_enabled(
         storage,
         services,
@@ -166,6 +174,7 @@ async fn dispatch_goal_complete_with_event(
     Ok(out)
 }
 
+#[cfg(any(test, feature = "replay-harness"))]
 async fn record_tool_replay_if_enabled(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,

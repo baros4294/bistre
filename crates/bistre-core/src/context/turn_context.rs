@@ -83,25 +83,50 @@ pub(crate) struct StreamServices {
     /// Bounded TTL/LRU cache for exact pre-send provider token counts.
     pub(crate) exact_token_cache: bistre_protocol::token_count_wire::ExactTokenCountCache,
     /// Optional deterministic clock seam (`None` in production builds).
+    #[cfg(any(test, feature = "replay-harness"))]
     pub(crate) clock: Option<Arc<dyn crate::run_machine::RuntimeClock>>,
     /// Optional scripted provider stream transport seam (`None` in production builds).
+    #[cfg(any(test, feature = "replay-harness"))]
     pub(crate) stream_transport: Option<Arc<dyn crate::run_machine::ProviderStreamTransport>>,
     /// Optional offline tool execution replay seam (`None` in production builds).
+    #[cfg(any(test, feature = "replay-harness"))]
     pub(crate) tool_transport: Option<Arc<dyn crate::run_machine::ToolExecutionTransport>>,
     /// Optional wire-level record observer capturing exchanges and tool outcomes.
+    #[cfg(any(test, feature = "replay-harness"))]
     pub(crate) replay_recorder:
         Option<Arc<std::sync::Mutex<bistre_protocol::replay::ReplayRecorder>>>,
 }
 
 impl StreamServices {
+    #[cfg(any(test, feature = "replay-harness"))]
     pub(crate) fn now_unix_ms(&self) -> i64 {
-        self.clock
-            .as_ref()
-            .map_or_else(utc_now_unix_ms, |c| c.now_unix_ms())
+        if let Some(clock) = self.clock.as_ref() {
+            return clock.now_unix_ms();
+        }
+        utc_now_unix_ms()
     }
 
+    #[cfg(not(any(test, feature = "replay-harness")))]
+    #[expect(
+        clippy::unused_self,
+        reason = "Matches the replay-harness method signature for callers."
+    )]
+    pub(crate) fn now_unix_ms(&self) -> i64 {
+        utc_now_unix_ms()
+    }
+
+    #[cfg(any(test, feature = "replay-harness"))]
     pub(crate) fn advance_replay_clock(&self, delta_ms: i64) -> bool {
         self.clock.as_ref().is_some_and(|c| c.advance_ms(delta_ms))
+    }
+
+    #[cfg(not(any(test, feature = "replay-harness")))]
+    #[expect(
+        clippy::unused_self,
+        reason = "Matches the replay-harness method signature for callers."
+    )]
+    pub(crate) const fn advance_replay_clock(&self, _delta_ms: i64) -> bool {
+        false
     }
 }
 

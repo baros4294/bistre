@@ -48,7 +48,7 @@ pub use ota::release_cli::run_ota_manifest_cli;
 #[cfg(feature = "desktop-host")]
 pub use platform::desktop_helpers;
 #[cfg(target_os = "android")]
-pub use platform::http_clients::register_android_jvm;
+pub use platform::http_clients::{android_jstring_to_string, register_android_jvm};
 #[doc(hidden)]
 pub use platform::mini_zip;
 pub use platform::{data_wipe, net, process_util, url_parse, vault_key};
@@ -256,6 +256,7 @@ pub struct InProcessEngine {
     /// Bounded TTL/LRU cache for exact pre-send provider token counts.
     exact_token_cache: bistre_protocol::token_count_wire::ExactTokenCountCache,
     /// Optional deterministic replay seams (`None` in production builds).
+    #[cfg(any(test, feature = "replay-harness"))]
     replay: run_machine::replay::ReplayConfig,
     /// Readiness gate for deferred boot housekeeping (awaited before runs/media jobs start).
     boot_housekeeping: engine::engine_queries::BootHousekeepingGate,
@@ -316,10 +317,18 @@ impl InProcessEngine {
         power_backend: Arc<dyn PowerGuardBackend>,
         vault_key: Option<VaultKey>,
     ) -> BistreResult<Arc<Self>> {
-        let replay = run_machine::replay::ReplayConfig::default();
-        Self::open_with_http(data_dir, power_backend, vault_key, None, false, replay)
+        Self::open_with_http(
+            data_dir,
+            power_backend,
+            vault_key,
+            None,
+            false,
+            #[cfg(any(test, feature = "replay-harness"))]
+            run_machine::replay::ReplayConfig::default(),
+        )
     }
 
+    #[cfg(any(test, feature = "replay-harness"))]
     pub(crate) fn open_with_replay(
         data_dir: impl AsRef<Path>,
         power_backend: Arc<dyn PowerGuardBackend>,
@@ -356,7 +365,7 @@ impl InProcessEngine {
         vault_key: Option<VaultKey>,
         preseeded_http: Option<http_clients::HttpClient>,
         fast_test_sync: bool,
-        replay: run_machine::replay::ReplayConfig,
+        #[cfg(any(test, feature = "replay-harness"))] replay: run_machine::replay::ReplayConfig,
     ) -> BistreResult<Arc<Self>> {
         let started = std::time::Instant::now();
         let dir = data_dir.as_ref().to_path_buf();
@@ -416,6 +425,7 @@ impl InProcessEngine {
             tray_config_changed: Arc::new(Notify::new()),
             breakdown_cache: context_breakdown::InvariantBreakdownCache::default(),
             exact_token_cache: bistre_protocol::token_count_wire::ExactTokenCountCache::default(),
+            #[cfg(any(test, feature = "replay-harness"))]
             replay,
             boot_housekeeping,
         });
