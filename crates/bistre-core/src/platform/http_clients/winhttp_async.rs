@@ -53,8 +53,6 @@ struct AsyncOpState {
 unsafe impl Send for AsyncOpState {}
 
 struct AsyncOpContext {
-    _session: Arc<WinHttpHandle>,
-    _conn: WinHttpHandle,
     body: Bytes,
     read_buf: Mutex<Vec<u8>>,
     require_public_ip: bool,
@@ -249,8 +247,14 @@ unsafe extern "system" fn async_status_callback(
 }
 
 /// Async `WinHTTP` request wrapper that cancels in-flight I/O immediately on `Drop`.
+///
+/// `_conn` and `_session` live on this struct (not inside `AsyncOpContext`) so `Drop` closes
+/// the request handle first and releases parent handles on the caller thread, never inside
+/// `WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING` (which would deadlock `WinHttpCloseHandle`).
 pub(super) struct AsyncWinHttpRequest {
     ctx: Arc<AsyncOpContext>,
+    _conn: WinHttpHandle,
+    _session: Arc<WinHttpHandle>,
 }
 
 impl Drop for AsyncWinHttpRequest {
@@ -273,8 +277,6 @@ impl AsyncWinHttpRequest {
     ) -> Result<Self, HttpError> {
         let raw_handle = request.into_raw();
         let ctx = Arc::new(AsyncOpContext {
-            _session: session,
-            _conn: conn,
             body,
             read_buf: Mutex::new(vec![0_u8; READ_BUF_CAP]),
             require_public_ip,
@@ -321,7 +323,11 @@ impl AsyncWinHttpRequest {
             }
             return Err(winhttp_last_error("winhttp_set_callback_failed"));
         }
-        Ok(Self { ctx })
+        Ok(Self {
+            ctx,
+            _conn: conn,
+            _session: session,
+        })
     }
 
     #[expect(

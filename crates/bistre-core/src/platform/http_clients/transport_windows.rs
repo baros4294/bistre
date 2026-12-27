@@ -37,13 +37,15 @@ impl PlatformTransport {
         match async_req.receive_response().await {
             Ok(()) => {
                 let (status, headers) = read_status_and_headers(&async_req)?;
-                let expected_len = expected_body_len(&method, status, &headers);
                 let (body_tx, body_rx) = mpsc::channel(BODY_CHANNEL_CAP);
-                crate::task_spawn::spawn_erased(stream_winhttp_body(
-                    async_req,
-                    body_tx,
-                    expected_len,
-                ));
+                if !is_bodiless_response(&method, status) {
+                    let expected_len = expected_body_len(&headers);
+                    crate::task_spawn::spawn_erased(stream_winhttp_body(
+                        async_req,
+                        body_tx,
+                        expected_len,
+                    ));
+                }
                 Ok(TransportResponse {
                     status,
                     headers,
@@ -116,14 +118,14 @@ fn read_status_and_headers(
     Ok((status, headers))
 }
 
-fn expected_body_len(method: &Method, status: StatusCode, headers: &HeaderMap) -> Option<u64> {
-    if method == Method::HEAD
+fn is_bodiless_response(method: &Method, status: StatusCode) -> bool {
+    method == Method::HEAD
         || status == StatusCode::NO_CONTENT
         || status == StatusCode::NOT_MODIFIED
         || status.is_informational()
-    {
-        return None;
-    }
+}
+
+fn expected_body_len(headers: &HeaderMap) -> Option<u64> {
     let val = headers.get(CONTENT_LENGTH)?;
     match val.to_str() {
         Ok(s) => match s.trim().parse::<u64>() {
