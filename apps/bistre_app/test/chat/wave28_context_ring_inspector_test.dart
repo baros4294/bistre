@@ -108,6 +108,24 @@ void main() {
         );
         expect(text.style?.color, expectedColor);
       }
+
+      // Opening the popover morphs ContextGaugePainter.activeProgress smoothly to 1.0.
+      const openBreakdown = EngineContextBreakdown(
+        categories: [EngineContextCategory(kind: 'messages', tokens: 30000)],
+        totalSent: 30000,
+        limitTokens: 100000,
+      );
+      await pumpThemed(
+        t,
+        const ContextGaugeRing(usage: openBreakdown, limitTokens: 100000),
+      );
+      expect(_ringPainter(t).activeProgress, closeTo(0.0, 0.001));
+      await t.tap(find.byType(ContextGaugeRing));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 48));
+      expect(_ringPainter(t).activeProgress, greaterThan(0.1));
+      await t.pumpAndSettle();
+      expect(_ringPainter(t).activeProgress, closeTo(1.0, 0.001));
     },
   );
 

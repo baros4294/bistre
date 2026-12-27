@@ -93,16 +93,21 @@ class ContextGaugeRing extends StatefulWidget {
 }
 
 class _ContextGaugeRingState extends State<ContextGaugeRing>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final FolioOverlayController _popover = FolioOverlayController();
   final LayerLink _link = LayerLink();
   late final AnimationController _arcController = AnimationController(
     vsync: this,
     duration: BistreMotion.travelling,
   );
+  late final AnimationController _activeController = AnimationController(
+    vsync: this,
+    duration: BistreMotion.micro,
+  );
   late Animation<double> _arcAnimation;
   EngineContextBreakdown? _withDraft;
   int _loadSeq = 0;
+  bool _hovered = false;
 
   double get _targetFraction {
     if (widget.overLimit) return 1.0;
@@ -110,19 +115,37 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
     return _fraction(widget.usage.totalSent, limit);
   }
 
+  double get _targetActive =>
+      _popover.openListenable.value ? 1.0 : (_hovered ? 0.45 : 0.0);
+
+  void _syncActiveMorph() {
+    if (!mounted) return;
+    final target = _targetActive;
+    if (BistreMotion.shouldReduceMotion(context)) {
+      _activeController.value = target;
+      return;
+    }
+    unawaited(_activeController.animateTo(target, curve: Curves.easeOutCubic));
+  }
+
   @override
   void initState() {
     super.initState();
     _arcAnimation = AlwaysStoppedAnimation<double>(_targetFraction);
+    _popover.openListenable.addListener(_syncActiveMorph);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (BistreMotion.shouldReduceMotion(context) &&
-        _arcController.isAnimating) {
-      _arcController.stop();
-      _arcAnimation = AlwaysStoppedAnimation<double>(_targetFraction);
+    if (BistreMotion.shouldReduceMotion(context)) {
+      if (_arcController.isAnimating) {
+        _arcController.stop();
+        _arcAnimation = AlwaysStoppedAnimation<double>(_targetFraction);
+      }
+      if (_activeController.isAnimating) {
+        _activeController.value = _targetActive;
+      }
     }
   }
 
@@ -149,6 +172,8 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
 
   @override
   void dispose() {
+    _popover.openListenable.removeListener(_syncActiveMorph);
+    _activeController.dispose();
     _arcController.dispose();
     super.dispose();
   }
@@ -221,9 +246,17 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
             'used': usedStr,
             'limit': limitStr,
           });
+    final activeAccent = switch (level) {
+      ContextFillLevel.critical => theme.statusErr,
+      ContextFillLevel.caution => theme.statusWarn,
+      ContextFillLevel.calm => theme.accentBrass,
+    };
     final ring = RepaintBoundary(
       child: AnimatedBuilder(
-        animation: _arcAnimation,
+        animation: Listenable.merge(<Listenable>[
+          _arcAnimation,
+          _activeController,
+        ]),
         builder: (_, _) => CustomPaint(
           size: Size.square(widget.size),
           painter: ContextGaugePainter(
@@ -232,6 +265,9 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
             fallbackFill: fallbackFill,
             overLimit: widget.overLimit,
             segments: segments,
+            activeProgress: _activeController.value,
+            level: level,
+            activeAccent: activeAccent,
           ),
         ),
       ),
@@ -260,6 +296,12 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
           message: l10n.t(L10nKey.chatContextOpen),
           child: BistreInteractive(
             onTap: _toggle,
+            onHoverChanged: (v) {
+              if (_hovered != v) {
+                _hovered = v;
+                _syncActiveMorph();
+              }
+            },
             semanticsLabel: label,
             semanticsHint: l10n.t(L10nKey.chatContextOpen),
             expanded: isOpen,
@@ -339,9 +381,9 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
   }
 }
 
-/// Paints the segmented context gauge ring using a recessed track and the canonical category
-/// colors shared with [ContextBreakdownPanel], with crisp antialiased cap geometry and zero
-/// `saveLayer` or blur glow effects.
+/// Paints the segmented context gauge ring using a finer recessed track, pixel-locked
+/// optical stroke weights, radial micro-gaps between multi-category arcs, and a purposeful
+/// center aperture morph for active/open and critical states (zero `saveLayer` or glow).
 class ContextGaugePainter extends CustomPainter {
   const ContextGaugePainter({
     required this.fraction,
@@ -349,29 +391,57 @@ class ContextGaugePainter extends CustomPainter {
     required this.fallbackFill,
     required this.overLimit,
     required this.segments,
+    this.activeProgress = 0.0,
+    this.level = ContextFillLevel.calm,
+    this.activeAccent,
   });
 
-  final double fraction;
+  final double fraction, activeProgress;
   final Color track, fallbackFill;
+  final Color? activeAccent;
   final bool overLimit;
+  final ContextFillLevel level;
   final List<ContextGaugeSegment> segments;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (!size.isFinite || size.isEmpty) return;
-    final stroke = (size.width * 0.165).clamp(2.2, 2.9);
-    final arcRect = (Offset.zero & size).deflate(stroke / 2);
-    final radius = arcRect.width / 2;
-    final paint = Paint()
+    final side = size.shortestSide;
+    final active = activeProgress.clamp(0.0, 1.0);
+    final baseStroke = (side * 0.125).clamp(1.75, 2.5);
+    const activeStrokeDelta = 0.35;
+    final stroke = baseStroke + activeStrokeDelta * active;
+    final trackStroke = (baseStroke * 0.72).clamp(1.4, baseStroke);
+    final center = size.center(Offset.zero);
+    final radius = (side - (baseStroke + activeStrokeDelta)) / 2;
+    if (radius <= 0) return;
+    final arcRect = Rect.fromCircle(center: center, radius: radius);
+
+    final trackPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = trackStroke
+      ..isAntiAlias = true
+      ..color = track;
+    canvas.drawCircle(center, radius, trackPaint);
+
+    final arcPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
       ..isAntiAlias = true;
+    _paintArcs(canvas, center, radius, arcRect, arcPaint);
+    _paintApertureMark(canvas, center, radius, active);
+  }
+
+  void _paintArcs(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    Rect arcRect,
+    Paint paint,
+  ) {
     // Use drawCircle for full 360-degree rings to avoid Impeller/Skia drawArc seam artifacts.
-    void ring(Color c) =>
-        canvas.drawCircle(arcRect.center, radius, paint..color = c);
-    ring(track);
     if (overLimit) {
-      ring(fallbackFill);
+      canvas.drawCircle(center, radius, paint..color = fallbackFill);
       return;
     }
     if (fraction <= 0) return;
@@ -382,27 +452,57 @@ class ContextGaugePainter extends CustomPainter {
     final total = active.fold<int>(0, (sum, s) => sum + s.tokens);
     if (total <= 0) return;
     if (active.length == 1 && vis >= 0.999) {
-      ring(active.first.color);
+      canvas.drawCircle(center, radius, paint..color = active.first.color);
       return;
     }
     paint.strokeCap = active.length == 1 ? StrokeCap.round : StrokeCap.butt;
-    const microGap = 0.022;
+    final gapRad = (1.15 / radius).clamp(0.08, 0.18);
     var start = -math.pi / 2;
-    for (final s in active) {
+    for (var i = 0; i < active.length; i++) {
+      final s = active[i];
       final rawSweep = math.pi * 2 * vis * (s.tokens / total);
       if (rawSweep <= 0) continue;
-      final hasGap = active.length > 1 && rawSweep > microGap * 2.5;
-      final drawSweep = hasGap ? rawSweep - microGap : rawSweep;
+      final needsGap =
+          active.length > 1 && (vis >= 0.98 || i < active.length - 1);
+      final drawSweep = (needsGap && rawSweep > gapRad * 2.0)
+          ? rawSweep - gapRad
+          : rawSweep;
       canvas.drawArc(arcRect, start, drawSweep, false, paint..color = s.color);
       start += rawSweep;
     }
   }
 
+  void _paintApertureMark(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    double active,
+  ) {
+    final isCritical = overLimit || level == ContextFillLevel.critical;
+    final pipStrength = isCritical ? math.max(active, 0.85) : active;
+    if (pipStrength <= 0.01) return;
+    final pipRadius = radius * 0.27 * pipStrength;
+    final baseColor = isCritical
+        ? fallbackFill
+        : (activeAccent ?? fallbackFill);
+    final alpha = isCritical
+        ? baseColor.a
+        : (baseColor.a * (0.35 + 0.65 * pipStrength)).clamp(0.0, 1.0);
+    final dotPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true
+      ..color = baseColor.withValues(alpha: alpha);
+    canvas.drawCircle(center, pipRadius, dotPaint);
+  }
+
   @override
   bool shouldRepaint(ContextGaugePainter old) =>
       old.fraction != fraction ||
+      old.activeProgress != activeProgress ||
       old.track != track ||
       old.fallbackFill != fallbackFill ||
+      old.activeAccent != activeAccent ||
       old.overLimit != overLimit ||
+      old.level != level ||
       !listEquals(old.segments, segments);
 }
