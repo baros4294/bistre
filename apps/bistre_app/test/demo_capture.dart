@@ -561,9 +561,14 @@ Future<void> _recordMobileShowcase(
     l10n.t(L10nKey.settingsAppearancePresetWarmSepia),
   );
   if (themeTrigger.evaluate().isNotEmpty) {
-    await _touchEffect(rec, ptr, tester.getCenter(themeTrigger.first), () async {
-      await _switchThemeCleanly(tester, ctrl, 'night');
-    });
+    await _touchEffect(
+      rec,
+      ptr,
+      tester.getCenter(themeTrigger.first),
+      () async {
+        await _switchThemeCleanly(tester, ctrl, 'night');
+      },
+    );
   } else {
     await _switchThemeCleanly(tester, ctrl, 'night');
   }

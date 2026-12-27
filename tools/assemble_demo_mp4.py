@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Encode and audit 60 fps H.264 MP4 walkthroughs from PNG frame sequences.
+"""Encode and audit true lossless full-range 60 fps H.264 4:4:4 MP4 walkthroughs from PNG frame sequences.
 
 Usage:
-    python3 tools/assemble_demo_mp4.py --frames-dir <dir> --output <file.mp4>
-    python3 tools/assemble_demo_mp4.py --audit-only <file.mp4> --keyframes-dir <dir>
+    python3 tools/assemble_demo_mp4.py --frames-dir <dir> --output <file.mp4> --preset desktop-1080p
+    python3 tools/assemble_demo_mp4.py --audit-only <file.mp4> --preset mobile-1080x2340 --keyframes-dir <dir>
 """
 
 from __future__ import annotations
@@ -19,37 +19,41 @@ from pathlib import Path
 from typing import Any, Sequence
 
 try:
-    from PIL import Image, ImageStat
+    from PIL import Image, ImageChops, ImageStat
 except ImportError:
     Image = None  # type: ignore[assignment]
+    ImageChops = None  # type: ignore[assignment]
     ImageStat = None  # type: ignore[assignment]
 
 MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
-PRIMARY_CRF = 14
-FALLBACK_CRF = 15
+LOSSLESS_CRF = 0
 TARGET_FRAMERATE = 60
 TARGET_FRAMERATE_STR = "60/1"
 BLANK_STDDEV_THRESHOLD = 4.0
+MAX_KEYFRAME_MEAN_RGB_DIFF = 2.0
+MAX_KEYFRAME_MAX_RGB_DIFF = 6
+FULL_RANGE_BT709_VF = "scale=in_range=full:out_color_matrix=bt709:out_range=full"
 
 FRAME_PATTERN = re.compile(r"^frame_(\d{4})\.png$")
 FPS_MODE_PATTERN = re.compile(r"(?:^|\s)-fps_mode(?:[:\s\[]|$)")
 
+ALLOWED_PIX_FMTS: frozenset[str] = frozenset({"yuv444p", "yuvj444p"})
+
 REQUIRED_STREAM_FIELDS: dict[str, Any] = {
     "codec_name": "h264",
-    "profile": "High",
-    "level": 42,
-    "pix_fmt": "yuv420p",
+    "profile": "High 4:4:4 Predictive",
     "avg_frame_rate": TARGET_FRAMERATE_STR,
     "r_frame_rate": TARGET_FRAMERATE_STR,
     "color_space": "bt709",
     "color_primaries": "bt709",
     "color_transfer": "bt709",
-    "color_range": "tv",
+    "color_range": "pc",
 }
 
 RESOLUTION_PRESETS: dict[str, tuple[int, int]] = {
     "desktop-1080p": (1920, 1080),
     "mobile-1080x2340": (1080, 2340),
+    "mobile-1080x1920": (1080, 1920),
 }
 
 
@@ -113,12 +117,12 @@ def build_encode_command(
     frames_dir: Path,
     output_path: Path,
     *,
-    crf: int,
+    crf: int = LOSSLESS_CRF,
     supports_fps_mode: bool,
     start_number: int = 0,
     ffmpeg_bin: str = "ffmpeg",
 ) -> list[str]:
-    """Build the standardized 60 fps H.264 High@L4.2 BT.709 faststart ffmpeg command."""
+    """Build the standardized true lossless full-range 60 fps H.264 4:4:4 faststart command."""
     input_pattern = str(frames_dir / "frame_%04d.png")
     return [
         ffmpeg_bin, "-hide_banner", "-y",
@@ -126,19 +130,17 @@ def build_encode_command(
         "-start_number", str(start_number),
         "-i", input_pattern,
         "-c:v", "libx264",
-        "-profile:v", "high",
-        "-level", "4.2",
-        "-pix_fmt", "yuv420p",
-        *cfr_flags(supports_fps_mode),
-        "-r", str(TARGET_FRAMERATE),
+        "-profile:v", "high444",
+        "-pix_fmt", "yuv444p",
+        "-vf", FULL_RANGE_BT709_VF,
         "-colorspace", "bt709",
         "-color_primaries", "bt709",
         "-color_trc", "bt709",
-        "-color_range", "tv",
+        "-color_range", "pc",
+        *cfr_flags(supports_fps_mode),
+        "-r", str(TARGET_FRAMERATE),
         "-preset", "slow",
         "-crf", str(crf),
-        "-maxrate", "20M",
-        "-bufsize", "40M",
         "-movflags", "+faststart",
         str(output_path),
     ]
@@ -151,47 +153,46 @@ def encode_mp4(
     max_bytes: int = MAX_FILE_SIZE_BYTES,
     ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[int, int]:
-    """Encode frame_%04d.png to MP4 at CRF 14, retrying at CRF 15 if over max_bytes."""
+    """Encode frame_%04d.png to true lossless full-range H.264 4:4:4 MP4 (CRF 0)."""
     start_num, frame_count = discover_frame_sequence(frames_dir)
     supports_fps_mode = detect_fps_mode_support(ffmpeg_bin)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    for crf in (PRIMARY_CRF, FALLBACK_CRF):
-        cmd = build_encode_command(
-            frames_dir, output_path, crf=crf,
-            supports_fps_mode=supports_fps_mode,
-            start_number=start_num, ffmpeg_bin=ffmpeg_bin,
+    cmd = build_encode_command(
+        frames_dir,
+        output_path,
+        crf=LOSSLESS_CRF,
+        supports_fps_mode=supports_fps_mode,
+        start_number=start_num,
+        ffmpeg_bin=ffmpeg_bin,
+    )
+    mode_flag = "-fps_mode cfr" if supports_fps_mode else "-vsync cfr"
+    print(
+        f"Encoding {frame_count} frames from {frames_dir} at lossless CRF {LOSSLESS_CRF} "
+        f"(high444/yuv444p/pc/bt709, {mode_flag})..."
+    )
+    proc = _run_tool(cmd)
+    if proc.returncode != 0:
+        stderr_tail = (proc.stderr or "").strip()[-1000:]
+        raise DemoMp4Error(
+            f"ffmpeg lossless encode failed (exit {proc.returncode}): {stderr_tail}"
         )
-        mode_flag = "-fps_mode cfr" if supports_fps_mode else "-vsync cfr"
-        print(f"Encoding {frame_count} frames from {frames_dir} at CRF {crf} ({mode_flag})...")
-        proc = _run_tool(cmd)
-        if proc.returncode != 0:
-            stderr_tail = (proc.stderr or "").strip()[-1000:]
-            raise DemoMp4Error(
-                f"ffmpeg encode failed at CRF {crf} (exit {proc.returncode}): {stderr_tail}"
-            )
-        if not output_path.is_file():
-            raise DemoMp4Error(f"ffmpeg exited 0 but output file is missing: {output_path}")
+    if not output_path.is_file():
+        raise DemoMp4Error(f"ffmpeg exited 0 but output file is missing: {output_path}")
 
-        size_bytes = output_path.stat().st_size
-        size_mib = size_bytes / (1024 * 1024)
-        if size_bytes <= max_bytes:
-            print(f"Wrote {output_path} ({size_mib:.2f} MiB, {size_bytes:,} bytes, CRF {crf})")
-            return crf, size_bytes
-
-        if crf == PRIMARY_CRF:
-            print(
-                f"Output at CRF {crf} is {size_mib:.2f} MiB ({size_bytes:,} bytes), "
-                f"exceeding {max_bytes / (1024 * 1024):.2f} MiB cap; retrying at CRF {FALLBACK_CRF}..."
-            )
-        else:
-            raise DemoMp4Error(
-                f"Output {output_path} is still {size_mib:.2f} MiB ({size_bytes:,} bytes) "
-                f"at CRF {FALLBACK_CRF}, exceeding cap of {max_bytes:,} bytes "
-                f"({max_bytes / (1024 * 1024):.2f} MiB)"
-            )
-
-    raise DemoMp4Error("Unexpected encoding loop termination")
+    size_bytes = output_path.stat().st_size
+    size_mib = size_bytes / (1024 * 1024)
+    if size_bytes > max_bytes:
+        raise DemoMp4Error(
+            f"Output {output_path} is {size_mib:.2f} MiB ({size_bytes:,} bytes) "
+            f"at lossless CRF {LOSSLESS_CRF}, exceeding cap of {max_bytes:,} bytes "
+            f"({max_bytes / (1024 * 1024):.2f} MiB)"
+        )
+    print(
+        f"Wrote {output_path} ({size_mib:.2f} MiB, {size_bytes:,} bytes, "
+        f"lossless CRF {LOSSLESS_CRF})"
+    )
+    return LOSSLESS_CRF, size_bytes
 
 
 def parse_mp4_top_level_atoms(mp4_path: Path) -> list[tuple[str, int, int]]:
@@ -294,6 +295,12 @@ def validate_ffprobe_metadata(
         if actual != expected:
             violations.append(f"{key}={actual!r} (expected {expected!r})")
 
+    actual_pix_fmt = video_stream.get("pix_fmt")
+    if actual_pix_fmt not in ALLOWED_PIX_FMTS:
+        violations.append(
+            f"pix_fmt={actual_pix_fmt!r} (expected 'yuv444p' or 'yuvj444p')"
+        )
+
     if expected_resolution is not None:
         exp_w, exp_h = expected_resolution
         actual_w = video_stream.get("width")
@@ -352,12 +359,7 @@ def _rgb24_max_stddev(raw_rgb: bytes) -> float:
     return max_std
 
 
-def compute_image_max_stddev(image_path: Path, ffmpeg_bin: str = "ffmpeg") -> float:
-    """Return max RGB channel stddev using Pillow when available, or ffmpeg raw RGB24 fallback."""
-    if Image is not None and ImageStat is not None:
-        with Image.open(image_path) as img:
-            return float(max(ImageStat.Stat(img.convert("RGB")).stddev))
-
+def _decode_rgb24(image_path: Path, ffmpeg_bin: str = "ffmpeg") -> bytes:
     proc = _run_tool(
         [
             ffmpeg_bin, "-hide_banner", "-v", "error", "-i", str(image_path),
@@ -367,8 +369,55 @@ def compute_image_max_stddev(image_path: Path, ffmpeg_bin: str = "ffmpeg") -> fl
     )
     if proc.returncode != 0:
         err = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
-        raise DemoMp4Error(f"Failed to decode keyframe {image_path} via ffmpeg: {err}")
-    return _rgb24_max_stddev(proc.stdout or b"")
+        raise DemoMp4Error(f"Failed to decode image {image_path} via ffmpeg: {err}")
+    return proc.stdout or b""
+
+
+def compute_image_max_stddev(image_path: Path, ffmpeg_bin: str = "ffmpeg") -> float:
+    """Return max RGB channel stddev using Pillow when available, or ffmpeg raw RGB24 fallback."""
+    if Image is not None and ImageStat is not None:
+        with Image.open(image_path) as img:
+            return float(max(ImageStat.Stat(img.convert("RGB")).stddev))
+
+    return _rgb24_max_stddev(_decode_rgb24(image_path, ffmpeg_bin=ffmpeg_bin))
+
+
+def compute_image_rgb_diff(
+    source_path: Path,
+    extracted_path: Path,
+    ffmpeg_bin: str = "ffmpeg",
+) -> tuple[float, int]:
+    """Return (mean_abs_channel_diff, max_abs_channel_diff) between two RGB images."""
+    if Image is not None and ImageChops is not None and ImageStat is not None:
+        with Image.open(source_path) as src_img, Image.open(extracted_path) as ext_img:
+            src_rgb = src_img.convert("RGB")
+            ext_rgb = ext_img.convert("RGB")
+            if src_rgb.size != ext_rgb.size:
+                raise DemoMp4Error(
+                    f"Keyframe size mismatch: {extracted_path.name} is {ext_rgb.size} "
+                    f"vs source {source_path.name} {src_rgb.size}"
+                )
+            diff_img = ImageChops.difference(src_rgb, ext_rgb)
+            stat = ImageStat.Stat(diff_img)
+            mean_diff = float(sum(stat.mean) / len(stat.mean))
+            max_diff = int(max(hi for _, hi in stat.extrema))
+            return mean_diff, max_diff
+
+    src_raw = _decode_rgb24(source_path, ffmpeg_bin=ffmpeg_bin)
+    ext_raw = _decode_rgb24(extracted_path, ffmpeg_bin=ffmpeg_bin)
+    if len(src_raw) != len(ext_raw) or not src_raw:
+        raise DemoMp4Error(
+            f"Keyframe raw RGB size mismatch: {extracted_path.name} ({len(ext_raw)}B) "
+            f"vs source {source_path.name} ({len(src_raw)}B)"
+        )
+    total = 0
+    max_diff = 0
+    for a, b in zip(src_raw, ext_raw):
+        delta = abs(a - b)
+        total += delta
+        if delta > max_diff:
+            max_diff = delta
+    return total / len(src_raw), max_diff
 
 
 def extract_and_audit_keyframes(
@@ -376,12 +425,17 @@ def extract_and_audit_keyframes(
     keyframes_dir: Path,
     total_frames: int,
     *,
+    source_frames_dir: Path | None = None,
     ffmpeg_bin: str = "ffmpeg",
     supports_fps_mode: bool | None = None,
 ) -> list[tuple[str, Path, float]]:
-    """Extract start, mid-transition, and settled PNG keyframes and fail on blank frames."""
+    """Extract start, mid-transition, and settled PNG keyframes, fail on blank frames or color drift."""
     if supports_fps_mode is None:
         supports_fps_mode = detect_fps_mode_support(ffmpeg_bin)
+
+    start_num = 0
+    if source_frames_dir is not None:
+        start_num, _ = discover_frame_sequence(source_frames_dir)
 
     keyframes_dir.mkdir(parents=True, exist_ok=True)
     for old in keyframes_dir.glob("keyframe_*.png"):
@@ -389,6 +443,7 @@ def extract_and_audit_keyframes(
 
     results: list[tuple[str, Path, float]] = []
     blank_frames: list[tuple[str, Path, float]] = []
+    color_drifts: list[str] = []
 
     for label, frame_idx in keyframe_indices(total_frames):
         out_path = keyframes_dir / f"keyframe_{label}.png"
@@ -409,12 +464,34 @@ def extract_and_audit_keyframes(
         if stddev < BLANK_STDDEV_THRESHOLD:
             blank_frames.append((label, out_path, stddev))
 
+        if source_frames_dir is not None:
+            source_png = source_frames_dir / f"frame_{start_num + frame_idx:04d}.png"
+            if source_png.is_file():
+                mean_diff, max_diff = compute_image_rgb_diff(
+                    source_png, out_path, ffmpeg_bin=ffmpeg_bin
+                )
+                if (
+                    mean_diff > MAX_KEYFRAME_MEAN_RGB_DIFF
+                    or max_diff > MAX_KEYFRAME_MAX_RGB_DIFF
+                ):
+                    color_drifts.append(
+                        f"{label} ({out_path.name} vs {source_png.name}: "
+                        f"mean_rgb_diff={mean_diff:.2f}, max_rgb_diff={max_diff})"
+                    )
+
     if blank_frames:
         details = ", ".join(
             f"{label} ({path.name}, stddev={std:.2f})" for label, path, std in blank_frames
         )
         raise DemoMp4Error(
             f"FAIL-CLOSED: detected blank keyframe(s) below stddev {BLANK_STDDEV_THRESHOLD}: {details}"
+        )
+
+    if color_drifts:
+        raise DemoMp4Error(
+            "FAIL-CLOSED: keyframe color fidelity check failed "
+            f"(limits: mean<={MAX_KEYFRAME_MEAN_RGB_DIFF}, max<={MAX_KEYFRAME_MAX_RGB_DIFF}): "
+            + "; ".join(color_drifts)
         )
 
     print(
@@ -428,12 +505,13 @@ def audit_mp4(
     mp4_path: Path,
     *,
     keyframes_dir: Path | None = None,
+    source_frames_dir: Path | None = None,
     max_bytes: int = MAX_FILE_SIZE_BYTES,
     expected_resolution: tuple[int, int] | None = None,
     ffmpeg_bin: str = "ffmpeg",
     ffprobe_bin: str = "ffprobe",
 ) -> dict[str, Any]:
-    """Run full ffprobe, MP4 faststart atom, size-cap, and optional keyframe audit."""
+    """Run full ffprobe, MP4 faststart atom, size-cap, and optional keyframe/color-fidelity audit."""
     if not mp4_path.is_file():
         raise DemoMp4Error(f"MP4 file does not exist: {mp4_path}")
 
@@ -455,7 +533,11 @@ def audit_mp4(
     if keyframes_dir is not None:
         total_frames = estimate_frame_count(video_stream, fmt)
         keyframe_results = extract_and_audit_keyframes(
-            mp4_path, keyframes_dir, total_frames, ffmpeg_bin=ffmpeg_bin
+            mp4_path,
+            keyframes_dir,
+            total_frames,
+            source_frames_dir=source_frames_dir,
+            ffmpeg_bin=ffmpeg_bin,
         )
 
     res_tag = (
@@ -466,7 +548,7 @@ def audit_mp4(
     print(
         f"Audit PASS: {mp4_path} | "
         f"{res_tag}"
-        f"{video_stream.get('codec_name')} {video_stream.get('profile')}@L{video_stream.get('level')} | "
+        f"{video_stream.get('codec_name')} {video_stream.get('profile')} | "
         f"{video_stream.get('pix_fmt')} | CFR {video_stream.get('avg_frame_rate')} | "
         f"BT.709 ({video_stream.get('color_space')}/{video_stream.get('color_range')}) | "
         f"faststart moov@{moov_offset}<mdat@{mdat_offset} | "
@@ -487,7 +569,7 @@ def audit_mp4(
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Encode and audit 60 fps H.264 High@L4.2 BT.709 MP4 walkthroughs."
+        description="Encode and audit true lossless full-range 60 fps H.264 4:4:4 BT.709 MP4 walkthroughs."
     )
     parser.add_argument(
         "--frames-dir", type=Path, default=Path("apps/bistre_app/build/demo_frames"),
@@ -504,6 +586,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--keyframes-dir", type=Path, default=None,
         help="Extract start, mid-transition, and settled PNG keyframes and check for blank frames.",
+    )
+    parser.add_argument(
+        "--source-frames-dir", type=Path, default=None,
+        help="Optional source PNG directory to verify keyframe color fidelity during --audit-only.",
     )
     parser.add_argument(
         "--preset",
@@ -528,9 +614,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.audit_only is not None:
             audit_mp4(
-                args.audit_only, keyframes_dir=args.keyframes_dir,
-                max_bytes=args.max_bytes, expected_resolution=expected_resolution,
-                ffmpeg_bin=args.ffmpeg, ffprobe_bin=args.ffprobe,
+                args.audit_only,
+                keyframes_dir=args.keyframes_dir,
+                source_frames_dir=args.source_frames_dir,
+                max_bytes=args.max_bytes,
+                expected_resolution=expected_resolution,
+                ffmpeg_bin=args.ffmpeg,
+                ffprobe_bin=args.ffprobe,
             )
             return 0
 
@@ -539,9 +629,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_bytes=args.max_bytes, ffmpeg_bin=args.ffmpeg,
         )
         audit_mp4(
-            args.output, keyframes_dir=args.keyframes_dir,
-            max_bytes=args.max_bytes, expected_resolution=expected_resolution,
-            ffmpeg_bin=args.ffmpeg, ffprobe_bin=args.ffprobe,
+            args.output,
+            keyframes_dir=args.keyframes_dir,
+            source_frames_dir=args.frames_dir,
+            max_bytes=args.max_bytes,
+            expected_resolution=expected_resolution,
+            ffmpeg_bin=args.ffmpeg,
+            ffprobe_bin=args.ffprobe,
         )
         return 0
     except DemoMp4Error as exc:
