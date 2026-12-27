@@ -1,18 +1,22 @@
-import 'dart:math' as math;
-
-import 'package:flutter/rendering.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/display_frame.dart';
-import '../../../design/layout/label_control_layout.dart'
-    show BistreMultiChildRenderBox, MultiChildBoxParentData;
 import '../../../design/layout/line_selection.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/controller/live_turn_notifier.dart' show LiveTurn;
 import '../feed/search_highlight_spans.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
+import 'code_wrap_scope.dart';
 import 'markdown_code_card.dart';
+import 'streaming_block_stack.dart';
+import 'streaming_code_block_view.dart';
 import 'streaming_markdown_tracker.dart';
+
+export 'streaming_block_stack.dart'
+    show RenderStreamingBlockStack, StreamingBlockStack;
 
 /// Callback that renders a single projected [DisplayBlock] within a folio body.
 typedef MarkdownBlockBuilder = Widget? Function(
@@ -34,6 +38,7 @@ Widget buildMarkdownRopeCodeCard(
   required ValueChanged<String> onCopyCode,
   required void Function(String code, String language)? onSaveCode,
   required bool foldCodeBlocks,
+  StreamingCodeSpanCache? initialSpanCache,
 }) => RepaintBoundary(
   key: key,
   child: Semantics(
@@ -49,12 +54,13 @@ Widget buildMarkdownRopeCodeCard(
       onSave: onSaveCode,
       startFolded: foldCodeBlocks,
       isOpen: block.isOpen,
+      initialSpanCache: initialSpanCache,
     ),
   ),
 );
 
-/// Incremental streaming Markdown renderer backed by [StreamingMarkdownTracker]
-/// and committed prefix widget caching.
+/// Incremental streaming Markdown renderer backed by [StreamingMarkdownTracker],
+/// an immutable committed-prefix slot, and an isolated live-tail slot.
 class MarkdownStreamingBody extends StatefulWidget {
   const MarkdownStreamingBody({
     super.key,
@@ -62,6 +68,7 @@ class MarkdownStreamingBody extends StatefulWidget {
     required this.streamRope,
     required this.streamId,
     required this.streamVersion,
+    this.liveTurnListenable,
     required this.baseStyle,
     required this.gap,
     required this.compact,
@@ -76,6 +83,7 @@ class MarkdownStreamingBody extends StatefulWidget {
   final LiveTextRope? streamRope;
   final Object? streamId;
   final int streamVersion;
+  final ValueListenable<LiveTurn?>? liveTurnListenable;
   final TextStyle baseStyle;
   final double gap;
   final bool compact;
@@ -92,13 +100,149 @@ class MarkdownStreamingBody extends StatefulWidget {
 class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
   final StreamingMarkdownTracker _tracker = StreamingMarkdownTracker();
   final List<Widget> _committedWidgets = <Widget>[];
+  final ValueNotifier<int> _committedRevision = ValueNotifier<int>(0);
+  final ValueNotifier<int> _tailRevision = ValueNotifier<int>(0);
+  final Map<int, StreamingCodeSpanCache> _spanCaches =
+      <int, StreamingCodeSpanCache>{};
+  final Set<int> _promotedBlocks = <int>{};
+
   int _builtCommittedCount = 0;
   Object? _committedVisualKey;
+  TextScaler? _committedScaler;
+  Widget? _cachedCommittedSlot;
+  bool _pendingReset = false;
+
+  LiveTextRope? _activeRope;
+  String _activeMarkdown = '';
+  Object? _activeStreamId;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncSourceFromPropsOrListenable(notify: false);
+    widget.liveTurnListenable?.addListener(_onLiveTurnTick);
+  }
+
+  @override
+  void didUpdateWidget(covariant MarkdownStreamingBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.liveTurnListenable != widget.liveTurnListenable) {
+      oldWidget.liveTurnListenable?.removeListener(_onLiveTurnTick);
+      widget.liveTurnListenable?.addListener(_onLiveTurnTick);
+    }
+    _syncSourceFromPropsOrListenable(notify: true);
+  }
 
   @override
   void dispose() {
+    widget.liveTurnListenable?.removeListener(_onLiveTurnTick);
+    _committedRevision.dispose();
+    _tailRevision.dispose();
+    _spanCaches.clear();
+    _promotedBlocks.clear();
     _tracker.dispose();
     super.dispose();
+  }
+
+  void _onLiveTurnTick() => _syncSourceFromPropsOrListenable(notify: true);
+
+  void _syncSourceFromPropsOrListenable({required bool notify}) {
+    final turn = widget.liveTurnListenable?.value;
+    final rope = turn != null ? turn.textRope : widget.streamRope;
+    final markdown = turn != null
+        ? (turn.textRope == null ? turn.text : '')
+        : widget.markdown;
+    final streamId = turn != null ? turn.nodeId : widget.streamId;
+
+    final wasEmpty = _tracker.isEmpty;
+    final prevDir = _tracker.contentDir;
+    final prevCommitted = _tracker.committedCount;
+
+    _activeRope = rope;
+    _activeMarkdown = markdown;
+    _activeStreamId = streamId;
+
+    final didReset = _tracker.sync(
+      streamId: streamId,
+      rope: rope,
+      markdown: markdown,
+    );
+    if (didReset) {
+      _pendingReset = true;
+      _spanCaches.clear();
+      _promotedBlocks.clear();
+    }
+    if (!notify) return;
+
+    if (didReset ||
+        wasEmpty != _tracker.isEmpty ||
+        prevDir != _tracker.contentDir) {
+      if (mounted) setState(() {});
+      return;
+    }
+    if (_tracker.committedCount != prevCommitted) {
+      _committedRevision.value++;
+    }
+    _tailRevision.value++;
+  }
+
+  void _promoteCodeBlock(int index) {
+    if (_promotedBlocks.add(index)) {
+      _tailRevision.value++;
+    }
+  }
+
+  String _openCodeHeaderLabel(
+    BistreLocalizationController? l10n,
+    String language,
+    TextDirection dir,
+  ) {
+    if (language.isEmpty) {
+      return l10n?.t(L10nKey.modeCode) ?? 'Code';
+    }
+    final isRtlLocale = l10n?.textDirection == TextDirection.rtl;
+    if ((dir == TextDirection.rtl || isRtlLocale) && l10n != null) {
+      return l10n.isolateLtr(language);
+    }
+    return language;
+  }
+
+  Widget _buildOpenCodeSurface(
+    BuildContext context,
+    BistreLocalizationController? l10n,
+    CodeDisplayBlock block, {
+    required int index,
+    required Key key,
+  }) {
+    final wrapScope = CodeWrapScope.maybeOf(context);
+    final wrap = wrapScope?.wrapByDefault ?? false;
+    final cache = _spanCaches.putIfAbsent(index, StreamingCodeSpanCache.new);
+    final rope = block.isRopeBacked ? _activeRope : null;
+    final sourceText = block.isRopeBacked
+        ? (rope == null ? _activeMarkdown : '')
+        : block.code;
+    final codeStart = block.isRopeBacked ? block.codeStartUtf16 : 0;
+    final codeEnd = block.isRopeBacked ? block.codeEndUtf16 : block.code.length;
+    return RepaintBoundary(
+      key: key,
+      child: StreamingCodeBlockView(
+        language: block.language,
+        icon: codeLanguageIcon(block.language),
+        headerLabel: _openCodeHeaderLabel(
+          l10n,
+          block.language,
+          Directionality.of(context),
+        ),
+        sourceRope: rope,
+        sourceText: sourceText,
+        codeStart: codeStart,
+        codeEnd: codeEnd,
+        wrap: wrap,
+        folded: widget.foldCodeBlocks,
+        onPromote: () => _promoteCodeBlock(index),
+        spanCache: cache,
+      ),
+    );
   }
 
   Widget? _buildStreamingBlock(
@@ -106,18 +250,30 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
     BistreThemeData theme,
     BistreLocalizationController? l10n,
     DisplayBlock block, {
+    required int index,
     required Key key,
   }) {
     if (block is CodeDisplayBlock) {
+      if (block.isOpen && !_promotedBlocks.contains(index)) {
+        return _buildOpenCodeSurface(
+          context,
+          l10n,
+          block,
+          index: index,
+          key: key,
+        );
+      }
+      final spanCache = _spanCaches[index];
       return block.isRopeBacked
           ? buildMarkdownRopeCodeCard(
               block,
               key: key,
-              streamRope: widget.streamRope,
-              markdown: widget.markdown,
+              streamRope: _activeRope,
+              markdown: _activeMarkdown,
               onCopyCode: widget.onCopyCode,
               onSaveCode: widget.onSaveCode,
               foldCodeBlocks: widget.foldCodeBlocks,
+              initialSpanCache: spanCache,
             )
           : RepaintBoundary(
               key: key,
@@ -130,6 +286,7 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
                   onSave: widget.onSaveCode,
                   startFolded: widget.foldCodeBlocks,
                   isOpen: block.isOpen,
+                  initialSpanCache: spanCache,
                 ),
               ),
             );
@@ -150,46 +307,6 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
           );
   }
 
-  void _syncCommittedPrefix(
-    BuildContext innerContext,
-    BistreThemeData theme,
-    BistreLocalizationController? l10n,
-    TextDirection contentDir, {
-    required bool didReset,
-  }) {
-    final hasSearch = SearchHighlightScope.maybeOf(innerContext) != null;
-    final visualKey = (
-      theme,
-      l10n?.activeLocale,
-      widget.compact,
-      widget.renderMath,
-      widget.foldCodeBlocks,
-      contentDir,
-      widget.onSaveCode != null,
-    );
-    final committedCount = _tracker.committedCount;
-    if (didReset ||
-        hasSearch ||
-        _committedVisualKey != visualKey ||
-        committedCount < _builtCommittedCount) {
-      _committedWidgets.clear();
-      _builtCommittedCount = 0;
-      _committedVisualKey = hasSearch ? null : visualKey;
-    }
-    final blocks = _tracker.blocks;
-    for (var i = _builtCommittedCount; i < committedCount; i++) {
-      _appendStreamingBlockWidget(
-        _committedWidgets,
-        innerContext,
-        theme,
-        l10n,
-        blocks[i],
-        index: i,
-      );
-    }
-    _builtCommittedCount = committedCount;
-  }
-
   void _appendStreamingBlockWidget(
     List<Widget> target,
     BuildContext innerContext,
@@ -207,6 +324,7 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
       theme,
       l10n,
       block,
+      index: index,
       key: blockKey,
     );
     if (w == null) return;
@@ -215,232 +333,143 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
         SizedBox(key: ValueKey<String>('gap:$index'), height: widget.gap),
       );
     }
-    target.add(_StreamingBlockSlot(key: blockKey, child: w));
+    target.add(StreamingBlockSlot(key: blockKey, child: w));
+  }
+
+  Widget _buildCommittedSlot(
+    BuildContext innerContext,
+    BistreThemeData theme,
+    BistreLocalizationController? l10n,
+    TextDirection contentDir,
+    TextScaler textScaler,
+  ) {
+    final hasSearch = SearchHighlightScope.maybeOf(innerContext) != null;
+    final visualKey = (
+      theme,
+      l10n?.activeLocale,
+      widget.compact,
+      widget.renderMath,
+      widget.foldCodeBlocks,
+      contentDir,
+      widget.onSaveCode != null,
+      _activeStreamId,
+    );
+    final committedCount = _tracker.committedCount;
+    final mustReset =
+        _pendingReset ||
+        hasSearch ||
+        _committedVisualKey != visualKey ||
+        committedCount < _builtCommittedCount;
+    _pendingReset = false;
+    var changed = mustReset || _cachedCommittedSlot == null;
+    if (mustReset) {
+      _committedWidgets.clear();
+      _builtCommittedCount = 0;
+      _committedVisualKey = hasSearch ? null : visualKey;
+    }
+    if (committedCount > _builtCommittedCount) {
+      final blocks = _tracker.blocks;
+      for (var i = _builtCommittedCount; i < committedCount; i++) {
+        _appendStreamingBlockWidget(
+          _committedWidgets,
+          innerContext,
+          theme,
+          l10n,
+          blocks[i],
+          index: i,
+        );
+      }
+      _builtCommittedCount = committedCount;
+      changed = true;
+    }
+    if (_committedScaler != textScaler) {
+      _committedScaler = textScaler;
+      changed = true;
+    }
+    if (changed) {
+      _cachedCommittedSlot = _committedWidgets.isEmpty
+          ? const SizedBox.shrink()
+          : LineSelection(
+              appendOrder: true,
+              slotOrder: 0,
+              child: StreamingBlockStack(
+                committedChildCount: _committedWidgets.length,
+                textScaler: textScaler,
+                children: List<Widget>.unmodifiable(_committedWidgets),
+              ),
+            );
+    }
+    return _cachedCommittedSlot!;
+  }
+
+  Widget _buildLiveTailSlot(
+    BuildContext innerContext,
+    BistreThemeData theme,
+    BistreLocalizationController? l10n,
+  ) {
+    final blocks = _tracker.blocks;
+    final committedCount = _tracker.committedCount;
+    if (committedCount >= blocks.length) return const SizedBox.shrink();
+    final tailChildren = <Widget>[];
+    for (var i = committedCount; i < blocks.length; i++) {
+      _appendStreamingBlockWidget(
+        tailChildren,
+        innerContext,
+        theme,
+        l10n,
+        blocks[i],
+        index: i,
+        leadingGap: i == committedCount && committedCount > 0,
+      );
+    }
+    if (tailChildren.isEmpty) return const SizedBox.shrink();
+    return LineSelection(
+      appendOrder: true,
+      slotOrder: 1,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: tailChildren,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_tracker.isEmpty) return const SizedBox.shrink();
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.maybeOf(context);
-    final didReset = _tracker.sync(
-      streamId: widget.streamId,
-      rope: widget.streamRope,
-      markdown: widget.markdown,
-    );
-    if (_tracker.isEmpty) return const SizedBox.shrink();
     final contentDir = _tracker.contentDir ?? Directionality.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
     return RepaintBoundary(
       child: Directionality(
         textDirection: contentDir,
-        child: Builder(
-          builder: (innerContext) {
-            _syncCommittedPrefix(
-              innerContext,
-              theme,
-              l10n,
-              contentDir,
-              didReset: didReset,
-            );
-            final blocks = _tracker.blocks;
-            final children = List<Widget>.of(_committedWidgets);
-            for (var i = _tracker.committedCount; i < blocks.length; i++) {
-              _appendStreamingBlockWidget(
-                children,
-                innerContext,
-                theme,
-                l10n,
-                blocks[i],
-                index: i,
-              );
-            }
-            if (children.isEmpty) return const SizedBox.shrink();
-            return LineSelection(
-              key: ValueKey<String?>(l10n?.activeLocale),
-              appendOrder: true,
-              child: StreamingBlockStack(
-                committedChildCount: _committedWidgets.length,
-                textScaler: textScaler,
-                streamVersion: widget.streamVersion,
-                children: children,
+        child: LineSelection(
+          key: ValueKey<String?>(l10n?.activeLocale),
+          appendOrder: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              ValueListenableBuilder<int>(
+                valueListenable: _committedRevision,
+                builder: (innerContext, _, _) => _buildCommittedSlot(
+                  innerContext,
+                  theme,
+                  l10n,
+                  contentDir,
+                  textScaler,
+                ),
               ),
-            );
-          },
+              ValueListenableBuilder<int>(
+                valueListenable: _tailRevision,
+                builder: (innerContext, _, _) =>
+                    _buildLiveTailSlot(innerContext, theme, l10n),
+              ),
+            ],
+          ),
         ),
       ),
     );
-  }
-}
-
-/// Unified vertical block stack keeping committed and live tail blocks under one
-/// parent so fence close never reparents `FencedCodeCard` and steady-state layout
-/// resumes from the cached committed prefix height in O(1).
-class StreamingBlockStack extends MultiChildRenderObjectWidget {
-  const StreamingBlockStack({
-    super.key,
-    required this.committedChildCount,
-    required this.textScaler,
-    required this.streamVersion,
-    required super.children,
-  });
-
-  final int committedChildCount;
-  final TextScaler textScaler;
-  final int streamVersion;
-
-  @override
-  RenderStreamingBlockStack createRenderObject(BuildContext context) =>
-      RenderStreamingBlockStack(
-        committedChildCount: committedChildCount,
-        textScaler: textScaler,
-        streamVersion: streamVersion,
-      );
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    RenderStreamingBlockStack renderObject,
-  ) => renderObject.update(committedChildCount, textScaler, streamVersion);
-}
-
-/// Tracks layout invalidations on an individual block child so
-/// [RenderStreamingBlockStack] invalidates its cached prefix only when a
-/// committed prefix child itself marks needs layout.
-class _StreamingBlockSlot extends SingleChildRenderObjectWidget {
-  const _StreamingBlockSlot({super.key, required super.child});
-
-  @override
-  _RenderStreamingBlockSlot createRenderObject(BuildContext context) =>
-      _RenderStreamingBlockSlot();
-}
-
-class _RenderStreamingBlockSlot extends RenderProxyBox {
-  @override
-  void markNeedsLayout() {
-    if (parent case final RenderStreamingBlockStack stack) {
-      stack.markChildDirty(this);
-    }
-    super.markNeedsLayout();
-  }
-}
-
-class _StreamingBlockParentData extends MultiChildBoxParentData {
-  int childIndex = -1;
-}
-
-/// Prefix-caching [BistreMultiChildRenderBox] for [MarkdownStreamingBody].
-class RenderStreamingBlockStack extends BistreMultiChildRenderBox {
-  RenderStreamingBlockStack({
-    required int committedChildCount,
-    required TextScaler textScaler,
-    required int streamVersion,
-  }) : _committedChildCount = committedChildCount,
-       _textScaler = textScaler,
-       _streamVersion = streamVersion;
-
-  int _committedChildCount;
-  TextScaler _textScaler;
-  int _streamVersion;
-  bool _prefixDirty = false;
-  BoxConstraints? _lastChildConstraints;
-  int _cachedPrefixCount = 0;
-  RenderBox? _lastPrefixChild;
-  double _cachedPrefixHeight = 0.0;
-  double _cachedPrefixMaxWidth = 0.0;
-
-  @visibleForTesting
-  int debugLastLaidOutChildCount = 0;
-
-  @override
-  void setupParentData(RenderBox child) {
-    if (child.parentData is! _StreamingBlockParentData) {
-      child.parentData = _StreamingBlockParentData();
-    }
-  }
-
-  void markChildDirty(RenderBox child) {
-    final idx = (child.parentData as _StreamingBlockParentData?)?.childIndex;
-    if (idx != null && idx >= 0 && idx < _cachedPrefixCount) {
-      _prefixDirty = true;
-    }
-  }
-
-  void update(
-    int committedChildCount,
-    TextScaler textScaler,
-    int streamVersion,
-  ) {
-    if (committedChildCount < _cachedPrefixCount || _textScaler != textScaler) {
-      _invalidatePrefix();
-    }
-    final changed =
-        _committedChildCount != committedChildCount ||
-        _textScaler != textScaler ||
-        _streamVersion != streamVersion;
-    _committedChildCount = committedChildCount;
-    _textScaler = textScaler;
-    _streamVersion = streamVersion;
-    if (changed) markNeedsLayout();
-  }
-
-  void _invalidatePrefix() {
-    _cachedPrefixCount = 0;
-    _lastPrefixChild = null;
-    _cachedPrefixHeight = _cachedPrefixMaxWidth = 0.0;
-    _prefixDirty = false;
-  }
-
-  @override
-  void remove(RenderBox child) {
-    _invalidatePrefix();
-    super.remove(child);
-  }
-
-  @override
-  void move(RenderBox child, {RenderBox? after}) {
-    _invalidatePrefix();
-    super.move(child, after: after);
-  }
-
-  @override
-  void performLayout() {
-    final childConstraints = constraints.hasBoundedWidth
-        ? BoxConstraints.tightFor(width: constraints.maxWidth)
-        : BoxConstraints(maxWidth: constraints.maxWidth);
-    final canResume =
-        !_prefixDirty &&
-        _lastChildConstraints == childConstraints &&
-        _cachedPrefixCount > 0 &&
-        _cachedPrefixCount <= _committedChildCount &&
-        _lastPrefixChild != null &&
-        _lastPrefixChild!.parent == this;
-    if (!canResume) _invalidatePrefix();
-    _prefixDirty = false;
-
-    var child = canResume ? childAfter(_lastPrefixChild!) : firstChild;
-    var index = _cachedPrefixCount;
-    var y = _cachedPrefixHeight;
-    var maxW = _cachedPrefixMaxWidth;
-    var laidOut = 0;
-    while (child != null) {
-      child.layout(childConstraints, parentUsesSize: true);
-      final pd = child.parentData! as _StreamingBlockParentData;
-      pd.offset = Offset(0.0, y);
-      pd.childIndex = index;
-      y += child.size.height;
-      maxW = math.max(maxW, child.size.width);
-      index++;
-      laidOut++;
-      if (index == _committedChildCount) {
-        _cachedPrefixCount = index;
-        _lastPrefixChild = child;
-        _cachedPrefixHeight = y;
-        _cachedPrefixMaxWidth = maxW;
-      }
-      child = childAfter(child);
-    }
-    _lastChildConstraints = childConstraints;
-    debugLastLaidOutChildCount = laidOut;
-    size = constraints.constrain(Size(maxW, y));
   }
 }
