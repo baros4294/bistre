@@ -1458,13 +1458,6 @@
         }
       }
     },
-    "chat.context_estimate_hint": {
-      "message": "Counted on this device, after any shortening.",
-      "context": "Footnote of the context breakdown popover",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
-    },
     "chat.context_gauge.of_limit": {
       "message": "{used} of {limit} tokens used",
       "context": "Screen-reader label of the composer token gauge (conversation limit known)",

@@ -1458,13 +1458,6 @@
         }
       }
     },
-    "chat.context_estimate_hint": {
-      "message": "يُحسب على هذا الجهاز بعد أي اختصار.",
-      "context": "Footnote of the context breakdown popover",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
-    },
     "chat.context_gauge.of_limit": {
       "message": "تم استخدام {used} من {limit} رمز",
       "context": "Screen-reader label of the composer token gauge (conversation limit known)",

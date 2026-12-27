@@ -171,7 +171,6 @@ enum L10nKey {
   chatContextRowSemantics,
   chatContextSessionCost,
   chatContextToolOnDemand,
-  chatContextEstimateHint,
   chatContextGaugeOfLimit,
   chatContextGaugeShort,
   chatContextGaugeUsed,
