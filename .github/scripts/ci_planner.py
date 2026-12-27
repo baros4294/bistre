@@ -675,6 +675,21 @@ def transitive_reverse_crates(start: Set[str], rev: Dict[str, Set[str]]) -> Set[
     return closure
 
 
+def is_windows_rust_file(path: str) -> bool:
+    if not (path.startswith("crates/") and path.endswith(".rs")):
+        return False
+    if "/windows/" in path:
+        return True
+    name = pathlib.PurePosixPath(path).name.lower()
+    return (
+        "_windows" in name
+        or name.startswith("windows_")
+        or name == "windows.rs"
+        or "winhttp" in name
+        or "win32" in name
+    )
+
+
 def is_guarded_doc(path: str) -> bool:
     return path in (
         "README.md",
@@ -829,6 +844,7 @@ def plan_single_pr(
     has_desktop_windows = False
     has_android = False
     has_direct_android_edit = False
+    has_direct_windows_rust_edit = False
     has_guard_lint = False
     has_dart_guard = False
     has_rust_full_workspace = flags["touches_lockfile"]
@@ -896,6 +912,9 @@ def plan_single_pr(
         ):
             has_rust_linux = True
             has_guard_lint = True
+        if is_windows_rust_file(f):
+            has_rust_windows = True
+            has_direct_windows_rust_edit = True
         if (
             f.startswith("crates/bistre-ffi/")
             or f.startswith("apps/bistre_app/lib/bridge/")
@@ -983,11 +1002,11 @@ def plan_single_pr(
     if has_android:
         selected_jobs_set.add("android-arm64-16kb")
     if not is_main_commit:
-        excluded = (
-            PR_EXCLUDED_JOBS - {"android-arm64-16kb"}
-            if has_direct_android_edit
-            else PR_EXCLUDED_JOBS
-        )
+        excluded = set(PR_EXCLUDED_JOBS)
+        if has_direct_android_edit:
+            excluded.discard("android-arm64-16kb")
+        if has_direct_windows_rust_edit:
+            excluded.discard("rust-windows")
         selected_jobs_set.difference_update(excluded)
     if not selected_jobs_set and files:
         selected_jobs_set.add("guard-and-lint")

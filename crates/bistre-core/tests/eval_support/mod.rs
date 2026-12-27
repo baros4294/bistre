@@ -315,6 +315,40 @@ impl ReplayEnv {
 
 /// Spawns a local loopback MCP server that rejects `2026` `server/discover` (HTTP 404)
 /// and fails over to `2025-11-25` session negotiation (`initialize`, `tools/list`, `tools/call`).
+async fn read_http_request(sock: &mut tokio::net::TcpStream) -> String {
+    let mut buf = Vec::with_capacity(4096);
+    let mut chunk = [0_u8; 4096];
+    let mut header_end: Option<usize> = None;
+    let mut declared_len: usize = 0;
+    while let Ok(n) = sock.read(&mut chunk).await {
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(chunk.get(..n).unwrap_or_default());
+        if header_end.is_none()
+            && let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n")
+        {
+            header_end = Some(pos + 4);
+            let head = String::from_utf8_lossy(buf.get(..pos).unwrap_or_default());
+            declared_len = head
+                .lines()
+                .filter_map(|l| l.split_once(':'))
+                .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+                .and_then(|(_, v)| match v.trim().parse::<usize>() {
+                    Ok(len) => Some(len),
+                    Err(_) => None,
+                })
+                .unwrap_or(0);
+        }
+        if let Some(body_start) = header_end
+            && buf.len().saturating_sub(body_start) >= declared_len
+        {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
 pub(crate) async fn spawn_mcp_failover_server(
     remote_tool: String,
     result_text: String,
@@ -327,9 +361,7 @@ pub(crate) async fn spawn_mcp_failover_server(
             let Ok((mut sock, _)) = listener.accept().await else {
                 break;
             };
-            let mut buf = [0_u8; 8192];
-            let n = sock.read(&mut buf).await.unwrap_or(0);
-            let req = String::from_utf8_lossy(buf.get(..n).unwrap_or(&[]));
+            let req = read_http_request(&mut sock).await;
             let (status, body) = if req.contains("server/discover") {
                 ("404 Not Found", r#"{"error":"not_supported"}"#.to_owned())
             } else if req.contains("notifications/initialized") {
@@ -402,9 +434,7 @@ pub(crate) async fn spawn_blocking_mcp_server(
             let Ok((mut sock, _)) = listener.accept().await else {
                 break;
             };
-            let mut buf = [0_u8; 8192];
-            let n = sock.read(&mut buf).await.unwrap_or(0);
-            let req = String::from_utf8_lossy(buf.get(..n).unwrap_or(&[]));
+            let req = read_http_request(&mut sock).await;
             let (status, body) = if req.contains("server/discover") {
                 ("404 Not Found", r#"{"error":"not_supported"}"#.to_owned())
             } else if req.contains("notifications/initialized") {
