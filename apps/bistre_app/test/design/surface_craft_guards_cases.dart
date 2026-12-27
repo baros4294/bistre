@@ -53,7 +53,7 @@ void registerSurfaceCraftGuards() {
         expect(find.text(shell.t(L10nKey.chatEmptyIntro)), findsNothing);
         if (size.width >= 1200) {
           final rect = tester.getRect(card);
-          expect(rect.width, lessThanOrEqualTo(620.5));
+          expect(rect.width, inInclusiveRange(760.0, 960.5));
         }
         expect(tester.takeException(), isNull);
         await shell.dispose();

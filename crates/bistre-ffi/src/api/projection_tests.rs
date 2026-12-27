@@ -2,16 +2,69 @@
 //! and pre-attached startup event buffering.
 
 use bistre_protocol::{
-    BinaryRpcPayload, BistreError, DiagnosticKey, NodeRecord, NodeRole, StreamChunk,
-    encode_projected_nodes,
+    AGENT_RUN_PARTIAL_TEXT_MAX_CHARS, AGENT_RUN_PARTIAL_THINKING_MAX_CHARS, AgentRunRecord,
+    BinaryRpcPayload, BistreError, DiagnosticKey, EngineEvent, MoneyMicros, NodeRecord, NodeRole,
+    ProviderDialect, ProviderProfile, RunStatus, SequencedEngineEvent, StreamChunk, ThreadMode,
+    UnattendedPolicy, decode_projected_agent_run, decode_projected_agent_runs,
+    decode_projected_nodes, decode_projected_providers, encode_projected_agent_run,
+    encode_projected_agent_runs, encode_projected_nodes, encode_projected_providers,
 };
 use serde_json::{Value, json};
 
 use crate::api::{
-    EventFrame, buffer_deltas_with, buffer_thinking_with, flush_pending_with, project_node_json,
-    project_ui_response, provider_presets_json,
+    EventFrame, buffer_deltas_with, buffer_thinking_with, flush_pending_with, provider_presets_json,
 };
 use crate::state::ffi_err;
+
+fn sample_provider(id: &str, dialect: ProviderDialect, base_url: &str) -> ProviderProfile {
+    ProviderProfile {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        dialect,
+        base_url: base_url.to_owned(),
+        default_model: "test-chat-model".to_owned(),
+        key_hint: String::new(),
+        has_api_key: false,
+        is_enabled: true,
+        is_builtin: false,
+        use_server_state_cache: false,
+        icon_slug: String::new(),
+        custom_icon_path: String::new(),
+        created_at_ms: 1,
+        updated_at_ms: 2,
+    }
+}
+
+fn sample_agent_run(id: &str, text: String, thinking: String) -> AgentRunRecord {
+    AgentRunRecord {
+        id: id.to_owned(),
+        thread_id: "t-1".to_owned(),
+        parent_run_id: Some("parent-1".to_owned()),
+        root_node_id: Some("n-1".to_owned()),
+        mode: ThreadMode::Act,
+        status: RunStatus::Running,
+        step_index: 3,
+        max_steps: 20,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: Some("/tmp/wt".to_owned()),
+        retry_after_ms: Some(1_700_000_005_000),
+        last_heartbeat_ms: 1_700_000_001_000,
+        partial_text_buffer: text,
+        partial_thinking_buffer: thinking,
+        cost_micros: MoneyMicros::from_micros(12_345),
+        error_key: None,
+        created_at_ms: 1_700_000_000_000,
+        updated_at_ms: 1_700_000_002_000,
+        spawn_depth: 1,
+        sub_run_id: Some("sub-1".to_owned()),
+        worktree_owner: Some("worker".to_owned()),
+        held_by: None,
+        stop_reason: None,
+        base_commit_sha: Some("abc123".to_owned()),
+        conflict_diff: None,
+        profile_name: Some("default".to_owned()),
+    }
+}
 
 #[test]
 fn provider_presets_json_and_provider_projection_expose_curated_policy()
@@ -40,33 +93,37 @@ fn provider_presets_json_and_provider_projection_expose_curated_policy()
         Some("http://127.0.0.1:1234/v1")
     );
 
-    let mut providers = json!([
-        {"id": "ds", "dialect": "custom_openai", "base_url": "https://api.deepseek.com/v1"},
-        {"id": "gq", "dialect": "custom_openai", "base_url": "https://api.groq.com/openai/v1"},
-        {"id": "ol", "dialect": "custom_openai", "base_url": "http://127.0.0.1:11434/v1"}
-    ]);
-    project_ui_response("list_providers", &mut providers);
+    let providers = vec![
+        sample_provider(
+            "ds",
+            ProviderDialect::CustomOpenAi,
+            "https://api.deepseek.com/v1",
+        ),
+        sample_provider(
+            "gq",
+            ProviderDialect::Unknown,
+            "https://api.groq.com/openai/v1",
+        ),
+        sample_provider(
+            "ol",
+            ProviderDialect::CustomOpenAi,
+            "http://127.0.0.1:11434/v1",
+        ),
+    ];
+    let wire = encode_projected_providers(&providers)?;
+    let projected = decode_projected_providers(&wire)?;
+    assert_eq!(projected.len(), 3);
     assert_eq!(
-        providers
-            .pointer("/0/requires_api_key")
-            .and_then(Value::as_bool),
-        Some(true)
+        projected.first().map(|p| (p.dialect, p.requires_api_key)),
+        Some((ProviderDialect::CustomOpenAi, true))
     );
     assert_eq!(
-        providers
-            .pointer("/1/requires_api_key")
-            .and_then(Value::as_bool),
-        Some(true)
+        projected.get(1).map(|p| (p.dialect, p.requires_api_key)),
+        Some((ProviderDialect::CustomOpenAi, true))
     );
     assert_eq!(
-        providers
-            .pointer("/2/requires_api_key")
-            .and_then(Value::as_bool),
-        Some(false)
-    );
-    assert_eq!(
-        providers.pointer("/2/is_local").and_then(Value::as_bool),
-        Some(true)
+        projected.get(2).map(|p| (p.is_local, p.requires_api_key)),
+        Some((true, false))
     );
     Ok(())
 }
@@ -87,85 +144,60 @@ fn ffi_err_preserves_key_and_detail() {
 }
 
 #[test]
-fn project_ui_response_projects_nodes_and_boot_snapshot_without_leaking_hidden_keys() {
-    let node_payload = json!({
-        "id": "n-1",
-        "provider_meta_json": json!({
-            "model_id": "test-chat-model",
-            "interrupted": true,
-            "truncated": false,
-            "reasoning_blocks": [{"kind": "plain_reasoning", "text": "secret"}],
-            "attachments": [{
-                "id": "a1",
-                "name": "doc.md",
-                "mime_type": "text/markdown",
-                "blob_rel_path": "attachments/doc.md",
-                "size_bytes": 128,
-                "blake3_hex": "deadbeef"
-            }]
-        }).to_string()
-    });
-    let mut single = node_payload.clone();
-    project_node_json(&mut single);
-    assert_eq!(
-        single.get("interrupted").and_then(Value::as_bool),
-        Some(true)
-    );
-    assert_eq!(
-        single.get("truncated").and_then(Value::as_bool),
-        Some(false)
-    );
-    assert_eq!(
-        single
-            .get("attachments")
-            .and_then(Value::as_array)
-            .map(Vec::len),
-        Some(1)
-    );
-    let slim = single
-        .get("provider_meta_json")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    assert!(slim.contains("test-chat-model") && !slim.contains("reasoning_blocks"));
-
-    let mut boot = json!({
-        "providers": [{"id": "openai", "dialect": "open_ai", "base_url": "https://api.openai.com/v1"}],
-        "active_nodes": [node_payload],
-    });
-    project_ui_response("boot_snapshot", &mut boot);
-    assert_eq!(
-        boot.pointer("/providers/0/requires_api_key")
-            .and_then(Value::as_bool),
-        Some(true)
-    );
-    assert_eq!(
-        boot.pointer("/active_nodes/0/interrupted")
-            .and_then(Value::as_bool),
-        Some(true)
-    );
-    let boot_slim = boot
-        .pointer("/active_nodes/0/provider_meta_json")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    assert!(!boot_slim.contains("reasoning_blocks"));
-
-    let mut thread_snap = json!({
-        "nodes": [single.clone()],
-        "pinned_nodes": [{
-            "id": "n-2",
-            "provider_meta_json": json!({
-                "model_id": "test-chat-model",
-                "reasoning_blocks": [{"kind": "plain_reasoning", "text": "secret"}]
-            }).to_string()
+fn binary_node_projection_preserves_fields_without_leaking_hidden_keys()
+-> Result<(), Box<dyn std::error::Error>> {
+    let raw_meta = json!({
+        "model_id": "test-chat-model",
+        "interrupted": true,
+        "truncated": false,
+        "reasoning_blocks": [{"kind": "plain_reasoning", "text": "secret"}],
+        "attachments": [{
+            "id": "a1",
+            "name": "doc.md",
+            "mime_type": "text/markdown",
+            "blob_rel_path": "attachments/doc.md",
+            "size_bytes": 128,
+            "blake3_hex": "deadbeef"
+        }],
+        "context_attachments": [{
+            "kind": "file",
+            "target": "src/lib.rs",
+            "label": "lib.rs",
+            "content": "pub fn ok() {}",
+            "truncated": true,
+            "ok": true
         }]
-    });
-    assert!(crate::api::needs_ui_projection("load_thread_snapshot"));
-    project_ui_response("load_thread_snapshot", &mut thread_snap);
-    let pinned_slim = thread_snap
-        .pointer("/pinned_nodes/0/provider_meta_json")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    assert!(pinned_slim.contains("test-chat-model") && !pinned_slim.contains("reasoning_blocks"));
+    })
+    .to_string();
+    let nodes = vec![NodeRecord {
+        id: "n-1".to_owned(),
+        thread_id: "t-1".to_owned(),
+        parent_id: Some("n-0".to_owned()),
+        role: NodeRole::Assistant,
+        content: "hello".to_owned(),
+        provider_meta_json: Some(raw_meta),
+        created_at_ms: 1_700_000_000_000,
+    }];
+    let mut wire = Vec::new();
+    encode_projected_nodes(&nodes, &mut wire)?;
+    let decoded = decode_projected_nodes(&wire)?;
+    let first = decoded.first().ok_or("expected projected node")?;
+    assert!(first.interrupted);
+    assert!(!first.truncated);
+    assert_eq!(first.attachments.len(), 1);
+    assert_eq!(first.context_chips.len(), 1);
+    let slim = first.provider_meta_json.as_deref().unwrap_or_default();
+    assert!(slim.contains("test-chat-model"));
+    assert!(!slim.contains("reasoning_blocks"));
+    assert!(!slim.contains("context_attachments"));
+    assert_eq!(
+        BinaryRpcPayload::ProjectedNodesBytes(wire)
+            .to_json_string()
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("rpc_bin_required".to_owned())
+    );
+    Ok(())
 }
 
 #[test]
@@ -245,10 +277,10 @@ fn delta_batch_delivers_all_chunks_for_same_node_and_mixed_nodes() {
 
 #[test]
 fn pre_attached_event_receiver_buffers_early_events_and_signals_lag_on_overflow() {
-    let (tx, mut rx) = tokio::sync::broadcast::channel::<bistre_protocol::EngineEvent>(4);
+    let (tx, mut rx) = tokio::sync::broadcast::channel::<EngineEvent>(4);
     for idx in 0..3_u32 {
         assert!(
-            tx.send(bistre_protocol::EngineEvent::DraftSaved {
+            tx.send(EngineEvent::DraftSaved {
                 thread_id: format!("t-{idx}"),
                 updated_at_ms: i64::from(idx),
             })
@@ -256,14 +288,14 @@ fn pre_attached_event_receiver_buffers_early_events_and_signals_lag_on_overflow(
         );
     }
     let mut ids = Vec::new();
-    while let Ok(bistre_protocol::EngineEvent::DraftSaved { thread_id, .. }) = rx.try_recv() {
+    while let Ok(EngineEvent::DraftSaved { thread_id, .. }) = rx.try_recv() {
         ids.push(thread_id);
     }
     assert_eq!(ids, vec!["t-0", "t-1", "t-2"]);
 
     for idx in 0..10_u32 {
         assert!(
-            tx.send(bistre_protocol::EngineEvent::DraftSaved {
+            tx.send(EngineEvent::DraftSaved {
                 thread_id: format!("overflow-{idx}"),
                 updated_at_ms: i64::from(idx),
             })
@@ -279,10 +311,10 @@ fn pre_attached_event_receiver_buffers_early_events_and_signals_lag_on_overflow(
 #[test]
 fn encode_event_frame_emits_envelope_fields_distinct_from_subagent_mailbox_seq()
 -> Result<(), Box<dyn std::error::Error>> {
-    let frame = crate::api::encode_event_frame(bistre_protocol::SequencedEngineEvent {
+    let frame = crate::api::encode_event_frame(SequencedEngineEvent {
         daemon_epoch: Some(99),
         event_seq: Some(250),
-        event: bistre_protocol::EngineEvent::SubagentMailboxUpdated {
+        event: EngineEvent::SubagentMailboxUpdated {
             thread_id: "t1".to_owned(),
             sub_run_id: "sub-a".to_owned(),
             seq: 4,
@@ -305,34 +337,38 @@ fn encode_event_frame_emits_envelope_fields_distinct_from_subagent_mailbox_seq()
 }
 
 #[test]
-fn needs_ui_projection_partitions_projected_and_passthrough_methods() {
-    for projected in [
-        "boot_snapshot",
-        "append_node",
-        "list_nodes",
-        "list_providers",
-        "create_provider",
-        "list_agent_runs",
-        "resolve_indeterminate_run",
-    ] {
-        assert!(
-            crate::api::needs_ui_projection(projected),
-            "{projected} must require UI projection"
-        );
-    }
-    for passthrough in [
-        "health",
-        "list_threads",
-        "load_settings",
-        "get_draft",
-        "get_wallet_summary",
-        "list_assistants",
-    ] {
-        assert!(
-            !crate::api::needs_ui_projection(passthrough),
-            "{passthrough} must bypass Value DOM projection"
-        );
-    }
+fn projected_agent_run_binary_codec_clips_buffers_on_utf8_boundaries()
+-> Result<(), Box<dyn std::error::Error>> {
+    let long_text = "é".repeat(AGENT_RUN_PARTIAL_TEXT_MAX_CHARS + 50);
+    let long_thinking = "日".repeat(AGENT_RUN_PARTIAL_THINKING_MAX_CHARS + 40);
+    let run = sample_agent_run("run-1", long_text, long_thinking);
+
+    let single_wire = encode_projected_agent_run(&run)?;
+    let decoded_single = decode_projected_agent_run(&single_wire)?;
+    assert_eq!(decoded_single.id, "run-1");
+    assert_eq!(
+        decoded_single.partial_text_buffer.chars().count(),
+        AGENT_RUN_PARTIAL_TEXT_MAX_CHARS
+    );
+    assert_eq!(
+        decoded_single.partial_thinking_buffer.chars().count(),
+        AGENT_RUN_PARTIAL_THINKING_MAX_CHARS
+    );
+    assert_eq!(decoded_single.cost_micros, MoneyMicros::from_micros(12_345));
+    assert_eq!(decoded_single.status, RunStatus::Running);
+
+    let list_wire = encode_projected_agent_runs(&[run])?;
+    let decoded_list = decode_projected_agent_runs(&list_wire)?;
+    assert_eq!(decoded_list.len(), 1);
+    assert_eq!(decoded_list.first(), Some(&decoded_single));
+    assert_eq!(
+        BinaryRpcPayload::AgentRunsBytes(list_wire)
+            .to_json_string()
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("rpc_bin_required".to_owned())
+    );
+    Ok(())
 }
 
 #[test]
@@ -386,27 +422,41 @@ fn thinking_deltas_coalesce_and_flush_on_kind_switch() {
 }
 
 #[test]
-fn projected_nodes_bytes_to_json_matches_value_dom_projection()
+fn encode_event_frame_clips_run_state_changed_buffers_without_value_dom()
 -> Result<(), Box<dyn std::error::Error>> {
-    let nodes = vec![NodeRecord {
-        id: "n-1".to_owned(),
-        thread_id: "t-1".to_owned(),
-        parent_id: Some("n-0".to_owned()),
-        role: NodeRole::Assistant,
-        content: "hello".to_owned(),
-        provider_meta_json: Some(
-            r#"{"interrupted":true,"truncated":false,"attachments":[{"name":"a.txt","mime_type":"text/plain","size_bytes":12,"blob_rel_path":"blobs/a"}]}"#.to_owned(),
-        ),
-        created_at_ms: 1_700_000_000_000,
-    }];
-    let mut bytes = Vec::new();
-    encode_projected_nodes(&nodes, &mut bytes)?;
-    let direct_json = BinaryRpcPayload::ProjectedNodesBytes(bytes).to_json_string()?;
-    let direct_val: Value = serde_json::from_str(&direct_json)?;
-
-    let mut dom_val = serde_json::to_value(&nodes)?;
-    project_ui_response("list_nodes", &mut dom_val);
-    assert_eq!(direct_val, dom_val);
+    let run = sample_agent_run(
+        "run-evt",
+        "a".repeat(AGENT_RUN_PARTIAL_TEXT_MAX_CHARS + 64),
+        "b".repeat(AGENT_RUN_PARTIAL_THINKING_MAX_CHARS + 32),
+    );
+    let frame = crate::api::encode_event_frame(SequencedEngineEvent {
+        daemon_epoch: Some(42),
+        event_seq: Some(100),
+        event: EngineEvent::RunStateChanged { run },
+    })
+    .ok_or("expected JSON event frame for RunStateChanged")?;
+    assert_eq!(frame.kind, 2);
+    let parsed: Value = serde_json::from_str(&frame.text)?;
+    assert_eq!(
+        parsed.get("kind").and_then(Value::as_str),
+        Some("run_state_changed")
+    );
+    assert_eq!(parsed.get("event_seq").and_then(Value::as_u64), Some(100));
+    assert_eq!(parsed.get("daemon_epoch").and_then(Value::as_u64), Some(42));
+    assert_eq!(
+        parsed
+            .pointer("/run/partial_text_buffer")
+            .and_then(Value::as_str)
+            .map(|s| s.chars().count()),
+        Some(AGENT_RUN_PARTIAL_TEXT_MAX_CHARS)
+    );
+    assert_eq!(
+        parsed
+            .pointer("/run/partial_thinking_buffer")
+            .and_then(Value::as_str)
+            .map(|s| s.chars().count()),
+        Some(AGENT_RUN_PARTIAL_THINKING_MAX_CHARS)
+    );
     Ok(())
 }
 

@@ -16,7 +16,6 @@ use crate::state::{
 mod action_stream;
 mod display_frame;
 mod event_bin;
-mod projection;
 pub mod runtime_handler;
 mod shell_state;
 mod stream;
@@ -28,9 +27,6 @@ pub use display_frame::{
     stream_projector_create, stream_projector_destroy, stream_projector_push_bin,
     stream_projector_reset,
 };
-#[cfg(test)]
-pub(crate) use projection::project_node_json;
-pub(crate) use projection::{needs_ui_projection, project_agent_run_json, project_ui_response};
 pub(crate) use shell_state::{
     hydrate_shell_reducers_projected_boot, hydrate_shell_reducers_projected_thread,
     hydrate_shell_reducers_runs, hydrate_shell_reducers_settings,
