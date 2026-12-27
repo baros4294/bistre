@@ -5,6 +5,7 @@ import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/folio_passage_item.dart';
@@ -651,9 +652,22 @@ void main() {
           ),
         );
         expect(btn.focusNode?.hasPrimaryFocus, isTrue);
-        final border = armedDecoration(key).border! as Border;
-        expect(border.top.color, BistreThemeData.warmSepia.accentBrass);
-        expect(border.top.width, 2);
+        final dec = armedDecoration(key);
+        final border = dec.border! as Border;
+        expect(border.top.width, 1);
+        final shadows = dec.boxShadow ?? const <BoxShadow>[];
+        expect(
+          shadows.any(
+            (s) => s.color == focusRingColor(BistreThemeData.warmSepia),
+          ),
+          isTrue,
+        );
+        expect(
+          shadows.any(
+            (s) => s.color == dualFocusHaloColor(BistreThemeData.warmSepia),
+          ),
+          isTrue,
+        );
 
         await t.sendKeyDownEvent(LogicalKeyboardKey.escape);
         await t.sendKeyUpEvent(LogicalKeyboardKey.escape);

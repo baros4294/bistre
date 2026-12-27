@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/folio_loading_shimmer.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -296,18 +297,22 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                 SettingsRubricRow(
                   rubricKey: const Key('diagnostic_log_rubric'),
                   rubricColor: theme.accentBrass,
-                  child: SingleChildScrollView(
-                    child: Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: BistreSelectableRegion(
-                        child: InkText(
-                          _logText,
-                          role: InkTextRole.codeBlock,
-                          color: theme.inkSecondary,
-                        ),
-                      ),
-                    ),
-                  ).constrain(maxHeight: 240),
+                  child: _loading && _logText.isEmpty
+                      ? FolioLoadingShimmer(
+                          reduceMotionOverride: ctrl.reduceMotionOverride,
+                        )
+                      : SingleChildScrollView(
+                          child: Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: BistreSelectableRegion(
+                              child: InkText(
+                                _logText,
+                                role: InkTextRole.codeBlock,
+                                color: theme.inkSecondary,
+                              ),
+                            ),
+                          ),
+                        ).constrain(maxHeight: 240),
                 ),
                 const FolioDivider(),
                 bistreWrap([

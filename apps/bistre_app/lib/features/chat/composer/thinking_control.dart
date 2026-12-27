@@ -261,6 +261,21 @@ class _ThinkingDepthBarsState extends State<_ThinkingDepthBars>
   late List<double> _to = _from;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_anim.isAnimating &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        )) {
+      _from = _to;
+      _anim
+        ..stop()
+        ..value = 1.0;
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant _ThinkingDepthBars oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (normalizeThinkingValue(oldWidget.value) ==
