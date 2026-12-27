@@ -373,7 +373,8 @@ void main() {
         findsOneWidget,
       );
       await t.tap(find.text(l10n.t(L10nKey.subagentActionInspect)));
-      await t.pumpAndSettle();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
       expect(find.byType(SubagentLiveDrawer), findsOneWidget);
 
       await t.tap(

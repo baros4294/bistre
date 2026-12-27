@@ -70,7 +70,7 @@ class DefaultModelsConfig {
     sttModelId: sttModelId ?? this.sttModelId,
   );
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toWireMap() => {
     'globalProviderId': globalProviderId,
     'globalModelId': globalModelId,
     'titleFollowGlobal': titleFollowGlobal,

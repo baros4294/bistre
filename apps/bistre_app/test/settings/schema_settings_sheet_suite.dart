@@ -790,7 +790,7 @@ void main() {
     // Simulate restoring an empty DB with different settings, uiPrefs, extended KV, and storage files.
     gw.settings = const EngineSettings(theme: 'pure_black', fontSizePx: 18);
     gw.kvMeta[kUiPrefsKvKey] = jsonEncode(
-      const UiDisplayPrefs(chatDensity: ChatDensity.compact).toJson(),
+      const UiDisplayPrefs(chatDensity: ChatDensity.compact).toWireMap(),
     );
     gw.kvMeta[kHistoryLimitKvKey] = '50';
     gw.on<List<EngineStorageFileEntry>>(

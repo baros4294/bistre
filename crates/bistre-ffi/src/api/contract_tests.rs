@@ -121,9 +121,8 @@ async fn assert_lightweight_queries_contract(thread_id: &str, node_id: &str) -> 
     )?;
     assert_eq!(around.len(), 1);
 
-    let unread =
-        parse_json(&rpc_call("list_unread_done_summary".to_owned(), "null".to_owned()).await?)?;
-    assert!(unread.is_array());
+    let unread = rpc_call_bin("list_unread_done_summary".to_owned(), "null".to_owned()).await?;
+    assert_ne!(unread.len(), 0);
 
     let checkpoints = bistre_protocol::decode_checkpoints(
         &rpc_call_bin(
@@ -441,7 +440,7 @@ mod ipc_contract {
             let decoded_health = bistre_protocol::decode_health(&health_bin)?;
             assert!(decoded_health.thread_count >= 1);
 
-            let bad = rpc_call_bin("storage_stats".to_owned(), "null".to_owned()).await;
+            let bad = rpc_call_bin("unknown_method".to_owned(), "null".to_owned()).await;
             assert!(bad.err().is_some_and(|e| e.contains("rpc_bin_method")));
 
             let node_id = s.appended.id.as_str();
@@ -665,7 +664,7 @@ mod in_process_contract {
             let health_bin = rpc_call_bin("health".to_owned(), "null".to_owned()).await?;
             let decoded_health = bistre_protocol::decode_health(&health_bin)?;
             assert!(decoded_health.thread_count >= 1);
-            let bad = rpc_call_bin("storage_stats".to_owned(), "null".to_owned()).await;
+            let bad = rpc_call_bin("unknown_method".to_owned(), "null".to_owned()).await;
             assert!(bad.err().is_some_and(|e| e.contains("rpc_bin_method")));
             Ok(())
         }

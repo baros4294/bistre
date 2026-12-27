@@ -27,7 +27,7 @@ void registerMcpServerRowPermissionTests() {
       url: 'https://mcp.test',
     );
     final gw = RecordingStubGateway();
-    await gw.setKvMeta('agent.mcp_servers', jsonEncode([srv.toJson()]));
+    await gw.setKvMeta('agent.mcp_servers', jsonEncode([srv.toWireMap()]));
     const cache =
         '[{"server_id":"srv1","name":"create_issue"},{"server_id":"srv1","name":"read_issue"}]';
     await gw.setKvMeta('mcp.tools_cache:srv1', cache);

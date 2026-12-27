@@ -6,6 +6,9 @@ import 'engine_records.dart';
 import 'history_bin.dart';
 import 'snapshot_bin_fields.dart';
 
+export 'record_bin_extra.dart';
+export 'record_bin_harness.dart';
+
 T _decodeFull<T>(Uint8List bytes, T Function(BinReader) read) {
   final r = BinReader(bytes);
   final value = read(r);

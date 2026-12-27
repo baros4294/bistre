@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '../theme/bistre_decorations.dart';
+
 /// Whether this is a touch-first platform (phone or tablet), where keyboard hints are noise.
 bool get isTouchPlatform =>
     defaultTargetPlatform == TargetPlatform.android ||
@@ -16,8 +18,7 @@ double get minTapTarget => isTouchPlatform ? 48 : 40;
 /// viewports (< 900 dp), >= 44 dp for compact controls, and 40 px on wide desktop pointers.
 double minTapTargetFor(BuildContext context, {bool compact = false}) {
   if (isTouchPlatform) return 48.0;
-  final width = MediaQuery.maybeSizeOf(context)?.width;
-  if (width != null && width < 900.0) return 48.0;
+  if (ViewportLayoutScope.isTouchViewportOf(context)) return 48.0;
   return compact ? 44.0 : 40.0;
 }
 

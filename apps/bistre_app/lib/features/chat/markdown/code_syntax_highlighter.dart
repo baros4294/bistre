@@ -57,9 +57,10 @@ final class _CodeHighlightStyles {
       typeOrNumber = BistreTypography.codeBlock(
         palette.typeOrNumber,
         config: typo,
-      );
+      ),
+      function = BistreTypography.codeBlock(palette.function, config: typo);
 
-  final TextStyle base, comment, string, keyword, typeOrNumber;
+  final TextStyle base, comment, string, keyword, typeOrNumber, function;
 }
 
 ({String cacheKey, _CodeHighlightStyles styles}) _resolveCodeHighlightStyles(
@@ -79,15 +80,17 @@ final class _CodeHighlightStyles {
   final surface = override.isNotEmpty
       ? rawPalette.background
       : theme.codeCardSurface;
+  final minRatio = theme.reducedEffects ? 7.0 : 4.5;
   final cacheKey =
       '${rawPalette.id}:${surface.toARGB32().toRadixString(16)}:'
+      '${theme.reducedEffects ? 'hc' : 'std'}:'
       '${theme.typography.monoFontFamily}:${theme.typography.baseFontSizePx}';
   final styles = _codeStyleCache.putIfAbsent(cacheKey, () {
     if (_codeStyleCache.length >= _kMaxCodeStyleCacheEntries) {
       _codeStyleCache.remove(_codeStyleCache.keys.first);
     }
     return _CodeHighlightStyles(
-      rawPalette.resolvedOn(surface),
+      rawPalette.resolvedOn(surface, minRatio: minRatio),
       theme.typography,
     );
   });
@@ -337,10 +340,20 @@ TextStyle? _classifyIdentStyle(
         ? styles.keyword
         : styles.typeOrNumber;
   }
-  if (first == 0x5F || len < 2 || len > 9) return null;
-  final t = s.substring(start, end);
-  if (_codeKeywords.contains(t)) return styles.keyword;
-  return _lowerTypes.contains(t) ? styles.typeOrNumber : null;
+  if (first != 0x5F && len >= 2 && len <= 9) {
+    final t = s.substring(start, end);
+    if (_codeKeywords.contains(t)) return styles.keyword;
+    if (_lowerTypes.contains(t)) return styles.typeOrNumber;
+  }
+  return _isFunctionCallFollow(s, end) ? styles.function : null;
+}
+
+bool _isFunctionCallFollow(String s, int index) {
+  var i = index;
+  while (i < s.length && s.codeUnitAt(i) == 0x20) {
+    i++;
+  }
+  return i < s.length && (s.codeUnitAt(i) == 0x28 || s.codeUnitAt(i) == 0x21);
 }
 
 final Set<String> _lowerTypes = 'i32 i64 u32 u64 usize bool str'

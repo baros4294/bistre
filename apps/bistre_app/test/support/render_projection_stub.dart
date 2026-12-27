@@ -665,7 +665,12 @@ class _Meta {
       attachments: [
         for (final a in j['attachments'] as List? ?? const [])
           if (a is Map)
-            EngineNodeAttachment.fromJson(a.cast<String, Object?>()),
+            EngineNodeAttachment(
+              name: a['name'] as String? ?? '',
+              mimeType: a['mime_type'] as String? ?? '',
+              sizeBytes: (a['size_bytes'] as num?)?.toInt() ?? 0,
+              blobRelPath: a['blob_rel_path'] as String? ?? '',
+            ),
       ],
       interrupted: j['interrupted'] as bool? ?? false,
       truncated: j['truncated'] as bool? ?? false,

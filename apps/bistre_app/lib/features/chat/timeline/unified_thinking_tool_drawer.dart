@@ -8,6 +8,8 @@ import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/folio_activity_indicators.dart'
     show StreamingPulseDot;
+import '../../../design/motion/sliding_rubric_rail.dart'
+    show VSyncDisclosureChevron;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -19,6 +21,7 @@ import 'activity_timeline_helpers.dart';
 import 'activity_timeline_rows.dart';
 import 'disclosure_activity_rows.dart'
     show ToolResultImages, TopPeekFadePainter;
+import 'live_hairline_rule.dart';
 import 'tool_timeline_view.dart' show toolIconFor;
 import 'turn_timeline.dart';
 
@@ -237,7 +240,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     final durLabel = _l.joinMeta([
       if (!effectiveOpen && toolCount >= 2)
         _l.t(L10nKey.chatActivityActionsCount, {'count': toolCount}),
-      if (hasTools && durMs >= 100)
+      if ((hasTools || widget.isStreaming) && durMs >= 100)
         _l.formatDuration(durMs, subSecondDecimals: true),
     ]);
     final peek = widget.isStreaming && !effectiveOpen ? _resolvePeek() : null;
@@ -289,6 +292,12 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     final approvalHairline = _t.reducedEffects
         ? approvalAccent
         : _t.borderHairline;
+    final isThoughtOnly = !hasTools && !_hasPendingApproval && !isLiveToolCard;
+    final thoughtRailColor = _t.reducedEffects
+        ? _t.borderControl
+        : (effectiveOpen || widget.isStreaming)
+        ? _t.accentBrass.withValues(alpha: _t.isDark ? 0.50 : 0.42)
+        : _t.borderHairline;
     return BistreSpacing.only(b: BistreSpacing.s8).pad(
       _hasPendingApproval
           ? DecoratedBox(
@@ -312,8 +321,17 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                   start: BorderSide(color: _t.accentBrass, width: 2),
                 ),
               ),
-              child: BistreSpacing.steb(12, 8, 10, 8).pad(bodyCol),
+              child: bistreColumn([
+                LiveHairlineActivityRule(
+                  active: true,
+                  color: _t.accentBrass,
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                ),
+                BistreSpacing.steb(12, 7, 10, 8).pad(bodyCol),
+              ]),
             )
+          : isThoughtOnly
+          ? _startBorderBox(thoughtRailColor, 1.5, 10, bodyCol)
           : bodyCol,
     );
   }
@@ -326,15 +344,20 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     required bool hasFailedTool,
     bool isLiveToolCard = false,
   }) {
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final hasLiveStatus = widget.isStreaming && widget.liveStatusWidget != null;
-    Widget metaText(String text, {Color? color, int flex = 1}) => Flexible(
+    Widget metaText(
+      String text, {
+      Color? color,
+      int flex = 1,
+      TextDirection? textDirection,
+    }) => Flexible(
       flex: flex,
       child: InkText.caption(
         text,
         color: color,
         singleLine: true,
         tabularFigures: true,
+        textDirection: textDirection,
       ),
     );
     final Widget statusGlyph;
@@ -372,16 +395,11 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               ),
               const SizedBox(width: 8),
             ] else ...[
-              RepaintBoundary(
-                child: AnimatedRotation(
-                  turns: open ? (isRtl ? -0.25 : 0.25) : 0.0,
-                  curve: BistreMotion.easeOut,
-                  duration: BistreMotion.overlayDuration(
-                    context,
-                    reduceMotionOverride: widget.reduceMotionOverride,
-                  ),
-                  child: BistreUiIcon.chevronEnd.glyph(12, _t.inkMuted),
-                ),
+              VSyncDisclosureChevron(
+                open: open,
+                size: 11,
+                color: open ? _t.inkSecondary : _t.inkMuted,
+                reduceMotionOverride: widget.reduceMotionOverride,
               ),
               const SizedBox(width: 6),
               BistreSpacing.only(e: 6).pad(statusGlyph),
@@ -401,7 +419,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               widget.liveStatusWidget!.flexible,
             ] else if (durationLabel.isNotEmpty) ...[
               const SizedBox(width: 8),
-              metaText(durationLabel),
+              metaText(durationLabel, textDirection: TextDirection.ltr),
             ],
             if (widget.hasSignature) ...[
               const SizedBox(width: 6),
@@ -540,6 +558,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
   Widget _collapseBtn() => EngravedButton(
     label: _l.t(L10nKey.chatCollapse),
     compact: true,
+    borderless: true,
     onPressed: () => _setExpanded(false),
   );
 
@@ -562,7 +581,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               .join('\n\n');
     final showBottomCollapse =
         (useRopeStream ? rope.length : merged.length) > 600;
-    return _railBody(
+    return BistreSpacing.only(t: 4).pad(
       bistreColumn([
         MarkdownFolioView(
           markdown: merged,
@@ -598,9 +617,6 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
             ),
           ),
       ]),
-      accent: _t.reducedEffects
-          ? _t.borderControl
-          : _t.accentBrass.withValues(alpha: _t.isDark ? 0.34 : 0.28),
     );
   }
 
@@ -618,6 +634,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
           EngravedButton(
             label: _l.t(L10nKey.chatPeekShowAllSteps),
             compact: true,
+            borderless: true,
             onPressed: () => setState(() => _showAllSteps = true),
           ),
         ], max: true),
@@ -645,6 +662,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               initiallyOpen: !widget.autoCollapse,
               renderMath: widget.renderMath,
               foldCodeBlocks: widget.foldCodeBlocks,
+              reduceMotionOverride: widget.reduceMotionOverride,
               onCopyCode: widget.onCopyCode,
               onQuote: widget.onQuoteThinking,
               onOpenLink: widget.onOpenLink,
@@ -708,7 +726,10 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     }
 
     final content = bistreColumn([
-      ...rows,
+      for (var k = 0; k < rows.length; k++) ...[
+        if (k > 0) const FolioDivider(),
+        rows[k],
+      ],
       if (rows.length > 4 && !_hasPendingApproval)
         _collapseBtn().align(AlignmentDirectional.centerEnd),
     ], spacing: 6);
