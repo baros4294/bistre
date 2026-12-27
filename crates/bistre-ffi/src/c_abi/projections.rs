@@ -1,4 +1,4 @@
-//! Synchronous display, diff, markdown, stream projector, shell reducer,
+//! Synchronous display, diff, markdown, stream projector,
 //! action stream, and branch compare C-ABI exports.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -103,52 +103,6 @@ pub extern "C" fn bistre_stream_projector_reset(handle: u64) {
 pub extern "C" fn bistre_stream_projector_destroy(handle: u64) {
     if catch_unwind(AssertUnwindSafe(|| api::stream_projector_destroy(handle))).is_err() {
         tracing::error!("panic caught in bistre_stream_projector_destroy");
-    }
-}
-
-/// Allocates a stateful Rust `ShellReducer` handle.
-#[expect(unsafe_code, reason = "Audited C-ABI export.")]
-#[unsafe(no_mangle)]
-pub extern "C" fn bistre_shell_reducer_create() -> u64 {
-    catch_unwind(api::shell_reducer_create).unwrap_or(0)
-}
-
-/// Dispatches a compact binary `ShellCommand` onto `handle` and returns a compact binary
-/// `ShellStateDelta` payload.
-///
-/// # Safety
-/// `cmd_ptr` must be valid for `cmd_len` bytes for the duration of the call.
-#[expect(unsafe_code, reason = "Audited C-ABI export.")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_shell_reducer_dispatch_bin(
-    handle: u64,
-    cmd_ptr: *const u8,
-    cmd_len: usize,
-) -> BistreBuf {
-    catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: Caller upholds valid slice bounds for the call duration.
-        let cmd = unsafe { borrow_bytes(cmd_ptr, cmd_len) };
-        into_raw_buf(api::shell_reducer_dispatch_bin(handle, cmd))
-    }))
-    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
-}
-
-/// Returns the current compact binary `ShellStateSnapshot` payload for `handle`.
-#[expect(unsafe_code, reason = "Audited C-ABI export.")]
-#[unsafe(no_mangle)]
-pub extern "C" fn bistre_shell_reducer_snapshot_bin(handle: u64) -> BistreBuf {
-    catch_unwind(AssertUnwindSafe(|| {
-        into_raw_buf(api::shell_reducer_snapshot_bin(handle))
-    }))
-    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
-}
-
-/// Destroys a `ShellReducer` handle and releases its Rust state.
-#[expect(unsafe_code, reason = "Audited C-ABI export.")]
-#[unsafe(no_mangle)]
-pub extern "C" fn bistre_shell_reducer_destroy(handle: u64) {
-    if catch_unwind(AssertUnwindSafe(|| api::shell_reducer_destroy(handle))).is_err() {
-        tracing::error!("panic caught in bistre_shell_reducer_destroy");
     }
 }
 
