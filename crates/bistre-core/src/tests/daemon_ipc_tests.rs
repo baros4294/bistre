@@ -995,10 +995,15 @@ async fn ipc_mux_boot_uses_single_mux_connection_and_resumes_events_asynchronous
         "deferred subscribe_events must attach app"
     );
 
-    let threads_reply = client
-        .call_raw("list_threads", serde_json::json!([null]))
-        .await?;
-    assert!(threads_reply.is_array());
+    let threads_resp = client.call_raw_response("list_threads", "[null]").await?;
+    let threads_bytes = match threads_resp.binary_payload {
+        Some(bistre_protocol::BinaryRpcPayload::ThreadsBytes(bytes)) => bytes,
+        other => return Err(format!("expected ThreadsBytes, got {other:?}").into()),
+    };
+    assert_eq!(
+        bistre_protocol::decode_thread_summaries(&threads_bytes)?,
+        Vec::new()
+    );
     assert_eq!(
         accepted.load(Ordering::SeqCst),
         2,
