@@ -22,13 +22,6 @@ use crate::harness::{ACTIVE_RUN_STATUS_SQL, AGENT_RUN_SELECT};
 use crate::thread_repo::exec_cached;
 use crate::{StorageHandle, now_unix_ms};
 
-/// Reads the highest persisted `engine_events_log.cursor` once during `StorageHandle::open`.
-pub(crate) fn seed_latest_cursor(conn: &rusqlite::Connection) -> BistreResult<u64> {
-    let sql = "SELECT COALESCE(MAX(cursor), 0) FROM engine_events_log";
-    let raw: i64 = crate::query_one(conn, sql, [], |row| row.get(0))?;
-    Ok(u64::try_from(raw).unwrap_or(0))
-}
-
 pub(crate) fn write_agent_run_update(
     tx: &rusqlite::Transaction<'_>,
     updated: &AgentRunRecord,
