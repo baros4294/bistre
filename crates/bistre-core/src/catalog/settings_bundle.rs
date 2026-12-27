@@ -2,8 +2,8 @@
 //!
 //! Portable export scope:
 //! - Included: `AppSettings`, UI display prefs, default models, history limit, media options,
-//!   assistants (greetings + tool overrides), prompt presets, projects, agent tool/MCP config,
-//!   memories, and scheduled cron jobs.
+//!   assistants (greetings + tool overrides), projects, agent tool/MCP config, memories, and
+//!   scheduled cron jobs.
 //! - Intentionally excluded: provider credentials/URLs/advanced configs (covered by provider share
 //!   codes), OS vault secrets, local workspace paths, and transient runtime tables (`agent_runs`,
 //!   `run_steps`, `agent_run_chunks`, `steering_queue`, `workspace_checkpoints`, `background_tasks`,
