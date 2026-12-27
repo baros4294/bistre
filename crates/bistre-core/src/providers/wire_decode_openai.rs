@@ -246,17 +246,33 @@ impl StreamState {
         }
         let pending = core::mem::take(&mut self.openai_calls_by_slot);
         for (_, acc) in pending {
-            if acc.name.trim().is_empty() {
-                self.out.dropped_incomplete_tool_calls = true;
-            } else if let Some(valid) = normalize_tool_args(&acc.arguments) {
-                self.push_tool_call_ex(&acc.call_id, acc.name, valid, None, false);
-            } else if is_valid_json(acc.arguments.trim()) {
-                self.out.dropped_incomplete_tool_calls = true;
-            } else {
-                // Preserve unparseable arguments on a completed turn so tool_batch
-                // rejects the call fail-closed with a model-visible JSON error.
-                self.push_tool_call_ex(&acc.call_id, acc.name, acc.arguments, None, false);
-            }
+            self.finalize_completed_openai_tool_call(&acc.call_id, acc.name, &acc.arguments, false);
+        }
+    }
+
+    fn finalize_completed_openai_tool_call(
+        &mut self,
+        call_id: &str,
+        name: String,
+        raw_arguments: &str,
+        is_summary_replay: bool,
+    ) {
+        if name.trim().is_empty() {
+            self.out.dropped_incomplete_tool_calls = true;
+        } else if let Some(valid) = normalize_tool_args(raw_arguments) {
+            self.push_tool_call_ex(call_id, name, valid, None, is_summary_replay);
+        } else if is_valid_json(raw_arguments.trim()) {
+            self.out.dropped_incomplete_tool_calls = true;
+        } else {
+            // Preserve unparseable arguments on a completed call so tool_batch
+            // rejects it fail-closed with a model-visible JSON error.
+            self.push_tool_call_ex(
+                call_id,
+                name,
+                raw_arguments.to_owned(),
+                None,
+                is_summary_replay,
+            );
         }
     }
 
@@ -295,6 +311,10 @@ impl StreamState {
             Some("reasoning") => self.capture_openai_reasoning_item(item),
             Some("function_call") => {
                 if opt_str(item, "status").is_some_and(|s| s != "completed") {
+                    if let Some(cid) = first_non_empty_str(item, &["call_id", "id"]) {
+                        self.openai_calls_by_slot
+                            .retain(|_, acc| acc.call_id != cid);
+                    }
                     self.out.dropped_incomplete_tool_calls = true;
                     return;
                 }
@@ -313,18 +333,19 @@ impl StreamState {
                     self.openai_calls_by_slot
                         .retain(|_, acc| acc.call_id != call_id);
                 }
-                if name.trim().is_empty() {
-                    self.out.dropped_incomplete_tool_calls = true;
-                    return;
-                }
-                self.push_validated_tool_call(&call_id, name, raw_arguments, None, from_completed);
+                self.finalize_completed_openai_tool_call(
+                    &call_id,
+                    name,
+                    raw_arguments,
+                    from_completed,
+                );
             }
             _ => {}
         }
     }
 
     fn decode_chat_choice(&mut self, val: &Value, out: &mut DecodedFrame) {
-        if val.get("usage").is_some() {
+        if val.get("usage").is_some_and(|u| !u.is_null()) {
             self.out.final_usage_seen = true;
         }
         let Some(choice) = val.pointer("/choices/0") else {
