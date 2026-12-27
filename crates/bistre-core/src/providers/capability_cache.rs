@@ -6,9 +6,12 @@
 //! [`MAX_CACHE_ENTRIES`].
 
 use std::collections::HashMap;
+use std::fmt;
 
 use bistre_storage::StorageHandle;
-use serde_json::Value;
+use serde::de::{Deserializer, MapAccess, Visitor};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 /// Persisted `kv_meta` key; bump version suffix on schema change to rebuild cleanly.
 const CAP_CACHE_KV_KEY: &str = "provider.cap_cache.v1";
@@ -105,26 +108,59 @@ fn cache_key(ep_hash: &str, model_id: &str, cap: CachedCapability) -> String {
     format!("{ep_hash}:{model_id}:{}", cap.as_str())
 }
 
+fn deserialize_tolerant_entries<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<HashMap<String, i64>, D::Error> {
+    struct EntriesVisitor;
+
+    impl<'de> Visitor<'de> for EntriesVisitor {
+        type Value = HashMap<String, i64>;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("a map of capability keys to expiry timestamps")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut out = HashMap::new();
+            while let Some((key, raw)) = map.next_entry::<String, &'de RawValue>()? {
+                if let Ok(exp) = serde_json::from_str::<i64>(raw.get()) {
+                    out.insert(key, exp);
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    deserializer.deserialize_map(EntriesVisitor)
+}
+
+#[derive(Deserialize)]
+struct DecodedCapabilityCache {
+    v: u64,
+    #[serde(deserialize_with = "deserialize_tolerant_entries")]
+    entries: HashMap<String, i64>,
+}
+
+#[derive(Serialize)]
+struct PersistedCapabilityCache<'a> {
+    v: u64,
+    entries: &'a HashMap<String, i64>,
+}
+
 fn load_map(storage: &StorageHandle, now_ms: i64) -> HashMap<String, i64> {
     let Ok(Some(raw)) = storage.get_kv_meta(CAP_CACHE_KV_KEY) else {
         return HashMap::new();
     };
-    let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(&raw) else {
+    let Ok(mut decoded) = serde_json::from_str::<DecodedCapabilityCache>(&raw) else {
         return HashMap::new();
     };
-    if obj.get("v").and_then(Value::as_u64) != Some(1) {
+    if decoded.v != 1 {
         return HashMap::new();
     }
-    let Some(entries) = obj.get("entries").and_then(Value::as_object) else {
-        return HashMap::new();
-    };
-    entries
-        .iter()
-        .filter_map(|(k, v)| {
-            let exp = v.as_i64()?;
-            (exp > now_ms && !k.ends_with(":no_openrouter_zdr")).then(|| (k.clone(), exp))
-        })
-        .collect()
+    decoded
+        .entries
+        .retain(|k, exp| *exp > now_ms && !k.ends_with(":no_openrouter_zdr"));
+    decoded.entries
 }
 
 /// Returns all non-expired negative capabilities for `(dialect, base_url, model_id)`.
@@ -172,11 +208,10 @@ pub(crate) fn record_capability(
         };
         map.remove(&k);
     }
-    let entries_map: serde_json::Map<String, Value> = map
-        .into_iter()
-        .map(|(k, exp)| (k, Value::from(exp)))
-        .collect();
-    let payload = serde_json::json!({ "v": 1, "entries": entries_map });
+    let payload = PersistedCapabilityCache {
+        v: 1,
+        entries: &map,
+    };
     if let Ok(json) = serde_json::to_string(&payload)
         && let Err(err) = storage.set_kv_meta(CAP_CACHE_KV_KEY.to_owned(), json)
     {
@@ -251,6 +286,31 @@ mod tests {
         assert!(body.get("stream_options").is_none());
         assert!(body.get("max_tokens").is_none());
         assert_eq!(body.get("max_completion_tokens"), Some(&json!(1_024)));
+        Ok(())
+    }
+
+    #[test]
+    fn capability_cache_tolerates_malformed_entries_and_filters_legacy_key()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("cap_tolerant.db"))?;
+        let ep = endpoint_hash(
+            ProviderDialect::GoogleGemini,
+            "https://generativelanguage.googleapis.com",
+        );
+        let valid_key = cache_key(&ep, "test-model", CachedCapability::GeminiStepList);
+        let raw = format!(
+            r#"{{"v":1,"entries":{{"{valid_key}":2000,"bad_str":"nope","bad_obj":{{"a":1}},"expired":500,"{ep}:test-model:no_openrouter_zdr":2000}}}}"#
+        );
+        storage.set_kv_meta(CAP_CACHE_KV_KEY.to_owned(), raw)?;
+        let active = active_capabilities(
+            &storage,
+            ProviderDialect::GoogleGemini,
+            "https://generativelanguage.googleapis.com",
+            "test-model",
+            1_000,
+        );
+        assert_eq!(active, vec![CachedCapability::GeminiStepList]);
         Ok(())
     }
 }

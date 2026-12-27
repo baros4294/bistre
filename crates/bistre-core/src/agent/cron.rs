@@ -91,9 +91,9 @@ impl CronClaimCoordinator {
     fn settle_if_terminal(&self, storage: &StorageHandle, job_id: &str, thread_id: &str) -> bool {
         let mut claims = lock_or_recover(&self.claims, "cron_claim");
         let status = match storage.list_agent_runs(Some(thread_id), false, 1) {
-            Ok(runs) => match runs.first() {
-                Some(run) if is_active_run_status(run.status) => return false,
-                Some(run) => terminal_cron_status_for_run(run),
+            Ok(runs) => match runs.first().map(classify_run_for_cron) {
+                Some(CronRunOutcome::Active) => return false,
+                Some(CronRunOutcome::Settled(status)) => status,
                 None => "failed:run_missing".to_owned(),
             },
             Err(err) => {
@@ -211,33 +211,42 @@ pub fn release_cron_claim(storage: &StorageHandle, job_id: &str) {
     CRON_CLAIMS.release(storage, job_id);
 }
 
-fn is_active_run_status(status: RunStatus) -> bool {
-    matches!(
-        status,
-        RunStatus::Running
-            | RunStatus::WaitingApproval
-            | RunStatus::WaitingForTasks
-            | RunStatus::BackoffWait
-            | RunStatus::SleepPaused
-            | RunStatus::IndeterminateHalt
-    )
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum CronRunOutcome {
+    Active,
+    Settled(String),
 }
 
-fn terminal_cron_status_for_run(run: &bistre_protocol::AgentRunRecord) -> String {
+fn classify_run_for_cron(run: &bistre_protocol::AgentRunRecord) -> CronRunOutcome {
+    let error_key = run
+        .error_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     match run.status {
-        RunStatus::Completed => "completed".to_owned(),
-        RunStatus::Cancelled => "cancelled".to_owned(),
-        RunStatus::Incomplete => "failed:incomplete".to_owned(),
-        RunStatus::Failed => match run
-            .error_key
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
+        RunStatus::Running
+        | RunStatus::WaitingApproval
+        | RunStatus::WaitingForTasks
+        | RunStatus::BackoffWait
+        | RunStatus::SleepPaused
+        | RunStatus::IndeterminateHalt => CronRunOutcome::Active,
+        RunStatus::Completed => CronRunOutcome::Settled("completed".to_owned()),
+        RunStatus::Cancelled => CronRunOutcome::Settled("cancelled".to_owned()),
+        RunStatus::Incomplete => CronRunOutcome::Settled(match error_key {
+            Some(key) => format!("failed:{key}"),
+            None => "failed:incomplete".to_owned(),
+        }),
+        RunStatus::Interrupted => CronRunOutcome::Settled(match error_key {
+            Some(key) => format!("interrupted:{key}"),
+            None => "interrupted".to_owned(),
+        }),
+        RunStatus::Stopped => CronRunOutcome::Settled("stopped".to_owned()),
+        RunStatus::ReviewPending => CronRunOutcome::Settled("review_pending".to_owned()),
+        RunStatus::ConflictPreserved => CronRunOutcome::Settled("conflict_preserved".to_owned()),
+        RunStatus::Failed => CronRunOutcome::Settled(match error_key {
             Some(key) => format!("failed:{key}"),
             None => "failed".to_owned(),
-        },
-        _ => "started".to_owned(),
+        }),
     }
 }
 
@@ -299,9 +308,9 @@ fn reconcile_cron_job_statuses_in_place(
         let next_status = match job.last_run_id.as_deref() {
             Some(thread_id) => {
                 let latest = storage.list_agent_runs(Some(thread_id), false, 1)?;
-                match latest.first() {
-                    Some(run) if is_active_run_status(run.status) => None,
-                    Some(run) => Some(terminal_cron_status_for_run(run)),
+                match latest.first().map(classify_run_for_cron) {
+                    Some(CronRunOutcome::Active) => None,
+                    Some(CronRunOutcome::Settled(status)) => Some(status),
                     None if claims.contains_key(&key) => None,
                     None => Some("failed:run_missing".to_owned()),
                 }
@@ -461,7 +470,11 @@ impl InProcessEngine {
             while !settled {
                 match events_rx.recv().await {
                     Ok(EngineEvent::RunStateChanged { run })
-                        if run.thread_id == thread_id && !is_active_run_status(run.status) =>
+                        if run.thread_id == thread_id
+                            && matches!(
+                                classify_run_for_cron(&run),
+                                CronRunOutcome::Settled(_)
+                            ) =>
                     {
                         settled = try_settle_cron_job(&storage, &job_id, &thread_id).await;
                     }
