@@ -10,7 +10,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'markdown_streaming_body.dart' show MarkdownBlockBuilder;
 
-/// Builds a Markdown blockquote or localized GFM callout block as a sculpted editorial rail.
+/// Builds a Markdown blockquote or localized GFM callout block with a
+/// directional 2.5 px architectural start-edge rule and open editorial rhythm.
 Widget buildMarkdownBlockQuote(
   BuildContext context,
   BistreThemeData theme,
@@ -29,6 +30,7 @@ Widget buildMarkdownBlockQuote(
     'caution' => L10nKey.chatCalloutCaution,
     _ => null,
   };
+  final isCallout = calloutKey != null;
   final quoteStyle = baseStyle.copyWith(color: theme.inkSecondary);
   final accent = switch (calloutKey) {
     L10nKey.chatCalloutWarning => theme.statusWarn,
@@ -43,58 +45,68 @@ Widget buildMarkdownBlockQuote(
     L10nKey.chatCalloutImportant => BistreUiIcon.info,
     _ => null,
   };
-  final quoteFill = calloutKey != null
+  final railColor = isCallout
+      ? accent
+      : (theme.reducedEffects
+            ? theme.borderControl
+            : theme.accentBrass.withValues(alpha: theme.isDark ? 0.64 : 0.54));
+  final calloutWash = isCallout
       ? BistreHsv.blendOver(
-          accent.withValues(alpha: theme.isDark ? 0.12 : 0.065),
+          accent.withValues(alpha: theme.isDark ? 0.09 : 0.05),
           theme.bgCanvas,
         )
-      : BistreHsv.blendOver(
-          theme.bgSurface.withValues(alpha: theme.isDark ? 0.52 : 0.58),
-          theme.bgCanvas,
-        );
-  return ClipRRect(
-    borderRadius: const BorderRadiusDirectional.horizontal(
-      end: Radius.circular(BistreRadius.r10),
+      : null;
+
+  Widget content = Padding(
+    padding: isCallout
+        ? const EdgeInsetsDirectional.fromSTEB(18, 10, 12, 10)
+        : const EdgeInsetsDirectional.fromSTEB(18, 3, 4, 3),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      spacing: isCallout ? 7 : 8,
+      children: [
+        if (calloutKey != null)
+          bistreRow([
+            if (calloutIcon != null) calloutIcon.glyph(13, accent),
+            InkText.label(
+              l10n?.t(calloutKey) ?? calloutKey.name,
+              color: accent,
+            ).flexible,
+          ], spacing: 6),
+        for (final child in blocks)
+          if (blockBuilder(context, theme, l10n, child, quoteStyle, gap: gap)
+              case final w?)
+            w,
+      ],
     ),
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: quoteFill,
-        border: BorderDirectional(start: BorderSide(color: accent, width: 3)),
-      ),
-      child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          spacing: 6,
-          children: [
-            if (calloutKey != null)
-              bistreRow([
-                if (calloutIcon != null) calloutIcon.glyph(13, accent),
-                InkText.label(
-                  l10n?.t(calloutKey) ?? calloutKey.name,
-                  color: accent,
-                ).flexible,
-              ], spacing: 6),
-            for (final child in blocks)
-              if (blockBuilder(
-                    context,
-                    theme,
-                    l10n,
-                    child,
-                    quoteStyle,
-                    gap: gap,
-                  )
-                  case final w?)
-                w,
-          ],
+  );
+  if (calloutWash != null) {
+    content = DecoratedBox(
+      decoration: BoxDecoration(color: calloutWash),
+      child: content,
+    );
+  }
+  return Stack(
+    children: [
+      content,
+      PositionedDirectional(
+        start: 0,
+        top: isCallout ? 0 : 2,
+        bottom: isCallout ? 0 : 2,
+        width: 2.5,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: railColor,
+            borderRadius: BorderRadius.circular(1.25),
+          ),
         ),
       ),
-    ),
+    ],
   );
 }
 
-/// Builds an ordered, unordered, or GFM task list block.
+/// Builds an ordered, unordered, or GFM task list block with aligned hanging indents.
 Widget buildMarkdownList(
   BuildContext context,
   BistreThemeData theme,
@@ -105,29 +117,43 @@ Widget buildMarkdownList(
   required TextStyle baseStyle,
   required double gap,
   required MarkdownBlockBuilder blockBuilder,
-}) => Column(
-  crossAxisAlignment: CrossAxisAlignment.stretch,
-  mainAxisSize: MainAxisSize.min,
-  spacing: 6,
-  children: [
-    for (var i = 0; i < items.length; i++)
-      _buildListItem(
-        context,
-        theme,
-        l10n,
-        items[i],
-        baseStyle,
-        ordered: ordered,
-        marker: _listMarker(ordered, start + i, items[i].checked),
-        gap: gap,
-        blockBuilder: blockBuilder,
-      ),
-  ],
-);
-
-String _listMarker(bool ordered, int number, bool? checked) {
-  if (checked != null) return checked ? '[x]' : '[ ]';
-  return ordered ? '$number.' : '\u2022';
+}) {
+  final hasTask = items.any((item) => item.checked != null);
+  final fontSize = baseStyle.fontSize ?? theme.typography.baseFontSizePx;
+  final scale = (fontSize / 14.0).clamp(0.85, 2.2);
+  final maxNum = start + (items.isEmpty ? 0 : items.length - 1);
+  final digits = maxNum.toString().length;
+  final markerWidth = hasTask
+      ? 20.0 * scale
+      : (ordered
+            ? (digits <= 1
+                      ? 22.0
+                      : digits == 2
+                      ? 30.0
+                      : 38.0) *
+                  scale
+            : 14.0 * scale);
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    spacing: 7,
+    children: [
+      for (var i = 0; i < items.length; i++)
+        _buildListItem(
+          context,
+          theme,
+          l10n,
+          items[i],
+          baseStyle,
+          ordered: ordered,
+          number: start + i,
+          markerWidth: markerWidth,
+          fontSize: fontSize,
+          gap: gap,
+          blockBuilder: blockBuilder,
+        ),
+    ],
+  );
 }
 
 Widget _buildListItem(
@@ -137,27 +163,70 @@ Widget _buildListItem(
   DisplayListItem item,
   TextStyle baseStyle, {
   required bool ordered,
-  required String marker,
+  required int number,
+  required double markerWidth,
+  required double fontSize,
   required double gap,
   required MarkdownBlockBuilder blockBuilder,
 }) {
-  final markerStyle = baseStyle.copyWith(
-    color: ordered ? theme.inkMuted : theme.accentBrass,
-    fontFeatures: ordered
-        ? const <FontFeature>[FontFeature.tabularFigures()]
-        : baseStyle.fontFeatures,
-  );
-  final markerWidget = Padding(
-    padding: const EdgeInsetsDirectional.only(end: 9),
-    child: Text(marker, style: markerStyle),
-  );
+  final lineHeight = fontSize * (baseStyle.height ?? 1.5);
+  final itemStyle = item.checked == true
+      ? baseStyle.copyWith(color: theme.inkSecondary)
+      : baseStyle;
+  final Widget markerWidget;
+  if (item.checked case final checked?) {
+    final boxSide = (fontSize * 1.05).clamp(14.0, 22.0);
+    final topPad = ((lineHeight - boxSide) * 0.5).clamp(2.0, 10.0);
+    markerWidget = Semantics(
+      checked: checked,
+      child: SizedBox(
+        width: markerWidth,
+        child: Padding(
+          padding: EdgeInsetsDirectional.only(top: topPad),
+          child: Align(
+            alignment: AlignmentDirectional.topStart,
+            child: CustomPaint(
+              size: Size.square(boxSide),
+              painter: _TaskCheckboxPainter(
+                checked: checked,
+                fillColor: theme.accentBrass,
+                checkColor: theme.onAccentWax,
+                borderColor: theme.borderControl,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  } else if (ordered) {
+    final markerStyle = baseStyle.copyWith(
+      color: theme.inkMuted,
+      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+    );
+    markerWidget = SizedBox(
+      width: markerWidth,
+      child: Text('$number.', textAlign: TextAlign.end, style: markerStyle),
+    );
+  } else {
+    markerWidget = SizedBox(
+      width: markerWidth,
+      child: Text(
+        '\u2022',
+        textAlign: TextAlign.end,
+        style: baseStyle.copyWith(
+          color: theme.accentBrass,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
   return Row(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      if (item.checked case final checked?)
-        Semantics(checked: checked, child: markerWidget)
-      else
-        markerWidget,
+      Padding(
+        padding: const EdgeInsetsDirectional.only(end: 10),
+        child: markerWidget,
+      ),
       Expanded(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -165,7 +234,7 @@ Widget _buildListItem(
           spacing: 5,
           children: [
             for (final child in item.blocks)
-              if (blockBuilder(context, theme, l10n, child, baseStyle, gap: gap)
+              if (blockBuilder(context, theme, l10n, child, itemStyle, gap: gap)
                   case final w?)
                 w,
           ],
@@ -173,6 +242,61 @@ Widget _buildListItem(
       ),
     ],
   );
+}
+
+final class _TaskCheckboxPainter extends CustomPainter {
+  const _TaskCheckboxPainter({
+    required this.checked,
+    required this.fillColor,
+    required this.checkColor,
+    required this.borderColor,
+  });
+
+  final bool checked;
+  final Color fillColor, checkColor, borderColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.isFinite || size.isEmpty) return;
+    final rect = Rect.fromLTWH(0.75, 0.75, size.width - 1.5, size.height - 1.5);
+    final rrect = RRect.fromRectAndRadius(
+      rect,
+      Radius.circular((size.width * 0.24).clamp(3.0, 5.0)),
+    );
+    if (checked) {
+      canvas.drawRRect(rrect, Paint()..color = fillColor);
+      final w = size.width;
+      final h = size.height;
+      final checkPath = Path()
+        ..moveTo(w * 0.26, h * 0.52)
+        ..lineTo(w * 0.43, h * 0.70)
+        ..lineTo(w * 0.75, h * 0.32);
+      canvas.drawPath(
+        checkPath,
+        Paint()
+          ..color = checkColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (w * 0.125).clamp(1.5, 2.4)
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+    } else {
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..color = borderColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.35,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TaskCheckboxPainter oldDelegate) =>
+      oldDelegate.checked != checked ||
+      oldDelegate.fillColor != fillColor ||
+      oldDelegate.checkColor != checkColor ||
+      oldDelegate.borderColor != borderColor;
 }
 
 /// Collapsible `<details><summary>` disclosure block inside Markdown prose.
