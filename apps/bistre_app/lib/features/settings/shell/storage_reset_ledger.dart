@@ -1,0 +1,127 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
+import '../../../design/controls/bistre_controls.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/controller/folio_controller.dart';
+import 'settings_ledger_widgets.dart';
+
+/// Calm archival hairline-ruled ledger for destructive local data reset and wipe actions.
+///
+/// Separates irreversible operations from routine storage inspection using directional
+/// `2.5 px` `statusErr` rubric rails and inline two-press confirmation (zero modal
+/// boilerplate or nested boxes).
+class StorageResetLedger extends StatelessWidget {
+  const StorageResetLedger({super.key, required this.controller});
+
+  final FolioController controller;
+
+  Widget _confirmButton(
+    BistreLocalizationController l10n,
+    L10nKey labelKey,
+    L10nKey confirmKey,
+    BistreUiIcon icon,
+    Future<void> Function() action, {
+    Key? key,
+    Map<String, Object?> confirmArgs = const <String, Object?>{},
+  }) => BistreTwoPressConfirmButton.labeled(
+    key: key,
+    label: l10n.t(labelKey),
+    confirmLabel: l10n.t(confirmKey, confirmArgs),
+    icon: icon,
+    iconSize: 13,
+    dangerHint: true,
+    onConfirmed: () => unawaited(action()),
+  );
+
+  Widget _rubricRow(
+    BistreThemeData theme, {
+    required Key rubricKey,
+    required Widget child,
+  }) => SettingsRubricRow(
+    rubricKey: rubricKey,
+    rubricColor: theme.statusErr,
+    padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 0, 0),
+    rubricInset: 10,
+    child: child,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final tr = l10n.t;
+    final ctrl = controller;
+    final wipePending = ctrl.libraryController.dataWipePending;
+    return BistreSettingsSection(
+      key: const Key('storage_reset_ledger'),
+      children: [
+        if (ctrl.threads.isNotEmpty)
+          _rubricRow(
+            theme,
+            rubricKey: const Key('storage_reset_chats_rubric'),
+            child: BistreSettingRow(
+              label: tr(L10nKey.settingsStorageDeleteAllChats),
+              trailing: _confirmButton(
+                l10n,
+                L10nKey.sidebarClearAll,
+                L10nKey.sidebarClearAllConfirm,
+                BistreUiIcon.trash,
+                ctrl.threadController.clearAllThreads,
+                key: const Key('storage_delete_all_chats_btn'),
+                confirmArgs: {'count': ctrl.threads.length},
+              ),
+            ),
+          ),
+        _rubricRow(
+          theme,
+          rubricKey: const Key('storage_reset_settings_rubric'),
+          child: BistreSettingRow(
+            anchorKey: 'updates.reset_settings',
+            label: tr(L10nKey.settingsStorageResetSettings),
+            trailing: _confirmButton(
+              l10n,
+              L10nKey.settingsStorageResetSettingsAction,
+              L10nKey.settingsStorageResetSettingsConfirm,
+              BistreUiIcon.refresh,
+              ctrl.resetUserSettings,
+              key: const Key('storage_reset_settings_btn'),
+            ),
+          ),
+        ),
+        _rubricRow(
+          theme,
+          rubricKey: const Key('storage_erase_all_rubric'),
+          child: BistreSettingRow(
+            anchorKey: 'updates.erase_all',
+            label: tr(L10nKey.settingsStorageEraseAll),
+            description: wipePending
+                ? tr(L10nKey.settingsStorageErasePending)
+                : null,
+            trailing: wipePending
+                ? EngravedButton(
+                    key: const Key('storage_erase_cancel_btn'),
+                    label: tr(L10nKey.settingsStorageEraseCancel),
+                    compact: true,
+                    onPressed: () =>
+                        unawaited(ctrl.libraryController.cancelDataWipe()),
+                  )
+                : _confirmButton(
+                    l10n,
+                    L10nKey.settingsStorageEraseAction,
+                    L10nKey.settingsStorageEraseConfirm,
+                    BistreUiIcon.trash,
+                    ctrl.libraryController.requestDataWipe,
+                    key: const Key('storage_erase_all_btn'),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+}

@@ -365,10 +365,14 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     final layoutSection = SchemaSettingsSheet(
       controller: ctrl,
       sectionIds: const ['appearance.layout'],
+      suppressDescriptionRowIds: const {'code_wrap_mode'},
     );
     final colGap = isPhoneWidth(context) || compact ? 14.0 : 20.0;
     return [
-      const AppearancePreviewCard(),
+      AppearancePreviewCard(
+        themeId: s.theme,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+      ),
       SettingsTwoColumnBand(
         start: bistreColumn([themeSection, layoutSection], spacing: colGap),
         end: typographySection,
