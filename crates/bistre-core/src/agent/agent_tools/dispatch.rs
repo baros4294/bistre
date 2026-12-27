@@ -1,7 +1,9 @@
 //! Async tool dispatch with capability verification, replay recording, and
 //! Tokio blocking-pool offload for synchronous SQLite and filesystem handlers.
 
-use std::path::{Path, PathBuf};
+#[cfg(feature = "desktop-host")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use bistre_protocol::{BistreResult, EngineEvent, ToolRiskTier};
@@ -15,7 +17,9 @@ use crate::engine_runs::StreamServices;
 use crate::mcp::mcp_cancel::CancellationToken;
 use crate::replay_policy::StoredToolCall;
 use crate::tool_spill::{self, err_invalid, err_not_found};
-use crate::tools::{ReadLedger, ToolExecutionOutput, tool_web_fetch};
+#[cfg(feature = "desktop-host")]
+use crate::tools::ReadLedger;
+use crate::tools::{ToolExecutionOutput, tool_web_fetch};
 
 /// [`dispatch_single_tool`]; a `shell` call also streams its output to the timeline while it
 /// runs, through a bounded channel the forwarder drains until the command ends. On Android,
@@ -421,6 +425,7 @@ fn parse_shell_args(args: &Value) -> BistreResult<(&str, u64)> {
 }
 
 /// Runs a workspace file tool on the blocking pool with owned handles.
+#[cfg(feature = "desktop-host")]
 async fn run_workspace_file_tool_blocking(
     storage: &Arc<StorageHandle>,
     read_ledger: &Arc<ReadLedger>,
@@ -454,7 +459,8 @@ async fn run_workspace_file_tool_blocking(
 /// walk and read the disk synchronously, so they run on the blocking pool and a large
 /// repository never stalls the async workers.
 async fn dispatch_workspace_builtin(
-    storage: &Arc<StorageHandle>,
+    #[cfg(feature = "desktop-host")] storage: &Arc<StorageHandle>,
+    #[cfg(not(feature = "desktop-host"))] _storage: &Arc<StorageHandle>,
     services: &StreamServices,
     verified_roots: &[PathBuf],
     ids: (&str, Option<&str>, Option<&str>),
@@ -486,13 +492,20 @@ async fn dispatch_workspace_builtin(
         let (cmd, timeout) = parse_shell_args(args)?;
         return crate::tools::tool_shell_with_progress(root_path, cmd, timeout, progress).await;
     }
-    let roots = verified_roots.to_vec();
-    run_workspace_file_tool_blocking(
-        storage,
-        &services.read_ledger,
-        roots,
-        ids,
-        (tool_name, args, Some(&services.data_dir)),
-    )
-    .await
+    #[cfg(feature = "desktop-host")]
+    {
+        let roots = verified_roots.to_vec();
+        run_workspace_file_tool_blocking(
+            storage,
+            &services.read_ledger,
+            roots,
+            ids,
+            (tool_name, args, Some(&services.data_dir)),
+        )
+        .await
+    }
+    #[cfg(not(feature = "desktop-host"))]
+    {
+        ac::run_workspace_file_tool_unsupported()
+    }
 }

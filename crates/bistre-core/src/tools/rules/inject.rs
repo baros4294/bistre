@@ -1,26 +1,37 @@
 //! Static prompt assembly and lazy per-thread nested rule injection for workspace file tools.
 
+#[cfg(feature = "desktop-host")]
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+#[cfg(feature = "desktop-host")]
 use std::sync::{LazyLock, Mutex};
 
 use bistre_storage::StorageHandle;
+#[cfg(feature = "desktop-host")]
 use serde_json::Value;
 
+#[cfg(feature = "desktop-host")]
 use crate::tools::ToolExecutionOutput;
+#[cfg(feature = "desktop-host")]
 use crate::tools::rules::{
-    KV_THREAD_INJECTED_RULES_PREFIX, MAX_STATIC_INSTRUCTIONS_BYTES,
-    discover_nested_and_scoped_rules, discover_user_global_instructions,
-    external_user_dirs_enabled, normalize_rule_rel,
+    KV_THREAD_INJECTED_RULES_PREFIX, discover_nested_and_scoped_rules, normalize_rule_rel,
+};
+use crate::tools::rules::{
+    MAX_STATIC_INSTRUCTIONS_BYTES, discover_user_global_instructions, external_user_dirs_enabled,
 };
 use crate::tools::skills;
 
+#[cfg(feature = "desktop-host")]
 type InjectedRulesCache = HashMap<(PathBuf, String), HashSet<String>>;
+#[cfg(feature = "desktop-host")]
 static INJECTED_RULES_CACHE: LazyLock<Mutex<InjectedRulesCache>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+#[cfg(feature = "desktop-host")]
 const MAX_NESTED_RULES_BYTES: usize = 16 * 1024;
+#[cfg(feature = "desktop-host")]
 const MAX_EXTRACTED_PATHS: usize = 64;
+#[cfg(feature = "desktop-host")]
 const MAX_INJECTED_RULES_PER_THREAD: usize = 256;
 
 /// Assembles the static instructions block (user-global first, then workspace roots) wrapped in
@@ -91,6 +102,7 @@ fn append_wrapped_budgeted(
 /// Discovers unseen nested ancestor and path-scoped `.claude/rules/*.md` files touched by a
 /// workspace file tool (`read`, `edit`, `write`, `grep`, `glob`) and appends them once per thread
 /// to `out.output_text` inside randomized-nonce `<untrusted_data_*>` tags.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn append_lazy_rules_for_tool(
     storage: &StorageHandle,
     roots: &[PathBuf],
@@ -144,6 +156,7 @@ pub(crate) fn append_lazy_rules_for_tool(
     }
 }
 
+#[cfg(feature = "desktop-host")]
 fn extract_touched_paths<'a>(
     roots: &'a [PathBuf],
     tool_name: &str,
@@ -180,6 +193,7 @@ fn extract_touched_paths<'a>(
     }
 }
 
+#[cfg(feature = "desktop-host")]
 fn static_glob_dir_prefix(pattern: &str) -> Option<String> {
     let norm = normalize_rule_rel(pattern);
     let parts: Vec<&str> = norm
@@ -189,6 +203,7 @@ fn static_glob_dir_prefix(pattern: &str) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
+#[cfg(feature = "desktop-host")]
 fn collect_output_paths(output_text: &str, is_grep: bool, out: &mut Vec<String>) {
     let mut seen: HashSet<String> = out.iter().cloned().collect();
     for line in output_text.lines() {
@@ -226,6 +241,7 @@ fn collect_output_paths(output_text: &str, is_grep: bool, out: &mut Vec<String>)
     }
 }
 
+#[cfg(feature = "desktop-host")]
 fn cached_rules_entry<'a>(
     guard: &'a mut InjectedRulesCache,
     storage: &StorageHandle,
@@ -251,11 +267,13 @@ fn cached_rules_entry<'a>(
         })
 }
 
+#[cfg(feature = "desktop-host")]
 fn load_injected_rules(storage: &StorageHandle, thread_id: &str) -> HashSet<String> {
     let mut guard = bistre_protocol::lock_or_recover(&INJECTED_RULES_CACHE, "injected_rules");
     cached_rules_entry(&mut guard, storage, thread_id).clone()
 }
 
+#[cfg(feature = "desktop-host")]
 fn record_injected_rules(storage: &StorageHandle, thread_id: &str, appended: &[String]) {
     let mut guard = bistre_protocol::lock_or_recover(&INJECTED_RULES_CACHE, "injected_rules");
     let entry = cached_rules_entry(&mut guard, storage, thread_id);

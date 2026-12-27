@@ -388,9 +388,13 @@ pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
             "--locked",
             "-p",
             "bistre-ffi",
+            "--target",
+            "aarch64-linux-android",
             "--no-default-features",
             "--features",
             "in-process-engine",
+            "-e",
+            "normal",
             "-f",
             "{p} [{f}]",
         ],
@@ -404,20 +408,37 @@ pub fn check_ffi_isolation(repo_root: &Path) -> Result<(), String> {
     }
     let android_tree = String::from_utf8_lossy(&android_out.stdout);
     let mut android_leaked = Vec::new();
-    if android_tree.contains("minisign-verify v") {
-        android_leaked.push("minisign-verify");
-    }
-    let tokio_has_process = android_tree.lines().any(|line| {
-        if let Some((_, rest)) = line.split_once("tokio v")
-            && let Some((_, feats)) = rest.split_once('[')
-        {
-            let feat_list = feats.split(']').next().unwrap_or(feats);
-            return feat_list.split(',').any(|f| f.trim() == "process");
+    for dep in [
+        "minisign-verify",
+        "mio",
+        "socket2",
+        "cap-std",
+        "cap-primitives",
+        "rustix",
+        "fs-set-times",
+    ] {
+        let needle = format!("{dep} v");
+        if android_tree.contains(&needle) {
+            android_leaked.push(dep);
         }
-        false
-    });
-    if tokio_has_process {
-        android_leaked.push("tokio/process");
+    }
+    for (feat, label) in [
+        ("process", "tokio/process"),
+        ("net", "tokio/net"),
+        ("io-util", "tokio/io-util"),
+    ] {
+        let tokio_has_feat = android_tree.lines().any(|line| {
+            if let Some((_, rest)) = line.split_once("tokio v")
+                && let Some((_, feats)) = rest.split_once('[')
+            {
+                let feat_list = feats.split(']').next().unwrap_or(feats);
+                return feat_list.split(',').any(|f| f.trim() == feat);
+            }
+            false
+        });
+        if tokio_has_feat {
+            android_leaked.push(label);
+        }
     }
     if !android_leaked.is_empty() {
         return Err(format!(
