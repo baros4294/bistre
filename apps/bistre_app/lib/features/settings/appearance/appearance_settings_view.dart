@@ -164,6 +164,18 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
   void _mutateSetting(EngineSettingMutation mutation) =>
       unawaited(widget.controller.applySettingMutation(mutation, quiet: true));
 
+  void _selectThemePreset(FolioController ctrl, String id) =>
+      unawaited(() async {
+        await ctrl.applySettingMutation(
+          EngineSettingMutation.textValue('theme', id),
+          quiet: true,
+        );
+        await ctrl.applySettingMutation(
+          const EngineSettingMutation.textValue('accent_preset', 'preset'),
+          quiet: true,
+        );
+      }());
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -188,17 +200,19 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
       top: textScaleOf(context) >= 1.5 ? 10 : 18,
       bottom: (36.0 * textScaleOf(context)).clamp(48.0, 64.0),
       children: [
-        FolioFadeSlide(
-          key: ValueKey<bool>(subpage),
-          beginOffset: hubTransitionOffset,
-          fade: true,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          child: bistreColumn(
-            pageChildren,
-            spacing: isPhoneWidth(context) || textScaleOf(context) >= 1.5
-                ? 14.0
-                : 20.0,
-            max: true,
+        RepaintBoundary(
+          child: FolioFadeSlide(
+            key: ValueKey<bool>(subpage),
+            beginOffset: hubTransitionOffset,
+            fade: true,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            child: bistreColumn(
+              pageChildren,
+              spacing: isPhoneWidth(context) || textScaleOf(context) >= 1.5
+                  ? 14.0
+                  : 20.0,
+              max: true,
+            ),
           ),
         ),
       ],
@@ -222,6 +236,16 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
           excludeRowIds: const {'accent_preset', 'custom_accent_hex'},
           wrapInSection: false,
         ),
+        BistreSpacing.xy(BistreSpacing.s16, compact ? 4 : 10).pad(
+          ThemePresetChoices(
+            activePresetId: BistreThemePreset.activePresetId(
+              s.theme,
+              isDark: ctrl.isDark,
+            ),
+            l10n: l10n,
+            onSelectPreset: (id) => _selectThemePreset(ctrl, id),
+          ),
+        ),
         BistreSettingRow(
           anchorKey: 'appearance.theme_presets',
           label: tr(L10nKey.settingsAppearanceThemePresets),
@@ -234,19 +258,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
               s.theme,
               isDark: ctrl.isDark,
             ),
-            onSelected: (id) => unawaited(() async {
-              await ctrl.applySettingMutation(
-                EngineSettingMutation.textValue('theme', id),
-                quiet: true,
-              );
-              await ctrl.applySettingMutation(
-                const EngineSettingMutation.textValue(
-                  'accent_preset',
-                  'preset',
-                ),
-                quiet: true,
-              );
-            }()),
+            onSelected: (id) => _selectThemePreset(ctrl, id),
             options: [
               for (final preset in BistreThemePreset.presets)
                 BistreDropdownOption<String>(
