@@ -1,25 +1,24 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_two_press_confirm.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
-import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
-import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
-import '../chat/timeline/tool_timeline_view.dart';
+import '../chat/overlays/diff_review_workbench.dart';
 import 'subagent_live_drawer_parts.dart';
 import 'subagent_models.dart';
 
-/// 3-Way Diff & Conflict Preview Sheet for `ConflictPreserved` subagent worktrees (`4A-3`).
+/// 3-Way Diff & Conflict Preview Workbench for `ConflictPreserved` subagent worktrees (`4A-3`).
 ///
-/// Enforces WCAG 2.2 AA (`BistreOverlayFocusTrap` + `AnchoredPopoverRegistry` Esc dismissal,
-/// TalkBack-dismissible barrier, `ScrollEdgeFade`, UAX #9 LTR isolation on paths & diffs).
+/// Hosts inside [DiffReviewWorkbench] with a searchable vertical file rail,
+/// full-bleed unified/split diff stage, and streamlined action hierarchy.
 class SubagentConflictSheet extends StatefulWidget {
   const SubagentConflictSheet({
     super.key,
@@ -46,7 +45,7 @@ class SubagentConflictSheet extends StatefulWidget {
 
 class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
   bool _busy = false;
-  String? _errorKeyOrMessage, _overrideDiff;
+  String? _errorKeyOrMessage, _overrideDiff, _selectedFilePath;
   Future<void> Function()? _retryAction;
 
   void _syncPreviewError() {
@@ -66,7 +65,10 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
   @override
   void didUpdateWidget(SubagentConflictSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.details != widget.details) _syncPreviewError();
+    if (oldWidget.details != widget.details) {
+      _syncPreviewError();
+      _selectedFilePath = null;
+    }
   }
 
   Future<void> _runAction(
@@ -110,11 +112,25 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     final diff = (_overrideDiff ?? widget.details.unifiedDiff).trim();
+    final sections = parseUnifiedDiffSections(diff);
     final files = widget.details.filesChanged.isNotEmpty
         ? widget.details.filesChanged
         : parseChangedFilesFromDiff(diff);
+    final items = <DiffReviewFileItem>[
+      for (final path in files)
+        DiffReviewFileItem(
+          path: path,
+          diffText: sections[path] ?? (files.length == 1 ? diff : ''),
+          callId: 'wt_${widget.details.subRunId}:$path',
+        ),
+    ];
     final err = localizeSubagentErrorKey(l, _errorKeyOrMessage);
-    return BistreModalDialog(
+    final selectedPath =
+        (_selectedFilePath != null && files.contains(_selectedFilePath))
+        ? _selectedFilePath
+        : files.firstOrNull;
+
+    return DiffReviewWorkbench(
       title: l.t(
         widget.details.isReviewPending
             ? L10nKey.subagentReviewTitle
@@ -125,45 +141,96 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
       registerInPopoverRegistry: true,
       reduceMotionOverride: widget.reduceMotionOverride,
       onClose: widget.onClose,
-      maxWidth: 720,
-      maxHeight: 620,
-      child: bistreColumn([
-        BistreLiveStatus.beside(announcement: err, child: const FolioDivider()),
-        ScrollEdgeFade.singleChild(
-          fadeColor: t.bgElevated,
-          padding: const EdgeInsetsDirectional.only(top: 4, bottom: 12),
-          child: bistreColumn([
-            _metaBlock(t, l, files),
-            if (diff.isNotEmpty)
-              ToolDiffViewer(
-                diffText: diff,
-                callId: 'wt_${widget.details.subRunId}',
-                maxHeight: 340,
-                horizontalScroll: true,
-              )
-            else if (widget.details.previewErrorKey == null)
-              InkText.compact(
+      liveAnnouncement: err,
+      headerMeta: _buildHeaderMeta(t, l, files.length),
+      files: items,
+      selectedFilePath: selectedPath,
+      onSelectFile: (p) => setState(() => _selectedFilePath = p),
+      fileRailKey: const ValueKey<String>('subagent_conflict_file_rail'),
+      searchFieldKey: const ValueKey<String>('subagent_conflict_file_search'),
+      diffPaneKey: const ValueKey<String>('subagent_conflict_diff_pane'),
+      stageOverlay:
+          items.isEmpty &&
+              diff.isEmpty &&
+              widget.details.previewErrorKey == null
+          ? Center(
+              child: InkText.compact(
                 l.t(L10nKey.subagentConflictNoDiff),
                 color: t.inkMuted,
               ),
-          ], spacing: 12),
-        ).flexible,
-        if (err.isNotEmpty)
-          SubagentInlineErrorBanner(
-            message: err,
-            busy: _busy,
-            announce: false,
-            onRetry: _retryAction == null ? null : () => _act(_retryAction!),
+            )
+          : null,
+      stageFooterBanner: err.isEmpty
+          ? null
+          : SubagentInlineErrorBanner(
+              message: err,
+              busy: _busy,
+              announce: false,
+              onRetry: _retryAction == null ? null : () => _act(_retryAction!),
+            ),
+      submittingBar: _busy
+          ? FolioProgressBar(
+              progress: null,
+              reduceMotionOverride: widget.reduceMotionOverride,
+              semanticsLabel: l.t(L10nKey.asyncPanelLoading),
+            )
+          : null,
+      footer: _actionsBar(l),
+    );
+  }
+
+  Widget _buildHeaderMeta(
+    BistreThemeData t,
+    BistreLocalizationController l,
+    int fileCount,
+  ) {
+    final wt = widget.details.worktreePath?.trim() ?? '';
+    final status = localizeSubagentCheckStatus(l, widget.details.testStatus);
+    final rawStatus = widget.details.testStatus.trim().toLowerCase();
+    final badgeStatus = switch (rawStatus) {
+      'passed' || 'ok' || 'completed' => WaxSealStatus.ok,
+      'failed' ||
+      'error' ||
+      'timed_out' ||
+      'indeterminate_halt' ||
+      'daemon_restart' => WaxSealStatus.error,
+      final s when s.startsWith('failed') || s.startsWith('diag.') =>
+        WaxSealStatus.error,
+      _ =>
+        widget.details.isReviewPending
+            ? WaxSealStatus.neutral
+            : WaxSealStatus.warn,
+    };
+    return bistreWrap(
+      [
+        WaxSealBadge(
+          label: l.t(L10nKey.subagentConflictTestStatus, {'status': status}),
+          status: badgeStatus,
+        ),
+        InkText.caption(
+          l.t(L10nKey.subagentConflictFilesChanged, {'count': fileCount}),
+          color: t.inkSecondary,
+          tabularFigures: true,
+        ),
+        if (wt.isNotEmpty)
+          BistreIconButton(
+            key: const Key('subagent_conflict_copy_diag'),
+            icon: BistreUiIcon.copy,
+            size: 13,
+            dimension: 26,
+            semanticsLabel: l.t(L10nKey.subagentConflictWorktreePath),
+            onPressed: () => unawaited(
+              Clipboard.setData(
+                ClipboardData(
+                  text: 'sub_run=${widget.details.subRunId}\nworktree=$wt',
+                ),
+              ),
+            ),
           ),
-        if (_busy)
-          FolioProgressBar(
-            progress: null,
-            reduceMotionOverride: widget.reduceMotionOverride,
-            semanticsLabel: l.t(L10nKey.asyncPanelLoading),
-          ),
-        const FolioDivider(),
-        _actionsBar(l),
-      ], spacing: 10),
+      ],
+      spacing: 8,
+      runSpacing: 6,
+      center: true,
     );
   }
 
@@ -182,6 +249,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
           label: l.t(L10nKey.subagentConflictDiscard),
           confirmLabel: l.t(L10nKey.subagentConflictDiscardConfirm),
           icon: BistreUiIcon.trash,
+          dangerHint: true,
           enabled: !_busy,
           onConfirmed: () => _act(widget.onDiscardAndGc, true),
         ),
@@ -206,86 +274,6 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
       runSpacing: 8,
       alignment: WrapAlignment.spaceBetween,
       center: true,
-    );
-  }
-
-  Widget _metaBlock(
-    BistreThemeData t,
-    BistreLocalizationController l,
-    List<String> files,
-  ) {
-    final wt = widget.details.worktreePath?.trim() ?? '';
-    final status = localizeSubagentCheckStatus(l, widget.details.testStatus);
-    final rawStatus = widget.details.testStatus.trim().toLowerCase();
-    final badgeStatus = switch (rawStatus) {
-      'passed' || 'ok' || 'completed' => WaxSealStatus.ok,
-      'failed' ||
-      'error' ||
-      'timed_out' ||
-      'indeterminate_halt' ||
-      'daemon_restart' => WaxSealStatus.error,
-      final s when s.startsWith('failed') || s.startsWith('diag.') =>
-        WaxSealStatus.error,
-      _ =>
-        widget.details.isReviewPending
-            ? WaxSealStatus.neutral
-            : WaxSealStatus.warn,
-    };
-    return FolioSurface(
-      key: const Key('subagent_conflict_summary_card'),
-      tone: FolioTone.elevated,
-      child: bistreColumn(
-        [
-          bistreWrap(
-            [
-              WaxSealBadge(
-                label: l.t(L10nKey.subagentConflictTestStatus, {
-                  'status': status,
-                }),
-                status: badgeStatus,
-              ),
-              InkText.caption(
-                l.t(L10nKey.subagentConflictFilesChanged, {
-                  'count': files.length,
-                }),
-                color: t.inkSecondary,
-                tabularFigures: true,
-              ),
-            ],
-            spacing: 8,
-            runSpacing: 6,
-            center: true,
-          ),
-          if (wt.isNotEmpty)
-            InkText.caption(
-              '${l.t(L10nKey.subagentConflictWorktreePath)}: ${bidiIsolateLtr(wt)}',
-              color: t.inkMuted,
-            ),
-          if (files.isNotEmpty)
-            bistreWrap(
-              [
-                for (final f in files)
-                  subagentSurfaceBox(
-                    t,
-                    color: t.bgSurface,
-                    borderColor: t.reducedEffects
-                        ? t.borderControl
-                        : t.borderHairline,
-                    radius: BistreRadius.chip,
-                    padding: BistreSpacing.xy(8, 3),
-                    child: InkText.caption(
-                      bidiIsolateLtr(f),
-                      color: t.inkPrimary,
-                    ),
-                  ),
-              ],
-              spacing: 6,
-              runSpacing: 4,
-            ),
-        ],
-        spacing: 8,
-        start: true,
-      ),
     );
   }
 }

@@ -248,7 +248,7 @@ void registerWave6DialogsOverlaysCraftCases() {
         findsNothing,
       );
       final codeOnlyBtn = tester.widget<EngravedButton>(
-        find.byKey(const ValueKey('rewind_action_code_only')),
+        find.byKey(const ValueKey('rewind_scope_code')),
       );
       expect(codeOnlyBtn.onPressed, isNull);
       expect(tester.takeException(), isNull);
