@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../motion/scroll_edge_fade.dart';
 import '../theme/bistre_theme.dart';
+import 'bistre_scrollbar.dart';
 
 final class _HScrollIntent extends Intent {
   const _HScrollIntent(this.delta);
@@ -174,18 +175,13 @@ class _FocusableHorizontalScrollerState
       ),
     );
     if (_everOverflowed && widget.fadeColor != null) {
-      final theme = BistreTheme.of(context);
       scrollView = ScrollEdgeFade(
         axis: Axis.horizontal,
         fadeColor: widget.fadeColor,
         controller: _ctrl,
-        child: RawScrollbar(
+        child: BistreScrollbar(
           controller: _ctrl,
           thumbVisibility: _canScroll,
-          fadeDuration: const Duration(milliseconds: 200),
-          thumbColor: theme.inkMuted.withValues(alpha: 0.28),
-          radius: const Radius.circular(999),
-          thickness: 4,
           scrollbarOrientation: ScrollbarOrientation.bottom,
           child: scrollView,
         ),

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart' show SystemChrome, SystemUiOverlayStyle;
 import 'package:flutter/widgets.dart';
 
+import '../design/controls/bistre_scrollbar.dart';
 import '../design/theme/bistre_theme.dart';
 import '../features/shell/controller/folio_controller.dart';
 import '../l10n/bistre_localizations.dart';
@@ -220,7 +221,7 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
     final app = Directionality(
       textDirection: widget.l10nController.textDirection,
       child: ScrollConfiguration(
-        behavior: const ScrollBehavior(),
+        behavior: const BistreScrollBehavior(),
         child: child ?? const SizedBox.shrink(),
       ),
     );

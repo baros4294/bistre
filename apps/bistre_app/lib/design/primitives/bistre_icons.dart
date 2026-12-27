@@ -150,6 +150,7 @@ class BistreIconButton extends StatefulWidget {
     required this.semanticsLabel,
     required this.onPressed,
     this.tooltip,
+    this.shortcut,
     this.size = 17,
     this.dimension = 34,
     this.color,
@@ -167,7 +168,7 @@ class BistreIconButton extends StatefulWidget {
   final BistreUiIcon? icon;
   final Widget Function(Color color)? iconBuilder;
   final String semanticsLabel;
-  final String? tooltip;
+  final String? tooltip, shortcut;
   final VoidCallback? onPressed;
   final double size, dimension;
   final Color? color, activeBackgroundColor, activeBorderColor;
@@ -245,10 +246,13 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                 excludeSemantics: true,
                 label: widget.semanticsLabel,
                 onTap: enabled ? widget.onPressed : null,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: enabled ? widget.onPressed : null,
-                  child: glyph,
+                child: Listener(
+                  onPointerDown: enabled ? (_) => _promoteChrome() : null,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: enabled ? widget.onPressed : null,
+                    child: glyph,
+                  ),
                 ),
               ),
             ),
@@ -267,6 +271,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
         dimension: widget.dimension * iconScaleOf(context),
         child: HoverHint(
           message: widget.tooltip ?? widget.semanticsLabel,
+          shortcut: widget.shortcut,
           child: BistreInteractive(
             enabled: enabled,
             focusNode: widget.focusNode,
@@ -283,21 +288,26 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                   widget.color ??
                   (isActive
                       ? theme.accentBrass
-                      : hovered
+                      : hovered || _pressed
                       ? theme.inkPrimary
                       : theme.inkSecondary);
-              final alpha = !enabled ? 0.40 : (_pressed ? 0.72 : 1.0);
-              Color scale(Color c) =>
-                  alpha == 1.0 ? c : c.withValues(alpha: c.a * alpha);
-              final fg = scale(baseFg);
+              final fgAlpha = !enabled ? 0.40 : (_pressed ? 0.86 : 1.0);
+              final fg = fgAlpha == 1.0
+                  ? baseFg
+                  : baseFg.withValues(alpha: baseFg.a * fgAlpha);
+              final pressBgMul = !enabled ? 0.40 : (_pressed ? 1.45 : 1.0);
+              Color scaleBg(Color c) =>
+                  c.withValues(alpha: (c.a * pressBgMul).clamp(0.0, 1.0));
               final bg = isActive && widget.activeBackgroundColor != null
-                  ? scale(widget.activeBackgroundColor!)
-                  : (isActive || hovered ? scale(theme.hoverTint) : null);
+                  ? scaleBg(widget.activeBackgroundColor!)
+                  : (isActive || hovered || _pressed
+                        ? scaleBg(theme.hoverTint)
+                        : null);
               final borderColor = focused
-                  ? theme.accentBrass
+                  ? focusRingColor(theme)
                   : theme.reducedEffects && isActive
                   ? (widget.activeBorderColor ?? theme.accentBrass)
-                  : theme.reducedEffects && hovered
+                  : theme.reducedEffects && (hovered || _pressed)
                   ? theme.borderControl
                   : null;
               return Listener(
@@ -308,7 +318,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                   decoration: bistreBox(
                     color: bg,
                     borderColor: borderColor,
-                    borderWidth: focused ? 1.6 : 1.0,
+                    boxShadow: focused ? dualFocusRingShadows(theme) : null,
                   ),
                   child: _buildGlyph(fg),
                 ),

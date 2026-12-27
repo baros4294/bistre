@@ -4,18 +4,29 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../motion/bistre_motion_widgets.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
+import 'hover_hint_surface.dart';
 
-/// A quiet hint bubble that names a control after the pointer rests on it on desktop
+/// A quiet editorial hint bubble that names a control after the pointer rests on it on desktop
 /// (500 ms hover), after keyboard focus (500 ms), or after a touch long-press on mobile
 /// (shown above the finger without firing the control's tap handler, staying visible until
 /// dismissed by an outside tap, Escape, or another overlay).
+///
+/// Renders as a shadow-free `bgElevated` editorial surface with a 1 px `borderHairline`
+/// (`borderControl` in High Contrast), crisp Inter typography, optional tabular `kbd`
+/// [shortcut] badge, GPU-composited VSYNC fade + 2 px directional slide-in/out (0 ms snap
+/// under reduced motion), and smart viewport edge clamping in LTR and Arabic RTL.
 class HoverHint extends StatefulWidget {
-  const HoverHint({super.key, required this.message, required this.child});
+  const HoverHint({
+    super.key,
+    required this.message,
+    this.shortcut,
+    required this.child,
+  });
 
   final String message;
+  final String? shortcut;
   final Widget child;
 
   static int _activeOverlayCount = 0;
@@ -111,10 +122,11 @@ class EscapeKeyGuard {
   bool _handle(KeyEvent event) => isEscapeDown(event) && _onEscape(event);
 }
 
-class _HoverHintState extends State<HoverHint> {
+class _HoverHintState extends State<HoverHint>
+    with SingleTickerProviderStateMixin {
   static const _delay = Duration(milliseconds: 500),
-      _exitGrace = Duration(milliseconds: 150);
-  static const _moveUnsuppressPx = 4.0;
+      _exitGrace = Duration(milliseconds: 80);
+  static const _moveUnsuppressPx = 4.0, _edgeMargin = 8.0;
   static const _touchDevices = {
     PointerDeviceKind.touch,
     PointerDeviceKind.stylus,
@@ -123,14 +135,41 @@ class _HoverHintState extends State<HoverHint> {
   OverlayEntry? _entry;
   GlobalKey? _surfaceKey;
   EscapeKeyGuard? _escapeGuard;
-  Timer? _timer, _exitTimer;
-  Offset _anchor = Offset.zero, _translation = Offset.zero;
+  Timer? _timer, _exitTimer, _exitFallbackTimer;
+  AnimationController? _animCtrl;
+  CurvedAnimation? _animCurve;
+  Rect _targetRect = Rect.zero;
+  bool _preferAbove = false, _placedBelow = true, _exiting = false;
+  double _clearance = 6.0;
   bool _triggerHovered = false, _surfaceHovered = false, _focused = false;
   bool _touchOpened = false, _suppressFocusFromPointer = false;
   bool _pointerRouteRegistered = false, _hasOverlay = false;
   KeyEvent? _consumedEscapeEvent;
 
-  bool get _isShowing => _entry != null;
+  bool get _isShowing => _entry != null && !_exiting;
+
+  AnimationController _ensureAnim() {
+    var c = _animCtrl;
+    if (c == null) {
+      c = _animCtrl = AnimationController(
+        vsync: this,
+        duration: BistreMotion.micro,
+        reverseDuration: BistreMotion.leaving,
+      )..addStatusListener(_onAnimStatus);
+      _animCurve = CurvedAnimation(
+        parent: c,
+        curve: BistreMotion.easeOut,
+        reverseCurve: BistreMotion.easeIn,
+      );
+    }
+    return c;
+  }
+
+  void _onAnimStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && _exiting && mounted) {
+      _removeEntry();
+    }
+  }
 
   @override
   void initState() {
@@ -147,11 +186,13 @@ class _HoverHintState extends State<HoverHint> {
   @override
   void didUpdateWidget(HoverHint oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_isShowing) return;
-    if (widget.message.isEmpty)
+    if (_entry == null) return;
+    if (widget.message.isEmpty) {
       _hide();
-    else if (widget.message != oldWidget.message)
+    } else if (widget.message != oldWidget.message ||
+        widget.shortcut != oldWidget.shortcut) {
       _entry?.markNeedsBuild();
+    }
   }
 
   @override
@@ -160,10 +201,16 @@ class _HoverHintState extends State<HoverHint> {
     _stop();
     _setGlobalListeners(key: false, pointer: false);
     _removeEntry();
+    _animCtrl?.removeStatusListener(_onAnimStatus);
+    _animCurve?.dispose();
+    _animCtrl?.dispose();
     super.dispose();
   }
 
   void _removeEntry() {
+    _exiting = false;
+    _exitFallbackTimer?.cancel();
+    _exitFallbackTimer = null;
     _entry
       ?..remove()
       ..dispose();
@@ -210,8 +257,9 @@ class _HoverHintState extends State<HoverHint> {
     final b = _sizedBox(_surfaceKey?.currentContext);
     if (b != null &&
         b.attached &&
-        b.paintBounds.contains(b.globalToLocal(event.position)))
+        b.paintBounds.contains(b.globalToLocal(event.position))) {
       return;
+    }
     _hide();
   }
 
@@ -227,6 +275,8 @@ class _HoverHintState extends State<HoverHint> {
     if (exit) {
       _exitTimer?.cancel();
       _exitTimer = null;
+      _exitFallbackTimer?.cancel();
+      _exitFallbackTimer = null;
     }
   }
 
@@ -238,6 +288,11 @@ class _HoverHintState extends State<HoverHint> {
   void _enter(Offset? position) {
     _triggerHovered = true;
     _stop(show: false);
+    if (_exiting && _entry != null) {
+      _exiting = false;
+      _animCtrl?.forward().ignore();
+      return;
+    }
     if (_isShowing || _isSuppressedByOverlay) return;
     if (HoverHint._suppressedUntilMove) {
       HoverHint._suppressedAtPosition ??= position;
@@ -257,7 +312,15 @@ class _HoverHintState extends State<HoverHint> {
 
   void _setSurfaceHover(bool inside) {
     _surfaceHovered = inside;
-    inside ? _stop(show: false) : _scheduleExitIfUnpinned();
+    if (inside) {
+      _stop(show: false);
+      if (_exiting && _entry != null) {
+        _exiting = false;
+        _animCtrl?.forward().ignore();
+      }
+    } else if (_isShowing && !_triggerHovered && !_touchOpened && !_focused) {
+      _hide(immediate: false);
+    }
   }
 
   void _onTriggerExit([PointerExitEvent? _]) {
@@ -272,8 +335,9 @@ class _HoverHintState extends State<HoverHint> {
     _exitTimer = Timer(_exitGrace, () {
       _exitTimer = null;
       if (mounted &&
-          !(_triggerHovered || _surfaceHovered || _touchOpened || _focused))
-        _hide();
+          !(_triggerHovered || _surfaceHovered || _touchOpened || _focused)) {
+        _hide(immediate: false);
+      }
     });
   }
 
@@ -284,8 +348,10 @@ class _HoverHintState extends State<HoverHint> {
         _suppressFocusFromPointer = false;
         return;
       }
-      if (FocusManager.instance.highlightMode != FocusHighlightMode.traditional)
+      if (FocusManager.instance.highlightMode !=
+          FocusHighlightMode.traditional) {
         return;
+      }
       _stop(show: false);
       if (!_isShowing && !_isSuppressedByOverlay) _armShow();
       return;
@@ -305,11 +371,30 @@ class _HoverHintState extends State<HoverHint> {
         if (mounted) _suppressFocusFromPointer = false;
       });
 
-  void _hide() {
+  void _hide({bool immediate = true}) {
     _stop();
     _touchOpened = _surfaceHovered = false;
     _setGlobalListeners(key: false, pointer: false);
-    if (_isShowing) _removeEntry();
+    if (_entry == null) return;
+    if (immediate || !mounted || BistreMotion.shouldReduceMotion(context)) {
+      _animCtrl?.stop();
+      _removeEntry();
+      return;
+    }
+    _exiting = true;
+    final ctrl = _ensureAnim();
+    if (ctrl.value <= 0.0) {
+      _removeEntry();
+    } else {
+      ctrl.reverse().ignore();
+      _exitFallbackTimer = Timer(
+        BistreMotion.leaving + const Duration(milliseconds: 16),
+        () {
+          _exitFallbackTimer = null;
+          if (mounted && _exiting) _removeEntry();
+        },
+      );
+    }
   }
 
   void _leave() {
@@ -329,24 +414,25 @@ class _HoverHintState extends State<HoverHint> {
     _timer = null;
     if (_isSuppressedByOverlay || widget.message.isEmpty || !mounted) return;
     final overlay = Overlay.maybeOf(context),
-        view = MediaQuery.maybeSizeOf(context),
         box = _sizedBox(context),
         overlayBox = _sizedBox(overlay?.context);
-    if (overlay == null || view == null || box == null || overlayBox == null)
-      return;
-    final center = box.localToGlobal(box.size.center(Offset.zero));
-    // On touch, place above the control so the finger never obscures the label (unless at top).
-    final below = preferAbove ? center.dy < 96 : center.dy < view.height - 64;
-    final x = center.dx < 120
-        ? -1.0
-        : (center.dx > view.width - 120 ? 1.0 : 0.0);
-    final clearance = preferAbove ? 14.0 : 6.0;
-    final target = box.localToGlobal(
-      Alignment(x, below ? 1 : -1).alongSize(box.size),
-      ancestor: overlayBox,
-    );
-    _anchor = target + Offset(0, below ? clearance : -clearance);
-    _translation = Offset(-(x + 1) / 2, below ? 0.0 : -1.0);
+    if (overlay == null || box == null || overlayBox == null) return;
+    final origin = box.localToGlobal(Offset.zero, ancestor: overlayBox);
+    _targetRect = origin & box.size;
+    _preferAbove = preferAbove;
+    _clearance = preferAbove ? 14.0 : 6.0;
+    _placedBelow = preferAbove
+        ? _targetRect.top < 96
+        : _targetRect.bottom < overlayBox.size.height - 64;
+    _exiting = false;
+    final reduced = BistreMotion.shouldReduceMotion(context);
+    if (reduced) {
+      _animCtrl
+        ?..stop()
+        ..value = 1.0;
+    } else {
+      _ensureAnim().forward(from: _entry == null ? 0.0 : null).ignore();
+    }
     _setGlobalListeners(key: true, pointer: _touchOpened ? true : null);
     _surfaceKey ??= GlobalKey();
     _entry == null
@@ -384,28 +470,42 @@ class _HoverHintState extends State<HoverHint> {
 
   Widget _buildHint(BuildContext _) {
     final theme = BistreTheme.of(context);
-    return Positioned.directional(
-      textDirection: TextDirection.ltr,
-      start: _anchor.dx,
-      top: _anchor.dy,
-      child: FractionalTranslation(
-        translation: _translation,
-        child: ExcludeSemantics(
-          child: MouseRegion(
-            opaque: false,
-            onEnter: (_) => _setSurfaceHover(true),
-            onExit: (_) => _setSurfaceHover(false),
-            child: FolioFadeSlide(
-              beginOffset: Offset.zero,
-              beginScale: 0.96,
-              child: FolioSurface(
-                key: _surfaceKey,
-                tone: FolioTone.elevated,
-                padding: BistreSpacing.xy(8, 4),
-                borderRadius: BistreRadius.r6,
-                boxShadow: theme.cardShadow,
+    final shortcut = widget.shortcut?.trim();
+    final hasShortcut = shortcut != null && shortcut.isNotEmpty;
+    final content = hasShortcut
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              Flexible(
                 child: InkText.caption(widget.message, color: theme.inkPrimary),
-              ).constrain(maxWidth: 260),
+              ),
+              BistreKeycapGroup(combo: shortcut),
+            ],
+          )
+        : InkText.caption(widget.message, color: theme.inkPrimary);
+    return CustomSingleChildLayout(
+      delegate: HoverHintPositionDelegate(
+        targetRect: _targetRect,
+        preferAbove: _preferAbove,
+        clearance: _clearance,
+        edgeMargin: _edgeMargin,
+      ),
+      child: ExcludeSemantics(
+        child: MouseRegion(
+          opaque: false,
+          onEnter: (_) => _setSurfaceHover(true),
+          onExit: (_) => _setSurfaceHover(false),
+          child: HoverHintMotionSurface(
+            progress: _animCurve ?? kAlwaysCompleteAnimation,
+            slideDy: _placedBelow ? -2.0 : 2.0,
+            reducedMotion: BistreMotion.shouldReduceMotion(context),
+            child: FolioSurface(
+              key: _surfaceKey,
+              tone: FolioTone.elevated,
+              padding: BistreSpacing.xy(8, 4),
+              borderRadius: BistreRadius.r6,
+              child: content,
             ),
           ),
         ),

@@ -29,6 +29,8 @@ class EngravedButton extends StatefulWidget {
     this.compact = false,
     this.pill = false,
     this.semanticsLabel,
+    this.tooltip,
+    this.shortcut,
     this.expanded,
     this.selected,
     this.inMutuallyExclusiveGroup,
@@ -36,7 +38,7 @@ class EngravedButton extends StatefulWidget {
   });
 
   final String label;
-  final String? semanticsLabel;
+  final String? semanticsLabel, tooltip, shortcut;
   final Widget? leading, trailing;
   final VoidCallback? onPressed;
   final bool primary,
@@ -110,6 +112,9 @@ class _EngravedButtonState extends State<EngravedButton> {
       ),
       theme.bgElevated,
     );
+    final pressTint = theme.hoverTint.withValues(
+      alpha: (theme.hoverTint.a * (_pressed ? 1.45 : 1.0)).clamp(0.0, 1.0),
+    );
     final bg = !enabled
         ? (widget.borderless
               ? const Color(0x00000000)
@@ -117,7 +122,7 @@ class _EngravedButtonState extends State<EngravedButton> {
               ? disabledPrimaryBg
               : disabledSecondaryBg)
         : widget.borderless
-        ? (hovered || _pressed ? theme.hoverTint : const Color(0x00000000))
+        ? (hovered || _pressed ? pressTint : const Color(0x00000000))
         : widget.primary
         ? (_pressed || hovered
               ? opaqueStateFill(
@@ -131,20 +136,18 @@ class _EngravedButtonState extends State<EngravedButton> {
         : widget.dangerHint
         ? dangerHintBg
         : widget.quiet
-        ? (hovered || _pressed
-              ? theme.hoverTint.withValues(
-                  alpha: theme.hoverTint.a * (_pressed ? 1.45 : 1.0),
-                )
-              : const Color(0x00000000))
+        ? (hovered || _pressed ? pressTint : const Color(0x00000000))
         : widget.tonal
-        ? (hovered || _pressed
+        ? (_pressed
+              ? BistreHsv.blendOver(pressTint, theme.bgElevated)
+              : hovered
               ? theme.bgElevated
               : BistreHsv.blendOver(
                   theme.bgCanvas.withValues(alpha: theme.isDark ? 0.55 : 0.65),
                   theme.bgSurface,
                 ))
         : (hovered || _pressed
-              ? BistreHsv.blendOver(theme.hoverTint, theme.bgElevated)
+              ? BistreHsv.blendOver(pressTint, theme.bgElevated)
               : theme.bgElevated);
     final baseFg = !enabled
         ? (widget.primary
@@ -258,11 +261,18 @@ class _EngravedButtonState extends State<EngravedButton> {
                   : (minTapTarget > 44.0 ? minTapTarget : 44.0))
             : minTapTarget;
 
+    final hintMessage =
+        widget.tooltip ??
+        (widget.semanticsLabel != null && widget.semanticsLabel != widget.label
+            ? widget.semanticsLabel!
+            : '');
+
     // Compact controls still take taps across the minimum target (DESIGN.md §7).
     return TapTargetExpander(
       minSize: tapSize,
       child: HoverHint(
-        message: widget.semanticsLabel ?? '',
+        message: hintMessage,
+        shortcut: widget.shortcut,
         child: BistreInteractive(
           enabled: enabled,
           focusNode: widget.focusNode,
@@ -292,17 +302,18 @@ class _EngravedButtonState extends State<EngravedButton> {
                       ? BistreRadius.full
                       : BistreRadius.control,
                   borderColor: secondaryFocus
-                      ? theme.accentBrass
+                      ? focusRingColor(theme)
                       : palette.outline,
-                  borderWidth: secondaryFocus ? 2 : 1,
-                  boxShadow: !enabled || !widget.primary
+                  boxShadow: !enabled
                       ? null
                       : focused
                       ? dualFocusRingShadows(
                           theme,
-                          baseShadows: theme.cardShadow,
+                          baseShadows: widget.primary
+                              ? theme.cardShadow
+                              : const <BoxShadow>[],
                         )
-                      : theme.cardShadow,
+                      : (widget.primary ? theme.cardShadow : null),
                 ),
                 child: _buildContent(
                   context,

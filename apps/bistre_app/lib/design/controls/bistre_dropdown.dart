@@ -4,9 +4,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../motion/scroll_edge_fade.dart';
+import '../motion/sliding_rubric_rail.dart';
 import '../overlays/popover_placement.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_dropdown_menu.dart';
 import 'bistre_interactive.dart';
@@ -279,8 +281,9 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                   : (widget.pill && !theme.reducedEffects
                         ? theme.borderHairline
                         : theme.borderControl);
-              final chevron = BistreIcon(
-                _open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+              final chevron = VSyncDisclosureChevron(
+                open: _open,
+                vertical: true,
                 size: isForm ? 13 : 11,
                 color: widget.active ? theme.accentBrass : theme.inkSecondary,
               );
@@ -288,10 +291,10 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                 decoration: bistreBox(
                   color: fill,
                   radius: radius,
-                  borderColor: focused || _open
-                      ? theme.accentBrass
-                      : restBorder,
-                  borderWidth: focused ? (isForm ? 1.5 : 2) : 1,
+                  borderColor: focused
+                      ? focusRingColor(theme)
+                      : (_open ? theme.accentBrass : restBorder),
+                  boxShadow: focused ? dualFocusRingShadows(theme) : null,
                 ),
                 child:
                     (isForm
