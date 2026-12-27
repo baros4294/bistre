@@ -4,14 +4,16 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/primitives/ink_text_style.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
-import 'palette_modal_frame.dart';
+import 'global_search_hit_card.dart';
 
 /// Section groups for the Keyboard Shortcuts Overlay vertical rail and filter.
 enum ShortcutSection { all, navigation, chat, search, focus }
@@ -47,6 +49,114 @@ String shortcutSectionLabel(
   ShortcutSection.search => l10n.t(L10nKey.shortcutsSectionSearch),
   ShortcutSection.focus => l10n.t(L10nKey.shortcutsSectionFocus),
 };
+
+/// Expands a shortcut chord into searchable alias tokens (e.g. `Esc` -> `escape`, `↑+↓` -> `up down`).
+String shortcutChordSearchAliases(String combo) {
+  final buf = StringBuffer(combo.replaceAll('+', ' '));
+  final lower = combo.toLowerCase();
+  if (lower.contains('esc')) buf.write(' escape');
+  if (lower.contains('enter')) buf.write(' return');
+  if (lower.contains('ctrl')) buf.write(' control cmd');
+  if (combo.contains('↑')) buf.write(' up arrowup alt+up');
+  if (combo.contains('↓')) buf.write(' down arrowdown alt+down');
+  return buf.toString();
+}
+
+/// Builds a crisp `1 px` hairline section separator + eyebrow label + right-aligned tabular count.
+Widget buildEditorialSectionHeader({
+  required BistreThemeData theme,
+  required String label,
+  required int count,
+  required bool showTopDivider,
+}) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  mainAxisSize: MainAxisSize.min,
+  children: [
+    if (showTopDivider)
+      const Padding(
+        padding: EdgeInsetsDirectional.only(top: 6),
+        child: FolioDivider(),
+      ),
+    BistreSpacing.steb(16, showTopDivider ? 10 : 8, 16, 4).pad(
+      bistreRow([
+        InkText(
+          label,
+          role: InkTextRole.sectionEyebrow,
+          color: theme.inkMuted,
+          isHeader: true,
+          singleLine: true,
+        ).exp,
+        const SizedBox(width: 8),
+        InkText.caption(
+          '$count',
+          color: theme.inkMuted,
+          tabularFigures: true,
+          textDirection: TextDirection.ltr,
+          singleLine: true,
+        ),
+      ], max: true),
+    ),
+  ],
+);
+
+/// Renders an editorial row label with diacritic-tolerant fuzzy match highlight spans
+/// (and underline emphasis under `theme.reducedEffects` / High Contrast).
+Widget buildFuzzyHighlightedLabel({
+  required BuildContext context,
+  required BistreThemeData theme,
+  required String text,
+  required String query,
+  required bool isSelected,
+  bool singleLine = true,
+}) {
+  final ranges = query.trim().isEmpty
+      ? const <({int start, int end})>[]
+      : findFuzzyHighlightRanges(text, query);
+  final weight = isSelected ? FontWeight.w600 : FontWeight.w400;
+  if (ranges.isEmpty) {
+    return InkText.compact(
+      text,
+      color: theme.inkPrimary,
+      fontWeight: weight,
+      singleLine: singleLine,
+    );
+  }
+  final base = resolveInkTextStyle(
+    InkTextRole.bodyCompact,
+    theme,
+    color: theme.inkPrimary,
+    boldText: MediaQuery.maybeBoldTextOf(context) ?? false,
+    fontWeight: weight,
+  );
+  final hl = GlobalSearchHitCard.matchHighlightColors(theme);
+  final matchStyle = base.copyWith(
+    color: hl.ink,
+    fontWeight: FontWeight.w600,
+    backgroundColor: hl.wash,
+    decoration: theme.reducedEffects ? TextDecoration.underline : null,
+    decorationColor: theme.reducedEffects ? hl.ink : null,
+    decorationThickness: theme.reducedEffects ? 1.75 : null,
+  );
+  final spans = <InlineSpan>[];
+  var pos = 0;
+  for (final r in ranges) {
+    if (r.start > pos) {
+      spans.add(TextSpan(text: text.substring(pos, r.start), style: base));
+    }
+    spans.add(
+      TextSpan(text: text.substring(r.start, r.end), style: matchStyle),
+    );
+    pos = r.end;
+  }
+  if (pos < text.length) {
+    spans.add(TextSpan(text: text.substring(pos), style: base));
+  }
+  return Text.rich(
+    TextSpan(style: base, children: spans),
+    maxLines: singleLine ? 1 : null,
+    overflow: singleLine ? TextOverflow.ellipsis : null,
+  );
+}
 
 /// Builds the full live shortcut directory using [ctrl.shortcutFor] so any user
 /// rebindings in Settings appear immediately.
@@ -282,6 +392,7 @@ class ShortcutsSectionRail extends StatelessWidget {
                 '$count',
                 color: active ? theme.accentWax : theme.inkMuted,
                 tabularFigures: true,
+                textDirection: TextDirection.ltr,
                 singleLine: true,
               ),
             ], max: true),
@@ -319,35 +430,42 @@ Widget buildCompactSectionFilter({
   ],
 );
 
-/// Single editorial shortcut row with live engraved keycap highlight.
+/// Single editorial shortcut row with flush hairline styling, fuzzy match highlight,
+/// and live engraved keycap highlight.
 Widget buildShortcutDirectoryRow({
   required BuildContext context,
   required BistreThemeData theme,
   required ShortcutDirectoryEntry entry,
   required bool isSelected,
   required bool showHeader,
+  required bool showTopDivider,
   required String sectionLabel,
+  required int sectionCount,
   required String query,
   required GlobalKey itemKey,
   required GlobalKey tileKey,
   required VoidCallback onHoverEnter,
   required VoidCallback onTap,
 }) {
-  final compactWrap = isPhoneWidth(context) && textScaleOf(context) >= 1.35;
+  final phone = isPhoneWidth(context);
+  final compactWrap = phone && textScaleOf(context) >= 1.35;
   final keycaps = BistreKeycapGroup(
     combo: entry.combo,
     highlighted: isSelected,
     query: query,
-    compact: isPhoneWidth(context),
+    compact: phone,
+    wrap: compactWrap,
     reduceMotionOverride: theme.reducedEffects,
   );
   final labelRow = bistreRow([
     entry.icon.glyph(14, isSelected ? theme.accentWax : theme.inkSecondary),
     const SizedBox(width: 10),
-    InkText.compact(
-      entry.label,
-      color: theme.inkPrimary,
-      fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+    buildFuzzyHighlightedLabel(
+      context: context,
+      theme: theme,
+      text: entry.label,
+      query: query,
+      isSelected: isSelected,
       singleLine: !compactWrap,
     ).exp,
   ], max: true);
@@ -357,13 +475,11 @@ Widget buildShortcutDirectoryRow({
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       if (showHeader)
-        BistreSpacing.steb(12, 10, 12, 4).pad(
-          InkText(
-            sectionLabel,
-            role: InkTextRole.sectionEyebrow,
-            color: theme.inkMuted,
-            isHeader: true,
-          ),
+        buildEditorialSectionHeader(
+          theme: theme,
+          label: sectionLabel,
+          count: sectionCount,
+          showTopDivider: showTopDivider,
         ),
       buildPaletteTile(
         tileKey: tileKey,
@@ -371,9 +487,10 @@ Widget buildShortcutDirectoryRow({
         semanticsLabel: joinSemanticsLabel(entry.label, entry.combo),
         isSelected: isSelected,
         externalSelectionHighlight: true,
+        flush: true,
         onHoverEnter: onHoverEnter,
         onTap: onTap,
-        padding: BistreSpacing.xy(12, 9),
+        padding: BistreSpacing.xy(16, 9),
         child: compactWrap
             ? bistreColumn([
                 labelRow,
