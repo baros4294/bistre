@@ -17,6 +17,7 @@ import '../settings/settings_mcp_dirty_test.dart' as s09;
 import '../settings/settings_ota_updates_test.dart' as s08;
 import '../settings/settings_providers_status_test.dart' as s12;
 import '../shell/shell_lifecycle_threads_test.dart' as s07;
+import '../shell/wave16_drawer_shell_onboarding_vsync_test.dart' as s20;
 import 'shard_harness.dart';
 
 /// Balanced Flutter test shard 2 (9 suites, lightweight warmup first).
@@ -40,6 +41,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('chat/passage_overflow_popover_test.dart', s17.main),
   ShardSuite('chat/wave10_banners_popover_composer_test.dart', s18.main),
   ShardSuite('chat/wave13_reading_stream_test.dart', s19.main),
+  ShardSuite('shell/wave16_drawer_shell_onboarding_vsync_test.dart', s20.main),
 ];
 
 void main() => runShard(shard2Suites);

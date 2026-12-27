@@ -303,6 +303,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
           l10n,
           presets: presets,
           activeSlug: active?.iconSlug,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
           onSelected: _selectPreset,
         ),
       _field(
@@ -343,14 +344,21 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     [
       bistreWrap(
         [
-          EngravedButton(
-            key: const Key('quick_setup_submit'),
-            label: _saving
-                ? l10n.t(L10nKey.providerSetupVerifying)
-                : l10n.t(L10nKey.providerSetupCta),
-            primary: true,
-            onPressed: _saving ? null : () => unawaited(_submit()),
-          ).constrain(minWidth: 148),
+          bistreRow([
+            EngravedButton(
+              key: const Key('quick_setup_submit'),
+              label: _saving
+                  ? l10n.t(L10nKey.providerSetupVerifying)
+                  : l10n.t(L10nKey.providerSetupCta),
+              primary: true,
+              onPressed: _saving ? null : () => unawaited(_submit()),
+            ).constrain(minWidth: 148),
+            if (_saving)
+              StreamingPulseDot(
+                color: theme.accentBrass,
+                reduceMotionOverride: widget.controller.reduceMotionOverride,
+              ),
+          ], spacing: BistreSpacing.s8),
           if (_verificationFailed)
             buildQuickSetupFooterLink(
               theme,
@@ -404,16 +412,33 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
           mainAxisSize: MainAxisSize.min,
           children: [
             bistrePanel(
-              theme.bgElevated,
-              radius: BistreRadius.sheet,
+              theme.reducedEffects
+                  ? theme.bgSurface
+                  : BistreHsv.blendOver(
+                      theme.accentWax.withValues(
+                        alpha: theme.isDark ? 0.14 : 0.08,
+                      ),
+                      theme.bgCanvas,
+                    ),
+              radius: const BorderRadius.all(Radius.circular(20)),
               border: theme.reducedEffects
                   ? theme.borderControl
-                  : theme.borderHairline,
-              padding: const EdgeInsetsDirectional.all(14),
-              child: EngravedIcon(
-                assetPath: 'assets/icons/bistre_icon.vec',
-                semanticsLabel: l10n.t(L10nKey.appTitle),
-                size: 32,
+                  : theme.accentWax.withValues(
+                      alpha: theme.isDark ? 0.22 : 0.14,
+                    ),
+              padding: const EdgeInsetsDirectional.all(4),
+              child: bistrePanel(
+                theme.bgElevated,
+                radius: BistreRadius.sheet,
+                border: theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline,
+                padding: const EdgeInsetsDirectional.all(12),
+                child: EngravedIcon(
+                  assetPath: 'assets/icons/bistre_icon.vec',
+                  semanticsLabel: l10n.t(L10nKey.appTitle),
+                  size: 30,
+                ),
               ),
             ),
             const SizedBox(height: 18),
@@ -462,7 +487,17 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
               onSelected: _selectOption,
             ),
             const SizedBox(height: 16),
-            ..._buildFields(theme, l10n, selected),
+            FolioSwitchTransition(
+              transitionKey: selected?.id ?? '$_kCustomId:$_selectedPresetSlug',
+              beginOffset: const Offset(0, 0.015),
+              beginOpacity: 0.15,
+              duration: BistreMotion.arriving,
+              reduceMotionOverride: reduce,
+              child: bistreColumn(
+                _buildFields(theme, l10n, selected),
+                spacing: BistreSpacing.s12,
+              ),
+            ),
             if (_errorMessage != null) ...[
               const SizedBox(height: 10),
               buildQuickSetupErrorBanner(theme, _errorMessage),
