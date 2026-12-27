@@ -168,13 +168,11 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       );
     }
 
-    Widget emptyRow(BistreUiIcon icon, L10nKey key) =>
-        BistreSpacing.symV(6).pad(
-          bistreRow([
-            icon.glyph(13, theme.inkMuted),
-            InkText.compact(l10n.t(key), color: theme.inkMuted).exp,
-          ], spacing: 8),
-        );
+    Widget emptyRow(BistreUiIcon icon, L10nKey key) => FolioEmptyState.compact(
+      icon: icon,
+      title: l10n.t(key),
+      padding: BistreSpacing.symV(4),
+    );
 
     final runsBody = runs.isEmpty
         ? emptyRow(BistreUiIcon.terminal, L10nKey.studioRunsEmpty)

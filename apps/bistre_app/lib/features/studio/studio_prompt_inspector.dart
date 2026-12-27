@@ -98,12 +98,14 @@ class _StudioPromptInspectorState extends State<StudioPromptInspector> {
       return BistreLiveStatus.text(l10n.tRawKey(err), color: theme.statusErr);
     }
     if (req == null) {
-      return EngravedButton(
-        label: l10n.t(L10nKey.chatTurnRawRequest),
-        compact: true,
-        onPressed: () =>
+      return FolioEmptyState.compact(
+        icon: BistreUiIcon.code,
+        title: l10n.t(L10nKey.studioTabPrompt),
+        actionLabel: l10n.t(L10nKey.chatTurnRawRequest),
+        onAction: () =>
             unawaited(ctrl.threadWorkspaceController.refreshPromptInspector()),
-      ).align(AlignmentDirectional.centerStart);
+        padding: BistreSpacing.symV(4),
+      );
     }
 
     final summary = _summaryFor(req.bodyJson);

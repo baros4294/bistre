@@ -2,7 +2,11 @@
 
 #![cfg(any(target_os = "linux", test))]
 
+use std::borrow::Cow;
+
 use bistre_core::InProcessEngine;
+use serde::Deserialize;
+use serde_json::value::RawValue;
 
 /// `kv_meta` key storing Flutter UI display preferences (`systemTrayEnabled`).
 pub(crate) const UI_PREFS_KV_KEY: &str = "settings.ui_prefs";
@@ -35,7 +39,34 @@ fn read_kv_meta(engine: &InProcessEngine, key: &str, ctx: &str) -> Option<String
     }
 }
 
-fn parse_json_value(raw: &str, ctx: &str) -> Option<serde_json::Value> {
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TrayPrefsWire<'a> {
+    #[serde(default, borrow)]
+    system_tray_enabled: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct TrayLabelsWire<'a> {
+    #[serde(default, borrow)]
+    open: Option<&'a RawValue>,
+    #[serde(default, borrow)]
+    quit: Option<&'a RawValue>,
+}
+
+fn raw_str<'a>(raw: Option<&'a RawValue>) -> Option<Cow<'a, str>> {
+    let s = raw?.get();
+    match serde_json::from_str::<&'a str>(s) {
+        Ok(borrowed) => Some(Cow::Borrowed(borrowed)),
+        Err(_) if s.starts_with('"') => match serde_json::from_str::<String>(s) {
+            Ok(owned) => Some(Cow::Owned(owned)),
+            Err(_) => None,
+        },
+        Err(_) => None,
+    }
+}
+
+fn parse_json_wire<'a, T: Deserialize<'a>>(raw: &'a str, ctx: &str) -> Option<T> {
     match serde_json::from_str(raw) {
         Ok(val) => Some(val),
         Err(err) => {
@@ -45,12 +76,8 @@ fn parse_json_value(raw: &str, ctx: &str) -> Option<serde_json::Value> {
     }
 }
 
-fn assign_non_empty(slot: &mut String, val: Option<&serde_json::Value>) {
-    if let Some(s) = val
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
+fn assign_non_empty(slot: &mut String, val: Option<&str>) {
+    if let Some(s) = val.map(str::trim).filter(|s| !s.is_empty()) {
         s.clone_into(slot);
     }
 }
@@ -64,8 +91,13 @@ pub(crate) fn tray_enabled_in_storage(engine: &InProcessEngine) -> bool {
 
 /// Parses `systemTrayEnabled` from a `settings.ui_prefs` JSON blob.
 pub(crate) fn parse_tray_enabled(raw: &str) -> bool {
-    parse_json_value(raw, "parsing tray preference JSON failed")
-        .and_then(|v| v.get("systemTrayEnabled")?.as_bool())
+    parse_json_wire::<TrayPrefsWire<'_>>(raw, "parsing tray preference JSON failed")
+        .and_then(
+            |v| match serde_json::from_str::<bool>(v.system_tray_enabled?.get()) {
+                Ok(flag) => Some(flag),
+                Err(_) => None,
+            },
+        )
         .unwrap_or(false)
 }
 
@@ -78,9 +110,9 @@ pub(crate) fn tray_labels_in_storage(engine: &InProcessEngine) -> TrayLabels {
 /// Parses localized `open`/`quit` labels from JSON, keeping defaults for missing/blank entries.
 pub(crate) fn parse_tray_labels(raw: &str) -> TrayLabels {
     let mut out = TrayLabels::default();
-    if let Some(v) = parse_json_value(raw, "parsing tray labels JSON failed") {
-        assign_non_empty(&mut out.open, v.get("open"));
-        assign_non_empty(&mut out.quit, v.get("quit"));
+    if let Some(v) = parse_json_wire::<TrayLabelsWire<'_>>(raw, "parsing tray labels JSON failed") {
+        assign_non_empty(&mut out.open, raw_str(v.open).as_deref());
+        assign_non_empty(&mut out.quit, raw_str(v.quit).as_deref());
     }
     out
 }
@@ -128,8 +160,15 @@ mod tests {
     #[test]
     fn parses_tray_enabled_rejects_bad_json() {
         assert!(parse_tray_enabled(r#"{"systemTrayEnabled":true}"#));
+        assert!(parse_tray_enabled(
+            r#"{"unknown":{"nested":1},"systemTrayEnabled":true}"#
+        ));
         assert!(!parse_tray_enabled(r#"{"systemTrayEnabled":false}"#));
+        assert!(!parse_tray_enabled(r#"{"systemTrayEnabled":"true"}"#));
+        assert!(!parse_tray_enabled(r#"{"systemTrayEnabled":1}"#));
+        assert!(!parse_tray_enabled(r#"{"systemTrayEnabled":null}"#));
         assert!(!parse_tray_enabled("{}"));
+        assert!(!parse_tray_enabled("[]"));
         assert!(!parse_tray_enabled("not json"));
     }
 
@@ -143,6 +182,17 @@ mod tests {
 
         let defaults = parse_tray_labels(r#"{"open":"   "}"#);
         assert_eq!(defaults, TrayLabels::default());
+
+        // Non-string entries keep defaults without discarding valid sibling fields.
+        let mixed = parse_tray_labels(r#"{"open":123,"quit":" Exit\u0021 "}"#);
+        assert_eq!(
+            mixed,
+            TrayLabels {
+                open: "Open".to_owned(),
+                quit: "Exit!".to_owned(),
+            }
+        );
+        assert_eq!(parse_tray_labels("not json"), TrayLabels::default());
 
         // Legacy payloads with unknown keys are tolerated cleanly on upgrade.
         let legacy = parse_tray_labels(r#"{"unknown":"Ignored","open":"Show","quit":"Exit"}"#);

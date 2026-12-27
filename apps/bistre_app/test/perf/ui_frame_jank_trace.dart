@@ -378,6 +378,7 @@ Future<UiFrameJankTraceResult> runUiFrameJankTrace(
   await tester.pumpAndSettle();
 
   // Scenario B: 300-thread sidebar + heavy-message feed scroll fling.
+  final heavyThreadId = gw.threads.first.id;
   var sidebarScrollDelta = 0.0;
   var feedScrollDelta = 0.0;
   final scenarioB = await _recordScenario(
@@ -385,6 +386,12 @@ Future<UiFrameJankTraceResult> runUiFrameJankTrace(
     id: 'scroll_fling_300_threads',
     timingMode: timingMode,
     useFrameTimingsCallback: useFrameTimingsCallback,
+    setup: () async {
+      if (ctrl.activeThread?.id != heavyThreadId) {
+        await ctrl.selectThread(heavyThreadId);
+        await tester.pumpAndSettle();
+      }
+    },
     action: (pumpFrame) async {
       bool isVerticalScrollable(Widget w) =>
           w is Scrollable &&
@@ -423,6 +430,12 @@ Future<UiFrameJankTraceResult> runUiFrameJankTrace(
     id: 'viewport_resize_sweep',
     timingMode: timingMode,
     useFrameTimingsCallback: useFrameTimingsCallback,
+    setup: () async {
+      if (ctrl.activeThread?.id != threadId) {
+        await ctrl.selectThread(threadId);
+        await tester.pumpAndSettle();
+      }
+    },
     action: (pumpFrame) async {
       const stepsHalf = 24;
       const deltaW = (1440.0 - 720.0) / stepsHalf;
@@ -567,12 +580,18 @@ GalleryGateway _seedTraceGateway() {
 
   // Populate the active thread with heavy rich markdown messages so both streaming autoscroll
   // and heavy-message feed fling exercise real multi-block layout and sliver recycling.
+  String? parentId;
+  for (final existing in gw.nodes) {
+    if (existing.threadId == activeId) parentId = existing.id;
+  }
   for (var i = 0; i < 18; i++) {
     final role = i.isEven ? 'user' : 'assistant';
+    final nodeId = 'trace-heavy-$i';
     gw.addSeedNode(
       EngineNode(
-        id: 'trace-heavy-$i',
+        id: nodeId,
         threadId: activeId,
+        parentId: parentId,
         role: role,
         content: role == 'user'
             ? 'Review checkpoint batch #$i across storage, layout, and streaming frames.'
@@ -580,6 +599,7 @@ GalleryGateway _seedTraceGateway() {
         createdAtMs: baseMs - (18 - i) * 60000,
       ),
     );
+    parentId = nodeId;
   }
 
   // Seed up to 300 threads spanning Today, Yesterday, Previous 7 days, and Older buckets.
