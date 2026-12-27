@@ -960,14 +960,37 @@ async fn speculative_edit_dispatch_enforces_verified_workspace_roots_not_catalog
 
 #[test]
 fn dispatch_single_tool_never_passes_unverified_catalog_workspace_roots() {
-    let src = include_str!("agent_tools/dispatch.rs");
+    let dispatch_src = include_str!("agent_tools/dispatch.rs");
+    let shell_src = include_str!("shell_launch.rs");
+    let dispatch_compact: String = dispatch_src
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let shell_compact: String = shell_src.chars().filter(|c| !c.is_whitespace()).collect();
     assert!(
-        src.contains("pub(crate) async fn dispatch_single_tool("),
+        dispatch_src.contains("pub(crate) async fn dispatch_single_tool("),
         "dispatch_single_tool must exist in agent_tools/dispatch.rs"
     );
     assert!(
-        !src.contains("catalog.workspace_roots") && !src.contains("catalog.workspace_root"),
+        dispatch_src.contains("pub(crate) async fn dispatch_verified_single_tool("),
+        "dispatch_verified_single_tool must exist in agent_tools/dispatch.rs"
+    );
+    assert!(
+        !dispatch_compact.contains("catalog.workspace_root"),
         "agent_tools/dispatch.rs must only pass verified.claims().workspace_roots to workspace tools"
+    );
+    assert!(
+        !dispatch_src.contains("let _verified")
+            && !dispatch_compact.contains("let_=services.broker.verify_tool_capability"),
+        "agent_tools/dispatch.rs must never discard verify_tool_capability results"
+    );
+    assert!(
+        !shell_compact.contains("catalog.workspace_root"),
+        "shell_launch.rs must resolve shell roots strictly from verified.claims().workspace_roots"
+    );
+    assert!(
+        shell_compact.contains("verified.claims().workspace_roots"),
+        "shell_launch.rs must read workspace_roots from VerifiedCapability"
     );
 }
 
@@ -1166,16 +1189,24 @@ fn dispatch_with_progress_and_android_shell_offload_sqlite_io()
     assert_eq!(goal_err.detail_code.as_deref(), Some("no_open_goal"));
 
     let shell_args = json!({"command": "echo hi"});
+    let token = catalog
+        .capability_token
+        .as_ref()
+        .ok_or("missing capability token")?;
+    let verified = services
+        .broker
+        .authority()
+        .verify(token, services.now_unix_ms())?;
     let android_res = assert_runs_on_blocking_pool(|| {
         crate::agent::shell_launch::dispatch_android_shell(
             &engine.storage,
             &services,
-            &catalog,
             &helper,
             &events_tx,
             &thread.id,
             "r_prog",
             &shell_args,
+            verified,
         )
     })?;
     let Err(android_err) = android_res else {
@@ -1185,5 +1216,270 @@ fn dispatch_with_progress_and_android_shell_offload_sqlite_io()
         android_err.detail_code.as_deref(),
         Some("termux_bridge_disabled")
     );
+    Ok(())
+}
+
+async fn test_shell_provider(
+    engine: &crate::InProcessEngine,
+) -> Result<bistre_protocol::ProviderProfile, Box<dyn std::error::Error>> {
+    Ok(engine
+        .create_provider(
+            "Test".to_owned(),
+            ProviderDialect::OpenAi,
+            "http://127.0.0.1:1/v1".to_owned(),
+            "test-chat-model".to_owned(),
+            "openai".to_owned(),
+            String::new(),
+            Some("test-key-value".to_owned()),
+        )
+        .await?)
+}
+
+#[cfg(feature = "desktop-host")]
+#[tokio::test]
+async fn dispatch_with_progress_shell_uses_verified_narrowed_root_and_fails_closed_when_empty()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let parent_ws = dir.path().join("parent_ws");
+    let child_ws = parent_ws.join("child_ws");
+    std::fs::create_dir_all(&child_ws)?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let thread = engine
+        .storage
+        .create_thread(None, "ShellRoot", ThreadMode::Act, None, None)?;
+    let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
+    let now_ms = services.now_unix_ms();
+    let mut catalog = ActiveToolCatalog {
+        canonical_schemas: vec![json!({"name": "shell"})],
+        trust_preset: TrustPreset::GuidedCraft,
+        workspace_root: Some(parent_ws.clone()),
+        workspace_roots: vec![parent_ws],
+        permissions: HashMap::from([("shell".to_owned(), ToolPermission::Allow)]),
+        ..ActiveToolCatalog::default()
+    };
+    let parent_tok = services.broker.mint_turn_capability(
+        &engine.storage,
+        &catalog,
+        &thread.id,
+        "r_shell",
+        "turn:shell".to_owned(),
+        now_ms,
+    )?;
+    let child_tok = services.broker.authority().narrow(
+        &parent_tok,
+        &bistre_protocol::CapabilityNarrowRequest {
+            workspace_roots: Some(vec![child_ws]),
+            ..Default::default()
+        },
+        now_ms,
+    )?;
+    catalog.capability_token = Some(child_tok);
+
+    let provider = test_shell_provider(&engine).await?;
+    let keys = crate::credentials::KeyRing::new(Vec::new());
+    let (cancel, approval_stop) = (
+        Arc::new(crate::AtomicStopSignal::new()),
+        Arc::new(crate::AtomicStopSignal::new()),
+    );
+    let run_policy = crate::agent::RunApprovalPolicy::load(&engine.storage, "r_shell");
+    let helper = crate::agent::spawn_subagent::HelperContext {
+        provider: &provider,
+        keys: &keys,
+        model: "test-chat-model",
+        cancel_flag: &cancel,
+        approval_stop_flag: &approval_stop,
+        run_policy: &run_policy,
+        run_stepper: None,
+    };
+    let (events_tx, _) = tokio::sync::broadcast::channel(16);
+    let args = json!({"command": if cfg!(windows) { "cd" } else { "pwd" }});
+    let call = crate::replay_policy::StoredToolCall {
+        call_id: "c_shell_1".to_owned(),
+        name: "shell".to_owned(),
+        arguments_json: args.to_string(),
+        thought_signature: None,
+    };
+    let out = dispatch_with_progress(
+        &engine.storage,
+        &services,
+        &catalog,
+        &helper,
+        &events_tx,
+        &thread.id,
+        "r_shell",
+        None,
+        &call,
+        ToolRiskTier::Tier2ExternalSideEffect,
+        &args,
+    )
+    .await?;
+    assert!(out.ok, "shell should succeed in narrowed child root");
+    assert!(
+        out.output_text.contains("child_ws"),
+        "expected narrowed child_ws in shell cwd output, got: {}",
+        out.output_text
+    );
+
+    catalog.capability_token = Some(services.broker.authority().narrow(
+        &parent_tok,
+        &bistre_protocol::CapabilityNarrowRequest {
+            workspace_roots: Some(Vec::new()),
+            ..Default::default()
+        },
+        now_ms,
+    )?);
+    let err = dispatch_with_progress(
+        &engine.storage,
+        &services,
+        &catalog,
+        &helper,
+        &events_tx,
+        &thread.id,
+        "r_shell",
+        None,
+        &call,
+        ToolRiskTier::Tier2ExternalSideEffect,
+        &args,
+    )
+    .await
+    .err()
+    .ok_or("empty verified workspace_roots must fail closed")?;
+    assert_eq!(err.detail_code.as_deref(), Some("no_workspace"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn dispatch_android_shell_uses_verified_narrowed_root_and_fails_closed_when_empty()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let parent_ws = dir.path().join("parent_android");
+    let child_ws = parent_ws.join("child_android");
+    std::fs::create_dir_all(&child_ws)?;
+    let engine =
+        crate::InProcessEngine::open_for_test(dir.path(), crate::http_clients::provider_client()?)?;
+    let mut settings = engine.storage.load_settings()?;
+    settings.termux_bridge_enabled = true;
+    engine.storage.save_settings(settings)?;
+    let thread = engine
+        .storage
+        .create_thread(None, "AndroidShell", ThreadMode::Act, None, None)?;
+    let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
+    let now_ms = services.now_unix_ms();
+    let catalog = ActiveToolCatalog {
+        canonical_schemas: vec![json!({"name": "shell"})],
+        trust_preset: TrustPreset::GuidedCraft,
+        workspace_root: Some(parent_ws.clone()),
+        workspace_roots: vec![parent_ws],
+        permissions: HashMap::from([("shell".to_owned(), ToolPermission::Allow)]),
+        ..ActiveToolCatalog::default()
+    };
+    let parent_tok = services.broker.mint_turn_capability(
+        &engine.storage,
+        &catalog,
+        &thread.id,
+        "r_and",
+        "turn:and".to_owned(),
+        now_ms,
+    )?;
+    let child_tok = services.broker.authority().narrow(
+        &parent_tok,
+        &bistre_protocol::CapabilityNarrowRequest {
+            workspace_roots: Some(vec![child_ws]),
+            ..Default::default()
+        },
+        now_ms,
+    )?;
+    let provider = test_shell_provider(&engine).await?;
+    let keys = crate::credentials::KeyRing::new(Vec::new());
+    let (cancel, approval_stop) = (
+        Arc::new(crate::AtomicStopSignal::new()),
+        Arc::new(crate::AtomicStopSignal::new()),
+    );
+    let run_policy = crate::agent::RunApprovalPolicy::load(&engine.storage, "r_and");
+    let helper = crate::agent::spawn_subagent::HelperContext {
+        provider: &provider,
+        keys: &keys,
+        model: "test-chat-model",
+        cancel_flag: &cancel,
+        approval_stop_flag: &approval_stop,
+        run_policy: &run_policy,
+        run_stepper: None,
+    };
+    let (events_tx, mut events_rx) = tokio::sync::broadcast::channel(16);
+    let host_actions = Arc::clone(&services.host_actions);
+    let responder = crate::task_spawn::spawn_erased(async move {
+        while let Ok(ev) = events_rx.recv().await {
+            if let EngineEvent::HostActionRequested {
+                request_id,
+                action_json,
+                ..
+            } = ev
+            {
+                let (ok, output_text) = match serde_json::from_str::<Value>(&action_json) {
+                    Ok(parsed) => (
+                        true,
+                        parsed
+                            .get("work_dir")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned(),
+                    ),
+                    Err(err) => (false, format!("invalid host action json: {err}")),
+                };
+                host_actions.deliver(
+                    &request_id,
+                    crate::tools::computer_use::HostActionResponse {
+                        ok,
+                        output_text,
+                        image_base64: None,
+                    },
+                );
+                break;
+            }
+        }
+    });
+    let args = json!({"command": "pwd"});
+    let out = crate::agent::shell_launch::dispatch_android_shell(
+        &engine.storage,
+        &services,
+        &helper,
+        &events_tx,
+        &thread.id,
+        "r_and",
+        &args,
+        services.broker.authority().verify(&child_tok, now_ms)?,
+    )
+    .await?;
+    responder.await?;
+    assert!(out.ok);
+    assert!(
+        out.output_text.contains("child_android"),
+        "expected child_android work_dir, got: {}",
+        out.output_text
+    );
+
+    let empty_tok = services.broker.authority().narrow(
+        &parent_tok,
+        &bistre_protocol::CapabilityNarrowRequest {
+            workspace_roots: Some(Vec::new()),
+            ..Default::default()
+        },
+        now_ms,
+    )?;
+    let err = crate::agent::shell_launch::dispatch_android_shell(
+        &engine.storage,
+        &services,
+        &helper,
+        &events_tx,
+        &thread.id,
+        "r_and",
+        &args,
+        services.broker.authority().verify(&empty_tok, now_ms)?,
+    )
+    .await
+    .err()
+    .ok_or("empty verified workspace_roots must fail closed on Android shell")?;
+    assert_eq!(err.detail_code.as_deref(), Some("no_workspace"));
     Ok(())
 }
