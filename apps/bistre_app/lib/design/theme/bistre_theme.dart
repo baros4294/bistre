@@ -636,7 +636,7 @@ class BistreSyntaxPalette {
   );
   static final BistreSyntaxPalette espressoAmber = BistreSyntaxPalette._p(
     'espresso_amber',
-    'FF1B1A18,FFEDEAE4,FF9A9288,FF7CC896,FFE8875E,FFE4B762,FF88B5EA',
+    'FF191816,FFEDEAE4,FF9A9288,FF7CC896,FFE8875E,FFE4B762,FF88B5EA',
   );
   static final BistreSyntaxPalette slateDark = BistreSyntaxPalette._p(
     'slate_dark',
