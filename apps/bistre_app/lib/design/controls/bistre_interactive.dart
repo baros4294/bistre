@@ -35,6 +35,7 @@ class BistreInteractive extends StatefulWidget {
     this.hoverScale = 1.0,
     this.cursor = SystemMouseCursors.click,
     this.showDefaultFocusRing = true,
+    this.insetFocusRing = false,
     this.focusBorderRadius = 8,
   });
 
@@ -52,7 +53,7 @@ class BistreInteractive extends StatefulWidget {
       expanded,
       inMutuallyExclusiveGroup,
       excludeSemantics;
-  final bool link, enabled, autofocus, showDefaultFocusRing;
+  final bool link, enabled, autofocus, showDefaultFocusRing, insetFocusRing;
   final FocusNode? focusNode;
   final ValueChanged<bool>? onHoverChanged;
   final Map<ShortcutActivator, Intent>? shortcuts;
@@ -112,6 +113,7 @@ class _BistreInteractiveState extends State<BistreInteractive> {
     if (widget.showDefaultFocusRing) {
       content = BistreFocusRing(
         focused: focused,
+        inset: widget.insetFocusRing,
         borderRadius: BistreRadius.circular(widget.focusBorderRadius),
         child: content,
       );
