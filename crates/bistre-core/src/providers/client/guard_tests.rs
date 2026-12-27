@@ -469,3 +469,33 @@ fn current_thread_lazy_fallback_builder_offloads_attachment_io_without_starving_
     assert!(fallback.body_value().to_string().contains(&expected_b64));
     Ok(())
 }
+
+#[test]
+fn hot_path_raw_exchange_and_token_count_never_reparse_wire_body_dom() -> std::io::Result<()> {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let guarded = [
+        "src/providers/token_count.rs",
+        "src/providers/raw_exchange.rs",
+    ];
+    let forbidden = [
+        concat!(".to_", "value("),
+        concat!("WireBody::to_", "value"),
+        concat!("WireBody::Json", "Value"),
+    ];
+    let mut hits = Vec::new();
+    for rel in guarded {
+        let full = manifest_dir.join(rel);
+        let content = fs::read_to_string(&full)?;
+        let prod = content.split("#[cfg(test)]").next().unwrap_or(&content);
+        for token in forbidden {
+            if prod.contains(token) {
+                hits.push(format!("{rel}: {token}"));
+            }
+        }
+    }
+    assert!(
+        hits.is_empty(),
+        "hot-path WireBody DOM round-trip regression found: {hits:?}"
+    );
+    Ok(())
+}
