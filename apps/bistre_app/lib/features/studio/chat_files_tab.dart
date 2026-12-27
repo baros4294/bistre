@@ -4,9 +4,10 @@ import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_dropdown.dart';
-import '../../design/controls/press_feedback.dart';
+import '../../design/controls/bistre_interactive.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/scroll_edge_fade.dart';
+import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/folio_async_panel.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -251,6 +252,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           key: const ValueKey<String>('studio_files_filter_dropdown'),
           alignStart: true,
           semanticsLabel: l10n.t(L10nKey.studioTabFiles),
+          reduceMotionOverride: ctrl.reduceMotionOverride,
           selected: _filter,
           onSelected: (v) => ctrl.setStudioFilesFilter(v.name),
           options: [
@@ -344,6 +346,12 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
                   color: theme.statusErr,
                   tabularFigures: true,
                 ),
+                VSyncDisclosureChevron(
+                  open: expanded,
+                  size: 11,
+                  color: theme.inkMuted,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                ),
               ],
             ],
             spacing: 7,
@@ -380,14 +388,17 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
     );
 
     final header = hasDiff
-        ? PressableArea(
+        ? BistreInteractive(
             key: ValueKey<String>('checkpoint_diff_toggle_${cp.id}'),
-            label: group.filePath,
+            semanticsLabel: group.filePath,
             selected: expanded,
             expanded: expanded,
-            borderRadius: BistreRadius.circular(BistreRadius.r8),
-            onPressed: () => _openGroupDiff(group),
-            child: headerContent,
+            onTap: () => _openGroupDiff(group),
+            builder: (_, hovered, _) => bistrePanel(
+              hovered ? theme.hoverTint : null,
+              radius: BistreRadius.control,
+              child: headerContent,
+            ),
           )
         : headerContent;
 
@@ -414,15 +425,14 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
           ),
           DisclosureReveal(
             open: expanded,
-            child: expanded
-                ? BistreSpacing.only(t: 4, b: 4).pad(
-                    ToolDiffViewer(
-                      diffText: group.combinedDiff,
-                      callId: cp.id,
-                      maxHeight: 240,
-                    ),
-                  )
-                : const SizedBox.shrink(),
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            childBuilder: (_) => BistreSpacing.only(t: 4, b: 4).pad(
+              ToolDiffViewer(
+                diffText: group.combinedDiff,
+                callId: cp.id,
+                maxHeight: 240,
+              ),
+            ),
           ),
         ],
         spacing: 2,

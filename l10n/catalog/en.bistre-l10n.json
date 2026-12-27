@@ -6753,13 +6753,6 @@
       "max_chars": 36,
       "placeholders": {}
     },
-    "settings.appearance.custom_surfaces_hint": {
-      "message": "Fine-tune canvas, sidebar, and ink values.",
-      "context": "Subtitle on the Custom surface colors drill-down row in Appearance settings",
-      "tone": "calm_editorial",
-      "max_chars": 72,
-      "placeholders": {}
-    },
     "settings.appearance.customize_surfaces": {
       "message": "Customize colors",
       "context": "Disclosure row expanding per-surface custom theme colors",

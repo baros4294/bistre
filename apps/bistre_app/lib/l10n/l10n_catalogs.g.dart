@@ -864,7 +864,6 @@ const List<String> kEnglishLocaleMessages = <String>[
   'Saturation / brightness',
   'Contrast {ratio}:1',
   'Custom accent color',
-  'Fine-tune canvas, sidebar, and ink values.',
   'Customize colors',
   'Balanced',
   'Minimal',
