@@ -177,7 +177,6 @@ const List<String> kEnglishLocaleMessages = <String>[
   '{label}, {tokens}, {percent}',
   'Session {cost}',
   '{name} (on demand)',
-  'Counted on this device, after any shortening.',
   '{used} of {limit} tokens used',
   '{used}/{limit} ({percent}%)',
   '{used} tokens in this chat',
