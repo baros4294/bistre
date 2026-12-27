@@ -465,7 +465,7 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
               child: widget.child,
               builder: (_, child) {
                 final t = progress.value;
-                final s = 0.97 + 0.03 * t;
+                final s = 0.96 + 0.04 * t;
                 final dy = defaultDySign * (1.0 - t);
                 return FractionalTranslation(
                   translation: Offset(0, dy),

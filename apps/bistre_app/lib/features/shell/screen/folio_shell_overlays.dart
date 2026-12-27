@@ -343,14 +343,21 @@ class _FolioToastOverlayHost extends StatefulWidget {
   State<_FolioToastOverlayHost> createState() => _FolioToastOverlayHostState();
 }
 
+class _RetainedToast {
+  _RetainedToast({required this.message, required this.countdownDuration});
+
+  ToastMessage message;
+  Duration? countdownDuration;
+  bool exiting = false;
+}
+
 class _FolioToastOverlayHostState extends State<_FolioToastOverlayHost> {
-  ToastMessage? _retained;
-  bool _exiting = false;
+  final List<_RetainedToast> _retained = <_RetainedToast>[];
 
   @override
   void initState() {
     super.initState();
-    _retained = widget.controller.toast.value;
+    _syncFromNotifier(notify: false);
     widget.controller.toast.addListener(_onToastChanged);
   }
 
@@ -360,8 +367,8 @@ class _FolioToastOverlayHostState extends State<_FolioToastOverlayHost> {
     if (!identical(oldWidget.controller.toast, widget.controller.toast)) {
       oldWidget.controller.toast.removeListener(_onToastChanged);
       widget.controller.toast.addListener(_onToastChanged);
-      _retained = widget.controller.toast.value;
-      _exiting = false;
+      _retained.clear();
+      _syncFromNotifier(notify: false);
     }
   }
 
@@ -371,37 +378,60 @@ class _FolioToastOverlayHostState extends State<_FolioToastOverlayHost> {
     super.dispose();
   }
 
-  void _onToastChanged() {
-    final current = widget.controller.toast.value;
-    if (current != null) {
-      setState(() {
-        _retained = current;
-        _exiting = false;
-      });
-      return;
-    }
-    if (_retained == null) return;
+  void _onToastChanged() => _syncFromNotifier(notify: true);
+
+  Duration? _countdownFor(ToastMessage toast) {
+    if (!toast.extendable && toast.actionKey == null) return null;
+    final dur = widget.controller.toast.totalDurationFor(toast.id);
+    return dur > Duration.zero ? dur : null;
+  }
+
+  void _syncFromNotifier({required bool notify}) {
+    final active = widget.controller.toast.stack;
+    final activeById = <int, ToastMessage>{for (final t in active) t.id: t};
     final reduced =
+        notify &&
         mounted &&
         BistreMotion.shouldReduceMotion(
           context,
           reduceMotionOverride: widget.controller.reduceMotionOverride,
         );
-    setState(() {
-      if (reduced) {
-        _retained = null;
-        _exiting = false;
-      } else {
-        _exiting = true;
+    void mutate() {
+      for (final slot in _retained) {
+        final next = activeById.remove(slot.message.id);
+        if (next != null) {
+          slot.message = next;
+          slot.countdownDuration = _countdownFor(next);
+          slot.exiting = false;
+        } else {
+          slot.exiting = true;
+        }
       }
-    });
+      if (reduced) {
+        _retained.removeWhere((slot) => slot.exiting);
+      }
+      for (final toast in active) {
+        if (!activeById.containsKey(toast.id)) continue;
+        _retained.add(
+          _RetainedToast(
+            message: toast,
+            countdownDuration: _countdownFor(toast),
+          ),
+        );
+      }
+    }
+
+    if (notify) {
+      setState(mutate);
+    } else {
+      mutate();
+    }
   }
 
   void _handleExitComplete(int toastId) {
-    if (!mounted || !_exiting || _retained?.id != toastId) return;
+    if (!mounted) return;
     setState(() {
-      _retained = null;
-      _exiting = false;
+      _retained.removeWhere((s) => s.exiting && s.message.id == toastId);
     });
   }
 
@@ -414,37 +444,68 @@ class _FolioToastOverlayHostState extends State<_FolioToastOverlayHost> {
       listenable: Listenable.merge([ctrl.stores.modal, ctrl.prefs]),
       selector: () => !ctrl.settingsOpen && !hasFolioModalOverlayOpen(ctrl),
       builder: (context, clearComposer, _) {
-        final toast = _retained;
-        if (toast == null) return const SizedBox.shrink();
+        if (_retained.isEmpty) return const SizedBox.shrink();
         String? opt(bool on, L10nKey k) => on ? l10n.t(k) : null;
-        return FolioToastBanner(
-          key: ValueKey<int>(toast.id),
-          visible: !_exiting,
-          onExitComplete: () => _handleExitComplete(toast.id),
+        final topId = _retained.last.message.id;
+        return FolioToastStack(
           clearHeader: clearComposer,
-          message: l10n.t(toast.key, resolveToastArgs(toast.args, l10n)),
-          dotColor: switch (toast.tone) {
-            ToastTone.ok => theme.statusOk,
-            ToastTone.error => theme.statusErr,
-            ToastTone.info => theme.accentBrass,
-          },
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          actionLabel: toast.actionKey == null
-              ? null
-              : l10n.t(toast.actionKey!),
-          onAction: toast.onAction,
-          extendLabel: opt(toast.canExtend, L10nKey.toastExtendTime),
-          extendSemanticsLabel: opt(
-            toast.canExtend,
-            L10nKey.toastExtendTimeSemantics,
-          ),
-          onExtend: toast.canExtend ? ctrl.toast.extend : null,
-          dismissLabel: l10n.t(L10nKey.shellDismiss),
-          onDismiss: () => ctrl.dismissToast(triggerExpire: true),
-          onPauseChanged: ctrl.toast.setPaused,
-          pauseForAccessibleNavigation: toast.extendable,
-          expiryWarning: toast.expiryWarning,
-          expiryWarningLabel: opt(toast.extendable, L10nKey.toastExpiryWarning),
+          children: [
+            for (final slot in _retained)
+              FolioToastBanner(
+                key: ValueKey<int>(slot.message.id),
+                standalone: false,
+                surfaceKey: slot.message.id == topId
+                    ? const Key('folio_toast_surface')
+                    : ValueKey<String>(
+                        'folio_toast_surface_${slot.message.id}',
+                      ),
+                visible: !slot.exiting,
+                onExitComplete: () => _handleExitComplete(slot.message.id),
+                clearHeader: clearComposer,
+                message: l10n.t(
+                  slot.message.key,
+                  resolveToastArgs(slot.message.args, l10n),
+                ),
+                dotColor: switch (slot.message.tone) {
+                  ToastTone.ok => theme.statusOk,
+                  ToastTone.warn => theme.statusWarn,
+                  ToastTone.error => theme.statusErr,
+                  ToastTone.info => theme.accentBrass,
+                },
+                assertive: slot.message.tone == ToastTone.error,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                actionLabel: slot.message.actionKey == null
+                    ? null
+                    : l10n.t(slot.message.actionKey!),
+                onAction: slot.message.onAction,
+                extendLabel: opt(
+                  slot.message.canExtend,
+                  L10nKey.toastExtendTime,
+                ),
+                extendSemanticsLabel: opt(
+                  slot.message.canExtend,
+                  L10nKey.toastExtendTimeSemantics,
+                ),
+                onExtend: slot.message.canExtend
+                    ? () => ctrl.toast.extendById(slot.message.id)
+                    : null,
+                dismissLabel: l10n.t(L10nKey.shellDismiss),
+                onDismiss: () => ctrl.toast.dismissById(
+                  slot.message.id,
+                  triggerExpire: true,
+                ),
+                onPauseChanged: ctrl.toast.setPaused,
+                pauseForAccessibleNavigation: slot.message.extendable,
+                expiryWarning: slot.message.expiryWarning,
+                expiryWarningLabel: opt(
+                  slot.message.extendable,
+                  L10nKey.toastExpiryWarning,
+                ),
+                countdownDuration: slot.countdownDuration,
+                countdownPaused: ctrl.toast.isPaused,
+                countdownVersion: slot.message.extensionsUsed,
+              ),
+          ],
         );
       },
     );
