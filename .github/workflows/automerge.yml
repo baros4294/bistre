@@ -32,7 +32,7 @@ jobs:
       - name: Evaluate and squash-merge eligible PR
         shell: bash
         env:
-          STITCH_AUTOMERGE_TOKEN: ${{ secrets.STITCH_AUTOMERGE_TOKEN }} # zizmor: ignore[secrets-outside-env] -- repo secret for unattended allowlisted PR automerge without checkout
+          AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }} # zizmor: ignore[secrets-outside-env] -- repo secret for unattended allowlisted PR automerge without checkout
           GITHUB_FALLBACK_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
@@ -42,14 +42,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [ -n "${STITCH_AUTOMERGE_TOKEN:-}" ]; then
-            export GH_TOKEN="$STITCH_AUTOMERGE_TOKEN"
+          if [ -n "${AUTOMERGE_TOKEN:-}" ]; then
+            export GH_TOKEN="$AUTOMERGE_TOKEN"
             used_custom_token="true"
           else
             export GH_TOKEN="$GITHUB_FALLBACK_TOKEN"
             used_custom_token="false"
           fi
-          unset STITCH_AUTOMERGE_TOKEN GITHUB_FALLBACK_TOKEN
+          unset AUTOMERGE_TOKEN GITHUB_FALLBACK_TOKEN
 
           gh_retry() {
             local max_attempts=3
@@ -169,7 +169,7 @@ jobs:
           echo "Squash-merged PR #${pr_num} (${head_ref} @ ${head_sha})."
 
           if [ "$used_custom_token" = "true" ]; then
-            echo "Merged with STITCH_AUTOMERGE_TOKEN; push event on main will trigger ci.yml."
+            echo "Merged with AUTOMERGE_TOKEN; push event on main will trigger ci.yml."
           else
             # GITHUB_TOKEN merges do not trigger push workflows; dispatch CI on main explicitly.
             gh_retry workflow run ci.yml --repo "$REPO" --ref main
