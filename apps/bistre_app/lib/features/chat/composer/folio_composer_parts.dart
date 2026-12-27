@@ -203,25 +203,35 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
-    final dur = l10n.formatDuration(_seconds * 1000);
+    final rawDur = l10n.formatDuration(_seconds * 1000);
+    final dur = Directionality.of(context) == TextDirection.rtl
+        ? l10n.isolateLtr(rawDur)
+        : rawDur;
     final detail = widget.reasonDetail?.trim() ?? '';
     final progress = (_seconds / _totalSeconds).clamp(0.0, 1.0);
-    final accent = theme.statusWarn;
     final bg = theme.reducedEffects
         ? theme.bgElevated
         : BistreHsv.blendOver(
-            accent.withValues(alpha: theme.isDark ? 0.08 : 0.045),
+            theme.statusWarn.withValues(alpha: theme.isDark ? 0.08 : 0.045),
             theme.bgCanvas,
           );
+    final accent = BistreAccentOption.readableInk(
+      theme.statusWarn,
+      <Color>[bg, theme.bgCanvas],
+      theme.inkPrimary,
+      minRatio: theme.reducedEffects ? 7.0 : 4.5,
+    );
+    final railColor = theme.reducedEffects ? theme.borderControl : accent;
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: bg,
-        border: Border(
+        border: BorderDirectional(
           top: BorderSide(color: hairline),
           bottom: BorderSide(color: hairline),
+          end: BorderSide(color: hairline),
         ),
       ),
       child: Stack(
@@ -230,10 +240,10 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
             start: 0,
             top: 0,
             bottom: 0,
-            width: 2.5,
+            width: 2,
             child: ColoredBox(
               key: const Key('backoff_notice_accent_bar'),
-              color: accent,
+              color: railColor,
             ),
           ),
           bistreColumn([

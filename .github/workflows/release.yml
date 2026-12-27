@@ -139,8 +139,8 @@ jobs:
           bash .github/scripts/install-rust.sh
           echo "::endgroup::"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-fortress-v4-ubuntu-24.04 cache in secret-free build-release-tools job; Cargo.lock enforced with --locked
-          shared-key: rust-fortress-v4-ubuntu-24.04
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-fortress-v5-ubuntu-24.04 cache in secret-free build-release-tools job; Cargo.lock enforced with --locked
+          shared-key: rust-fortress-v5-ubuntu-24.04
           cache-workspace-crates: false
           save-if: false
           cache-bin: false
