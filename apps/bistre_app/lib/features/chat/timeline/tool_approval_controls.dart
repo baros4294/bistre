@@ -122,15 +122,18 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     bool? exp,
     BistreUiIcon? icon,
   ]) {
-    final btn = EngravedButton(
-      label: lbl,
-      icon: icon,
-      primary: st == 1,
-      destructive: st == 2,
-      borderless: st != 1,
+    final btn = AdaptiveTapTarget(
       compact: true,
-      expanded: exp,
-      onPressed: _busy ? null : tap,
+      child: EngravedButton(
+        label: lbl,
+        icon: icon,
+        primary: st == 1,
+        destructive: st == 2,
+        borderless: st != 1,
+        compact: true,
+        expanded: exp,
+        onPressed: _busy ? null : tap,
+      ),
     );
     return widget.isActiveApproval && hint != null
         ? HoverHint(message: lbl, shortcut: hint, child: btn)
@@ -187,14 +190,17 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     return bistreWrap(
       [
         if (_can('approve_once'))
-          ApproveSplitButton(
-            label: l.t(kOk),
-            hint: widget.isActiveApproval ? 'Ctrl+Enter' : null,
-            scopeMenuLabel: l.t(L10nKey.toolApproveOptions),
-            busy: _busy,
-            reduceMotionOverride: widget.reduceMotionOverride,
-            scopeItems: scopeItems,
-            onPrimary: () => go('approve_once'),
+          AdaptiveTapTarget(
+            compact: true,
+            child: ApproveSplitButton(
+              label: l.t(kOk),
+              hint: widget.isActiveApproval ? 'Ctrl+Enter' : null,
+              scopeMenuLabel: l.t(L10nKey.toolApproveOptions),
+              busy: _busy,
+              reduceMotionOverride: widget.reduceMotionOverride,
+              scopeItems: scopeItems,
+              onPrimary: () => go('approve_once'),
+            ),
           )
         else if (_can('approve_for_thread'))
           b(
@@ -298,10 +304,31 @@ class ToolApprovalPreview extends StatelessWidget {
   final ToolActivityEntry entry;
   final bool compact, frameless, reduceMotionOverride;
 
+  static Color _riskRailColor(BistreThemeData t, ToolActivityEntry entry) {
+    if (t.reducedEffects) return t.borderControl;
+    final lower = entry.toolName.toLowerCase();
+    if (entry.riskTier == 'tier2_destructive' ||
+        lower == 'fs_delete' ||
+        isShellTool(lower)) {
+      return t.statusErr;
+    }
+    if (entry.riskTier == 'tier1_workspace_write' || isEditTool(lower)) {
+      return t.statusWarn;
+    }
+    return t.accentBrass;
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     final d = resolveToolPreviewData(entry, l);
+    final riskRail = _riskRailColor(t, entry);
+    final riskInk = BistreAccentOption.readableInk(
+      riskRail,
+      <Color>[t.bgCanvas, t.bgSurface],
+      t.inkPrimary,
+      minRatio: t.reducedEffects ? 7.0 : 4.5,
+    );
     if (d.diff case final diff? when diff.isNotEmpty) {
       final path = (d.args['path'] ?? d.args['from'] ?? '').toString().trim();
       return ToolDiffViewer(
@@ -320,6 +347,8 @@ class ToolApprovalPreview extends StatelessWidget {
         maxHeight: compact ? 96 : 110,
         frameless: frameless,
         reduceMotionOverride: reduceMotionOverride,
+        startRailColor: riskRail,
+        headerColor: riskInk,
       );
     }
     final fb = d.args.isNotEmpty
@@ -332,10 +361,11 @@ class ToolApprovalPreview extends StatelessWidget {
             maxHeight: compact ? 110 : 132,
             frameless: frameless,
             headerLabel: l.t(L10nKey.studioTelemetryPayload),
+            headerColor: riskInk,
             copySemanticsLabel: l.t(L10nKey.chatCodeCopy),
             copiedSemanticsLabel: l.t(L10nKey.chatActionCopied),
             reduceMotionOverride: reduceMotionOverride,
-            startRailColor: t.accentBrass,
+            startRailColor: riskRail,
             onCopy: () {
               BistreHaptics.confirm();
               unawaited(Clipboard.setData(ClipboardData(text: fb)));
@@ -353,6 +383,8 @@ Widget toolShellCommandBox(
   double maxHeight = 110,
   bool frameless = false,
   bool reduceMotionOverride = false,
+  Color? startRailColor,
+  Color? headerColor,
 }) => toolMonoScrollBox(
   theme,
   command,
@@ -360,10 +392,11 @@ Widget toolShellCommandBox(
   frameless: frameless,
   color: theme.inkPrimary,
   headerLabel: l10n.t(L10nKey.toolNameShell),
+  headerColor: headerColor,
   copySemanticsLabel: l10n.t(L10nKey.chatCodeCopy),
   copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
   reduceMotionOverride: reduceMotionOverride,
-  startRailColor: theme.accentBrass,
+  startRailColor: startRailColor ?? theme.accentBrass,
   onCopy: () {
     BistreHaptics.confirm();
     unawaited(Clipboard.setData(ClipboardData(text: command)));
@@ -380,6 +413,7 @@ Widget toolMonoScrollBox(
   EdgeInsetsDirectional padding = const EdgeInsetsDirectional.all(8),
   Widget? trailing,
   String? headerLabel,
+  Color? headerColor,
   String? copySemanticsLabel,
   String? copiedSemanticsLabel,
   VoidCallback? onCopy,
@@ -417,26 +451,29 @@ Widget toolMonoScrollBox(
                 crossAxisAlignment: CrossAxisAlignment.start,
               ))
       : BistreActionRow(
-          builder: (_, hovered, focused) => bistreColumn([
+          builder: (ctx, hovered, focused) => bistreColumn([
             BistreSpacing.steb(8, 3, 4, 3).pad(
               bistreRow([
                 InkText(
                   headerLabel ?? '',
                   role: InkTextRole.sectionEyebrow,
-                  color: theme.inkMuted,
+                  color: headerColor ?? theme.inkMuted,
                   singleLine: true,
                 ).exp,
                 if (onCopy != null)
                   RestAccessibleActions(
-                    visible: hovered || focused,
+                    visible: hovered || focused || isTouchViewport(ctx),
                     collapseWhenHidden: false,
                     reduceMotionOverride: reduceMotionOverride,
-                    child: BistreCopyIconButton(
-                      size: 12,
-                      dimension: 26,
-                      semanticsLabel: copySemanticsLabel ?? '',
-                      copiedSemanticsLabel: copiedSemanticsLabel,
-                      onCopy: onCopy,
+                    child: AdaptiveTapTarget(
+                      compact: true,
+                      child: BistreCopyIconButton(
+                        size: 12,
+                        dimension: 26,
+                        semanticsLabel: copySemanticsLabel ?? '',
+                        copiedSemanticsLabel: copiedSemanticsLabel,
+                        onCopy: onCopy,
+                      ),
                     ),
                   ),
               ], max: true),
@@ -455,7 +492,7 @@ Widget toolMonoScrollBox(
                 color: theme.reducedEffects
                     ? theme.borderControl
                     : startRailColor,
-                width: 2.0,
+                width: 2.5,
               ),
         top: BorderSide(color: div),
         bottom: BorderSide(color: div),

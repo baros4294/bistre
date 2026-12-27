@@ -17,6 +17,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/mcp_permission_helpers.dart';
+import '../shared/settings_ledger_widgets.dart'
+    show SettingsLtrMetricText, kSettingsLedgerRubricWidth;
 import 'mcp_import_dialog.dart';
 import 'mcp_registry_browser.dart';
 import 'mcp_server_row.dart';
@@ -172,12 +174,10 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
             ], max: true),
           ),
         ).exp,
-        InkText.caption(
+        SettingsLtrMetricText(
           countText,
           key: const Key('mcp_directory_count'),
           color: theme.inkMuted,
-          tabularFigures: true,
-          singleLine: true,
         ),
       ],
       spacing: BistreSpacing.s12,
@@ -193,24 +193,30 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
     required int toolCount,
     required bool hasError,
   }) {
-    final statusColor = hasError
+    final rawStatus = hasError
         ? theme.statusErr
         : (server.enabled ? theme.statusOk : theme.inkMuted);
     final selectedFill = theme.reducedEffects
         ? theme.bgElevated
         : BistreHsv.blendOver(
-            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.09),
+            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
             theme.bgCanvas,
           );
-    final rail = EaseDecoration(
-      decoration: BoxDecoration(
-        color: selected
-            ? theme.accentBrass
-            : theme.accentBrass.withValues(alpha: 0),
-        borderRadius: const BorderRadius.all(Radius.circular(2)),
-      ),
-      child: const SizedBox(width: 2.5, height: 18),
+    final rowSurface = selected ? selectedFill : theme.bgCanvas;
+    final statusColor = BistreAccentOption.readableInk(
+      rawStatus,
+      <Color>[rowSurface],
+      theme.inkPrimary,
+      minRatio: theme.reducedEffects ? 7.0 : 4.5,
     );
+    final railColor = selected
+        ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
+        : (hasError
+              ? (theme.reducedEffects ? theme.borderControl : theme.statusErr)
+              : theme.accentBrass.withValues(alpha: 0));
+    final endpoint = server.transport == 'http'
+        ? server.url.trim()
+        : server.command.trim();
     return AdaptiveTapTarget(
       compact: true,
       child: BistreInteractive(
@@ -218,53 +224,89 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
         selected: selected,
         semanticsLabel: server.name,
         onTap: () => setState(() => _selectedServerId = server.id),
-        builder: (_, hovered, focused) => EaseDecoration(
-          decoration: bistreBox(
-            color: selected ? selectedFill : (hovered ? theme.hoverTint : null),
-            radius: BistreRadius.control,
-            borderColor: focused
-                ? theme.accentBrass
-                : (selected && theme.reducedEffects
-                      ? theme.borderControl
-                      : null),
-            borderWidth: focused ? 1.5 : 1,
-          ),
-          child: BistreSpacing.steb(6, 9, 10, 9).pad(
-            bistreRow(
-              [
-                rail,
-                bistreDot(statusColor, 6),
+        builder: (_, hovered, focused) => Stack(
+          children: [
+            EaseDecoration(
+              decoration: BoxDecoration(
+                color: selected
+                    ? selectedFill
+                    : (hovered ? theme.hoverTint : null),
+                border: focused
+                    ? Border.all(
+                        color: theme.reducedEffects
+                            ? theme.borderControl
+                            : theme.accentBrass,
+                        width: 1.5,
+                      )
+                    : (selected && theme.reducedEffects
+                          ? Border.all(color: theme.borderControl)
+                          : null),
+              ),
+              child: BistreSpacing.steb(12, 10, 10, 10).pad(
                 bistreColumn(
                   [
-                    InkText(
-                      server.name,
-                      role: selected
-                          ? InkTextRole.labelStrong
-                          : InkTextRole.bodyCompact,
-                      color: theme.inkPrimary,
-                      singleLine: true,
-                    ),
-                    InkText.caption(
-                      l10n.joinMeta([
-                        server.transport.toUpperCase(),
+                    bistreRow(
+                      [
+                        bistreDot(statusColor, 6),
+                        InkText(
+                          server.name,
+                          role: selected
+                              ? InkTextRole.labelStrong
+                              : InkTextRole.bodyCompact,
+                          color: theme.inkPrimary,
+                          singleLine: true,
+                        ).exp,
                         if (toolCount > 0)
-                          l10n.t(L10nKey.settingsAgentMcpToolsCount, {
-                            'count': toolCount,
-                          }),
-                      ]),
-                      color: theme.inkMuted,
-                      singleLine: true,
-                      tabularFigures: true,
+                          SettingsLtrMetricText(
+                            '$toolCount',
+                            color: selected ? statusColor : theme.inkMuted,
+                          ),
+                      ],
+                      spacing: 8,
+                      max: true,
+                    ),
+                    BistreSpacing.only(s: 14).pad(
+                      bistreRow(
+                        [
+                          SettingsLtrMetricText(
+                            server.transport.toUpperCase(),
+                            color: hasError ? statusColor : theme.inkMuted,
+                          ),
+                          if (endpoint.isNotEmpty)
+                            Directionality(
+                              textDirection: TextDirection.ltr,
+                              child: InkText.caption(
+                                endpoint,
+                                color: theme.inkMuted,
+                                singleLine: true,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ).exp,
+                        ],
+                        spacing: 8,
+                        max: true,
+                      ),
                     ),
                   ],
-                  spacing: 1,
+                  spacing: 2,
                   start: true,
-                ).exp,
-              ],
-              spacing: 8,
-              max: true,
+                ),
+              ),
             ),
-          ),
+            PositionedDirectional(
+              start: 0,
+              top: 6,
+              bottom: 6,
+              width: kSettingsLedgerRubricWidth,
+              child: EaseDecoration(
+                key: selected
+                    ? ValueKey<String>('mcp_dir_active_rail_${server.id}')
+                    : null,
+                decoration: BoxDecoration(color: railColor),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ],
         ),
       ),
     );

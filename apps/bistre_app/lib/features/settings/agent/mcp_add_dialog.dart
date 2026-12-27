@@ -116,23 +116,30 @@ class _AddMcpServerDialogState extends State<_AddMcpServerDialog> {
       icon: BistreUiIcon.mcpPlug,
       closeLabel: l10n.t(L10nKey.threadCancel),
       onClose: widget.onClose,
+      recessedHeader: true,
       maxWidth: 480,
       maxHeight: MediaQuery.sizeOf(context).height * 0.85,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       debugLabel: 'add_mcp_server',
       footer: bistreWrap(
         [
-          EngravedButton(
-            label: l10n.t(L10nKey.threadCancel),
+          AdaptiveTapTarget(
             compact: true,
-            onPressed: widget.onClose,
+            child: EngravedButton(
+              label: l10n.t(L10nKey.threadCancel),
+              compact: true,
+              onPressed: widget.onClose,
+            ),
           ),
-          EngravedButton(
-            key: const Key('mcp_add_submit_btn'),
-            label: l10n.t(L10nKey.settingsAgentMcpAdd),
-            primary: true,
+          AdaptiveTapTarget(
             compact: true,
-            onPressed: () => unawaited(_submit()),
+            child: EngravedButton(
+              key: const Key('mcp_add_submit_btn'),
+              label: l10n.t(L10nKey.settingsAgentMcpAdd),
+              primary: true,
+              compact: true,
+              onPressed: () => unawaited(_submit()),
+            ),
           ),
         ],
         spacing: BistreSpacing.s8,

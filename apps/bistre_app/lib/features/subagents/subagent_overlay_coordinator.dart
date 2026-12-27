@@ -223,8 +223,23 @@ Widget buildSubagentApprovalCard(
       lower == 'bash' ||
       lower == 'run_command' ||
       lower == 'exec';
-  final accent = destructive ? theme.statusErr : theme.statusWarn;
-  final hairline = theme.reducedEffects ? accent : theme.borderHairline;
+  final rawAccent = destructive ? theme.statusErr : theme.statusWarn;
+  final accent = BistreAccentOption.readableInk(
+    rawAccent,
+    <Color>[theme.bgElevated],
+    theme.inkPrimary,
+    minRatio: theme.reducedEffects ? 7.0 : 4.5,
+  );
+  final inspectInk = BistreAccentOption.readableInk(
+    theme.accentWax,
+    <Color>[theme.bgElevated],
+    theme.inkPrimary,
+    minRatio: theme.reducedEffects ? 7.0 : 4.5,
+  );
+  final railColor = theme.reducedEffects ? theme.borderControl : rawAccent;
+  final hairline = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
   return BistreSpacing.only(t: 8).pad(
     BistreLiveStatus.beside(
       announcement: banner,
@@ -232,7 +247,7 @@ Widget buildSubagentApprovalCard(
         decoration: BoxDecoration(
           color: theme.bgElevated,
           border: BorderDirectional(
-            start: BorderSide(color: accent, width: 3),
+            start: BorderSide(color: railColor, width: 2.5),
             top: BorderSide(color: hairline),
             bottom: BorderSide(color: hairline),
           ),
@@ -244,13 +259,16 @@ Widget buildSubagentApprovalCard(
                 BistreUiIcon.shield.glyph(14, accent),
                 InkText.label(banner, color: theme.inkPrimary).exp,
                 if (onInspect != null)
-                  PressableArea(
-                    label: inspectLbl,
-                    onPressed: onInspect,
-                    child: bistreRow([
-                      InkText.caption(inspectLbl, color: theme.accentWax),
-                      BistreUiIcon.chevronEnd.glyph(11, theme.accentWax),
-                    ], spacing: 4),
+                  AdaptiveTapTarget(
+                    compact: true,
+                    child: PressableArea(
+                      label: inspectLbl,
+                      onPressed: onInspect,
+                      child: bistreRow([
+                        InkText.caption(inspectLbl, color: inspectInk),
+                        BistreUiIcon.chevronEnd.glyph(11, inspectInk),
+                      ], spacing: 4),
+                    ),
                   ),
               ],
               spacing: 8,

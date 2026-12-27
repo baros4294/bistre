@@ -374,52 +374,66 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   Widget _buildWorkspaceFolderRow(String folder) {
     final ctrl = widget.controller;
     final active = ctrl.workspaceRootPath.trim() == folder.trim();
+    final activeAccent = BistreAccentOption.readableInk(
+      _t.accentBrass,
+      <Color>[_t.bgCanvas],
+      _t.inkPrimary,
+      minRatio: _t.reducedEffects ? 7.0 : 4.5,
+    );
     return SettingsRubricRow(
       rubricColor: active
-          ? _t.accentBrass
+          ? (_t.reducedEffects ? _t.borderControl : _t.accentBrass)
           : _t.accentBrass.withValues(alpha: 0),
       padding: BistreSpacing.steb(12, 8, BistreSpacing.s4, 8),
-      child: bistreRow([
-        AdaptiveTapTarget(
-          compact: true,
-          child: PressableArea(
-            label: folder,
-            selected: active,
-            onPressed: () => unawaited(
-              ctrl.threadWorkspaceController.setActiveWorkspaceFolder(folder),
-            ),
-            child: bistreRow([
-              active
-                  ? const BistreIcon.accent(BistreUiIcon.folder, size: 13)
-                  : BistreUiIcon.folder.glyph(13, _t.inkMuted),
-              const SizedBox(width: 8),
-              OwnDirection(
-                text: folder,
-                child: InkText(
-                  folder,
-                  role: InkTextRole.codeBlock,
-                  color: active ? _t.inkPrimary : _t.inkSecondary,
-                  singleLine: true,
+      child: BistreActionRow(
+        builder: (ctx, hovered, focused) => bistreRow([
+          AdaptiveTapTarget(
+            compact: true,
+            child: PressableArea(
+              label: folder,
+              selected: active,
+              onPressed: () => unawaited(
+                ctrl.threadWorkspaceController.setActiveWorkspaceFolder(folder),
+              ),
+              child: bistreRow([
+                BistreUiIcon.folder.glyph(
+                  13,
+                  active ? activeAccent : _t.inkMuted,
                 ),
-              ).exp,
-              if (active) ...[
-                const SizedBox(width: 6),
-                const BistreIcon.accent(BistreUiIcon.check, size: 12),
-              ],
-            ], max: true),
-          ),
-        ).exp,
-        AdaptiveTapTarget(
-          compact: true,
-          child: bistreCloseButton(
-            _l.t(L10nKey.settingsAgentRemoveFolder, {'folder': folder}),
-            () => unawaited(
-              ctrl.threadWorkspaceController.removeWorkspaceFolder(folder),
+                const SizedBox(width: 8),
+                OwnDirection(
+                  text: folder,
+                  child: InkText(
+                    folder,
+                    role: InkTextRole.codeBlock,
+                    color: active ? _t.inkPrimary : _t.inkSecondary,
+                    singleLine: true,
+                  ),
+                ).exp,
+                if (active) ...[
+                  const SizedBox(width: 6),
+                  BistreUiIcon.check.glyph(12, activeAccent),
+                ],
+              ], max: true),
             ),
-            size: 12,
+          ).exp,
+          RestAccessibleActions(
+            visible: hovered || focused || isTouchViewport(ctx),
+            collapseWhenHidden: false,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            child: AdaptiveTapTarget(
+              compact: true,
+              child: bistreCloseButton(
+                _l.t(L10nKey.settingsAgentRemoveFolder, {'folder': folder}),
+                () => unawaited(
+                  ctrl.threadWorkspaceController.removeWorkspaceFolder(folder),
+                ),
+                size: 12,
+              ),
+            ),
           ),
-        ),
-      ], max: true),
+        ], max: true),
+      ),
     );
   }
 
@@ -570,39 +584,55 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           title: tr(L10nKey.settingsAgentPermissionsTitle),
           children: [
             for (final (tool, name) in _kPermissionTools)
-              BistreSettingRow(
-                key: ValueKey('tool_perm_row_$tool'),
-                label: tr(name),
-                forceStacked: compact ? null : false,
-                trailing: compact
-                    ? BistreDropdown<String>(
-                        key: ValueKey('tool_perm_dropdown_$tool'),
-                        semanticsLabel: tr(name),
-                        searchable: true,
-                        reduceMotionOverride: ctrl.reduceMotionOverride,
-                        selected: ctrl.threadWorkspaceController
-                            .toolPermissionFor(tool),
-                        onSelected: (v) => unawaited(
-                          ctrl.threadWorkspaceController.setToolPermission(
-                            tool,
-                            v,
+              () {
+                final perm = ctrl.threadWorkspaceController.toolPermissionFor(
+                  tool,
+                );
+                final rail = _t.reducedEffects
+                    ? _t.borderControl
+                    : switch (perm) {
+                        'allow' => _t.statusOk,
+                        'off' => _t.inkMuted,
+                        _ => _t.accentBrass,
+                      };
+                return SettingsRubricRow(
+                  rubricKey: ValueKey<String>('tool_perm_rail_$tool'),
+                  rubricColor: rail,
+                  rubricInset: 6,
+                  padding: EdgeInsetsDirectional.zero,
+                  child: BistreSettingRow(
+                    key: ValueKey('tool_perm_row_$tool'),
+                    label: tr(name),
+                    forceStacked: compact ? null : false,
+                    trailing: compact
+                        ? BistreDropdown<String>(
+                            key: ValueKey('tool_perm_dropdown_$tool'),
+                            semanticsLabel: tr(name),
+                            searchable: true,
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                            selected: perm,
+                            onSelected: (v) => unawaited(
+                              ctrl.threadWorkspaceController.setToolPermission(
+                                tool,
+                                v,
+                              ),
+                            ),
+                            options: settingsDropdownOptions(_l, permPairs),
+                          )
+                        : BistreSegmentedControl<String>(
+                            semanticsLabel: tr(name),
+                            selected: perm,
+                            onSelected: (v) => unawaited(
+                              ctrl.threadWorkspaceController.setToolPermission(
+                                tool,
+                                v,
+                              ),
+                            ),
+                            options: settingsSegmentedOptions(_l, permPairs),
                           ),
-                        ),
-                        options: settingsDropdownOptions(_l, permPairs),
-                      )
-                    : BistreSegmentedControl<String>(
-                        semanticsLabel: tr(name),
-                        selected: ctrl.threadWorkspaceController
-                            .toolPermissionFor(tool),
-                        onSelected: (v) => unawaited(
-                          ctrl.threadWorkspaceController.setToolPermission(
-                            tool,
-                            v,
-                          ),
-                        ),
-                        options: settingsSegmentedOptions(_l, permPairs),
-                      ),
-              ),
+                  ),
+                );
+              }(),
           ],
         );
       },

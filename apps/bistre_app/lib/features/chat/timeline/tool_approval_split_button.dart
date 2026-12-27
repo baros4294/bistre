@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -206,20 +207,12 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
                 : null,
           ),
           child: BistreSpacing.xy(8, 7).pad(
-            RepaintBoundary(
-              child: AnimatedRotation(
-                turns: _open ? 0.5 : 0.0,
-                curve: BistreMotion.easeOut,
-                duration: BistreMotion.overlayDuration(
-                  context,
-                  reduceMotionOverride: widget.reduceMotionOverride,
-                ),
-                child: BistreIcon(
-                  BistreUiIcon.chevronDown,
-                  size: 13,
-                  color: fg,
-                ),
-              ),
+            VSyncDisclosureChevron(
+              open: _open,
+              vertical: true,
+              size: 13,
+              color: fg,
+              reduceMotionOverride: widget.reduceMotionOverride,
             ),
           ),
         );
@@ -287,41 +280,68 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
     int safeIdx,
   ) {
     final highlighted = index == safeIdx;
-    return BistreInteractive(
-      key: item.key,
-      onTap: () => _selectItem(item),
-      semanticsLabel: item.label,
-      showDefaultFocusRing: false,
-      onHoverChanged: (inside) {
-        if (inside && _highlightedIndex != index) {
-          setState(() => _highlightedIndex = index);
-        }
-      },
-      builder: (_, _, focused) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: highlighted ? theme.hoverTint : null,
-          borderRadius: BistreRadius.tiny,
-          border: menuFocusBorder(theme, focused: highlighted || focused),
-        ),
-        child: BistreSpacing.xy(10, 8).pad(
-          bistreRow(
-            [
-              if (item.icon case final icon?)
-                icon.glyph(
-                  13,
-                  highlighted ? theme.accentBrass : theme.inkMuted,
+    final activeIconColor = BistreAccentOption.readableInk(
+      theme.accentBrass,
+      <Color>[theme.bgElevated],
+      theme.inkPrimary,
+      minRatio: theme.reducedEffects ? 7.0 : 4.5,
+    );
+    final railColor = highlighted
+        ? (theme.reducedEffects ? theme.borderControl : theme.accentBrass)
+        : theme.accentBrass.withValues(alpha: 0);
+    return AdaptiveTapTarget(
+      compact: true,
+      child: BistreInteractive(
+        key: item.key,
+        onTap: () => _selectItem(item),
+        semanticsLabel: item.label,
+        showDefaultFocusRing: false,
+        onHoverChanged: (inside) {
+          if (inside && _highlightedIndex != index) {
+            setState(() => _highlightedIndex = index);
+          }
+        },
+        builder: (_, _, focused) => Stack(
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: highlighted ? theme.hoverTint : null,
+                border: menuFocusBorder(theme, focused: highlighted || focused),
+              ),
+              child: BistreSpacing.steb(12, 8, 10, 8).pad(
+                bistreRow(
+                  [
+                    if (item.icon case final icon?)
+                      icon.glyph(
+                        13,
+                        highlighted ? activeIconColor : theme.inkMuted,
+                      ),
+                    InkText.compact(
+                      item.label,
+                      color: theme.inkPrimary,
+                      singleLine: true,
+                    ).exp,
+                    if (item.shortcutHint case final hint?)
+                      InkText.caption(
+                        hint,
+                        color: theme.inkMuted,
+                        singleLine: true,
+                        textDirection: TextDirection.ltr,
+                      ),
+                  ],
+                  spacing: BistreSpacing.s8,
+                  max: true,
                 ),
-              InkText.compact(
-                item.label,
-                color: theme.inkPrimary,
-                singleLine: true,
-              ).exp,
-              if (item.shortcutHint case final hint?)
-                InkText.caption(hint, color: theme.inkMuted, singleLine: true),
-            ],
-            spacing: BistreSpacing.s8,
-            max: true,
-          ),
+              ),
+            ),
+            PositionedDirectional(
+              start: 0,
+              top: 4,
+              bottom: 4,
+              width: 2,
+              child: DecoratedBox(decoration: BoxDecoration(color: railColor)),
+            ),
+          ],
         ),
       ),
     );
