@@ -88,12 +88,18 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
         : (_open
               ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.45 : 0.36)
               : theme.borderHairline);
+    final iconInk = theme.reducedEffects
+        ? theme.inkPrimary
+        : BistreAccentOption.readableInk(theme.accentBrass, [
+            theme.bgCanvas,
+          ], theme.inkPrimary);
     final phone = isPhoneWidth(context);
     return const EdgeInsetsDirectional.only(top: 8).pad(
       bistreColumn([
         TapTargetExpander(
           minSize: phone ? minTapTarget : 32,
           child: EngravedButton(
+            key: const Key('inline_sources_toggle'),
             label: label,
             semanticsLabel: label,
             expanded: _open,
@@ -102,7 +108,7 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
             quiet: true,
             icon: BistreUiIcon.globe,
             iconSize: 12,
-            iconColor: theme.accentBrass,
+            iconColor: iconInk,
             trailing: VSyncDisclosureChevron(
               open: _open,
               size: 11,
@@ -131,6 +137,8 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
                       l10n,
                       source: widget.sources[i],
                       citationIndex: i + 1,
+                      quietDesktopActions: true,
+                      reduceMotionOverride: widget.reduceMotionOverride,
                       onOpenLink: () =>
                           widget.onOpenLink(widget.sources[i].url),
                       onCopyLink: () =>
