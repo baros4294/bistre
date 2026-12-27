@@ -1,12 +1,13 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 import 'stores/render_projection_sync.dart';
 
 /// Manages windowed history paging, active render-projection reloads, thread
-/// summary/outline metadata refreshes, and memoized sidebar thread projections.
+/// summary/outline metadata refreshes, and memoized fuzzy sidebar projections.
 class HistoryWindowController {
   HistoryWindowController(this._folio);
 
@@ -16,59 +17,76 @@ class HistoryWindowController {
   ThreadStore get _ts => _folio.threadStore;
   UiPrefsStore get _prefs => _folio.prefs;
 
+  List<EngineThread>? _threadIndexSource;
+  FuzzySearchIndex<EngineThread>? _threadFuzzyIndex;
   (List<EngineThread>, String, List<EngineThread>)? _filteredThreadsMemo;
   (List<EngineThread>, String, List<EngineThread>)? _pinnedThreadsMemo;
   (int, String, List<EngineNode>)? _filteredPinnedNodesMemo;
 
-  static bool _matchesThreadQuery(EngineThread t, String q) =>
-      t.title.toLowerCase().contains(q) || t.topic.toLowerCase().contains(q);
+  FuzzySearchIndex<EngineThread> _threadIndexFor(List<EngineThread> source) {
+    if (identical(_threadIndexSource, source) && _threadFuzzyIndex != null) {
+      return _threadFuzzyIndex!;
+    }
+    _threadIndexSource = source;
+    return _threadFuzzyIndex = FuzzySearchIndex<EngineThread>(
+      source,
+      fieldsOf: (t) => <String>[t.title, t.topic],
+    );
+  }
 
   List<EngineThread> get filteredThreads {
     final source = _ts.threads;
-    final q = _prefs.sidebarFilterQuery.value.trim().toLowerCase();
+    final q = normalizeFuzzyText(_prefs.sidebarFilterQuery.value.trim());
     if (q.isEmpty) return source;
     if (_filteredThreadsMemo case (final s, final k, final list)
         when identical(s, source) && k == q) {
       return list;
     }
-    final list = <EngineThread>[
-      for (final t in source)
-        if (_matchesThreadQuery(t, q)) t,
-    ];
+    final list = _threadIndexFor(source).search(q);
     _filteredThreadsMemo = (source, q, list);
     return list;
   }
 
   List<EngineThread> get pinnedThreads {
     final source = _ts.threads;
-    final q = _prefs.sidebarFilterQuery.value.trim().toLowerCase();
+    final q = normalizeFuzzyText(_prefs.sidebarFilterQuery.value.trim());
     if (_pinnedThreadsMemo case (final s, final k, final list)
         when identical(s, source) && k == q) {
       return list;
     }
-    final list = <EngineThread>[
-      for (final t in source)
-        if (t.isPinned && (q.isEmpty || _matchesThreadQuery(t, q))) t,
-    ];
+    final list = q.isEmpty
+        ? <EngineThread>[
+            for (final t in source)
+              if (t.isPinned) t,
+          ]
+        : _threadIndexFor(source).search(q, where: (t) => t.isPinned);
     _pinnedThreadsMemo = (source, q, list);
     return list;
   }
 
   List<EngineNode> get filteredPinnedNodes {
     final pinned = _ts.pinnedNodes;
-    final q = _prefs.sidebarFilterQuery.value.trim().toLowerCase();
+    final q = normalizeFuzzyText(_prefs.sidebarFilterQuery.value.trim());
     if (q.isEmpty) return pinned;
     final srcSig = Object.hash(pinned.length, _ts.pinnedNodeIds.length);
     if (_filteredPinnedNodesMemo case (final s, final k, final list)
         when s == srcSig && k == q) {
       return list;
     }
+    final tokens = q.split(' ').where((t) => t.isNotEmpty).toList();
     final list = <EngineNode>[
       for (final n in pinned)
-        if (n.content.toLowerCase().contains(q)) n,
+        if (_matchesAllTokens(normalizeFuzzyText(n.content), tokens)) n,
     ];
     _filteredPinnedNodesMemo = (srcSig, q, list);
     return list;
+  }
+
+  static bool _matchesAllTokens(String normText, List<String> tokens) {
+    for (final tok in tokens) {
+      if (!normText.contains(tok)) return false;
+    }
+    return true;
   }
 
   Future<void> reloadActiveNodes(String threadId) async {

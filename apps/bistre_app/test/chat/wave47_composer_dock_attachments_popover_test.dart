@@ -326,9 +326,7 @@ void main() {
             tester.platformDispatcher.accessibilityFeaturesTestValue =
                 FakeAccessibilityFeatures(highContrast: hc);
             addTearDown(
-              tester
-                  .platformDispatcher
-                  .clearAccessibilityFeaturesTestValue,
+              tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
             );
             for (final att in _mixedAttachments(6)) {
               shell.controller.attachmentController.addAttachment(att);
