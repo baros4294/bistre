@@ -1,10 +1,9 @@
 //! Runtime vault unlock, confirmed archive/reset RPCs, and degraded-vault diagnostics.
 
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use base64::Engine as _;
-use bistre_crypto::{LocalSecretVault, VaultKey};
+use bistre_crypto::VaultKey;
 use bistre_protocol::{AppHealthSnapshot, BistreResult, DiagnosticKey, EngineEvent, VaultState};
 use tokio::sync::broadcast;
 use zeroize::Zeroizing;
@@ -14,11 +13,11 @@ use crate::events::emit;
 use crate::tool_spill::err_invalid;
 use crate::{BoxFuture, CORE_VERSION, InProcessEngine};
 
-pub(crate) fn emit_degraded_vault_diagnostic(
-    vault: &LocalSecretVault,
+pub(crate) fn emit_degraded_vault_state(
+    vault_state: VaultState,
+    detail_code: Option<String>,
     events_tx: &broadcast::Sender<EngineEvent>,
 ) {
-    let (vault_state, detail_code) = vault.state_detail();
     if vault_state != VaultState::Unlocked {
         tracing::warn!(
             ?vault_state,
@@ -54,14 +53,14 @@ fn decode_vault_key_base64(key_base64: &str) -> BistreResult<VaultKey> {
 
 impl InProcessEngine {
     async_methods! {
-        self.health() -> AppHealthSnapshot => { let h = self.storage.health()?; let (vault_state, vault_detail) = self.vault.state_detail(); Ok(AppHealthSnapshot { core_version: CORE_VERSION.to_owned(), schema_version: h.schema_version, wal_mode_active: h.wal_mode_active, thread_count: h.thread_count, node_count: h.node_count, active_runs: self.active_runs.load(Ordering::Relaxed), status_key: DiagnosticKey::Ok, vault_state, vault_detail }) };
-        self.unlock_vault(key_base64: Option<String>) -> VaultState => { let key = match key_base64 { Some(b64) => decode_vault_key_base64(&b64)?, None => crate::vault_key::resolve_vault_key_interactive(&self.data_dir).await? }; let v = Arc::clone(&self.vault); let st = crate::off_worker::blocking(move || v.unlock(key)).await?; emit_vault_invalidated(&self.events_tx); Ok(st) };
+        self.health() -> AppHealthSnapshot => { let h = self.storage.health()?; let (vault_state, vault_detail) = self.vault_state_detail(); Ok(AppHealthSnapshot { core_version: CORE_VERSION.to_owned(), schema_version: h.schema_version, wal_mode_active: h.wal_mode_active, thread_count: h.thread_count, node_count: h.node_count, active_runs: self.active_runs.load(Ordering::Relaxed), status_key: DiagnosticKey::Ok, vault_state, vault_detail }) };
+        self.unlock_vault(key_base64: Option<String>) -> VaultState => { let key = match key_base64 { Some(b64) => decode_vault_key_base64(&b64)?, None => crate::vault_key::resolve_vault_key_interactive(&self.data_dir).await? }; let v = self.vault(); let st = crate::off_worker::blocking(move || v.unlock(key)).await?; emit_vault_invalidated(&self.events_tx); Ok(st) };
         self.reset_vault(confirm: bool, key_base64: Option<String>) -> VaultState => {
             if !confirm {
                 return Err(err_invalid("vault_reset_unconfirmed"));
             }
             let explicit_key = key_base64.as_deref().map(decode_vault_key_base64).transpose()?;
-            let v = Arc::clone(&self.vault);
+            let v = self.vault();
             let mut st = crate::off_worker::blocking(move || v.reset_with_archive(explicit_key)).await?;
             if let VaultState::Locked = st {
                 if key_base64.is_none()
@@ -77,7 +76,7 @@ impl InProcessEngine {
                 }
                 match crate::vault_key::resolve_vault_key_interactive(&self.data_dir).await {
                     Ok(key) => {
-                        let v = Arc::clone(&self.vault);
+                        let v = self.vault();
                         st = crate::off_worker::blocking(move || v.unlock(key)).await?;
                     }
                     Err(err) => crate::events::warn_err(&err, "fresh vault key unavailable after reset"),

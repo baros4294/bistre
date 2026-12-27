@@ -41,7 +41,12 @@ impl InProcessEngine {
             let grace = stdio_grace.unwrap_or(crate::mcp_stdio::STDIO_SHUTDOWN_GRACE);
             tokio::join!(
                 agent::bg_task_io::drain_join_set(&mut runs, run_drain_timeout, "runs"),
-                self.bg_tasks.terminate_all_tasks(run_drain_timeout),
+                async {
+                    match self.bg_tasks_if_init() {
+                        Some(bg) => bg.terminate_all_tasks(run_drain_timeout).await,
+                        None => true,
+                    }
+                },
                 crate::mcp_stdio::close_all_stdio_sessions_within(grace),
             )
         };
@@ -49,7 +54,12 @@ impl InProcessEngine {
         let (runs_clean, bg_clean, stdio_clean) = {
             let (runs_clean, bg_clean) = tokio::join!(
                 agent::bg_task_io::drain_join_set(&mut runs, run_drain_timeout, "runs"),
-                self.bg_tasks.terminate_all_tasks(run_drain_timeout),
+                async {
+                    match self.bg_tasks_if_init() {
+                        Some(bg) => bg.terminate_all_tasks(run_drain_timeout).await,
+                        None => true,
+                    }
+                },
             );
             (
                 runs_clean,
@@ -64,7 +74,10 @@ impl InProcessEngine {
             let remaining = run_drain_timeout.saturating_sub(shutdown_started.elapsed());
             agent::bg_task_io::drain_join_set(&mut tail_runs, remaining, "tail_runs").await
         };
-        let tail_bg_clean = self.bg_tasks.terminate_all_tasks(run_drain_timeout).await;
+        let tail_bg_clean = match self.bg_tasks_if_init() {
+            Some(bg) => bg.terminate_all_tasks(run_drain_timeout).await,
+            None => true,
+        };
         crate::mcp_listen::stop_all();
         if let Some(pricing) = self.pricing.get() {
             pricing.stop_sync().await;
@@ -250,7 +263,9 @@ impl InProcessEngine {
     /// transitions any parked `SleepPaused`, `BackoffWait`, or `IndeterminateHalt` run to
     /// `Cancelled`, clearing `retry_after_ms` and failing unfinished tool intents.
     pub(crate) async fn cancel_active_run_inner(&self, thread_id: &str) -> BistreResult<bool> {
-        self.bg_tasks.kill_thread_tasks(thread_id);
+        if let Some(bg) = self.bg_tasks_if_init() {
+            bg.kill_thread_tasks(thread_id);
+        }
         if self.run_registry.cancel_and_wake(thread_id) {
             return Ok(true);
         }
@@ -264,7 +279,9 @@ impl InProcessEngine {
     /// run or thread mutation (send, edit, regenerate, continue, delete, clear) never overlaps
     /// an earlier run.
     pub(crate) async fn stop_previous_run(&self, thread_id: &str) -> BistreResult<()> {
-        self.bg_tasks.kill_thread_tasks(thread_id);
+        if let Some(bg) = self.bg_tasks_if_init() {
+            bg.kill_thread_tasks(thread_id);
+        }
         if let Some(mut done) = self.run_registry.cancel_wake_and_waiter(thread_id)
             && tokio::time::timeout(crate::PREVIOUS_RUN_STOP_TIMEOUT, done.wait_for(|d| *d))
                 .await

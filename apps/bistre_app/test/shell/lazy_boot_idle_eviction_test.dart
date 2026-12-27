@@ -1,4 +1,9 @@
+import 'dart:ui' as ui;
+
 import 'package:bistre_app/design/primitives/engraved_icon.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -185,36 +190,155 @@ void main() {
   );
 
   testWidgets(
-    'unified idle eviction clears icon raster cache immediately when idle on desktop',
+    'unified idle eviction clears icon picture and raster caches immediately when idle',
     (tester) async {
-      EngravedIcon.clearRasterCache();
+      clearEngravedVectorRasterCache();
       await tester.pumpWidget(
         const Directionality(
           textDirection: TextDirection.ltr,
           child: Center(
             child: EngravedIcon(
-              assetPath: 'assets/icons/provider_openai.svg.vec',
-              semanticsLabel: 'Settings',
+              assetPath: 'assets/icons/bistre_icon.vec',
+              semanticsLabel: 'Bistre',
               size: 20,
               color: Color(0xFF222222),
             ),
           ),
         ),
       );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
       expect(SchedulerBinding.instance.schedulerPhase, SchedulerPhase.idle);
+      expect(EngravedIcon.pictureCacheLengthForTest, greaterThan(0));
 
-      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      gw.seedThread(title: 'Idle eviction');
-      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
-      await ctrl.lifecycleController.bootstrap('/tmp/test');
-      await _drainMicrotasks();
-
-      EngravedIcon.clearRasterCache();
+      clearEngravedVectorRasterCache();
       MarkdownFolioView.evictForIdle();
+      expect(EngravedIcon.pictureCacheLengthForTest, 0);
       expect(EngravedIcon.rasterCacheLengthForTest, 0);
-
-      ctrl.dispose();
-      await gw.shutdown();
     },
   );
+
+  testWidgets(
+    'post-boot idle reclaim clears PaintingBinding imageCache and live images',
+    (tester) async {
+      final img = await tester.runAsync(() async {
+        final rec = ui.PictureRecorder();
+        Canvas(rec).drawRect(
+          const Rect.fromLTWH(0, 0, 4, 4),
+          Paint()..color = const Color(0xFF000000),
+        );
+        final pic = rec.endRecording();
+        final out = await pic.toImage(4, 4);
+        pic.dispose();
+        return out;
+      });
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+      final completer = OneFrameImageStreamCompleter(
+        Future<ImageInfo>.value(ImageInfo(image: img!)),
+      );
+      PaintingBinding.instance.imageCache.putIfAbsent(
+        'post-boot-probe-image',
+        () => completer,
+      );
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      expect(PaintingBinding.instance.imageCache.currentSize, greaterThan(0));
+
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.seedThread(title: 'Post-boot reclaim');
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      var reclaimCalls = 0;
+      ctrl.lifecycleController.reclaimIdleMemoryOverride = () async {
+        reclaimCalls++;
+      };
+      await ctrl.lifecycleController.bootstrap(
+        '/tmp/test',
+        deferPostBoot: true,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(SessionStore.kPostBootIdleReclaimDelay);
+      await tester.pump(SessionStore.kDeferredSecondaryMetadataDelay);
+
+      expect(reclaimCalls, greaterThanOrEqualTo(1));
+      expect(PaintingBinding.instance.imageCache.currentSize, 0);
+      expect(PaintingBinding.instance.imageCache.liveImageCount, 0);
+    },
+  );
+
+  testWidgets(
+    'LazyFontGate defers JetBrainsMono and BistreArabicFallback until code or Arabic renders',
+    (tester) async {
+      LazyFontGate.mono.resetForTest();
+      LazyFontGate.arabic.resetForTest();
+
+      final initialProse = BistreTypography.bodyProse(const Color(0xFF000000));
+      final initialCode = BistreTypography.codeBlock(const Color(0xFF000000));
+      expect(
+        initialProse.fontFamilyFallback,
+        isNot(contains('BistreArabicFallback')),
+      );
+      expect(initialCode.fontFamily, isNull);
+      expect(initialCode.fontFamilyFallback, isNot(contains('JetBrainsMono')));
+
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: BistreTheme(
+            data: BistreThemeData.warmSepia,
+            child: InkText('Plain Latin prose only'),
+          ),
+        ),
+      );
+      expect(LazyFontGate.mono.isLoadRequested, isFalse);
+      expect(LazyFontGate.arabic.isLoadRequested, isFalse);
+
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: BistreTheme(
+            data: BistreThemeData.warmSepia,
+            child: Column(
+              children: [
+                InkText('const x = 1;', role: InkTextRole.codeBlock),
+                InkText('مرحبا بالعالم'),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(LazyFontGate.mono.isLoadRequested, isTrue);
+      expect(LazyFontGate.arabic.isLoadRequested, isTrue);
+      await tester.runAsync(
+        () => Future.wait(<Future<void>>[
+          LazyFontGate.mono.ensureLoaded(),
+          LazyFontGate.arabic.ensureLoaded(),
+        ]),
+      );
+      await tester.pump();
+
+      expect(LazyFontGate.mono.isLoaded, isTrue);
+      expect(LazyFontGate.arabic.isLoaded, isTrue);
+      expect(
+        BistreTypography.bodyProse(const Color(0xFF000000)).fontFamilyFallback,
+        contains('BistreArabicFallback'),
+      );
+      expect(
+        BistreTypography.codeBlock(const Color(0xFF000000)).fontFamily,
+        'JetBrainsMono',
+      );
+    },
+  );
+
+  test('LazyFontGate.ensureLoaded after testWidgets completion resolves in real-async zone', () async {
+    await LazyFontGate.mono.ensureLoaded();
+    await LazyFontGate.arabic.ensureLoaded();
+    expect(LazyFontGate.mono.isLoaded, isTrue);
+    expect(LazyFontGate.arabic.isLoaded, isTrue);
+  });
 }

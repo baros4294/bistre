@@ -100,6 +100,7 @@ fn is_work_rpc(method: &str) -> bool {
 
 const IDEMPOTENT_RPCS: &[&str] = &[
     "health",
+    "reclaim_idle_memory",
     "daemon_version_probe",
     "boot_snapshot",
     "load_thread_snapshot",

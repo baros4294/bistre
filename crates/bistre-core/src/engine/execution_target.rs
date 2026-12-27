@@ -239,7 +239,7 @@ impl InProcessEngine {
     pub(crate) fn execution_target_deps(&self) -> ExecutionTargetDeps {
         ExecutionTargetDeps {
             storage: Arc::clone(&self.storage),
-            vault: Arc::clone(&self.vault),
+            vault: self.vault(),
             prices: self.pricing().snapshot(),
             reasoning_unsupported: Arc::clone(&self.reasoning_unsupported),
         }
@@ -249,7 +249,11 @@ impl InProcessEngine {
         format!("provider_api_key:{provider_id}")
     }
 
-    pub(crate) fn hydrate_provider(&self, profile: ProviderProfile) -> ProviderProfile {
-        hydrate_provider_with_vault(&self.vault, profile)
+    pub(crate) fn hydrate_provider(&self, mut profile: ProviderProfile) -> ProviderProfile {
+        if self.vault.get().is_none() && !bistre_crypto::local_vault_exists(&self.data_dir) {
+            profile.has_api_key = false;
+            return profile;
+        }
+        hydrate_provider_with_vault(&self.vault(), profile)
     }
 }

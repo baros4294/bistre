@@ -429,7 +429,7 @@ async fn reply_commit_waits_for_background_task_before_finalizing() -> TestRes {
     ];
     let transport = ScriptedReplayTransport::new(turns, None);
     let (engine, thread_id) = setup_replay_engine(dir.path(), Arc::clone(&transport)).await?;
-    let bg_tasks = Arc::clone(&engine.bg_tasks);
+    let bg_tasks = Arc::clone(engine.bg_tasks());
     let ws_dir = dir.path().to_path_buf();
     let tid_for_bg = thread_id.clone();
     *bistre_protocol::lock_or_recover(&transport.on_first_turn, "on_first_turn") =
