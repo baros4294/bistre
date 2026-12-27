@@ -1,3 +1,4 @@
+import 'package:bistre_app/design/controls/bistre_settings_section.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
@@ -144,7 +145,8 @@ void main() {
       );
       await withShell(tester, (s) async {
         await openSettingsTab(tester, s.controller, SettingsTab.providers);
-        expect(find.byType(SettingsEditorialPanel), findsWidgets);
+        expect(find.byType(SettingsPageHeader), findsWidgets);
+        expect(find.byType(SettingsEditorialPanel), findsNothing);
         expect(find.byType(SettingsStatusIndicator), findsWidgets);
         expect(find.byType(FolioSurface), findsNothing);
         expect(find.byType(WaxSealBadge), findsNothing);

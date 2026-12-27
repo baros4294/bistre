@@ -6,6 +6,7 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_dropdown.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/motion/disclosure_reveal.dart';
+import '../../design/motion/folio_loading_shimmer.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/bistre_icons.dart';
@@ -243,9 +244,20 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         ? const AsyncPanelState.empty()
         : AsyncPanelState.ready(payload);
 
-    Widget emptyView() =>
-        BistreSpacing.symV(8)
-            .pad(InkText.compact(emptyLabel, color: theme.inkMuted));
+    Widget emptyView() => FolioEmptyState.compact(
+      icon: BistreUiIcon.document,
+      title: emptyLabel,
+      actionLabel: _filter == ChatFileFilter.all
+          ? null
+          : l10n.t(L10nKey.studioFilesAll),
+      actionKey: _filter == ChatFileFilter.all
+          ? null
+          : const ValueKey<String>('studio_files_reset_filter'),
+      onAction: _filter == ChatFileFilter.all
+          ? null
+          : () => ctrl.setStudioFilesFilter(ChatFileFilter.all.name),
+      padding: BistreSpacing.symV(6),
+    );
     final content = bistreColumn(
       [
         BistreDropdown<ChatFileFilter>(
@@ -268,6 +280,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         FolioAsyncPanel<_ChatFilesData>(
           state: panelState,
           reduceMotionOverride: ctrl.reduceMotionOverride,
+          skeletonVariant: FolioSkeletonVariant.listRows,
           emptyAnnouncement: emptyLabel,
           onRetry: _refresh,
           emptyBuilder: (_) => emptyView(),

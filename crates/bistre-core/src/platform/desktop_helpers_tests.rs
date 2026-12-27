@@ -94,6 +94,16 @@ fn notification_picker_and_wav_commands_sanitize_arguments() {
 }
 
 #[test]
+fn linux_quiet_output_parser_handles_gnome_dunst_and_unknown_tools() {
+    assert!(parse_linux_quiet_output("gsettings", "false\n"));
+    assert!(!parse_linux_quiet_output("gsettings", "true\n"));
+    assert!(parse_linux_quiet_output("dunstctl", "true\n"));
+    assert!(!parse_linux_quiet_output("dunstctl", "false\n"));
+    assert!(!parse_linux_quiet_output("unknown", "true\n"));
+    assert!(!parse_linux_quiet_output("gsettings", ""));
+}
+
+#[test]
 fn speak_commands_end_options_before_text() {
     let [a, b, c] = speak_commands("--rate=99 hello\u{7}", None);
     assert_eq!([a.0, b.0, c.0], ["spd-say", "espeak-ng", "espeak"]);

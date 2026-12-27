@@ -1,10 +1,7 @@
 use super::*;
 
 fn finish(dialect: ProviderDialect, raw: &str) -> Option<FinishKind> {
-    let Ok(v) = serde_json::from_str::<Value>(raw) else {
-        return None;
-    };
-    finish_of_frame(dialect, &v)
+    finish_of_payload(dialect, raw)
 }
 
 #[test]

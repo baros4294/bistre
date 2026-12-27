@@ -84,10 +84,15 @@ pub struct StreamState {
     pub(crate) last_semantic_phase: Option<crate::providers::idle_timeout::IdlePhase>,
     pub(crate) semantic_delta_count: u64,
     pub(crate) allowed_tool_names: Option<HashSet<String>>,
-    grounding: crate::grounding::GroundingCollector,
+    pub(in crate::providers) grounding: crate::grounding::GroundingCollector,
 }
 
 impl StreamState {
+    #[must_use]
+    pub const fn outcome(&self) -> &StreamOutcome {
+        &self.out
+    }
+
     pub(crate) fn has_media(&self) -> bool {
         !self.out.media.is_empty() || self.media.has_items()
     }

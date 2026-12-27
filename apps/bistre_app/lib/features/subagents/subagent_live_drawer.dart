@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
+import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/folio_async_panel.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -414,13 +415,14 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         final s => s,
       },
       onRetry: () => unawaited(_loadIndex()),
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+      skeletonVariant: FolioSkeletonVariant.listRows,
       emptyAnnouncement: emptyText,
-      emptyBuilder: (_) => const EdgeInsetsDirectional.fromSTEB(
-        16,
-        14,
-        16,
-        14,
-      ).pad(InkText.compact(emptyText, color: t.inkMuted)),
+      emptyBuilder: (_) => FolioEmptyState.compact(
+        icon: BistreUiIcon.terminal,
+        title: emptyText,
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 16, 14),
+      ),
       builder: (_, rows) => ScrollEdgeFade(
         fadeColor: t.bgElevated,
         child: ListView.builder(

@@ -1,60 +1,162 @@
-//! Classic Gemini `generateContent` candidate, parts, and function-call decoding.
+//! Classic Gemini `generateContent` candidate, parts, and function-call decoding (zero-DOM).
 
-use serde_json::Value;
+use bistre_protocol::finish::{OptBool, OptStr};
+use serde::Deserialize;
+use serde::de::IgnoredAny;
+use serde_json::value::RawValue;
 
-use super::super::wire_parse::{first_non_empty_str, opt_str, push_opt};
 use super::super::wire_stream::{DecodedFrame, OpenAiToolAcc, StreamState};
 use super::partial_args::merge_gemini_partial_args;
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct GeminiGroundingWeb<'a> {
+    uri: OptStr<'a>,
+    title: OptStr<'a>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct GeminiGroundingChunk<'a> {
+    web: Option<GeminiGroundingWeb<'a>>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct GeminiGroundingMetadata<'a> {
+    #[serde(rename = "webSearchQueries")]
+    web_search_queries_camel: Option<Vec<IgnoredAny>>,
+    web_search_queries: Option<Vec<IgnoredAny>>,
+    #[serde(rename = "groundingChunks")]
+    grounding_chunks_camel: Option<Vec<GeminiGroundingChunk<'a>>>,
+    grounding_chunks: Option<Vec<GeminiGroundingChunk<'a>>>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct GeminiClassicFnCall<'a> {
+    name: OptStr<'a>,
+    id: OptStr<'a>,
+    #[serde(rename = "willContinue")]
+    will_continue: OptBool,
+    args: Option<&'a RawValue>,
+    #[serde(rename = "partialArgs")]
+    partial_args: Option<&'a RawValue>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct GeminiClassicPart<'a> {
+    text: OptStr<'a>,
+    thought: OptBool,
+    #[serde(rename = "thoughtSignature")]
+    thought_signature_camel: OptStr<'a>,
+    thought_signature: OptStr<'a>,
+    #[serde(rename = "inlineData")]
+    inline_data: Option<IgnoredAny>,
+    #[serde(rename = "executableCode")]
+    executable_code_camel: Option<IgnoredAny>,
+    #[serde(rename = "codeExecutionResult")]
+    code_execution_result_camel: Option<IgnoredAny>,
+    executable_code: Option<IgnoredAny>,
+    code_execution_result: Option<IgnoredAny>,
+    #[serde(rename = "functionCall")]
+    function_call: Option<GeminiClassicFnCall<'a>>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct GeminiClassicContent<'a> {
+    parts: Option<Vec<GeminiClassicPart<'a>>>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+pub(super) struct GeminiCandidate<'a> {
+    #[serde(rename = "finishReason")]
+    pub(super) finish_reason: OptStr<'a>,
+    #[serde(rename = "groundingMetadata")]
+    grounding_metadata_camel: Option<GeminiGroundingMetadata<'a>>,
+    grounding_metadata: Option<GeminiGroundingMetadata<'a>>,
+    content: Option<GeminiClassicContent<'a>>,
+}
 
 impl StreamState {
     pub(super) fn decode_gemini_candidate(
         &mut self,
-        val: &Value,
-        cand: &Value,
+        has_usage_meta: bool,
+        cand: &GeminiCandidate<'_>,
         out: &mut DecodedFrame,
     ) {
-        if let Some(reason_val) = cand.get("finishReason").filter(|f| !f.is_null()) {
+        if let Some(reason) = cand.finish_reason.as_deref() {
             out.soft_terminal = true;
-            if reason_val.as_str().is_some_and(|r| {
-                !r.is_empty()
-                    && !r.eq_ignore_ascii_case("FINISH_REASON_UNSPECIFIED")
-                    && !r.eq_ignore_ascii_case("CONTINUATION")
-            }) && (val.get("usageMetadata").is_some() || val.get("usage_metadata").is_some())
+            if !reason.is_empty()
+                && !reason.eq_ignore_ascii_case("FINISH_REASON_UNSPECIFIED")
+                && !reason.eq_ignore_ascii_case("CONTINUATION")
+                && has_usage_meta
             {
                 out.hard_terminal = true;
             }
         }
-        if let Some(queries) = cand
-            .pointer("/groundingMetadata/webSearchQueries")
-            .or_else(|| cand.pointer("/grounding_metadata/web_search_queries"))
-            .and_then(Value::as_array)
+        if let Some(gm) = cand
+            .grounding_metadata_camel
+            .as_ref()
+            .or(cand.grounding_metadata.as_ref())
         {
-            let count = u64::try_from(queries.len()).unwrap_or(u64::MAX);
-            if count > 0 {
-                self.mark_server_tool_observed();
+            if let Some(queries) = gm
+                .web_search_queries_camel
+                .as_deref()
+                .or(gm.web_search_queries.as_deref())
+            {
+                let count = u64::try_from(queries.len()).unwrap_or(u64::MAX);
+                if count > 0 {
+                    self.mark_server_tool_observed();
+                }
+                self.out.usage.web_searches = self.out.usage.web_searches.max(count);
             }
-            self.out.usage.web_searches = self.out.usage.web_searches.max(count);
+            for chunk in gm
+                .grounding_chunks_camel
+                .as_deref()
+                .or(gm.grounding_chunks.as_deref())
+                .unwrap_or(&[])
+            {
+                if let Some(web) = chunk.web.as_ref() {
+                    self.grounding.push(
+                        web.uri.as_deref().unwrap_or(""),
+                        web.title.as_deref().unwrap_or(""),
+                        None,
+                    );
+                }
+            }
         }
-        if let Some(parts) = cand.pointer("/content/parts").and_then(Value::as_array) {
+        if let Some(parts) = cand.content.as_ref().and_then(|c| c.parts.as_deref()) {
             self.decode_gemini_classic_parts(parts, out);
         }
     }
 
-    fn decode_gemini_classic_parts(&mut self, parts: &[Value], out: &mut DecodedFrame) {
+    fn decode_gemini_classic_parts(
+        &mut self,
+        parts: &[GeminiClassicPart<'_>],
+        out: &mut DecodedFrame,
+    ) {
         let (mut combined_text, mut combined_thought) = (String::new(), String::new());
         for part in parts {
-            if part.get("executableCode").is_some()
-                || part.get("codeExecutionResult").is_some()
-                || part.get("executable_code").is_some()
-                || part.get("code_execution_result").is_some()
+            if part.executable_code_camel.is_some()
+                || part.code_execution_result_camel.is_some()
+                || part.executable_code.is_some()
+                || part.code_execution_result.is_some()
             {
                 self.mark_server_tool_observed();
             }
-            let part_sig = first_non_empty_str(part, &["thoughtSignature", "thought_signature"])
+            let part_sig = part
+                .thought_signature_camel
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .or_else(|| part.thought_signature.as_deref().filter(|s| !s.is_empty()))
                 .map(ToOwned::to_owned);
-            let is_thought = part.get("thought").and_then(Value::as_bool) == Some(true);
-            let is_call = part.get("functionCall").is_some();
-            if let Some(t) = opt_str(part, "text") {
+            let is_thought = part.thought.is_true();
+            let is_call = part.function_call.is_some();
+            if let Some(t) = part.text.as_deref() {
                 if is_thought {
                     combined_thought.push_str(t);
                 } else {
@@ -62,7 +164,7 @@ impl StreamState {
                 }
             }
             if !is_thought
-                && part.get("inlineData").is_some()
+                && part.inline_data.is_some()
                 && self.gemini_picture_sigs.len() < crate::media_wire::MAX_MEDIA_ITEMS
             {
                 self.gemini_picture_sigs
@@ -71,7 +173,7 @@ impl StreamState {
             if let Some(ref sig) = part_sig
                 && !is_thought
                 && !is_call
-                && part.get("text").is_some()
+                && part.text.as_deref().is_some()
             {
                 self.gemini_text_sig = Some(sig.clone());
             }
@@ -79,14 +181,16 @@ impl StreamState {
                 if self.gemini_thought_sig.is_some() && part_sig.is_some() {
                     self.flush_gemini_thought_block();
                 }
-                push_opt(&mut self.gemini_thought_buf, part, "text");
+                if let Some(t) = part.text.as_deref() {
+                    self.gemini_thought_buf.push_str(t);
+                }
                 if let Some(sig) = part_sig.clone() {
                     self.gemini_thought_sig = Some(sig.clone());
                     self.gemini_latest_thought_sig = Some(sig);
                     self.flush_gemini_thought_block();
                 }
             }
-            if let Some(fc) = part.get("functionCall") {
+            if let Some(fc) = part.function_call.as_ref() {
                 self.capture_gemini_classic_function_call(fc, part_sig);
             }
         }
@@ -98,18 +202,22 @@ impl StreamState {
         }
     }
 
-    fn capture_gemini_classic_function_call(&mut self, fc: &Value, part_sig: Option<String>) {
+    fn capture_gemini_classic_function_call(
+        &mut self,
+        fc: &GeminiClassicFnCall<'_>,
+        part_sig: Option<String>,
+    ) {
         self.clear_server_tools();
-        let will_continue = fc.get("willContinue").and_then(Value::as_bool) == Some(true);
-        let partial_args = fc.get("partialArgs");
+        let will_continue = fc.will_continue.is_true();
+        let partial_args = fc.partial_args;
         if will_continue || partial_args.is_some() || self.gemini_classic_partial_call.is_some() {
             let acc = self
                 .gemini_classic_partial_call
                 .get_or_insert_with(OpenAiToolAcc::default);
-            if let Some(name) = first_non_empty_str(fc, &["name"]) {
+            if let Some(name) = fc.name.as_deref().filter(|s| !s.is_empty()) {
                 name.clone_into(&mut acc.name);
             }
-            if let Some(cid) = first_non_empty_str(fc, &["id"]) {
+            if let Some(cid) = fc.id.as_deref().filter(|s| !s.is_empty()) {
                 cid.clone_into(&mut acc.call_id);
             }
             if part_sig.is_some() {
@@ -117,8 +225,8 @@ impl StreamState {
             }
             if let Some(pa) = partial_args {
                 merge_gemini_partial_args(&mut acc.arguments, pa);
-            } else if let Some(args) = fc.get("args") {
-                acc.arguments = args.to_string();
+            } else if let Some(args) = fc.args {
+                args.get().clone_into(&mut acc.arguments);
             }
             let delta_preview = acc.arguments.clone();
             if !delta_preview.is_empty() {
@@ -133,11 +241,21 @@ impl StreamState {
             return;
         }
         let args = fc
-            .get("args")
-            .map_or_else(|| "{}".to_owned(), Value::to_string);
+            .args
+            .map_or_else(|| "{}".to_owned(), |r| r.get().to_owned());
         self.mark_tool_args_token(&args);
-        let name = first_non_empty_str(fc, &["name"]).unwrap_or("").to_owned();
-        let cid = first_non_empty_str(fc, &["id"]).unwrap_or("").to_owned();
+        let name = fc
+            .name
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("")
+            .to_owned();
+        let cid = fc
+            .id
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("")
+            .to_owned();
         let sig = part_sig.or_else(|| self.gemini_latest_thought_sig.clone());
         self.push_validated_tool_call(&cid, name, &args, sig, false);
     }

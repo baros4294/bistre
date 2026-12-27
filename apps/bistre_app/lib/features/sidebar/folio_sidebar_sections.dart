@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_controls.dart';
 import '../../design/primitives/bistre_icons.dart';
-import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/primitives/user_avatar_thumb.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -92,41 +91,30 @@ class SidebarEmptyListState extends StatelessWidget {
     super.key,
     required this.icon,
     required this.emptyText,
+    this.actionLabel,
+    this.onAction,
+    this.actionKey,
   });
 
   final BistreUiIcon icon;
   final String emptyText;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final Key? actionKey;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return SingleChildScrollView(
-      padding: kSidebarListPadding,
-      child: BistreSpacing.sym(14, 36).pad(
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 10,
-          children: [
-            bistrePanel(
-              theme.bgElevated,
-              radius: BistreRadius.surface,
-              border: theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.borderHairline,
-              padding: const EdgeInsetsDirectional.all(10),
-              child: icon.glyph(18, theme.inkSecondary),
-            ),
-            BistreLiveStatus.text(
-              emptyText,
-              color: theme.inkMuted,
-              textAlign: TextAlign.center,
-              debounce: BistreLiveStatus.defaultDebounce,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: kSidebarListPadding,
+    child: FolioEmptyState(
+      icon: icon,
+      title: emptyText,
+      actionLabel: actionLabel,
+      onAction: onAction,
+      actionKey: actionKey,
+      announce: true,
+      padding: BistreSpacing.sym(10, 20),
+    ),
+  );
 }
 
 /// Combined list of pinned chats and pinned replies for the sidebar Pinned tab.

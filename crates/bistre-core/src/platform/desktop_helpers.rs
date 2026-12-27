@@ -448,6 +448,45 @@ pub async fn speak_text_aloud(text: &str) -> BistreResult<bool> {
 pub const MAX_SOUND_CLIP_BYTES: usize = 1024 * 1024;
 /// Hard ceiling on one short WAV notification chime playback.
 pub const SOUND_PLAY_TIMEOUT: Duration = Duration::from_secs(5);
+/// Fast ceiling for querying Linux Do Not Disturb / quiet-mode desktop state.
+pub const QUIET_CHECK_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// Parses stdout from Linux Do Not Disturb status tools (`gsettings` or `dunstctl`).
+#[must_use]
+pub fn parse_linux_quiet_output(tool: &str, stdout: &str) -> bool {
+    let trimmed = stdout.trim();
+    match tool {
+        "gsettings" => trimmed.eq_ignore_ascii_case("false"),
+        "dunstctl" => trimmed.eq_ignore_ascii_case("true"),
+        _ => false,
+    }
+}
+
+/// Checks whether the Linux desktop is currently in Do Not Disturb mode (GNOME `gsettings`
+/// `show-banners == false` or `dunstctl is-paused == true`). Returns `false` if no supported
+/// notification daemon query tool is installed or reachable.
+pub async fn is_system_quiet() -> bool {
+    let probes: [(&str, Vec<String>); 2] = [
+        (
+            "gsettings",
+            owned(&["get", "org.gnome.desktop.notifications", "show-banners"]),
+        ),
+        ("dunstctl", owned(&["is-paused"])),
+    ];
+    for (tool, args) in probes {
+        if find_on_path(tool).is_none() {
+            continue;
+        }
+        if let Ok(out) = run_helper(tool, &args, QUIET_CHECK_TIMEOUT).await
+            && out.status.success()
+            && let Ok(stdout) = std::str::from_utf8(&out.stdout)
+            && parse_linux_quiet_output(tool, stdout)
+        {
+            return true;
+        }
+    }
+    false
+}
 
 /// Linux short-clip WAV players tried in order (`PipeWire`, `PulseAudio`, ALSA).
 #[must_use]

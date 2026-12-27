@@ -51,11 +51,7 @@ class SettingsDrilldownRow extends StatelessWidget {
                     theme.bgSurface,
                   ),
                   radius: BistreRadius.control,
-                  border: theme.reducedEffects
-                      ? theme.borderControl
-                      : theme.accentBrass.withValues(
-                          alpha: theme.isDark ? 0.24 : 0.18,
-                        ),
+                  border: theme.reducedEffects ? theme.borderControl : null,
                   child: lead.glyph(15, theme.accentBrass).centered,
                 ),
               ),
@@ -214,12 +210,8 @@ class SettingsEntityTile extends StatelessWidget {
     return BoxDecoration(
       color: fill,
       borderRadius: cardRow ? BorderRadius.zero : BistreRadius.card,
-      border: showCardChrome
-          ? Border.all(
-              color: theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.borderHairline,
-            )
+      border: showCardChrome && theme.reducedEffects
+          ? Border.all(color: theme.borderControl)
           : null,
     );
   }
