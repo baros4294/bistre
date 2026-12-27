@@ -175,16 +175,11 @@ class FolioFeedNavRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRect(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final always = controller.messageNavVisibility == 'always';
-          if (!always && !canShowForWidth(context, constraints.maxWidth)) {
-            return const SizedBox.shrink();
-          }
-
-          final cooldown = coordinator.navRailCooldown;
-          final rail = ValueListenableBuilder<bool>(
+    final always = controller.messageNavVisibility == 'always';
+    final cooldown = coordinator.navRailCooldown;
+    final rail = BistreSpacing.only(e: kFeedTrailingOverlayInset)
+        .pad(
+          ValueListenableBuilder<bool>(
             valueListenable: cooldown.scrollActive,
             builder: (context, railScrollActive, _) {
               final whileScrolling =
@@ -204,10 +199,14 @@ class FolioFeedNavRail extends StatelessWidget {
                 onJumpToIndex: _jumpToTurnIndex,
               );
             },
-          );
-          return BistreSpacing.only(e: kFeedTrailingOverlayInset)
-              .pad(rail)
-              .align(AlignmentDirectional.centerEnd);
+          ),
+        )
+        .align(AlignmentDirectional.centerEnd);
+    return ClipRect(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final show = always || canShowForWidth(context, constraints.maxWidth);
+          return Offstage(offstage: !show, child: rail);
         },
       ),
     );

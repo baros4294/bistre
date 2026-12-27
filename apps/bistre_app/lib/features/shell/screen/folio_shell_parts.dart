@@ -59,7 +59,7 @@ class HeaderPressable extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final tightPhone =
         isPhoneWidth(context) &&
-        (MediaQuery.sizeOf(context).width <= 360 ||
+        (ViewportLayoutScope.isTightPhoneOf(context) ||
             textScaleOf(context) >= 1.5);
     return HoverHint(
       message: onPressed != null ? semanticsLabel : '',

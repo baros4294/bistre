@@ -191,7 +191,7 @@ class _FocusableHorizontalScrollerState
         ),
       );
     }
-    if (!_canScroll) {
+    if (!_everOverflowed) {
       return widget.semanticsLabel != null
           ? Semantics(label: widget.semanticsLabel, child: scrollView)
           : scrollView;
@@ -199,8 +199,9 @@ class _FocusableHorizontalScrollerState
     final theme = BistreTheme.of(context);
     return Semantics(
       label: widget.semanticsLabel,
-      focusable: true,
+      focusable: _canScroll,
       child: FocusableActionDetector(
+        enabled: _canScroll,
         focusNode: _ensureFocusNode(),
         onShowFocusHighlight: (v) {
           if (_focused != v) setState(() => _focused = v);
@@ -209,7 +210,7 @@ class _FocusableHorizontalScrollerState
         actions: _ensureActions(),
         child: DecoratedBox(
           position: DecorationPosition.foreground,
-          decoration: _focused
+          decoration: _focused && _canScroll
               ? bistreBox(
                   radius: widget.borderRadius,
                   borderColor: theme.accentBrass,

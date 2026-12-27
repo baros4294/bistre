@@ -285,7 +285,7 @@ class ChatHeaderActions extends StatelessWidget {
     final scale = iconScaleOf(context);
     final tightPhone =
         !isWide &&
-        (MediaQuery.sizeOf(context).width <= 360 ||
+        (ViewportLayoutScope.isTightPhoneOf(context) ||
             textScaleOf(context) >= 1.5);
     final overflowButton = isWide
         ? BistreOverflowMenuButton(

@@ -68,6 +68,17 @@ class _ComposerToolbarState extends State<ComposerToolbar> {
 
   /// The toolbar's width at the last layout.
   double _width = double.infinity;
+  bool? _cachedCompact;
+  Widget? _cachedLeading;
+  Widget? _cachedTrailing;
+
+  @override
+  void didUpdateWidget(covariant ComposerToolbar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _cachedCompact = null;
+    _cachedLeading = null;
+    _cachedTrailing = null;
+  }
 
   List<double?> get _need {
     if (_needs.length >= _maxKeys && !_needs.containsKey(widget.measureKey)) {
@@ -100,15 +111,27 @@ class _ComposerToolbarState extends State<ComposerToolbar> {
   @override
   Widget build(BuildContext context) {
     final form = _form, compact = form >= 2;
-    Widget wrap(List<Widget> c, [WrapAlignment a = WrapAlignment.start]) =>
-        bistreWrap(c, runSpacing: BistreSpacing.s4, alignment: a, center: true);
-    return ComposerToolbarLayout(
-      onMeasured: _onMeasured,
-      leading: wrap(widget.leading(compact)),
-      gauge: widget.gauge(form >= 1),
+    if (_cachedCompact != compact ||
+        _cachedLeading == null ||
+        _cachedTrailing == null) {
+      Widget wrap(List<Widget> c, [WrapAlignment a = WrapAlignment.start]) =>
+          bistreWrap(
+            c,
+            runSpacing: BistreSpacing.s4,
+            alignment: a,
+            center: true,
+          );
+      _cachedCompact = compact;
+      _cachedLeading = wrap(widget.leading(compact));
       // Wraps (end-aligned) when even its own row is too narrow: Steer, Queue, and Stop
       // on a phone.
-      trailing: wrap(widget.trailing(compact), WrapAlignment.end),
+      _cachedTrailing = wrap(widget.trailing(compact), WrapAlignment.end);
+    }
+    return ComposerToolbarLayout(
+      onMeasured: _onMeasured,
+      leading: _cachedLeading!,
+      gauge: widget.gauge(form >= 1),
+      trailing: _cachedTrailing!,
     );
   }
 }

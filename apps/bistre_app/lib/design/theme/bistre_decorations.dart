@@ -156,6 +156,7 @@ enum ViewportLayoutAspect {
   isWide,
   canDockInspector,
   isPhone,
+  isTightPhone,
   isCompactHeight,
   isCompactViewport,
   keyboardOpen,
@@ -172,6 +173,7 @@ class ViewportLayoutData {
     required this.isWide,
     required this.canDockInspector,
     required this.isPhone,
+    required this.isTightPhone,
     required this.isCompactHeight,
     required this.isCompactViewport,
     required this.keyboardOpen,
@@ -183,6 +185,7 @@ class ViewportLayoutData {
   final bool isWide;
   final bool canDockInspector;
   final bool isPhone;
+  final bool isTightPhone;
   final bool isCompactHeight;
   final bool isCompactViewport;
   final bool keyboardOpen;
@@ -197,6 +200,7 @@ class ViewportLayoutData {
           other.isWide == isWide &&
           other.canDockInspector == canDockInspector &&
           other.isPhone == isPhone &&
+          other.isTightPhone == isTightPhone &&
           other.isCompactHeight == isCompactHeight &&
           other.isCompactViewport == isCompactViewport &&
           other.keyboardOpen == keyboardOpen &&
@@ -209,6 +213,7 @@ class ViewportLayoutData {
     isWide,
     canDockInspector,
     isPhone,
+    isTightPhone,
     isCompactHeight,
     isCompactViewport,
     keyboardOpen,
@@ -239,6 +244,8 @@ class _ViewportLayoutModel extends InheritedModel<ViewportLayoutAspect> {
         ViewportLayoutAspect.canDockInspector =>
           data.canDockInspector != prev.canDockInspector,
         ViewportLayoutAspect.isPhone => data.isPhone != prev.isPhone,
+        ViewportLayoutAspect.isTightPhone =>
+          data.isTightPhone != prev.isTightPhone,
         ViewportLayoutAspect.isCompactHeight =>
           data.isCompactHeight != prev.isCompactHeight,
         ViewportLayoutAspect.isCompactViewport =>
@@ -298,6 +305,12 @@ class ViewportLayoutScope extends StatefulWidget {
     final scoped = maybeOf(context, aspect: ViewportLayoutAspect.isPhone);
     if (scoped != null) return scoped.isPhone;
     return MediaQuery.sizeOf(context).width < BistreBreakpoints.phone;
+  }
+
+  static bool isTightPhoneOf(BuildContext context) {
+    final scoped = maybeOf(context, aspect: ViewportLayoutAspect.isTightPhone);
+    if (scoped != null) return scoped.isTightPhone;
+    return MediaQuery.sizeOf(context).width <= 360.0;
   }
 
   static bool keyboardOpenOf(BuildContext context) {
@@ -371,6 +384,7 @@ class _ViewportLayoutScopeState extends State<ViewportLayoutScope> {
         isWide: isWide,
         canDockInspector: canDockInspector,
         isPhone: isPhone,
+        isTightPhone: size.width <= 360.0,
         isCompactHeight: compactHeight,
         isCompactViewport: compactViewport,
         keyboardOpen: insetBottom > 0,
