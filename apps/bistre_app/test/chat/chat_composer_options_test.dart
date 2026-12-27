@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_folder_button.dart';
@@ -234,7 +235,9 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Voice'), findsOne);
       expect(find.text('Speed'), findsAtLeastNWidgets(1));
-      await t.tap(find.text('1.25x'));
+      await t.tap(find.byType(BistreDropdown<int?>).last);
+      await t.pumpAndSettle();
+      await t.tap(find.text('1.25x').last);
       await t.pumpAndSettle();
       expect(s.controller.mediaOptions.audio.speedMilli, 1250);
     });

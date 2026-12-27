@@ -59,6 +59,7 @@ Widget buildDefaultModelSlotRow(
         : BistreDropdown(
             key: dropdownKey,
             semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
+            searchable: true,
             selected: effectiveSelected,
             onSelected: (id) {
               if (id.isEmpty) {

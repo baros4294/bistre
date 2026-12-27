@@ -260,7 +260,9 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
             value: opt.value,
             label: _choiceLabel(l10n, opt),
             leading: _kIcons[opt.icon]?.glyph(14, theme.inkSecondary),
-            badge: isSearchable ? opt.value.toUpperCase() : null,
+            badge: isSearchable && row.id == 'locale'
+                ? opt.value.toUpperCase()
+                : null,
             searchTerms: opt.searchTerms,
           ),
       ],

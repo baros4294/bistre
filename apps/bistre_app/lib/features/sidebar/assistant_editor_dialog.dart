@@ -379,6 +379,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
           expand: true,
           alignStart: true,
           formField: true,
+          searchable: true,
           semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
           options: providerOptions,
           selected: _providerId,

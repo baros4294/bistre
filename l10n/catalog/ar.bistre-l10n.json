@@ -5580,13 +5580,6 @@
       "max_chars": 36,
       "placeholders": {}
     },
-    "provider.setup.local_option_hint": {
-      "message": "اتصل بخادم محلي أو مخصص متوافق مع OpenAI",
-      "context": "Hover hint for the Local or custom server starter chip",
-      "tone": "concise_action",
-      "max_chars": 84,
-      "placeholders": {}
-    },
     "provider.setup.models_auto_hint": {
       "message": "تُحمَّل النماذج تلقائيًا بعد التحقق من الاتصال.",
       "context": "Helper caption beneath Server URL for local presets explaining automatic model loading",
@@ -5621,18 +5614,6 @@
       "tone": "calm_editorial",
       "max_chars": 48,
       "placeholders": {}
-    },
-    "provider.setup.starter_hint": {
-      "message": "أعدّ {provider} باستخدام مفتاح API الخاص بك",
-      "context": "Hover hint for a starter provider chip on the quick setup card",
-      "tone": "concise_action",
-      "max_chars": 80,
-      "placeholders": {
-        "provider": {
-          "type": "string",
-          "example": "OpenAI"
-        }
-      }
     },
     "provider.setup.title": {
       "message": "اربط مزود ذكاء اصطناعي",
@@ -7653,18 +7634,6 @@
       "tone": "diagnostic",
       "max_chars": 96,
       "placeholders": {}
-    },
-    "settings.budget.quick_cap_hint": {
-      "message": "اضبط حد الإنفاق اليومي على {amount}",
-      "context": "Hover hint for a daily spending limit preset chip",
-      "tone": "concise_action",
-      "max_chars": 80,
-      "placeholders": {
-        "amount": {
-          "type": "string",
-          "example": "$10"
-        }
-      }
     },
     "settings.budget.today_spend": {
       "message": "إنفاق اليوم",

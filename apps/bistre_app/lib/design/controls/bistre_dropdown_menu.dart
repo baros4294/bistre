@@ -199,13 +199,15 @@ class _BistreSearchableDropdownBodyState<T>
             debounce: BistreLiveStatus.defaultDebounce,
           )
         else
-          ScrollEdgeFade.singleChild(
-            controller: _scrollCtrl,
-            child: bistreColumn([
-              for (var i = 0; i < filtered.length; i++)
-                _buildOptionRow(theme, filtered[i], i, safeIdx),
-            ]),
-          ).constrain(maxHeight: widget.listMaxHeight),
+          Flexible(
+            child: ScrollEdgeFade.singleChild(
+              controller: _scrollCtrl,
+              child: bistreColumn([
+                for (var i = 0; i < filtered.length; i++)
+                  _buildOptionRow(theme, filtered[i], i, safeIdx),
+              ]),
+            ).constrain(maxHeight: widget.listMaxHeight),
+          ),
       ]),
     );
   }

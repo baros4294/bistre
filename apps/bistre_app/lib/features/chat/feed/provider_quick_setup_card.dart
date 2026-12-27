@@ -64,10 +64,16 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   List<EngineProvider> _starterProviders() {
     final all = widget.controller.providers;
     final byId = {for (final p in all) p.id: p};
-    final ordered = [for (final id in _kStarterOrder) ?byId[id]];
-    return ordered.isNotEmpty
-        ? ordered
-        : all.where((p) => p.requiresApiKey).toList(growable: false);
+    final seen = <String>{};
+    final ordered = <EngineProvider>[];
+    for (final id in _kStarterOrder) {
+      final p = byId[id];
+      if (p != null && seen.add(p.id)) ordered.add(p);
+    }
+    for (final p in all) {
+      if (p.requiresApiKey && seen.add(p.id)) ordered.add(p);
+    }
+    return ordered;
   }
 
   List<EngineProviderPreset> _localPresets() => [
@@ -439,12 +445,13 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
               ),
               const SizedBox(height: 20),
-              buildQuickSetupProviderChips(
+              buildQuickSetupProviderSelector(
                 theme,
                 l10n,
                 starters: starters,
                 selected: selected,
                 customId: _kCustomId,
+                reduceMotionOverride: widget.controller.reduceMotionOverride,
                 onSelected: _selectOption,
               ),
               const SizedBox(height: 16),
