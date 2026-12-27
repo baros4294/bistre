@@ -16,6 +16,7 @@ mod assistant_repo;
 mod batch_import;
 mod bg_tasks;
 mod boot_snapshot;
+mod boot_snapshot_query;
 mod catalog_repo;
 mod dag;
 pub mod durability;

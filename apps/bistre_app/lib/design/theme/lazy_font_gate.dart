@@ -128,3 +128,20 @@ class LazyFontGate {
     }
   }
 }
+
+/// Gates deferred code-card font loading (`LazyFontGate.mono`) and syntax
+/// highlighting (`highlightCodeSpans`) until after the first ready chat frame
+/// (`chat_ready`) has painted.
+abstract final class CodeHighlightGate {
+  static final ValueNotifier<bool> ready = ValueNotifier<bool>(true);
+
+  static bool get isReady => ready.value;
+
+  static void deferForBoot() {
+    if (ready.value) ready.value = false;
+  }
+
+  static void releaseAfterBoot() {
+    if (!ready.value) ready.value = true;
+  }
+}

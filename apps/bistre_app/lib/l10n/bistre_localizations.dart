@@ -307,8 +307,8 @@ BistreLocaleCatalog decodeLocaleCatalogBinGz(String locale, Uint8List gzBytes) {
   );
 }
 
-/// Live localization controller with compressed binary asset hydration
-/// (`assets/l10n/<locale>.bin.gz`) for `en`, `vi`, and `ar`.
+/// Live localization controller with synchronous embedded English (`en`) and
+/// lazy compressed binary asset hydration (`assets/l10n/<locale>.bin.gz`) for `vi` and `ar`.
 class BistreLocalizationController extends ChangeNotifier {
   BistreLocalizationController({
     Map<String, BistreLocaleCatalog>? catalogs,
@@ -316,7 +316,7 @@ class BistreLocalizationController extends ChangeNotifier {
     String initialClockFormat = '24h',
     Future<Uint8List> Function(String assetPath)? assetLoader,
   }) : _catalogs = catalogs == null
-           ? <String, BistreLocaleCatalog>{}
+           ? <String, BistreLocaleCatalog>{'en': embeddedEnglishCatalog}
            : <String, BistreLocaleCatalog>{
                for (final e in catalogs.entries)
                  normalizeLocaleCode(e.key): e.value,
@@ -328,7 +328,8 @@ class BistreLocalizationController extends ChangeNotifier {
     if (_catalogs.containsKey(_desiredLocale)) {
       _activeLocale = _desiredLocale;
     }
-    _currentCatalog = _catalogs[_activeLocale] ?? _enCatalog ?? _emptyFallback;
+    _currentCatalog =
+        _catalogs[_activeLocale] ?? _enCatalog ?? embeddedEnglishCatalog;
   }
 
   static Future<Uint8List> _defaultAssetLoader(String assetPath) async {
@@ -336,9 +337,11 @@ class BistreLocalizationController extends ChangeNotifier {
     return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
   }
 
-  static const BistreLocaleCatalog _emptyFallback = BistreLocaleCatalog(
+  /// Uncompressed default English catalog embedded synchronously in Dart.
+  static const BistreLocaleCatalog embeddedEnglishCatalog = BistreLocaleCatalog(
     locale: 'en',
     direction: TextDirection.ltr,
+    messages: kEnglishMessages,
   );
 
   /// Creates a zero-I/O controller initialized from the platform locale.

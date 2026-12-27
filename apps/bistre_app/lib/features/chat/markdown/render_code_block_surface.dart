@@ -32,6 +32,7 @@ class RenderCodeBlockSurface extends RenderBox
     required bool previewSvg,
     bool hasExternalBody = false,
     bool actionsProminent = true,
+    bool highlight = true,
     required bool hasSaveAction,
     required ValueChanged<CodeActionKind> onAction,
     required ValueChanged<bool> onOverflowChanged,
@@ -47,6 +48,7 @@ class RenderCodeBlockSurface extends RenderBox
        _previewSvg = previewSvg,
        _hasExternalBody = hasExternalBody,
        _actionsProminent = actionsProminent,
+       _highlight = highlight,
        _hasSaveAction = hasSaveAction,
        _onAction = onAction,
        _onOverflowChanged = onOverflowChanged {
@@ -64,6 +66,7 @@ class RenderCodeBlockSurface extends RenderBox
       _previewSvg,
       _hasExternalBody,
       _actionsProminent,
+      _highlight,
       _hasSaveAction;
   double _foldProgress, _foldTurns, _copyProgress;
   ValueChanged<CodeActionKind> _onAction;
@@ -191,6 +194,7 @@ class RenderCodeBlockSurface extends RenderBox
     required bool previewSvg,
     bool hasExternalBody = false,
     bool actionsProminent = true,
+    bool highlight = true,
     required bool hasSaveAction,
     required ValueChanged<CodeActionKind> onAction,
     required ValueChanged<bool> onOverflowChanged,
@@ -207,7 +211,8 @@ class RenderCodeBlockSurface extends RenderBox
         oldEnv.theme != nextEnv.theme ||
         _bandStore.lastLanguage != _controller.language ||
         oldEnv.boldText != nextEnv.boldText ||
-        oldEnv.defaultStyle != nextEnv.defaultStyle;
+        oldEnv.defaultStyle != nextEnv.defaultStyle ||
+        _highlight != highlight;
     final layoutChanged =
         styleReset ||
         _wrap != wrap ||
@@ -240,6 +245,7 @@ class RenderCodeBlockSurface extends RenderBox
     _previewSvg = previewSvg;
     _hasExternalBody = hasExternalBody;
     _actionsProminent = actionsProminent;
+    _highlight = highlight;
     _hasSaveAction = hasSaveAction;
     _onAction = onAction;
     _onOverflowChanged = onOverflowChanged;
@@ -305,6 +311,7 @@ class RenderCodeBlockSurface extends RenderBox
         wrap: _wrap,
         folded: _folded,
         hasBoundedWidth: _hasBoundedWidth,
+        highlight: _highlight,
       );
 
   void _syncRegistrar() {
@@ -433,6 +440,7 @@ class RenderCodeBlockSurface extends RenderBox
       viewportCodeW: viewportCodeW,
       baseY: bodyTopY,
       wrap: _wrap,
+      highlight: _highlight,
     );
     final contentMaxW = math.max(
       _bandStore.bandsMaxWidth,
