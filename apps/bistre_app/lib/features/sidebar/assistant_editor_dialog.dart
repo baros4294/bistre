@@ -8,6 +8,7 @@ import '../../design/controls/bistre_dropdown.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/motion/disclosure_reveal.dart';
+import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/overlays/bistre_modal_dialog.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -490,21 +491,12 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
                   singleLine: true,
                 ).exp,
                 if (summaryPill != null) summaryPill,
-                RepaintBoundary(
-                  child: AnimatedRotation(
-                    turns: _samplingExpanded ? 0.5 : 0.0,
-                    curve: BistreMotion.easeOut,
-                    duration: BistreMotion.overlayDuration(
-                      context,
-                      reduceMotionOverride:
-                          widget.controller.reduceMotionOverride,
-                    ),
-                    child: BistreIcon(
-                      BistreUiIcon.chevronDown,
-                      size: 13,
-                      color: theme.inkSecondary,
-                    ),
-                  ),
+                VSyncDisclosureChevron(
+                  open: _samplingExpanded,
+                  vertical: true,
+                  size: 13,
+                  color: theme.inkSecondary,
+                  reduceMotionOverride: widget.controller.reduceMotionOverride,
                 ),
               ],
               spacing: BistreSpacing.s8,

@@ -858,7 +858,6 @@ enum L10nKey {
   settingsAppearanceColorSv,
   settingsAppearanceContrastRatio,
   settingsAppearanceCustomAccentHex,
-  settingsAppearanceCustomSurfacesHint,
   settingsAppearanceCustomizeSurfaces,
   settingsAppearanceDensityBalanced,
   settingsAppearanceDensityCompact,

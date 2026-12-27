@@ -383,7 +383,6 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
             key: const ValueKey<String>('appearance_customize_surfaces_toggle'),
             anchorKey: 'appearance.custom_surfaces',
             label: tr(L10nKey.settingsAppearanceCustomizeSurfaces),
-            description: tr(L10nKey.settingsAppearanceCustomSurfacesHint),
             onTap: () => openSubpage(true),
           ),
         ],
