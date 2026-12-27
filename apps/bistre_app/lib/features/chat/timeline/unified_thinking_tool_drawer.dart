@@ -19,6 +19,7 @@ import 'activity_timeline_helpers.dart';
 import 'activity_timeline_rows.dart';
 import 'disclosure_activity_rows.dart'
     show ToolResultImages, TopPeekFadePainter;
+import 'live_hairline_rule.dart';
 import 'tool_timeline_view.dart' show toolIconFor;
 import 'turn_timeline.dart';
 
@@ -312,7 +313,14 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
                   start: BorderSide(color: _t.accentBrass, width: 2),
                 ),
               ),
-              child: BistreSpacing.steb(12, 8, 10, 8).pad(bodyCol),
+              child: bistreColumn([
+                LiveHairlineActivityRule(
+                  active: true,
+                  color: _t.accentBrass,
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                ),
+                BistreSpacing.steb(12, 7, 10, 8).pad(bodyCol),
+              ]),
             )
           : bodyCol,
     );
@@ -540,6 +548,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
   Widget _collapseBtn() => EngravedButton(
     label: _l.t(L10nKey.chatCollapse),
     compact: true,
+    borderless: true,
     onPressed: () => _setExpanded(false),
   );
 
@@ -618,6 +627,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
           EngravedButton(
             label: _l.t(L10nKey.chatPeekShowAllSteps),
             compact: true,
+            borderless: true,
             onPressed: () => setState(() => _showAllSteps = true),
           ),
         ], max: true),
@@ -708,7 +718,10 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     }
 
     final content = bistreColumn([
-      ...rows,
+      for (var k = 0; k < rows.length; k++) ...[
+        if (k > 0) const FolioDivider(),
+        rows[k],
+      ],
       if (rows.length > 4 && !_hasPendingApproval)
         _collapseBtn().align(AlignmentDirectional.centerEnd),
     ], spacing: 6);

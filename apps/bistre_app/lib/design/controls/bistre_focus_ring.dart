@@ -83,29 +83,34 @@ class BistreFocusRing extends StatefulWidget {
 
 class _BistreFocusRingState extends State<BistreFocusRing>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: BistreMotion.micro,
-    reverseDuration: BistreMotion.leaving,
-    value: widget.focused ? 1.0 : 0.0,
-  );
-  late final Animation<double> _opacity = CurvedAnimation(
-    parent: _controller,
-    curve: BistreMotion.easeOut,
-    reverseCurve: Curves.easeIn,
-  );
-  late final Animation<double> _scale = Tween<double>(
-    begin: 0.975,
-    end: 1.0,
-  ).animate(_opacity);
-
+  AnimationController? _controller;
+  Animation<double>? _opacity;
+  Animation<double>? _scale;
   bool _visible = false;
+
+  AnimationController _ensureController() {
+    if (_controller case final existing?) return existing;
+    final ctrl = AnimationController(
+      vsync: this,
+      duration: BistreMotion.micro,
+      reverseDuration: BistreMotion.leaving,
+      value: widget.focused ? 1.0 : 0.0,
+    )..addStatusListener(_onStatus);
+    final opacity = CurvedAnimation(
+      parent: ctrl,
+      curve: BistreMotion.easeOut,
+      reverseCurve: Curves.easeIn,
+    );
+    _controller = ctrl;
+    _opacity = opacity;
+    _scale = Tween<double>(begin: 0.975, end: 1.0).animate(opacity);
+    return ctrl;
+  }
 
   @override
   void initState() {
     super.initState();
     _visible = widget.focused;
-    _controller.addStatusListener(_onStatus);
   }
 
   void _onStatus(AnimationStatus status) {
@@ -115,22 +120,30 @@ class _BistreFocusRingState extends State<BistreFocusRing>
   }
 
   void _sync() {
+    if (!widget.focused && !_visible && _controller == null) return;
     final reduce = BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
     );
     if (reduce) {
-      _controller
-        ..stop()
-        ..value = widget.focused ? 1.0 : 0.0;
+      if (_controller case final ctrl?) {
+        ctrl
+          ..stop()
+          ..value = widget.focused ? 1.0 : 0.0;
+      }
       if (_visible != widget.focused) _visible = widget.focused;
       return;
     }
     if (widget.focused) {
       if (!_visible) _visible = true;
-      _controller.forward().ignore();
+      _ensureController().forward().ignore();
     } else if (_visible) {
-      _controller.reverse().ignore();
+      final ctrl = _controller;
+      if (ctrl == null) {
+        _visible = false;
+      } else {
+        ctrl.reverse().ignore();
+      }
     }
   }
 
@@ -152,65 +165,73 @@ class _BistreFocusRingState extends State<BistreFocusRing>
   @override
   void dispose() {
     _controller
-      ..removeStatusListener(_onStatus)
+      ?..removeStatusListener(_onStatus)
       ..dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_visible && !widget.focused) return widget.child;
-    final theme = BistreTheme.of(context);
-    final reduce = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    final ringDecoration = widget.inset
-        ? BoxDecoration(
-            borderRadius: widget.borderRadius,
-            border: Border.all(
-              color: focusRingColor(theme),
-              width: kDualFocusOuterWidth,
-            ),
-          )
-        : BoxDecoration(
-            borderRadius: widget.borderRadius,
-            boxShadow: dualFocusRingShadows(theme),
-          );
-    final innerRadius = _deflateBorderRadius(
-      widget.borderRadius,
-      kDualFocusOuterWidth,
-    );
-    final Widget ringBox = widget.inset
-        ? DecoratedBox(
-            decoration: ringDecoration,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.all(kDualFocusOuterWidth),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: innerRadius,
-                  border: Border.all(color: dualFocusHaloColor(theme)),
+    final showOverlay = _visible || widget.focused;
+    Widget? overlay;
+    if (showOverlay) {
+      final theme = BistreTheme.of(context);
+      final reduce = BistreMotion.shouldReduceMotion(
+        context,
+        reduceMotionOverride: widget.reduceMotionOverride,
+      );
+      final ringDecoration = widget.inset
+          ? BoxDecoration(
+              borderRadius: widget.borderRadius,
+              border: Border.all(
+                color: focusRingColor(theme),
+                width: kDualFocusOuterWidth,
+              ),
+            )
+          : BoxDecoration(
+              borderRadius: widget.borderRadius,
+              boxShadow: dualFocusRingShadows(theme),
+            );
+      final innerRadius = _deflateBorderRadius(
+        widget.borderRadius,
+        kDualFocusOuterWidth,
+      );
+      final Widget ringBox = widget.inset
+          ? DecoratedBox(
+              decoration: ringDecoration,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.all(kDualFocusOuterWidth),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: innerRadius,
+                    border: Border.all(color: dualFocusHaloColor(theme)),
+                  ),
                 ),
               ),
-            ),
-          )
-        : DecoratedBox(decoration: ringDecoration);
-    final Widget overlay = reduce
-        ? ringBox
-        : RepaintBoundary(
-            child: FadeTransition(
-              opacity: _opacity,
-              child: widget.inset
-                  ? ringBox
-                  : ScaleTransition(scale: _scale, child: ringBox),
-            ),
-          );
+            )
+          : DecoratedBox(decoration: ringDecoration);
+      if (reduce) {
+        overlay = ringBox;
+      } else {
+        _ensureController();
+        overlay = RepaintBoundary(
+          child: FadeTransition(
+            opacity: _opacity!,
+            child: widget.inset
+                ? ringBox
+                : ScaleTransition(scale: _scale!, child: ringBox),
+          ),
+        );
+      }
+    }
+    if (!widget.inset && overlay == null) return widget.child;
     return Stack(
       clipBehavior: Clip.none,
       children: widget.inset
           ? [
               widget.child,
-              Positioned.fill(child: IgnorePointer(child: overlay)),
+              if (overlay != null)
+                Positioned.fill(child: IgnorePointer(child: overlay)),
             ]
           : [
               Positioned.fill(child: IgnorePointer(child: overlay)),
@@ -247,15 +268,18 @@ class BistreFocusWithinRing extends StatelessWidget {
   final bool reduceMotionOverride;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
-    valueListenable: BistreFocusModality.pointerSuppressed,
-    builder: (context, _, child) => BistreFocusRing(
-      focused: hasFocusWithin && !BistreFocusModality.isSuppressed,
-      borderRadius: borderRadius,
-      inset: inset,
-      reduceMotionOverride: reduceMotionOverride,
-      child: child!,
-    ),
-    child: child,
-  );
+  Widget build(BuildContext context) {
+    BistreFocusModality.ensureInitialized();
+    return ValueListenableBuilder<bool>(
+      valueListenable: BistreFocusModality.pointerSuppressed,
+      builder: (context, _, child) => BistreFocusRing(
+        focused: hasFocusWithin && !BistreFocusModality.isSuppressed,
+        borderRadius: borderRadius,
+        inset: inset,
+        reduceMotionOverride: reduceMotionOverride,
+        child: child!,
+      ),
+      child: child,
+    );
+  }
 }

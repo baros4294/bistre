@@ -60,6 +60,7 @@ class _BistreSliderState extends State<BistreSlider>
   @override
   void initState() {
     super.initState();
+    BistreFocusModality.ensureInitialized();
     _animFrac = AnimationController.unbounded(
       vsync: this,
       value: _fractionFor(widget.value),
