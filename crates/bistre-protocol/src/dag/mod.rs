@@ -8,6 +8,7 @@ pub mod fold;
 #[cfg(test)]
 mod fold_tests;
 pub mod graph;
+pub mod parents;
 pub mod replay;
 #[cfg(test)]
 mod tests;
@@ -16,21 +17,24 @@ use core::fmt;
 use core::hash::{BuildHasherDefault, Hash, Hasher};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::{BistreError, BistreResult, DiagnosticKey, NodeRole, ToolRiskTier};
 
 pub use encoding::{
-    compute_node_id, compute_node_id_and_json, decode_hex_bytes, encode_canonical_payload,
-    encode_hex_bytes,
+    compute_node_id, compute_node_id_and_json, compute_node_id_from_digest, compute_payload_digest,
+    decode_hex_bytes, encode_canonical_payload, encode_hex_bytes,
 };
 pub use fold::{
     DEFAULT_FOLD_SUMMARY_CHARS, FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan,
-    build_branch_fold_node, default_dag_node_tokens, deterministic_fold_summary,
-    fold_branch_in_dag, partition_dag_turn_groups, plan_branch_fold, truncate_summary_chars,
+    FoldProjection, build_branch_fold_node, default_dag_node_tokens, deterministic_fold_summary,
+    fold_and_project_branch_in_dag, fold_branch_in_dag, partition_dag_turn_groups,
+    plan_branch_fold, truncate_summary_chars,
 };
 pub use graph::InMemoryDag;
+pub use parents::NodeParents;
 pub use replay::{
-    dag_node_to_record, project_dag_nodes_to_records, project_dag_ref_records,
+    ProjectedSlots, dag_node_to_record, project_dag_nodes_to_records, project_dag_ref_records,
     project_folded_context, unfold_branch, unfold_branch_until,
 };
 
@@ -448,14 +452,46 @@ impl NodePayload {
     }
 }
 
+mod arc_str_serde {
+    use serde::{Deserialize, Deserializer, Serializer};
+    use std::sync::Arc;
+
+    pub(super) fn serialize<S: Serializer>(v: &Arc<str>, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(v.as_ref())
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<str>, D::Error> {
+        String::deserialize(d).map(Arc::from)
+    }
+}
+
+mod arc_payload_serde {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::sync::Arc;
+
+    use super::NodePayload;
+
+    pub(super) fn serialize<S: Serializer>(v: &Arc<NodePayload>, s: S) -> Result<S::Ok, S::Error> {
+        v.as_ref().serialize(s)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Arc<NodePayload>, D::Error> {
+        NodePayload::deserialize(d).map(Arc::new)
+    }
+}
+
 /// Canonical content-addressed node in the unified Bistre Node DAG.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DagNode {
     pub id: NodeId,
-    pub thread_id: String,
-    pub parents: Vec<NodeId>,
+    #[serde(with = "arc_str_serde")]
+    pub thread_id: Arc<str>,
+    pub parents: NodeParents,
     pub kind: NodeKind,
-    pub payload: NodePayload,
+    #[serde(with = "arc_payload_serde")]
+    pub payload: Arc<NodePayload>,
     pub created_at_ms: i64,
 }
 
@@ -463,11 +499,13 @@ impl DagNode {
     /// Constructs a new [`DagNode`] with a deterministically computed thread-scoped
     /// content-addressed [`NodeId`].
     pub fn new(
-        thread_id: String,
+        thread_id: impl Into<Arc<str>>,
         parents: Vec<NodeId>,
         payload: NodePayload,
         created_at_ms: i64,
     ) -> BistreResult<Self> {
+        let thread_id: Arc<str> = thread_id.into();
+        let parents = NodeParents::from(parents);
         let kind = payload.kind();
         let id = compute_node_id(&thread_id, kind, &parents, &payload)?;
         Ok(Self {
@@ -475,7 +513,7 @@ impl DagNode {
             thread_id,
             parents,
             kind,
-            payload,
+            payload: Arc::new(payload),
             created_at_ms,
         })
     }
@@ -483,11 +521,13 @@ impl DagNode {
     /// Constructs a new [`DagNode`] alongside its canonical serialized `payload_json` so storage
     /// batch inserts can persist both without serializing or hashing a second time.
     pub fn new_with_payload_json(
-        thread_id: String,
+        thread_id: impl Into<Arc<str>>,
         parents: Vec<NodeId>,
         payload: NodePayload,
         created_at_ms: i64,
     ) -> BistreResult<(Self, String)> {
+        let thread_id: Arc<str> = thread_id.into();
+        let parents = NodeParents::from(parents);
         let kind = payload.kind();
         let (id, payload_json) = compute_node_id_and_json(&thread_id, kind, &parents, &payload)?;
         Ok((
@@ -496,7 +536,7 @@ impl DagNode {
                 thread_id,
                 parents,
                 kind,
-                payload,
+                payload: Arc::new(payload),
                 created_at_ms,
             },
             payload_json,

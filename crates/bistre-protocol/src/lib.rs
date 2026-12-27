@@ -88,8 +88,8 @@ pub use context_resolve::{
 };
 pub mod dag;
 pub use dag::{
-    DagNode, DagRef, FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan, InMemoryDag, NodeId,
-    NodeKind, NodePayload, PlanScope,
+    DagNode, DagRef, FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan, FoldProjection,
+    InMemoryDag, NodeId, NodeKind, NodeParents, NodePayload, PlanScope, ProjectedSlots,
 };
 pub mod display_frame;
 pub use display_frame::{

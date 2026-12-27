@@ -142,7 +142,7 @@ impl StorageHandle {
             upsert_dag_ref_in_tx(
                 tx,
                 &DagRef {
-                    thread_id: fold.thread_id.clone(),
+                    thread_id: fold.thread_id.as_ref().to_owned(),
                     ref_name: "main".to_owned(),
                     head_node_id: head_id,
                     updated_at_ms: fold.created_at_ms,
