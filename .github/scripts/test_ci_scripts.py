@@ -102,6 +102,12 @@ class CiPlannerTests(unittest.TestCase):
             outputs = ci_planner.format_outputs(pr_plan)
             self.assertEqual(outputs["rust_windows"], "true")
             matrix = json.loads(outputs["rust_test_matrix"])
+            linux_shards = [entry for entry in matrix if entry["os"] == "ubuntu-24.04"]
+            self.assertEqual(
+                linux_shards,
+                [{"os": "ubuntu-24.04", "shard": 1, "shards": 1}],
+                f"Expected 1 Linux shard for {path}",
+            )
             win_shards = [entry["shard"] for entry in matrix if entry["os"] == "windows-2025"]
             self.assertEqual(win_shards, [1, 2, 3, 4], f"Expected 4 Windows shards for {path}")
 
@@ -616,7 +622,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertIn("needs.plan.outputs.pr_scoped_dispatch == 'true'", bench_job)
         self.assertIn("cache-shared-key: rust-callgrind-v1-ubuntu-24.04", bench_job)
         self.assertIn('cache-workspace-crates: "false"', bench_job)
-        self.assertNotIn("rust-fortress-v4-ubuntu-24.04", bench_job)
+        self.assertNotIn("rust-fortress-v5-ubuntu-24.04", bench_job)
         self.assertIn("key: mold-valgrind-debs-v1-${{ runner.os }}-ubuntu-24.04", bench_job)
         self.assertIn('sudo dpkg -i "${debs_dir}/"*.deb', bench_job)
 
@@ -3616,7 +3622,8 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
             build_ffi_job,
         )
         self.assertIn("key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04", build_ffi_job)
-        self.assertIn("cache-shared-key: rust-fortress-v4-ubuntu-24.04", build_ffi_job)
+        self.assertIn("cache-shared-key: rust-fortress-v5-ubuntu-24.04", build_ffi_job)
+        self.assertIn('cache-workspace-crates: "false"', build_ffi_job)
         self.assertIn('cache-save-if: "false"', build_ffi_job)
         self.assertIn(
             'CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C link-arg=-fuse-ld=mold"',
@@ -3655,7 +3662,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                 f"{job_name} must not install mold fallback",
             )
             self.assertNotIn(
-                "rust-fortress-v4-ubuntu-24.04",
+                "rust-fortress-v5-ubuntu-24.04",
                 job_text,
                 f"{job_name} must not restore Rust cargo cache fallback",
             )
@@ -3920,6 +3927,9 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
             self.assertIn(f'("{lint_job}",', ci_gate_job)
 
         rust_test_job = ci_text.split("  rust-test:\n", 1)[1].split("  ffi-roundtrip:\n", 1)[0]
+        self.assertIn("cache-shared-key: rust-fortress-v5-${{ matrix.os }}", rust_test_job)
+        self.assertIn('cache-workspace-crates: "false"', rust_test_job)
+        self.assertNotIn('cache-workspace-crates: "true"', rust_test_job)
         self.assertNotIn("Compile Heavy Tests", rust_test_job)
         self.assertNotIn("heavy_guard_pkgs", rust_test_job)
         self.assertNotIn("heavy_guard_feats", rust_test_job)
@@ -4023,7 +4033,17 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
             {"selected_jobs": ["rust-linux", "rust-windows"], "rust_full_workspace": True}
         )
         rust_test_matrix = json.loads(plan_outputs["rust_test_matrix"])
-        self.assertTrue(rust_test_matrix)
+        self.assertEqual(
+            [entry for entry in rust_test_matrix if entry["os"] == "ubuntu-24.04"],
+            [{"os": "ubuntu-24.04", "shard": 1, "shards": 1}],
+        )
+        self.assertEqual(
+            [entry for entry in rust_test_matrix if entry["os"] == "windows-2025"],
+            [
+                {"os": "windows-2025", "shard": shard, "shards": 4}
+                for shard in (1, 2, 3, 4)
+            ],
+        )
         for entry in rust_test_matrix:
             self.assertNotIn("label", entry, f"Unused matrix label key in {entry!r}")
 
@@ -4728,8 +4748,8 @@ class InstallRustScriptTests(unittest.TestCase):
         self.assertIn("if: steps.ffi-lib-cache.outputs.cache-hit != 'true'", wf_text)
         self.assertIn("./.github/actions/setup-rust", wf_text)
         self.assertIn("RUST_VERSION: ${{ steps.toolchain.outputs.rust_version }}", wf_text)
-        self.assertIn("cache-shared-key: rust-fortress-v4-ubuntu-24.04", wf_text)
-        self.assertIn('cache-workspace-crates: "true"', wf_text)
+        self.assertIn("cache-shared-key: rust-fortress-v5-ubuntu-24.04", wf_text)
+        self.assertIn('cache-workspace-crates: "false"', wf_text)
         self.assertIn('cache-save-if: "false"', wf_text)
         self.assertIn("cargo build --locked -p bistre-ffi", wf_text)
         self.assertNotIn(

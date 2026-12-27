@@ -3,11 +3,16 @@
 //! `reactive_wakeup.rs`, `agent/subagent/runner.rs`, `agent/delegate.rs`,
 //! `agent/subagent/control.rs`, `agent/subagent/worktree.rs`, and `mcp/agent_dispatch.rs`.
 
-mod eval_support;
-
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::eval_support::{
+    CrashPowerFixture, EvalResult, McpFailoverFixture, OverflowCompactionFixture, PlanModeFixture,
+    PrefetchFixture, ReplayEngineSpec, ReplayEnv, RunFixture, ScriptedTransport, SteerFixture,
+    ToolFailureBreakerFixture, WaitingApprovalFixture, build_replay_engine, build_turns,
+    latest_assistant_text, load_fixture, spawn_blocking_mcp_server, spawn_mcp_failover_server,
+    wait_for_run_finished, write_sandbox_file, write_workspace_files,
+};
 use bistre_core::run_machine::transitions::{transition_agent_run, validate_run_status_transition};
 use bistre_core::run_machine::{FinishKind, ManualClock, StoredToolCall, StreamOutcome};
 use bistre_core::{InProcessEngine, VaultKey};
@@ -16,13 +21,6 @@ use bistre_protocol::{
     ToolApprovalDecision, TrustPreset,
 };
 use bistre_storage::{AgentRunUpdate, ToolIntentState};
-use eval_support::{
-    CrashPowerFixture, EvalResult, McpFailoverFixture, OverflowCompactionFixture, PlanModeFixture,
-    PrefetchFixture, ReplayEngineSpec, ReplayEnv, RunFixture, ScriptedTransport, SteerFixture,
-    ToolFailureBreakerFixture, WaitingApprovalFixture, build_replay_engine, build_turns,
-    latest_assistant_text, load_fixture, spawn_blocking_mcp_server, spawn_mcp_failover_server,
-    wait_for_run_finished, write_sandbox_file, write_workspace_files,
-};
 
 async fn run_multistep_once(
     fx: &RunFixture,
@@ -188,7 +186,7 @@ async fn eval_steer_interruption_dual_lane() -> EvalResult {
 
 async fn run_approval_case(
     fx: &WaitingApprovalFixture,
-    case: &eval_support::ApprovalCase,
+    case: &crate::eval_support::ApprovalCase,
     decision: ToolApprovalDecision,
 ) -> EvalResult {
     let env = ReplayEnv::open(
