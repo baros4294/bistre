@@ -127,16 +127,18 @@ class BistreAccentOption {
   static Color highContrastInkOn(Color bg) =>
       Color(BistreContrast.bestOnFill(bg.toARGB32()));
 
-  /// Opaque pressed/hovered fill for primary controls meeting WCAG >= 4.5:1 (W3C G18).
+  /// Opaque pressed/hovered fill for primary controls meeting WCAG >= [minRatio] (W3C G18).
   static Color opaqueStateFill(
     Color fill, {
     required Color onFill,
     double amount = 0.14,
+    double minRatio = 4.5,
   }) => Color(
     BistreContrast.opaqueStateFill(
       fill.toARGB32(),
       onFillArgb: onFill.toARGB32(),
       amount: amount,
+      minRatio: minRatio,
     ),
   );
 
@@ -298,10 +300,7 @@ class BistreThemeData {
     final ct = customTheme;
     final fb = effectiveDark ? warmDark : warmSepia;
     Color raw(String? hex, Color fallback) => optHex(hex) ?? fallback;
-    var borderHairline = raw(ct.borderHairline, base.borderHairline);
-    if (highContrast && borderHairline.a < 0.65) {
-      borderHairline = borderHairline.withValues(alpha: 0.65);
-    }
+    final rawBorderHairline = raw(ct.borderHairline, base.borderHairline);
 
     final hasCustomSurface = customCanvas != null || ct.inkPrimary != null;
     int pick(String? hex, Color baseCol, Color alt) =>
@@ -332,6 +331,7 @@ class BistreThemeData {
             statusOk: pick(ct.statusOk, base.statusOk, fb.statusOk),
             statusWarn: pick(ct.statusWarn, base.statusWarn, fb.statusWarn),
             statusErr: pick(ct.statusErr, base.statusErr, fb.statusErr),
+            borderHairline: rawBorderHairline.toARGB32(),
             borderControl: rawBorderControl.toARGB32(),
           )
         : null;
@@ -382,9 +382,13 @@ class BistreThemeData {
       statusOk: tok(solved?.statusOk, raw(ct.statusOk, base.statusOk)),
       statusWarn: tok(solved?.statusWarn, raw(ct.statusWarn, base.statusWarn)),
       statusErr: tok(solved?.statusErr, raw(ct.statusErr, base.statusErr)),
-      borderHairline: borderHairline,
+      borderHairline: tok(solved?.borderHairline, rawBorderHairline),
       borderControl: tok(solved?.borderControl, rawBorderControl),
-      selectionFill: accentBrass.withValues(alpha: effectiveDark ? 0.28 : 0.22),
+      selectionFill: accentBrass.withValues(
+        alpha: highContrast
+            ? (effectiveDark ? 0.34 : 0.26)
+            : (effectiveDark ? 0.28 : 0.22),
+      ),
       hoverTint: solved != null
           ? Color(solved.hoverTint)
           : (hasCustomSurface
@@ -552,7 +556,7 @@ class BistreThemePreset {
         _p(
           'pure_black',
           true,
-          'FF0A0908,FF12100E,FF181512,FFE5DDD0,FFB3A48E,FF9B8D79,FFD48448,FF0A0908,FFCFA054,FF74B88E,FFE0A450,FFEE7463,2EE5DDD0,FF7A7062,47C97A3E,14E5DDD0,A6000000,FF2E2822,FF11100F',
+          'FF060606,FF141210,FF1E1B17,FFECE5D8,FFC2B49F,FFA89A86,FFE09252,FF060606,FFDDB064,FF74B88E,FFE4AA56,FFF07968,38E5DDD0,FF8A7F70,52D48448,1CE5DDD0,A6000000,FF332D26,FF11100F',
         ),
       ]);
 

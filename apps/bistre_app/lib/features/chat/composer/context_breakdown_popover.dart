@@ -273,9 +273,13 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         tabularFigures: true,
       );
     }
-    final cacheText = l10n
-        .t(L10nKey.chatContextPromptCacheHit, {'percent': hitPct})
-        .replaceAll(RegExp(r'\s+(?=\d)'), '\u00A0');
+    final cacheText = isolateRtlPercent(
+      l10n,
+      l10n
+          .t(L10nKey.chatContextPromptCacheHit, {'percent': hitPct})
+          .replaceAll(RegExp(r'\s+(?=\d)'), '\u00A0'),
+      '$hitPct',
+    );
     return LabelControlLayout(
       gap: 8,
       stackGap: 2,

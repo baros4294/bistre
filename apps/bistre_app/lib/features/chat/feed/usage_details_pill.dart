@@ -324,7 +324,9 @@ Widget buildUsageBreakdownRows(BuildContext context, NodeUsageMeta u) {
     if (u.tokensPerSecond case final tps?)
       (
         L10nKey.chatUsageSpeedLabel,
-        '$prefix${l10n.t(L10nKey.usageUnitTokPerSec, {'value': tps.toStringAsFixed(1)})}',
+        l10n.t(L10nKey.usageUnitTokPerSec, {
+          'value': ltr('$prefix${tps.toStringAsFixed(1)}'),
+        }),
         false,
       ),
     (L10nKey.chatUsageCostLabel, costValue, u.costKnown && u.costMicros > 0),
