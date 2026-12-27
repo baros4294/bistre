@@ -1,9 +1,11 @@
 //! Boundary-safe multi-hop continuation stitching, live-UI/WAL leading-edge buffering,
 //! Markdown fence tracking (3+/4+ backticks and `~~~`), and canonicalized tool-cycle detection.
 
-use std::collections::VecDeque;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, VecDeque};
 
-use serde_json::Value;
+use serde::Deserialize;
+use serde_json::value::RawValue;
 
 use crate::replay_types::StoredToolCall;
 
@@ -293,19 +295,76 @@ impl HopLeadingEdgeBuffer {
     }
 }
 
-fn canonicalize_json(val: &Value) -> Value {
-    match val {
-        Value::Object(map) => {
-            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
-            crate::sort_by_thin(&mut entries, &mut |a, b| a.0.cmp(b.0));
-            let mut out = serde_json::Map::with_capacity(entries.len());
-            for (k, v) in entries {
-                out.insert(k.clone(), canonicalize_json(v));
+#[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(transparent)]
+struct BorrowedKey<'a>(#[serde(borrow)] Cow<'a, str>);
+
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct BorrowedStr<'a>(#[serde(borrow)] Cow<'a, str>);
+
+fn push_json_str(out: &mut String, s: &str) {
+    if !s.bytes().any(|b| b < 0x20 || b == b'"' || b == b'\\') {
+        out.push('"');
+        out.push_str(s);
+        out.push('"');
+    } else if let Ok(encoded) = serde_json::to_string(s) {
+        out.push_str(&encoded);
+    }
+}
+
+fn write_canonical_raw_json(raw: &RawValue, out: &mut String) {
+    let s = raw.get().trim();
+    match s.as_bytes().first() {
+        Some(b'{') => {
+            let Ok(map) = serde_json::from_str::<BTreeMap<BorrowedKey<'_>, &RawValue>>(s) else {
+                out.push_str(s);
+                return;
+            };
+            out.push('{');
+            for (idx, (k, v)) in map.into_iter().enumerate() {
+                if idx > 0 {
+                    out.push(',');
+                }
+                push_json_str(out, k.0.as_ref());
+                out.push(':');
+                write_canonical_raw_json(v, out);
             }
-            Value::Object(out)
+            out.push('}');
         }
-        Value::Array(arr) => Value::Array(arr.iter().map(canonicalize_json).collect()),
-        other => other.clone(),
+        Some(b'[') => {
+            let Ok(items) = serde_json::from_str::<Vec<&RawValue>>(s) else {
+                out.push_str(s);
+                return;
+            };
+            out.push('[');
+            for (idx, item) in items.into_iter().enumerate() {
+                if idx > 0 {
+                    out.push(',');
+                }
+                write_canonical_raw_json(item, out);
+            }
+            out.push(']');
+        }
+        Some(b'"') => {
+            if !s.contains('\\') {
+                out.push_str(s);
+            } else if let Ok(decoded) = serde_json::from_str::<BorrowedStr<'_>>(s) {
+                push_json_str(out, decoded.0.as_ref());
+            } else {
+                out.push_str(s);
+            }
+        }
+        Some(b'-' | b'0'..=b'9') => {
+            if let Ok(num) = serde_json::from_str::<serde_json::Number>(s)
+                && let Ok(encoded) = serde_json::to_string(&num)
+            {
+                out.push_str(&encoded);
+            } else {
+                out.push_str(s);
+            }
+        }
+        _ => out.push_str(s),
     }
 }
 
@@ -313,17 +372,28 @@ fn canonicalize_json(val: &Value) -> Value {
 /// whitespace or key-order jitter cannot evade cycle detection.
 #[must_use]
 pub fn canonical_tool_batch_signature(calls: &[StoredToolCall]) -> String {
-    calls
+    let cap: usize = calls
         .iter()
         .map(|c| {
-            let canon_args = match serde_json::from_str::<Value>(&c.arguments_json) {
-                Ok(v) => canonicalize_json(&v).to_string(),
-                Err(_) => c.arguments_json.trim().to_owned(),
-            };
-            format!("{}:{canon_args}", c.name)
+            c.name
+                .len()
+                .saturating_add(c.arguments_json.len())
+                .saturating_add(2)
         })
-        .collect::<Vec<_>>()
-        .join("|")
+        .sum();
+    let mut out = String::with_capacity(cap);
+    for (idx, c) in calls.iter().enumerate() {
+        if idx > 0 {
+            out.push('|');
+        }
+        out.push_str(&c.name);
+        out.push(':');
+        match serde_json::from_str::<&RawValue>(&c.arguments_json) {
+            Ok(raw) => write_canonical_raw_json(raw, &mut out),
+            Err(_) => out.push_str(c.arguments_json.trim()),
+        }
+    }
+    out
 }
 
 /// Detects period-1 repeats (4 identical batches in a row) and period-2 alternating cycles
@@ -363,4 +433,42 @@ pub fn record_tool_batch_signature(history: &mut VecDeque<String>, sig: String) 
         history.pop_front();
     }
     history.push_back(sig);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::canonical_tool_batch_signature;
+    use crate::replay_types::StoredToolCall;
+
+    fn call(name: &str, args: &str) -> StoredToolCall {
+        StoredToolCall {
+            call_id: "c1".to_owned(),
+            name: name.to_owned(),
+            arguments_json: args.to_owned(),
+            thought_signature: None,
+        }
+    }
+
+    #[test]
+    fn canonical_tool_batch_signature_matches_serde_dom_for_objects_arrays_escapes_and_numbers()
+    -> Result<(), serde_json::Error> {
+        let raw =
+            r#" { "b": [ { "y": 1e2, "x": "\u0041\/b" }, true, null ], "a\"k": "v\n1", "a": -0 } "#;
+        let dom_val: serde_json::Value = serde_json::from_str(raw)?;
+        let dom_expected = format!("read:{dom_val}");
+        let a = canonical_tool_batch_signature(&[call("read", raw)]);
+        let b = canonical_tool_batch_signature(&[call(
+            "read",
+            r#"{"a":-0.0,"a\"k":"v\n1","b":[{"x":"A/b","y":100.0},true,null]}"#,
+        )]);
+        assert_eq!(a, dom_expected);
+        assert_eq!(a, b);
+
+        let batch = canonical_tool_batch_signature(&[
+            call("read", r#"{"b":2,"a":1}"#),
+            call("broken", "  {not json  "),
+        ]);
+        assert_eq!(batch, r#"read:{"a":1,"b":2}|broken:{not json"#);
+        Ok(())
+    }
 }

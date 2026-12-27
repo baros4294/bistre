@@ -237,30 +237,57 @@ fn insert_tool_permission(out: &mut HashMap<String, ToolPermission>, key: &str, 
     out.insert(key.to_owned(), ToolPermission::parse(raw));
 }
 
+#[derive(serde::Deserialize)]
+#[serde(transparent)]
+struct BorrowedStr<'a>(#[serde(borrow)] std::borrow::Cow<'a, str>);
+
+struct ToolPermissionsMap(HashMap<String, ToolPermission>);
+
+impl<'de> serde::Deserialize<'de> for ToolPermissionsMap {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct PermissionsVisitor;
+        impl<'de> serde::de::Visitor<'de> for PermissionsVisitor {
+            type Value = ToolPermissionsMap;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON object mapping tool names to permission strings")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut out = HashMap::new();
+                while let Some((key, raw_val)) =
+                    map.next_entry::<String, &serde_json::value::RawValue>()?
+                {
+                    let s = raw_val.get().trim();
+                    if s.starts_with('"')
+                        && let Ok(val) = serde_json::from_str::<BorrowedStr<'_>>(s)
+                    {
+                        insert_tool_permission(&mut out, &key, val.0.as_ref());
+                    }
+                }
+                Ok(ToolPermissionsMap(out))
+            }
+        }
+        deserializer.deserialize_map(PermissionsVisitor)
+    }
+}
+
 /// Loads the per-tool permission map. A storage error or a value that is not a JSON object is
 /// an error: the caller then blocks every tool except Tier-0 reads, so a tool the user
 /// turned off never silently comes back.
 pub(crate) fn load_tool_permissions(
     storage: &StorageHandle,
 ) -> BistreResult<HashMap<String, ToolPermission>> {
-    let mut out = HashMap::new();
     let Some(raw) = storage
         .get_kv_meta("agent.tool_permissions")?
         .filter(|s| !s.trim().is_empty())
     else {
-        return Ok(out);
+        return Ok(HashMap::new());
     };
-    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&raw) else {
-        return Err(crate::tool_spill::err_approval(
-            "tool_permissions_unreadable",
-        ));
-    };
-    for (k, v) in &map {
-        if let Some(s) = v.as_str() {
-            insert_tool_permission(&mut out, k, s);
-        }
-    }
-    Ok(out)
+    serde_json::from_str::<ToolPermissionsMap>(&raw)
+        .map(|parsed| parsed.0)
+        .map_err(|_| crate::tool_spill::err_approval("tool_permissions_unreadable"))
 }
 
 /// Tool-call arguments as a JSON object; an empty string means no arguments.
