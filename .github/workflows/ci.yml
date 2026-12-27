@@ -3106,5 +3106,5 @@ jobs:
             echo "ERROR: invalid pr_number input '${PR_NUMBER}'" >&2
             exit 1
           fi
-          gh workflow run automerge.yml --repo "$REPO" --ref main -f "pr_number=${PR_NUMBER}"
-          echo "Dispatched automerge.yml on main for PR #${PR_NUMBER}."
+          gh workflow run automerge.yml --repo "$REPO" --ref main
+          echo "Dispatched automerge.yml queue drain on main (triggered by PR #${PR_NUMBER})."

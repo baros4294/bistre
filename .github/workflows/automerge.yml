@@ -29,7 +29,7 @@ jobs:
       checks: read # verify CI check run succeeded on exact head SHA
       actions: write # dispatch CI on main when falling back to GITHUB_TOKEN
     steps:
-      - name: Evaluate and squash-merge eligible PR
+      - name: Evaluate and squash-merge eligible PRs
         shell: bash
         env:
           AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }} # zizmor: ignore[secrets-outside-env] -- repo secret for unattended allowlisted PR automerge without checkout
@@ -37,8 +37,6 @@ jobs:
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           INPUT_PR: ${{ github.event.inputs.pr_number }}
-          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
-          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
 
@@ -96,92 +94,167 @@ jobs:
             done
           }
 
-          # Locate candidate open PR targeting main.
+          merged_count=0
+          pass_merged=0
+          failed_count=0
+          failed_prs=()
+          declare -A failed_pr_sha=()
+
+          process_pr() {
+            local pr_json="$1"
+            local pr_num state draft base_ref head_ref head_sha head_repo author
+            local eligible is_dependabot ci_ok rc
+
+            pr_num="$(jq -r '.number' <<< "$pr_json")"
+            state="$(jq -r '.state' <<< "$pr_json")"
+            draft="$(jq -r '.draft' <<< "$pr_json")"
+            base_ref="$(jq -r '.base.ref' <<< "$pr_json")"
+            head_ref="$(jq -r '.head.ref' <<< "$pr_json")"
+            head_sha="$(jq -r '.head.sha' <<< "$pr_json")"
+            head_repo="$(jq -r '.head.repo.full_name // ""' <<< "$pr_json")"
+            author="$(jq -r '.user.login // ""' <<< "$pr_json")"
+
+            if [ "${failed_pr_sha[$pr_num]:-}" = "$head_sha" ]; then
+              echo "PR #${pr_num} (${head_sha}) already failed earlier in this run; skipping."
+              return 0
+            fi
+
+            if [ "$state" != "open" ] || [ "$draft" = "true" ] || [ "$base_ref" != "main" ]; then
+              echo "PR #${pr_num} is not an open non-draft PR targeting main; skipping."
+              return 0
+            fi
+            if [ "$head_repo" != "$REPO" ]; then
+              echo "PR #${pr_num} is from fork '${head_repo}'; refusing automerge."
+              return 0
+            fi
+
+            # Allowlist: Stitch branches, golden-sync branches, release-train PRs, or Dependabot updates.
+            eligible="false"
+            is_dependabot="false"
+            case "$head_ref" in
+              stitch/*|chore/sync-goldens-*)
+                eligible="true"
+                ;;
+              chore/release-train)
+                if [ "$author" = "github-actions[bot]" ] || [ "$author" = "app/github-actions" ]; then
+                  eligible="true"
+                elif [ "$used_custom_token" = "true" ]; then
+                  if [ -z "${cached_token_owner+x}" ]; then
+                    rc=0
+                    cached_token_owner="$(gh_retry api user --jq '.login // ""')" || rc=$?
+                    if [ "$rc" -ne 0 ]; then
+                      unset cached_token_owner
+                      echo "ERROR: failed to resolve AUTOMERGE_TOKEN owner for PR #${pr_num} (${head_sha}) (exit ${rc})." >&2
+                      failed_pr_sha["$pr_num"]="$head_sha"
+                      failed_prs+=("#${pr_num}")
+                      failed_count=$((failed_count + 1))
+                      return 0
+                    fi
+                  fi
+                  if [ -n "$cached_token_owner" ] && [ "$author" = "$cached_token_owner" ]; then
+                    eligible="true"
+                  fi
+                fi
+                ;;
+              dependabot/*)
+                if [ "$author" = "dependabot[bot]" ] || [ "$author" = "app/dependabot" ]; then
+                  eligible="true"
+                  is_dependabot="true"
+                fi
+                ;;
+            esac
+            if [ "$eligible" != "true" ]; then
+              echo "PR #${pr_num} (branch '${head_ref}', author '${author}') is not in automerge allowlist; skipping."
+              return 0
+            fi
+
+            # Verify ci-gate passed on exact head SHA.
+            rc=0
+            ci_ok="$(gh_retry api "repos/${REPO}/commits/${head_sha}/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.name == "ci-gate" and .status == "completed" and .conclusion == "success")] | length')" || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "ERROR: failed to query check-runs for PR #${pr_num} (${head_sha}) (exit ${rc})." >&2
+              failed_pr_sha["$pr_num"]="$head_sha"
+              failed_prs+=("#${pr_num}")
+              failed_count=$((failed_count + 1))
+              return 0
+            fi
+            if [ "${ci_ok:-0}" -lt 1 ]; then
+              echo "PR #${pr_num} (${head_sha}) does not have a passing ci-gate check run; skipping."
+              return 0
+            fi
+
+            if [ "$is_dependabot" = "true" ]; then
+              gh_retry pr review "$pr_num" --repo "$REPO" --approve || true
+            fi
+
+            rc=0
+            gh_retry pr merge "$pr_num" --repo "$REPO" --squash --delete-branch --match-head-commit "$head_sha" || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "ERROR: failed to squash-merge PR #${pr_num} (${head_ref} @ ${head_sha}) (exit ${rc})." >&2
+              failed_pr_sha["$pr_num"]="$head_sha"
+              failed_prs+=("#${pr_num}")
+              failed_count=$((failed_count + 1))
+              return 0
+            fi
+
+            echo "Squash-merged PR #${pr_num} (${head_ref} @ ${head_sha})."
+            merged_count=$((merged_count + 1))
+            pass_merged=$((pass_merged + 1))
+          }
+
+          echo "Starting automerge sweeper (event=${EVENT_NAME:-unknown}, input_pr=${INPUT_PR:-<queue>})."
+
           if [ -n "$INPUT_PR" ]; then
             if ! [[ "$INPUT_PR" =~ ^[0-9]+$ ]]; then
               echo "ERROR: invalid pr_number '${INPUT_PR}'" >&2
               exit 1
             fi
             pr_json="$(gh_retry api "repos/${REPO}/pulls/${INPUT_PR}")"
+            process_pr "$pr_json"
           else
-            if [ -z "$RUN_SHA" ]; then
-              echo "No workflow_run head_sha; skipping."
-              exit 0
+            max_passes="${AUTOMERGE_MAX_PASSES:-10}"
+            if ! [[ "$max_passes" =~ ^[1-9][0-9]*$ ]]; then
+              echo "ERROR: invalid AUTOMERGE_MAX_PASSES '${max_passes}'" >&2
+              exit 1
             fi
-            pr_json="$(gh_retry api "repos/${REPO}/pulls?state=open&base=main&per_page=100" \
-              | jq -c --arg sha "$RUN_SHA" 'map(select(.head.sha == $sha)) | .[0] // empty')"
-            if [ -z "$pr_json" ]; then
-              echo "No open PR targeting main matches head SHA ${RUN_SHA}; skipping."
-              exit 0
+            pass=1
+            while [ "$pass" -le "$max_passes" ]; do
+              pass_merged=0
+              prs_jsonl="$(gh_retry api --paginate "repos/${REPO}/pulls?state=open&base=main&per_page=100" \
+                | jq -cs 'add // [] | sort_by(.number) | .[]')"
+              if [ -z "$prs_jsonl" ]; then
+                echo "Pass ${pass}: no open PRs targeting main."
+                break
+              fi
+              while IFS= read -r pr_json; do
+                [ -n "$pr_json" ] || continue
+                process_pr "$pr_json"
+              done <<< "$prs_jsonl"
+              if [ "$pass_merged" -eq 0 ]; then
+                echo "Pass ${pass}: no additional eligible PRs merged; drain complete."
+                break
+              fi
+              if [ "$pass" -eq "$max_passes" ]; then
+                echo "Reached max drain passes (${max_passes}); stopping."
+                break
+              fi
+              echo "Pass ${pass}: merged ${pass_merged} PR(s); running trailing re-query pass."
+              pass=$((pass + 1))
+            done
+          fi
+
+          if [ "$merged_count" -gt 0 ]; then
+            if [ "$used_custom_token" = "true" ]; then
+              echo "Merged ${merged_count} PR(s) with AUTOMERGE_TOKEN; push event on main will trigger ci.yml."
+            else
+              # GITHUB_TOKEN merges do not trigger push workflows; dispatch CI on main explicitly once.
+              gh_retry workflow run ci.yml --repo "$REPO" --ref main
+              echo "Dispatched ci.yml on main after merging ${merged_count} PR(s)."
             fi
           fi
 
-          pr_num="$(jq -r '.number' <<< "$pr_json")"
-          state="$(jq -r '.state' <<< "$pr_json")"
-          draft="$(jq -r '.draft' <<< "$pr_json")"
-          base_ref="$(jq -r '.base.ref' <<< "$pr_json")"
-          head_ref="$(jq -r '.head.ref' <<< "$pr_json")"
-          head_sha="$(jq -r '.head.sha' <<< "$pr_json")"
-          head_repo="$(jq -r '.head.repo.full_name // ""' <<< "$pr_json")"
-          author="$(jq -r '.user.login // ""' <<< "$pr_json")"
-
-          if [ "$state" != "open" ] || [ "$draft" = "true" ] || [ "$base_ref" != "main" ]; then
-            echo "PR #${pr_num} is not an open non-draft PR targeting main; skipping."
-            exit 0
-          fi
-          if [ "$head_repo" != "$REPO" ]; then
-            echo "PR #${pr_num} is from fork '${head_repo}'; refusing automerge."
-            exit 0
-          fi
-
-          # Allowlist: Stitch branches, golden-sync branches, release-train PRs, or Dependabot updates.
-          eligible="false"
-          is_dependabot="false"
-          case "$head_ref" in
-            stitch/*|chore/sync-goldens-*)
-              eligible="true"
-              ;;
-            chore/release-train)
-              if [ "$author" = "github-actions[bot]" ] || [ "$author" = "app/github-actions" ]; then
-                eligible="true"
-              elif [ "$used_custom_token" = "true" ]; then
-                token_owner="$(gh_retry api user --jq '.login // ""')"
-                if [ -n "$token_owner" ] && [ "$author" = "$token_owner" ]; then
-                  eligible="true"
-                fi
-              fi
-              ;;
-            dependabot/*)
-              if [ "$author" = "dependabot[bot]" ] || [ "$author" = "app/dependabot" ]; then
-                eligible="true"
-                is_dependabot="true"
-              fi
-              ;;
-          esac
-          if [ "$eligible" != "true" ]; then
-            echo "PR #${pr_num} (branch '${head_ref}', author '${author}') is not in automerge allowlist; skipping."
-            exit 0
-          fi
-
-          # Verify ci-gate passed on exact head SHA.
-          ci_ok="$(gh_retry api "repos/${REPO}/commits/${head_sha}/check-runs?per_page=100" \
-            --jq '[.check_runs[] | select(.name == "ci-gate" and .status == "completed" and .conclusion == "success")] | length')"
-          if [ "${ci_ok:-0}" -lt 1 ]; then
-            echo "PR #${pr_num} (${head_sha}) does not have a passing ci-gate check run; skipping."
-            exit 0
-          fi
-
-          if [ "$is_dependabot" = "true" ]; then
-            gh_retry pr review "$pr_num" --repo "$REPO" --approve || true
-          fi
-
-          gh_retry pr merge "$pr_num" --repo "$REPO" --squash --delete-branch --match-head-commit "$head_sha"
-          echo "Squash-merged PR #${pr_num} (${head_ref} @ ${head_sha})."
-
-          if [ "$used_custom_token" = "true" ]; then
-            echo "Merged with AUTOMERGE_TOKEN; push event on main will trigger ci.yml."
-          else
-            # GITHUB_TOKEN merges do not trigger push workflows; dispatch CI on main explicitly.
-            gh_retry workflow run ci.yml --repo "$REPO" --ref main
-            echo "Dispatched ci.yml on main."
+          if [ "$failed_count" -gt 0 ]; then
+            echo "ERROR: ${failed_count} eligible PR(s) failed to merge: ${failed_prs[*]}" >&2
+            exit 1
           fi

@@ -823,6 +823,26 @@ def _extract_yaml_block(workflow_text: str, key: str) -> dict[str, str]:
     return entries
 
 
+def _make_stub_pr(
+    number: int,
+    head_ref: str = "stitch/test-pr",
+    head_sha: str = "abc1234",
+    author: str = "bot",
+    draft: bool = False,
+    state: str = "open",
+    base_ref: str = "main",
+    head_repo: str = "baros4294/bistre",
+) -> dict[str, object]:
+    return {
+        "number": number,
+        "state": state,
+        "draft": draft,
+        "base": {"ref": base_ref},
+        "head": {"ref": head_ref, "sha": head_sha, "repo": {"full_name": head_repo}},
+        "user": {"login": author},
+    }
+
+
 def _run_automerge_with_stub_gh(
     script: str,
     automerge_token: str,
@@ -835,6 +855,12 @@ def _run_automerge_with_stub_gh(
     author: str = "bot",
     token_owner: str = "baros4294",
     check: bool = True,
+    input_pr: str = "42",
+    event_name: str = "workflow_dispatch",
+    pulls_passes: list[list[list[dict[str, object]]]] | None = None,
+    check_runs_by_sha: dict[str, int] | None = None,
+    merge_outcomes_by_pr: dict[str, list[tuple[int, str]]] | None = None,
+    max_passes: int | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
@@ -843,9 +869,12 @@ def _run_automerge_with_stub_gh(
         outcomes_path.write_text(
             json.dumps({
                 "pr_merge": merge_outcomes or [],
+                "pr_merge_by_pr": merge_outcomes_by_pr or {},
                 "api_pull": api_pull_outcomes or [],
                 "api_checks": api_checks_outcomes or [],
                 "workflow_run": workflow_run_outcomes or [],
+                "pulls_passes": pulls_passes or [],
+                "check_runs_by_sha": check_runs_by_sha or {},
             }),
             encoding="utf-8",
         )
@@ -863,19 +892,28 @@ def _run_automerge_with_stub_gh(
             "        'automerge_token': os.environ.get('AUTOMERGE_TOKEN'),\n"
             "        'fallback_token': os.environ.get('GITHUB_FALLBACK_TOKEN'),\n"
             "    }) + '\\n')\n"
-            "def pop_outcome(key):\n"
+            "def pop_outcome(key, subkey=None):\n"
             "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
-            "    queue = data.get(key, [])\n"
+            "    if subkey is not None:\n"
+            "        bucket = data.get(key, {})\n"
+            "        queue = bucket.get(subkey, [])\n"
+            "    else:\n"
+            "        queue = data.get(key, [])\n"
             "    if not queue:\n"
             "        return\n"
             "    rc, msg = queue.pop(0)\n"
-            "    data[key] = queue\n"
+            "    if subkey is not None:\n"
+            "        bucket[subkey] = queue\n"
+            "        data[key] = bucket\n"
+            "    else:\n"
+            "        data[key] = queue\n"
             "    outcomes_path.write_text(json.dumps(data), encoding='utf-8')\n"
             "    if msg:\n"
             "        (sys.stderr if rc else sys.stdout).write(msg + '\\n')\n"
             "    if rc:\n"
             "        sys.exit(rc)\n"
-            "if args[:1] == ['api'] and '/pulls/42' in args[1]:\n"
+            "api_path = next((a for a in args[1:] if not a.startswith('-')), '') if args[:1] == ['api'] else ''\n"
+            "if args[:1] == ['api'] and '/pulls/42' in api_path:\n"
             "    pop_outcome('api_pull')\n"
             "    print(json.dumps({\n"
             "        'number': 42, 'state': 'open', 'draft': False,\n"
@@ -883,13 +921,29 @@ def _run_automerge_with_stub_gh(
             f"        'head': {{'ref': {head_ref!r}, 'sha': 'abc1234', 'repo': {{'full_name': 'baros4294/bistre'}}}},\n"
             f"        'user': {{'login': {author!r}}},\n"
             "    }))\n"
+            "elif args[:1] == ['api'] and '/pulls?' in api_path:\n"
+            "    pop_outcome('api_pull')\n"
+            "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    passes = data.get('pulls_passes', [])\n"
+            "    pages = passes.pop(0) if passes else [[]]\n"
+            "    data['pulls_passes'] = passes\n"
+            "    outcomes_path.write_text(json.dumps(data), encoding='utf-8')\n"
+            "    for page in pages:\n"
+            "        print(json.dumps(page))\n"
             "elif args[:2] == ['api', 'user']:\n"
             f"    print({token_owner!r})\n"
-            "elif args[:1] == ['api'] and '/check-runs' in args[1]:\n"
+            "elif args[:1] == ['api'] and '/check-runs' in api_path:\n"
             "    pop_outcome('api_checks')\n"
-            "    print('1')\n"
+            "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    sha = api_path.split('/commits/', 1)[1].split('/check-runs', 1)[0]\n"
+            "    print(str(data.get('check_runs_by_sha', {}).get(sha, 1)))\n"
             "elif args[:2] == ['pr', 'merge']:\n"
-            "    pop_outcome('pr_merge')\n"
+            "    pr_id = args[2] if len(args) > 2 else ''\n"
+            "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    if pr_id in data.get('pr_merge_by_pr', {}):\n"
+            "        pop_outcome('pr_merge_by_pr', pr_id)\n"
+            "    else:\n"
+            "        pop_outcome('pr_merge')\n"
             "elif args[:2] == ['workflow', 'run']:\n"
             "    pop_outcome('workflow_run')\n",
             encoding="utf-8",
@@ -902,11 +956,13 @@ def _run_automerge_with_stub_gh(
             "GITHUB_FALLBACK_TOKEN": fallback_token,
             "AUTOMERGE_RETRY_DELAY_SECONDS": "0",
             "REPO": "baros4294/bistre",
-            "EVENT_NAME": "workflow_dispatch",
-            "INPUT_PR": "42",
+            "EVENT_NAME": event_name,
+            "INPUT_PR": input_pr,
             "RUN_SHA": "",
             "RUN_BRANCH": "",
         }
+        if max_passes is not None:
+            env["AUTOMERGE_MAX_PASSES"] = str(max_passes)
         proc = subprocess.run(["bash", "-c", script], env=env, check=check, capture_output=True, text=True)
         calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
         return proc, calls
@@ -1054,6 +1110,111 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertEqual(rejected_proc.returncode, 0)
         self.assertIn("is not in automerge allowlist; skipping.", rejected_proc.stdout)
         self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in rejected_calls))
+
+    def test_automerge_drains_burst_fifo_across_pages_and_dispatches_ci_once(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        page1 = [
+            _make_stub_pr(105, "dependabot/cargo/serde-1.0", "sha105", author="dependabot[bot]"),
+            _make_stub_pr(102, "stitch/draft-pr", "sha102", draft=True),
+            _make_stub_pr(101, "stitch/first-pr", "sha101"),
+            _make_stub_pr(104, "stitch/fork-pr", "sha104", head_repo="other/bistre"),
+        ]
+        page2 = [
+            _make_stub_pr(106, "feature/manual", "sha106"),
+            _make_stub_pr(107, "stitch/pending-ci", "sha107"),
+            _make_stub_pr(103, "chore/sync-goldens-a1b2c3d", "sha103"),
+        ]
+        proc, calls = _run_automerge_with_stub_gh(
+            script,
+            "",
+            "ghs_fallback_token",
+            input_pr="",
+            event_name="workflow_run",
+            pulls_passes=[[page1, page2], [[]]],
+            check_runs_by_sha={"sha107": 0},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        list_calls = [c["args"] for c in calls if c["args"][:1] == ["api"] and any("/pulls?" in a for a in c["args"])]
+        self.assertEqual(len(list_calls), 2)
+        self.assertTrue(all("--paginate" in args for args in list_calls))
+        merged = [(c["args"][2], c["args"][-1]) for c in calls if c["args"][:2] == ["pr", "merge"]]
+        self.assertEqual(merged, [("101", "sha101"), ("103", "sha103"), ("105", "sha105")])
+        reviews = [c["args"][2] for c in calls if c["args"][:2] == ["pr", "review"]]
+        self.assertEqual(reviews, ["105"])
+        ci_dispatches = [c["args"] for c in calls if c["args"][:2] == ["workflow", "run"]]
+        self.assertEqual(ci_dispatches, [["workflow", "run", "ci.yml", "--repo", "baros4294/bistre", "--ref", "main"]])
+
+    def test_automerge_isolates_per_pr_conflict_and_merges_remaining(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        pr_conflict = _make_stub_pr(201, "stitch/conflicted", "sha201")
+        pr_ok_1 = _make_stub_pr(202, "stitch/healthy-1", "sha202")
+        pr_ok_2 = _make_stub_pr(203, "stitch/healthy-2", "sha203")
+
+        proc, calls = _run_automerge_with_stub_gh(
+            script,
+            "",
+            "ghs_fallback_token",
+            input_pr="",
+            event_name="workflow_run",
+            pulls_passes=[[[pr_conflict, pr_ok_1, pr_ok_2]], [[pr_conflict]]],
+            merge_outcomes_by_pr={
+                "201": [(1, "GraphQL: Pull Request is not mergeable (mergePullRequest)")],
+            },
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("#201", proc.stderr)
+        merge_prs = [c["args"][2] for c in calls if c["args"][:2] == ["pr", "merge"]]
+        self.assertEqual(merge_prs, ["201", "202", "203"])
+        ci_dispatches = [c["args"] for c in calls if c["args"][:2] == ["workflow", "run"]]
+        self.assertEqual(len(ci_dispatches), 1)
+
+    def test_automerge_trailing_requery_merges_newly_arrived_pr(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        pr1 = _make_stub_pr(301, "stitch/pass1", "sha301")
+        pr2 = _make_stub_pr(302, "stitch/not-green-yet", "sha302")
+        pr3 = _make_stub_pr(303, "stitch/arrived-pass2", "sha303")
+
+        proc, calls = _run_automerge_with_stub_gh(
+            script,
+            "ghp_custom_token",
+            "ghs_fallback_token",
+            input_pr="",
+            event_name="workflow_run",
+            pulls_passes=[[[pr1, pr2]], [[pr3]], [[]]],
+            check_runs_by_sha={"sha302": 0},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        merge_prs = [c["args"][2] for c in calls if c["args"][:2] == ["pr", "merge"]]
+        self.assertEqual(merge_prs, ["301", "303"])
+        self.assertFalse(any(c["args"][:2] == ["workflow", "run"] for c in calls))
+
+    def test_trigger_automerge_dispatches_queue_drain_without_pr_number(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        trigger_idx = ci_text.index("  trigger-automerge:")
+        trigger_block = ci_text[trigger_idx:]
+        self.assertIn('gh workflow run automerge.yml --repo "$REPO" --ref main', trigger_block)
+        self.assertNotIn('-f "pr_number=', trigger_block)
+
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+        proc, calls = _run_automerge_with_stub_gh(
+            script,
+            "",
+            "ghs_fallback_token",
+            input_pr="",
+            event_name="workflow_dispatch",
+            pulls_passes=[[[]]],
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertFalse(any(c["args"][:2] == ["pr", "merge"] for c in calls))
+        self.assertFalse(any(c["args"][:2] == ["workflow", "run"] for c in calls))
 
     def test_automerge_accepts_release_train_branch_for_bot_and_token_owner(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
