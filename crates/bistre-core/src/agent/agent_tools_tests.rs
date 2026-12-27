@@ -1293,7 +1293,14 @@ async fn dispatch_with_progress_shell_uses_verified_narrowed_root_and_fails_clos
         run_stepper: None,
     };
     let (events_tx, _) = tokio::sync::broadcast::channel(16);
-    let args = json!({"command": if cfg!(windows) { "cd" } else { "pwd" }});
+    let cwd_cmd = match crate::process_util::preferred_shell() {
+        crate::process_util::ShellKind::Pwsh | crate::process_util::ShellKind::PowerShell => {
+            "(Get-Location).Path"
+        }
+        crate::process_util::ShellKind::Cmd => "cd",
+        crate::process_util::ShellKind::Sh => "pwd",
+    };
+    let args = json!({"command": cwd_cmd});
     let call = crate::replay_policy::StoredToolCall {
         call_id: "c_shell_1".to_owned(),
         name: "shell".to_owned(),

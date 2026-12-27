@@ -1,5 +1,4 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_selection_frame.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -11,7 +10,6 @@ import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/settings/shell/settings_editorial_surface.dart';
 import 'package:bistre_app/features/settings/shell/settings_search.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -45,31 +43,39 @@ void main() {
           findsWidgets,
         );
 
-        final presetsFinder = find.byType(ThemePresetChoices);
-        expect(presetsFinder, findsOneWidget);
+        final themeDropdown = find.byKey(
+          const ValueKey('appearance_theme_dropdown'),
+        );
+        expect(themeDropdown, findsOneWidget);
         expect(
-          find.descendant(
-            of: presetsFinder,
-            matching: find.byType(BistreSelectionFrame),
-          ),
-          findsNWidgets(4),
+          find.byKey(const ValueKey('appearance_theme_presets_dropdown')),
+          findsNothing,
         );
 
-        for (final preset in BistreThemePreset.presets.reversed) {
-          final presetId = preset.id;
-          final tile = find.byKey(
-            ValueKey<String>('theme_preset_specimen_$presetId'),
-          );
-          expect(tile, findsOneWidget, reason: 'specimen $presetId');
-          await tester.ensureVisible(tile);
-          await tester.tap(tile);
-          await tester.pumpAndSettle(const Duration(milliseconds: 250));
-          expect(s.controller.settings.theme, presetId);
+        await tester.tap(themeDropdown);
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+        for (final id in const <String>[
+          'system',
+          'day',
+          'deep_sepia',
+          'night',
+          'pure_black',
+        ]) {
           expect(
-            find.byKey(ValueKey<String>('theme_preset_rubric_$presetId')),
-            findsOneWidget,
+            find.byKey(ValueKey<String>('appearance_theme_swatch_$id')),
+            findsAtLeastNWidgets(1),
+            reason: 'swatch $id',
           );
         }
+        await tester.tap(
+          find
+              .byKey(
+                const ValueKey<String>('appearance_theme_swatch_pure_black'),
+              )
+              .last,
+        );
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+        expect(s.controller.settings.theme, 'pure_black');
 
         expect(find.byType(SettingsTwoColumnBand), findsWidgets);
         expect(tester.takeException(), isNull);
@@ -99,7 +105,10 @@ void main() {
         );
         expect(headerRubric, findsOneWidget);
         expect(tester.getSize(headerRubric).width, closeTo(2.5, 0.01));
-        expect(find.byType(ThemePresetChoices), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('appearance_theme_dropdown')),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
       }, layout: ShellLayout.phone);
     },
@@ -257,15 +266,12 @@ void main() {
       for (final preset in BistreThemePreset.presets) {
         await pumpFresh(
           tester,
-          Builder(
-            builder: (context) => SizedBox(
-              width: 320,
-              child: ThemePresetChoices(
-                activePresetId: preset.id,
-                l10n: BistreLocalizations.of(context),
-                onSelectPreset: (_) {},
-              ),
-            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              appearanceThemeSwatchForId('system'),
+              appearanceThemeSwatchForId(preset.id),
+            ],
           ),
           theme: BistreThemeData.resolve(
             isDark: preset.theme.isDark,

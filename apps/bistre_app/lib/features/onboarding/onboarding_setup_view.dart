@@ -495,16 +495,18 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     required Color border,
   }) {
     final fieldsBody = bistreColumn([
-      buildQuickSetupProviderSelector(
-        theme,
-        l10n,
-        starters: starters,
-        selected: selected,
-        customId: _kCustomId,
-        reduceMotionOverride: reduce,
-        onSelected: _selectOption,
-      ),
-      const SizedBox(height: 16),
+      if (compact) ...[
+        buildQuickSetupProviderSelector(
+          theme,
+          l10n,
+          starters: starters,
+          selected: selected,
+          customId: _kCustomId,
+          reduceMotionOverride: reduce,
+          onSelected: _selectOption,
+        ),
+        const SizedBox(height: 16),
+      ],
       RepaintBoundary(
         child: FolioSwitchTransition(
           transitionKey: selected?.id ?? '$_kCustomId:$_selectedPresetSlug',
