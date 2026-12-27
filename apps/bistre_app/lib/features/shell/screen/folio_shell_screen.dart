@@ -749,20 +749,15 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           )
         else
           buildHeaderRow(false),
-        if (ctrl.searchPanelOpen)
-          BistreSpacing.only(t: 8).pad(
-            FolioFadeSlide(
-              beginOffset: const Offset(0, -0.15),
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              child: InlineFindBar(
-                controller: ctrl,
-                textController: _searchController,
-                focusNode: _searchFocus,
-                onClose: _toggleSearch,
-                onOpenGlobalSearch: _openGlobalSearchFromInlineFind,
-              ),
-            ),
-          ),
+        InlineFindBarHost(
+          visible: ctrl.searchPanelOpen,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          controller: ctrl,
+          textController: _searchController,
+          focusNode: _searchFocus,
+          onClose: _toggleSearch,
+          onOpenGlobalSearch: _openGlobalSearchFromInlineFind,
+        ),
       ]),
     );
   }

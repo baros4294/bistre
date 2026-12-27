@@ -218,11 +218,13 @@ class PaletteSelectionGlide extends StatefulWidget {
     required this.activeKey,
     required this.reduceMotionOverride,
     required this.child,
+    this.flush = false,
   });
 
   final GlobalKey? activeKey;
   final bool reduceMotionOverride;
   final Widget child;
+  final bool flush;
 
   @override
   State<PaletteSelectionGlide> createState() => _PaletteSelectionGlideState();
@@ -311,60 +313,76 @@ class _PaletteSelectionGlideState extends State<PaletteSelectionGlide>
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final flush = widget.flush;
     final fill = BistreHsv.blendOver(
-      theme.accentWax.withValues(alpha: theme.isDark ? 0.16 : 0.09),
+      theme.accentWax.withValues(
+        alpha: flush
+            ? (theme.isDark ? 0.14 : 0.08)
+            : (theme.isDark ? 0.16 : 0.09),
+      ),
       theme.bgElevated,
     );
     final border = theme.reducedEffects
         ? theme.accentBrass
         : theme.accentWax.withValues(alpha: theme.isDark ? 0.28 : 0.20);
+    final hcRule = BorderSide(color: theme.borderControl, width: 1);
+    final boxDecoration = flush
+        ? BoxDecoration(
+            color: fill,
+            border: theme.reducedEffects
+                ? Border(top: hcRule, bottom: hcRule)
+                : null,
+          )
+        : bistreBox(
+            color: fill,
+            radius: BistreRadius.card,
+            borderColor: border,
+            borderWidth: theme.reducedEffects ? 1.5 : 1,
+          );
     return Stack(
       key: _stackKey,
       children: [
         if (_hasRect)
           Positioned.fill(
             child: IgnorePointer(
-              child: AnimatedBuilder(
-                animation: _curve,
-                builder: (_, _) {
-                  final t = _curve.value;
-                  final y = _fromTop + (_toTop - _fromTop) * t;
-                  final h = _fromHeight + (_toHeight - _fromHeight) * t;
-                  return Align(
-                    alignment: Alignment.topCenter,
-                    child: Transform.translate(
-                      offset: Offset(0, y),
-                      child: SizedBox(
-                        width: double.infinity,
-                        height: h,
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              child: DecoratedBox(
-                                decoration: bistreBox(
-                                  color: fill,
-                                  radius: BistreRadius.card,
-                                  borderColor: border,
-                                  borderWidth: theme.reducedEffects ? 1.5 : 1,
-                                ),
+              child: RepaintBoundary(
+                child: AnimatedBuilder(
+                  animation: _curve,
+                  builder: (_, _) {
+                    final t = _curve.value;
+                    final y = _fromTop + (_toTop - _fromTop) * t;
+                    final h = _fromHeight + (_toHeight - _fromHeight) * t;
+                    return Align(
+                      alignment: Alignment.topCenter,
+                      child: Transform.translate(
+                        offset: Offset(0, y),
+                        child: SizedBox(
+                          width: double.infinity,
+                          height: h,
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: DecoratedBox(decoration: boxDecoration),
                               ),
-                            ),
-                            PositionedDirectional(
-                              start: 3,
-                              top: 7,
-                              bottom: 7,
-                              width: kRubricMarkWidth,
-                              child: bistrePanel(
-                                theme.accentWax,
-                                radius: BistreRadius.full,
+                              PositionedDirectional(
+                                start: flush ? 0 : 3,
+                                top: flush ? 0 : 7,
+                                bottom: flush ? 0 : 7,
+                                width: kRubricMarkWidth,
+                                child: flush
+                                    ? ColoredBox(color: theme.accentWax)
+                                    : bistrePanel(
+                                        theme.accentWax,
+                                        radius: BistreRadius.full,
+                                      ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -385,13 +403,14 @@ Widget buildPaletteTile({
   required EdgeInsetsGeometry padding,
   required Widget child,
   bool externalSelectionHighlight = false,
+  bool flush = false,
   Color? restingFill,
   Color? restingBorder,
 }) => BistreInteractive(
   key: tileKey,
   semanticsLabel: semanticsLabel,
   selected: isSelected,
-  focusBorderRadius: BistreRadius.r10,
+  focusBorderRadius: flush ? 0 : BistreRadius.r10,
   onHoverChanged: (inside) {
     if (inside) onHoverEnter();
   },
@@ -399,45 +418,60 @@ Widget buildPaletteTile({
   builder: (_, hovered, _) {
     if (externalSelectionHighlight) {
       return EaseDecoration(
-        decoration: bistreBox(
-          color: !isSelected && hovered ? theme.hoverTint : restingFill,
-          radius: BistreRadius.card,
-          borderColor: restingBorder,
-        ),
+        decoration: flush
+            ? BoxDecoration(
+                color: !isSelected && hovered ? theme.hoverTint : restingFill,
+              )
+            : bistreBox(
+                color: !isSelected && hovered ? theme.hoverTint : restingFill,
+                radius: BistreRadius.card,
+                borderColor: restingBorder,
+              ),
         child: padding.pad(child),
       );
     }
+    final hcRule = BorderSide(color: theme.borderControl, width: 1);
+    final selectedFill = BistreHsv.blendOver(
+      theme.accentWax.withValues(alpha: theme.isDark ? 0.14 : 0.08),
+      theme.bgElevated,
+    );
     return Stack(
       children: [
         EaseDecoration(
-          decoration: bistreBox(
-            color: isSelected
-                ? BistreHsv.blendOver(
-                    theme.accentWax.withValues(
-                      alpha: theme.isDark ? 0.16 : 0.09,
-                    ),
-                    theme.bgElevated,
-                  )
-                : (hovered ? theme.hoverTint : restingFill),
-            radius: BistreRadius.card,
-            borderColor: isSelected
-                ? (theme.reducedEffects
-                      ? theme.accentBrass
-                      : theme.accentWax.withValues(
-                          alpha: theme.isDark ? 0.28 : 0.20,
-                        ))
-                : (restingBorder ?? theme.accentWax.withValues(alpha: 0)),
-            borderWidth: isSelected && theme.reducedEffects ? 1.5 : 1,
-          ),
+          decoration: flush
+              ? BoxDecoration(
+                  color: isSelected
+                      ? selectedFill
+                      : (hovered ? theme.hoverTint : restingFill),
+                  border: isSelected && theme.reducedEffects
+                      ? Border(top: hcRule, bottom: hcRule)
+                      : null,
+                )
+              : bistreBox(
+                  color: isSelected
+                      ? selectedFill
+                      : (hovered ? theme.hoverTint : restingFill),
+                  radius: BistreRadius.card,
+                  borderColor: isSelected
+                      ? (theme.reducedEffects
+                            ? theme.accentBrass
+                            : theme.accentWax.withValues(
+                                alpha: theme.isDark ? 0.28 : 0.20,
+                              ))
+                      : (restingBorder ?? theme.accentWax.withValues(alpha: 0)),
+                  borderWidth: isSelected && theme.reducedEffects ? 1.5 : 1,
+                ),
           child: padding.pad(child),
         ),
         if (isSelected)
           PositionedDirectional(
-            start: 3,
-            top: 7,
-            bottom: 7,
+            start: flush ? 0 : 3,
+            top: flush ? 0 : 7,
+            bottom: flush ? 0 : 7,
             width: kRubricMarkWidth,
-            child: bistrePanel(theme.accentWax, radius: BistreRadius.full),
+            child: flush
+                ? ColoredBox(color: theme.accentWax)
+                : bistrePanel(theme.accentWax, radius: BistreRadius.full),
           ),
       ],
     );

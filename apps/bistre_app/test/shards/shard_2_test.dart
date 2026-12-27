@@ -15,6 +15,7 @@ import '../markdown/markdown_edge_cases_test.dart' as s01;
 import '../markdown/markdown_preprocessing_semantics_test.dart' as s16;
 import '../search/inline_find_global_test.dart' as s15;
 import '../search/search_fuzzy_test.dart' as s06;
+import '../search/wave29_editorial_search_test.dart' as s25;
 import '../settings/settings_mcp_dirty_test.dart' as s09;
 import '../settings/settings_ota_updates_test.dart' as s08;
 import '../settings/settings_providers_status_test.dart' as s12;
@@ -50,6 +51,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('settings/wave17_settings_studio_vsync_test.dart', s22.main),
   ShardSuite('chat/wave19_stream_code_recovery_motion_test.dart', s23.main),
   ShardSuite('shell/wave21_onboarding_redesign_test.dart', s24.main),
+  ShardSuite('search/wave29_editorial_search_test.dart', s25.main),
 ];
 
 void main() => runShard(shard2Suites);

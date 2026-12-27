@@ -3,15 +3,158 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
 
-/// Compact in-thread find bar docked beneath the chat header (`Ctrl+F`).
+/// GPU-composited VSYNC reveal/dismiss host for [InlineFindBar].
+///
+/// Uses `FadeTransition` + `SlideTransition` inside a `RepaintBoundary` with
+/// zero `saveLayer` calls, snapping instantly under `reducedEffects`,
+/// `MediaQuery.disableAnimations`, or `reduceMotionOverride`.
+class InlineFindBarHost extends StatefulWidget {
+  const InlineFindBarHost({
+    super.key,
+    required this.visible,
+    required this.reduceMotionOverride,
+    required this.controller,
+    required this.textController,
+    required this.focusNode,
+    required this.onClose,
+    required this.onOpenGlobalSearch,
+  });
+
+  final bool visible, reduceMotionOverride;
+  final FolioController controller;
+  final TextEditingController textController;
+  final FocusNode focusNode;
+  final VoidCallback onClose, onOpenGlobalSearch;
+
+  @override
+  State<InlineFindBarHost> createState() => _InlineFindBarHostState();
+}
+
+class _InlineFindBarHostState extends State<InlineFindBarHost>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: BistreMotion.arriving,
+    reverseDuration: BistreMotion.leaving,
+    value: widget.visible ? 1.0 : 0.0,
+  );
+  late final Animation<double> _curve = CurvedAnimation(
+    parent: _controller,
+    curve: BistreMotion.easeOut,
+    reverseCurve: BistreMotion.easeIn,
+  );
+  late final Animation<Offset> _slide = Tween<Offset>(
+    begin: const Offset(0, -0.18),
+    end: Offset.zero,
+  ).animate(_curve);
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addStatusListener(_handleStatus);
+  }
+
+  void _handleStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && mounted) setState(() {});
+  }
+
+  void _syncVisibility({required bool animate}) {
+    final reduce = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    if (reduce || !animate) {
+      _controller.stop();
+      _controller.value = widget.visible ? 1.0 : 0.0;
+      return;
+    }
+    if (widget.visible) {
+      _controller.forward().ignore();
+    } else {
+      _controller.reverse().ignore();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncVisibility(animate: false);
+  }
+
+  @override
+  void didUpdateWidget(covariant InlineFindBarHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.visible != widget.visible ||
+        oldWidget.reduceMotionOverride != widget.reduceMotionOverride) {
+      _syncVisibility(animate: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeStatusListener(_handleStatus);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduce = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    if (!widget.visible && (reduce || _controller.isDismissed)) {
+      return const SizedBox.shrink();
+    }
+    final bar = BistreSpacing.only(t: 8).pad(
+      LayoutBuilder(
+        builder: (_, constraints) {
+          final isCompact = constraints.maxWidth < 480;
+          final findBar = InlineFindBar(
+            controller: widget.controller,
+            textController: widget.textController,
+            focusNode: widget.focusNode,
+            onClose: widget.onClose,
+            onOpenGlobalSearch: widget.onOpenGlobalSearch,
+          );
+          if (isCompact) return findBar;
+          return Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: findBar,
+            ),
+          );
+        },
+      ),
+    );
+    if (reduce) return bar;
+    return IgnorePointer(
+      ignoring: !widget.visible,
+      child: RepaintBoundary(
+        child: FadeTransition(
+          opacity: _curve,
+          alwaysIncludeSemantics: true,
+          child: SlideTransition(position: _slide, child: bar),
+        ),
+      ),
+    );
+  }
+}
+
+/// Architectural floating folio in-thread find bar (`Ctrl+F`) with live
+/// tabular match counter and quiet borderless navigation controls.
 class InlineFindBar extends StatelessWidget {
   const InlineFindBar({
     super.key,
@@ -46,24 +189,123 @@ class InlineFindBar extends StatelessWidget {
       BistreIconButton(
         icon: icon,
         size: 14,
-        dimension: 30,
+        dimension: 28,
         semanticsLabel: label,
         onPressed: onPressed,
       );
+
+  Widget _buildInputRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    String hint,
+  ) => ValueListenableBuilder<TextEditingValue>(
+    valueListenable: textController,
+    builder: (_, val, _) {
+      final hasText = val.text.isNotEmpty;
+      return bistreRow([
+        BistreUiIcon.search.glyph(
+          13,
+          hasText ? theme.accentBrass : theme.inkMuted,
+        ),
+        const SizedBox(width: 8),
+        QuillInput(
+          controller: textController,
+          focusNode: focusNode,
+          placeholder: hint,
+          semanticsLabel: hint,
+          maxLines: 1,
+          submitOnEnter: false,
+          frameless: true,
+          showFocusBorder: false,
+          onSubmitted: () =>
+              unawaited(controller.threadSearchController.stepInlineFind(1)),
+          onChanged: (q) => unawaited(controller.updateSearch(q)),
+        ).exp,
+        if (hasText)
+          BistreIconButton(
+            key: const ValueKey<String>('inline_find_clear_query'),
+            icon: BistreUiIcon.close,
+            size: 11,
+            dimension: 24,
+            semanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+            onPressed: () {
+              textController.clear();
+              unawaited(controller.updateSearch(''));
+              focusNode.requestFocus();
+            },
+          ),
+      ], max: true);
+    },
+  );
+
+  Widget _buildScopeAction(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
+    final label = l10n.t(L10nKey.chatSearchAllScope);
+    final hint = l10n.t(L10nKey.chatSearchAllScopeHint);
+    return HoverHint(
+      message: hint,
+      child: BistreInteractive(
+        key: const ValueKey<String>('inline_find_all_chats'),
+        semanticsLabel: label,
+        focusBorderRadius: BistreRadius.r6,
+        onTap: onOpenGlobalSearch,
+        builder: (_, hovered, _) => DecoratedBox(
+          decoration: BoxDecoration(
+            color: hovered ? theme.hoverTint : null,
+            borderRadius: BorderRadius.circular(BistreRadius.r6),
+          ),
+          child: BistreSpacing.xy(7, 4).pad(
+            InkText.caption(
+              label,
+              color: hovered ? theme.inkPrimary : theme.inkSecondary,
+              fontWeight: FontWeight.w500,
+              singleLine: true,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCounter(
+    BistreThemeData theme,
+    String announcement,
+    String counterLabel,
+    bool hasMatches,
+  ) => BistreLiveStatus(
+    announcement: announcement,
+    debounce: BistreLiveStatus.defaultDebounce,
+    child: BistreSpacing.xy(4, 0).pad(
+      InkText.caption(
+        counterLabel,
+        color: hasMatches ? theme.inkSecondary : theme.inkMuted,
+        tabularFigures: true,
+        textDirection: TextDirection.ltr,
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     final theme = BistreTheme.of(context);
     final hint = l10n.t(L10nKey.chatFindPlaceholder);
+    final ruleColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final rawScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final scale = rawScale > 0 ? rawScale : 1.0;
     return ListenableBuilder(
       listenable: controller.search,
       builder: (context, _) {
-        final total = controller.threadSearchController.searchMatches.length;
+        final search = controller.threadSearchController;
+        final total = search.searchMatches.length;
         final hasMatches = total > 0;
-        final activeIdx =
-            controller.threadSearchController.activeSearchMatchIndex;
-        final statusText = controller.threadSearchController.searchQuery.isEmpty
+        final activeIdx = search.activeSearchMatchIndex;
+        final hasQuery = search.searchQuery.isNotEmpty;
+        final announcement = !hasQuery
             ? ''
             : total == 0
             ? l10n.t(L10nKey.chatFindNoMatches)
@@ -71,6 +313,27 @@ class InlineFindBar extends StatelessWidget {
                 'current': activeIdx >= 0 ? activeIdx + 1 : 1,
                 'total': total,
               });
+        final counterLabel = !hasQuery
+            ? ''
+            : total == 0
+            ? '0 / 0'
+            : '${activeIdx >= 0 ? activeIdx + 1 : 1} / $total';
+        final prevBtn = _iconBtn(
+          BistreUiIcon.chevronUp,
+          l10n.t(L10nKey.chatFindPrev),
+          hasMatches ? () => unawaited(search.stepInlineFind(-1)) : null,
+        );
+        final nextBtn = _iconBtn(
+          BistreUiIcon.chevronDown,
+          l10n.t(L10nKey.chatFindNext),
+          hasMatches ? () => unawaited(search.stepInlineFind(1)) : null,
+        );
+        final scopeBtn = _buildScopeAction(theme, l10n);
+        final closeBtn = _iconBtn(
+          BistreUiIcon.close,
+          l10n.t(L10nKey.shellClose),
+          onClose,
+        );
         return Focus(
           canRequestFocus: false,
           skipTraversal: true,
@@ -78,76 +341,73 @@ class InlineFindBar extends StatelessWidget {
           child: bistrePanel(
             theme.bgElevated,
             radius: BistreRadius.card,
-            border: theme.borderHairline,
-            boxShadow: theme.cardShadow,
-            padding: BistreSpacing.steb(10, 4, 6, 4),
-            child: bistreWrap(
-              [
-                bistreRow([
-                  BistreUiIcon.search.glyph(13, theme.inkMuted),
-                  const SizedBox(width: 8),
-                  QuillInput(
-                    controller: textController,
-                    focusNode: focusNode,
-                    placeholder: hint,
-                    semanticsLabel: hint,
-                    maxLines: 1,
-                    submitOnEnter: false,
-                    frameless: true,
-                    showFocusBorder: false,
-                    onSubmitted: () => unawaited(
-                      controller.threadSearchController.stepInlineFind(1),
+            border: ruleColor,
+            boxShadow: folioFloatingShadows(theme),
+            child: LayoutBuilder(
+              builder: (_, constraints) {
+                final singleRow = constraints.maxWidth >= 400 * scale;
+                if (singleRow) {
+                  return BistreSpacing.steb(12, 4, 6, 4).pad(
+                    bistreRow(
+                      [
+                        _buildInputRow(theme, l10n, hint).exp,
+                        if (counterLabel.isNotEmpty)
+                          _buildCounter(
+                            theme,
+                            announcement,
+                            counterLabel,
+                            hasMatches,
+                          ),
+                        SizedBox(
+                          width: 1,
+                          height: 16,
+                          child: ColoredBox(color: ruleColor),
+                        ),
+                        bistreRow([
+                          prevBtn,
+                          nextBtn,
+                          scopeBtn,
+                          closeBtn,
+                        ], spacing: 2),
+                      ],
+                      spacing: 6,
+                      max: true,
                     ),
-                    onChanged: (q) => unawaited(controller.updateSearch(q)),
-                  ).exp,
-                ], max: true).constrain(
-                  minWidth: 160,
-                  maxWidth: (MediaQuery.sizeOf(context).width - 88).clamp(
-                    160.0,
-                    320.0,
-                  ),
-                ),
-                if (statusText.isNotEmpty)
-                  BistreLiveStatus(
-                    announcement: statusText,
-                    debounce: BistreLiveStatus.defaultDebounce,
-                    child: BistreSpacing.xy(6, 0).pad(
-                      InkText.caption(
-                        statusText,
-                        color: hasMatches ? theme.inkSecondary : theme.inkMuted,
-                        tabularFigures: true,
-                      ),
+                  );
+                }
+                return bistreColumn([
+                  BistreSpacing.steb(12, 6, 10, 6).pad(
+                    bistreRow(
+                      [
+                        _buildInputRow(theme, l10n, hint).exp,
+                        if (counterLabel.isNotEmpty)
+                          _buildCounter(
+                            theme,
+                            announcement,
+                            counterLabel,
+                            hasMatches,
+                          ),
+                      ],
+                      spacing: 6,
+                      max: true,
                     ),
                   ),
-                for (final (icon, key, delta) in const [
-                  (BistreUiIcon.chevronUp, L10nKey.chatFindPrev, -1),
-                  (BistreUiIcon.chevronDown, L10nKey.chatFindNext, 1),
-                ])
-                  _iconBtn(
-                    icon,
-                    l10n.t(key),
-                    hasMatches
-                        ? () => unawaited(
-                            controller.threadSearchController.stepInlineFind(
-                              delta,
-                            ),
-                          )
-                        : null,
+                  const FolioDivider(),
+                  BistreSpacing.steb(6, 3, 6, 3).pad(
+                    bistreRow(
+                      [
+                        prevBtn,
+                        nextBtn,
+                        const Spacer(),
+                        Flexible(child: scopeBtn),
+                        closeBtn,
+                      ],
+                      spacing: 2,
+                      max: true,
+                    ),
                   ),
-                InkChip(
-                  label: l10n.t(L10nKey.chatSearchAllScope),
-                  tooltip: l10n.t(L10nKey.chatSearchAllScopeHint),
-                  selected: false,
-                  onSelected: onOpenGlobalSearch,
-                ),
-                _iconBtn(
-                  BistreUiIcon.close,
-                  l10n.t(L10nKey.shellClose),
-                  onClose,
-                ),
-              ],
-              spacing: 4,
-              center: true,
+                ]);
+              },
             ),
           ),
         );
