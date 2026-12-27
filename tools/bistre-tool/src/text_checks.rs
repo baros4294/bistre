@@ -26,7 +26,7 @@ static BANNED_PHRASING_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 
 const BINARY_EXTS: &[&str] = &[
     ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".icns", ".ttf", ".otf", ".woff", ".woff2",
-    ".zip", ".apk", ".so", ".dll", ".exe", ".bin", ".pdf", ".wav", ".mp3", ".ogg", ".flac",
+    ".zip", ".apk", ".so", ".dll", ".exe", ".bin", ".pdf", ".wav", ".mp3", ".mp4", ".ogg", ".flac",
 ];
 
 const SELF_FILES: &[&str] = &[

@@ -20,7 +20,7 @@ writes:
 3. Run deterministic gates in order via `just check` / `just check-all`:
    - Static checks (format, `bistre-tool` (`check`, `i18n-check`, `ffi-isolation`), `cargo clippy -D warnings`, `dart analyze` + `bistre_lints`, `cargo-deny`).
    - Targeted unit and integration tests for modified modules.
-   - Full regression suite (`just check-all`) plus `just test-goldens`, PNG review, actual static screenshots, updated Linux gallery goldens, and a full 60 fps animated WebP walkthrough (`just demo-webp`, backed by `apps/bistre_app/test/demo_capture.dart` at `16 ms` VSYNC steps and `python3 tools/assemble_demo_webp.py`, outputting `docs/assets/bistre-demo-60fps.webp`) audit on every UI/UX, layout, or motion PR (verifying end-to-end motion smoothness, easing and spring settlement, frame-to-frame continuity, zero layout jank/glitches/overflows/clipping, zero blank or flash frames, and clean state transitions).
+   - Full regression suite (`just check-all`) plus `just test-goldens`, PNG review, actual static screenshots, updated Linux gallery goldens, and a full 60 fps H.264 MP4 walkthrough (`just demo-mp4`, backed by `apps/bistre_app/test/demo_capture.dart` at `16 ms` VSYNC steps and `python3 tools/assemble_demo_mp4.py --all`, outputting `docs/assets/bistre-demo-60fps.mp4` and `docs/assets/bistre-demo-mobile-60fps.mp4`) audit on every UI/UX, layout, or motion PR (verifying end-to-end motion smoothness, easing and spring settlement, frame-to-frame continuity, zero layout jank/glitches/overflows/clipping, zero blank or flash frames, and clean state transitions).
 4. For `R2`/`R3` changes, audit the final `git diff` against `AGENTS.md`.
 5. Report exact commands run, pass/fail outcomes, test-strength proof, and any `NOT RUN` gaps.
 

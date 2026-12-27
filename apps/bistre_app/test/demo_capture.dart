@@ -1,12 +1,12 @@
 /// Deterministic 60 fps end-to-end showcase captures for:
-/// - `docs/assets/bistre-demo-60fps.webp` (desktop 1920x1080, 1.5x DPR)
-/// - `docs/assets/bistre-demo-mobile-60fps.webp` (mobile 720x1560, 2.0x DPR)
+/// - `docs/assets/bistre-demo-60fps.mp4` (desktop 1920x1080, 1.5x DPR)
+/// - `docs/assets/bistre-demo-mobile-60fps.mp4` (mobile 720x1560, 2.0x DPR)
 ///
 /// Regenerate cleanly from the repository root with:
-///   just demo-webp
+///   just demo-mp4
 /// Or manually:
 ///   cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub test/demo_capture.dart
-///   python3 tools/assemble_demo_webp.py --all
+///   python3 tools/assemble_demo_mp4.py --all
 library;
 
 import 'dart:io';
