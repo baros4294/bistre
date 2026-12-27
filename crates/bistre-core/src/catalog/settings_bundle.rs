@@ -3,7 +3,7 @@
 //! Portable export scope:
 //! - Included: `AppSettings`, UI display prefs, default models, history limit, media options,
 //!   assistants (greetings + tool overrides), prompt presets, projects, agent tool/MCP config,
-//!   memories, app skills, and scheduled cron jobs.
+//!   memories, and scheduled cron jobs.
 //! - Intentionally excluded: provider credentials/URLs/advanced configs (covered by provider share
 //!   codes), OS vault secrets, local workspace paths, and transient runtime tables (`agent_runs`,
 //!   `run_steps`, `agent_run_chunks`, `steering_queue`, `workspace_checkpoints`, `background_tasks`,
@@ -11,14 +11,13 @@
 //! - Any bundle version other than `BUNDLE_VERSION` (2) fails closed with
 //!   `import_unsupported_version`.
 
-use std::path::Path;
-
 use bistre_protocol::{
     AppSettings, AssistantRecord, BistreError, BistreResult, CronJobRecord, DiagnosticKey,
     MemoryEntryRecord,
 };
 use bistre_storage::{SettingsBundleTxInput, StorageHandle};
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::assistant_tools::{ASSISTANT_TOOLS_KV_PREFIX, AssistantToolOverrides};
 use crate::catalog::settings_import_guard::bundle_requires_confirmation;
@@ -31,11 +30,11 @@ use crate::tool_spill::{err_internal, err_invalid};
 const BUNDLE_VERSION: u32 = 2;
 const MAX_ASSISTANTS: usize = 200;
 const MAX_MEMORIES: usize = 1_000;
-pub(crate) const MAX_APP_SKILLS: usize = 200;
 const MAX_SCHEDULES: usize = 200;
 const MAX_MCP_SERVERS: usize = 100;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct SettingsBundleV2 {
     pub(crate) version: u32,
     pub(crate) settings: AppSettings,
@@ -48,207 +47,25 @@ pub(crate) struct SettingsBundleV2 {
     pub(crate) prompt_presets: Option<Value>,
     pub(crate) agent: ExportedAgentSettings,
     pub(crate) memories: Vec<MemoryEntryRecord>,
-    pub(crate) app_skills: Vec<ExportedAppSkill>,
     pub(crate) schedules: Vec<CronJobRecord>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ExportedAssistant {
+    #[serde(flatten)]
     pub(crate) record: AssistantRecord,
+    #[serde(default)]
     pub(crate) opening_message: String,
+    #[serde(default)]
     pub(crate) tool_overrides: Option<AssistantToolOverrides>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct ExportedAgentSettings {
     pub(crate) web_search: Option<String>,
     pub(crate) tool_permissions: Option<Value>,
     pub(crate) mcp_servers: Vec<McpServerConfig>,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct ExportedAppSkill {
-    pub(crate) slug: String,
-    pub(crate) skill_md: String,
-}
-
-fn to_json_val<T: serde::Serialize>(v: &T) -> BistreResult<Value> {
-    let raw = serde_json::to_string(v).map_err(|_| err_internal("export_settings_json"))?;
-    serde_json::from_str(&raw).map_err(|_| err_internal("export_settings_json"))
-}
-
-fn from_json_val<T: serde::de::DeserializeOwned>(v: &Value) -> Option<T> {
-    let Ok(raw) = serde_json::to_string(v) else {
-        return None;
-    };
-    match serde_json::from_str(&raw) {
-        Ok(val) => Some(val),
-        Err(_) => None,
-    }
-}
-
-fn bundle_to_value(b: &SettingsBundleV2) -> BistreResult<Value> {
-    let mut assistants = Vec::with_capacity(b.assistants.len());
-    for a in &b.assistants {
-        let mut obj = match to_json_val(&a.record)? {
-            Value::Object(m) => m,
-            _ => serde_json::Map::new(),
-        };
-        obj.insert(
-            "opening_message".to_owned(),
-            Value::String(a.opening_message.clone()),
-        );
-        obj.insert(
-            "tool_overrides".to_owned(),
-            match &a.tool_overrides {
-                Some(ov) => to_json_val(ov)?,
-                None => Value::Null,
-            },
-        );
-        assistants.push(Value::Object(obj));
-    }
-    let app_skills: Vec<Value> = b
-        .app_skills
-        .iter()
-        .map(|s| json!({ "slug": s.slug, "skill_md": s.skill_md }))
-        .collect();
-    Ok(json!({
-        "version": b.version,
-        "settings": to_json_val(&b.settings)?,
-        "ui_prefs": b.ui_prefs,
-        "default_models": b.default_models,
-        "favorite_models": b.favorite_models,
-        "history_message_limit": b.history_message_limit,
-        "media_options": b.media_options,
-        "assistants": assistants,
-        "prompt_presets": b.prompt_presets,
-        "agent": {
-            "web_search": b.agent.web_search,
-            "tool_permissions": b.agent.tool_permissions,
-            "mcp_servers": to_json_val(&b.agent.mcp_servers)?,
-        },
-        "memories": to_json_val(&b.memories)?,
-        "app_skills": app_skills,
-        "schedules": to_json_val(&b.schedules)?,
-    }))
-}
-
-fn opt_non_null(m: &serde_json::Map<String, Value>, k: &str) -> Option<Value> {
-    m.get(k).filter(|v| !v.is_null()).cloned()
-}
-
-fn parse_bundle_v2(raw_json: &str) -> Option<SettingsBundleV2> {
-    let Ok(val) = serde_json::from_str::<Value>(raw_json) else {
-        return None;
-    };
-    let m = val.as_object()?;
-    let version = match m.get("version") {
-        None => 0,
-        Some(v) => match u32::try_from(v.as_u64()?) {
-            Ok(n) => n,
-            Err(_) => return None,
-        },
-    };
-    let settings = match m.get("settings") {
-        None => AppSettings::default(),
-        Some(v) => from_json_val(v)?,
-    };
-    let history_message_limit = match m.get("history_message_limit") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(s)) => Some(s.clone()),
-        Some(_) => return None,
-    };
-    let mut assistants = Vec::new();
-    if let Some(arr) = m.get("assistants") {
-        for item in arr.as_array()? {
-            let obj = item.as_object()?;
-            let record: AssistantRecord = from_json_val(item)?;
-            let opening_message = match obj.get("opening_message") {
-                None => String::new(),
-                Some(Value::String(s)) => s.clone(),
-                Some(_) => return None,
-            };
-            let tool_overrides = match obj.get("tool_overrides") {
-                None | Some(Value::Null) => None,
-                Some(v) => Some(from_json_val(v)?),
-            };
-            assistants.push(ExportedAssistant {
-                record,
-                opening_message,
-                tool_overrides,
-            });
-        }
-    }
-    let agent = match m.get("agent") {
-        None => ExportedAgentSettings::default(),
-        Some(v) => {
-            let am = v.as_object()?;
-            let web_search = match am.get("web_search") {
-                None | Some(Value::Null) => None,
-                Some(Value::String(s)) => Some(s.clone()),
-                Some(_) => return None,
-            };
-            let mcp_servers = match am.get("mcp_servers") {
-                None => Vec::new(),
-                Some(ms) => from_json_val(ms)?,
-            };
-            ExportedAgentSettings {
-                web_search,
-                tool_permissions: opt_non_null(am, "tool_permissions"),
-                mcp_servers,
-            }
-        }
-    };
-    let memories = match m.get("memories") {
-        None => Vec::new(),
-        Some(v) => from_json_val(v)?,
-    };
-    let mut app_skills = Vec::new();
-    if let Some(arr) = m.get("app_skills") {
-        for item in arr.as_array()? {
-            let sm = item.as_object()?;
-            app_skills.push(ExportedAppSkill {
-                slug: sm.get("slug")?.as_str()?.to_owned(),
-                skill_md: sm.get("skill_md")?.as_str()?.to_owned(),
-            });
-        }
-    }
-    let schedules = match m.get("schedules") {
-        None => Vec::new(),
-        Some(v) => from_json_val(v)?,
-    };
-    Some(SettingsBundleV2 {
-        version,
-        settings,
-        ui_prefs: opt_non_null(m, "ui_prefs"),
-        default_models: opt_non_null(m, "default_models"),
-        favorite_models: opt_non_null(m, "favorite_models"),
-        history_message_limit,
-        media_options: opt_non_null(m, "media_options"),
-        assistants,
-        prompt_presets: opt_non_null(m, "prompt_presets"),
-        agent,
-        memories,
-        app_skills,
-        schedules,
-    })
-}
-
-#[cfg(test)]
-impl serde::Serialize for SettingsBundleV2 {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let val = bundle_to_value(self).map_err(serde::ser::Error::custom)?;
-        val.serialize(serializer)
-    }
-}
-
-#[cfg(test)]
-impl<'de> serde::Deserialize<'de> for SettingsBundleV2 {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let val = Value::deserialize(deserializer)?;
-        let raw = serde_json::to_string(&val).map_err(serde::de::Error::custom)?;
-        parse_bundle_v2(&raw).ok_or_else(|| serde::de::Error::custom("invalid settings bundle"))
-    }
 }
 
 pub(crate) fn read_json_kv(storage: &StorageHandle, key: &str) -> BistreResult<Option<Value>> {
@@ -308,7 +125,6 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
         .into_iter()
         .take(MAX_MEMORIES)
         .collect();
-    let app_skills = Vec::new();
     let schedules = storage
         .list_cron_jobs()?
         .into_iter()
@@ -327,11 +143,9 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
         prompt_presets: read_json_kv(storage, "settings.prompt_presets")?,
         agent,
         memories,
-        app_skills,
         schedules,
     };
-    let val = bundle_to_value(&bundle)?;
-    serde_json::to_string_pretty(&val).map_err(|_| err_internal("export_settings_json"))
+    serde_json::to_string_pretty(&bundle).map_err(|_| err_internal("export_settings_json"))
 }
 
 /// Imports a v2 settings bundle JSON with strict field validation and fail-closed
@@ -344,8 +158,8 @@ pub fn import_settings_json(
     if raw_json.len() > MAX_IMPORT_JSON_BYTES {
         return Err(err_invalid("import_too_large"));
     }
-    let bundle =
-        parse_bundle_v2(raw_json).ok_or_else(|| err_invalid("import_settings_invalid_json"))?;
+    let bundle: SettingsBundleV2 =
+        serde_json::from_str(raw_json).map_err(|_| err_invalid("import_settings_invalid_json"))?;
     import_v2_bundle(storage, bundle, allow_loosening)
 }
 
@@ -359,7 +173,6 @@ fn import_v2_bundle(
     }
     if bundle.assistants.len() > MAX_ASSISTANTS
         || bundle.memories.len() > MAX_MEMORIES
-        || bundle.app_skills.len() > MAX_APP_SKILLS
         || bundle.schedules.len() > MAX_SCHEDULES
         || bundle.agent.mcp_servers.len() > MAX_MCP_SERVERS
     {
@@ -489,12 +302,9 @@ fn collect_assistants_and_kv(
     Ok(records)
 }
 
-/// Resets all non-provider user settings and installed app skills back to defaults while
-/// preserving chat history and configured provider profiles/keys.
-pub(crate) fn reset_user_settings(
-    storage: &StorageHandle,
-    _data_dir: &Path,
-) -> BistreResult<AppSettings> {
+/// Resets all non-provider user settings back to defaults while preserving chat history and
+/// configured provider profiles/keys.
+pub(crate) fn reset_user_settings(storage: &StorageHandle) -> BistreResult<AppSettings> {
     let reset = storage.reset_user_settings_tables()?;
     storage.delete_kv_meta("settings.favorite_models".to_owned())?;
     storage.delete_kv_meta("settings.recent_models".to_owned())?;

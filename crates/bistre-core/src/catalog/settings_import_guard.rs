@@ -1,7 +1,7 @@
 //! High-risk settings-bundle confirmation policy (`D1-04`) and MCP export scrubbing.
 //!
 //! Any import that loosens safety, modifies `ota_feed_url`, introduces or alters prompt/memory/
-//! project/web-search/tool-approval/MCP/schedule/skill execution surfaces, or carries
+//! project/web-search/tool-approval/MCP/schedule execution surfaces, or carries
 //! `provider.overrides:*` / approval keys requires explicit `allow_loosening = true` confirmation.
 
 use std::collections::HashMap;
@@ -93,7 +93,6 @@ pub(crate) fn bundle_requires_confirmation(
         || memories_changed(storage, &bundle.memories)
         || mcp_servers_changed(storage, &bundle.agent.mcp_servers)
         || schedules_changed(storage, &bundle.schedules)
-        || skills_changed(storage, bundle)
 }
 
 fn contains_high_risk_json_key(val: &Value) -> bool {
@@ -325,10 +324,6 @@ fn schedules_changed(storage: &StorageHandle, incoming: &[CronJobRecord]) -> boo
                 || c.use_worktree != inc.use_worktree
         },
     )
-}
-
-fn skills_changed(_storage: &StorageHandle, _bundle: &SettingsBundleV2) -> bool {
-    false
 }
 
 /// Scrubs credentials from exported MCP server URLs, CLI flags, and `env` overlay maps.
