@@ -232,17 +232,22 @@ async fn execute_ready_prefetch(
     cancel_flag: &Arc<AtomicStopSignal>,
     ready: Vec<ReadyPrefetchCall>,
 ) -> HashMap<usize, PrefetchedToolCall> {
+    #[cfg(any(test, feature = "replay-harness"))]
     let record_meta = ctx.services.replay_recorder.as_ref().map(|_| {
         ready
             .iter()
             .map(|(idx, call, args, _, _)| (*idx, call.clone(), args.clone()))
             .collect::<Vec<_>>()
     });
+    #[cfg(any(test, feature = "replay-harness"))]
     let out = if let Some(transport) = &ctx.services.tool_transport {
         execute_prefetch_via_transport(ctx, transport.as_ref(), cancel_flag, ready).await
     } else {
         execute_prefetch_concurrent(ctx, cancel_flag, ready).await
     };
+    #[cfg(not(any(test, feature = "replay-harness")))]
+    let out = execute_prefetch_concurrent(ctx, cancel_flag, ready).await;
+    #[cfg(any(test, feature = "replay-harness"))]
     if let (Some(rec), Some(meta)) = (&ctx.services.replay_recorder, &record_meta) {
         let priv_res = off_worker(ctx.storage, |s| {
             Ok(crate::privacy_policy::load_private_requests_fail_closed(s))
@@ -274,6 +279,7 @@ async fn execute_ready_prefetch(
     out
 }
 
+#[cfg(any(test, feature = "replay-harness"))]
 async fn execute_prefetch_via_transport(
     ctx: &PrefetchCtx<'_>,
     transport: &dyn crate::run_machine::ToolExecutionTransport,

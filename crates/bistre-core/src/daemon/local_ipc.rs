@@ -156,13 +156,13 @@ impl LocalIpcEngine {
         activate_failover(dir, &self.failover, &self.failover_lock, &self.events_tx).await
     }
 
-    async fn call_rpc<P: Serialize, R: DeserializeOwned + 'static>(
+    async fn send_rpc_response<P: Serialize>(
         &self,
         method: &str,
         wait: RpcWaitKind,
         params: &P,
         binary_body: Option<&[u8]>,
-    ) -> Result<R, RpcCallError> {
+    ) -> Result<bistre_protocol::DaemonRpcResponse, RpcCallError> {
         let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
         let raw_params = to_payload(params).map_err(RpcCallError::Remote)?;
         let limit = match wait {
@@ -207,36 +207,25 @@ impl LocalIpcEngine {
         if let Some(err) = response.error {
             return Err(RpcCallError::Remote(err));
         }
-        if let Some(binary) = response.binary_payload {
-            return decode_binary_rpc_payload(binary);
-        }
-        serde_json::from_str(response.payload.get())
-            .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))
+        Ok(response)
     }
 
-    async fn call_rpc_or_failover<P: Serialize + Sync, W: DeserializeOwned + 'static>(
-        &self,
-        method: &str,
-        params: &P,
-    ) -> BistreResult<Result<W, Arc<crate::InProcessEngine>>> {
-        self.call_rpc_with_binary_or_failover(method, params, None)
-            .await
-    }
-
-    async fn call_rpc_with_binary_or_failover<
-        P: Serialize + Sync,
-        W: DeserializeOwned + 'static,
-    >(
+    async fn call_rpc_with_decoder<P: Serialize + Sync, W>(
         &self,
         method: &str,
         params: &P,
         binary_body: Option<&[u8]>,
+        decode: fn(bistre_protocol::DaemonRpcResponse) -> Result<W, RpcCallError>,
     ) -> BistreResult<Result<W, Arc<crate::InProcessEngine>>> {
         if let Some((local, _)) = self.failover.read().await.as_ref() {
             return Ok(Err(Arc::clone(local)));
         }
         let (wait, mutability) = classify_rpc_method(method);
-        match self.call_rpc(method, wait, params, binary_body).await {
+        match self
+            .send_rpc_response(method, wait, params, binary_body)
+            .await
+            .and_then(decode)
+        {
             Ok(wire) => Ok(Ok(wire)),
             Err(RpcCallError::NotSent(err)) => {
                 self.failover_or_activate().await.map(Err).ok_or(err)
@@ -253,6 +242,37 @@ impl LocalIpcEngine {
         }
     }
 
+    async fn call_rpc_or_failover<P: Serialize + Sync, W: DeserializeOwned + 'static>(
+        &self,
+        method: &str,
+        params: &P,
+    ) -> BistreResult<Result<W, Arc<crate::InProcessEngine>>> {
+        self.call_rpc_with_binary_or_failover(method, params, None)
+            .await
+    }
+
+    async fn call_bin_rpc_or_failover<P: Serialize + Sync, W: 'static>(
+        &self,
+        method: &str,
+        params: &P,
+    ) -> BistreResult<Result<W, Arc<crate::InProcessEngine>>> {
+        self.call_rpc_with_decoder(method, params, None, decode_binary_response)
+            .await
+    }
+
+    async fn call_rpc_with_binary_or_failover<
+        P: Serialize + Sync,
+        W: DeserializeOwned + 'static,
+    >(
+        &self,
+        method: &str,
+        params: &P,
+        binary_body: Option<&[u8]>,
+    ) -> BistreResult<Result<W, Arc<crate::InProcessEngine>>> {
+        self.call_rpc_with_decoder(method, params, binary_body, decode_json_or_binary_response)
+            .await
+    }
+
     fn stop_following(&self) {
         if self.shutdown_tx.send(true).is_err() {
             tracing::debug!("IPC engine shutdown receiver already closed");
@@ -264,20 +284,48 @@ impl LocalIpcEngine {
     }
 }
 
+fn decode_binary_response<W: 'static>(
+    response: bistre_protocol::DaemonRpcResponse,
+) -> Result<W, RpcCallError> {
+    let binary = response
+        .binary_payload
+        .ok_or_else(|| RpcCallError::Remote(err_internal("rpc_bin_required")))?;
+    decode_binary_rpc_payload(binary)
+}
+
+fn decode_json_or_binary_response<W: DeserializeOwned + 'static>(
+    response: bistre_protocol::DaemonRpcResponse,
+) -> Result<W, RpcCallError> {
+    if let Some(binary) = response.binary_payload {
+        return decode_binary_rpc_payload(binary);
+    }
+    serde_json::from_str(response.payload.get())
+        .map_err(|_| RpcCallError::Remote(err_internal("rpc_decode")))
+}
+
 impl Drop for LocalIpcEngine {
     fn drop(&mut self) {
         self.stop_following();
     }
 }
 
+macro_rules! call_rpc_by_wire {
+    (Bin, $self:expr, $method:expr, $params:expr) => {
+        $self.call_bin_rpc_or_failover($method, $params).await
+    };
+    (BinExtra, $self:expr, $method:expr, $params:expr) => {
+        $self.call_rpc_or_failover($method, $params).await
+    };
+    (Json, $self:expr, $method:expr, $params:expr) => {
+        $self.call_rpc_or_failover($method, $params).await
+    };
+}
+
 macro_rules! rpc_client_methods {
     ($($wait:ident $mutability:ident $wire:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         $(fn $name(&self, $($arg: $ty),*) -> BoxFuture<'_, BistreResult<$ret>> {
             Box::pin(async move {
-                match self
-                    .call_rpc_or_failover(stringify!($name), &($(&$arg,)*))
-                    .await?
-                {
+                match call_rpc_by_wire!($wire, self, stringify!($name), &($(&$arg,)*))? {
                     Ok(res) => Ok(res),
                     Err(local) => local.$name($($arg),*).await,
                 }

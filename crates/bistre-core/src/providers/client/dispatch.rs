@@ -28,9 +28,13 @@ const CONTROL_PLANE_TIMEOUT: Duration = Duration::from_secs(30);
 const ERROR_BODY_READ_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub(super) struct HttpFailureCapture {
+    #[cfg(any(test, feature = "replay-harness"))]
     pub(super) dialect: ProviderDialect,
+    #[cfg(any(test, feature = "replay-harness"))]
     pub(super) status: u16,
+    #[cfg(any(test, feature = "replay-harness"))]
     pub(super) headers: HeaderMap,
+    #[cfg(any(test, feature = "replay-harness"))]
     pub(super) body: String,
     pub(super) err: BistreError,
 }
@@ -229,9 +233,13 @@ async fn handle_http_error_response<S: BuildHasher>(
         crate::finish::provider_reason(&body_text).as_deref(),
     );
     Err(DispatchFailure::Http(Box::new(HttpFailureCapture {
+        #[cfg(any(test, feature = "replay-harness"))]
         dialect: wire.dialect,
+        #[cfg(any(test, feature = "replay-harness"))]
         status,
+        #[cfg(any(test, feature = "replay-harness"))]
         headers: resp_headers,
+        #[cfg(any(test, feature = "replay-harness"))]
         body: body_text,
         err,
     })))

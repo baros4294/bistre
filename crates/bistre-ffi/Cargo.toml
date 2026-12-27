@@ -35,5 +35,5 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-jni.workspace = true
+jni-sys.workspace = true
 tracing = { workspace = true, features = ["release_max_level_off"] }

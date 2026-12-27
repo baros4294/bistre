@@ -106,16 +106,14 @@ impl Default for ThreadSnapshotRequest {
 
 /// Single-RPC boot payload combining health, settings, catalog, thread list, active thread
 /// window, render projection, metadata, and consistent event cursor.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct BootSnapshot {
     pub health: AppHealthSnapshot,
     pub settings: AppSettings,
     pub providers: Vec<ProviderProfile>,
     pub assistants: Vec<AssistantRecord>,
     pub threads: Vec<ThreadSummary>,
-    #[serde(default)]
     pub ui_prefs: crate::UiPrefsRecord,
-    #[serde(default)]
     pub default_models: crate::DefaultModelsPrefs,
     pub active_thread_id: Option<String>,
     pub active_nodes: Vec<NodeRecord>,
@@ -125,27 +123,16 @@ pub struct BootSnapshot {
     pub active_context_start_pin: Option<String>,
     pub active_checkpoints: Vec<CheckpointMetadata>,
     pub active_draft: Option<String>,
-    #[serde(default)]
     pub active_render_projection: Option<RenderProjection>,
-    #[serde(default)]
     pub active_history_rev: i64,
-    #[serde(default)]
     pub active_pinned_node_ids: Vec<String>,
-    #[serde(default)]
     pub active_pinned_nodes: Vec<NodeRecord>,
-    #[serde(default)]
     pub active_reply_prefill: Option<String>,
-    #[serde(default)]
     pub active_spend_limit_micros: Option<i64>,
-    #[serde(default)]
     pub active_excluded_node_ids: Vec<String>,
-    #[serde(default)]
     pub active_persistent_override: Option<bool>,
-    #[serde(default)]
     pub active_todos: Vec<TodoItemRecord>,
-    #[serde(default)]
     pub active_background_tasks: Vec<BackgroundTaskRecord>,
-    #[serde(default)]
     pub active_goal: Option<ThreadGoal>,
     pub event_cursor: i64,
 }
