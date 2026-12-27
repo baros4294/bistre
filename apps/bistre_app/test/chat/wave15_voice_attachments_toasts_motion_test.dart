@@ -240,4 +240,144 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'SharedTodoLedgerBar progress bar has high contrast across all presets, High Contrast, RTL, and reduced motion',
+    (tester) async {
+      const inProgress = [
+        EngineTodoItemRecord(
+          id: 't1',
+          threadId: 'th-1',
+          title: 'Audit WAL',
+          status: 'completed',
+        ),
+        EngineTodoItemRecord(
+          id: 't2',
+          threadId: 'th-1',
+          title: 'Wire waveform',
+          status: 'in_progress',
+        ),
+        EngineTodoItemRecord(
+          id: 't3',
+          threadId: 'th-1',
+          title: 'Verify goldens',
+        ),
+      ];
+      const allDone = [
+        EngineTodoItemRecord(
+          id: 't1',
+          threadId: 'th-1',
+          title: 'Audit WAL',
+          status: 'completed',
+        ),
+        EngineTodoItemRecord(
+          id: 't2',
+          threadId: 'th-1',
+          title: 'Wire waveform',
+          status: 'completed',
+        ),
+      ];
+
+      final themes = <(String, BistreThemeData, bool)>[
+        for (final preset in BistreThemePreset.presets)
+          (preset.id, preset.theme, false),
+        (
+          'hc_light',
+          BistreThemeData.resolve(isDark: false, highContrast: true),
+          true,
+        ),
+        (
+          'hc_dark',
+          BistreThemeData.resolve(isDark: true, highContrast: true),
+          true,
+        ),
+      ];
+
+      final violations = <String>[];
+      for (final (name, theme, isHc) in themes) {
+        for (final (label, todos, expectedFill) in [
+          ('in_progress', inProgress, theme.accentWax),
+          ('all_done', allDone, theme.statusOk),
+        ]) {
+          await tester.pumpWidget(
+            _wrapBox(
+              SharedTodoLedgerBar(todos: todos),
+              width: 320,
+              theme: theme,
+            ),
+          );
+          final barFinder = find.byKey(const Key('shared_todo_progress_bar'));
+          final painter =
+              tester.widget<CustomPaint>(barFinder).painter!
+                  as TodoProgressPainter;
+          final size = tester.getSize(barFinder);
+          if (size.height != 6.0) {
+            violations.add('$name/$label height=${size.height}');
+          }
+          if (painter.color != expectedFill) {
+            violations.add('$name/$label fill mismatch');
+          }
+          if (painter.trackColor != theme.contextRingTrack ||
+              painter.trackColor == theme.bgElevated ||
+              painter.trackColor == painter.color) {
+            violations.add('$name/$label track mismatch');
+          }
+          if (isHc && painter.trackBorderColor != theme.borderControl) {
+            violations.add('$name/$label missing HC borderControl');
+          }
+          final fillVsTrack = BistreAccentOption.contrastRatio(
+            painter.color,
+            painter.trackColor,
+          );
+          final fillVsCard = BistreAccentOption.contrastRatio(
+            painter.color,
+            theme.bgElevated,
+          );
+          if (fillVsTrack < 3.0) {
+            violations.add(
+              '$name/$label fill/track=${fillVsTrack.toStringAsFixed(2)}',
+            );
+          }
+          if (fillVsCard < 4.5) {
+            violations.add(
+              '$name/$label fill/card=${fillVsCard.toStringAsFixed(2)}',
+            );
+          }
+        }
+      }
+      expect(violations, isEmpty, reason: violations.join('; '));
+
+      // Verify Arabic RTL alignment at 320 dp + 200% text scale and reduced-motion instant settle.
+      await tester.pumpWidget(
+        _wrapBox(
+          const SharedTodoLedgerBar(todos: inProgress),
+          width: 320,
+          textScale: 2.0,
+          direction: TextDirection.rtl,
+          disableAnimations: true,
+        ),
+      );
+      await tester.pumpWidget(
+        _wrapBox(
+          const SharedTodoLedgerBar(todos: allDone),
+          width: 320,
+          textScale: 2.0,
+          direction: TextDirection.rtl,
+          disableAnimations: true,
+        ),
+      );
+      final rtlPainter =
+          tester
+                  .widget<CustomPaint>(
+                    find.byKey(const Key('shared_todo_progress_bar')),
+                  )
+                  .painter!
+              as TodoProgressPainter;
+      expect(rtlPainter.isRtl, isTrue);
+      expect(rtlPainter.from, 1.0);
+      expect(rtlPainter.to, 1.0);
+      expect(rtlPainter.animation.value, 1.0);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
