@@ -53,6 +53,7 @@ Communicate state, hierarchy, and actions visually rather than with explanatory 
 - Prefer layout, whitespace, typography weight/contrast, semantic icons, and live visual state over subtitles, captions, or callouts.
 - Strip subtitles, helper labels, captions, badges, callouts, empty-state filler, and tooltips that merely restate what is already visible on screen (for example, explaining a toggle whose label and state are already clear, describing an empty list whose creation controls sit directly above it, narrating form fields right below a heading, or repeating a heading's noun in its subtitle).
 - Keep text only when it is intentional and genuinely helpful: non-obvious constraints or syntax, side effects, security or privacy guarantees, irreversible or destructive consequences, keyboard shortcuts, concrete next steps, and accessibility semantics (`Semantics` labels and hints).
+- Anti-AI-slop chrome and copy (enforced by `bistre_forbid_ai_slop_chrome` and `bistre-tool`): ban decorative emoji in UI strings and localization catalogs (use pre-compiled `.vec` icons), ban gratuitous gradients and heavy/raw `BoxShadow` glows outside approved theme shadow tokens (`bistre_decorations.dart`, `bistre_theme.dart`) and the narrow fade/HSV shader allowlist, ban direct nested bordered box-in-box soup in favor of stepped tonal surfaces and 1px `borderHairline` dividers, and ban marketing hype buzzwords and redundant instructional filler.
 
 ## Unlimited-Item UI Scaling and Fuzzy Search
 
