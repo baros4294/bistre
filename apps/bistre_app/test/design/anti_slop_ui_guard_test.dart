@@ -1,0 +1,704 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_asides.dart';
+import 'package:bistre_app/features/chat/composer/shared_todo_ledger_bar.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_cards.dart'
+    show ReadingColumn;
+import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
+import 'package:bistre_app/features/chat/feed/sent_picture_thumb.dart';
+import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/subagents/chat_inline_helper_strip.dart';
+import 'package:bistre_app/features/subagents/subagent_live_drawer.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/shell_harness.dart';
+
+final RegExp _kSlopCopyPattern = RegExp(
+  r'\b(?:'
+  r'ai[- ]powered|'
+  r'supercharg(?:e|es|ed|ing)|'
+  r'unlock(?:s|ed|ing)?\s+(?:the\s+power|your|full|new|endless|limitless)|'
+  r'get\s+started\s+with|'
+  r'elevat(?:e|es|ing)\s+your|'
+  r'revolutioniz(?:e|es|ed|ing)|'
+  r'effortless(?:ly)?|'
+  r'seamless(?:ly)?|'
+  r'everything\s+you\s+need|'
+  r'click\s+here\s+to|'
+  r'tap\s+here\s+to'
+  r')\b',
+  caseSensitive: false,
+);
+
+bool _hasDecorativeEmoji(String text) {
+  for (final rune in text.runes) {
+    if ((rune >= 0x1F300 && rune <= 0x1FAFF) ||
+        (rune >= 0x1F000 && rune <= 0x1F2FF) ||
+        (rune >= 0x2600 && rune <= 0x26FF) ||
+        (rune >= 0x2700 && rune <= 0x27BF) ||
+        rune == 0xFE0F) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _sideVisible(BorderSide side) =>
+    side.style != BorderStyle.none && side.width > 0 && side.color.a > 0;
+
+bool _hasAllFourBorders(BoxBorder? border) {
+  if (border is Border) {
+    return _sideVisible(border.top) &&
+        _sideVisible(border.bottom) &&
+        _sideVisible(border.left) &&
+        _sideVisible(border.right);
+  }
+  if (border is BorderDirectional) {
+    return _sideVisible(border.top) &&
+        _sideVisible(border.bottom) &&
+        _sideVisible(border.start) &&
+        _sideVisible(border.end);
+  }
+  return false;
+}
+
+bool _hasAnyBorder(BoxBorder? border) {
+  if (border is Border) {
+    return _sideVisible(border.top) ||
+        _sideVisible(border.bottom) ||
+        _sideVisible(border.left) ||
+        _sideVisible(border.right);
+  }
+  if (border is BorderDirectional) {
+    return _sideVisible(border.top) ||
+        _sideVisible(border.bottom) ||
+        _sideVisible(border.start) ||
+        _sideVisible(border.end);
+  }
+  return false;
+}
+
+bool _isPillRadius(BorderRadiusGeometry? radius) {
+  if (radius is BorderRadius) {
+    return radius.topLeft.x >= 99 &&
+        radius.topRight.x >= 99 &&
+        radius.bottomLeft.x >= 99 &&
+        radius.bottomRight.x >= 99;
+  }
+  if (radius is BorderRadiusDirectional) {
+    return radius.topStart.x >= 99 &&
+        radius.topEnd.x >= 99 &&
+        radius.bottomStart.x >= 99 &&
+        radius.bottomEnd.x >= 99;
+  }
+  return false;
+}
+
+/// Walks the mounted widget subtree at [root] and returns any anti-AI-slop
+/// violations (nested 4-sided bordered cards, WaxSealBadge / outlined pill-soup,
+/// decorative gradients, glowing or forbidden shadows, boilerplate copy, emoji).
+List<String> _auditAntiSlopSubtree(
+  WidgetTester tester,
+  Finder root, {
+  bool forbidWaxSealBadge = true,
+  bool forbidOutlinedPills = true,
+  bool forbidAllShadows = false,
+}) {
+  final violations = <String>[];
+  final rootEl = tester.element(root.first);
+
+  void visit(Element el, int borderedCardDepth, bool insideInput) {
+    final widget = el.widget;
+    final nextInsideInput =
+        insideInput || widget is QuillInput || widget is EditableText;
+
+    if (forbidWaxSealBadge && widget is WaxSealBadge) {
+      violations.add('WaxSealBadge("${widget.label}") found inside surface');
+    }
+
+    var nextDepth = borderedCardDepth;
+    if (widget is DecoratedBox && widget.decoration is BoxDecoration) {
+      final box = widget.decoration as BoxDecoration;
+      if (box.gradient != null) {
+        violations.add('Decorative BoxDecoration.gradient found');
+      }
+      final shadows = box.boxShadow;
+      if (shadows != null && shadows.isNotEmpty) {
+        if (forbidAllShadows) {
+          violations.add('Unexpected BoxShadow found on shadow-free surface');
+        } else {
+          for (final s in shadows) {
+            if (s.blurRadius > 16.0 || s.spreadRadius > 4.0) {
+              violations.add(
+                'Glowing BoxShadow (blur=${s.blurRadius}, spread=${s.spreadRadius})',
+              );
+            }
+          }
+        }
+      }
+      if (forbidOutlinedPills &&
+          !nextInsideInput &&
+          box.shape != BoxShape.circle &&
+          _hasAnyBorder(box.border) &&
+          _isPillRadius(box.borderRadius)) {
+        violations.add('Outlined pill-capsule DecoratedBox found');
+      }
+      if (!nextInsideInput &&
+          box.shape != BoxShape.circle &&
+          _hasAllFourBorders(box.border)) {
+        if (borderedCardDepth >= 1) {
+          violations.add(
+            'Nested 4-sided bordered card-in-card DecoratedBox (depth=$borderedCardDepth)',
+          );
+        }
+        nextDepth = borderedCardDepth + 1;
+      }
+    }
+
+    if (widget is Text) {
+      final raw = widget.data ?? widget.textSpan?.toPlainText() ?? '';
+      if (_kSlopCopyPattern.hasMatch(raw)) {
+        violations.add('SaaS boilerplate copy found: "$raw"');
+      }
+      if (_hasDecorativeEmoji(raw)) {
+        violations.add('Decorative emoji found in rendered text: "$raw"');
+      }
+    } else if (widget is RichText) {
+      final raw = widget.text.toPlainText();
+      if (_kSlopCopyPattern.hasMatch(raw)) {
+        violations.add('SaaS boilerplate copy found: "$raw"');
+      }
+      if (_hasDecorativeEmoji(raw)) {
+        violations.add('Decorative emoji found in rendered RichText: "$raw"');
+      }
+    }
+
+    el.visitChildren((child) => visit(child, nextDepth, nextInsideInput));
+  }
+
+  visit(rootEl, 0, false);
+  return violations;
+}
+
+const List<EngineTodoItemRecord> _sampleTodos = <EngineTodoItemRecord>[
+  EngineTodoItemRecord(
+    id: 'todo-1',
+    threadId: 't-1',
+    title: 'Isolate SQLite WAL writer onto dedicated actor thread',
+    details: 'Keep read transactions lock-free during checkpoints.',
+    status: 'completed',
+    proofLinks: <EngineTodoProofLink>[
+      EngineTodoProofLink(
+        kind: 'file',
+        target: 'crates/bistre-storage/src/wal.rs',
+      ),
+    ],
+  ),
+  EngineTodoItemRecord(
+    id: 'todo-2',
+    threadId: 't-1',
+    title: 'Wire @file and @diff context mentions to Rust resolver',
+    status: 'in_progress',
+  ),
+  EngineTodoItemRecord(
+    id: 'todo-3',
+    threadId: 't-1',
+    title: 'Verify Linux gallery goldens with visual inspection',
+  ),
+];
+
+EngineAgentRun _sampleSubagentRun(String threadId) => EngineAgentRun(
+  id: 'run-sub-1',
+  threadId: threadId,
+  rootNodeId: 'root-1',
+  parentRunId: 'run-parent-1',
+  subRunId: 'sub-1',
+  mode: 'act',
+  status: 'running',
+  stepIndex: 2,
+  maxSteps: 8,
+  unattendedPolicy: 'ask',
+  lastHeartbeatMs: 2000,
+  costMicros: 12000,
+  spawnDepth: 1,
+  heldBy: 'orchestrator',
+  createdAtMs: 1000,
+  updatedAtMs: 2000,
+);
+
+void main() {
+  testWidgets(
+    'SharedTodoLedgerBar enforces architectural hairline band and zero nested card/pill slop',
+    (tester) async {
+      await pumpThemed(
+        tester,
+        const Center(
+          child: SizedBox(
+            width: 680,
+            child: SharedTodoLedgerBar(
+              todos: _sampleTodos,
+              reduceMotionOverride: true,
+            ),
+          ),
+        ),
+        settle: true,
+      );
+
+      final bar = find.byKey(const Key('shared_todo_ledger_bar'));
+      expect(bar, findsOneWidget);
+      final outerBox =
+          tester.widget<DecoratedBox>(bar).decoration as BoxDecoration;
+      final outerBorder = outerBox.border! as Border;
+      expect(_sideVisible(outerBorder.top), isTrue);
+      expect(_sideVisible(outerBorder.bottom), isTrue);
+      expect(_sideVisible(outerBorder.left), isFalse);
+      expect(_sideVisible(outerBorder.right), isFalse);
+
+      await tester.tap(find.byKey(const Key('shared_todo_ledger_toggle')));
+      await tester.pumpAndSettle();
+
+      expect(
+        _auditAntiSlopSubtree(tester, bar, forbidAllShadows: true),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ChatInlineHelperStrip and SubagentLiveDrawer enforce zero nested card or pill-soup slop',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Subagent audit', updatedAtMs: 3000);
+      final run = _sampleSubagentRun(thread.id);
+      gw.on<List<EngineAgentRun>>(
+        'listAgentRuns',
+        (_) => <EngineAgentRun>[run],
+      );
+      gw.on<EngineSubagentTranscriptSlice>(
+        'listSubagentTranscript',
+        (call) => const EngineSubagentTranscriptSlice(
+          subRunId: 'sub-1',
+          mode: 'index',
+          totalEntries: 1,
+          indexRows: <EngineSubagentTranscriptIndexRow>[
+            EngineSubagentTranscriptIndexRow(
+              step: 1,
+              eventType: 'tool_call',
+              toolName: 'read',
+              status: 'completed',
+              charLen: 120,
+              errorFlag: false,
+              targetSummary: 'crates/bistre-storage/src/wal.rs',
+            ),
+          ],
+        ),
+      );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Untitled');
+      await ctrl.lifecycleController.bootstrap('memory');
+      await ctrl.refreshAgentRuns();
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+
+      await pumpThemed(
+        tester,
+        Column(
+          children: [
+            ChatInlineHelperStrip(controller: ctrl),
+            Expanded(
+              child: SubagentLiveDrawer(
+                controller: ctrl,
+                run: run,
+                docked: true,
+                onClose: () {},
+              ),
+            ),
+          ],
+        ),
+        settle: true,
+      );
+
+      final strip = find.byKey(
+        const ValueKey<String>('chat_inline_helper_strip'),
+      );
+      final drawer = find.byType(SubagentLiveDrawer);
+      expect(strip, findsOneWidget);
+      expect(drawer, findsOneWidget);
+      expect(
+        _auditAntiSlopSubtree(tester, strip, forbidAllShadows: true),
+        isEmpty,
+      );
+      expect(_auditAntiSlopSubtree(tester, drawer), isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'FloatingVoicePill renders shadow-free without WaxSealBadge or nested bordered stop box',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Untitled');
+      await ctrl.lifecycleController.bootstrap('memory');
+      ctrl.media
+        ..liveVoiceSessionId = 'lv-1'
+        ..liveVoiceState = 'listening'
+        ..liveVoiceTranscript = 'Check WAL compaction state'
+        ..liveVoiceTranscriptIsUser = true;
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+
+      await pumpThemed(
+        tester,
+        Center(child: FloatingVoicePill(controller: ctrl)),
+        size: const Size(900, 300),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+
+      final strip = find.byKey(const Key('floating_voice_strip'));
+      expect(strip, findsOneWidget);
+      expect(
+        _auditAntiSlopSubtree(tester, strip, forbidAllShadows: true),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Composer attachments, side answer marginalia, and SentAttachmentCard have zero nested card/pill slop',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Untitled');
+      await ctrl.lifecycleController.bootstrap('memory');
+      ctrl.session.chatState
+        ..sideQuestion = 'What is the WAL checkpoint threshold?'
+        ..sideAnswer = 'Checkpoints run every 1000 pages in TRUNCATE mode.';
+      const stagedAtt = ComposerAttachment(
+        id: 'att-1',
+        name: 'wal_audit_report.md',
+        mimeType: 'text/markdown',
+        sizeBytes: 4096,
+        path: '',
+      );
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+
+      await pumpThemed(
+        tester,
+        Center(
+          child: SizedBox(
+            width: 680,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ComposerAsides(controller: ctrl),
+                KeyedSubtree(
+                  key: const ValueKey<String>('composer_att_att-1'),
+                  child: Builder(
+                    builder: (c) => buildComposerAttachmentChip(
+                      BistreTheme.of(c),
+                      loadShellCatalogs(),
+                      ctrl,
+                      stagedAtt,
+                    ),
+                  ),
+                ),
+                SentAttachmentCard(
+                  name: 'architecture_notes.pdf',
+                  mimeType: 'application/pdf',
+                  sizeBytes: 18432,
+                  onOpen: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+        size: const Size(900, 720),
+        settle: true,
+      );
+
+      expect(
+        _auditAntiSlopSubtree(
+          tester,
+          find.byType(ComposerAsides),
+          forbidAllShadows: true,
+        ),
+        isEmpty,
+      );
+      expect(
+        _auditAntiSlopSubtree(
+          tester,
+          find.byKey(const ValueKey<String>('composer_att_att-1')),
+          forbidAllShadows: true,
+        ),
+        isEmpty,
+      );
+      expect(
+        _auditAntiSlopSubtree(
+          tester,
+          find.byType(SentAttachmentCard),
+          forbidAllShadows: true,
+        ),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Welcome desk and ProviderQuickSetupCard pass anti-slop structural and copy guards',
+    (tester) async {
+      final firstRun = await ShellHarness.pump(
+        tester,
+        gateway: RecordingStubGateway(),
+      );
+      await tester.pumpAndSettle();
+      final setupCard = find.byKey(
+        const ValueKey<String>('first_run_setup_card'),
+      );
+      expect(setupCard, findsOneWidget);
+      final setupSurface = find.byKey(
+        const ValueKey<String>('quick_setup_card_surface'),
+      );
+      expect(setupSurface, findsOneWidget);
+      final surfaceBox =
+          tester.widget<DecoratedBox>(setupSurface).decoration as BoxDecoration;
+      expect(surfaceBox.boxShadow ?? const <BoxShadow>[], isEmpty);
+      expect(_auditAntiSlopSubtree(tester, setupCard), isEmpty);
+      expect(tester.takeException(), isNull);
+      await firstRun.dispose();
+
+      final emptyChat = await ShellHarness.pump(
+        tester,
+        gateway: RecordingStubGateway(seedConnectedOpenAi: true),
+      );
+      await tester.pumpAndSettle();
+      final welcome = find.ancestor(
+        of: find.text(emptyChat.t(L10nKey.chatEmptyIntro)),
+        matching: find.byType(ReadingColumn),
+      );
+      expect(welcome, findsOneWidget);
+      expect(
+        _auditAntiSlopSubtree(tester, welcome, forbidAllShadows: true),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+      await emptyChat.dispose();
+    },
+  );
+
+  testWidgets(
+    'All 4 theme presets + High Contrast uphold WCAG 2.2 AA contrast and architectural hairline vs borderControl rules',
+    (tester) async {
+      for (final hc in const <bool>[false, true]) {
+        for (final preset in BistreThemePreset.presets) {
+          final theme = BistreThemeData.resolve(
+            isDark: preset.theme.isDark,
+            themeId: preset.id,
+            highContrast: hc,
+          );
+          final tag = '${preset.id}(hc=$hc)';
+          for (final bg in <Color>[
+            theme.bgCanvas,
+            theme.bgSurface,
+            theme.bgElevated,
+          ]) {
+            expect(
+              BistreAccentOption.contrastRatio(theme.inkPrimary, bg),
+              greaterThanOrEqualTo(4.5),
+              reason: '$tag inkPrimary',
+            );
+            expect(
+              BistreAccentOption.contrastRatio(theme.inkSecondary, bg),
+              greaterThanOrEqualTo(4.5),
+              reason: '$tag inkSecondary',
+            );
+            expect(
+              BistreAccentOption.contrastRatio(theme.inkMuted, bg),
+              greaterThanOrEqualTo(4.5),
+              reason: '$tag inkMuted',
+            );
+          }
+          expect(
+            BistreAccentOption.contrastRatio(
+              theme.borderControl,
+              theme.bgElevated,
+            ),
+            greaterThanOrEqualTo(3.0),
+            reason: '$tag borderControl',
+          );
+
+          await pumpThemed(
+            tester,
+            const Center(
+              child: SizedBox(
+                width: 600,
+                child: SharedTodoLedgerBar(
+                  todos: _sampleTodos,
+                  reduceMotionOverride: true,
+                ),
+              ),
+            ),
+            theme: theme,
+            settle: true,
+          );
+          final bar = find.byKey(const Key('shared_todo_ledger_bar'));
+          final box =
+              tester.widget<DecoratedBox>(bar).decoration as BoxDecoration;
+          final border = box.border! as Border;
+          expect(_hasAllFourBorders(border), hc, reason: tag);
+          expect(
+            _auditAntiSlopSubtree(tester, bar, forbidAllShadows: true),
+            isEmpty,
+            reason: tag,
+          );
+        }
+      }
+    },
+  );
+
+  testWidgets(
+    '320 dp phone + 200% text scale + Arabic RTL renders key surfaces cleanly with zero anti-slop violations',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Untitled');
+      await ctrl.lifecycleController.bootstrap('memory');
+      ctrl.media
+        ..liveVoiceSessionId = 'lv-2'
+        ..liveVoiceState = 'listening';
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+
+      await pumpThemed(
+        tester,
+        SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SharedTodoLedgerBar(
+                todos: _sampleTodos,
+                reduceMotionOverride: true,
+              ),
+              const SizedBox(height: 8),
+              FloatingVoicePill(controller: ctrl),
+              const SizedBox(height: 8),
+              SentAttachmentCard(
+                name: 'report_rtl_200.pdf',
+                mimeType: 'application/pdf',
+                sizeBytes: 2048,
+                onOpen: () {},
+              ),
+              const SizedBox(height: 8),
+              ProviderQuickSetupCard(controller: ctrl, onOpenProviders: () {}),
+            ],
+          ),
+        ),
+        size: const Size(320, 640),
+        textScale: 2.0,
+        locale: 'ar',
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(
+        _auditAntiSlopSubtree(tester, find.byType(SingleChildScrollView)),
+        isEmpty,
+      );
+      expect(
+        _auditAntiSlopSubtree(
+          tester,
+          find.byKey(const Key('floating_voice_strip')),
+          forbidAllShadows: true,
+        ),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Gallery-equivalent full shell chat scene with expanded SharedTodoLedgerBar passes anti-slop guards',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.on<List<EngineTodoItemRecord>>(
+        'listTodosForBranch',
+        (_) => _sampleTodos,
+      );
+      final shell = await ShellHarness.pump(tester, gateway: gw);
+      await shell.controller.refreshTodos();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('shared_todo_ledger_toggle')));
+      await tester.pumpAndSettle();
+
+      final bar = find.byKey(const Key('shared_todo_ledger_bar'));
+      expect(bar, findsOneWidget);
+      expect(
+        _auditAntiSlopSubtree(tester, bar, forbidAllShadows: true),
+        isEmpty,
+      );
+      final welcome = find.ancestor(
+        of: find.text(shell.t(L10nKey.chatEmptyIntro)),
+        matching: find.byType(ReadingColumn),
+      );
+      expect(welcome, findsOneWidget);
+      expect(
+        _auditAntiSlopSubtree(tester, welcome, forbidAllShadows: true),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+      await shell.dispose();
+    },
+  );
+
+  testWidgets(
+    'Anti-slop auditor flags nested cards, WaxSealBadge, gradients, glowing shadows, and boilerplate copy',
+    (tester) async {
+      await pumpThemed(
+        tester,
+        FolioSurface(
+          key: const Key('synthetic_slop_surface'),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border.all(),
+              gradient: const LinearGradient(
+                colors: <Color>[Color(0xFF111111), Color(0xFF222222)],
+              ),
+              boxShadow: const <BoxShadow>[
+                BoxShadow(color: Color(0x55000000), blurRadius: 28),
+              ],
+            ),
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                WaxSealBadge(label: 'NEW'),
+                Text('Get started with our AI-powered workspace'),
+              ],
+            ),
+          ),
+        ),
+        settle: true,
+      );
+
+      final findings = _auditAntiSlopSubtree(
+        tester,
+        find.byKey(const Key('synthetic_slop_surface')),
+      );
+      expect(findings.any((f) => f.contains('Nested 4-sided')), isTrue);
+      expect(findings.any((f) => f.contains('WaxSealBadge')), isTrue);
+      expect(findings.any((f) => f.contains('gradient')), isTrue);
+      expect(findings.any((f) => f.contains('Glowing BoxShadow')), isTrue);
+      expect(findings.any((f) => f.contains('SaaS boilerplate')), isTrue);
+    },
+  );
+}
