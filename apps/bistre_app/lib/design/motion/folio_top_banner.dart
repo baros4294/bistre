@@ -137,7 +137,7 @@ class FolioTopBanner extends StatelessWidget {
                                   ),
                                   const SizedBox(width: 5),
                                 ],
-                                BistreIcon(icon, size: 13, color: accent),
+                                BistreIcon(icon, size: 14, color: accent),
                                 const SizedBox(width: 7),
                                 (hasAction
                                         ? LabelControlLayout(

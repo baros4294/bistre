@@ -306,7 +306,7 @@ abstract class SettingsControllerBase {
         unawaited(BistreDesktopHost.setAutoStart(true));
       }
       if (decodeKvJsonMap(rawMedia) case final m?) {
-        prefs.mediaOptions = MediaOptions.fromJson(m);
+        prefs.mediaOptions = MediaOptions.fromWireMap(m);
       }
       prefs.disabledThinkingLevels = prefs.settings.disabledThinkingLevels
           .toSet();
@@ -337,7 +337,7 @@ abstract class SettingsControllerBase {
     () => persistControllerKv(
       folio,
       MediaOptions.kvKey,
-      jsonEncode(next.toJson()),
+      jsonEncode(next.toWireMap()),
     ),
     notifyMask: StoreMask.prefs,
   );

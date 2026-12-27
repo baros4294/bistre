@@ -168,7 +168,7 @@ Future<ShellHarness> pumpRichPrefsChat(
       'thinking_text': kPrefsThinking,
     },
   );
-  gw.kvMeta[kUiPrefsKvKey] = jsonEncode(prefs.toJson());
+  gw.kvMeta[kUiPrefsKvKey] = jsonEncode(prefs.toWireMap());
   final shell = await ShellHarness.pump(
     tester,
     gateway: gw,

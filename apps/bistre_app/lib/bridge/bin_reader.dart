@@ -75,6 +75,12 @@ final class BinReader {
     return v;
   }
 
+  int? readOptU64() => switch (readU8()) {
+    0 => null,
+    1 => readU64(),
+    _ => throw const FormatException('binary_opt_u64_tag'),
+  };
+
   int readI64() {
     _require(8);
     final v = _data.getInt64(_offset, Endian.little);
@@ -87,6 +93,18 @@ final class BinReader {
     1 => readI64(),
     _ => throw const FormatException('binary_opt_i64_tag'),
   };
+
+  T? readOpt<T>(T Function(BinReader) read) => switch (readU8()) {
+    0 => null,
+    1 => read(this),
+    _ => throw const FormatException('binary_opt_tag'),
+  };
+
+  List<T> readList<T>(T Function(BinReader) read) {
+    final n = readLen();
+    if (n == 0) return List<T>.empty();
+    return List<T>.generate(n, (_) => read(this), growable: false);
+  }
 
   int readLen() {
     final n = readU32();

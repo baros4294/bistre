@@ -4,7 +4,6 @@ import '../../../bridge/display_frame.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -31,8 +30,13 @@ Widget buildMarkdownBlockQuote(
     _ => null,
   };
   final isCallout = calloutKey != null;
-  final quoteStyle = baseStyle.copyWith(color: theme.inkSecondary);
+  final quoteStyle = baseStyle.copyWith(
+    color: theme.inkSecondary,
+    fontStyle: isCallout ? null : FontStyle.italic,
+  );
   final accent = switch (calloutKey) {
+    L10nKey.chatCalloutTip => theme.statusOk,
+    L10nKey.chatCalloutImportant => theme.accentWax,
     L10nKey.chatCalloutWarning => theme.statusWarn,
     L10nKey.chatCalloutCaution => theme.statusErr,
     _ => theme.accentBrass,
@@ -69,9 +73,12 @@ Widget buildMarkdownBlockQuote(
         if (calloutKey != null)
           bistreRow([
             if (calloutIcon != null) calloutIcon.glyph(13, accent),
-            InkText.label(
-              l10n?.t(calloutKey) ?? calloutKey.name,
-              color: accent,
+            Text(
+              l10n?.t(calloutKey) ?? '#${calloutKey.index}',
+              style: BistreTypography.labelStrong(
+                accent,
+                config: theme.typography,
+              ).copyWith(letterSpacing: 0.35),
             ).flexible,
           ], spacing: 6),
         for (final child in blocks)
@@ -82,8 +89,14 @@ Widget buildMarkdownBlockQuote(
     ),
   );
   if (calloutWash != null) {
+    final hcRule = BorderSide(color: theme.borderControl);
     content = DecoratedBox(
-      decoration: BoxDecoration(color: calloutWash),
+      decoration: BoxDecoration(
+        color: calloutWash,
+        border: theme.reducedEffects
+            ? Border(top: hcRule, bottom: hcRule)
+            : null,
+      ),
       child: content,
     );
   }
@@ -171,7 +184,11 @@ Widget _buildListItem(
 }) {
   final lineHeight = fontSize * (baseStyle.height ?? 1.5);
   final itemStyle = item.checked == true
-      ? baseStyle.copyWith(color: theme.inkSecondary)
+      ? baseStyle.copyWith(
+          color: theme.inkSecondary,
+          decoration: TextDecoration.lineThrough,
+          decorationColor: theme.inkMuted,
+        )
       : baseStyle;
   final Widget markerWidget;
   if (item.checked case final checked?) {
@@ -205,7 +222,12 @@ Widget _buildListItem(
     );
     markerWidget = SizedBox(
       width: markerWidth,
-      child: Text('$number.', textAlign: TextAlign.end, style: markerStyle),
+      child: Text(
+        '$number.',
+        textAlign: TextAlign.end,
+        textDirection: TextDirection.ltr,
+        style: markerStyle,
+      ),
     );
   } else {
     markerWidget = SizedBox(
@@ -325,9 +347,11 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
     final l10n = BistreLocalizations.maybeOf(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final summary = widget.summary.isEmpty
-        ? (l10n?.t(L10nKey.chatDetailsDefaultSummary) ??
-              L10nKey.chatDetailsDefaultSummary.name)
+        ? (l10n?.t(L10nKey.chatDetailsDefaultSummary) ?? 'Details')
         : widget.summary;
+    final railColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -359,9 +383,20 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
         ),
         DisclosureReveal(
           open: _open,
-          childBuilder: (ctx) => Padding(
-            padding: const EdgeInsetsDirectional.only(start: 18, top: 6),
-            child: widget.bodyBuilder(ctx),
+          childBuilder: (ctx) => Stack(
+            children: [
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 18, top: 6),
+                child: widget.bodyBuilder(ctx),
+              ),
+              PositionedDirectional(
+                start: 5,
+                top: 8,
+                bottom: 2,
+                width: 1.5,
+                child: ColoredBox(color: railColor),
+              ),
+            ],
           ),
         ),
       ],

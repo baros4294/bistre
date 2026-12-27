@@ -187,8 +187,10 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
     final hairlineColor = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
+    final needsAttention = approvals.isNotEmpty || run.hasPendingWorktreeReview;
+    final statusColor = subagentStatusColor(theme, run.status);
 
-    return BistreSpacing.xy(14, 9).pad(
+    final rowContent = BistreSpacing.xy(14, 9).pad(
       bistreColumn([
         bistreWrap(
           [
@@ -204,31 +206,15 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                   [
                     bistreRow([
                       if (run.isActive)
-                        Container(
-                          width: 11,
-                          height: 11,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: subagentStatusColor(
-                              theme,
-                              run.status,
-                            ).withValues(alpha: 0.20),
-                          ),
-                          child: Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: subagentStatusColor(theme, run.status),
-                            ),
-                          ),
+                        StreamingPulseDot(
+                          color: statusColor,
+                          size: 7,
+                          reduceMotionOverride:
+                              widget.controller.reduceMotionOverride ||
+                              theme.reducedEffects,
                         )
                       else
-                        subagentStatusDot(
-                          subagentStatusColor(theme, run.status),
-                          7,
-                        ),
+                        subagentStatusDot(statusColor, 7),
                       InkText.label(profile, color: theme.inkPrimary),
                     ], spacing: 8),
                     Container(width: 1, height: 12, color: hairlineColor),
@@ -287,6 +273,15 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
             onInspect: inspect,
           ),
       ]),
+    );
+    if (!needsAttention) return rowContent;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(
+          start: BorderSide(color: theme.statusWarn, width: 2.5),
+        ),
+      ),
+      child: rowContent,
     );
   }
 }

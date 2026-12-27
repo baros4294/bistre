@@ -1,4 +1,6 @@
+import 'engine_catalog_rpc.dart';
 import 'engine_settings_record.dart';
+import 'record_bin.dart';
 
 enum EngineRewindMode {
   codeAndConversation('code_and_conversation'),
@@ -27,7 +29,7 @@ final class EngineRewindTarget {
 
   final String? nodeId, checkpointId;
 
-  Map<String, Object?> toJson() => nodeId != null
+  Map<String, Object?> toWireMap() => nodeId != null
       ? {'kind': 'turn', 'node_id': nodeId}
       : {'kind': 'checkpoint', 'checkpoint_id': checkpointId};
 }
@@ -44,15 +46,6 @@ class EngineRewindFilePreview {
   final String filePath, diffText;
   final EngineRewindFileAction action;
   final bool isBinary, hasExternalConflict;
-
-  static EngineRewindFilePreview fromJson(Map<String, Object?> m) =>
-      EngineRewindFilePreview(
-        filePath: jsonStr(m, 'file_path'),
-        action: EngineRewindFileAction.parse(jsonStr(m, 'action')),
-        diffText: jsonStr(m, 'diff_text'),
-        isBinary: jsonBool(m, 'is_binary'),
-        hasExternalConflict: jsonBool(m, 'has_external_conflict'),
-      );
 }
 
 class EngineRewindPreview {
@@ -63,12 +56,6 @@ class EngineRewindPreview {
 
   final List<EngineRewindFilePreview> files;
   final bool activeRunBlocking;
-
-  static EngineRewindPreview fromJson(Map<String, Object?> m) =>
-      EngineRewindPreview(
-        files: jsonMapList(m['files'], EngineRewindFilePreview.fromJson),
-        activeRunBlocking: jsonBool(m, 'active_run_blocking'),
-      );
 }
 
 class EngineRewindResult {
@@ -79,12 +66,6 @@ class EngineRewindResult {
 
   final List<String> restoredFiles;
   final bool conversationRewound;
-
-  static EngineRewindResult fromJson(Map<String, Object?> m) =>
-      EngineRewindResult(
-        restoredFiles: jsonStrList(m, 'restored_files'),
-        conversationRewound: jsonBool(m, 'conversation_rewound'),
-      );
 }
 
 abstract interface class EngineRewindGateway {
@@ -117,17 +98,15 @@ mixin FrbRewindRpcMixin {
     required String threadId,
     required String workspaceRoot,
     required EngineRewindTarget target,
-  }) => frbRpcObj('preview_rewind', EngineRewindPreview.fromJson, [
+  }) => frbRpcBin('preview_rewind', decodeRewindPreviewBin, [
     threadId,
     workspaceRoot,
-    target.toJson(),
+    target.toWireMap(),
   ]);
   Future<String?> getCheckpointDiff({
     required String workspaceRoot,
     required String checkpointId,
-  }) async =>
-      (await frbRpcJson('get_checkpoint_diff', [workspaceRoot, checkpointId]))
-          as String?;
+  }) => frbRpcOptStr('get_checkpoint_diff', [workspaceRoot, checkpointId]);
 
   Future<EngineRewindResult> executeRewind({
     required String threadId,
@@ -136,10 +115,10 @@ mixin FrbRewindRpcMixin {
     required EngineRewindMode mode,
     List<String> overwriteConflictPaths = const [],
     List<String> skipPaths = const [],
-  }) => frbRpcObj('execute_rewind', EngineRewindResult.fromJson, [
+  }) => frbRpcBin('execute_rewind', decodeRewindResultBin, [
     threadId,
     workspaceRoot,
-    target.toJson(),
+    target.toWireMap(),
     mode.wire,
     overwriteConflictPaths,
     skipPaths,

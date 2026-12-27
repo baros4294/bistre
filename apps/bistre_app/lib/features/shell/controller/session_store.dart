@@ -222,7 +222,7 @@ class SessionStore extends ChangeNotifier {
       assistants: assistants,
       threads: threads,
       uiPrefs: uiMap != null
-          ? UiDisplayPrefs.fromJson(uiMap)
+          ? UiDisplayPrefs.fromWireMap(uiMap)
           : const UiDisplayPrefs(),
       uiSidebarTab: uiMap?['sidebarTab'] as String?,
       defaultModels: defaultModels,

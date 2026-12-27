@@ -96,23 +96,20 @@ class FolioAsyncPanel<T> extends StatelessWidget {
             size: 12,
             semanticsLabel: l10n.t(L10nKey.asyncPanelErrorLabel),
           ),
-          Semantics(
-            liveRegion: true,
-            child: bistreColumn([
-              InkText.compact(
-                message,
-                color: theme.inkPrimary,
-                fontWeight: FontWeight.w500,
+          bistreColumn([
+            InkText.compact(
+              message,
+              color: theme.inkPrimary,
+              fontWeight: FontWeight.w500,
+            ),
+            if (errorOccurredAt case final at?)
+              InkText.caption(
+                formatFolioTimestamp(context, at),
+                color: theme.inkMuted,
+                tabularFigures: true,
+                singleLine: true,
               ),
-              if (errorOccurredAt case final at?)
-                InkText.caption(
-                  formatFolioTimestamp(context, at),
-                  color: theme.inkMuted,
-                  tabularFigures: true,
-                  singleLine: true,
-                ),
-            ], start: true),
-          ).exp,
+          ], start: true).exp,
         ],
         spacing: BistreSpacing.s8,
         max: true,

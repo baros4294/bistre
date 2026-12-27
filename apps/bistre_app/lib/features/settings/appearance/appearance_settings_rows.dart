@@ -115,8 +115,7 @@ class AppearancePreviewCard extends StatelessWidget {
                 .pad(
                   LayoutBuilder(
                     builder: (context, constraints) {
-                      final wide =
-                          constraints.maxWidth / textScaleOf(context) >= 720.0;
+                      final wide = constraints.maxWidth >= 720.0;
                       if (wide) {
                         return IntrinsicHeight(
                           child: Row(
@@ -344,6 +343,7 @@ class ThemePresetChoices extends StatelessWidget {
     Widget tileFor(
       BistreThemePreset preset, {
       bool compactSingleLine = false,
+      bool compactPadding = false,
     }) => _themePreviewRow(
       theme,
       preset,
@@ -352,11 +352,13 @@ class ThemePresetChoices extends StatelessWidget {
       activePresetId == preset.id,
       () => onSelectPreset(preset.id),
       compactSingleLine: compactSingleLine,
+      compactPadding: compactPadding,
     );
     return LayoutBuilder(
       builder: (context, constraints) {
-        final effectiveWidth = constraints.maxWidth / textScaleOf(context);
-        final fourCol = constraints.maxWidth >= 760.0 && presets.length == 4;
+        final scale = textScaleOf(context);
+        final effectiveWidth = constraints.maxWidth / scale;
+        final fourCol = effectiveWidth >= 760.0 && presets.length == 4;
         if (fourCol) {
           return IntrinsicHeight(
             child: Row(
@@ -376,23 +378,24 @@ class ThemePresetChoices extends StatelessWidget {
             for (final preset in presets) tileFor(preset),
           ], spacing: BistreSpacing.s8);
         }
+        final tight = scale >= 1.5;
         return bistreColumn([
           for (var i = 0; i < presets.length; i += 2)
             IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(child: tileFor(presets[i])),
+                  Expanded(child: tileFor(presets[i], compactPadding: tight)),
                   const SizedBox(width: BistreSpacing.s8),
                   Expanded(
                     child: i + 1 < presets.length
-                        ? tileFor(presets[i + 1])
+                        ? tileFor(presets[i + 1], compactPadding: tight)
                         : const SizedBox.shrink(),
                   ),
                 ],
               ),
             ),
-        ], spacing: BistreSpacing.s8);
+        ], spacing: tight ? 6.0 : BistreSpacing.s8);
       },
     );
   }
@@ -408,6 +411,7 @@ Widget _themePreviewRow(
   bool selected,
   VoidCallback onTap, {
   bool compactSingleLine = false,
+  bool compactPadding = false,
 }) {
   final activeBg = theme.reducedEffects
       ? theme.bgElevated
@@ -431,7 +435,9 @@ Widget _themePreviewRow(
       checkSize: 13,
       padding: compactSingleLine
           ? BistreSpacing.xy(8, 4)
-          : BistreSpacing.xy(10, 8),
+          : (compactPadding
+                ? BistreSpacing.xy(10, 4)
+                : BistreSpacing.xy(10, 8)),
       child: bistreRow(
         [
           SizedBox(

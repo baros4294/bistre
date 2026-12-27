@@ -36,6 +36,7 @@ class FolioEmptyState extends StatelessWidget {
     this.density = FolioEmptyStateDensity.editorial,
     this.emphasizeRail = false,
     this.padding,
+    this.isHeader = false,
     this.announce = false,
     this.announceDebounce = BistreLiveStatus.defaultDebounce,
   });
@@ -53,6 +54,7 @@ class FolioEmptyState extends StatelessWidget {
     this.secondaryActionKey,
     this.emphasizeRail = false,
     this.padding,
+    this.isHeader = false,
     this.announce = false,
     this.announceDebounce = BistreLiveStatus.defaultDebounce,
   }) : density = FolioEmptyStateDensity.compact;
@@ -69,6 +71,7 @@ class FolioEmptyState extends StatelessWidget {
   final FolioEmptyStateDensity density;
   final bool emphasizeRail;
   final EdgeInsetsGeometry? padding;
+  final bool isHeader;
   final bool announce;
   final Duration announceDebounce;
 
@@ -140,7 +143,25 @@ class FolioEmptyState extends StatelessWidget {
                   child: icon.glyph(rawIconSize, iconColor),
                 ),
                 Expanded(
-                  child: InkText(title, role: titleRole, color: titleColor),
+                  child: announce
+                      ? BistreLiveStatus(
+                          announcement: hasCue
+                              ? '$title. ${cue!.trim()}'
+                              : title,
+                          debounce: announceDebounce,
+                          child: InkText(
+                            title,
+                            role: titleRole,
+                            color: titleColor,
+                            isHeader: isHeader,
+                          ),
+                        )
+                      : InkText(
+                          title,
+                          role: titleRole,
+                          color: titleColor,
+                          isHeader: isHeader,
+                        ),
                 ),
               ],
             ),
@@ -198,23 +219,10 @@ class FolioEmptyState extends StatelessWidget {
         child: body,
       ),
     );
-    final content = !announce
-        ? framed
-        : Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              BistreLiveStatus.announcer(
-                announcement: hasCue ? '$title. ${cue!.trim()}' : title,
-                debounce: announceDebounce,
-              ),
-              framed,
-            ],
-          );
     return LayoutBuilder(
       builder: (_, constraints) => constraints.hasBoundedHeight
-          ? SingleChildScrollView(child: content)
-          : content,
+          ? SingleChildScrollView(child: framed)
+          : framed,
     );
   }
 }

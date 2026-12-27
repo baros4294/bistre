@@ -38,7 +38,7 @@ class ImageMediaOptions {
     this.moderation,
   });
 
-  factory ImageMediaOptions.fromJson(Map<String, Object?> json) =>
+  factory ImageMediaOptions.fromWireMap(Map<String, Object?> json) =>
       ImageMediaOptions(
         aspectRatio: _optStr(json['aspect_ratio']),
         resolution: _optStr(json['resolution']),
@@ -57,7 +57,7 @@ class ImageMediaOptions {
   final int? count, seed;
   final bool? watermark;
 
-  bool get isEmpty => toJson().isEmpty;
+  bool get isEmpty => toWireMap().isEmpty;
 
   ImageMediaOptions copyWith({
     Object? aspectRatio = _keep,
@@ -91,7 +91,7 @@ class ImageMediaOptions {
     );
   }
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toWireMap() => {
     'aspect_ratio': ?aspectRatio,
     'resolution': ?resolution,
     'quality': ?quality,
@@ -120,7 +120,7 @@ class VideoMediaOptions {
     this.watermark,
   });
 
-  factory VideoMediaOptions.fromJson(Map<String, Object?> json) =>
+  factory VideoMediaOptions.fromWireMap(Map<String, Object?> json) =>
       VideoMediaOptions(
         aspectRatio: _optStr(json['aspect_ratio']),
         resolution: _optStr(json['resolution']),
@@ -137,7 +137,7 @@ class VideoMediaOptions {
   final int? durationS, fps, seed;
   final bool? generateAudio, cameraFixed, watermark;
 
-  bool get isEmpty => toJson().isEmpty;
+  bool get isEmpty => toWireMap().isEmpty;
 
   VideoMediaOptions copyWith({
     Object? aspectRatio = _keep,
@@ -161,7 +161,7 @@ class VideoMediaOptions {
     watermark: _pick<bool>(watermark, this.watermark),
   );
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toWireMap() => {
     'aspect_ratio': ?aspectRatio,
     'resolution': ?resolution,
     'duration_s': ?durationS,
@@ -185,7 +185,7 @@ class AudioMediaOptions {
     this.durationS,
   });
 
-  factory AudioMediaOptions.fromJson(Map<String, Object?> json) =>
+  factory AudioMediaOptions.fromWireMap(Map<String, Object?> json) =>
       AudioMediaOptions(
         voice: _optStr(json['voice']),
         speedMilli: _optInt(json['speed_milli'])?.clamp(250, 4000),
@@ -198,7 +198,7 @@ class AudioMediaOptions {
   final int? speedMilli, durationS;
   final String? voice, outputFormat, instructions;
 
-  bool get isEmpty => toJson().isEmpty;
+  bool get isEmpty => toWireMap().isEmpty;
 
   AudioMediaOptions copyWith({
     Object? voice = _keep,
@@ -214,7 +214,7 @@ class AudioMediaOptions {
     durationS: _pick<int>(durationS, this.durationS)?.clamp(1, 300),
   );
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toWireMap() => {
     'voice': ?voice,
     'speed_milli': ?speedMilli,
     'output_format': ?outputFormat,
@@ -247,10 +247,10 @@ class MediaOptions {
     this.audio = const AudioMediaOptions(),
   });
 
-  factory MediaOptions.fromJson(Map<String, Object?> json) => MediaOptions(
-    image: ImageMediaOptions.fromJson(_subMap(json['image'])),
-    video: VideoMediaOptions.fromJson(_subMap(json['video'])),
-    audio: AudioMediaOptions.fromJson(_subMap(json['audio'])),
+  factory MediaOptions.fromWireMap(Map<String, Object?> json) => MediaOptions(
+    image: ImageMediaOptions.fromWireMap(_subMap(json['image'])),
+    video: VideoMediaOptions.fromWireMap(_subMap(json['video'])),
+    audio: AudioMediaOptions.fromWireMap(_subMap(json['audio'])),
   );
 
   /// The settings key core reads (`media_gen::MEDIA_OPTIONS_KEY`).
@@ -313,10 +313,10 @@ class MediaOptions {
         : l10n.joinMeta(parts.take(3).toList(growable: false));
   }
 
-  Map<String, Object?> toJson() => {
-    if (!image.isEmpty) 'image': image.toJson(),
-    if (!video.isEmpty) 'video': video.toJson(),
-    if (!audio.isEmpty) 'audio': audio.toJson(),
+  Map<String, Object?> toWireMap() => {
+    if (!image.isEmpty) 'image': image.toWireMap(),
+    if (!video.isEmpty) 'video': video.toWireMap(),
+    if (!audio.isEmpty) 'audio': audio.toWireMap(),
   };
 }
 

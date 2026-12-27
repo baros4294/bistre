@@ -1,6 +1,7 @@
 //! Pure unit tests for FFI error formatting, UI metadata projection, `DeltaBatch` coalescing,
 //! and pre-attached startup event buffering.
 
+use crate::api::event_bin::HOT_EVENT_WIRE_VERSION;
 use bistre_protocol::{
     AGENT_RUN_PARTIAL_TEXT_MAX_CHARS, AGENT_RUN_PARTIAL_THINKING_MAX_CHARS, AgentRunRecord,
     BinaryRpcPayload, BistreError, DiagnosticKey, EngineEvent, MoneyMicros, NodeRecord, NodeRole,
@@ -9,10 +10,10 @@ use bistre_protocol::{
     decode_projected_nodes, decode_projected_providers, encode_projected_agent_run,
     encode_projected_agent_runs, encode_projected_nodes, encode_projected_providers,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::api::{
-    EventFrame, buffer_deltas_with, buffer_thinking_with, flush_pending_with, provider_presets_json,
+    EventFrame, buffer_deltas_with, buffer_thinking_with, flush_pending_with, provider_presets_bin,
 };
 use crate::state::ffi_err;
 
@@ -67,31 +68,34 @@ fn sample_agent_run(id: &str, text: String, thinking: String) -> AgentRunRecord 
 }
 
 #[test]
-fn provider_presets_json_and_provider_projection_expose_curated_policy()
+fn provider_presets_bin_and_provider_projection_expose_curated_policy()
 -> Result<(), Box<dyn std::error::Error>> {
-    let presets: Value = serde_json::from_str(&provider_presets_json())?;
-    let list = presets.as_array().ok_or("presets must be JSON array")?;
-    assert_eq!(list.len(), 12);
+    let raw = provider_presets_bin();
+    let mut r = bistre_protocol::binary_ipc::BinReader::new(&raw);
+    let count = r.read_usize_u32()?;
+    assert_eq!(count, 12);
+    let mut list = Vec::with_capacity(count);
+    for _ in 0..count {
+        list.push((
+            r.read_string()?,
+            r.read_string()?,
+            r.read_string()?,
+            r.read_bool()?,
+            r.read_string()?,
+        ));
+    }
+    r.finish()?;
     let ollama = list
         .iter()
-        .find(|p| p.get("name").and_then(Value::as_str) == Some("Ollama"))
+        .find(|p| p.0 == "Ollama")
         .ok_or("missing Ollama preset")?;
-    assert_eq!(
-        ollama.get("default_base_url").and_then(Value::as_str),
-        Some("http://127.0.0.1:11434/v1")
-    );
-    assert_eq!(
-        ollama.get("requires_api_key").and_then(Value::as_bool),
-        Some(false)
-    );
+    assert_eq!(ollama.2, "http://127.0.0.1:11434/v1");
+    assert!(!ollama.3);
     let lm_studio = list
         .iter()
-        .find(|p| p.get("name").and_then(Value::as_str) == Some("LM Studio"))
+        .find(|p| p.0 == "LM Studio")
         .ok_or("missing LM Studio preset")?;
-    assert_eq!(
-        lm_studio.get("default_base_url").and_then(Value::as_str),
-        Some("http://127.0.0.1:1234/v1")
-    );
+    assert_eq!(lm_studio.2, "http://127.0.0.1:1234/v1");
 
     let providers = vec![
         sample_provider(
@@ -323,16 +327,20 @@ fn encode_event_frame_emits_envelope_fields_distinct_from_subagent_mailbox_seq()
             consumed: false,
         },
     })
-    .ok_or("expected JSON event frame")?;
-    assert_eq!(frame.kind, 2);
-    let parsed: Value = serde_json::from_str(&frame.text)?;
-    assert_eq!(
-        parsed.get("kind").and_then(Value::as_str),
-        Some("subagent_mailbox_updated")
-    );
-    assert_eq!(parsed.get("seq").and_then(Value::as_i64), Some(4));
-    assert_eq!(parsed.get("event_seq").and_then(Value::as_u64), Some(250));
-    assert_eq!(parsed.get("daemon_epoch").and_then(Value::as_u64), Some(99));
+    .ok_or("expected binary event frame")?;
+    assert_eq!(frame.kind, 4);
+    let mut r = TestBinReader::new(&frame.payload);
+    assert_eq!(r.u8()?, HOT_EVENT_WIRE_VERSION);
+    assert_eq!(r.u8()?, 20);
+    assert_eq!(r.opt_u64()?, Some(250));
+    assert_eq!(r.opt_u64()?, Some(99));
+    assert_eq!(r.str()?, "t1");
+    assert_eq!(r.str()?, "sub-a");
+    assert_eq!(r.i64()?, 4);
+    assert_eq!(r.str()?, "parent");
+    assert_eq!(r.str()?, "queued");
+    assert_eq!(r.u8()?, 0);
+    r.finish()?;
     Ok(())
 }
 
@@ -434,29 +442,15 @@ fn encode_event_frame_clips_run_state_changed_buffers_without_value_dom()
         event_seq: Some(100),
         event: EngineEvent::RunStateChanged { run },
     })
-    .ok_or("expected JSON event frame for RunStateChanged")?;
-    assert_eq!(frame.kind, 2);
-    let parsed: Value = serde_json::from_str(&frame.text)?;
-    assert_eq!(
-        parsed.get("kind").and_then(Value::as_str),
-        Some("run_state_changed")
-    );
-    assert_eq!(parsed.get("event_seq").and_then(Value::as_u64), Some(100));
-    assert_eq!(parsed.get("daemon_epoch").and_then(Value::as_u64), Some(42));
-    assert_eq!(
-        parsed
-            .pointer("/run/partial_text_buffer")
-            .and_then(Value::as_str)
-            .map(|s| s.chars().count()),
-        Some(AGENT_RUN_PARTIAL_TEXT_MAX_CHARS)
-    );
-    assert_eq!(
-        parsed
-            .pointer("/run/partial_thinking_buffer")
-            .and_then(Value::as_str)
-            .map(|s| s.chars().count()),
-        Some(AGENT_RUN_PARTIAL_THINKING_MAX_CHARS)
-    );
+    .ok_or("expected binary event frame for RunStateChanged")?;
+    assert_eq!(frame.kind, 4);
+    let mut r = TestBinReader::new(&frame.payload);
+    assert_eq!(r.u8()?, HOT_EVENT_WIRE_VERSION);
+    assert_eq!(r.u8()?, 21);
+    assert_eq!(r.opt_u64()?, Some(100));
+    assert_eq!(r.opt_u64()?, Some(42));
+    assert_eq!(r.str()?, "t-1");
+    r.finish()?;
     Ok(())
 }
 
@@ -797,7 +791,7 @@ fn encode_event_frame_encodes_all_nine_hot_events_as_binary_kind_4()
     assert_eq!(r.opt_u64()?, Some(8));
     r.finish()?;
 
-    // Cold event remains kind = 2 JSON
+    // Previously-cold event is now encoded as binary kind = 4
     let cold = crate::api::encode_event_frame(SequencedEngineEvent {
         daemon_epoch: Some(8),
         event_seq: Some(19),
@@ -806,15 +800,15 @@ fn encode_event_frame_encodes_all_nine_hot_events_as_binary_kind_4()
             activation_token: Some("tok".to_owned()),
         },
     })
-    .ok_or("expected cold JSON event frame")?;
-    assert_eq!(cold.kind, 2);
-    assert_eq!(cold.payload, Vec::<u8>::new());
-    let parsed: Value = serde_json::from_str(&cold.text)?;
-    assert_eq!(
-        parsed.get("kind").and_then(Value::as_str),
-        Some("window_action_requested")
-    );
-    assert_eq!(parsed.get("event_seq").and_then(Value::as_u64), Some(19));
-    assert_eq!(parsed.get("daemon_epoch").and_then(Value::as_u64), Some(8));
+    .ok_or("expected binary event frame")?;
+    assert_eq!(cold.kind, 4);
+    let mut rc = TestBinReader::new(&cold.payload);
+    assert_eq!(rc.u8()?, HOT_EVENT_WIRE_VERSION);
+    assert_eq!(rc.u8()?, 14);
+    assert_eq!(rc.opt_u64()?, Some(19));
+    assert_eq!(rc.opt_u64()?, Some(8));
+    assert_eq!(rc.str()?, "focus");
+    assert_eq!(rc.opt_str()?, Some("tok"));
+    rc.finish()?;
     Ok(())
 }

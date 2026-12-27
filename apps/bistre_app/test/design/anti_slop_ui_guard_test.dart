@@ -2,9 +2,11 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/motion/folio_activity_indicators.dart'
     show FolioProgressBar;
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_asides.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/shared_todo_ledger_bar.dart';
 import 'package:bistre_app/features/chat/feed/branch_compare_header.dart';
 import 'package:bistre_app/features/chat/feed/branch_compare_views.dart';
@@ -13,6 +15,8 @@ import 'package:bistre_app/features/chat/feed/folio_message_cards.dart'
 import 'package:bistre_app/features/chat/feed/inline_branch_compare.dart';
 import 'package:bistre_app/features/chat/feed/sent_picture_thumb.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
+import 'package:bistre_app/features/chat/overlays/turn_rewind_cards.dart';
+import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
@@ -335,8 +339,8 @@ void main() {
             ),
           ],
         ),
-        settle: true,
       );
+      await pumpFrames(tester, 4);
 
       final strip = find.byKey(
         const ValueKey<String>('chat_inline_helper_strip'),
@@ -830,6 +834,130 @@ void main() {
         _auditAntiSlopSubtree(tester, foldCard, forbidAllShadows: true),
         isEmpty,
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ComposerTriggerMenu uses flush rubric selection and borderless tonal badges with zero nested boxes',
+    (tester) async {
+      const items = <ComposerTriggerItem>[
+        ComposerTriggerItem(
+          token: '@file',
+          label: '@file',
+          description: 'Attach a workspace file',
+          icon: BistreUiIcon.document,
+          badge: 'file',
+        ),
+        ComposerTriggerItem(
+          token: '@diff',
+          label: '@diff',
+          description: 'Attach staged diff',
+          icon: BistreUiIcon.code,
+          badge: 'diff',
+        ),
+      ];
+
+      await pumpThemed(
+        tester,
+        Center(
+          child: SizedBox(
+            width: 360,
+            child: ComposerTriggerMenu(
+              title: 'Attach context',
+              items: items,
+              selectedIndex: 0,
+              onSelect: (_) {},
+              onHoverIndex: (_) {},
+            ),
+          ),
+        ),
+        size: const Size(640, 420),
+        settle: true,
+      );
+
+      final menu = find.byType(ComposerTriggerMenu);
+      final menuList = find.descendant(
+        of: menu,
+        matching: find.byType(ListView),
+      );
+      expect(menu, findsOneWidget);
+      expect(menuList, findsOneWidget);
+      expect(
+        _auditAntiSlopSubtree(tester, menuList, forbidAllShadows: true),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'TurnRewindOverlay blast-radius footer and empty preview enforce zero nested box or icon medallion slop',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'Rewind audit', updatedAtMs: 3000);
+      gw.seedNode(
+        threadId: thread.id,
+        role: 'user',
+        content: 'Inspect WAL checkpoint',
+      );
+      gw.on<EngineRewindPreview>(
+        'previewRewind',
+        (_) => const EngineRewindPreview(),
+      );
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'Untitled');
+      await ctrl.lifecycleController.bootstrap('memory');
+      await ctrl.selectThread(thread.id);
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+
+      await pumpThemed(
+        tester,
+        Stack(
+          children: [TurnRewindOverlay(controller: ctrl, onClose: () {})],
+        ),
+        size: const Size(1100, 760),
+        settle: true,
+      );
+
+      final emptyState = find.byKey(
+        const ValueKey<String>('rewind_empty_preview_state'),
+      );
+      expect(emptyState, findsOneWidget);
+      expect(find.byType(FolioEmptyState), findsOneWidget);
+      expect(
+        _auditAntiSlopSubtree(tester, emptyState, forbidAllShadows: true),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+      await pumpThemed(
+        tester,
+        Center(
+          child: SizedBox(
+            width: 720,
+            child: Builder(
+              builder: (c) => buildRewindBlastRadiusFooter(
+                BistreTheme.of(c),
+                loadShellCatalogs(),
+                selectedMode: EngineRewindMode.codeAndConversation,
+                onSelectMode: (_) {},
+                turnsAffected: 2,
+                filesAffected: 1,
+                conflictCount: 0,
+                overwriteCount: 0,
+                hasFiles: true,
+                canAct: true,
+                onConfirm: () {},
+              ),
+            ),
+          ),
+        ),
+        size: const Size(1100, 760),
+        settle: true,
+      );
+      expect(_auditAntiSlopSubtree(tester, find.byType(Wrap).first), isEmpty);
       expect(tester.takeException(), isNull);
     },
   );

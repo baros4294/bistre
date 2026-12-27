@@ -25,6 +25,18 @@ pub(crate) const OP_STEERING_QUEUE_CHANGED: u8 = 7;
 pub(crate) const OP_CONTEXT_STATE_INVALIDATED: u8 = 8;
 pub(crate) const OP_EVENT_STREAM_RESTORED: u8 = 9;
 pub(crate) const OP_BACKGROUND_TASK_UPDATED: u8 = 10;
+pub(crate) const OP_TOOL_APPROVAL_REQUESTED: u8 = 11;
+pub(crate) const OP_GOAL_UPDATED: u8 = 12;
+pub(crate) const OP_UPDATE_DOWNLOAD_PROGRESS: u8 = 13;
+pub(crate) const OP_WINDOW_ACTION_REQUESTED: u8 = 14;
+pub(crate) const OP_HOST_ACTION_REQUESTED: u8 = 15;
+pub(crate) const OP_LIVE_VOICE_STATE: u8 = 16;
+pub(crate) const OP_LIVE_VOICE_TRANSCRIPT: u8 = 17;
+pub(crate) const OP_LIVE_VOICE_AUDIO: u8 = 18;
+pub(crate) const OP_SUBAGENT_TRANSCRIPT_UPDATED: u8 = 19;
+pub(crate) const OP_SUBAGENT_MAILBOX_UPDATED: u8 = 20;
+pub(crate) const OP_RUN_STATE_CHANGED: u8 = 21;
+pub(crate) const OP_POWER_STATUS_CHANGED: u8 = 22;
 
 fn write_header(
     w: &mut BinWriter<'_>,
@@ -173,7 +185,189 @@ pub(crate) fn try_encode_hot_event_bin(
             write_header(&mut w, OP_BACKGROUND_TASK_UPDATED, event_seq, daemon_epoch);
             write_background_task(&mut w, task)
         }
-        _ => return None,
+        other => encode_cold_event_bin(&mut w, other, event_seq, daemon_epoch)?,
     };
     Some(res.map(|()| out))
+}
+
+fn encode_cold_event_bin(
+    w: &mut BinWriter<'_>,
+    event: &EngineEvent,
+    event_seq: Option<u64>,
+    daemon_epoch: Option<u64>,
+) -> Option<BistreResult<()>> {
+    let res = match event {
+        EngineEvent::ToolApprovalRequested {
+            thread_id,
+            run_id,
+            call_id,
+            tool_name,
+            arguments_json,
+            risk_tier,
+            allowlist_prefix,
+        } => {
+            write_header(w, OP_TOOL_APPROVAL_REQUESTED, event_seq, daemon_epoch);
+            (|| -> BistreResult<()> {
+                w.write_str(thread_id)?;
+                w.write_str(run_id)?;
+                w.write_str(call_id)?;
+                w.write_str(tool_name)?;
+                w.write_str(arguments_json)?;
+                w.write_u8(risk_tier.as_u8());
+                w.write_opt_str(allowlist_prefix.as_deref())
+            })()
+        }
+        EngineEvent::GoalUpdated {
+            thread_id,
+            objective,
+            status,
+            completed,
+            summary,
+            verification,
+            check_count,
+            max_checks,
+        } => {
+            write_header(w, OP_GOAL_UPDATED, event_seq, daemon_epoch);
+            (|| -> BistreResult<()> {
+                w.write_str(thread_id)?;
+                w.write_str(objective)?;
+                w.write_str(status.as_str())?;
+                w.write_bool(*completed);
+                w.write_str(summary)?;
+                w.write_str(verification)?;
+                w.write_u32(*check_count);
+                w.write_u32(*max_checks);
+                Ok(())
+            })()
+        }
+        EngineEvent::UpdateDownloadProgress {
+            version,
+            downloaded_bytes,
+            total_bytes,
+            phase,
+        } => {
+            write_header(w, OP_UPDATE_DOWNLOAD_PROGRESS, event_seq, daemon_epoch);
+            (|| -> BistreResult<()> {
+                w.write_str(version)?;
+                w.write_u64(*downloaded_bytes);
+                w.write_u64(*total_bytes);
+                w.write_str(phase)
+            })()
+        }
+        EngineEvent::WindowActionRequested {
+            action,
+            activation_token,
+        } => {
+            write_header(w, OP_WINDOW_ACTION_REQUESTED, event_seq, daemon_epoch);
+            w.write_str(action)
+                .and_then(|()| w.write_opt_str(activation_token.as_deref()))
+        }
+        EngineEvent::HostActionRequested {
+            request_id,
+            thread_id,
+            run_id,
+            action_json,
+        } => {
+            write_header(w, OP_HOST_ACTION_REQUESTED, event_seq, daemon_epoch);
+            (|| -> BistreResult<()> {
+                w.write_str(request_id)?;
+                w.write_str(thread_id)?;
+                w.write_str(run_id)?;
+                w.write_str(action_json)
+            })()
+        }
+        other => return encode_cold_voice_and_subagent_bin(w, other, event_seq, daemon_epoch),
+    };
+    Some(res)
+}
+
+fn encode_cold_voice_and_subagent_bin(
+    w: &mut BinWriter<'_>,
+    event: &EngineEvent,
+    event_seq: Option<u64>,
+    daemon_epoch: Option<u64>,
+) -> Option<BistreResult<()>> {
+    let res = match event {
+        EngineEvent::LiveVoiceState {
+            session_id,
+            state,
+            detail,
+        } => {
+            write_header(w, OP_LIVE_VOICE_STATE, event_seq, daemon_epoch);
+            w.write_str(session_id)
+                .and_then(|()| w.write_str(state))
+                .and_then(|()| w.write_opt_str(detail.as_deref()))
+        }
+        EngineEvent::LiveVoiceTranscript {
+            session_id,
+            role,
+            text,
+            is_final,
+        } => {
+            write_header(w, OP_LIVE_VOICE_TRANSCRIPT, event_seq, daemon_epoch);
+            (|| -> BistreResult<()> {
+                w.write_str(session_id)?;
+                w.write_str(role)?;
+                w.write_str(text)?;
+                w.write_bool(*is_final);
+                Ok(())
+            })()
+        }
+        EngineEvent::LiveVoiceAudio {
+            session_id,
+            wav_base64,
+        } => {
+            write_header(w, OP_LIVE_VOICE_AUDIO, event_seq, daemon_epoch);
+            w.write_str(session_id)
+                .and_then(|()| w.write_str(wav_base64))
+        }
+        EngineEvent::SubagentTranscriptUpdated {
+            thread_id,
+            parent_run_id,
+            sub_run_id,
+            role,
+            content,
+            step_index,
+        } => {
+            write_header(w, OP_SUBAGENT_TRANSCRIPT_UPDATED, event_seq, daemon_epoch);
+            (|| -> BistreResult<()> {
+                w.write_str(thread_id)?;
+                w.write_str(parent_run_id)?;
+                w.write_str(sub_run_id)?;
+                w.write_str(role.as_str())?;
+                w.write_str(content)?;
+                w.write_u32(*step_index);
+                Ok(())
+            })()
+        }
+        EngineEvent::SubagentMailboxUpdated {
+            thread_id,
+            sub_run_id,
+            seq,
+            sender,
+            delivery_mode,
+            consumed,
+        } => {
+            write_header(w, OP_SUBAGENT_MAILBOX_UPDATED, event_seq, daemon_epoch);
+            (|| -> BistreResult<()> {
+                w.write_str(thread_id)?;
+                w.write_str(sub_run_id)?;
+                w.write_i64(*seq);
+                w.write_str(sender)?;
+                w.write_str(delivery_mode)?;
+                w.write_bool(*consumed);
+                Ok(())
+            })()
+        }
+        EngineEvent::RunStateChanged { run } => {
+            write_header(w, OP_RUN_STATE_CHANGED, event_seq, daemon_epoch);
+            w.write_str(&run.thread_id)
+        }
+        EngineEvent::PowerStatusChanged { .. } => {
+            write_header(w, OP_POWER_STATUS_CHANGED, event_seq, daemon_epoch);
+            Ok(())
+        }
+        _ => return None,
+    };
+    Some(res)
 }

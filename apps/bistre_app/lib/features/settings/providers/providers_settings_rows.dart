@@ -283,6 +283,7 @@ Widget buildProviderEmptyState(
     actionLabel: l10n.t(L10nKey.providerAddButton),
     onAction: () => onOpenCreate(null),
     emphasizeRail: true,
+    isHeader: true,
     padding: const EdgeInsetsDirectional.symmetric(
       horizontal: BistreSpacing.s8,
       vertical: BistreSpacing.s8,

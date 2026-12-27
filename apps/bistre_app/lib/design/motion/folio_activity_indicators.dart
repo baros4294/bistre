@@ -364,8 +364,11 @@ class _FolioProgressBarState extends State<FolioProgressBar>
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: trackColor,
-            border: !widget.borderless && theme.reducedEffects
-                ? Border.all(color: theme.borderControl)
+            border: !widget.borderless || theme.reducedEffects
+                ? Border.all(
+                    color: theme.borderControl,
+                    width: theme.reducedEffects ? 1.0 : 0.5,
+                  )
                 : null,
             borderRadius: BorderRadius.circular(widget.height * 0.5),
           ),

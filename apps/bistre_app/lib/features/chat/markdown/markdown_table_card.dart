@@ -196,7 +196,7 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
     );
     final outerRule = theme.reducedEffects
         ? theme.borderControl
-        : theme.borderHairline;
+        : theme.borderControl.withValues(alpha: theme.isDark ? 0.50 : 0.44);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -206,8 +206,8 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
         DecoratedBox(
           decoration: BoxDecoration(
             border: Border(
-              top: BorderSide(color: outerRule),
-              bottom: BorderSide(color: outerRule),
+              top: BorderSide(color: outerRule, width: 1.5),
+              bottom: BorderSide(color: outerRule, width: 1.5),
             ),
           ),
           child: FocusableHorizontalScroller(
@@ -414,6 +414,10 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
     );
   }
 
+  static final RegExp _kNumericMetric = RegExp(
+    r'^[<>=\+\-\u00B1~$\u20AC\u00A3]?\s*[0-9][0-9,\._:/\s%a-zA-Z]*$',
+  );
+
   Widget _buildCell(
     BuildContext context,
     BistreThemeData theme,
@@ -423,19 +427,27 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
     int col, {
     required double maxCellWidth,
     bool isHeader = false,
-  }) => BistreSpacing.xy(14, isHeader ? 9 : 10).pad(
-    buildMarkdownRunRichText(
-      context,
-      theme,
-      l10n,
-      cell.runs,
-      style,
-      renderMath: widget.renderMath,
-      onOpenLink: widget.onOpenLink,
-      dir: cell.dir,
-      textAlign: col < widget.block.alignments.length
-          ? widget.block.alignments[col]
-          : TextAlign.start,
-    ).constrain(maxWidth: maxCellWidth),
-  );
+  }) {
+    final align = col < widget.block.alignments.length
+        ? widget.block.alignments[col]
+        : TextAlign.start;
+    final pinLtr =
+        !isHeader &&
+        align != TextAlign.start &&
+        align != TextAlign.center &&
+        _kNumericMetric.hasMatch(cell.plain.trim());
+    return BistreSpacing.xy(14, isHeader ? 9 : 10).pad(
+      buildMarkdownRunRichText(
+        context,
+        theme,
+        l10n,
+        cell.runs,
+        style,
+        renderMath: widget.renderMath,
+        onOpenLink: widget.onOpenLink,
+        dir: cell.dir ?? (pinLtr ? TextDirection.ltr : null),
+        textAlign: align,
+      ).constrain(maxWidth: maxCellWidth),
+    );
+  }
 }
