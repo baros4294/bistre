@@ -3,6 +3,7 @@ import '../chat/chat_runs_approvals_test.dart' as s05;
 import '../chat/voice_playback_dictation_test.dart' as s13;
 import '../design/wave14_overlay_motion_test.dart' as s24;
 import '../design/wave25_shortcuts_focus_test.dart' as s25;
+import '../design/wave40_shortcuts_palette_focus_test.dart' as s29;
 import '../ffi_roundtrip_test.dart' as s03;
 import '../gateway/engine_events_test.dart' as s14;
 import '../gateway/engine_records_test.dart' as s15;
@@ -54,6 +55,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('platform/calm_chime_test.dart', s26.main),
   ShardSuite('shell/wave30_assistant_mcp_redesign_test.dart', s27.main),
   ShardSuite('shell/wave27_mobile_nav_sheets_test.dart', s28.main),
+  ShardSuite('design/wave40_shortcuts_palette_focus_test.dart', s29.main),
 ];
 
 void main() => runShard(shard4Suites);

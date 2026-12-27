@@ -20,6 +20,7 @@ import '../markdown/markdown_selection_copy_test.dart' as s01;
 import '../settings/settings_full_width_layout_test.dart' as s22;
 import '../settings/settings_providers_test.dart' as s06;
 import '../settings/settings_search_focus_test.dart' as s11;
+import '../settings/wave43_editorial_settings_craft_test.dart' as s28;
 import '../shell/pasted_attachment_privacy_test.dart' as s03;
 import '../shell/shell_mobile_nav_test.dart' as s09;
 import '../shell/shell_settings_chat_nav_test.dart' as s15;
@@ -27,7 +28,7 @@ import '../studio/studio_subagents_editorial_test.dart' as s20;
 import '../studio/wave33_studio_workbench_test.dart' as s24;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (27 suites, lightweight warmup first).
+/// Balanced Flutter test shard 3 (28 suites, lightweight warmup first).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_selection_copy_test.dart', s01.main),
   ShardSuite('markdown/markdown_parser_scaling_test.dart', s02.main),
@@ -56,6 +57,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('chat/wave28_context_ring_inspector_test.dart', s25.main),
   ShardSuite('design/wave36_architectural_switch_test.dart', s26.main),
   ShardSuite('design/wave37_toasts_dialogs_feedback_test.dart', s27.main),
+  ShardSuite('settings/wave43_editorial_settings_craft_test.dart', s28.main),
 ];
 
 void main() => runShard(shard3Suites);
