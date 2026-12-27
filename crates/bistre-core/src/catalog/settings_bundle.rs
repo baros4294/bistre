@@ -49,14 +49,67 @@ pub(crate) struct SettingsBundleV2 {
     pub(crate) schedules: Vec<CronJobRecord>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct ExportedAssistant {
     #[serde(flatten)]
     pub(crate) record: AssistantRecord,
-    #[serde(default)]
     pub(crate) opening_message: String,
-    #[serde(default)]
     pub(crate) tool_overrides: Option<AssistantToolOverrides>,
+}
+
+impl<'de> Deserialize<'de> for ExportedAssistant {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct RawAssistant {
+            id: Option<String>,
+            name: Option<String>,
+            role_subtitle: Option<String>,
+            system_prompt: Option<String>,
+            default_mode: Option<bistre_protocol::ThreadMode>,
+            badge_code: Option<String>,
+            icon_slug: Option<String>,
+            default_provider_id: Option<String>,
+            default_model_id: Option<String>,
+            temperature_milli: Option<u32>,
+            max_output_tokens: Option<u32>,
+            top_p_milli: Option<u32>,
+            is_builtin: Option<bool>,
+            created_at_ms: Option<i64>,
+            opening_message: String,
+            tool_overrides: Option<AssistantToolOverrides>,
+        }
+        let raw = RawAssistant::deserialize(deserializer)?;
+        let req = |opt: Option<String>, field: &'static str| {
+            opt.ok_or_else(|| serde::de::Error::missing_field(field))
+        };
+        Ok(Self {
+            record: AssistantRecord {
+                id: req(raw.id, "id")?,
+                name: req(raw.name, "name")?,
+                role_subtitle: req(raw.role_subtitle, "role_subtitle")?,
+                system_prompt: req(raw.system_prompt, "system_prompt")?,
+                default_mode: raw
+                    .default_mode
+                    .ok_or_else(|| serde::de::Error::missing_field("default_mode"))?,
+                badge_code: req(raw.badge_code, "badge_code")?,
+                icon_slug: req(raw.icon_slug, "icon_slug")?,
+                default_provider_id: req(raw.default_provider_id, "default_provider_id")?,
+                default_model_id: req(raw.default_model_id, "default_model_id")?,
+                temperature_milli: raw.temperature_milli,
+                max_output_tokens: raw.max_output_tokens,
+                top_p_milli: raw.top_p_milli,
+                is_builtin: raw
+                    .is_builtin
+                    .ok_or_else(|| serde::de::Error::missing_field("is_builtin"))?,
+                created_at_ms: raw
+                    .created_at_ms
+                    .ok_or_else(|| serde::de::Error::missing_field("created_at_ms"))?,
+            },
+            opening_message: raw.opening_message,
+            tool_overrides: raw.tool_overrides,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

@@ -69,6 +69,7 @@ impl DurableRun<'_> {
             model_max_output: self.model_rates.as_ref().and_then(|r| r.max_output_tokens),
             cached_caps: step.stream_prefs.cached_caps.clone(),
             flatten_tool_history: step.tools_wire.is_empty() && step.chain.is_none(),
+            #[cfg(any(test, feature = "replay-harness"))]
             replay_recorder: self.services.replay_recorder.clone(),
             ..providers::StreamRequestOptions::default()
         }
@@ -229,7 +230,8 @@ impl DurableRun<'_> {
             }
             self.push_stream_chunk(ChunkKind::Thinking, chunk, &pending_thinking);
         };
-        let outcome = if let Some(transport) = &self.services.stream_transport {
+        #[cfg(any(test, feature = "replay-harness"))]
+        let replay_outcome = if let Some(transport) = &self.services.stream_transport {
             let stream = crate::run_machine::replay::stream_durable_step(
                 transport.as_ref(),
                 (self.run_id, self.thread_id, request_id),
@@ -238,8 +240,17 @@ impl DurableRun<'_> {
                 on_text,
                 on_thinking,
             );
-            self.drive_stream_with_flushes(stream, &pending_delta, &pending_thinking)
-                .await
+            Some(
+                self.drive_stream_with_flushes(stream, &pending_delta, &pending_thinking)
+                    .await,
+            )
+        } else {
+            None
+        };
+        #[cfg(not(any(test, feature = "replay-harness")))]
+        let replay_outcome: Option<BistreResult<crate::wire_stream::StreamOutcome>> = None;
+        let outcome = if let Some(outcome) = replay_outcome {
+            outcome
         } else {
             let step_ref: &PreparedStep = step;
             let stream_opts = self.build_stream_options(step_ref, request_id, &transient_shots);

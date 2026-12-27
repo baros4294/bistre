@@ -2008,17 +2008,25 @@ jobs:
               if [ "$RUNNER_OS_NAME" = "Linux" ]; then
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-                CFLAGS="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
-                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
+                CARGO_PROFILE_RELEASE_DAEMON_STRIP=none \
+                CFLAGS="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
+                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
                   cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
+                serde_content_syms="$(nm -C target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon | grep -E 'serde(_core)?::__private::de::.*Content|ContentDeserializer|ContentVisitor' || true)"
+                if [ -n "$serde_content_syms" ]; then
+                  echo "ERROR: serde::__private::de::Content symbols found in release bistre-daemon:" >&2
+                  printf '%s\n' "$serde_content_syms" | head -n 20 >&2
+                  exit 1
+                fi
                 mkdir -p target/release-daemon
                 cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release-daemon/bistre-daemon
+                strip --strip-all target/release-daemon/bistre-daemon
                 objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon
               else
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-                CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}" \
-                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
+                CFLAGS="/O1 /DSQLITE_OMIT_EXPLAIN /Gy /Gw ${CFLAGS:-}" \
+                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
                   cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
                 mkdir -p target/release-daemon
                 cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release-daemon/bistre-daemon.exe
@@ -2029,7 +2037,7 @@ jobs:
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
                 CFLAGS="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
-                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
+                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
                   cargo build --locked --profile release-ffi --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
                 mkdir -p target/release-ffi
                 cp -f target/x86_64-unknown-linux-gnu/release-ffi/libbistre_ffi.so target/release-ffi/libbistre_ffi.so
@@ -2040,7 +2048,7 @@ jobs:
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
                 CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}" \
-                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
+                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
                   cargo build --locked --profile release-ffi --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
                 mkdir -p target/release-ffi
                 cp -f target/x86_64-pc-windows-msvc/release-ffi/bistre_ffi.dll target/release-ffi/bistre_ffi.dll
@@ -2126,7 +2134,14 @@ jobs:
             printf 'Forbidden dependencies detected in bistre-daemon normal tree:\n%s\n' "$forbidden_deps" > "$fail_log"
             exit 1
           fi
-          printf 'Daemon Dependency Guard\tpass\t%s\tcargo tree --locked -p bistre-daemon -e normal\tno globset/ignore/aho-corasick\n' "$(($(date +%s) - t0))" >> "$gates_tsv"
+          forbidden_android_deps="$(cargo tree --locked --target aarch64-linux-android -p bistre-ffi --features in-process-engine -e normal | grep -E '\b(combine|jni v|cesu8)\b' || true)"
+          if [ -n "$forbidden_android_deps" ]; then
+            t1="$(date +%s)"
+            printf 'Daemon Dependency Guard\tfail\t%s\tcargo tree --locked --target aarch64-linux-android -p bistre-ffi --features in-process-engine -e normal\tforbidden Android deps present\n' "$((t1 - t0))" >> "$gates_tsv"
+            printf 'Forbidden dependencies detected in Android bistre-ffi normal tree:\n%s\n' "$forbidden_android_deps" > "$fail_log"
+            exit 1
+          fi
+          printf 'Daemon Dependency Guard\tpass\t%s\tcargo tree --locked -p bistre-daemon -e normal\tno globset/ignore/aho-corasick/combine/jni\n' "$(($(date +%s) - t0))" >> "$gates_tsv"
 
           t0="$(date +%s)"
           tmp_dir="${RUNNER_TEMP}/bistre-daemon-smoke"

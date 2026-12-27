@@ -6,11 +6,11 @@ use std::time::Duration;
 
 use bistre_protocol::BistreResult;
 use bytes::Bytes;
-use jni::objects::{Global, JByteArray, JObject, JValue};
 use tokio::sync::mpsc;
 
+use super::jni_raw::{GlobalRef, jval_int, jval_obj};
 use super::transport_android::{
-    AndroidJniBridge, READ_CHUNK_SIZE, android_bridge, close_java_handle,
+    AndroidJniBridge, READ_CHUNK_SIZE, android_bridge, clear_pending_exception, close_java_handle,
 };
 use crate::media::live_voice_ws::LiveByteStream;
 
@@ -54,8 +54,8 @@ fn open_android_tls_stream(
         }
         if bridge
             .vm
-            .attach_current_thread(|env| -> jni::errors::Result<()> {
-                close_java_handle(env, &sock_global);
+            .attach_current_thread(|env| {
+                close_java_handle(env, sock_global.as_raw());
                 Ok(())
             })
             .is_err()
@@ -71,26 +71,25 @@ fn open_android_tls(
     host: &str,
     port: u16,
     connect_ms: i32,
-) -> BistreResult<Arc<Global<JObject<'static>>>> {
+) -> BistreResult<Arc<GlobalRef>> {
     bridge
         .vm
-        .attach_current_thread(|env| -> jni::errors::Result<Global<JObject<'static>>> {
+        .attach_current_thread(|env| {
             let j_host = env.new_string(host)?;
             let sock = env
-                .call_static_method(
-                    &bridge.bridge_class,
-                    jni::jni_str!("openTlsSocket"),
-                    jni::jni_sig!(
-                        "(Ljava/lang/String;II)Ldev/bistre/bistre_app/AndroidTlsSocketHandle;"
-                    ),
+                .call_static_object_method(
+                    bridge.bridge_class.as_raw(),
+                    c"openTlsSocket",
+                    c"(Ljava/lang/String;II)Ldev/bistre/bistre_app/AndroidTlsSocketHandle;",
                     &[
-                        JValue::Object(&j_host),
-                        JValue::Int(i32::from(port)),
-                        JValue::Int(connect_ms),
+                        jval_obj(j_host.as_raw()),
+                        jval_int(i32::from(port)),
+                        jval_int(connect_ms),
                     ],
-                )?
-                .l()?;
-            env.new_global_ref(sock)
+                )
+                .inspect_err(|_| clear_pending_exception(env))?;
+            env.new_global_ref(bridge.vm, sock.as_raw())
+                .inspect_err(|_| clear_pending_exception(env))
         })
         .map(Arc::new)
         .map_err(|_| crate::tool_spill::err_provider("live_tls"))
@@ -98,22 +97,20 @@ fn open_android_tls(
 
 fn run_tls_reader(
     bridge: &AndroidJniBridge,
-    sock: &Global<JObject<'static>>,
+    sock: &GlobalRef,
     tx: &mpsc::Sender<io::Result<Bytes>>,
 ) {
     if bridge
         .vm
-        .attach_current_thread(|env| -> jni::errors::Result<()> {
+        .attach_current_thread(|env| {
             loop {
-                let Ok(obj) = env
-                    .call_method(
-                        sock,
-                        jni::jni_str!("read"),
-                        jni::jni_sig!("(I)[B"),
-                        &[JValue::Int(READ_CHUNK_SIZE)],
-                    )
-                    .and_then(jni::objects::JValueOwned::l)
-                else {
+                let Ok(arr) = env.call_object_method(
+                    sock.as_raw(),
+                    c"read",
+                    c"(I)[B",
+                    &[jval_int(READ_CHUNK_SIZE)],
+                ) else {
+                    clear_pending_exception(env);
                     if tx
                         .blocking_send(Err(io::Error::other("android_tls_read")))
                         .is_err()
@@ -122,23 +119,15 @@ fn run_tls_reader(
                     }
                     return Ok(());
                 };
-                if obj.is_null() {
+                if arr.is_null() {
                     return Ok(());
                 }
-                let Ok(arr) = env.cast_local::<JByteArray<'_>>(obj) else {
-                    if tx
-                        .blocking_send(Err(io::Error::other("android_tls_cast")))
-                        .is_err()
-                    {
-                        tracing::trace!("android tls cast error send dropped");
-                    }
-                    return Ok(());
-                };
-                if let Ok(bytes) = env.convert_byte_array(&arr) {
+                if let Ok(bytes) = env.byte_array_to_vec(arr.as_raw()) {
                     if tx.blocking_send(Ok(Bytes::from(bytes))).is_err() {
                         return Ok(());
                     }
                 } else {
+                    clear_pending_exception(env);
                     if tx
                         .blocking_send(Err(io::Error::other("android_tls_bytes")))
                         .is_err()
@@ -155,22 +144,13 @@ fn run_tls_reader(
     }
 }
 
-fn write_tls_chunk(
-    bridge: &AndroidJniBridge,
-    sock: &Global<JObject<'static>>,
-    data: &[u8],
-) -> Result<(), ()> {
+fn write_tls_chunk(bridge: &AndroidJniBridge, sock: &GlobalRef, data: &[u8]) -> Result<(), ()> {
     bridge
         .vm
-        .attach_current_thread(|env| -> jni::errors::Result<()> {
+        .attach_current_thread(|env| {
             let arr = env.byte_array_from_slice(data)?;
-            env.call_method(
-                sock,
-                jni::jni_str!("write"),
-                jni::jni_sig!("([B)V"),
-                &[JValue::Object(&arr)],
-            )?;
-            Ok(())
+            env.call_void_method(sock.as_raw(), c"write", c"([B)V", &[jval_obj(arr.as_raw())])
+                .inspect_err(|_| clear_pending_exception(env))
         })
         .map_err(|_| ())
 }

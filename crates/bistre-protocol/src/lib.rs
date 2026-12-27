@@ -147,6 +147,7 @@ pub use presets::{PROVIDER_PRESETS, ProviderPresetDescriptor, requires_api_key_f
 mod queries;
 mod records;
 pub mod render_row;
+#[cfg(any(test, feature = "replay-harness"))]
 pub mod replay;
 mod rewind;
 mod rpc_meta;
