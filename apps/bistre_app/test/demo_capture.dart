@@ -33,8 +33,8 @@ import 'support/shell_harness.dart' show configureTestView;
 const Size _kDesktopPhysicalSize = Size(1920, 1080);
 const double _kDesktopDevicePixelRatio = 1.5;
 
-const Size _kMobilePhysicalSize = Size(720, 1560);
-const double _kMobileDevicePixelRatio = 2.0;
+const Size _kMobilePhysicalSize = Size(1080, 2340);
+const double _kMobileDevicePixelRatio = 3.0;
 
 const Duration _kFrameStep = Duration(milliseconds: 16);
 

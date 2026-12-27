@@ -123,12 +123,9 @@ class _DemoPointerPainter extends CustomPainter {
 
   final DemoPointerState state;
 
-  static const Color _lightInk = Color(0xFF24160E);
-  static const Color _lightIvory = Color(0xFFFFFDF8);
-  static const Color _lightAccent = Color(0xFF8B281A);
-  static const Color _darkInk = Color(0xFF19120D);
-  static const Color _darkIvory = Color(0xFFF2E6D3);
-  static const Color _darkAccent = Color(0xFFE5A44D);
+  static const Color _whiteFill = Color(0xFFFFFFFF);
+  static const Color _darkHairline = Color(0xFF1A1410);
+  static const Color _shadowInk = Color(0xFF0E0906);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -147,103 +144,88 @@ class _DemoPointerPainter extends CustomPainter {
   }
 
   void _paintDesktopCursor(Canvas canvas, double alpha, double ring) {
-    final fill = state.isDark ? _darkIvory : _lightInk;
-    final stroke = state.isDark ? _darkInk : _lightIvory;
-    final accent = state.isDark ? _darkAccent : _lightAccent;
-
-    // 1. Restrained tactile hairline ring on click (no filled Material blob).
+    // 1. Crisp hairline click ring (no generic glowing blob).
     if (ring > 0.001 && ring < 0.999) {
       final center = state.ringCenter ?? state.position;
       if (center.dx.isFinite && center.dy.isFinite) {
         final eased = 1.0 - math.pow(1.0 - ring, 2.2).toDouble();
         final ringAlpha = math.pow(1.0 - ring, 1.45).toDouble();
-        final outerRadius = 4.5 + 12.5 * eased;
-        final innerRadius = 2.5 + 6.5 * eased;
+        final outerRadius = 4.5 + 12.0 * eased;
+        canvas.drawCircle(
+          center,
+          outerRadius + 0.8,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0
+            ..color = _whiteFill.withValues(alpha: 0.70 * ringAlpha),
+        );
         canvas.drawCircle(
           center,
           outerRadius,
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.2
-            ..color = accent.withValues(alpha: 0.82 * ringAlpha),
-        );
-        canvas.drawCircle(
-          center,
-          innerRadius,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 0.75
-            ..color = fill.withValues(alpha: 0.42 * ringAlpha),
+            ..strokeWidth = 1.1
+            ..color = _darkHairline.withValues(alpha: 0.55 * ringAlpha),
         );
       }
     }
 
     if (alpha <= 0.001) return;
 
-    // 2. Bespoke architectural drafting nib pointer anchored at tip (0, 0).
-    final scale = 1.0 - 0.11 * state.press.clamp(0.0, 1.0);
+    // 2. Modern white-theme-with-shadows vector pointer anchored at tip (0, 0).
+    final scale = 1.0 - 0.10 * state.press.clamp(0.0, 1.0);
     canvas.save();
     canvas.translate(state.position.dx, state.position.dy);
     canvas.scale(scale, scale);
 
     final body = Path()
       ..moveTo(0.0, 0.0)
-      ..lineTo(0.0, 19.5)
-      ..lineTo(4.8, 15.1)
-      ..lineTo(8.3, 21.6)
-      ..lineTo(10.6, 20.5)
-      ..lineTo(7.2, 14.0)
-      ..lineTo(13.6, 13.6)
+      ..lineTo(0.0, 18.8)
+      ..lineTo(4.6, 14.5)
+      ..lineTo(7.9, 20.8)
+      ..lineTo(10.1, 19.7)
+      ..lineTo(6.9, 13.5)
+      ..lineTo(13.2, 13.1)
       ..close();
 
-    // Crisp offset shadow without blur or saveLayer.
-    canvas.save();
-    canvas.translate(0.9, 1.6);
+    // Clean soft drop shadow (layered translucent offsets, zero saveLayer).
+    for (final (dx, dy, a) in const <(double, double, double)>[
+      (1.4, 2.6, 0.11),
+      (0.8, 1.5, 0.18),
+    ]) {
+      canvas.save();
+      canvas.translate(dx, dy);
+      canvas.drawPath(
+        body,
+        Paint()
+          ..style = PaintingStyle.fill
+          ..color = _shadowInk.withValues(alpha: a * alpha),
+      );
+      canvas.restore();
+    }
+
+    // Crisp #FFFFFF white body fill.
     canvas.drawPath(
       body,
       Paint()
         ..style = PaintingStyle.fill
-        ..color = _lightInk.withValues(
-          alpha: (state.isDark ? 0.34 : 0.16) * alpha,
-        ),
+        ..color = _whiteFill.withValues(alpha: alpha),
     );
-    canvas.restore();
 
+    // Subtle dark hairline edge for universal contrast on Day and Dark themes.
     canvas.drawPath(
       body,
-      Paint()
-        ..style = PaintingStyle.fill
-        ..color = fill.withValues(alpha: alpha),
-    );
-
-    canvas.drawPath(
-      body,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.35
-        ..strokeJoin = StrokeJoin.miter
-        ..color = stroke.withValues(alpha: alpha),
-    );
-
-    // Subtle terracotta/brass collar hairline along the inner bevel.
-    canvas.drawLine(
-      const Offset(2.3, 12.6),
-      const Offset(8.0, 12.3),
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.15
-        ..strokeCap = StrokeCap.round
-        ..color = accent.withValues(alpha: 0.92 * alpha),
+        ..strokeJoin = StrokeJoin.round
+        ..color = _darkHairline.withValues(alpha: 0.86 * alpha),
     );
 
     canvas.restore();
   }
 
   void _paintMobileTouch(Canvas canvas, double alpha, double ring) {
-    final ink = state.isDark ? _darkIvory : _lightInk;
-    final halo = state.isDark ? _darkInk : _lightIvory;
-    final accent = state.isDark ? _darkAccent : _lightAccent;
-
     // 1. Subtle eased motion trail behind swipes and scrolls.
     if (alpha > 0.001 && state.trail.length >= 2) {
       final count = state.trail.length;
@@ -253,88 +235,92 @@ class _DemoPointerPainter extends CustomPainter {
         if (!a.dx.isFinite || !a.dy.isFinite) continue;
         if (!b.dx.isFinite || !b.dy.isFinite) continue;
         final t = i / (count - 1);
-        final segAlpha = (t * t) * 0.42 * alpha;
+        final segAlpha = (t * t) * 0.34 * alpha;
         canvas.drawLine(
           a,
           b,
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.0 + 1.8 * t
+            ..strokeWidth = 1.0 + 1.4 * t
             ..strokeCap = StrokeCap.round
-            ..color = accent.withValues(alpha: segAlpha),
+            ..color = _whiteFill.withValues(alpha: segAlpha),
         );
       }
     }
 
-    // 2. Fine expanding hairline echo after tap release.
+    // 2. Crisp expanding hairline echo after tap release.
     if (ring > 0.001 && ring < 0.999) {
       final center = state.ringCenter ?? state.position;
       if (center.dx.isFinite && center.dy.isFinite) {
         final eased = 1.0 - math.pow(1.0 - ring, 2.1).toDouble();
         final ringAlpha = math.pow(1.0 - ring, 1.4).toDouble();
+        final r = 10.5 + 11.5 * eased;
         canvas.drawCircle(
           center,
-          10.5 + 12.5 * eased,
+          r + 0.8,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0
+            ..color = _darkHairline.withValues(alpha: 0.34 * ringAlpha),
+        );
+        canvas.drawCircle(
+          center,
+          r,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.15
-            ..color = accent.withValues(alpha: 0.78 * ringAlpha),
+            ..color = _whiteFill.withValues(alpha: 0.82 * ringAlpha),
         );
       }
     }
 
     if (alpha <= 0.001) return;
 
-    // 3. Minimal architectural touch contact reticle with press compression.
+    // 3. Modern white translucent touch disc with dark hairline border & soft drop shadow.
     final press = state.press.clamp(0.0, 1.0);
-    final radius = 13.0 - 3.2 * press;
-    final ringColor = Color.lerp(ink, accent, press) ?? accent;
+    final radius = 12.5 - 2.6 * press;
 
-    // Subtle warm tonal inner wash (never an opaque blob).
+    // Soft drop shadow (zero saveLayer).
+    for (final (dy, expand, a) in const <(double, double, double)>[
+      (2.0, 1.4, 0.10),
+      (1.0, 0.5, 0.16),
+    ]) {
+      canvas.drawCircle(
+        state.position + Offset(0, dy),
+        radius + expand,
+        Paint()
+          ..style = PaintingStyle.fill
+          ..color = _shadowInk.withValues(alpha: a * alpha),
+      );
+    }
+
+    // Translucent #FFFFFF fill.
     canvas.drawCircle(
       state.position,
       radius,
       Paint()
         ..style = PaintingStyle.fill
-        ..color = accent.withValues(
-          alpha: ((state.isDark ? 0.14 : 0.10) + 0.06 * press) * alpha,
-        ),
+        ..color = _whiteFill.withValues(alpha: (0.42 + 0.20 * press) * alpha),
     );
 
-    // Outer contrast halo so the 1.35 dp hairline reads on both light and dark UI.
+    // Subtle dark hairline outer border.
     canvas.drawCircle(
       state.position,
-      radius + 0.9,
+      radius + 0.5,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1
+        ..color = _darkHairline.withValues(alpha: 0.52 * alpha),
+    );
+
+    // Crisp inner white highlight ring.
+    canvas.drawCircle(
+      state.position,
+      radius - 0.5,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0
-        ..color = halo.withValues(alpha: 0.65 * alpha),
-    );
-
-    // Primary crisp hairline contact ring.
-    canvas.drawCircle(
-      state.position,
-      radius,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.35 + 0.35 * press
-        ..color = ringColor.withValues(alpha: 0.92 * alpha),
-    );
-
-    // Crisp center contact dot with contrast halo.
-    canvas.drawCircle(
-      state.position,
-      3.4,
-      Paint()
-        ..style = PaintingStyle.fill
-        ..color = halo.withValues(alpha: 0.75 * alpha),
-    );
-    canvas.drawCircle(
-      state.position,
-      2.3 + 0.4 * press,
-      Paint()
-        ..style = PaintingStyle.fill
-        ..color = accent.withValues(alpha: 0.96 * alpha),
+        ..color = _whiteFill.withValues(alpha: 0.90 * alpha),
     );
   }
 

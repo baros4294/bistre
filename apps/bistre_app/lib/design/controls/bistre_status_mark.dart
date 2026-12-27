@@ -257,38 +257,39 @@ class BistreStatusMarkPainter extends CustomPainter {
     final fill = Paint()..color = color;
     switch (shape) {
       case BistreStatusShape.ring:
-        final w = (s * 0.22).clamp(1.4, 2.2);
+        final w = (s * 0.20).clamp(1.35, 2.1);
         canvas.drawCircle(c, (s - w) / 2, _stroke(color, w));
       case BistreStatusShape.triangle:
-        canvas.drawPath(
-          Path()
-            ..moveTo(c.dx, s * 0.08)
-            ..lineTo(s * 0.94, s * 0.90)
-            ..lineTo(s * 0.06, s * 0.90)
-            ..close(),
-          fill,
-        );
+        final strokeW = (s * 0.14).clamp(1.0, 1.8);
+        final tri = Path()
+          ..moveTo(c.dx, s * 0.16)
+          ..lineTo(s * 0.88, s * 0.84)
+          ..lineTo(s * 0.12, s * 0.84)
+          ..close();
+        canvas
+          ..drawPath(tri, fill)
+          ..drawPath(tri, _stroke(color, strokeW));
       case BistreStatusShape.dot:
-        canvas.drawCircle(c, s * 0.40, fill);
+        canvas.drawCircle(c, s * 0.39, fill);
       case BistreStatusShape.cross:
-        final inset = s * 0.18;
-        final p = _stroke(color, (s * 0.20).clamp(1.4, 2.2));
+        final inset = s * 0.20;
+        final p = _stroke(color, (s * 0.19).clamp(1.35, 2.1));
         canvas.drawLine(Offset(inset, inset), Offset(s - inset, s - inset), p);
         canvas.drawLine(Offset(s - inset, inset), Offset(inset, s - inset), p);
       case BistreStatusShape.filledCheck:
-        canvas.drawCircle(c, s * 0.48, fill);
+        canvas.drawCircle(c, s * 0.47, fill);
         canvas.drawPath(
           Path()
             ..moveTo(s * 0.28, s * 0.52)
-            ..lineTo(s * 0.44, s * 0.68)
-            ..lineTo(s * 0.74, s * 0.34),
-          _stroke(innerColor, (s * 0.16).clamp(1.2, 1.8)),
+            ..lineTo(s * 0.44, s * 0.67)
+            ..lineTo(s * 0.73, s * 0.35),
+          _stroke(innerColor, (s * 0.155).clamp(1.2, 1.8)),
         );
       case BistreStatusShape.dash:
         canvas.drawLine(
-          Offset(s * 0.14, c.dy),
-          Offset(s * 0.86, c.dy),
-          _stroke(color, (s * 0.22).clamp(1.5, 2.4)),
+          Offset(s * 0.16, c.dy),
+          Offset(s * 0.84, c.dy),
+          _stroke(color, (s * 0.20).clamp(1.4, 2.2)),
         );
     }
   }

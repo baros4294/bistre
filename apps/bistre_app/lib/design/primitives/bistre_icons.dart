@@ -7,9 +7,11 @@ import '../controls/press_feedback.dart';
 import '../overlays/hover_hint.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
+import 'bistre_morph_icon.dart';
 import 'engraved_icon.dart';
 import 'tap_target_expander.dart';
 
+export 'bistre_morph_icon.dart';
 export 'tap_target_expander.dart';
 
 /// Bistre's offline-compiled `.vec` UI icons (`assets/icons/ui/*.vec`).
@@ -82,6 +84,7 @@ enum BistreUiIcon {
   bool get mirrorsInRtl => switch (this) {
     arrowBack || chevronStart || chevronEnd || send || wrap => true,
     volume || sidebar || reply || rewind || exportIcon => true,
+    queue || branchTree => true,
     _ => false,
   };
 
@@ -156,6 +159,7 @@ class BistreIconButton extends StatefulWidget {
     this.selected,
     this.focusNode,
     this.deferChrome = false,
+    this.morphIcon = false,
     this.activeBackgroundColor,
     this.activeBorderColor,
   }) : assert(icon != null || iconBuilder != null);
@@ -169,7 +173,7 @@ class BistreIconButton extends StatefulWidget {
   final Color? color, activeBackgroundColor, activeBorderColor;
   final bool? active, toggled, expanded, selected;
   final FocusNode? focusNode;
-  final bool deferChrome;
+  final bool deferChrome, morphIcon;
 
   @override
   State<BistreIconButton> createState() => _BistreIconButtonState();
@@ -195,6 +199,13 @@ class _BistreIconButtonState extends State<BistreIconButton> {
     }
   }
 
+  Widget _buildGlyph(Color fg) =>
+      (widget.iconBuilder?.call(fg) ??
+              (widget.morphIcon
+                  ? BistreMorphIcon(widget.icon!, size: widget.size, color: fg)
+                  : BistreIcon(widget.icon!, size: widget.size, color: fg)))
+          .centered;
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -209,10 +220,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
     if (!_chromePromoted && !isActive) {
       final baseFg = widget.color ?? theme.inkSecondary;
       final fg = enabled ? baseFg : baseFg.withValues(alpha: baseFg.a * 0.40);
-      final glyph =
-          (widget.iconBuilder?.call(fg) ??
-                  BistreIcon(widget.icon!, size: widget.size, color: fg))
-              .centered;
+      final glyph = _buildGlyph(fg);
       return TapTargetExpander(
         minSize: minTapTarget,
         child: SizedBox.square(
@@ -302,14 +310,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                     borderColor: borderColor,
                     borderWidth: focused ? 1.6 : 1.0,
                   ),
-                  child:
-                      (widget.iconBuilder?.call(fg) ??
-                              BistreIcon(
-                                widget.icon!,
-                                size: widget.size,
-                                color: fg,
-                              ))
-                          .centered,
+                  child: _buildGlyph(fg),
                 ),
               );
             },
