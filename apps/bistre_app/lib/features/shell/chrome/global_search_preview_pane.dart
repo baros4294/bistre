@@ -1,0 +1,221 @@
+import 'package:flutter/widgets.dart';
+
+import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_theme.dart';
+import '../../../l10n/bistre_localizations.dart';
+import '../../../l10n/l10n_keys.g.dart';
+import '../../chat/feed/content_direction.dart';
+import '../../chat/feed/search_highlight_spans.dart';
+import '../controller/folio_controller.dart';
+import 'global_search_hit_card.dart';
+
+/// Editorial live match preview pane rendered alongside the results list in
+/// `GlobalSearchModal` on desktop viewports.
+class GlobalSearchPreviewPane extends StatelessWidget {
+  const GlobalSearchPreviewPane({
+    super.key,
+    required this.controller,
+    required this.hit,
+    required this.use24Hour,
+    required this.reduceMotionOverride,
+    required this.onActivate,
+  });
+
+  final FolioController controller;
+  final EngineSearchHit hit;
+  final bool use24Hour;
+  final bool reduceMotionOverride;
+  final VoidCallback onActivate;
+
+  Widget _buildFullSnippet(
+    BuildContext context,
+    BistreThemeData theme,
+    String snippet,
+  ) {
+    final dir = contentDirection(snippet) ?? Directionality.of(context);
+    final ranges = GlobalSearchHitCard.safeRanges(snippet, hit.highlightRanges);
+    final base = BistreTypography.bodyProse(
+      theme.inkPrimary,
+      config: theme.typography,
+    ).copyWith(height: 1.56);
+    final Widget body;
+    if (ranges.isEmpty) {
+      body = RichText(
+        text: TextSpan(text: snippet, style: base),
+        textDirection: dir,
+        textScaler: MediaQuery.textScalerOf(context),
+      );
+    } else {
+      final hl = GlobalSearchHitCard.matchHighlightColors(theme);
+      final matchStyle = base.copyWith(
+        color: hl.ink,
+        fontWeight: FontWeight.w600,
+        backgroundColor: hl.wash,
+        decoration: theme.reducedEffects ? TextDecoration.underline : null,
+        decorationColor: theme.reducedEffects ? hl.ink : null,
+        decorationThickness: theme.reducedEffects ? 1.75 : null,
+      );
+      body = Text.rich(
+        TextSpan(
+          style: base,
+          children: buildSearchMatchSpans(
+            snippet,
+            ranges: ranges,
+            baseStyle: base,
+            matchStyleFor: (_) => matchStyle,
+          ),
+        ),
+        textDirection: dir,
+      );
+    }
+    return Stack(
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 2, 2, 2),
+          child: body,
+        ),
+        PositionedDirectional(
+          start: 0,
+          top: 2,
+          bottom: 2,
+          width: 2.5,
+          child: ColoredBox(
+            color: theme.reducedEffects
+                ? theme.borderControl
+                : theme.accentBrass,
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final title = GlobalSearchHitCard.resolveHitTitle(controller, hit, l10n);
+    final roleLabel = hit.role == 'assistant'
+        ? l10n.t(L10nKey.shellRoleAssistant)
+        : l10n.t(L10nKey.shellRoleUser);
+    final colophonTime = GlobalSearchHitCard.formatColophonTimestamp(
+      hit.createdAtMs,
+      now: controller.clock(),
+      use24Hour: use24Hour,
+      includeDateAlways: true,
+    );
+    final paneBg = theme.reducedEffects
+        ? theme.bgSurface
+        : BistreHsv.blendOver(
+            theme.bgSurface.withValues(alpha: theme.isDark ? 0.44 : 0.56),
+            theme.bgElevated,
+          );
+    return ColoredBox(
+      key: const ValueKey<String>('global_search_preview_pane'),
+      color: paneBg,
+      child: RepaintBoundary(
+        child: FolioSwitchTransition(
+          transitionKey: hit.nodeId,
+          beginOffset: const Offset(0, 0.015),
+          reduceMotionOverride: reduceMotionOverride,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(18, 14, 18, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    InkText(
+                      title,
+                      role: InkTextRole.labelStrong,
+                      color: theme.inkPrimary,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        InkText.caption(
+                          roleLabel,
+                          color: theme.accentBrass,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        if (colophonTime.isNotEmpty) ...[
+                          InkText.caption('\u00B7', color: theme.inkMuted),
+                          InkText.caption(
+                            colophonTime,
+                            key: const ValueKey<String>(
+                              'global_search_preview_colophon',
+                            ),
+                            color: theme.inkMuted,
+                            tabularFigures: true,
+                            textDirection: TextDirection.ltr,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const FolioDivider(),
+              Expanded(
+                child: ScrollEdgeFade.singleChild(
+                  fadeColor: paneBg,
+                  padding: const EdgeInsetsDirectional.fromSTEB(18, 14, 18, 14),
+                  child: _buildFullSnippet(context, theme, hit.snippet),
+                ),
+              ),
+              const FolioDivider(),
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 14, 8),
+                child: Row(
+                  children: [
+                    const Spacer(),
+                    BistreInteractive(
+                      key: const ValueKey<String>('global_search_preview_open'),
+                      semanticsLabel: '$title, $roleLabel',
+                      focusBorderRadius: BistreRadius.r6,
+                      onTap: onActivate,
+                      builder: (_, hovered, _) => DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: hovered ? theme.hoverTint : null,
+                          borderRadius: BorderRadius.circular(BistreRadius.r6),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsetsDirectional.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 6,
+                            children: [
+                              buildPaletteKeycaps(theme, 'Enter'),
+                              BistreUiIcon.chevronEnd.glyph(
+                                12,
+                                hovered ? theme.accentWax : theme.inkMuted,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

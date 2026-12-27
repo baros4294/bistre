@@ -23,6 +23,7 @@ import '../markdown/wave24_editorial_markdown_test.dart' as s25;
 import '../search/inline_find_global_test.dart' as s15;
 import '../search/search_fuzzy_test.dart' as s06;
 import '../search/wave29_editorial_search_test.dart' as s28;
+import '../search/wave49_search_typography_test.dart' as s33;
 import '../settings/settings_mcp_dirty_test.dart' as s09;
 import '../settings/settings_ota_updates_test.dart' as s08;
 import '../settings/settings_providers_status_test.dart' as s12;
@@ -30,7 +31,7 @@ import '../settings/wave17_settings_studio_vsync_test.dart' as s22;
 import '../shell/shell_lifecycle_threads_test.dart' as s07;
 import '../shell/wave16_drawer_shell_onboarding_vsync_test.dart' as s21;
 import '../shell/wave21_onboarding_redesign_test.dart' as s24;
-import '../shell/wave45_onboarding_welcome_redesign_test.dart' as s33;
+import '../shell/wave45_onboarding_welcome_redesign_test.dart' as s34;
 import 'shard_harness.dart';
 
 /// Balanced Flutter test shard 2 (9 suites, lightweight warmup first).
@@ -70,7 +71,8 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
     'chat/wave47_composer_dock_attachments_popover_test.dart',
     s32.main,
   ),
-  ShardSuite('shell/wave45_onboarding_welcome_redesign_test.dart', s33.main),
+  ShardSuite('search/wave49_search_typography_test.dart', s33.main),
+  ShardSuite('shell/wave45_onboarding_welcome_redesign_test.dart', s34.main),
 ];
 
 void main() => runShard(shard2Suites);
