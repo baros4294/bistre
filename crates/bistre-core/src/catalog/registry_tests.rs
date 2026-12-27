@@ -397,11 +397,13 @@ fn price_cache_round_trips_and_ignores_other_formats() -> Result<(), Box<dyn std
     assert_eq!(reloaded.snapshot().voice("vendor/model-a"), Some("v"));
     assert!(!reloaded.sync_due());
 
-    // Mutate only `format` on the populated valid cache so the format guard is genuinely tested.
-    let cached_text = std::fs::read_to_string(&path)?;
-    let mut cached: serde_json::Map<_, _> = serde_json::from_str(&cached_text)?;
-    cached.insert("format".to_owned(), json!(999));
-    bistre_protocol::atomic_write_bytes(&path, &serde_json::to_vec(&cached)?)?;
+    // Mutate only `format` (bytes 4..8 of the binary header) so the format guard is tested.
+    let mut cached_bytes = std::fs::read(&path)?;
+    let format_slot = cached_bytes
+        .get_mut(4..8)
+        .ok_or("cached binary payload shorter than header")?;
+    format_slot.copy_from_slice(&999u32.to_le_bytes());
+    bistre_protocol::atomic_write_bytes(&path, &cached_bytes)?;
     let other = PricingRegistry::with_cache(path);
     assert!(other.snapshot().lookup(ANY, "model-a").is_none());
     assert!(other.sync_due());

@@ -58,7 +58,6 @@ fn persist_cache(path: &Path, table: &RateTable) {
         namespaces: table.namespaces.clone(),
     };
     let written = encode_price_cache(&cache)
-        .map_err(std::io::Error::other)
         .and_then(|bytes| bistre_protocol::atomic_write_bytes(path, &bytes));
     if let Err(err) = written {
         tracing::warn!(
@@ -93,10 +92,7 @@ impl PricingRegistry {
         let cache = std::fs::read(&path)
             .map_err(|err| tracing::debug!(%err, "no price cache yet"))
             .and_then(|bytes| {
-                let text = std::str::from_utf8(&bytes).map_err(
-                    |err| tracing::debug!(%err, "price cache unreadable; rebuilt on sync"),
-                )?;
-                decode_price_cache(text).ok_or_else(|| {
+                decode_price_cache(&bytes).ok_or_else(|| {
                     tracing::debug!("price cache unreadable; rebuilt on sync");
                 })
             });
