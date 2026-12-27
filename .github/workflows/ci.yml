@@ -1285,7 +1285,7 @@ jobs:
       - name: Setup Rust toolchain, cargo cache, and cargo-nextest
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          cache-shared-key: rust-fortress-v4-${{ matrix.os }} # shared with mutants.yml, nightly-fuzz.yml, and release.yml (keep key version and Linux mold linker flags aligned)
+          cache-shared-key: rust-fortress-v4-${{ matrix.os }} # shared with release.yml (keep key version and Linux mold linker flags aligned)
           cache-workspace-crates: "true"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && matrix.shard == 1 }}
           install-tools: cargo-nextest@0.9.152
