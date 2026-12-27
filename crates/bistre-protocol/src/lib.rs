@@ -115,6 +115,8 @@ pub mod dialect;
 pub mod failpoints;
 pub mod fast_delta;
 pub use fast_delta::{FastDeltaKind, FastTextDelta, try_parse_fast_text_delta};
+pub mod json_indent;
+pub use json_indent::{indent_compact_json, indent_compact_json_bytes};
 pub mod mime_sniff;
 pub mod ota_handover;
 #[cfg(windows)]
@@ -161,20 +163,7 @@ mod search_filter;
 pub mod semver;
 mod settings;
 pub mod settings_ui;
-pub mod shell_state;
 mod snapshots;
-pub use shell_state::{
-    SHELL_STATE_SCHEMA_VERSION, SLICE_ALL, SLICE_APPEARANCE, SLICE_COMPOSER, SLICE_CONTEXT_USAGE,
-    SLICE_FEED, SLICE_HEADER, SLICE_MODAL, SLICE_MODEL_PICKER, SLICE_PANES, SLICE_SETTINGS,
-    SLICE_SIDEBAR, SLICE_SIDEBAR_LIST, SLICE_WINDOW_TITLE, SLICE_WORKSPACE, ShellAssistantInput,
-    ShellBackoff, ShellBannerState, ShellBootState, ShellChromeState, ShellCommand,
-    ShellComposerReadiness, ShellDefaultModelsInput, ShellDiagnostic, ShellDiagnosticScope,
-    ShellModelCapabilityInput, ShellPinnedNodeInput, ShellProviderInput, ShellReducer,
-    ShellRunInput, ShellSettingsInput, ShellSidebarTab, ShellSidebarView, ShellStateDelta,
-    ShellStateSnapshot, ShellThreadInput, decode_shell_command, decode_shell_state_delta,
-    decode_shell_state_snapshot, encode_shell_command, encode_shell_state_delta,
-    encode_shell_state_snapshot, extract_diagnostic_fields,
-};
 pub mod speculative_edit;
 pub use speculative_edit::{
     CapturedSnapshot, DEFAULT_VERIFY_TIMEOUT_SECS, MAX_SPECULATIVE_OPERATIONS,

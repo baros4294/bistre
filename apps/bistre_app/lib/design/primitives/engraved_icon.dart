@@ -48,6 +48,44 @@ class EngravedIcon extends StatefulWidget {
   /// Releases cached exact-DPR tinted icon textures (called on idle or OS memory pressure).
   static void clearRasterCache() => _VectorPicturePainter.clearRasterCache();
 
+  /// Returns a previously loaded `.vec` [PictureInfo] synchronously if cached.
+  static PictureInfo? cachedPicture(String assetPath) =>
+      _EngravedIconState._pictureCache[assetPath];
+
+  /// Loads and caches a `.vec` [PictureInfo] for direct `RenderBox` canvas painting.
+  static Future<PictureInfo?> loadPicture(
+    String assetPath, [
+    BuildContext? context,
+  ]) => _EngravedIconState.loadPicture(assetPath, context);
+
+  /// Paints a loaded `.vec` [PictureInfo] into [rect] using the exact-DPR raster cache.
+  static void paintPicture(
+    Canvas canvas,
+    Rect rect, {
+    required String assetPath,
+    required PictureInfo pictureInfo,
+    required double devicePixelRatio,
+    Color? color,
+    bool flipX = false,
+  }) {
+    if (!rect.isFinite || rect.isEmpty) return;
+    canvas.save();
+    if (flipX) {
+      canvas
+        ..translate(rect.right, rect.top)
+        ..scale(-1.0, 1.0);
+    } else {
+      canvas.translate(rect.left, rect.top);
+    }
+    _VectorPicturePainter(
+      assetPath: assetPath,
+      pictureInfo: pictureInfo,
+      devicePixelRatio: devicePixelRatio,
+      color: color,
+    ).paint(canvas, rect.size);
+    canvas.restore();
+  }
+
   @visibleForTesting
   static int get rasterCacheLengthForTest =>
       _VectorPicturePainter.rasterCacheLength;
@@ -81,6 +119,31 @@ class _EngravedIconState extends State<EngravedIcon> {
       SchedulerBinding.instance.addPostFrameCallback(
         (_) => info.picture.dispose(),
       );
+    }
+  }
+
+  static Future<PictureInfo?> loadPicture(
+    String path, [
+    BuildContext? context,
+  ]) async {
+    final cached = _pictureCache.remove(path);
+    if (cached != null) {
+      _pictureCache[path] = cached;
+      return cached;
+    }
+    try {
+      return await _inFlight.putIfAbsent(path, () async {
+        try {
+          final loaded = await vg.loadPicture(AssetBytesLoader(path), context);
+          _putPicture(path, loaded);
+          return loaded;
+        } finally {
+          final _ = _inFlight.remove(path);
+        }
+      });
+    } on Object {
+      final _ = _inFlight.remove(path);
+      return null;
     }
   }
 
@@ -244,7 +307,12 @@ class _VectorPicturePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final srcSize = pictureInfo.size;
-    if (srcSize.width <= 0 || srcSize.height <= 0 || size.isEmpty) return;
+    if (!size.isFinite ||
+        size.isEmpty ||
+        srcSize.width <= 0 ||
+        srcSize.height <= 0) {
+      return;
+    }
 
     final fitted = applyBoxFit(BoxFit.contain, srcSize, size);
     final dst = fitted.destination;
@@ -255,10 +323,10 @@ class _VectorPicturePainter extends CustomPainter {
       // Exact-DPR raster mask + single-pass SrcIn fragment tint: zero `canvas.saveLayer`
       // offscreen passes on Impeller/Skia while keeping 1:1 native physical pixel crispness.
       final dpr = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
-      // 2x supersample small UI icons (< 32 physical px) and pixel-snap coordinates so
-      // fine strokes stay crisp instead of bilinearly blurring on 1x/1.25x displays.
+      // 2x supersample UI icons (< 48 physical px) and pixel-snap coordinates so
+      // fine 1.75 px optical strokes stay razor-sharp across 1x/1.5x/2x/3x displays.
       final targetPx = dst.width * dpr;
-      final scaleMul = targetPx < 32.0 ? 2.0 : 1.0;
+      final scaleMul = targetPx < 48.0 ? 2.0 : 1.0;
       final widthPx = (dst.width * dpr * scaleMul).round().clamp(1, 512);
       final heightPx = (dst.height * dpr * scaleMul).round().clamp(1, 512);
       final mask = _rasterizeForDpr(assetPath, pictureInfo, widthPx, heightPx);

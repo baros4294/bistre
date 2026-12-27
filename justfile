@@ -63,7 +63,7 @@ test-tools:
 test-goldens:
     cd apps/bistre_app && BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
 
-# Capture, encode, and audit deterministic 1080p60 lossless H.264 MP4 walkthroughs and hero PNGs.
+# Capture, encode, and audit deterministic 1080p60 H.264 MP4 walkthroughs and hero PNGs.
 demo-mp4 *flags:
     cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub test/demo_capture.dart
     python3 tools/assemble_demo_mp4.py {{ if flags == "" { "--all" } else { flags } }}

@@ -33,6 +33,7 @@ use crate::tools::secret_paths::{normalize_rel_display, verify_no_reparse_ancest
 use crate::tools::{ReadLedger, ToolExecutionOutput};
 
 /// Canonical JSON schema for the `speculative_edit` built-in tool.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn speculative_edit_schema() -> Value {
     crate::tools::dispatch::parse_schema(
         r#"{"name":"speculative_edit","description":"Apply multi-file edits with pre-edit checkpoints, run explicit verify commands, and auto-rollback on failure.","parameters":{"type":"object","properties":{"operations":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["edit","write","delete"]},"path":{"type":"string"},"target":{"type":"string"},"replacement":{"type":"string"},"replace_all":{"type":"boolean"},"content":{"type":"string"}},"required":["op","path"]}},"verify":{"type":"array","items":{"type":"object","properties":{"command":{"type":"string"},"label":{"type":"string"},"timeout_secs":{"type":"integer"}},"required":["command"]}}},"required":["operations","verify"]}}"#,

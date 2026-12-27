@@ -1,5 +1,6 @@
 import 'dart:async' show unawaited;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/display_frame.dart';
@@ -8,6 +9,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../platform/desktop_host.dart';
+import '../../shell/controller/live_turn_notifier.dart' show LiveTurn;
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import '../timeline/tool_timeline_view.dart' show ToolDiffViewer;
 import 'markdown_code_card.dart';
@@ -38,6 +40,7 @@ class MarkdownFolioView extends StatefulWidget {
     this.streamRope,
     this.streamId,
     this.streamVersion = 0,
+    this.liveTurnListenable,
   });
 
   final String markdown;
@@ -51,6 +54,7 @@ class MarkdownFolioView extends StatefulWidget {
   final LiveTextRope? streamRope;
   final Object? streamId;
   final int streamVersion;
+  final ValueListenable<LiveTurn?>? liveTurnListenable;
 
   static const int kMaxCacheBytes = MarkdownFrameCache.kMaxCacheBytes;
 
@@ -115,6 +119,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
         streamRope: widget.streamRope,
         streamId: widget.streamId,
         streamVersion: widget.streamVersion,
+        liveTurnListenable: widget.liveTurnListenable,
         baseStyle: baseStyle,
         gap: gap,
         compact: widget.compact,

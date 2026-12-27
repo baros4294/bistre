@@ -15,6 +15,7 @@ import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
+import 'package:bistre_app/features/chat/markdown/streaming_code_block_view.dart';
 import 'package:bistre_app/features/chat/markdown/streaming_markdown_tracker.dart';
 import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
 import 'package:bistre_app/features/chat/overlays/floating_voice_pill.dart';
@@ -587,13 +588,13 @@ void main() {
             buildStreamView(rope, isStreaming: true, version: version),
           );
           if (!sawOpenRopeFence && rope.length > intro.length + 1200) {
-            final card = tester.widget<FencedCodeCard>(
-              find.byType(FencedCodeCard),
+            final view = tester.widget<StreamingCodeBlockView>(
+              find.byType(StreamingCodeBlockView),
             );
-            expect(card.sourceRope, isNotNull);
-            expect(card.codeStart, greaterThan(0));
-            expect(card.codeEnd, rope.length);
-            expect(card.isOpen, isTrue);
+            expect(view.sourceRope, isNotNull);
+            expect(view.codeStart, greaterThan(0));
+            expect(view.codeEnd, rope.length);
+            expect(find.byType(FencedCodeCard), findsNothing);
             sawOpenRopeFence = true;
           }
         }
