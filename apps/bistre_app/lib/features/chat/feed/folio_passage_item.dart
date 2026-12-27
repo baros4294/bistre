@@ -525,7 +525,11 @@ class _PassageItemState extends State<PassageItem>
       'input': usage.inputTokens,
       'output': usage.outputTokens,
       'cost': usage.costMicros > 0
-          ? formatMicrosUsd(usage.costMicros, showSubCent: true)
+          ? formatMicrosUsd(
+              usage.costMicros,
+              showSubCent: true,
+              isolateLtr: l10n.textDirection == TextDirection.rtl,
+            )
           : '',
     };
     final hasCost = usage.costMicros > 0;

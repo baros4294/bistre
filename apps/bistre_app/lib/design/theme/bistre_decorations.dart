@@ -108,21 +108,27 @@ List<BoxShadow> folioCardShadows(BistreThemeData theme) {
   ];
 }
 
-/// Opaque pressed/hovered fill for primary controls meeting WCAG >= 4.5:1 (W3C G18).
+/// Opaque pressed/hovered fill for primary controls meeting WCAG >= [minRatio] (W3C G18).
 Color opaqueStateFill(
   Color fill, {
   required Color onFill,
   double amount = 0.14,
-}) => BistreAccentOption.opaqueStateFill(fill, onFill: onFill, amount: amount);
+  double minRatio = 4.5,
+}) => BistreAccentOption.opaqueStateFill(
+  fill,
+  onFill: onFill,
+  amount: amount,
+  minRatio: minRatio,
+);
 
-/// 2 px `accentBrass` keyboard focus border for menu/dropdown items (transparent when unfocused).
-Border menuFocusBorder(BistreThemeData theme, {required bool focused}) =>
-    Border.all(
-      color: focused
-          ? theme.accentBrass
-          : theme.accentBrass.withValues(alpha: 0),
-      width: 2,
-    );
+/// 2 px keyboard focus border for menu/dropdown items (`borderControl` in High Contrast).
+Border menuFocusBorder(BistreThemeData theme, {required bool focused}) {
+  final ring = theme.reducedEffects ? theme.borderControl : theme.accentBrass;
+  return Border.all(
+    color: focused ? ring : ring.withValues(alpha: 0),
+    width: 2,
+  );
+}
 
 /// Single-source responsive layout contract across all OS targets.
 abstract final class BistreBreakpoints {

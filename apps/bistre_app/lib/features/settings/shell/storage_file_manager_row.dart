@@ -111,9 +111,9 @@ class StorageFileManagerRow extends StatelessWidget {
         onPressed: () => controller.otaStorageController.refreshStorageFiles(),
       ),
       bottom: files.isEmpty
-          ? InkText.caption(
-              l10n.t(L10nKey.settingsStorageFilesEmpty),
-              color: theme.inkMuted,
+          ? FolioEmptyState.compact(
+              icon: BistreUiIcon.folder,
+              title: l10n.t(L10nKey.settingsStorageFilesEmpty),
             )
           : SizedBox(
               height: (files.length * 48.0 * textScaleOf(context)).clamp(

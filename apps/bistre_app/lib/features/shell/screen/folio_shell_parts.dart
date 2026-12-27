@@ -446,7 +446,114 @@ Widget buildShellChatColumn({
   ),
 );
 
-/// Top shell banner stack: persistent safe-mode banner, crash report banner, and OTA update banner.
+/// Editorial connectivity banner rendering offline and reconnecting states
+/// with live VSYNC pulse, hairline activity sweep, tabular countdown, and manual reconnect.
+class FolioConnectivityBanner extends StatefulWidget {
+  const FolioConnectivityBanner({
+    super.key,
+    required this.phase,
+    required this.onReconnect,
+    this.retryAt,
+    this.changedAt,
+    this.attempt = 0,
+    this.reduceMotionOverride = false,
+  });
+
+  final ConnectivityPhase phase;
+  final VoidCallback onReconnect;
+  final DateTime? retryAt, changedAt;
+  final int attempt;
+  final bool reduceMotionOverride;
+
+  @override
+  State<FolioConnectivityBanner> createState() =>
+      _FolioConnectivityBannerState();
+}
+
+class _FolioConnectivityBannerState extends State<FolioConnectivityBanner> {
+  Timer? _ticker;
+  int _secondsLeft = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncTicker();
+  }
+
+  @override
+  void didUpdateWidget(covariant FolioConnectivityBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.phase != widget.phase ||
+        oldWidget.retryAt != widget.retryAt) {
+      _syncTicker();
+    }
+  }
+
+  void _syncTicker() {
+    _ticker?.cancel();
+    _ticker = null;
+    if (widget.phase != ConnectivityPhase.reconnecting ||
+        widget.retryAt == null) {
+      _secondsLeft = 0;
+      return;
+    }
+    final ms = widget.retryAt!.difference(DateTime.now()).inMilliseconds;
+    _secondsLeft = ms <= 0 ? 0 : (ms + 999) ~/ 1000;
+    if (_secondsLeft <= 0) return;
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _secondsLeft = _secondsLeft > 0 ? _secondsLeft - 1 : 0);
+      if (_secondsLeft == 0) _ticker?.cancel();
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final visible = widget.phase != ConnectivityPhase.connected;
+    final isReconnecting = widget.phase == ConnectivityPhase.reconnecting;
+    final message = isReconnecting
+        ? (_secondsLeft > 0
+              ? l10n.t(
+                  widget.attempt > 0
+                      ? L10nKey.chatBackoffNoticeAttempt
+                      : L10nKey.chatBackoffNotice,
+                  {
+                    'duration': l10n.formatDuration(_secondsLeft * 1000),
+                    if (widget.attempt > 0) 'attempt': widget.attempt,
+                  },
+                )
+              : l10n.t(L10nKey.chatFixReconnect))
+        : l10n.resolveDiagnosticText('diag.daemon.disconnected');
+    final stamp = widget.changedAt != null
+        ? formatFolioTimestamp(context, widget.changedAt!)
+        : null;
+    return FolioTopBanner(
+      visible: visible,
+      icon: BistreUiIcon.refresh,
+      accentColor: isReconnecting ? theme.statusWarn : theme.statusErr,
+      livePulse: isReconnecting,
+      message: message,
+      timestamp: stamp,
+      actionLabel: l10n.t(L10nKey.chatFixReconnect),
+      actionPrimary: !isReconnecting,
+      actionEnabled: !isReconnecting,
+      onAction: widget.onReconnect,
+      progress: isReconnecting ? -1.0 : null,
+      bottomGap: 8.0,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+  }
+}
+
+/// Top shell banner stack: connectivity banner, safe-mode banner, crash report banner, and OTA update banner.
 Widget buildFolioShellBanners(
   BistreThemeData theme,
   BistreLocalizationController l10n,
@@ -454,7 +561,19 @@ Widget buildFolioShellBanners(
 ) {
   final hasCrash = ctrl.pendingCrashReport != null;
   final inSafeMode = ctrl.safeMode;
+  final connPhase = ctrl.connectivityPhase;
+  final hasConnectivityBanner = connPhase != ConnectivityPhase.connected;
   return bistreColumn([
+    FolioConnectivityBanner(
+      key: const Key('shell.connectivity_banner'),
+      phase: connPhase,
+      retryAt: ctrl.session.reconnectRetryAt,
+      changedAt: ctrl.session.connectivityChangedAt,
+      attempt: ctrl.session.reconnectAttempt,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      onReconnect: () =>
+          unawaited(ctrl.engineEventController.reconnectEventStream()),
+    ),
     FolioTopBanner(
       key: const Key('shell.safe_mode_banner'),
       visible: inSafeMode,
@@ -470,13 +589,19 @@ Widget buildFolioShellBanners(
     FolioTopBanner(
       visible: hasCrash,
       icon: BistreUiIcon.info,
+      accentColor: theme.statusErr,
       message: l10n.t(L10nKey.shellCrashBanner),
       actionLabel: l10n.t(L10nKey.shellCrashCopy),
       onAction: () => unawaited(ctrl.copyCrashReport()),
       dismissLabel: l10n.t(L10nKey.shellDismiss),
       onDismiss: ctrl.dismissCrashReport,
       bottomGap: 10.0,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
     ),
-    _buildUpdateTopBanner(l10n, ctrl, suppressed: hasCrash || inSafeMode),
+    _buildUpdateTopBanner(
+      l10n,
+      ctrl,
+      suppressed: hasCrash || inSafeMode || hasConnectivityBanner,
+    ),
   ]);
 }
