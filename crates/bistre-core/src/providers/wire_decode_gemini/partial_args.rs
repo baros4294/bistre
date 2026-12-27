@@ -1,7 +1,13 @@
 //! `JSONPath` parsing, slot descent, and partial argument patching for Gemini tool calls.
 
+use std::borrow::Cow;
+
+use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::Value;
 use serde_json::value::RawValue;
+
+use super::super::wire_stream::GeminiPartialCallAcc;
 
 const MAX_GEMINI_PARTIAL_PATH_STEPS: usize = 32;
 const MAX_GEMINI_PARTIAL_ARRAY_INDEX: usize = 256;
@@ -13,8 +19,40 @@ enum JsonPathStep<'a> {
 
 enum PartialLeafValue<'a> {
     Str(&'a str),
-    Val(&'a Value),
+    Number(serde_json::Number),
+    Bool(bool),
     Null,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum GeminiPartialArgsWire<'a> {
+    #[serde(borrow)]
+    Entries(Vec<GeminiPartialEntryWire<'a>>),
+    Map(serde_json::Map<String, Value>),
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct GeminiPartialEntryWire<'a> {
+    #[serde(rename = "jsonPath", alias = "json_path", borrow)]
+    json_path: Option<Cow<'a, str>>,
+    #[serde(rename = "stringValue", alias = "string_value", borrow)]
+    string_value: Option<Cow<'a, str>>,
+    #[serde(rename = "numberValue", alias = "number_value")]
+    number_value: Option<serde_json::Number>,
+    #[serde(rename = "boolValue", alias = "bool_value")]
+    bool_value: Option<bool>,
+    #[serde(
+        rename = "nullValue",
+        alias = "null_value",
+        deserialize_with = "deserialize_present"
+    )]
+    null_value: bool,
+}
+
+fn deserialize_present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    IgnoredAny::deserialize(d).map(|_| true)
 }
 
 fn parse_bracket_index(after_open: &str) -> Option<(usize, &str)> {
@@ -95,23 +133,22 @@ fn descend_partial_slot<'a>(cur: &'a mut Value, step: &JsonPathStep<'_>) -> Opti
     }
 }
 
-pub(crate) fn apply_gemini_partial_entry(obj: &mut serde_json::Map<String, Value>, entry: &Value) {
-    let field = |a, b| entry.get(a).or_else(|| entry.get(b));
-    let leaf = if let Some(s) = field("stringValue", "string_value").and_then(Value::as_str) {
+fn apply_gemini_partial_entry_wire(
+    obj: &mut serde_json::Map<String, Value>,
+    entry: GeminiPartialEntryWire<'_>,
+) {
+    let leaf = if let Some(s) = entry.string_value.as_deref() {
         PartialLeafValue::Str(s)
-    } else if let Some(v) =
-        field("numberValue", "number_value").or_else(|| field("boolValue", "bool_value"))
-    {
-        PartialLeafValue::Val(v)
-    } else if field("nullValue", "null_value").is_some() {
+    } else if let Some(n) = entry.number_value {
+        PartialLeafValue::Number(n)
+    } else if let Some(b) = entry.bool_value {
+        PartialLeafValue::Bool(b)
+    } else if entry.null_value {
         PartialLeafValue::Null
     } else {
         return;
     };
-    let raw = field("jsonPath", "json_path")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("");
+    let raw = entry.json_path.as_deref().unwrap_or("");
     let Some(steps) = parse_gemini_json_path(raw) else {
         return;
     };
@@ -127,30 +164,51 @@ pub(crate) fn apply_gemini_partial_entry(obj: &mut serde_json::Map<String, Value
     }
     match leaf {
         PartialLeafValue::Str(s) => {
-            let prev = slot.as_str().unwrap_or("");
-            *slot = Value::String(format!("{prev}{s}"));
+            if let Value::String(existing) = slot {
+                existing.push_str(s);
+            } else {
+                *slot = Value::String(s.to_owned());
+            }
         }
-        PartialLeafValue::Val(v) => *slot = v.clone(),
+        PartialLeafValue::Number(n) => *slot = Value::Number(n),
+        PartialLeafValue::Bool(b) => *slot = Value::Bool(b),
         PartialLeafValue::Null => *slot = Value::Null,
     }
 }
 
-pub(super) fn merge_gemini_partial_args(target: &mut String, partial_args_raw: &RawValue) {
-    let Ok(partial_args) = serde_json::from_str::<Value>(partial_args_raw.get()) else {
+#[cfg(test)]
+pub(crate) fn apply_gemini_partial_entry(obj: &mut serde_json::Map<String, Value>, entry: &Value) {
+    let raw = entry.to_string();
+    if let Ok(wire) = serde_json::from_str::<GeminiPartialEntryWire<'_>>(&raw) {
+        apply_gemini_partial_entry_wire(obj, wire);
+    }
+}
+
+pub(super) fn merge_gemini_partial_args(
+    acc: &mut GeminiPartialCallAcc,
+    partial_args_raw: &RawValue,
+) {
+    let Ok(partial_args) =
+        serde_json::from_str::<GeminiPartialArgsWire<'_>>(partial_args_raw.get())
+    else {
         return;
     };
-    let mut obj = crate::ok_opt(serde_json::from_str::<serde_json::Map<String, Value>>(
-        target,
-    ))
-    .unwrap_or_default();
-    if let Some(items) = partial_args.as_array() {
-        for entry in items {
-            apply_gemini_partial_entry(&mut obj, entry);
+    if let Some(raw) = acc.raw_arguments.take()
+        && let Ok(GeminiPartialArgsWire::Map(seed)) =
+            serde_json::from_str::<GeminiPartialArgsWire<'_>>(&raw)
+    {
+        acc.args_map = seed;
+    }
+    match partial_args {
+        GeminiPartialArgsWire::Entries(items) => {
+            for entry in items {
+                apply_gemini_partial_entry_wire(&mut acc.args_map, entry);
+            }
         }
-    } else if let Some(map) = partial_args.as_object() {
-        for (k, v) in map {
-            obj.insert(k.clone(), v.clone());
+        GeminiPartialArgsWire::Map(map) => {
+            for (k, v) in map {
+                acc.args_map.insert(k, v);
+            }
         }
     }
-    *target = Value::Object(obj).to_string();
 }
