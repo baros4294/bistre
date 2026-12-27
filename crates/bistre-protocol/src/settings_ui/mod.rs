@@ -1,6 +1,7 @@
 //! Pure, storage-independent schema-driven settings projection, mutation, and slash-verb parser.
 
 pub mod binary;
+mod binary_records;
 pub mod mutation;
 mod mutation_extra;
 pub mod project;
@@ -8,6 +9,7 @@ mod project_extra;
 mod project_safety;
 pub mod schema;
 mod schema_de;
+mod schema_keys;
 #[cfg(test)]
 mod schema_tests;
 

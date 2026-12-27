@@ -2,11 +2,10 @@
 //! [`SettingMutationResult`]. Eliminates UI-isolate JSON decoding for settings.
 
 use crate::binary_ipc::{BinReader, BinWriter, MAX_BINARY_ARRAY_ITEMS};
-use crate::{
-    AppSettings, BistreError, BistreResult, DiagnosticKey, MoneyMicros, TrustPreset,
-    UnattendedPolicy,
-};
+use crate::{BistreError, BistreResult, DiagnosticKey};
 
+use super::binary_records::{read_app_settings, write_app_settings};
+pub(crate) use super::binary_records::{read_ui_prefs, write_ui_prefs};
 use super::{
     ChoicePresentation, ControlChoice, ControlSpec, SettingId, SettingMutationResult,
     SettingPlatform, SettingRow, SettingSection, SettingTabId, SettingsProjection, UiPrefsRecord,
@@ -14,26 +13,11 @@ use super::{
 
 const BIN_WIRE_VERSION: u8 = 1;
 
-const CUSTOM_THEME_KEYS: &[&str] = &[
-    "bgCanvas",
-    "bgSurface",
-    "bgElevated",
-    "inkPrimary",
-    "inkSecondary",
-    "inkMuted",
-    "accentWax",
-    "accentBrass",
-    "borderHairline",
-    "statusOk",
-    "statusWarn",
-    "statusErr",
-];
-
 fn decode_err() -> BistreError {
     BistreError::with_detail(DiagnosticKey::InvalidInput, "settings_projection_bin")
 }
 
-fn read_len(r: &mut BinReader<'_>) -> BistreResult<usize> {
+pub(super) fn read_len(r: &mut BinReader<'_>) -> BistreResult<usize> {
     let n = usize::try_from(r.read_u32()?).map_err(|_| decode_err())?;
     if n > MAX_BINARY_ARRAY_ITEMS {
         return Err(decode_err());
@@ -41,20 +25,10 @@ fn read_len(r: &mut BinReader<'_>) -> BistreResult<usize> {
     Ok(n)
 }
 
-fn write_len(w: &mut BinWriter<'_>, len: usize) -> BistreResult<()> {
+pub(super) fn write_len(w: &mut BinWriter<'_>, len: usize) -> BistreResult<()> {
     let n = u32::try_from(len).map_err(|_| decode_err())?;
     w.write_u32(n);
     Ok(())
-}
-
-fn setting_id_str(id: SettingId) -> BistreResult<String> {
-    let raw = serde_json::to_string(&id).map_err(|_| decode_err())?;
-    Ok(raw.trim_matches('"').to_owned())
-}
-
-fn setting_id_from_str(s: &str) -> SettingId {
-    let quoted = format!("\"{s}\"");
-    serde_json::from_str(&quoted).unwrap_or(SettingId::Unknown)
 }
 
 const fn tab_to_u8(t: SettingTabId) -> u8 {
@@ -121,7 +95,7 @@ const fn pres_from_u8(v: u8) -> ChoicePresentation {
     }
 }
 
-fn write_opt_i64(w: &mut BinWriter<'_>, v: Option<i64>) {
+pub(super) fn write_opt_i64(w: &mut BinWriter<'_>, v: Option<i64>) {
     match v {
         Some(n) => {
             w.write_u8(1);
@@ -131,7 +105,7 @@ fn write_opt_i64(w: &mut BinWriter<'_>, v: Option<i64>) {
     }
 }
 
-fn read_opt_i64(r: &mut BinReader<'_>) -> BistreResult<Option<i64>> {
+pub(super) fn read_opt_i64(r: &mut BinReader<'_>) -> BistreResult<Option<i64>> {
     match r.read_u8()? {
         0 => Ok(None),
         1 => Ok(Some(r.read_i64()?)),
@@ -276,7 +250,7 @@ fn write_projection_body(w: &mut BinWriter<'_>, proj: &SettingsProjection) -> Bi
         w.write_str(&sec.title_key)?;
         write_len(w, sec.rows.len())?;
         for row in &sec.rows {
-            w.write_str(&setting_id_str(row.id)?)?;
+            w.write_str(row.id.as_str())?;
             w.write_str(&row.anchor_key)?;
             w.write_u8(tab_to_u8(row.tab));
             w.write_str(&row.section_id)?;
@@ -302,7 +276,7 @@ fn read_projection_body(r: &mut BinReader<'_>) -> BistreResult<SettingsProjectio
         let mut rows = Vec::with_capacity(row_len.min(64));
         for _ in 0..row_len {
             rows.push(SettingRow {
-                id: setting_id_from_str(r.read_str()?),
+                id: SettingId::from_str_key(r.read_str()?),
                 anchor_key: r.read_string()?,
                 tab: tab_from_u8(r.read_u8()?),
                 section_id: r.read_string()?,
@@ -324,227 +298,6 @@ fn read_projection_body(r: &mut BinReader<'_>) -> BistreResult<SettingsProjectio
         schema_version,
         sections,
     })
-}
-
-fn write_app_settings(w: &mut BinWriter<'_>, s: &AppSettings) -> BistreResult<()> {
-    w.write_str(&s.theme)?;
-    w.write_str(&s.locale)?;
-    w.write_str(s.trust_preset.as_str())?;
-    write_opt_i64(w, s.wallet_daily_ceiling_micros.map(MoneyMicros::as_micros));
-    w.write_bool(s.provider_stateless_default);
-    w.write_u32(s.font_size_px);
-    w.write_u32(s.line_height_bps);
-    w.write_u32(s.reading_width_px);
-    w.write_str(&s.prose_font_family)?;
-    w.write_str(&s.prose_font_path)?;
-    w.write_str(&s.mono_font_family)?;
-    w.write_str(&s.mono_font_path)?;
-    w.write_str(&s.accent_preset)?;
-    w.write_str(&s.custom_accent_hex)?;
-    w.write_bool(s.sidebar_open);
-    w.write_bool(s.send_on_enter);
-    w.write_bool(s.reduce_motion_override);
-    w.write_bool(s.show_token_metrics);
-    w.write_str(&s.active_provider_id)?;
-    w.write_str(&s.active_model_id)?;
-    w.write_str(&s.ota_feed_url)?;
-    w.write_str(&s.ota_channel)?;
-    w.write_bool(s.ota_auto_check);
-    w.write_str(&s.window_bounds_json)?;
-    w.write_str(&s.custom_shortcuts_json)?;
-    w.write_bool(s.keep_awake_while_running);
-    w.write_bool(s.windows_keep_awake_on_battery);
-    w.write_bool(s.daemon_keep_alive_when_active);
-    w.write_str(s.unattended_policy.as_str())?;
-    w.write_str(&s.reasoning_effort)?;
-    w.write_bool(s.termux_bridge_enabled);
-    w.write_str(&s.code_wrap_mode)?;
-    w.write_bool(s.pricing_auto_refresh);
-    w.write_str(&s.user_display_name)?;
-    w.write_u8(s.auto_compact_at_percent);
-    w.write_bool(s.persistent_mode);
-    w.write_str(&s.user_avatar_path)?;
-    w.write_bool(s.android_keep_ready);
-    write_len(w, s.disabled_thinking_levels.len())?;
-    for lvl in &s.disabled_thinking_levels {
-        w.write_str(lvl)?;
-    }
-    w.write_str(&s.prompt_presets_json)?;
-    w.write_bool(s.mask_window_title_and_notifications);
-    Ok(())
-}
-
-fn read_app_settings(r: &mut BinReader<'_>) -> BistreResult<AppSettings> {
-    let theme = r.read_string()?;
-    let locale = r.read_string()?;
-    let trust_preset = TrustPreset::parse(r.read_str()?);
-    let wallet_daily_ceiling_micros = read_opt_i64(r)?.map(MoneyMicros::from_micros);
-    let provider_stateless_default = r.read_bool()?;
-    let font_size_px = r.read_u32()?;
-    let line_height_bps = r.read_u32()?;
-    let reading_width_px = r.read_u32()?;
-    let prose_font_family = r.read_string()?;
-    let prose_font_path = r.read_string()?;
-    let mono_font_family = r.read_string()?;
-    let mono_font_path = r.read_string()?;
-    let accent_preset = r.read_string()?;
-    let custom_accent_hex = r.read_string()?;
-    let sidebar_open = r.read_bool()?;
-    let send_on_enter = r.read_bool()?;
-    let reduce_motion_override = r.read_bool()?;
-    let show_token_metrics = r.read_bool()?;
-    let active_provider_id = r.read_string()?;
-    let active_model_id = r.read_string()?;
-    let ota_feed_url = r.read_string()?;
-    let ota_channel = r.read_string()?;
-    let ota_auto_check = r.read_bool()?;
-    let window_bounds_json = r.read_string()?;
-    let custom_shortcuts_json = r.read_string()?;
-    let keep_awake_while_running = r.read_bool()?;
-    let windows_keep_awake_on_battery = r.read_bool()?;
-    let daemon_keep_alive_when_active = r.read_bool()?;
-    let unattended_policy = UnattendedPolicy::parse(r.read_str()?);
-    let reasoning_effort = r.read_string()?;
-    let termux_bridge_enabled = r.read_bool()?;
-    let code_wrap_mode = r.read_string()?;
-    let pricing_auto_refresh = r.read_bool()?;
-    let user_display_name = r.read_string()?;
-    let auto_compact_at_percent = r.read_u8()?;
-    let persistent_mode = r.read_bool()?;
-    let user_avatar_path = r.read_string()?;
-    let android_keep_ready = r.read_bool()?;
-    let n = read_len(r)?;
-    let mut disabled_thinking_levels = Vec::with_capacity(n.min(16));
-    for _ in 0..n {
-        disabled_thinking_levels.push(r.read_string()?);
-    }
-    let prompt_presets_json = r.read_string()?;
-    let mask_window_title_and_notifications = r.read_bool()?;
-    Ok(AppSettings {
-        theme,
-        locale,
-        trust_preset,
-        wallet_daily_ceiling_micros,
-        provider_stateless_default,
-        font_size_px,
-        line_height_bps,
-        reading_width_px,
-        prose_font_family,
-        prose_font_path,
-        mono_font_family,
-        mono_font_path,
-        accent_preset,
-        custom_accent_hex,
-        sidebar_open,
-        send_on_enter,
-        reduce_motion_override,
-        show_token_metrics,
-        active_provider_id,
-        active_model_id,
-        ota_feed_url,
-        ota_channel,
-        ota_auto_check,
-        window_bounds_json,
-        custom_shortcuts_json,
-        keep_awake_while_running,
-        windows_keep_awake_on_battery,
-        daemon_keep_alive_when_active,
-        unattended_policy,
-        reasoning_effort,
-        termux_bridge_enabled,
-        code_wrap_mode,
-        pricing_auto_refresh,
-        user_display_name,
-        auto_compact_at_percent,
-        persistent_mode,
-        user_avatar_path,
-        android_keep_ready,
-        disabled_thinking_levels,
-        prompt_presets_json,
-        mask_window_title_and_notifications,
-    })
-}
-
-pub(crate) fn write_ui_prefs(w: &mut BinWriter<'_>, u: &UiPrefsRecord) -> BistreResult<()> {
-    w.write_str(&u.chat_density)?;
-    w.write_str(&u.message_nav_visibility)?;
-    w.write_bool(u.show_user_avatar);
-    w.write_bool(u.render_user_markdown);
-    w.write_bool(u.render_math_formulas);
-    w.write_bool(u.auto_collapse_code_blocks);
-    w.write_bool(u.auto_collapse_thinking);
-    w.write_bool(u.collapse_long_messages);
-    w.write_bool(u.confirm_before_deleting_chat);
-    w.write_bool(u.confirm_before_regenerating);
-    w.write_str(&u.code_syntax_theme_light)?;
-    w.write_str(&u.code_syntax_theme_dark)?;
-    w.write_bool(u.desktop_notify_on_complete);
-    w.write_bool(u.desktop_notify_on_approval);
-    w.write_bool(u.desktop_notify_on_failure);
-    w.write_bool(u.desktop_notify_sound);
-    w.write_bool(u.run_on_startup);
-    w.write_bool(u.system_tray_enabled);
-    w.write_bool(u.computer_use_enabled);
-    w.write_bool(u.new_chat_on_launch);
-    w.write_bool(u.new_chat_on_assistant_switch);
-    w.write_bool(u.new_chat_after_delete);
-    w.write_bool(u.follow_while_streaming);
-    let ct = u.extra.get("customTheme").and_then(|v| v.as_object());
-    for &key in CUSTOM_THEME_KEYS {
-        let val = ct.and_then(|m| m.get(key)).and_then(|v| v.as_str());
-        w.write_opt_str(val)?;
-    }
-    let auto_contrast = ct
-        .and_then(|m| m.get("autoContrast"))
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(true);
-    w.write_bool(auto_contrast);
-    Ok(())
-}
-
-pub(crate) fn read_ui_prefs(r: &mut BinReader<'_>) -> BistreResult<UiPrefsRecord> {
-    let mut rec = UiPrefsRecord {
-        chat_density: r.read_string()?,
-        message_nav_visibility: r.read_string()?,
-        show_user_avatar: r.read_bool()?,
-        render_user_markdown: r.read_bool()?,
-        render_math_formulas: r.read_bool()?,
-        auto_collapse_code_blocks: r.read_bool()?,
-        auto_collapse_thinking: r.read_bool()?,
-        collapse_long_messages: r.read_bool()?,
-        confirm_before_deleting_chat: r.read_bool()?,
-        confirm_before_regenerating: r.read_bool()?,
-        code_syntax_theme_light: r.read_string()?,
-        code_syntax_theme_dark: r.read_string()?,
-        desktop_notify_on_complete: r.read_bool()?,
-        desktop_notify_on_approval: r.read_bool()?,
-        desktop_notify_on_failure: r.read_bool()?,
-        desktop_notify_sound: r.read_bool()?,
-        run_on_startup: r.read_bool()?,
-        system_tray_enabled: r.read_bool()?,
-        computer_use_enabled: r.read_bool()?,
-        new_chat_on_launch: r.read_bool()?,
-        new_chat_on_assistant_switch: r.read_bool()?,
-        new_chat_after_delete: r.read_bool()?,
-        follow_while_streaming: r.read_bool()?,
-        extra: std::collections::BTreeMap::new(),
-    };
-    let mut ct = serde_json::Map::new();
-    for &key in CUSTOM_THEME_KEYS {
-        if let Some(val) = r.read_opt_string()? {
-            ct.insert(key.to_owned(), serde_json::Value::String(val));
-        }
-    }
-    let auto_contrast = r.read_bool()?;
-    if !ct.is_empty() || !auto_contrast {
-        ct.insert(
-            "autoContrast".to_owned(),
-            serde_json::Value::Bool(auto_contrast),
-        );
-        rec.extra
-            .insert("customTheme".to_owned(), serde_json::Value::Object(ct));
-    }
-    Ok(rec)
 }
 
 /// Encodes a [`SettingsProjection`] into compact little-endian binary bytes.
