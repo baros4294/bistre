@@ -15,7 +15,8 @@ enum InkTextRole {
   kbdKey,
 }
 
-/// Resolves the effective [TextStyle] for [InkTextRole], applying accessible bold text scaling.
+/// Resolves the effective [TextStyle] for [InkTextRole], applying accessible bold text scaling
+/// and RTL cursive-safe letter-spacing suppression.
 TextStyle resolveInkTextStyle(
   InkTextRole role,
   BistreThemeData theme, {
@@ -23,6 +24,7 @@ TextStyle resolveInkTextStyle(
   required bool boldText,
   FontWeight? fontWeight,
   bool tabularFigures = false,
+  bool isRtl = false,
 }) {
   final baseColor =
       color ??
@@ -41,7 +43,7 @@ TextStyle resolveInkTextStyle(
         fontSize: (theme.typography.baseFontSizePx * 1.9).clamp(22.0, 34.0),
         fontWeight: FontWeight.w600,
         letterSpacing: -0.6,
-        height: 1.18,
+        height: 1.28,
       ),
     InkTextRole.titleLarge => BistreTypography.titleLarge(
       baseColor,
@@ -82,7 +84,11 @@ TextStyle resolveInkTextStyle(
         fontSize: (theme.typography.baseFontSizePx * 0.72).clamp(10.0, 12.0),
         fontWeight: FontWeight.w600,
         letterSpacing: 0.75,
-        fontFeatures: const <FontFeature>[FontFeature.enable('smcp')],
+        fontFeatures: isRtl
+            ? (tabularFigures
+                  ? const <FontFeature>[FontFeature.tabularFigures()]
+                  : const <FontFeature>[])
+            : const <FontFeature>[FontFeature.enable('smcp')],
       ),
     InkTextRole.codeBlock => BistreTypography.codeBlock(
       baseColor,
@@ -103,7 +109,17 @@ TextStyle resolveInkTextStyle(
           final other => other,
         }
       : baseWeight;
-  return effectiveWeight == style.fontWeight
-      ? style
-      : style.copyWith(fontWeight: effectiveWeight);
+  final zeroRtlTracking =
+      isRtl &&
+      role != InkTextRole.codeBlock &&
+      role != InkTextRole.kbdKey &&
+      style.letterSpacing != null &&
+      style.letterSpacing != 0.0;
+  if (effectiveWeight == style.fontWeight && !zeroRtlTracking) {
+    return style;
+  }
+  return style.copyWith(
+    fontWeight: effectiveWeight,
+    letterSpacing: zeroRtlTracking ? 0.0 : style.letterSpacing,
+  );
 }

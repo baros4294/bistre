@@ -80,16 +80,18 @@ abstract final class BistreContrast {
     return (0xFF << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
   }
 
-  /// Picks high-contrast ink on filled accent pills (`>= 4.5:1`), preferring warm ivory/ink.
-  static int bestOnFill(int bgArgb) {
+  /// Picks high-contrast ink on filled accent pills (`>= minRatio`), preferring warm ivory/ink.
+  static int bestOnFill(int bgArgb, {double minRatio = 4.5}) {
     const warmIvory = 0xFFFFFDF8;
-    const warmInk = 0xFF19120D;
+    const warmInk = 0xFF161514;
     const white = 0xFFFFFFFF;
     const black = 0xFF000000;
     final lightRatio = contrastRatio(warmIvory, bgArgb);
     final darkRatio = contrastRatio(warmInk, bgArgb);
-    if (lightRatio >= darkRatio) return lightRatio >= 4.5 ? warmIvory : white;
-    return darkRatio >= 4.5 ? warmInk : black;
+    if (lightRatio >= darkRatio) {
+      return lightRatio >= minRatio ? warmIvory : white;
+    }
+    return darkRatio >= minRatio ? warmInk : black;
   }
 
   /// Minimum WCAG 2.1 contrast ratio of [fgArgb] across all [surfaces].
@@ -222,7 +224,7 @@ abstract final class BistreContrast {
     return (s(base), s(comment), s(string), s(keyword), s(typeOrNumber));
   }
 
-  /// Solves ink, accent, status, and control-border ARGB tokens across 4 surfaces.
+  /// Solves ink, accent, status, hairline, and control-border ARGB tokens across 4 surfaces.
   static ({
     int inkPrimary,
     int inkSecondary,
@@ -233,6 +235,7 @@ abstract final class BistreContrast {
     int statusOk,
     int statusWarn,
     int statusErr,
+    int borderHairline,
     int borderControl,
     int hoverTint,
   })
@@ -253,6 +256,7 @@ abstract final class BistreContrast {
     required int statusOk,
     required int statusWarn,
     required int statusErr,
+    required int borderHairline,
     required int borderControl,
   }) {
     final toward = isDark ? 0xFFFFFFFF : 0xFF000000;
@@ -264,9 +268,11 @@ abstract final class BistreContrast {
       towardArgb: toward,
       minRatio: highContrast ? 7.5 : 7.0,
     );
-    final hover = hasCustomSurface
-        ? ((0x14 << 24) | (pri & 0x00FFFFFF))
-        : baseHoverTint;
+    final hover = highContrast
+        ? (((isDark ? 0x24 : 0x1C) << 24) | (pri & 0x00FFFFFF))
+        : (hasCustomSurface
+              ? ((0x14 << 24) | (pri & 0x00FFFFFF))
+              : baseHoverTint);
     final surfaces = <int>[...baseSurfaces, alphaBlend(hover, bgSurface)];
     int solve(int c, [double? min]) => ensureContrast(
       c,
@@ -278,22 +284,27 @@ abstract final class BistreContrast {
     final brass = isCustomAccent
         ? deriveSecondaryAccent(wax, surfaces, isDark: isDark, minRatio: minInk)
         : solve(accentBrass);
+    final solvedHairline = highContrast
+        ? ensureBorderContrast(borderHairline, baseSurfaces, isDark: isDark)
+        : borderHairline;
+    final solvedControl = ensureBorderContrast(
+      borderControl,
+      baseSurfaces,
+      isDark: isDark,
+      minRatio: highContrast ? 4.5 : 3.0,
+    );
     return (
       inkPrimary: pri,
       inkSecondary: solve(inkSecondary, highContrast ? 7.0 : 5.5),
       inkMuted: solve(inkMuted),
       accentWax: wax,
-      onAccentWax: bestOnFill(wax),
+      onAccentWax: bestOnFill(wax, minRatio: highContrast ? 7.0 : 4.5),
       accentBrass: brass,
       statusOk: solve(statusOk),
       statusWarn: solve(statusWarn),
       statusErr: solve(statusErr),
-      borderControl: ensureBorderContrast(
-        borderControl,
-        baseSurfaces,
-        isDark: isDark,
-        minRatio: highContrast ? 3.5 : 3.0,
-      ),
+      borderHairline: solvedHairline,
+      borderControl: solvedControl,
       hoverTint: hover,
     );
   }
