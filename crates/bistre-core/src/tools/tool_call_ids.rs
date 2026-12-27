@@ -5,24 +5,8 @@ use crate::context::parsed_history::ParsedHistory;
 use crate::replay_policy::{ParsedTurnWireMeta, blake3_short_hash};
 use crate::tools::ParsedToolCall;
 use bistre_protocol::{NodeRecord, NodeRole};
-use regex_lite::Regex;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
-
-static RE_HEAL_TOOL_CALL: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    crate::compile_static_regex!(
-        r"(?s)<tool_call>\s*(\{.*?\})\s*</tool_call>",
-        "tool_call_ids"
-    )
-});
-
-static RE_HEAL_FUNCTION_CALL: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    crate::compile_static_regex!(
-        r"(?s)<function_call>\s*(\{.*?\})\s*</function_call>",
-        "tool_call_ids"
-    )
-});
 
 /// Maximum replayed tool-call ID length (default across Responses, Anthropic, Gemini).
 pub(crate) const MAX_TOOL_CALL_ID_LEN: usize = 64;
@@ -251,20 +235,44 @@ fn collect_xml_tool_matches(
     assistant_text: &str,
     fenced: &[(usize, usize)],
 ) -> Vec<(usize, usize, String)> {
+    const TAGS: [(&str, &str); 2] = [
+        ("<tool_call>", "</tool_call>"),
+        ("<function_call>", "</function_call>"),
+    ];
     let mut matches = Vec::new();
-    for re in [RE_HEAL_TOOL_CALL.as_ref(), RE_HEAL_FUNCTION_CALL.as_ref()]
-        .into_iter()
-        .flatten()
-    {
-        for cap in re.captures_iter(assistant_text) {
-            if let (Some(whole), Some(body)) = (cap.get(0), cap.get(1))
-                && !overlaps_any_range(whole.start(), whole.end(), fenced)
-            {
-                matches.push((whole.start(), whole.end(), body.as_str().to_owned()));
+    let mut cursor = 0_usize;
+    while let Some(rel) = assistant_text.get(cursor..).and_then(|s| s.find('<')) {
+        let open_start = cursor + rel;
+        let Some(rest) = assistant_text.get(open_start..) else {
+            break;
+        };
+        let Some((open_tag, close_tag)) = TAGS.iter().find(|(open, _)| rest.starts_with(open))
+        else {
+            cursor = open_start + 1;
+            continue;
+        };
+        let inner_start = open_start + open_tag.len();
+        let Some(close_rel) = assistant_text
+            .get(inner_start..)
+            .and_then(|s| s.find(close_tag))
+        else {
+            cursor = inner_start;
+            continue;
+        };
+        let inner_end = inner_start + close_rel;
+        let whole_end = inner_end + close_tag.len();
+        let inner = assistant_text
+            .get(inner_start..inner_end)
+            .map_or("", str::trim_ascii);
+        if inner.starts_with('{') && inner.ends_with('}') {
+            if !overlaps_any_range(open_start, whole_end, fenced) {
+                matches.push((open_start, whole_end, inner.to_owned()));
             }
+            cursor = whole_end;
+        } else {
+            cursor = inner_start;
         }
     }
-    bistre_protocol::sort_stable_by_thin(&mut matches, &mut |a, b| a.0.cmp(&b.0));
     matches
 }
 
@@ -346,4 +354,30 @@ pub(crate) fn sanitize_tool_calls_filtered(
         splice_removed_ranges(assistant_text, &remove_ranges)
     };
     (out, cleaned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn xml_tag_scanner_handles_multiline_mixed_unclosed_and_non_json_tags() {
+        let raw = concat!(
+            "Intro\n",
+            "<tool_call>not json</tool_call>\n",
+            "<tool_call>\n  {\"name\":\"read\",\"arguments\":{\"path\":\"a.rs\"}}\n</tool_call>\n",
+            "<tool_call>{\"name\":\"unclosed\"}\n",
+            "<function_call>\t{\"name\":\"write\",\"arguments\":{\"path\":\"b.rs\"}}\t</function_call>\n",
+            "Outro"
+        );
+        let (calls, cleaned) = sanitize_tool_calls(Vec::new(), raw);
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls.first().map(|c| c.name.as_str()), Some("read"));
+        assert_eq!(calls.get(1).map(|c| c.name.as_str()), Some("write"));
+        assert!(cleaned.contains("Intro"));
+        assert!(cleaned.contains("not json"));
+        assert!(cleaned.contains("Outro"));
+        assert!(!cleaned.contains("a.rs"));
+        assert!(!cleaned.contains("b.rs"));
+    }
 }
