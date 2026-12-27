@@ -12,7 +12,8 @@ use bistre_protocol::{
 use rusqlite::{Connection, types::Value};
 
 use crate::scoped_search::{
-    MemoryAccessScope, ScopedHistoryQuery, append_memory_access, append_scope_predicates,
+    MemoryAccessScope, MemoryFtsIndex, MemoryScopeFilter, ScopedHistoryQuery, append_memory_access,
+    append_scope_predicates, build_memory_fts_query,
 };
 use crate::search::{
     SqlQuery, append_like_terms, append_memory_like_terms, build_cjk_fts_query, is_cjk_char,
@@ -188,13 +189,25 @@ impl StorageHandle {
         limit: i64,
     ) -> BistreResult<Vec<RawMemoryCandidate>> {
         let scan = || scan_hybrid_memories(conn, terms, scope_opt, access, limit);
-        if self.shared.fts_stale.load(Ordering::Acquire) || is_cjk {
+        if self.shared.fts_stale.load(Ordering::Acquire) {
             return scan();
+        }
+        let filter = MemoryScopeFilter::Scoped(scope_opt, access);
+        let run = |idx, fq: &str, verify: &[&str]| {
+            build_memory_fts_query(idx, fq, verify, filter, limit, true)
+                .query(conn, |r| map_raw_memory_candidate(r, true))
+        };
+        if is_cjk {
+            let res = match build_cjk_fts_query(terms) {
+                Some((fq, verify)) => run(MemoryFtsIndex::Cjk, &fq, &verify),
+                None => scan(),
+            };
+            return self.or_scan_on_fts_corrupt(res, scan);
         }
         self.run_fts_and_or_fallback(
             trimmed,
             terms.len(),
-            |fq| query_hybrid_memories_fts(conn, fq, scope_opt, access, limit),
+            |fq| run(MemoryFtsIndex::Word, fq, &[]),
             scan,
         )
     }
@@ -361,25 +374,6 @@ fn map_raw_memory_candidate(
     })
 }
 
-fn query_hybrid_memories_fts(
-    conn: &Connection,
-    fts_query: &str,
-    scope_opt: Option<&str>,
-    access: &MemoryAccessScope<'_>,
-    limit: i64,
-) -> BistreResult<Vec<RawMemoryCandidate>> {
-    let mut q = SqlQuery::new(
-        "SELECT m.id, m.scope, m.key, m.content, m.source_thread_id, m.pinned, m.updated_at_ms, bm25(memory_entries_fts) FROM memory_entries_fts f JOIN memory_entries m ON m.rowid = f.rowid WHERE memory_entries_fts MATCH ?1",
-    );
-    q.bind.push(Value::Text(fts_query.to_owned()));
-    append_memory_access(&mut q, "m.", scope_opt, access);
-    q.int(
-        " ORDER BY bm25(memory_entries_fts) ASC, m.pinned DESC, m.updated_at_ms DESC LIMIT ?",
-        limit,
-    );
-    q.query(conn, |r| map_raw_memory_candidate(r, true))
-}
-
 fn scan_hybrid_memories(
     conn: &Connection,
     terms: &[String],
@@ -391,7 +385,7 @@ fn scan_hybrid_memories(
         "SELECT id, scope, key, content, source_thread_id, pinned, updated_at_ms FROM memory_entries WHERE 1=1",
     );
     append_memory_access(&mut q, "", scope_opt, access);
-    append_memory_like_terms(&mut q, terms);
+    append_memory_like_terms(&mut q, "", terms.iter().map(String::as_str));
     q.int(" ORDER BY pinned DESC, updated_at_ms DESC LIMIT ?", limit);
     q.query(conn, |r| map_raw_memory_candidate(r, false))
 }

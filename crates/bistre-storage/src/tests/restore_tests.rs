@@ -327,6 +327,15 @@ fn restore_stale_fts_preserves_secure_delete() -> Result<(), Box<dyn std::error:
         mem_sd, 1,
         "memory_entries_fts must retain secure-delete = 1 after rebuilding stale index"
     );
+    let mem_cjk_sd: i64 = conn.query_row(
+        "SELECT v FROM memory_entries_fts_cjk_config WHERE k = 'secure-delete'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(
+        mem_cjk_sd, 1,
+        "memory_entries_fts_cjk must retain secure-delete = 1 after rebuilding stale index"
+    );
     drop(conn);
     storage.shutdown()?;
     Ok(())
