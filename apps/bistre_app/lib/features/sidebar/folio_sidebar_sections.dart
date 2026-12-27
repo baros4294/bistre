@@ -110,9 +110,9 @@ List<SidebarChatEntry> buildSidebarDateEntries(
 }
 
 /// Formats a compact, tabular-numeral timestamp for a thread row using
-/// universal 24-hour clock (`HH:mm`) today, localized `Nd` within 7 days,
-/// and ISO `YYYY-MM-DD` for older threads. Returns `null` for synthetic
-/// test timestamps below epoch 1e9 ms.
+/// system-aware clock time today (defaulting to universal 24-hour `HH:mm`),
+/// localized `Nd` within 7 days, and universal ISO `YYYY-MM-DD` for older
+/// threads. Returns `null` for synthetic test timestamps below epoch 1e9 ms.
 String? formatSidebarTimestamp(
   int updatedAtMs, {
   required DateTime now,

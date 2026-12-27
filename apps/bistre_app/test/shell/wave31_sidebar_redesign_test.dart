@@ -6,7 +6,6 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
-import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -78,45 +77,106 @@ void main() {
     },
   );
 
-  test(
-    'formatSidebarTimestamp formats today, week, older, and synthetic values',
-    () {
-      final l10n = BistreLocalizationController();
-      final now = DateTime(2026, 4, 15, 14, 30);
-      expect(formatSidebarTimestamp(0, now: now, l10n: l10n), isNull);
-      expect(formatSidebarTimestamp(42, now: now, l10n: l10n), isNull);
-      expect(
-        formatSidebarTimestamp(
-          DateTime(2026, 4, 15, 14, 5).millisecondsSinceEpoch,
-          now: now,
-          l10n: l10n,
-        ),
-        '14:05',
-      );
-      expect(
-        formatSidebarTimestamp(
-          DateTime(2026, 4, 12, 9).millisecondsSinceEpoch,
-          now: now,
-          l10n: l10n,
-        ),
-        l10n.t(L10nKey.usageUnitDays, {'value': '3'}),
-      );
-      expect(
-        formatSidebarTimestamp(
-          DateTime(2026, 2, 28, 9).millisecondsSinceEpoch,
-          now: now,
-          l10n: l10n,
-        ),
-        '2026-02-28',
-      );
-      expect(
-        formatSidebarTimestamp(
-          DateTime(2025, 11, 4, 9).millisecondsSinceEpoch,
-          now: now,
-          l10n: l10n,
-        ),
-        '2025-11-04',
-      );
+  test('formatSidebarTimestamp formats 24h default, 12h preference, VI, AR RTL, and ISO dates', () {
+    final l10n = loadShellCatalogs();
+    final now = DateTime(2026, 4, 15, 14, 30);
+    final afternoonMs = DateTime(2026, 4, 15, 14, 5).millisecondsSinceEpoch;
+    final weekMs = DateTime(2026, 4, 12, 9).millisecondsSinceEpoch;
+    final febMs = DateTime(2026, 2, 28, 9).millisecondsSinceEpoch;
+    final prevYearMs = DateTime(2025, 11, 4, 9).millisecondsSinceEpoch;
+
+    expect(formatSidebarTimestamp(0, now: now, l10n: l10n), isNull);
+    expect(formatSidebarTimestamp(42, now: now, l10n: l10n), isNull);
+    expect(formatSidebarTimestamp(afternoonMs, now: now, l10n: l10n), '14:05');
+    expect(
+      formatSidebarTimestamp(
+        afternoonMs,
+        now: now,
+        l10n: l10n,
+        use24Hour: false,
+      ),
+      '2:05 ${l10n.t(L10nKey.appTimePm)}',
+    );
+    expect(
+      formatSidebarTimestamp(weekMs, now: now, l10n: l10n),
+      l10n.t(L10nKey.usageUnitDays, {'value': '3'}),
+    );
+    expect(formatSidebarTimestamp(febMs, now: now, l10n: l10n), '2026-02-28');
+    expect(
+      formatSidebarTimestamp(prevYearMs, now: now, l10n: l10n),
+      '2025-11-04',
+    );
+
+    // Vietnamese locale: 24-hour default, 12-hour preference, localized days, ISO date.
+    l10n.setLocale('vi');
+    expect(formatSidebarTimestamp(afternoonMs, now: now, l10n: l10n), '14:05');
+    expect(
+      formatSidebarTimestamp(
+        afternoonMs,
+        now: now,
+        l10n: l10n,
+        use24Hour: false,
+      ),
+      '2:05 ${l10n.t(L10nKey.appTimePm)}',
+    );
+    expect(
+      formatSidebarTimestamp(weekMs, now: now, l10n: l10n),
+      l10n.t(L10nKey.usageUnitDays, {'value': '3'}),
+    );
+    expect(
+      formatSidebarTimestamp(prevYearMs, now: now, l10n: l10n),
+      '2025-11-04',
+    );
+
+    // Arabic RTL locale: LTR-isolated 24-hour default, localized 12-hour, and ISO date.
+    l10n.setLocale('ar');
+    expect(
+      formatSidebarTimestamp(afternoonMs, now: now, l10n: l10n),
+      l10n.isolateLtr('14:05'),
+    );
+    expect(
+      formatSidebarTimestamp(
+        afternoonMs,
+        now: now,
+        l10n: l10n,
+        use24Hour: false,
+      ),
+      '${l10n.isolateLtr('2:05')} ${l10n.t(L10nKey.appTimePm)}',
+    );
+    expect(
+      formatSidebarTimestamp(weekMs, now: now, l10n: l10n),
+      l10n.t(L10nKey.usageUnitDays, {'value': '3'}),
+    );
+    expect(
+      formatSidebarTimestamp(prevYearMs, now: now, l10n: l10n),
+      l10n.isolateLtr('2025-11-04'),
+    );
+  });
+
+  testWidgets(
+    'FolioSidebar respects MediaQuery alwaysUse24HourFormat preference',
+    (t) async {
+      final now = DateTime(2026, 4, 15, 16);
+      final afternoonMs = DateTime(2026, 4, 15, 14, 5).millisecondsSinceEpoch;
+      for (final use24h in const <bool>[true, false]) {
+        t.platformDispatcher.alwaysUse24HourFormatTestValue = use24h;
+        addTearDown(t.platformDispatcher.clearAlwaysUse24HourTestValue);
+        final gw = RecordingStubGateway();
+        gw.threads
+          ..clear()
+          ..addAll([
+            _thread('t1', 'Active thread', updatedAt: afternoonMs + 60000),
+            _thread('t2', 'Afternoon notes', updatedAt: afternoonMs),
+          ]);
+        await withShell(t, gw: gw, clock: () => now, (s) async {
+          if (use24h) {
+            expect(find.text('14:05'), findsOneWidget);
+            expect(find.textContaining('PM'), findsNothing);
+          } else {
+            expect(find.text('2:05 ${s.t(L10nKey.appTimePm)}'), findsOneWidget);
+          }
+        });
+      }
     },
   );
 
