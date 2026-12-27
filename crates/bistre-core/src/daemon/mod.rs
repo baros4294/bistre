@@ -1,12 +1,12 @@
-#[cfg(feature = "desktop-ipc")]
+#[cfg(feature = "daemon-server")]
 pub(crate) mod daemon_events;
-#[cfg(feature = "desktop-ipc")]
+#[cfg(feature = "daemon-server")]
 pub mod daemon_launch;
-#[cfg(feature = "desktop-ipc")]
+#[cfg(feature = "daemon-server")]
 pub mod daemon_serve;
-#[cfg(feature = "desktop-ipc")]
+#[cfg(feature = "daemon-server")]
 pub(crate) mod host_rpc;
-#[cfg(feature = "desktop-ipc")]
+#[cfg(feature = "daemon-server")]
 pub use bistre_ipc_client::client as ipc_client;
 #[cfg(feature = "desktop-ipc")]
 pub(crate) use bistre_ipc_client::{pool as ipc_pool, relaunch as ipc_relaunch};
