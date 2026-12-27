@@ -110,11 +110,8 @@ fn bounded_utf8_prefix(bytes: &[u8], limit: usize) -> (Cow<'_, str>, bool) {
 /// Lazily pretty-prints valid JSON when Raw Exchange is opened in the UI, falling back
 /// cleanly to the stored raw text when truncated mid-JSON.
 fn pretty_print_if_valid_json(raw: &str) -> String {
-    match serde_json::from_str::<serde_json::Value>(raw) {
-        Ok(val) => match serde_json::to_string_pretty(&val) {
-            Ok(pretty) => pretty,
-            Err(_) => raw.to_owned(),
-        },
+    match serde_json::from_str::<serde::de::IgnoredAny>(raw) {
+        Ok(_) => bistre_protocol::indent_compact_json(raw.as_bytes()),
         Err(_) => raw.to_owned(),
     }
 }

@@ -225,6 +225,7 @@ fn verify_single_tool_capability<'a>(
     clippy::too_many_arguments,
     reason = "Explicit run context plus the optional shell progress channel (P21)."
 )]
+#[inline(never)]
 pub(crate) async fn dispatch_single_tool(
     storage: &Arc<StorageHandle>,
     services: &StreamServices,
@@ -240,9 +241,9 @@ pub(crate) async fn dispatch_single_tool(
     let verified =
         verify_single_tool_capability(services, catalog, thread_id, run_id, tool_name, args)?;
     if let Some((srv, remote)) = catalog.mcp_dispatch.get(tool_name) {
-        return crate::mcp::agent_dispatch::invoke_mcp_tool(
+        return Box::pin(crate::mcp::agent_dispatch::invoke_mcp_tool(
             services, tool_name, srv, remote, args, cancel,
-        )
+        ))
         .await;
     }
 
@@ -250,53 +251,89 @@ pub(crate) async fn dispatch_single_tool(
     match tool_name {
         "mcp_search" => crate::context::mcp_defer::dispatch_mcp_search(catalog, args),
         "mcp_schema" => crate::mcp::agent_dispatch::dispatch_mcp_schema(catalog, args),
-        "mcp_call" => {
-            crate::mcp::agent_dispatch::dispatch_mcp_call(services, catalog, args, cancel).await
+        "diff" | "ask_user" | "exit_plan_mode" => {
+            crate::utility_tools::dispatch(tool_name, args, catalog.read_only)
         }
-        "web_fetch" | "web_search" => {
-            dispatch_web_tool(services, catalog, tool_name, args, &claims.network_hosts).await
+        _ => {
+            let fut = select_async_tool_future(
+                storage,
+                services,
+                catalog,
+                claims,
+                (thread_id, run_id, node_id),
+                (tool_name, args),
+                progress,
+                cancel,
+            )?;
+            fut.await
         }
-        "blob_grep" => dispatch_blob_grep(services, thread_id, args).await,
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Forwards verified capability claims and run context to the selected boxed tool future."
+)]
+#[inline(never)]
+fn select_async_tool_future<'a>(
+    storage: &'a Arc<StorageHandle>,
+    services: &'a StreamServices,
+    catalog: &'a ActiveToolCatalog,
+    claims: &'a bistre_protocol::CapabilityClaims,
+    (thread_id, run_id, node_id): (&'a str, &'a str, Option<&'a str>),
+    (tool_name, args): (&'a str, &'a Value),
+    progress: Option<tokio::sync::mpsc::Sender<Vec<u8>>>,
+    cancel: &'a CancellationToken,
+) -> BistreResult<crate::BoxFuture<'a, BistreResult<ToolExecutionOutput>>> {
+    let fut: crate::BoxFuture<'a, BistreResult<ToolExecutionOutput>> = match tool_name {
+        "mcp_call" => Box::pin(crate::mcp::agent_dispatch::dispatch_mcp_call(
+            services, catalog, args, cancel,
+        )),
+        "web_fetch" | "web_search" => Box::pin(dispatch_web_tool(
+            services,
+            catalog,
+            tool_name,
+            args,
+            &claims.network_hosts,
+        )),
+        "blob_grep" => Box::pin(dispatch_blob_grep(services, thread_id, args)),
         "skill_load"
         | "agent_memory"
         | "history_search"
         | "history_open"
         | crate::context_prune::CONTEXT_PRUNE
-        | crate::goal::GOAL_COMPLETE => {
-            dispatch_storage_tool(storage, &claims.workspace_roots, thread_id, tool_name, args)
-                .await
-        }
-        "diff" | "ask_user" | "exit_plan_mode" => {
-            crate::utility_tools::dispatch(tool_name, args, catalog.read_only)
-        }
-        "task_control" => {
-            crate::reactive_wakeup::dispatch_task_control(&services.bg_tasks, thread_id, args).await
-        }
-        "speculative_edit" => {
-            crate::tools::speculative_edit::run_speculative_edit(
-                storage,
-                &services.read_ledger,
-                &claims.workspace_roots,
-                (thread_id, Some(run_id), node_id),
-                args,
-                cancel,
-            )
-            .await
-        }
+        | crate::goal::GOAL_COMPLETE => Box::pin(dispatch_storage_tool(
+            storage,
+            &claims.workspace_roots,
+            thread_id,
+            tool_name,
+            args,
+        )),
+        "task_control" => Box::pin(crate::reactive_wakeup::dispatch_task_control(
+            &services.bg_tasks,
+            thread_id,
+            args,
+        )),
+        "speculative_edit" => Box::pin(crate::tools::speculative_edit::run_speculative_edit(
+            storage,
+            &services.read_ledger,
+            &claims.workspace_roots,
+            (thread_id, Some(run_id), node_id),
+            args,
+            cancel,
+        )),
         "read" | "edit" | "write" | "grep" | "glob" | "shell" | "fs_list" | "fs_write"
-        | "fs_multi_edit" | "fs_move" | "fs_delete" => {
-            dispatch_workspace_builtin(
-                storage,
-                services,
-                &claims.workspace_roots,
-                (thread_id, Some(run_id), node_id),
-                (tool_name, args),
-                progress,
-            )
-            .await
-        }
-        _ => Err(err_invalid("unknown_tool")),
-    }
+        | "fs_multi_edit" | "fs_move" | "fs_delete" => Box::pin(dispatch_workspace_builtin(
+            storage,
+            services,
+            &claims.workspace_roots,
+            (thread_id, Some(run_id), node_id),
+            (tool_name, args),
+            progress,
+        )),
+        _ => return Err(err_invalid("unknown_tool")),
+    };
+    Ok(fut)
 }
 
 async fn dispatch_web_tool(

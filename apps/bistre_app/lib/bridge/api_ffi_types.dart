@@ -39,14 +39,10 @@ typedef _SyncBuf1FlagDart = BistreBuf Function(
   int len,
   int flag,
 );
-typedef _SyncVoid0Native = Void Function();
-typedef _SyncVoid0Dart = void Function();
 typedef _SyncU64VoidNative = Uint64 Function();
 typedef _SyncU64VoidDart = int Function();
 typedef _SyncVoidU64Native = Void Function(Uint64 handle);
 typedef _SyncVoidU64Dart = void Function(int handle);
-typedef _SyncBufU64Native = BistreBuf Function(Uint64 handle);
-typedef _SyncBufU64Dart = BistreBuf Function(int handle);
 typedef _SyncBufU64SliceNative = BistreBuf Function(
   Uint64 handle,
   Pointer<Uint8> p,
