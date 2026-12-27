@@ -318,7 +318,7 @@ void registerToggleAndDisclosureSemanticsTests() {
               tab: SettingsTab.appearance,
               sectionKey: 'sec',
               anchorKey: 'a$i',
-              labelKey: L10nKey.settingsTabAppearance.key,
+              labelKey: 'settings.tab.appearance',
             ),
             label: 'Match $i',
             rank: 0,

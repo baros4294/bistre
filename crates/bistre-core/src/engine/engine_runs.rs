@@ -29,6 +29,37 @@ use bistre_protocol::run_machine::RunDisposition;
 /// Maximum transport retries per step before abandoning retry backoff.
 pub(super) const MAX_TRANSPORT_RETRIES: u32 = 6;
 
+/// Outcome returned when a durable stream worker exits `execute_durable_stream_loop`.
+pub(crate) struct RunExitOutcome {
+    pub(crate) node_id: String,
+    pub(crate) cancelled: bool,
+    pub(crate) failed: bool,
+    pub(crate) error_key: Option<bistre_protocol::DiagnosticKey>,
+}
+
+impl RunExitOutcome {
+    pub(crate) const fn new(node_id: String, cancelled: bool, failed: bool) -> Self {
+        Self {
+            node_id,
+            cancelled,
+            failed,
+            error_key: None,
+        }
+    }
+
+    pub(crate) const fn failed_with_key(
+        node_id: String,
+        error_key: bistre_protocol::DiagnosticKey,
+    ) -> Self {
+        Self {
+            node_id,
+            cancelled: false,
+            failed: true,
+            error_key: Some(error_key),
+        }
+    }
+}
+
 pub(super) struct TurnStepSnapshot {
     pub(super) prov_adv: ProviderAdvancedPrefs,
     pub(super) ctx_window: Option<u64>,
@@ -163,7 +194,7 @@ impl DurableRun<'_> {
         self,
         rates: registry::ModelRates,
         route: crate::media_gen::MediaRoute,
-    ) -> (String, bool, bool) {
+    ) -> RunExitOutcome {
         let turn = crate::media_gen::MediaTurn {
             storage: self.storage,
             services: self.services,
@@ -196,12 +227,12 @@ impl DurableRun<'_> {
             note_write("finish_media_run", res);
         }
         if suspend_paused {
-            return (self.current_stream_node_id, false, false);
+            return RunExitOutcome::new(self.current_stream_node_id, false, false);
         }
-        (self.current_stream_node_id, cancelled, disp.is_failed())
+        RunExitOutcome::new(self.current_stream_node_id, cancelled, disp.is_failed())
     }
 
-    async fn run_or_media(mut self, initial_state: RunMachineState) -> (String, bool, bool) {
+    async fn run_or_media(mut self, initial_state: RunMachineState) -> RunExitOutcome {
         if let Some(rates) = self.model_rates.clone()
             && let Some(route) =
                 crate::media_gen::MediaRoute::of(self.provider.dialect, Some(&rates))
@@ -215,15 +246,15 @@ impl DurableRun<'_> {
                 tracing::error!(run_id, key = err.key.as_key(), "run interpreter error");
                 self.emit_diagnostic_logged_async(err.key, err.detail_code)
                     .await;
-                return (self.current_stream_node_id, false, true);
+                return RunExitOutcome::failed_with_key(self.current_stream_node_id, err.key);
             }
         };
         let (c, f, r) = (s.cancelled, s.failed_key, s.incomplete_reason);
         let disp = RunDisposition::classify(c, f, r);
         if self.stop_signal.is_suspend_paused() {
-            return (self.current_stream_node_id, false, false);
+            return RunExitOutcome::new(self.current_stream_node_id, false, false);
         }
-        (self.current_stream_node_id, c, disp.is_failed())
+        RunExitOutcome::new(self.current_stream_node_id, c, disp.is_failed())
     }
 }
 
@@ -304,13 +335,13 @@ pub(crate) async fn execute_durable_stream_loop(
     stateless_default: bool,
     max_steps: u32,
     hydration: RunMachineHydration,
-) -> (String, bool, bool) {
+) -> RunExitOutcome {
     let startup = match load_run_startup_state(storage, &provider.id, run_id, thread_id).await {
         Ok(s) => s,
         Err(err) => {
             tracing::error!(run_id, key = err.key.as_key(), "run startup offload failed");
             crate::events::emit_diag(events_tx, err.key, err.detail_code);
-            return (current_stream_node_id, false, true);
+            return RunExitOutcome::failed_with_key(current_stream_node_id, err.key);
         }
     };
     let wired = startup.initial_adv.speaking(provider);

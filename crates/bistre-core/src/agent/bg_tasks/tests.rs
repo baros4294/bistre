@@ -232,7 +232,7 @@ async fn sync_wait_cancellation_kills_child_and_leaves_zero_active_tasks() -> Te
     let mgr = BackgroundTaskManager::new(dir.path().to_path_buf(), Arc::clone(&storage), tx);
     let cancel = Arc::new(AtomicStopSignal::new());
     let cancel_clone = Arc::clone(&cancel);
-    tokio::spawn(async move {
+    crate::task_spawn::spawn_erased(async move {
         tokio::time::sleep(Duration::from_millis(80)).await;
         trigger_cancel(&cancel_clone);
     });

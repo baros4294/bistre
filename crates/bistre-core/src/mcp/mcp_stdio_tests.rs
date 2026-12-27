@@ -590,8 +590,9 @@ async fn close_all_stdio_sessions_closes_busy_session_cleanly() -> TestResult {
     super::protect_test_stdio_session(&server.id);
     pid_of(&server).await?;
     let srv_bg = server.clone();
-    let inflight =
-        tokio::spawn(async move { call_stdio_mcp_tool(&srv_bg, "slow", &json!({}), None).await });
+    let inflight = crate::task_spawn::spawn_erased_value(async move {
+        call_stdio_mcp_tool(&srv_bg, "slow", &json!({}), None).await
+    });
     assert!(
         wait_for_note(&notes, "slow_started").await.is_some(),
         "slow call must reach the mock server before closing sessions"

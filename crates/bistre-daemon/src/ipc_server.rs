@@ -35,7 +35,10 @@ pub(crate) async fn stop_running_daemon(data_dir: &Path) -> ExitCode {
     while tokio::time::Instant::now() < deadline {
         if !probe_daemon_alive(&endpoint).await {
             let dir = data_dir.to_path_buf();
-            let unlocked = tokio::task::spawn_blocking(move || WriterLock::try_acquire(&dir)).await;
+            let unlocked = bistre_core::task_spawn::spawn_blocking_erased(move || {
+                WriterLock::try_acquire(&dir)
+            })
+            .await;
             if matches!(unlocked, Ok(Ok(Some(_)))) {
                 tracing::info!("daemon stopped cleanly");
                 return ExitCode::SUCCESS;
@@ -81,7 +84,7 @@ where
         Arc::clone(&ctx.shutdown_notify),
         ctx.shutdown_notify.subscribe(),
     );
-    tokio::spawn(async move {
+    bistre_core::task_spawn::spawn_erased(async move {
         let _slot = slot;
         serve_ipc_connection_with_shutdown(
             eng.as_ref(),
@@ -168,11 +171,11 @@ pub(crate) fn spawn_ipc_server_task(
 ) -> (
     watch::Sender<Option<crate::ShutdownBudget>>,
     oneshot::Receiver<()>,
-    tokio::task::JoinHandle<BistreResult<()>>,
+    bistre_core::task_spawn::ErasedJoinHandle<BistreResult<()>>,
 ) {
     let (ipc_stop_tx, ipc_stop_rx) = watch::channel(None);
     let (ready_tx, ready_rx) = oneshot::channel();
-    let task = tokio::spawn(async move {
+    let task = bistre_core::task_spawn::spawn_erased_value(async move {
         let ctx = IpcServerContext {
             engine,
             apps,

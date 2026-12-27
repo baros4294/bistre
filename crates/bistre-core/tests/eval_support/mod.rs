@@ -322,7 +322,7 @@ pub(crate) async fn spawn_mcp_failover_server(
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let url = format!("http://{addr}/mcp");
-    let handle = tokio::spawn(async move {
+    let handle = bistre_core::task_spawn::spawn_erased(async move {
         for _ in 0..8 {
             let Ok((mut sock, _)) = listener.accept().await else {
                 break;
@@ -395,7 +395,7 @@ pub(crate) async fn spawn_blocking_mcp_server(
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let url = format!("http://{addr}/mcp");
-    let handle = tokio::spawn(async move {
+    let handle = bistre_core::task_spawn::spawn_erased(async move {
         let mut started_tx = Some(started_tx);
         let mut release_rx = Some(release_rx);
         for _ in 0..8 {

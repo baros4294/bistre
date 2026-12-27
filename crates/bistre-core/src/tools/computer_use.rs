@@ -539,7 +539,7 @@ mod tests {
         let cancel = Arc::new(AtomicStopSignal::new());
 
         let b2 = Arc::clone(&broker);
-        let responder = tokio::spawn(async move {
+        let responder = crate::task_spawn::spawn_erased(async move {
             if let Ok(EngineEvent::HostActionRequested { request_id, .. }) = rx.recv().await {
                 let delivered = b2.deliver(
                     &request_id,

@@ -81,7 +81,7 @@ void main() {
         expect(
           settingsTabMatches(l10n, proj, entry, q),
           isTrue,
-          reason: '${entry.$1.name} should match ${key.key}',
+          reason: '${entry.$1.name} should match ${key.name}',
         );
       }
     }

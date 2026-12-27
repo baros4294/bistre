@@ -85,7 +85,7 @@ async fn spawn_custom_http_server(
 ) -> TestResult<(String, tokio::task::JoinHandle<()>)> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
-    let handle = tokio::spawn(async move {
+    let handle = bistre_core::task_spawn::spawn_erased(async move {
         for raw in responses {
             let Ok((mut sock, _)) = listener.accept().await else {
                 break;

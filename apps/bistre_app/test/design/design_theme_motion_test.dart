@@ -176,16 +176,8 @@ void main() {
       ]) {
         expect(BistreThemePreset.migratePresetId(raw), expected);
         expect(BistreThemePreset.isDarkFor(raw, systemIsDark: !dark), dark);
-        expect(
-          EngineSettings.fromJson(<String, Object?>{'theme': raw}).theme,
-          expected,
-        );
       }
-      expect(
-        EngineSettings.fromJson(const <String, Object?>{'theme': 'system'})
-            .theme,
-        'system',
-      );
+      expect(const EngineSettings().theme, 'system');
       final light = BistreThemeData.resolve(isDark: false);
       final dark = BistreThemeData.resolve(isDark: true);
       expect(light.accentWax, isNot(const Color(0xFFA83625)));

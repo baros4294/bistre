@@ -54,16 +54,6 @@ class EngineThreadGoal {
   final String objective, summary, verification, status;
   final bool completed;
   final int checkCount, maxChecks, updatedAtMs;
-
-  EngineThreadGoal.fromJson(Map<String, Object?> m)
-    : objective = jsonStr(m, 'objective'),
-      completed = jsonBool(m, 'completed'),
-      summary = jsonStr(m, 'summary'),
-      verification = jsonStr(m, 'verification'),
-      status = jsonStr(m, 'status', 'active'),
-      checkCount = jsonInt(m, 'check_count'),
-      maxChecks = jsonInt(m, 'max_checks', 3),
-      updatedAtMs = jsonInt(m, 'updated_at_ms');
 }
 
 class EngineChatFile {
@@ -133,17 +123,6 @@ class EngineHealth {
   final String? vaultDetail;
   final int schemaVersion, threadCount, nodeCount, activeRuns;
   final bool walModeActive;
-
-  EngineHealth.fromJson(Map<String, Object?> m)
-    : coreVersion = jsonStr(m, 'core_version'),
-      schemaVersion = jsonInt(m, 'schema_version'),
-      walModeActive = jsonBool(m, 'wal_mode_active'),
-      threadCount = jsonInt(m, 'thread_count'),
-      nodeCount = jsonInt(m, 'node_count'),
-      activeRuns = jsonInt(m, 'active_runs'),
-      statusKey = jsonStr(m, 'status_key'),
-      vaultState = jsonStr(m, 'vault_state', 'unlocked'),
-      vaultDetail = m['vault_detail'] as String?;
 }
 
 class EngineStorageStats {
@@ -237,24 +216,6 @@ class EngineProvider {
 
   bool get hasCredentials => hasApiKey || !requiresApiKey;
   bool get isReady => isEnabled && hasCredentials;
-
-  EngineProvider.fromJson(Map<String, Object?> m)
-    : id = jsonStr(m, 'id'),
-      name = jsonStr(m, 'name'),
-      dialect = jsonStr(m, 'dialect'),
-      baseUrl = jsonStr(m, 'base_url'),
-      defaultModel = jsonStr(m, 'default_model'),
-      keyHint = jsonStr(m, 'key_hint'),
-      hasApiKey = jsonBool(m, 'has_api_key'),
-      isEnabled = jsonBool(m, 'is_enabled'),
-      isBuiltin = jsonBool(m, 'is_builtin'),
-      useServerStateCache = jsonBool(m, 'use_server_state_cache'),
-      iconSlug = jsonStr(m, 'icon_slug'),
-      customIconPath = jsonStr(m, 'custom_icon_path'),
-      createdAtMs = jsonInt(m, 'created_at_ms'),
-      updatedAtMs = jsonInt(m, 'updated_at_ms'),
-      isLocal = jsonBool(m, 'is_local'),
-      requiresApiKey = jsonBool(m, 'requires_api_key', true);
 }
 
 class EngineProviderModel {
@@ -302,22 +263,6 @@ class EngineAssistant {
   final int? temperatureMilli, maxOutputTokens, topPMilli;
   final bool isBuiltin;
   final int createdAtMs;
-
-  EngineAssistant.fromJson(Map<String, Object?> m)
-    : id = jsonStr(m, 'id'),
-      name = jsonStr(m, 'name'),
-      roleSubtitle = jsonStr(m, 'role_subtitle'),
-      systemPrompt = jsonStr(m, 'system_prompt'),
-      defaultMode = jsonStr(m, 'default_mode', 'act'),
-      badgeCode = jsonStr(m, 'badge_code'),
-      iconSlug = jsonStr(m, 'icon_slug'),
-      defaultProviderId = jsonStr(m, 'default_provider_id'),
-      defaultModelId = jsonStr(m, 'default_model_id'),
-      temperatureMilli = jsonOptInt(m, 'temperature_milli'),
-      maxOutputTokens = jsonOptInt(m, 'max_output_tokens'),
-      topPMilli = jsonOptInt(m, 'top_p_milli'),
-      isBuiltin = jsonBool(m, 'is_builtin'),
-      createdAtMs = jsonInt(m, 'created_at_ms');
 }
 
 /// Pipelined startup payload collapsing initial WAL reads into one RPC.

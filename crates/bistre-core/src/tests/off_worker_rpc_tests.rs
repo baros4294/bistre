@@ -159,7 +159,7 @@ where
 {
     let done = Arc::new(AtomicBool::new(false));
     let done_ticker = Arc::clone(&done);
-    let ticker = tokio::spawn(async move {
+    let ticker = crate::task_spawn::spawn_erased_value(async move {
         let mut lags_us = Vec::new();
         let interval = Duration::from_millis(2);
         while !done_ticker.load(Ordering::Relaxed) {
@@ -258,11 +258,11 @@ fn two_worker_runtime_avoids_stalls_during_storage_gc_and_request_inspect() -> T
             }
         }
         let (gc_max_lag_ms, gc_wall) = measure_async_timer_lag("clean_unused_storage_files", || async {
-            let first = tokio::spawn({
+            let first = crate::task_spawn::spawn_erased_value({
                 let e = Arc::clone(&gc_eng_one);
                 async move { e.clean_unused_storage_files().await }
             });
-            let second = tokio::spawn({
+            let second = crate::task_spawn::spawn_erased_value({
                 let e = Arc::clone(&gc_eng_two);
                 async move { e.clean_unused_storage_files().await }
             });
@@ -289,7 +289,7 @@ fn two_worker_runtime_avoids_stalls_during_storage_gc_and_request_inspect() -> T
                     (Arc::clone(&inspect_eng_two), inspect_tid_two.clone()),
                 ] {
                     let draft = big_draft.clone();
-                    handles.push(tokio::spawn(async move {
+                    handles.push(crate::task_spawn::spawn_erased_value(async move {
                         eng.inspect_next_request(tid, draft).await
                     }));
                 }
@@ -490,7 +490,7 @@ fn two_worker_ring_miss_avoids_stalls() -> TestResult {
                     Arc::clone(&eng_one),
                     Arc::clone(&eng_two),
                 ] {
-                    handles.push(tokio::spawn(async move {
+                    handles.push(crate::task_spawn::spawn_erased_value(async move {
                         for _ in 0..25_u32 {
                             let records = eng.replay_events_after(0, 400).await?;
                             assert_eq!(records.len(), 400);

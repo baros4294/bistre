@@ -139,6 +139,10 @@ fn finish_sse_stream(
     wire_tap: &mut WireExchangeTap<'_>,
     callbacks: &mut StreamCallbacks<'_>,
 ) -> BistreResult<StreamOutcome> {
+    if state.out.cancelled {
+        wire_tap.finish_outcome(true, state.out.interrupted, &Ok(()));
+        return Ok(std::mem::take(&mut state.out));
+    }
     for frame in sse.finish_frames() {
         wire_tap.push_frame(&frame);
         state.handle_frame(
@@ -158,3 +162,7 @@ fn finish_sse_stream(
     finish_res?;
     Ok(std::mem::take(&mut state.out))
 }
+
+#[cfg(test)]
+#[path = "transport_tests.rs"]
+mod tests;

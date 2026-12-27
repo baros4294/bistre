@@ -1,7 +1,9 @@
+import 'engine_catalog_rpc.dart' show frbRpcBin;
 import 'engine_harness_records.dart' show EngineAttachmentInput;
 import 'engine_records.dart' show EngineResolvedContextItem;
 import 'engine_settings_record.dart';
-import 'engine_thread_records.dart' show EngineSteeringMessage, frbRpcOpt;
+import 'engine_thread_records.dart' show EngineSteeringMessage;
+import 'record_bin.dart';
 
 String normalizeApprovalDecision(String raw) =>
     switch (raw.trim().toLowerCase()) {
@@ -43,7 +45,6 @@ abstract interface class EngineSubagentGateway {
 
 /// FFI JSON-RPC implementations for subagent, worktree, and skill-state methods.
 mixin FrbSubagentRpcMixin {
-  static const _steer = EngineSteeringMessage.fromJson;
   static const _worktree = EngineWorktreeConflictResult.fromJson;
   static const _ctrl = EngineSubagentControlResult.fromJson;
   static const _prev = EngineWorktreePreviewResult.fromJson;
@@ -99,7 +100,7 @@ mixin FrbSubagentRpcMixin {
     List<EngineAttachmentInput> attachments = const <EngineAttachmentInput>[],
     List<EngineResolvedContextItem> contextItems =
         const <EngineResolvedContextItem>[],
-  }) => frbRpcObj('enqueue_steering', _steer, [
+  }) => frbRpcBin('enqueue_steering', decodeSteeringMessageBin, [
     threadId,
     content,
     lane,
@@ -108,17 +109,20 @@ mixin FrbSubagentRpcMixin {
   ]);
 
   Future<List<EngineSteeringMessage>> listPendingSteering(String id) =>
-      frbRpcList('list_pending_steering', _steer, [id]);
+      frbRpcBin('list_pending_steering', decodeSteeringMessagesBin, [id]);
 
   Future<void> deleteSteering(String id) => frbRpcJson('delete_steering', [id]);
 
   Future<EngineSteeringMessage?> promoteSteering(String id) =>
-      frbRpcOpt('promote_steering', _steer, [id]);
+      frbRpcBin('promote_steering', decodeOptSteeringMessageBin, [id]);
 
   Future<EngineSteeringMessage?> takeSteeringMessage(
     String threadId, {
     String? steeringId,
-  }) => frbRpcOpt('take_steering_message', _steer, [threadId, steeringId]);
+  }) => frbRpcBin('take_steering_message', decodeOptSteeringMessageBin, [
+    threadId,
+    steeringId,
+  ]);
 
   Future<EngineWorktreeConflictResult> applySubagentWorktree(String id) =>
       frbRpcObj('apply_subagent_worktree', _worktree, [id]);

@@ -6,29 +6,23 @@ import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 
-/// Compact numeric badge pill shared across Studio section headers.
-Widget _studioCountBadge(
-  BistreThemeData theme,
-  int count,
-  double horizontalPad,
-) => bistrePanel(
-  theme.bgCanvas,
-  radius: BistreRadius.full,
-  border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
-  padding: BistreSpacing.xy(horizontalPad, 1),
-  child: InkText.caption(
-    '$count',
-    color: theme.inkSecondary,
-    tabularFigures: true,
-  ),
-);
-
-/// Section header with title and compact count badge for Studio Overview groups.
+/// Editorial section heading with quiet tabular-figures count for Studio overview groups.
 Widget studioSectionHeader(BistreThemeData theme, String title, int count) =>
     bistreRow(
       [
-        InkText.caption(title, color: theme.inkMuted, isHeader: true),
-        _studioCountBadge(theme, count, 6),
+        InkText(
+          title,
+          role: InkTextRole.labelStrong,
+          color: theme.inkPrimary,
+          isHeader: true,
+          singleLine: true,
+        ).flexible,
+        if (count > 0)
+          InkText.caption(
+            '$count',
+            color: theme.inkMuted,
+            tabularFigures: true,
+          ),
       ],
       spacing: 6,
       max: true,
@@ -47,14 +41,12 @@ Widget buildCollapsibleStudioSection(
     expanded: open,
     onPressed: onToggle,
     borderRadius: BorderRadius.zero,
-    child: BistreSpacing.steb(14, 10, 12, 10).pad(
+    child: BistreSpacing.steb(14, 11, 14, 11).pad(
       bistreRow(
         [
-          BistreSpacing.only(e: 2).pad(
-            (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
-              13,
-              theme.inkMuted,
-            ),
+          (open ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd).glyph(
+            12,
+            theme.inkMuted,
           ),
           InkText(
             title,
@@ -62,10 +54,15 @@ Widget buildCollapsibleStudioSection(
             color: theme.inkPrimary,
             isHeader: true,
             singleLine: true,
-          ).flexible,
-          if (count != null && count > 0) _studioCountBadge(theme, count, 7),
+          ).exp,
+          if (count != null && count > 0)
+            InkText.caption(
+              '$count',
+              color: theme.inkMuted,
+              tabularFigures: true,
+            ),
         ],
-        spacing: 6,
+        spacing: 8,
         max: true,
       ),
     ),

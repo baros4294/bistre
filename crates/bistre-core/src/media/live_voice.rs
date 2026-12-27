@@ -94,7 +94,7 @@ impl LiveVoiceManager {
         let mgr = Arc::clone(self);
         let sid = session_id.clone();
         let mut sessions = lock_or_recover(&self.sessions, "live_voice_sessions");
-        let handle = tokio::spawn(async move {
+        let handle = crate::task_spawn::spawn_erased(async move {
             emit_live_state(&events_tx, &sid, "connecting", None);
             let res = run_live_voice_ws(&sid, cfg, rx, &events_tx).await;
             lock_or_recover(&mgr.sessions, "live_voice_sessions").remove(&sid);
@@ -646,7 +646,7 @@ async fn drive_ws_protocol_erased(
 
     let (reader, mut writer) = tokio::io::split(stream);
     let (inbound_tx, mut inbound_rx) = mpsc::channel::<WsReaderMsg>(WS_INBOUND_QUEUE_CAP);
-    let reader_task = tokio::spawn(run_ws_reader(reader, inbound_tx));
+    let reader_task = crate::task_spawn::spawn_erased(run_ws_reader(reader, inbound_tx));
     let mut state = LiveStreamState::default();
     let mut idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
 

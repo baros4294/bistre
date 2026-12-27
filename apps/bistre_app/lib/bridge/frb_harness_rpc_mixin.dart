@@ -2,9 +2,11 @@ import 'dart:typed_data';
 
 import '../platform/vault_key_host.dart';
 import 'api.dart' as ffi_api;
+import 'engine_catalog_rpc.dart' show frbRpcBin;
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
+import 'record_bin.dart';
 
 /// Mixin implementing agent-run, power-guard, tool-approval, checkpoint, MCP,
 /// memory, skill, cron, background-task, and voice RPCs on [FrbBistreEngineGateway].
@@ -131,10 +133,7 @@ mixin FrbHarnessRpcMixin {
   Future<List<EngineCheckpoint>> listCheckpoints(
     String threadId, {
     int limit = 50,
-  }) => frbRpcList('list_checkpoints', EngineCheckpoint.fromJson, [
-    threadId,
-    limit,
-  ]);
+  }) => frbRpcBin('list_checkpoints', decodeCheckpointsBin, [threadId, limit]);
 
   Future<Uint8List?> getCheckpointBlob(String checkpointId) =>
       ffi_api.getCheckpointBlob(checkpointId: checkpointId);
@@ -209,7 +208,7 @@ mixin FrbHarnessRpcMixin {
   Future<List<EngineBackgroundTask>> listBackgroundTasks({
     String? threadId,
     int limit = 50,
-  }) => frbRpcList('list_background_tasks', EngineBackgroundTask.fromJson, [
+  }) => frbRpcBin('list_background_tasks', decodeBackgroundTasksBin, [
     threadId,
     limit,
   ]);
@@ -217,9 +216,6 @@ mixin FrbHarnessRpcMixin {
   Future<bool> killBackgroundTask(String id) =>
       frbRpcBool('kill_background_task', [id]);
 
-  Future<EngineBackgroundTask?> getBackgroundTaskOutput(String id) => frbRpcOpt(
-    'get_background_task_output',
-    EngineBackgroundTask.fromJson,
-    [id],
-  );
+  Future<EngineBackgroundTask?> getBackgroundTaskOutput(String id) =>
+      frbRpcBin('get_background_task_output', decodeOptBackgroundTaskBin, [id]);
 }

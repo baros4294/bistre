@@ -36,7 +36,7 @@ pub(crate) async fn activate_failover(
     };
     let mut rx = local.subscribe_events();
     let tx = events_tx.clone();
-    tokio::spawn(async move {
+    crate::task_spawn::spawn_erased(async move {
         loop {
             match rx.recv().await {
                 Ok(event) => crate::events::emit(&tx, event),

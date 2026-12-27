@@ -222,7 +222,7 @@ async fn staging_requires_digest_and_rejects_mismatch() -> TestResult {
     let Ok(addr) = listener.local_addr() else {
         return Ok(());
     };
-    let server = tokio::spawn(async move {
+    let server = crate::task_spawn::spawn_erased(async move {
         if let Ok((mut sock, _)) = listener.accept().await {
             let mut buf = [0_u8; 2048];
             assert!(sock.read(&mut buf).await.is_ok());
@@ -259,7 +259,7 @@ pub(crate) async fn serve_feed(
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
-    let handle = tokio::spawn(async move {
+    let handle = crate::task_spawn::spawn_erased(async move {
         for _ in 0..max_requests {
             let Ok((mut sock, _)) = listener.accept().await else {
                 return;
@@ -508,7 +508,7 @@ async fn reinstall_allows_same_version_and_writes_signed_receipt() -> TestResult
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
-    let server = tokio::spawn(async move {
+    let server = crate::task_spawn::spawn_erased(async move {
         if let Ok((mut s, _)) = listener.accept().await {
             let mut buf = [0_u8; 512];
             if s.read(&mut buf).await.is_err() {
@@ -591,7 +591,7 @@ async fn staging_emits_monotonic_progress_and_failed_on_mismatch() -> TestResult
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let payload_for_server = payload.clone();
-    let server = tokio::spawn(async move {
+    let server = crate::task_spawn::spawn_erased(async move {
         for _ in 0..2 {
             if let Ok((mut sock, _)) = listener.accept().await {
                 let mut buf = [0_u8; 2048];

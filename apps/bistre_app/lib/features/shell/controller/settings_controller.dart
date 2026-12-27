@@ -290,15 +290,13 @@ abstract class SettingsControllerBase {
   Future<void> loadExtendedKvPrefs() => folio.nonFatalVoid(
     'load_extended_prefs',
     () async {
-      final (rawDm, rawLimit, rawMedia, rawFolders) = await (
-        _gw.getKvMeta('settings.default_models'),
+      final (defaultModels, rawLimit, rawMedia, rawFolders) = await (
+        _gw.getDefaultModels(),
         _gw.getKvMeta(kHistoryLimitKvKey),
         _gw.getKvMeta(MediaOptions.kvKey),
         _gw.getKvMeta('agent.workspace_folders'),
       ).wait;
-      if (decodeKvJsonMap(rawDm) case final m?) {
-        _cat.defaultModels = DefaultModelsConfig.fromJson(m);
-      }
+      _cat.defaultModels = defaultModels;
       final limit = int.tryParse(rawLimit ?? '') ?? 0;
       prefs.historyMessageLimit = kHistoryLimits.contains(limit) ? limit : 0;
       if (prefs.uiPrefs.systemTrayEnabled) {

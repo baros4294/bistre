@@ -271,7 +271,7 @@ pub(crate) fn spawn_bounded_delete_retry(task: DetachedDeleteTask) {
         enqueue_ephemeral_file(task.storage.as_ref(), &task.provider_id, &task.file_id);
         return;
     };
-    handle.spawn(run_bounded_delete_retry(task));
+    crate::task_spawn::spawn_on_erased(&handle, run_bounded_delete_retry(task));
 }
 
 async fn run_bounded_delete_retry(task: DetachedDeleteTask) {

@@ -67,12 +67,6 @@ class EngineContextChip {
     this.truncated = false,
   });
 
-  EngineContextChip.fromJson(Map<String, Object?> m)
-    : kind = jsonStr(m, 'kind', 'unknown'),
-      target = jsonStr(m, 'target'),
-      label = jsonStr(m, 'label'),
-      truncated = jsonBool(m, 'truncated');
-
   final String kind, target, label;
   final bool truncated;
 
@@ -110,11 +104,6 @@ class EngineTodoProofLink {
     this.label,
   });
 
-  EngineTodoProofLink.fromJson(Map<String, Object?> m)
-    : kind = jsonStr(m, 'kind', 'note'),
-      target = jsonStr(m, 'target'),
-      label = m['label'] as String?;
-
   final String kind, target;
   final String? label;
 
@@ -138,20 +127,6 @@ class EngineTodoItemRecord {
     this.createdAtMs = 0,
     this.updatedAtMs = 0,
   });
-
-  EngineTodoItemRecord.fromJson(Map<String, Object?> m)
-    : id = jsonStr(m, 'id'),
-      threadId = jsonStr(m, 'thread_id'),
-      title = jsonStr(m, 'title'),
-      details = jsonStr(m, 'details'),
-      status = jsonStr(m, 'status', 'pending'),
-      priority = jsonInt(m, 'priority'),
-      position = jsonInt(m, 'position'),
-      createdAtNodeId = m['created_at_node_id'] as String?,
-      completedAtNodeId = m['completed_at_node_id'] as String?,
-      proofLinks = jsonMapList(m['proof_links'], EngineTodoProofLink.fromJson),
-      createdAtMs = jsonInt(m, 'created_at_ms'),
-      updatedAtMs = jsonInt(m, 'updated_at_ms');
 
   final String id, threadId, title, details, status;
   final int priority, position, createdAtMs, updatedAtMs;

@@ -238,7 +238,7 @@ impl PricingRegistry {
         }
         let registry = Arc::clone(self);
         let web = web.clone();
-        let task = runtime.spawn(async move {
+        let task = crate::task_spawn::spawn_on_erased(&runtime, async move {
             let body = match web.get(OPENROUTER_CATALOG_URL, MAX_CATALOG_BYTES).await {
                 Ok(fetched) if !fetched.truncated && (200..300).contains(&fetched.status) => {
                     Some(fetched.body)

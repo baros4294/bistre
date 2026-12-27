@@ -40,4 +40,12 @@ disallowed-methods = [
   { path = "str::split_at", reason = "Panics on non-UTF-8 char boundaries; use split_at_checked or char_indices." },
   { path = "core::result::Result::ok", reason = "Silences errors; propagate with `?`, match explicitly, or log a DiagnosticKey." },
   { path = "serde_json::from_slice", reason = "Use std::str::from_utf8 + serde_json::from_str to avoid duplicating SliceRead deserializer codegen." },
+  { path = "tokio::spawn", reason = "Use bistre_core::task_spawn::spawn_erased (or bistre_ipc_client::task_spawn::spawn_erased / FfiRuntime::spawn outside bistre-core) to avoid per-future monomorphization bloat (AGENTS.md invariant 3).", allow-invalid = true },
+  { path = "tokio::task::spawn", reason = "Use bistre_core::task_spawn::spawn_erased (or bistre_ipc_client::task_spawn::spawn_erased / FfiRuntime::spawn outside bistre-core) to avoid per-future monomorphization bloat (AGENTS.md invariant 3).", allow-invalid = true },
+  { path = "tokio::task::spawn_blocking", reason = "Use bistre_core::task_spawn::spawn_blocking_erased (or bistre_ipc_client::task_spawn::spawn_blocking_erased outside bistre-core) so blocking work shares one BlockingTask harness (AGENTS.md invariant 3).", allow-invalid = true },
+  { path = "tokio::runtime::Handle::spawn", reason = "Use bistre_core::task_spawn::spawn_on_erased (or FfiRuntime::spawn in bistre-ffi) to avoid per-future monomorphization bloat (AGENTS.md invariant 3).", allow-invalid = true },
+  { path = "tokio::runtime::Handle::spawn_blocking", reason = "Use bistre_core::task_spawn::spawn_blocking_on_erased so blocking work shares one BlockingTask harness (AGENTS.md invariant 3).", allow-invalid = true },
+  { path = "tokio::runtime::Runtime::spawn", reason = "Use bistre_core::task_spawn::spawn_on_erased (or FfiRuntime::spawn in bistre-ffi) to avoid per-future monomorphization bloat (AGENTS.md invariant 3).", allow-invalid = true },
+  { path = "tokio::runtime::Runtime::spawn_blocking", reason = "Use bistre_core::task_spawn::spawn_blocking_on_erased so blocking work shares one BlockingTask harness (AGENTS.md invariant 3).", allow-invalid = true },
+  { path = "tokio::task::JoinSet::spawn", reason = "Use bistre_core::task_spawn::ErasedJoinSet so JoinSet tasks share one erased task harness (AGENTS.md invariant 3).", allow-invalid = true },
 ]

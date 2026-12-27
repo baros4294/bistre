@@ -17,9 +17,10 @@ import '../settings/settings_search_focus_test.dart' as s11;
 import '../shell/pasted_attachment_privacy_test.dart' as s03;
 import '../shell/shell_mobile_nav_test.dart' as s09;
 import '../shell/shell_settings_chat_nav_test.dart' as s15;
+import '../studio/studio_subagents_editorial_test.dart' as s20;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (14 suites, lightweight warmup first).
+/// Balanced Flutter test shard 3 (20 suites, lightweight warmup first).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_selection_copy_test.dart', s01.main),
   ShardSuite('markdown/markdown_parser_scaling_test.dart', s02.main),
@@ -40,6 +41,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('chat/wave4c_composer_chrome_polish_test.dart', s17.main),
   ShardSuite('chat/branch_compare_canvas_test.dart', s18.main),
   ShardSuite('chat/home_composer_redesign_motion_test.dart', s19.main),
+  ShardSuite('studio/studio_subagents_editorial_test.dart', s20.main),
 ];
 
 void main() => runShard(shard3Suites);

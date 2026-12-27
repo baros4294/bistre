@@ -27,46 +27,61 @@ String _readMentionKind(BinReader r) => switch (r.readU8()) {
   _ => 'unknown',
 };
 
+/// Reads a single `ThreadSummary` from an active [BinReader].
+EngineThread readThreadSummary(BinReader r) {
+  final id = r.readString();
+  final workspaceId = r.readString();
+  final title = r.readString();
+  final mode = readThreadMode(r);
+  final topic = r.readString();
+  final assistantId = r.readString();
+  final isPinned = r.readBool();
+  final activeHeadNodeId = r.readOptString();
+  final providerIdOverride = r.readOptString();
+  final modelIdOverride = r.readOptString();
+  final systemPromptOverride = r.readOptString();
+  final temperatureMilli = r.readOptU32();
+  final maxOutputTokens = r.readOptU32();
+  final topPMilli = r.readOptU32();
+  final createdAtMs = r.readI64();
+  final updatedAtMs = r.readI64();
+  return EngineThread(
+    id: id,
+    workspaceId: workspaceId,
+    title: title,
+    mode: mode,
+    topic: topic,
+    assistantId: assistantId,
+    isPinned: isPinned,
+    activeHeadNodeId: activeHeadNodeId,
+    providerIdOverride: providerIdOverride,
+    modelIdOverride: modelIdOverride,
+    systemPromptOverride: systemPromptOverride,
+    temperatureMilli: temperatureMilli,
+    maxOutputTokens: maxOutputTokens,
+    topPMilli: topPMilli,
+    createdAtMs: createdAtMs,
+    updatedAtMs: updatedAtMs,
+  );
+}
+
+/// Decodes a single binary `ThreadSummary` payload produced by Rust `encode_thread_summary`.
+EngineThread decodeThreadBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  final thread = readThreadSummary(r);
+  r.finish();
+  return thread;
+}
+
 /// Reads a length-prefixed `ThreadSummary` list from an active [BinReader].
 List<EngineThread> readThreadSummaries(BinReader r) {
   final count = r.readLen();
   if (count == 0) return const <EngineThread>[];
-  return List<EngineThread>.generate(count, (_) {
-    final id = r.readString();
-    final workspaceId = r.readString();
-    final title = r.readString();
-    final mode = readThreadMode(r);
-    final topic = r.readString();
-    final assistantId = r.readString();
-    final isPinned = r.readBool();
-    final activeHeadNodeId = r.readOptString();
-    final providerIdOverride = r.readOptString();
-    final modelIdOverride = r.readOptString();
-    final systemPromptOverride = r.readOptString();
-    final temperatureMilli = r.readOptU32();
-    final maxOutputTokens = r.readOptU32();
-    final topPMilli = r.readOptU32();
-    final createdAtMs = r.readI64();
-    final updatedAtMs = r.readI64();
-    return EngineThread(
-      id: id,
-      workspaceId: workspaceId,
-      title: title,
-      mode: mode,
-      topic: topic,
-      assistantId: assistantId,
-      isPinned: isPinned,
-      activeHeadNodeId: activeHeadNodeId,
-      providerIdOverride: providerIdOverride,
-      modelIdOverride: modelIdOverride,
-      systemPromptOverride: systemPromptOverride,
-      temperatureMilli: temperatureMilli,
-      maxOutputTokens: maxOutputTokens,
-      topPMilli: topPMilli,
-      createdAtMs: createdAtMs,
-      updatedAtMs: updatedAtMs,
-    );
-  }, growable: false);
+  return List<EngineThread>.generate(
+    count,
+    (_) => readThreadSummary(r),
+    growable: false,
+  );
 }
 
 /// Decodes a binary `list_threads` payload produced by Rust `encode_thread_summaries`.
@@ -139,36 +154,51 @@ List<EngineContextChip> _readProjectedContextChips(BinReader r) {
   }, growable: false);
 }
 
+/// Reads a single UI-projected node from an active [BinReader].
+EngineNode readProjectedNode(BinReader r) {
+  final id = r.readString();
+  final threadId = r.readString();
+  final parentId = r.readOptString();
+  final role = readNodeRole(r);
+  final content = r.readString();
+  final providerMetaJson = r.readOptString();
+  final createdAtMs = r.readI64();
+  final attachments = _readProjectedAttachments(r);
+  final contextChips = _readProjectedContextChips(r);
+  final interrupted = r.readBool();
+  final truncated = r.readBool();
+  return EngineNode(
+    id: id,
+    threadId: threadId,
+    parentId: parentId,
+    role: role,
+    content: content,
+    providerMetaJson: providerMetaJson,
+    createdAtMs: createdAtMs,
+    attachments: attachments,
+    contextChips: contextChips,
+    interrupted: interrupted,
+    truncated: truncated,
+  );
+}
+
+/// Decodes a single binary UI-projected node produced by Rust `encode_projected_node`.
+EngineNode decodeProjectedNodeBin(Uint8List bytes) {
+  final r = BinReader(bytes);
+  final node = readProjectedNode(r);
+  r.finish();
+  return node;
+}
+
 /// Reads a length-prefixed UI-projected node list from an active [BinReader].
 List<EngineNode> readProjectedNodes(BinReader r) {
   final count = r.readLen();
   if (count == 0) return const <EngineNode>[];
-  return List<EngineNode>.generate(count, (_) {
-    final id = r.readString();
-    final threadId = r.readString();
-    final parentId = r.readOptString();
-    final role = readNodeRole(r);
-    final content = r.readString();
-    final providerMetaJson = r.readOptString();
-    final createdAtMs = r.readI64();
-    final attachments = _readProjectedAttachments(r);
-    final contextChips = _readProjectedContextChips(r);
-    final interrupted = r.readBool();
-    final truncated = r.readBool();
-    return EngineNode(
-      id: id,
-      threadId: threadId,
-      parentId: parentId,
-      role: role,
-      content: content,
-      providerMetaJson: providerMetaJson,
-      createdAtMs: createdAtMs,
-      attachments: attachments,
-      contextChips: contextChips,
-      interrupted: interrupted,
-      truncated: truncated,
-    );
-  }, growable: false);
+  return List<EngineNode>.generate(
+    count,
+    (_) => readProjectedNode(r),
+    growable: false,
+  );
 }
 
 /// Decodes a binary projected node-list payload produced by Rust `encode_projected_nodes`.

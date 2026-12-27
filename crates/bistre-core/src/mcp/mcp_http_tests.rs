@@ -482,7 +482,7 @@ async fn spawn_slow_sse_server(
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
-    let handle = tokio::spawn(async move {
+    let handle = crate::task_spawn::spawn_erased(async move {
         // First connection answers modern server/discover.
         if let Ok((mut sock, _)) = listener.accept().await {
             let mut buf = [0_u8; 2048];
@@ -746,7 +746,7 @@ fn vault_bearer_resolution_offloads_off_worker() -> TestResult {
     let resolved = rt.block_on(async {
         let (started_tx, started_rx) = mpsc::channel::<()>();
         let (release_tx, release_rx) = mpsc::channel::<()>();
-        let blocker = tokio::task::spawn_blocking(move || {
+        let blocker = crate::task_spawn::spawn_blocking_erased(move || {
             assert!(started_tx.send(()).is_ok());
             assert!(release_rx.recv_timeout(Duration::from_secs(5)).is_ok());
         });
@@ -997,14 +997,14 @@ async fn stale_parallel_call_ok_or_rpc_error_never_overwrites_renewed_session() 
         let init_s = init_bytes.clone();
         let ok_s = ok_bytes.clone();
 
-        let srv = tokio::spawn(async move {
+        let srv = crate::task_spawn::spawn_erased(async move {
             while let Ok((mut sock, _)) = listener.accept().await {
                 let arrived = Arc::clone(&arrived_s);
                 let release = Arc::clone(&release_s);
                 let init = init_s.clone();
                 let ok = ok_s.clone();
                 let a_body = call_a_body.clone();
-                tokio::spawn(async move {
+                crate::task_spawn::spawn_erased(async move {
                     let Some(req) = read_http_req(&mut sock).await else {
                         return;
                     };
@@ -1072,7 +1072,7 @@ async fn stale_parallel_call_ok_or_rpc_error_never_overwrites_renewed_session() 
 
         let t_a = transport.clone();
         let cfg_a = cfg.clone();
-        let call_a = tokio::spawn(async move {
+        let call_a = crate::task_spawn::spawn_erased_value(async move {
             call_mcp_tool_rich(&t_a, &cfg_a, None, "call_a", &json!({}), None).await
         });
         call_a_arrived.notified().await;
@@ -1118,14 +1118,14 @@ async fn stale_parallel_call_error_never_evicts_or_deletes_renewed_session() -> 
         let init_s = init_bytes.clone();
         let ok_s = ok_bytes.clone();
 
-        let srv = tokio::spawn(async move {
+        let srv = crate::task_spawn::spawn_erased(async move {
             while let Ok((mut sock, _)) = listener.accept().await {
                 let arrived = Arc::clone(&arrived_s);
                 let release = Arc::clone(&release_s);
                 let dels = Arc::clone(&deletes_s);
                 let init = init_s.clone();
                 let ok = ok_s.clone();
-                tokio::spawn(async move {
+                crate::task_spawn::spawn_erased(async move {
                     let Some(req) = read_http_req(&mut sock).await else {
                         return;
                     };
@@ -1207,7 +1207,7 @@ async fn stale_parallel_call_error_never_evicts_or_deletes_renewed_session() -> 
 
         let t_a = transport.clone();
         let cfg_a = cfg.clone();
-        let call_a = tokio::spawn(async move {
+        let call_a = crate::task_spawn::spawn_erased_value(async move {
             call_mcp_tool_rich(&t_a, &cfg_a, None, "call_a", &json!({}), None).await
         });
         call_a_arrived.notified().await;
@@ -1255,7 +1255,7 @@ async fn concurrent_discovery_serializes_initialize_and_deletes_superseded_sessi
     let max_init_s = Arc::clone(&max_concurrent_init);
     let seq_s = Arc::clone(&init_seq);
     let deletes_s = Arc::clone(&deletes);
-    let srv = tokio::spawn(async move {
+    let srv = crate::task_spawn::spawn_erased(async move {
         while let Ok((mut sock, _)) = listener.accept().await {
             let in_flight = Arc::clone(&in_flight_s);
             let max_init = Arc::clone(&max_init_s);
@@ -1264,7 +1264,7 @@ async fn concurrent_discovery_serializes_initialize_and_deletes_superseded_sessi
             let init = init_bytes.clone();
             let list = list_bytes.clone();
             let ok = ok_bytes.clone();
-            tokio::spawn(async move {
+            crate::task_spawn::spawn_erased(async move {
                 let Some(req) = read_http_req(&mut sock).await else {
                     return;
                 };

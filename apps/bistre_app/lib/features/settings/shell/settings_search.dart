@@ -60,14 +60,17 @@ class SettingsSearchEntry {
     required this.tab,
     required this.sectionKey,
     required this.anchorKey,
-    required this.labelKey,
+    this.labelKey = '',
+    this.labelL10nKey,
     this.descriptionKey,
+    this.descriptionL10nKey,
     this.disclosureId,
     this.platform = 'all',
   });
 
   final SettingsTab tab;
   final String sectionKey, anchorKey, labelKey, platform;
+  final L10nKey? labelL10nKey, descriptionL10nKey;
   final String? descriptionKey, disclosureId;
 }
 
@@ -106,8 +109,8 @@ SettingsSearchEntry _ui(
   tab: tab,
   sectionKey: sec,
   anchorKey: anchor,
-  labelKey: label.key,
-  descriptionKey: desc?.key,
+  labelL10nKey: label,
+  descriptionL10nKey: desc,
   disclosureId: disc,
   platform: platform,
 );
@@ -372,7 +375,16 @@ SettingsSearchEntry? settingsSearchEntryByAnchor(
 String settingsSearchEntryLabel(
   BistreLocalizationController l10n,
   SettingsSearchEntry entry,
-) => _trKey(l10n, entry.labelKey);
+) => entry.labelL10nKey != null
+    ? l10n.t(entry.labelL10nKey!)
+    : _trKey(l10n, entry.labelKey);
+
+String _entryDescription(
+  BistreLocalizationController l10n,
+  SettingsSearchEntry entry,
+) => entry.descriptionL10nKey != null
+    ? l10n.t(entry.descriptionL10nKey!)
+    : (entry.descriptionKey != null ? _trKey(l10n, entry.descriptionKey!) : '');
 
 /// Returns all visible settings on [tab] matching [query], ranked by:
 /// 0 = exact label prefix, 1 = label substring, 2 = description substring, 3 = fuzzy match.
@@ -392,10 +404,8 @@ List<SettingsSearchMatch> settingsMatchingEntries(
     if (e.tab != tab || !settingsPlatformMatches(e.platform, env: env)) {
       continue;
     }
-    final label = _trKey(l10n, e.labelKey);
-    final desc = e.descriptionKey != null
-        ? _trKey(l10n, e.descriptionKey!)
-        : '';
+    final label = settingsSearchEntryLabel(l10n, e);
+    final desc = _entryDescription(l10n, e);
     final low = label.toLowerCase();
     final rank = low.startsWith(q)
         ? 0

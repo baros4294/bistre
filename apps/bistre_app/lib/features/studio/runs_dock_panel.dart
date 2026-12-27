@@ -22,9 +22,9 @@ import 'studio_section_header.dart';
 
 export 'studio_run_card.dart' show buildGroundingSourceRow;
 
-/// Unified right-side Workbench (`320 px` wide, docked at >= 960 dp or overlay below).
-/// Switches between `Work` (background tasks, sources, runs, next request), `Files`
-/// (grouped changesets and chat files), and `Chat` (per-chat parameters and spend limit).
+/// Unified right-side editorial Workbench (`320 px` wide, docked at >= 960 dp or overlay below).
+/// Switches between `Work` (background tasks, runs, sources, prompt inspector) and `Files`
+/// (grouped changesets and chat files).
 class RunsDockPanel extends StatefulWidget {
   const RunsDockPanel({super.key, required this.controller});
 
@@ -151,14 +151,19 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       );
     }
 
-    Widget listOrEmpty(int count, L10nKey emptyKey, Widget Function(int) row) =>
-        count == 0
-        ? InkText.compact(l10n.t(emptyKey), color: theme.inkMuted)
-        : bistreColumn(
-            [for (var i = 0; i < count; i++) row(i)],
-            spacing: BistreSpacing.s8,
-            max: true,
-          );
+    Widget hairlineList(
+      int count,
+      L10nKey emptyKey,
+      Widget Function(int) row,
+    ) => count == 0
+        ? BistreSpacing.symV(4)
+              .pad(InkText.compact(l10n.t(emptyKey), color: theme.inkMuted))
+        : bistreColumn([
+            for (var i = 0; i < count; i++) ...[
+              if (i > 0) const FolioDivider(),
+              row(i),
+            ],
+          ], max: true);
 
     final sections = <Widget>[
       if (bgTasks.isNotEmpty)
@@ -171,7 +176,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       section(
         'runs',
         l10n.t(L10nKey.studioTabRuns),
-        listOrEmpty(
+        hairlineList(
           runs.length,
           L10nKey.studioRunsEmpty,
           (i) => buildStudioRunCard(theme, l10n, runs[i], ctrl),
@@ -182,7 +187,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       section(
         'sources',
         l10n.t(L10nKey.studioTabSources),
-        listOrEmpty(
+        hairlineList(
           sources.length,
           L10nKey.studioSourcesEmpty,
           (i) => buildGroundingSourceRow(
@@ -240,11 +245,10 @@ class _RunsDockPanelState extends State<RunsDockPanel>
     return ColoredBox(
       color: theme.bgSurface,
       child: bistreColumn([
-        BistreSpacing.steb(14, 10, 8, 10).pad(
+        BistreSpacing.steb(14, 12, 8, 8).pad(
           BistrePanelHeader(
             title: l10n.t(L10nKey.studioTitle),
             titleColor: theme.inkPrimary,
-            leading: const BistreIcon.accent(BistreUiIcon.server, size: 15),
             trailing: bistreCloseButton(
               l10n.t(L10nKey.shellClose),
               ctrl.closeWorkbench,
@@ -253,8 +257,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
             ),
           ),
         ),
-        const FolioDivider(),
-        BistreSpacing.steb(12, 10, 12, 10).pad(
+        BistreSpacing.steb(14, 2, 14, 10).pad(
           BistreSegmentedControl<WorkbenchTab>(
             key: const ValueKey<String>('workbench_tab_switcher'),
             expand: true,
@@ -326,53 +329,53 @@ Widget _nextRequestSectionBody(
   final prettyBody = _prettyRequestJson(req.bodyJson);
   return bistreColumn(
     [
-      FolioSurface(
-        tone: FolioTone.elevated,
-        boxShadow: theme.cardShadow,
-        padding: BistreSpacing.steb(10, 8, 6, 8),
-        child: bistreColumn(
-          [
-            bistreRow(
-              [
-                WaxSealBadge(label: req.method, status: WaxSealStatus.neutral),
-                InkText.caption(
-                  req.model,
-                  color: theme.inkPrimary,
-                  singleLine: true,
-                ).exp,
-                _dockIconBtn(
-                  BistreUiIcon.copy,
-                  l10n.t(L10nKey.chatActionCopy),
-                  () => unawaited(controller.copyText(prettyBody)),
+      bistreColumn(
+        [
+          bistreRow(
+            [
+              InkText(
+                req.method,
+                role: InkTextRole.codeBlock,
+                color: theme.accentBrass,
+                fontWeight: FontWeight.w600,
+                singleLine: true,
+              ),
+              InkText.caption(
+                req.model,
+                color: theme.inkPrimary,
+                singleLine: true,
+              ).exp,
+              _dockIconBtn(
+                BistreUiIcon.copy,
+                l10n.t(L10nKey.chatActionCopy),
+                () => unawaited(controller.copyText(prettyBody)),
+              ),
+              _dockIconBtn(
+                BistreUiIcon.refresh,
+                l10n.t(L10nKey.studioTabPrompt),
+                () => unawaited(
+                  controller.threadWorkspaceController.refreshPromptInspector(),
                 ),
-                _dockIconBtn(
-                  BistreUiIcon.refresh,
-                  l10n.t(L10nKey.studioTabPrompt),
-                  () => unawaited(
-                    controller.threadWorkspaceController
-                        .refreshPromptInspector(),
-                  ),
-                ),
-              ],
-              spacing: 6,
-              max: true,
-            ),
-            InkText.caption(
-              req.url,
-              color: theme.inkMuted,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              textDirection: TextDirection.ltr,
-            ),
-          ],
-          spacing: 4,
-          start: true,
-        ),
+              ),
+            ],
+            spacing: 6,
+            max: true,
+          ),
+          InkText.caption(
+            req.url,
+            color: theme.inkMuted,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textDirection: TextDirection.ltr,
+          ),
+        ],
+        spacing: 2,
+        start: true,
       ),
       DecoratedBox(
         decoration: BoxDecoration(
           color: theme.codeCardSurface,
-          borderRadius: BistreRadius.circular(BistreRadius.r10),
+          borderRadius: BistreRadius.circular(BistreRadius.r8),
           border: Border.all(
             color: theme.reducedEffects
                 ? theme.borderControl
@@ -401,7 +404,7 @@ Widget _keepAwakeFooter(
   bool isAwake,
   bool needsBatteryAction,
   FolioController controller,
-) => BistreSpacing.steb(14, 8, 12, 8).pad(
+) => BistreSpacing.steb(14, 9, 12, 9).pad(
   bistreRow(
     [
       BistreUiIcon.awake.glyph(

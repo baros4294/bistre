@@ -43,7 +43,7 @@ impl BistreTray {
         // wait 1 ms asynchronously without blocking a runtime worker thread.
         let rt = Arc::clone(rt);
         let slot = Arc::clone(&self.activation_token);
-        tokio::spawn(async move {
+        bistre_core::task_spawn::spawn_erased(async move {
             tokio::time::sleep(Duration::from_millis(1)).await;
             let tok = slot.take();
             dispatch_window_action(&rt.engine, &rt.apps, action, args, tok);
@@ -58,7 +58,7 @@ impl BistreTray {
             }
         } else if !rt.quit_in_progress.swap(true, Ordering::AcqRel) {
             rt.engine.emit_window_action("quit".to_owned(), None);
-            tokio::spawn(async move {
+            bistre_core::task_spawn::spawn_erased(async move {
                 let deadline = tokio::time::Instant::now() + rt.quit_detach_timeout;
                 loop {
                     let notified = rt.apps.changed().notified();
@@ -192,13 +192,13 @@ pub(crate) fn spawn_linux_tray_task(
         quit_in_progress: AtomicBool::new(false),
         quit_detach_timeout: TRAY_QUIT_DETACH_TIMEOUT,
     });
-    tokio::spawn(async move {
+    bistre_core::task_spawn::spawn_erased(async move {
         let changed = rt.engine.tray_config_changed();
         let (backend, active, mut handle) =
             (RawDbusTrayBackend(Arc::clone(&rt)), &rt.tray_active, None);
         while !*stop.borrow() {
             let eng = Arc::clone(&rt.engine);
-            let read = tokio::task::spawn_blocking(move || {
+            let read = bistre_core::task_spawn::spawn_blocking_erased(move || {
                 tray_enabled_in_storage(&eng).then(|| tray_labels_in_storage(&eng))
             });
             let Some(res) = crate::race_stop(&mut stop, read).await else {

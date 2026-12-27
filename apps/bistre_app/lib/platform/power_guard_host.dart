@@ -197,7 +197,7 @@ abstract final class BistrePowerGuardHost {
     String Function(L10nKey key)? translateKey,
     @visibleForTesting bool? isAndroidOverride,
   }) async {
-    String tr(L10nKey k) => translateKey?.call(k) ?? k.key;
+    String tr(L10nKey k) => translateKey?.call(k) ?? k.name;
     ({bool ok, String outputText}) fail(String m) => (ok: false, outputText: m);
     if (!(isAndroidOverride ?? isAndroid)) {
       return fail(tr(L10nKey.hostTermuxAndroidOnly));
