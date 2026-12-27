@@ -293,9 +293,9 @@ class _FolioToastBannerState extends State<FolioToastBanner>
   Widget _buildStatusMark(BistreThemeData theme, Color accent) {
     final Widget glyph;
     if (accent == theme.statusOk) {
-      glyph = BistreUiIcon.check.glyph(13, accent);
+      glyph = BistreUiIcon.check.glyph(14, accent);
     } else if (accent == theme.statusErr || accent == theme.statusWarn) {
-      glyph = BistreUiIcon.info.glyph(13, accent);
+      glyph = BistreUiIcon.info.glyph(14, accent);
     } else {
       glyph = bistreDot(accent, 6);
     }
