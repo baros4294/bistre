@@ -15,11 +15,22 @@ mod win32;
 
 #[cfg(windows)]
 pub use win32::{
-    JOB_TERMINATED_EXIT_CODE, KillOnCloseJob, spawn_contained_windows_process,
-    spawn_detached_daemon,
+    DaemonReadiness, DaemonReadyNotifier, JOB_TERMINATED_EXIT_CODE, KillOnCloseJob,
+    spawn_contained_windows_process, spawn_detached_daemon, spawn_detached_daemon_with_readiness,
 };
 #[cfg(windows)]
 pub(crate) use win32::{close_win_handle, terminate_win_process, wait_win_process};
+
+/// Outcome of waiting on a newly spawned daemon's OS readiness channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DaemonReadinessOutcome {
+    /// The daemon bound its local IPC listener and signaled readiness.
+    Ready,
+    /// The daemon closed the readiness channel or exited before signaling readiness.
+    ExitedEarly,
+    /// The bounded readiness timeout elapsed without signal or exit.
+    TimedOut,
+}
 
 /// Installs `PR_SET_PDEATHSIG(SIGKILL)` on `cmd` on Linux/Android.
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -128,6 +139,15 @@ impl PosixSpawnFileActions {
         Ok(())
     }
 
+    fn add_dup2(&mut self, fd: libc::c_int, new_fd: libc::c_int) -> std::io::Result<()> {
+        // SAFETY: `self.raw` is initialized and `fd`/`new_fd` are file descriptor numbers.
+        let rc = unsafe { libc::posix_spawn_file_actions_adddup2(&raw mut self.raw, fd, new_fd) };
+        if rc != 0 {
+            return Err(std::io::Error::from_raw_os_error(rc));
+        }
+        Ok(())
+    }
+
     fn as_ptr(&self) -> *const libc::posix_spawn_file_actions_t {
         &raw const self.raw
     }
@@ -229,17 +249,222 @@ fn reap_detached_child(pid: libc::pid_t) {
     }
 }
 
-/// Launches `bistre-daemon --active-scoped --data-dir <data_dir>` detached on Unix desktop.
+#[cfg(all(unix, not(target_os = "android")))]
+const DAEMON_READY_FD: libc::c_int = 3;
+/// Single byte written by `bistre-daemon` to its inherited readiness pipe once IPC is bound.
+#[cfg(all(unix, not(target_os = "android")))]
+pub const DAEMON_READY_BYTE: u8 = b'1';
+
+/// Parent-side OS readiness channel for a detached Unix `bistre-daemon` launch.
+#[cfg(all(unix, not(target_os = "android")))]
+#[derive(Debug)]
+pub struct DaemonReadiness {
+    read_fd: std::os::fd::OwnedFd,
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+impl DaemonReadiness {
+    /// Extracts the non-blocking `O_CLOEXEC` read end for async reactor integration (`AsyncFd`).
+    pub fn into_read_fd(self) -> std::os::fd::OwnedFd {
+        self.read_fd
+    }
+
+    /// Synchronously waits up to `timeout` for the daemon to signal readiness or exit.
+    #[expect(
+        unsafe_code,
+        reason = "Audited POSIX poll(2) wait on owned readiness pipe FD (ADR-0003)."
+    )]
+    pub fn wait_timeout(&self, timeout: std::time::Duration) -> DaemonReadinessOutcome {
+        use std::os::fd::AsRawFd;
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            match try_read_readiness_byte(&self.read_fd) {
+                Ok(Some(true)) => return DaemonReadinessOutcome::Ready,
+                Ok(Some(false)) | Err(_) => return DaemonReadinessOutcome::ExitedEarly,
+                Ok(None) => {}
+            }
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return DaemonReadinessOutcome::TimedOut;
+            }
+            let ms =
+                libc::c_int::try_from(remaining.as_millis().max(1)).unwrap_or(libc::c_int::MAX);
+            let mut pfd = libc::pollfd {
+                fd: self.read_fd.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // SAFETY: `pfd` points to a single valid `pollfd` for the owned `read_fd`.
+            let rc = unsafe { libc::poll(&raw mut pfd, 1, ms) };
+            if rc == 0 {
+                return DaemonReadinessOutcome::TimedOut;
+            }
+            if rc < 0 && std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+                return DaemonReadinessOutcome::ExitedEarly;
+            }
+        }
+    }
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+#[expect(
+    unsafe_code,
+    reason = "Audited POSIX non-blocking read(2) of one byte from owned readiness pipe FD (ADR-0003)."
+)]
+fn try_read_readiness_byte(fd: &std::os::fd::OwnedFd) -> std::io::Result<Option<bool>> {
+    use std::os::fd::AsRawFd;
+    let mut byte = 0_u8;
+    loop {
+        // SAFETY: `fd` is a valid owned pipe descriptor and `byte` is valid 1-byte storage.
+        let n = unsafe { libc::read(fd.as_raw_fd(), (&raw mut byte).cast(), 1) };
+        if n == 1 {
+            return Ok(Some(byte == DAEMON_READY_BYTE));
+        }
+        if n == 0 {
+            return Ok(Some(false));
+        }
+        let err = std::io::Error::last_os_error();
+        if err.kind() == std::io::ErrorKind::Interrupted {
+            continue;
+        }
+        if err.kind() == std::io::ErrorKind::WouldBlock {
+            return Ok(None);
+        }
+        return Err(err);
+    }
+}
+
+/// Child-side RAII readiness notifier for Unix `bistre-daemon` (`--ready-fd`).
+#[cfg(all(unix, not(target_os = "android")))]
+#[derive(Debug, Default)]
+pub struct DaemonReadyNotifier {
+    fd: Option<std::os::fd::OwnedFd>,
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+impl DaemonReadyNotifier {
+    /// Adopts an inherited readiness pipe FD (`>= 3`) and marks it `FD_CLOEXEC` so grandchildren
+    /// never inherit it. Dropping without calling [`Self::notify`] closes the FD immediately.
+    #[expect(
+        unsafe_code,
+        reason = "Audited POSIX fcntl/OwnedFd adoption of inherited --ready-fd (ADR-0003)."
+    )]
+    pub fn from_raw_fd(raw_fd: Option<i32>) -> Self {
+        use std::os::fd::FromRawFd;
+        let Some(fd) = raw_fd.filter(|&f| f >= DAEMON_READY_FD) else {
+            return Self { fd: None };
+        };
+        // SAFETY: `F_GETFD` probes whether `fd` is open without modifying global state.
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+        if flags < 0 {
+            return Self { fd: None };
+        }
+        // SAFETY: `fd` is an open inherited readiness descriptor; mark `FD_CLOEXEC`.
+        let set_rc = unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) };
+        debug_assert_eq!(set_rc, 0);
+        // SAFETY: `bistre-daemon` exclusively owns this inherited `--ready-fd` descriptor.
+        let owned = unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) };
+        Self { fd: Some(owned) }
+    }
+
+    /// Signals readiness to the parent launcher and closes the inherited pipe FD.
+    #[expect(
+        unsafe_code,
+        reason = "Audited POSIX write(2) of one readiness byte to owned pipe FD (ADR-0003)."
+    )]
+    pub fn notify(&mut self) {
+        use std::os::fd::AsRawFd;
+        let Some(owned) = self.fd.take() else {
+            return;
+        };
+        let byte = DAEMON_READY_BYTE;
+        loop {
+            // SAFETY: `owned` is a valid write pipe descriptor and `byte` is 1-byte readable storage.
+            let n = unsafe { libc::write(owned.as_raw_fd(), (&raw const byte).cast(), 1) };
+            if n == 1
+                || (n < 0 && std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR))
+            {
+                break;
+            }
+        }
+        drop(owned);
+    }
+}
+
+#[cfg(all(unix, not(target_os = "android")))]
+#[expect(
+    unsafe_code,
+    reason = "Audited POSIX pipe/fcntl setup for detached daemon readiness signaling (ADR-0003)."
+)]
+fn create_unix_readiness_pipe() -> std::io::Result<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let mut fds = [-1_i32; 2];
+    #[cfg(target_os = "linux")]
+    // SAFETY: `fds` is a valid 2-element array for `pipe2`.
+    let rc = unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) };
+    #[cfg(not(target_os = "linux"))]
+    // SAFETY: `fds` is a valid 2-element array for `pipe`.
+    let rc = unsafe { libc::pipe(fds.as_mut_ptr()) };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `pipe`/`pipe2` succeeded and allocated two fresh owned file descriptors.
+    let read_fd = unsafe { OwnedFd::from_raw_fd(fds[0]) };
+    // SAFETY: `pipe`/`pipe2` succeeded and allocated two fresh owned file descriptors.
+    let mut write_fd = unsafe { OwnedFd::from_raw_fd(fds[1]) };
+    #[cfg(not(target_os = "linux"))]
+    for fd in [read_fd.as_raw_fd(), write_fd.as_raw_fd()] {
+        // SAFETY: `fd` is an owned descriptor just created by `pipe`.
+        if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    // SAFETY: `read_fd` is an owned descriptor; read current file status flags.
+    let fl = unsafe { libc::fcntl(read_fd.as_raw_fd(), libc::F_GETFL) };
+    if fl < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `read_fd` is an owned descriptor; enable `O_NONBLOCK` for async pipe / `poll`.
+    if unsafe { libc::fcntl(read_fd.as_raw_fd(), libc::F_SETFL, fl | libc::O_NONBLOCK) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    if write_fd.as_raw_fd() == DAEMON_READY_FD {
+        // SAFETY: relocate `write_fd` off `DAEMON_READY_FD` so `adddup2` always clears `FD_CLOEXEC`.
+        let duped = unsafe {
+            libc::fcntl(
+                write_fd.as_raw_fd(),
+                libc::F_DUPFD_CLOEXEC,
+                DAEMON_READY_FD + 1,
+            )
+        };
+        if duped < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: `duped` is a freshly allocated descriptor owned exclusively here.
+        write_fd = unsafe { OwnedFd::from_raw_fd(duped) };
+    }
+    Ok((read_fd, write_fd))
+}
+
 #[cfg(all(unix, not(target_os = "android")))]
 #[expect(
     unsafe_code,
     reason = "Audited POSIX posix_spawn detached daemon launch (ADR-0003)."
 )]
-pub fn spawn_detached_daemon(
+fn spawn_detached_daemon_unix(
     exe: &std::path::Path,
     data_dir: &std::path::Path,
-) -> std::io::Result<()> {
-    let (argv_strs, dev_null) = crate::daemon_env::build_unix_detached_argv(exe, data_dir)?;
+    with_readiness: bool,
+) -> std::io::Result<Option<DaemonReadiness>> {
+    use std::os::fd::AsRawFd;
+    let pipe = if with_readiness {
+        Some(create_unix_readiness_pipe()?)
+    } else {
+        None
+    };
+    let ready_arg = with_readiness.then_some(DAEMON_READY_FD);
+    let (argv_strs, dev_null) =
+        crate::daemon_env::build_unix_detached_argv(exe, data_dir, ready_arg)?;
     let env_strs = crate::daemon_env::build_unix_daemon_env();
     let (mut argv, mut envp) = (
         crate::daemon_env::cstr_ptrs(&argv_strs),
@@ -253,6 +478,9 @@ pub fn spawn_detached_daemon(
         (2, libc::O_WRONLY),
     ] {
         actions.add_open(fd, &dev_null, mode, 0)?;
+    }
+    if let Some((_, ref write_fd)) = pipe {
+        actions.add_dup2(write_fd.as_raw_fd(), DAEMON_READY_FD)?;
     }
     attr.set_new_process_group()?;
     let mut pid: libc::pid_t = 0;
@@ -279,7 +507,49 @@ pub fn spawn_detached_daemon(
     {
         debug_assert_ne!(err.kind(), std::io::ErrorKind::InvalidInput);
     }
-    Ok(())
+    Ok(pipe.map(|(read_fd, write_fd)| {
+        drop(write_fd);
+        DaemonReadiness { read_fd }
+    }))
+}
+
+/// Launches `bistre-daemon --active-scoped --data-dir <data_dir>` detached on Unix desktop.
+#[cfg(all(unix, not(target_os = "android")))]
+pub fn spawn_detached_daemon(
+    exe: &std::path::Path,
+    data_dir: &std::path::Path,
+) -> std::io::Result<()> {
+    spawn_detached_daemon_unix(exe, data_dir, false).map(|_| ())
+}
+
+/// Launches `bistre-daemon` detached on Unix desktop with an inherited readiness pipe (`--ready-fd 3`).
+#[cfg(all(unix, not(target_os = "android")))]
+pub fn spawn_detached_daemon_with_readiness(
+    exe: &std::path::Path,
+    data_dir: &std::path::Path,
+) -> std::io::Result<DaemonReadiness> {
+    spawn_detached_daemon_unix(exe, data_dir, true)?
+        .ok_or_else(|| std::io::Error::other("readiness pipe missing after spawn"))
+}
+
+#[cfg(not(any(windows, all(unix, not(target_os = "android")))))]
+#[derive(Debug)]
+pub struct DaemonReadiness;
+
+#[cfg(not(any(windows, all(unix, not(target_os = "android")))))]
+impl DaemonReadiness {
+    pub fn wait_timeout(&self, _timeout: std::time::Duration) -> DaemonReadinessOutcome {
+        DaemonReadinessOutcome::TimedOut
+    }
+}
+
+#[cfg(not(any(windows, all(unix, not(target_os = "android")))))]
+#[derive(Debug, Default)]
+pub struct DaemonReadyNotifier;
+
+#[cfg(not(any(windows, all(unix, not(target_os = "android")))))]
+impl DaemonReadyNotifier {
+    pub fn notify(&mut self) {}
 }
 
 #[cfg(not(any(windows, all(unix, not(target_os = "android")))))]
@@ -287,6 +557,17 @@ pub fn spawn_detached_daemon(
     _exe: &std::path::Path,
     _data_dir: &std::path::Path,
 ) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "detached daemon unsupported on this platform",
+    ))
+}
+
+#[cfg(not(any(windows, all(unix, not(target_os = "android")))))]
+pub fn spawn_detached_daemon_with_readiness(
+    _exe: &std::path::Path,
+    _data_dir: &std::path::Path,
+) -> std::io::Result<DaemonReadiness> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
         "detached daemon unsupported on this platform",

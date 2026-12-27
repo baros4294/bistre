@@ -64,7 +64,7 @@ fn delete_provider_inner_offloads_storage_vault_and_cleanup_to_blocking_pool() -
         "",
     )?;
     engine
-        .vault
+        .vault()
         .put(&InProcessEngine::vault_key(&provider.id), b"sk-test-key")?;
     engine.storage.set_kv_meta(
         format!("provider.adv:{}", provider.id),
@@ -105,7 +105,7 @@ fn delete_provider_inner_offloads_storage_vault_and_cleanup_to_blocking_pool() -
     assert!(engine.storage.get_provider(&provider.id)?.is_none());
     assert!(
         !engine
-            .vault
+            .vault()
             .contains(&InProcessEngine::vault_key(&provider.id))?
     );
     assert_eq!(engine.exact_token_cache.get(&cache_key), None);

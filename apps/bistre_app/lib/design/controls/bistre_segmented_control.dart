@@ -265,7 +265,11 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
                               ),
                               border: theme.cardShadow.isEmpty
                                   ? theme.borderControl
-                                  : theme.borderControl.withValues(alpha: 0),
+                                  : (theme.isDark
+                                        ? theme.borderHairline
+                                        : theme.borderControl.withValues(
+                                            alpha: 0,
+                                          )),
                               boxShadow: theme.cardShadow,
                             ),
                           ),
@@ -404,7 +408,9 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
             radius: const BorderRadius.all(Radius.circular(8)),
             border: showRestingPill && theme.cardShadow.isEmpty
                 ? theme.borderControl
-                : theme.borderControl.withValues(alpha: 0),
+                : (showRestingPill && theme.isDark
+                      ? theme.borderHairline
+                      : theme.borderControl.withValues(alpha: 0)),
             boxShadow: showRestingPill ? theme.cardShadow : null,
             padding: BistreSpacing.xy(padH, 4),
             child: Row(

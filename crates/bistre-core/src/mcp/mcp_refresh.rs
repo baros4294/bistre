@@ -201,8 +201,9 @@ impl InProcessEngine {
         let now = crate::engine_runs::utc_now_unix_ms();
         let mut listened = Vec::new();
         for server in crate::agent_tools::load_enabled_mcp_servers(&self.storage) {
+            let vault = self.vault();
             let static_bearer = self.load_mcp_bearer(&server.id);
-            let bearer = effective_bearer_token(&self.vault, &server.id, static_bearer.as_deref());
+            let bearer = effective_bearer_token(&vault, &server.id, static_bearer.as_deref());
             let cached = crate::agent_tools::load_cached_mcp_tools(&self.storage, &server.id);
             let auth = match auth_context(bearer.as_deref()) {
                 Ok(auth) => auth,
@@ -230,7 +231,7 @@ impl InProcessEngine {
             if !fresh {
                 spawn_refresh(
                     Arc::clone(&self.storage),
-                    Arc::clone(&self.vault),
+                    Arc::clone(&vault),
                     self.mcp_http().clone(),
                     server.clone(),
                     static_bearer,
@@ -241,12 +242,8 @@ impl InProcessEngine {
         if listened.is_empty() {
             crate::mcp_listen::stop_all();
         } else {
-            crate::mcp_listen::keep_listening(
-                &self.storage,
-                &self.vault,
-                self.mcp_http(),
-                listened,
-            );
+            let vault = self.vault();
+            crate::mcp_listen::keep_listening(&self.storage, &vault, self.mcp_http(), listened);
         }
     }
 }

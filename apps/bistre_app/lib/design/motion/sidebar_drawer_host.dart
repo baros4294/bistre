@@ -66,7 +66,7 @@ class _SidebarDockHost extends MultiChildRenderObjectWidget {
     required this.trailing,
     required this.isRtl,
     required this.minDockedContentWidth,
-    required this.onLayoutWidth,
+    required this.onLayoutMetrics,
     required super.children,
   });
 
@@ -75,7 +75,7 @@ class _SidebarDockHost extends MultiChildRenderObjectWidget {
   final bool trailing;
   final bool isRtl;
   final double minDockedContentWidth;
-  final ValueChanged<double> onLayoutWidth;
+  final void Function(double width, double panelWidth) onLayoutMetrics;
 
   @override
   _RenderSidebarDock createRenderObject(BuildContext context) =>
@@ -85,7 +85,7 @@ class _SidebarDockHost extends MultiChildRenderObjectWidget {
         trailing: trailing,
         isRtl: isRtl,
         minDockedContentWidth: minDockedContentWidth,
-        onLayoutWidth: onLayoutWidth,
+        onLayoutMetrics: onLayoutMetrics,
       );
 
   @override
@@ -99,7 +99,7 @@ class _SidebarDockHost extends MultiChildRenderObjectWidget {
       ..trailing = trailing
       ..isRtl = isRtl
       ..minDockedContentWidth = minDockedContentWidth
-      ..onLayoutWidth = onLayoutWidth;
+      ..onLayoutMetrics = onLayoutMetrics;
   }
 }
 
@@ -113,7 +113,7 @@ class _RenderSidebarDock extends RenderBox
     required bool trailing,
     required bool isRtl,
     required double minDockedContentWidth,
-    required this.onLayoutWidth,
+    required this.onLayoutMetrics,
   }) : _open = open,
        _closing = closing,
        _trailing = trailing,
@@ -125,7 +125,7 @@ class _RenderSidebarDock extends RenderBox
   bool _trailing;
   bool _isRtl;
   double _minDockedContentWidth;
-  ValueChanged<double> onLayoutWidth;
+  void Function(double width, double panelWidth) onLayoutMetrics;
   bool _lastOverlay = false;
 
   set open(bool value) {
@@ -184,26 +184,31 @@ class _RenderSidebarDock extends RenderBox
   @override
   void performLayout() {
     size = constraints.biggest;
-    onLayoutWidth(size.width);
     final content = _childFor(_SidebarDockSlot.content);
     final scrim = _childFor(_SidebarDockSlot.scrim);
     final panel = _childFor(_SidebarDockSlot.panel);
     final visible = _open || _closing;
-    final narrowOverlay =
-        visible && size.width < _minDockedContentWidth + 240.0;
-    final shouldOverlay = narrowOverlay || (_closing && !_open);
-    _lastOverlay = shouldOverlay;
 
     if (!visible || panel == null) {
+      _lastOverlay = false;
+      onLayoutMetrics(size.width, 240.0);
       _layoutBox(content, BoxConstraints.tight(size), Offset.zero);
       _layoutBox(scrim, BoxConstraints.tight(Size.zero), Offset.zero);
       return;
     }
 
     const kDockedPanelMaxWidth = 600.0;
-    final panelMaxWidth = narrowOverlay
+    final preliminaryNarrow = size.width < _minDockedContentWidth + 240.0;
+    final availableForPanel = math.max(
+      220.0,
+      size.width - _minDockedContentWidth,
+    );
+    final panelMaxWidth = preliminaryNarrow
         ? size.width
-        : math.min(size.width, kDockedPanelMaxWidth);
+        : math.min(
+            size.width,
+            math.min(kDockedPanelMaxWidth, availableForPanel),
+          );
     panel.layout(
       BoxConstraints(
         maxWidth: panelMaxWidth,
@@ -212,6 +217,12 @@ class _RenderSidebarDock extends RenderBox
       ),
       parentUsesSize: true,
     );
+    final effectivePanelWidth = math.max(240.0, panel.size.width);
+    final narrowOverlay =
+        size.width < _minDockedContentWidth + effectivePanelWidth;
+    final shouldOverlay = narrowOverlay || (_closing && !_open);
+    _lastOverlay = shouldOverlay;
+    onLayoutMetrics(size.width, effectivePanelWidth);
     final panelOnRight = _trailing != _isRtl;
     final panelData = panel.parentData! as _SidebarDockParentData;
 
@@ -303,7 +314,8 @@ class _RenderSidebarDock extends RenderBox
       return _hitTestBox(result, position, _childFor(_SidebarDockSlot.content));
     }
     if (!_lastOverlay) {
-      return defaultHitTestChildren(result, position: position);
+      return _hitTestBox(result, position, _childFor(_SidebarDockSlot.panel)) ||
+          _hitTestBox(result, position, _childFor(_SidebarDockSlot.content));
     }
     return _hitTestBox(result, position, _childFor(_SidebarDockSlot.panel)) ||
         _hitTestBox(result, position, _childFor(_SidebarDockSlot.scrim)) ||
@@ -350,6 +362,7 @@ class _SidebarDockState extends State<SidebarDock>
   bool _overlaySyncScheduled = false;
   bool _closing = false;
   double? _lastLayoutWidth;
+  double _lastPanelWidth = 240.0;
 
   bool get _reduceMotion => BistreMotion.shouldReduceMotion(
     context,
@@ -414,7 +427,7 @@ class _SidebarDockState extends State<SidebarDock>
   }
 
   bool _shouldOverlayForWidth(double width) =>
-      _panelVisible && width < widget.minDockedContentWidth + 240.0;
+      _panelVisible && width < widget.minDockedContentWidth + _lastPanelWidth;
 
   void _syncOverlayTrap(bool active) {
     if (_overlayActive == active) return;
@@ -422,8 +435,9 @@ class _SidebarDockState extends State<SidebarDock>
     _overlayTrap.sync(active: active, onDismiss: widget.onDismissOverlay);
   }
 
-  void _handleLayoutWidth(double width) {
+  void _handleLayoutMetrics(double width, double panelWidth) {
     _lastLayoutWidth = width;
+    _lastPanelWidth = panelWidth;
     final nextOverlay = _shouldOverlayForWidth(width);
     if (nextOverlay == _overlayActive || _overlaySyncScheduled) return;
     _overlaySyncScheduled = true;
@@ -579,7 +593,7 @@ class _SidebarDockState extends State<SidebarDock>
       trailing: widget.trailing,
       isRtl: isRtl,
       minDockedContentWidth: widget.minDockedContentWidth,
-      onLayoutWidth: _handleLayoutWidth,
+      onLayoutMetrics: _handleLayoutMetrics,
       children: [
         if (!widget.trailing && panelSlot != null) panelSlot,
         contentSlot,

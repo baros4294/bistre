@@ -3,15 +3,18 @@ import 'dart:async' show unawaited;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/bistre_engine.dart' show EngineGroundingSource;
 import '../../../bridge/display_frame.dart';
 import '../../../design/layout/line_selection.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
+import '../../../design/theme/lazy_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/live_turn_notifier.dart' show LiveTurn;
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import '../timeline/tool_timeline_view.dart' show ToolDiffViewer;
+import 'editorial_citation_popover.dart';
 import 'markdown_code_card.dart';
 import 'markdown_container_blocks.dart';
 import 'markdown_frame_cache.dart';
@@ -41,6 +44,8 @@ class MarkdownFolioView extends StatefulWidget {
     this.streamId,
     this.streamVersion = 0,
     this.liveTurnListenable,
+    this.sources = const <EngineGroundingSource>[],
+    this.reduceMotionOverride = false,
   });
 
   final String markdown;
@@ -55,6 +60,8 @@ class MarkdownFolioView extends StatefulWidget {
   final Object? streamId;
   final int streamVersion;
   final ValueListenable<LiveTurn?>? liveTurnListenable;
+  final List<EngineGroundingSource> sources;
+  final bool reduceMotionOverride;
 
   static const int kMaxCacheBytes = MarkdownFrameCache.kMaxCacheBytes;
 
@@ -100,7 +107,12 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: LazyFontGate.anyReady,
+    builder: (context, _) => _buildView(context),
+  );
+
+  Widget _buildView(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.maybeOf(context);
     final baseStyle = widget.compact
@@ -137,27 +149,32 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     if (frame.blocks.isEmpty) return const SizedBox.shrink();
 
     final contentDir = frame.contentDir ?? Directionality.of(context);
-    return Directionality(
-      textDirection: contentDir,
-      child: Builder(
-        builder: (innerContext) {
-          final children = _buildBlockList(
-            innerContext,
-            theme,
-            l10n,
-            frame.blocks,
-            baseStyle,
-            gap: gap,
-          );
-          return LineSelection(
-            key: ValueKey<String?>(l10n?.activeLocale),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: children,
-            ),
-          );
-        },
+    return CitationSourcesScope(
+      sources: widget.sources,
+      onCopyLink: widget.onCopyCode,
+      reduceMotionOverride: widget.reduceMotionOverride,
+      child: Directionality(
+        textDirection: contentDir,
+        child: Builder(
+          builder: (innerContext) {
+            final children = _buildBlockList(
+              innerContext,
+              theme,
+              l10n,
+              frame.blocks,
+              baseStyle,
+              gap: gap,
+            );
+            return LineSelection(
+              key: ValueKey<String?>(l10n?.activeLocale),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: children,
+              ),
+            );
+          },
+        ),
       ),
     );
   }

@@ -3,13 +3,13 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_action_row.dart';
-import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'diagram_viewer_stage.dart';
 import 'markdown_code_card.dart'
     show buildArtifactHeaderStrip, buildMarkdownCardFrame;
 import 'mermaid_diagram_model.dart';
@@ -148,80 +148,90 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
             sheetBg,
           );
 
-    return buildMarkdownCardFrame(
-      theme,
-      surfaceColor: sheetBg,
-      children: [
-        buildArtifactHeaderStrip(
-          theme,
-          sheetSurface: sheetBg,
-          icon: BistreUiIcon.diagram,
-          label: InkText.caption(
-            headerText,
-            color: theme.inkSecondary,
-            singleLine: true,
-          ),
-          actions: [
-            BistreIconButton(
-              icon: BistreUiIcon.code,
-              size: 13,
-              dimension: 26,
-              active: _showSource,
-              deferChrome: true,
-              semanticsLabel: l10n.t(L10nKey.modeCode),
-              onPressed: () => setState(() => _showSource = !_showSource),
-            ),
-            BistreCopyIconButton(
-              dimension: 26,
+    final sourceToggle = BistreIconButton(
+      icon: BistreUiIcon.code,
+      size: 13,
+      dimension: isPhoneWidth(context) ? 30 : 26,
+      active: _showSource,
+      deferChrome: true,
+      semanticsLabel: l10n.t(L10nKey.modeCode),
+      onPressed: () => setState(() => _showSource = !_showSource),
+    );
+    if (_showSource || diagram.nodes.isEmpty) {
+      return buildMarkdownCardFrame(
+        theme,
+        surfaceColor: sheetBg,
+        children: [
+          buildArtifactHeaderStrip(
+            theme,
+            sheetSurface: sheetBg,
+            icon: BistreUiIcon.diagram,
+            label: InkText.caption(
+              headerText,
               color: theme.inkSecondary,
-              copiedColor: theme.statusOk,
-              deferChrome: true,
-              semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
-              copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-              onCopy: () => widget.onCopySource(widget.source),
+              singleLine: true,
             ),
-          ],
-        ),
-        const FolioDivider(),
-        ColoredBox(
-          color: _showSource || diagram.nodes.isEmpty ? sheetBg : canvasBg,
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: _showSource || diagram.nodes.isEmpty
-                ? const EdgeInsetsDirectional.all(12).pad(
-                    InkText(
-                      widget.source.trim(),
-                      role: InkTextRole.codeBlock,
-                      color: theme.inkSecondary,
-                    ),
-                  )
-                : FocusableHorizontalScroller(
-                    fadeColor: canvasBg,
-                    padding: BistreSpacing.xy(12, 10),
-                    child: Semantics(
-                      image: true,
-                      label: l10n.t(L10nKey.chatMermaidA11ySummary, {
-                        'kind': l10n.t(diagram.kindLabelKey),
-                        'nodes': diagram.nodes.length,
-                        'edges': diagram.edges.length,
-                      }),
-                      child: SizedBox(
-                        width: canvasSize.width,
-                        height: canvasSize.height,
-                        child: CustomPaint(
-                          painter: _MermaidPainter(
-                            source: widget.source,
-                            diagram: diagram,
-                            theme: theme,
-                            layout: layout,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+            actions: [
+              sourceToggle,
+              BistreCopyIconButton(
+                dimension: isPhoneWidth(context) ? 30 : 26,
+                color: theme.inkSecondary,
+                copiedColor: theme.statusOk,
+                deferChrome: true,
+                semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
+                copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                onCopy: () => widget.onCopySource(widget.source),
+              ),
+            ],
+          ),
+          const FolioDivider(),
+          ColoredBox(
+            color: sheetBg,
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: const EdgeInsetsDirectional.all(12).pad(
+                InkText(
+                  widget.source.trim(),
+                  role: InkTextRole.codeBlock,
+                  color: theme.inkSecondary,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return DiagramViewerStage(
+      title: headerText,
+      sheetBg: sheetBg,
+      canvasBg: canvasBg,
+      copySource: widget.source,
+      onCopySource: widget.onCopySource,
+      copySemanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
+      leadingHeaderActions: [sourceToggle],
+      useHorizontalScroller: true,
+      canvasBuilder: (_, _) => Semantics(
+        image: true,
+        label: l10n.t(L10nKey.chatMermaidA11ySummary, {
+          'kind': l10n.t(diagram.kindLabelKey),
+          'nodes': diagram.nodes.length,
+          'edges': diagram.edges.length,
+        }),
+        child: SizedBox(
+          width: canvasSize.width,
+          height: canvasSize.height,
+          child: CustomPaint(
+            painter: _MermaidPainter(
+              source: widget.source,
+              diagram: diagram,
+              theme: theme,
+              layout: layout,
+              canvasBg: canvasBg,
+            ),
           ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -232,12 +242,14 @@ class _MermaidPainter extends CustomPainter {
     required this.diagram,
     required this.theme,
     required this.layout,
+    required this.canvasBg,
   });
 
   final String source;
   final ParsedMermaidDiagram diagram;
   final BistreThemeData theme;
   final MermaidLayoutMetrics layout;
+  final Color canvasBg;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -258,7 +270,7 @@ class _MermaidPainter extends CustomPainter {
     ..strokeCap = StrokeCap.round
     ..strokeWidth = width;
 
-  (Paint, Paint, Paint?) _boxPaints() {
+  (Paint, Paint) _boxPaints() {
     final fillColor = theme.reducedEffects
         ? theme.bgElevated
         : (theme.isDark
@@ -273,38 +285,24 @@ class _MermaidPainter extends CustomPainter {
             theme.accentBrass.withValues(alpha: theme.isDark ? 0.36 : 0.28),
             theme.borderControl,
           );
-    final shadowPaint = theme.reducedEffects
-        ? null
-        : (Paint()
-            ..color = (theme.isDark ? theme.scrim : theme.inkPrimary)
-                .withValues(alpha: theme.isDark ? 0.26 : 0.07)
-            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
-    return (
-      Paint()..color = fillColor,
-      _stroke(borderColor, 1.25),
-      shadowPaint,
-    );
+    return (Paint()..color = fillColor, _stroke(borderColor, 1.0));
   }
 
-  void _drawNodeCard(
-    Canvas canvas,
-    RRect rect,
-    Paint fill,
-    Paint stroke,
-    Paint? shadow,
-  ) {
-    if (shadow != null) {
-      canvas.drawRRect(rect.shift(const Offset(0, 1.5)), shadow);
-    }
+  void _drawNodeCard(Canvas canvas, RRect rect, Paint fill, Paint stroke) {
     canvas
       ..drawRRect(rect, fill)
       ..drawRRect(rect, stroke);
   }
 
   void _paintSequence(Canvas canvas, Size size) {
-    final (boxFill, boxStroke, boxShadow) = _boxPaints();
-    final linePaint = _stroke(theme.borderControl, 1.2);
-    final arrowPaint = _stroke(theme.accentWax, 1.6);
+    final (boxFill, boxStroke) = _boxPaints();
+    final linePaint = _stroke(theme.borderControl, 1.0);
+    final arrowPaint = _stroke(
+      BistreAccentOption.readableInk(theme.accentWax, [
+        canvasBg,
+      ], theme.inkPrimary),
+      1.45,
+    );
     final boxH = layout.seqBoxHeight;
     final boxCy = 8.0 + boxH / 2;
     final lifelineTop = 8.0 + boxH;
@@ -323,7 +321,7 @@ class _MermaidPainter extends CustomPainter {
         Offset(cx, size.height - 16),
         linePaint,
       );
-      _drawNodeCard(canvas, rect, boxFill, boxStroke, boxShadow);
+      _drawNodeCard(canvas, rect, boxFill, boxStroke);
       _text(canvas, node.label, Offset(cx, boxCy), 112, theme.inkPrimary);
     }
 
@@ -344,18 +342,27 @@ class _MermaidPainter extends CustomPainter {
           edge.label,
           Offset((x1 + x2) / 2, y - layout.edgeLabelHeight / 2 - 4),
           (x2 - x1).abs().clamp(90.0, 220.0),
-          theme.inkSecondary,
+          BistreAccentOption.readableInk(theme.inkSecondary, [
+            canvasBg,
+          ], theme.inkPrimary),
         );
       }
     }
   }
 
   void _paintGraph(Canvas canvas, Size size) {
-    final (boxFill, boxStroke, boxShadow) = _boxPaints();
+    final (boxFill, boxStroke) = _boxPaints();
     final edgePaint = _stroke(
-      theme.reducedEffects ? theme.inkPrimary : theme.inkMuted,
-      1.35,
+      theme.reducedEffects
+          ? theme.inkPrimary
+          : BistreAccentOption.readableInk(theme.inkMuted, [
+              canvasBg,
+            ], theme.inkPrimary),
+      1.3,
     );
+    final edgeLabelColor = BistreAccentOption.readableInk(theme.accentBrass, [
+      canvasBg,
+    ], theme.inkPrimary);
     final nodeH = layout.graphNodeHeight;
     final rowStep = nodeH + math.max(44.0, layout.edgeLabelHeight + 24.0);
     final rects = <String, Rect>{};
@@ -395,7 +402,7 @@ class _MermaidPainter extends CustomPainter {
           edge.label,
           Offset((start.dx + end.dx) / 2, (start.dy + end.dy) / 2 - 10),
           120,
-          theme.accentBrass,
+          edgeLabelColor,
         );
       }
     }
@@ -403,8 +410,8 @@ class _MermaidPainter extends CustomPainter {
     for (final node in diagram.nodes) {
       final rect = rects[node.id];
       if (rect == null) continue;
-      final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(10));
-      _drawNodeCard(canvas, rrect, boxFill, boxStroke, boxShadow);
+      final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(8));
+      _drawNodeCard(canvas, rrect, boxFill, boxStroke);
       _text(canvas, node.label, rect.center, rect.width - 14, theme.inkPrimary);
     }
   }
@@ -502,5 +509,6 @@ class _MermaidPainter extends CustomPainter {
       oldDelegate.source != source ||
       oldDelegate.diagram != diagram ||
       oldDelegate.theme != theme ||
-      oldDelegate.layout != layout;
+      oldDelegate.layout != layout ||
+      oldDelegate.canvasBg != canvasBg;
 }

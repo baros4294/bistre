@@ -18,7 +18,7 @@ import 'dart:ui' as ui;
 
 import 'package:bistre_app/design/controls/bistre_segmented_control.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/design/theme/math_font_gate.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -58,14 +58,21 @@ Future<void> loadBundledFonts() async {
   );
 
   await loadFamily('Inter', const ['inter-variable.ttf']);
-  await loadFamily('JetBrainsMono', const [
-    'jetbrains-mono-regular.ttf',
-    'jetbrains-mono-medium.ttf',
-  ]);
+  await LazyFontGate.mono.ensureLoaded(
+    sources: [
+      for (final n in const [
+        'jetbrains-mono-regular.ttf',
+        'jetbrains-mono-medium.ttf',
+      ])
+        Future<ByteData>.value(
+          ByteData.sublistView(File('${fontRoot.path}/$n').readAsBytesSync()),
+        ),
+    ],
+  );
   final mathBytes = File('${fontRoot.path}/noto-sans-math-regular.ttf')
       .readAsBytesSync();
-  await MathFontGate.ensureLoaded(
-    source: Future<ByteData>.value(ByteData.sublistView(mathBytes)),
+  await LazyFontGate.math.ensureLoaded(
+    sources: [Future<ByteData>.value(ByteData.sublistView(mathBytes))],
   );
 
   final bundledArabic = File('${fontRoot.path}/noto-sans-arabic-regular.ttf');
@@ -73,7 +80,9 @@ Future<void> loadBundledFonts() async {
   if (bundledArabic.existsSync()) {
     final bytes = [bundledArabic.readAsBytesSync()];
     await loadBytes('NotoSansArabic', bytes);
-    await loadBytes('BistreArabicFallback', bytes);
+    await LazyFontGate.arabic.ensureLoaded(
+      sources: [Future<ByteData>.value(ByteData.sublistView(bytes.first))],
+    );
     arabicLoaded = true;
   } else {
     final envArabicFont = Platform.environment['BISTRE_ARABIC_FONT']?.trim();
@@ -85,7 +94,11 @@ Future<void> loadBundledFonts() async {
     ]) {
       final f = File(candidate);
       if (f.existsSync()) {
-        await loadBytes('BistreArabicFallback', [f.readAsBytesSync()]);
+        await LazyFontGate.arabic.ensureLoaded(
+          sources: [
+            Future<ByteData>.value(ByteData.sublistView(f.readAsBytesSync())),
+          ],
+        );
         arabicLoaded = true;
         break;
       }

@@ -266,6 +266,8 @@ class _PassageItemState extends State<PassageItem>
                   onCopyCode: widget.onCopyCode,
                   renderMath: widget.prefs.renderMathFormulas,
                   foldCodeBlocks: widget.prefs.autoCollapseCodeBlocks,
+                  sources: widget.sources,
+                  reduceMotionOverride: widget.reduceMotionOverride,
                 ),
                 l10n,
                 isAssistant,

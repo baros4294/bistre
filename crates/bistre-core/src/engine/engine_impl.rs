@@ -220,10 +220,11 @@ impl InProcessEngine {
         })
         .await?;
         if previous_mcp != current_mcp {
+            let vault = self.vault();
             mcp::mcp_engine::reconcile_mcp_servers_after_import(
                 &previous_mcp,
                 &current_mcp,
-                &self.vault,
+                &vault,
                 self.mcp_http(),
             )?;
         }
@@ -245,21 +246,28 @@ impl InProcessEngine {
         })
         .await?;
         #[cfg(feature = "desktop-host")]
-        let (_, _) = tokio::join!(
-            self.bg_tasks
-                .terminate_all_tasks(crate::mcp_stdio::STDIO_SHUTDOWN_GRACE),
+        let ((), _stdio_clean) = tokio::join!(
+            async {
+                if let Some(bg) = self.bg_tasks_if_init() {
+                    let _clean = bg
+                        .terminate_all_tasks(crate::mcp_stdio::STDIO_SHUTDOWN_GRACE)
+                        .await;
+                }
+            },
             crate::mcp_stdio::close_all_stdio_sessions_within(
                 crate::mcp_stdio::STDIO_SHUTDOWN_GRACE
             ),
         );
         #[cfg(not(feature = "desktop-host"))]
-        let _bg_clean = self
-            .bg_tasks
-            .terminate_all_tasks(std::time::Duration::from_secs(2))
-            .await;
+        if let Some(bg) = self.bg_tasks_if_init() {
+            let _bg_clean = bg
+                .terminate_all_tasks(std::time::Duration::from_secs(2))
+                .await;
+        }
         crate::mcp_listen::stop_all();
         if !previous_mcp.is_empty() {
-            mcp::mcp_engine::close_all_http_sessions(&previous_mcp, &self.vault, self.mcp_http());
+            let vault = self.vault();
+            mcp::mcp_engine::close_all_http_sessions(&previous_mcp, &vault, self.mcp_http());
         }
         let res = off_worker(&self.storage, move |s| {
             s.restore_database(Path::new(&src_path))

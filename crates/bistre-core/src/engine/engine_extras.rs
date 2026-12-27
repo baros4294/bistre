@@ -23,7 +23,7 @@ impl InProcessEngine {
         &self,
         provider_id: String,
     ) -> BistreResult<Vec<String>> {
-        let vault = Arc::clone(&self.vault);
+        let vault = self.vault();
         blocking(move || Ok(load_key_ring_from_vault(&vault, &provider_id)?.all_keys())).await
     }
 

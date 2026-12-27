@@ -56,7 +56,7 @@ async fn shutdown_inner_persists_promoted_bg_task_and_marks_storage_clean() -> T
         "sleep 30"
     };
     let out = engine
-        .bg_tasks
+        .bg_tasks()
         .run_or_background_shell(
             dir.path(),
             &thread.id,

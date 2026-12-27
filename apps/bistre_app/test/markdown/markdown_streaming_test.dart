@@ -6,7 +6,7 @@ import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/design/theme/math_font_gate.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/feed/streaming_frame_scheduler.dart';
 import 'package:bistre_app/features/chat/markdown/code_chunk_controller.dart';
 import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
@@ -622,7 +622,7 @@ void main() {
     testWidgets(
       'stream completion reconciles parity with cold parse and caches only final AST',
       (tester) async {
-        await tester.runAsync(MathFontGate.ensureLoaded);
+        await tester.runAsync(LazyFontGate.math.ensureLoaded);
         await tester.pump();
         MarkdownFolioView.debugClearParseCache();
         const fullMd = '''

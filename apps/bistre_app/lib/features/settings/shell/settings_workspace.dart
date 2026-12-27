@@ -7,6 +7,7 @@ import '../../../bridge/bistre_engine.dart';
 
 import '../../../design/controls/bistre_settings_section.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/controls/resize_divider.dart';
 import '../../../design/layout/bistre_safe_area.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -91,6 +92,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
   bool Function()? _subpageBack;
   SettingsTab? _lastTab;
   double _tabDirection = 1.0;
+  double? _customNavWidth;
   final FocusNode _activePaneFocus = FocusNode(
     debugLabel: 'settings_active_pane',
   );
@@ -166,80 +168,127 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
             wideLayout = isWide;
             if (!isWide) return buildMobile(context);
             final baseNav = (constraints.maxWidth * 0.22).clamp(248.0, 340.0);
-            final navWidth = math.min(
-              baseNav * math.min(textScaleOf(context), 1.35),
-              constraints.maxWidth * 0.36,
+            final maxNavWidth = math
+                .min(
+                  BistreSpacing.settingsNavMaxWidth,
+                  math.max(
+                    BistreSpacing.settingsNavMinWidth,
+                    constraints.maxWidth - 420.0,
+                  ),
+                )
+                .clamp(
+                  BistreSpacing.settingsNavMinWidth,
+                  BistreSpacing.settingsNavMaxWidth,
+                );
+            final defaultNavWidth = math
+                .min(
+                  baseNav * math.min(textScaleOf(context), 1.35),
+                  constraints.maxWidth * 0.36,
+                )
+                .clamp(BistreSpacing.settingsNavMinWidth, maxNavWidth);
+            final navWidth = (_customNavWidth ?? defaultNavWidth).clamp(
+              BistreSpacing.settingsNavMinWidth,
+              maxNavWidth,
             );
             final showSummaries =
                 navWidth >= 280.0 && textScaleOf(context) < 1.5;
             return bistreColumn([
               _buildTopBar(theme, l10n, ctrl),
               const FolioDivider(),
-              bistreRow(
-                [
-                  SizedBox(
-                    width: navWidth,
-                    child: ColoredBox(
-                      color: theme.bgSurface.withValues(
-                        alpha: theme.isDark ? 0.55 : 0.65,
-                      ),
-                      child: BistreSafeArea(
-                        top: false,
-                        end: false,
-                        includeKeyboard: true,
-                        child: _SearchableSettingsNav(
-                          tabs: kSettingsTabs,
-                          selected: ctrl.settingsTab,
-                          projection: ctrl.settingsProjection,
-                          highlightedAnchorKey: ctrl.highlightedSettingKey,
-                          reduceMotionOverride: ctrl.reduceMotionOverride,
-                          summaryFor: showSummaries
-                              ? (tab) => settingsTabSummary(l10n, ctrl, tab)
-                              : null,
-                          onSelected: (tab, [match]) {
-                            ctrl.openSettingsAt(
-                              match?.entry.tab ?? tab,
-                              sectionKey: match?.entry.sectionKey,
-                              settingKey: match?.entry.anchorKey,
-                              anchorKey: match?.entry.anchorKey,
-                              disclosureId: match?.entry.disclosureId,
-                            );
-                            restoreFocusNextFrame(_activePaneFocus);
-                          },
-                        ),
-                      ),
-                    ),
-                  ),
-                  const FolioDivider(vertical: true),
-                  BistreSafeArea(
-                    top: false,
-                    start: false,
-                    includeKeyboard: true,
-                    child: SettingsErrorBanner.wrapPane(
-                      ctrl,
-                      child: buildAnchorScope(
-                        l10n,
-                        ctrl,
-                        child: Focus(
-                          focusNode: _activePaneFocus,
-                          skipTraversal: true,
-                          child: RepaintBoundary(
-                            child: FolioFadeSlide(
-                              key: ValueKey<SettingsTab>(activeTab),
-                              beginOffset: Offset(0, 0.018 * _tabDirection),
-                              fade: true,
-                              duration: BistreMotion.travelling,
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  bistreRow(
+                    [
+                      SizedBox(
+                        width: navWidth,
+                        child: ColoredBox(
+                          color: theme.bgSurface.withValues(
+                            alpha: theme.isDark ? 0.55 : 0.65,
+                          ),
+                          child: BistreSafeArea(
+                            top: false,
+                            end: false,
+                            includeKeyboard: true,
+                            child: _SearchableSettingsNav(
+                              tabs: kSettingsTabs,
+                              selected: ctrl.settingsTab,
+                              projection: ctrl.settingsProjection,
+                              highlightedAnchorKey: ctrl.highlightedSettingKey,
                               reduceMotionOverride: ctrl.reduceMotionOverride,
-                              child: buildActivePage(ctrl, activeTab),
+                              summaryFor: showSummaries
+                                  ? (tab) => settingsTabSummary(l10n, ctrl, tab)
+                                  : null,
+                              onSelected: (tab, [match]) {
+                                ctrl.openSettingsAt(
+                                  match?.entry.tab ?? tab,
+                                  sectionKey: match?.entry.sectionKey,
+                                  settingKey: match?.entry.anchorKey,
+                                  anchorKey: match?.entry.anchorKey,
+                                  disclosureId: match?.entry.disclosureId,
+                                );
+                                restoreFocusNextFrame(_activePaneFocus);
+                              },
                             ),
                           ),
                         ),
                       ),
+                      const SizedBox(width: 1),
+                      BistreSafeArea(
+                        top: false,
+                        start: false,
+                        includeKeyboard: true,
+                        child: SettingsErrorBanner.wrapPane(
+                          ctrl,
+                          child: buildAnchorScope(
+                            l10n,
+                            ctrl,
+                            child: Focus(
+                              focusNode: _activePaneFocus,
+                              skipTraversal: true,
+                              child: RepaintBoundary(
+                                child: FolioFadeSlide(
+                                  key: ValueKey<SettingsTab>(activeTab),
+                                  beginOffset: Offset(0, 0.018 * _tabDirection),
+                                  fade: true,
+                                  duration: BistreMotion.travelling,
+                                  reduceMotionOverride:
+                                      ctrl.reduceMotionOverride,
+                                  child: buildActivePage(ctrl, activeTab),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ).exp,
+                    ],
+                    max: true,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                  ),
+                  PositionedDirectional(
+                    start: navWidth,
+                    top: 0,
+                    bottom: 0,
+                    child: ResizeDivider(
+                      key: const ValueKey<String>(
+                        'settings.nav_resize_divider',
+                      ),
+                      width: navWidth,
+                      defaultWidth: defaultNavWidth,
+                      minWidth: BistreSpacing.settingsNavMinWidth,
+                      maxWidth: maxNavWidth,
+                      paneSide: ResizePaneSide.leading,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      semanticsLabel: l10n.t(L10nKey.shellResizeSettingsNav),
+                      semanticsHint: l10n.t(L10nKey.shellResizeHint),
+                      onChanged: (next) => setState(() {
+                        _customNavWidth = (next - defaultNavWidth).abs() < 0.25
+                            ? null
+                            : next;
+                      }),
                     ),
-                  ).exp,
+                  ),
                 ],
-                max: true,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
               ).exp,
             ], max: true);
           },
@@ -258,33 +307,39 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
         : theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.45),
     child: BistreSafeArea(
       bottom: false,
-      child: BistreSpacing.xy(BistreSpacing.s16, 10).pad(
-        bistreRow(
-          [
-            EngravedButton(
-              label: l10n.t(L10nKey.settingsBackToChat),
-              tonal: true,
-              compact: true,
-              icon: BistreUiIcon.arrowBack,
-              iconSize: 14,
-              iconColor: theme.inkPrimary,
-              onPressed: ctrl.closeSettings,
-            ),
-            SizedBox(
-              height: 18,
-              width: 1,
-              child: ColoredBox(color: theme.borderHairline),
-            ),
-            SettingsPageHeader(
-              title: l10n.t(L10nKey.settingsTitle),
-              role: InkTextRole.titleMedium,
-              fontWeight: FontWeight.w600,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ).exp,
-          ],
-          spacing: 14,
-          max: true,
+      child: ConstrainedBox(
+        key: const ValueKey<String>('settings.top_bar_band'),
+        constraints: const BoxConstraints(
+          minHeight: BistreSpacing.topBarHeight,
+        ),
+        child: BistreSpacing.xy(BistreSpacing.s16, 8).pad(
+          bistreRow(
+            [
+              EngravedButton(
+                label: l10n.t(L10nKey.settingsBackToChat),
+                tonal: true,
+                compact: true,
+                icon: BistreUiIcon.arrowBack,
+                iconSize: 14,
+                iconColor: theme.inkPrimary,
+                onPressed: ctrl.closeSettings,
+              ),
+              SizedBox(
+                height: 18,
+                width: 1,
+                child: ColoredBox(color: theme.borderHairline),
+              ),
+              SettingsPageHeader(
+                title: l10n.t(L10nKey.settingsTitle),
+                role: InkTextRole.titleMedium,
+                fontWeight: FontWeight.w600,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ).exp,
+            ],
+            spacing: 14,
+            max: true,
+          ),
         ),
       ),
     ),

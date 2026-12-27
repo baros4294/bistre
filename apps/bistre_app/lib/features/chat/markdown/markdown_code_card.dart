@@ -10,6 +10,7 @@ import '../../../design/overlays/context_menu.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
+import '../../../design/theme/lazy_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
@@ -102,7 +103,7 @@ Widget buildArtifactHeaderStrip(
   final headerSurface = theme.reducedEffects
       ? theme.bgSurface
       : BistreHsv.blendOver(
-          theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.56),
+          theme.bgSurface.withValues(alpha: theme.isDark ? 0.78 : 0.56),
           sheetSurface,
         );
   return SelectionContainer.disabled(
@@ -187,6 +188,7 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
 
   @override
   Widget build(BuildContext context) {
+    unawaited(LazyFontGate.mono.ensureLoaded());
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final rope = widget.sourceRope;
@@ -348,15 +350,24 @@ class _FencedCodeCardState extends State<FencedCodeCard> {
                 label: const RepaintBoundary(child: CodeLangLabel()),
                 actions: [
                   if (isSvg) ...[
-                    InkChip(
+                    EngravedButton(
                       label: _previewSvg
                           ? l10n.t(L10nKey.chatSvgSource)
                           : l10n.t(L10nKey.chatSvgPreview),
-                      tooltip: _previewSvg
+                      semanticsLabel: _previewSvg
                           ? l10n.t(L10nKey.chatSvgSourceHint)
                           : l10n.t(L10nKey.chatSvgPreviewHint),
-                      selected: _previewSvg,
-                      onSelected: () =>
+                      compact: true,
+                      borderless: true,
+                      quiet: true,
+                      icon: _previewSvg
+                          ? BistreUiIcon.code
+                          : BistreUiIcon.diagram,
+                      iconSize: 12,
+                      iconColor: _previewSvg
+                          ? theme.accentWax
+                          : theme.accentBrass,
+                      onPressed: () =>
                           setState(() => _previewSvg = !_previewSvg),
                     ),
                     const SizedBox(width: 2),

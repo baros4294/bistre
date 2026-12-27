@@ -54,6 +54,7 @@ macro_rules! with_engine_rpc_table {
     ($callback:ident) => {
         $callback! {
             Reply Idempotent Bin fn health() -> AppHealthSnapshot;
+            Reply Idempotent Json fn reclaim_idle_memory() -> ();
             Reply Idempotent Bin fn boot_snapshot(node_window_limit: usize) -> BootSnapshot;
             Reply Idempotent Bin fn load_thread_snapshot(request: bistre_protocol::ThreadSnapshotRequest) -> crate::ThreadSnapshot;
             Reply Mutating Json fn move_threads_to_project_batch(thread_ids: Vec<String>, project_id: Option<String>) -> u32;
