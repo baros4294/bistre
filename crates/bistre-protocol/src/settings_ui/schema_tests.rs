@@ -158,9 +158,15 @@ fn theme_choices_cover_all_normalized_ids() -> Result<(), Box<dyn std::error::Er
             .flat_map(|sec| sec.rows.iter())
             .find(|r| r.id == SettingId::Theme)
             .ok_or("missing Theme row")?;
-        let ControlSpec::SegmentedChoice { value, choices, .. } = &theme_row.control else {
+        let ControlSpec::SegmentedChoice {
+            value,
+            choices,
+            presentation,
+        } = &theme_row.control
+        else {
             return Err("Theme row must be SegmentedChoice".into());
         };
+        assert_eq!(*presentation, ChoicePresentation::SearchableDropdown);
         assert_eq!(value, normalize_theme_id(raw));
         let values: Vec<&str> = choices.iter().map(|c| c.value.as_str()).collect();
         assert_eq!(values, expected);
