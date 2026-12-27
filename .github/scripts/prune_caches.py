@@ -10,11 +10,19 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
-TARGET_BYTES = int(7.5 * 1024**3)
+TARGET_BYTES = int(8.6 * 1024**3)
 HARD_CAP_BYTES = int(9.5 * 1024**3)
 MAIN_REF = "refs/heads/main"
 HASH_SUFFIX_RE = re.compile(r"(?:-[0-9a-f]{8}){2,}$|-[0-9a-f]{16,}$", re.IGNORECASE)
 SDK_PREFIXES = ("flutter-linux-", "flutter-windows-", "flutter-macos-", "setup-java-", "android-sdk-")
+TOOL_PREFIXES = (
+    "mold-valgrind-debs-v1-",
+    "mold-debs-v1-",
+    "bistre-tool-bin-v1-",
+    "mingw-debs-v1-",
+    "ci-security-tools-v1-",
+)
+PROTECTED_PREFIXES = SDK_PREFIXES + TOOL_PREFIXES
 DEFAULT_WORKFLOWS_DIR = Path(__file__).resolve().parent.parent / "workflows"
 _KEY_LINE_RE = re.compile(r"^\s*key:\s*(.+?)\s*$")
 _RUST_KEY_LINE_RE = re.compile(r"^\s*(?:cache-)?shared-key:\s*(.+?)\s*$")
@@ -84,6 +92,10 @@ def is_protected_sdk(key: str) -> bool:
     return key.lower().startswith(SDK_PREFIXES)
 
 
+def is_protected_cache(key: str) -> bool:
+    return key.lower().startswith(PROTECTED_PREFIXES)
+
+
 def _evict(candidates: Sequence[dict[str, Any]], drop: set[int], total: int, limit: int) -> int:
     key_fn = lambda c: (str(c.get("last_accessed_at") or c.get("created_at") or ""), int(c["id"]))
     for entry in sorted(candidates, key=key_fn):
@@ -125,11 +137,11 @@ def plan_prune(
     kept = [c for c in valid if int(c["id"]) not in drop]
     total_after = sum(int(c.get("size_in_bytes") or 0) for c in kept)
     if total_after > target_bytes:
-        non_sdk = [c for c in kept if not is_protected_sdk(str(c.get("key") or ""))]
-        total_after = _evict(non_sdk, drop, total_after, target_bytes)
+        evictable = [c for c in kept if not is_protected_cache(str(c.get("key") or ""))]
+        total_after = _evict(evictable, drop, total_after, target_bytes)
     if total_after > hard_cap_bytes:
-        sdk = [c for c in kept if int(c["id"]) not in drop]
-        total_after = _evict(sdk, drop, total_after, hard_cap_bytes)
+        protected = [c for c in kept if int(c["id"]) not in drop]
+        total_after = _evict(protected, drop, total_after, hard_cap_bytes)
     return {"delete_ids": sorted(drop), "total_before": total_before, "total_after": total_after, "deleted_count": len(drop)}
 
 

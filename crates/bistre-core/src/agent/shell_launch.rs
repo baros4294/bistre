@@ -2,7 +2,8 @@
 //! Tier-3 shell-interpreter approval policy (`3D-P0-2`/`D1-02`, `D1-05`).
 
 #[cfg(feature = "desktop-host")]
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::path::PathBuf;
 
 #[cfg(feature = "desktop-host")]
 use tokio::process::Command;
@@ -19,7 +20,6 @@ use crate::platform::path_policy::canonicalize_or_normalize as normalize_dir;
 use crate::process_util::{
     ShellKind, is_windows_app_exec_alias, no_window_command, preferred_shell, shell_command,
 };
-#[cfg(feature = "desktop-host")]
 use crate::tool_spill::err_not_found;
 
 #[cfg(feature = "desktop-host")]
@@ -249,12 +249,12 @@ pub(crate) fn should_auto_approve_tool(
 pub(super) async fn dispatch_android_shell(
     storage: &std::sync::Arc<bistre_storage::StorageHandle>,
     services: &crate::engine_runs::StreamServices,
-    catalog: &super::agent_tools::ActiveToolCatalog,
     helper: &crate::agent::spawn_subagent::HelperContext<'_, '_>,
     events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
     thread_id: &str,
     run_id: &str,
     args: &serde_json::Value,
+    verified: bistre_protocol::VerifiedCapability<'_>,
 ) -> bistre_protocol::BistreResult<crate::ToolExecutionOutput> {
     use bistre_protocol::{BistreError, DiagnosticKey};
     use serde_json::Value;
@@ -265,6 +265,12 @@ pub(super) async fn dispatch_android_shell(
     if !termux_enabled {
         return Err(crate::tool_spill::err_tier("termux_bridge_disabled"));
     }
+    let ws = verified
+        .claims()
+        .workspace_roots
+        .first()
+        .map(PathBuf::as_path)
+        .ok_or_else(|| err_not_found("no_workspace"))?;
     let cmd = args
         .get("command")
         .and_then(Value::as_str)
@@ -281,7 +287,7 @@ pub(super) async fn dispatch_android_shell(
             thread_id,
             run_id,
             cmd,
-            catalog.workspace_root.as_deref(),
+            Some(ws),
             timeout_secs,
         )
         .await
@@ -304,6 +310,7 @@ pub(super) async fn dispatch_shell_tool(
     call: &crate::replay_policy::StoredToolCall,
     risk: bistre_protocol::ToolRiskTier,
     args: &serde_json::Value,
+    verified: bistre_protocol::VerifiedCapability<'_>,
 ) -> bistre_protocol::BistreResult<crate::ToolExecutionOutput> {
     use bistre_protocol::{BistreError, DiagnosticKey};
     use serde_json::Value;
@@ -320,9 +327,10 @@ pub(super) async fn dispatch_shell_tool(
         let explicit_wait_ms = args.get("wait_ms").and_then(Value::as_u64);
         let explicit_timeout = args.get("timeout_secs").and_then(Value::as_u64);
         if force_bg || is_daemon || explicit_wait_ms.is_some() || explicit_timeout.is_none() {
-            let ws = catalog
-                .workspace_root
-                .as_ref()
+            let ws = verified
+                .claims()
+                .workspace_roots
+                .first()
                 .ok_or_else(|| err_not_found("no_workspace"))?;
             let cmd = args
                 .get("command")
@@ -348,7 +356,7 @@ pub(super) async fn dispatch_shell_tool(
     }
     if cfg!(target_os = "android") {
         return dispatch_android_shell(
-            storage, services, catalog, helper, events_tx, thread_id, run_id, args,
+            storage, services, helper, events_tx, thread_id, run_id, args, verified,
         )
         .await;
     }
@@ -365,10 +373,11 @@ pub(super) async fn dispatch_shell_tool(
     let (cancel, _cancel_guard) =
         crate::mcp::mcp_cancel::CancellationToken::from_cancel_flag(helper.cancel_flag);
     let (out, ()) = tokio::join!(
-        super::agent_tools::dispatch_single_tool(
+        super::agent_tools::dispatch_verified_single_tool(
             storage,
             services,
             catalog,
+            verified,
             thread_id,
             run_id,
             node_id,
@@ -390,7 +399,7 @@ pub(super) async fn dispatch_shell_tool(
 pub(super) async fn dispatch_shell_tool(
     storage: &std::sync::Arc<bistre_storage::StorageHandle>,
     services: &crate::engine_runs::StreamServices,
-    catalog: &super::agent_tools::ActiveToolCatalog,
+    _catalog: &super::agent_tools::ActiveToolCatalog,
     helper: &crate::agent::spawn_subagent::HelperContext<'_, '_>,
     events_tx: &tokio::sync::broadcast::Sender<bistre_protocol::EngineEvent>,
     thread_id: &str,
@@ -399,10 +408,11 @@ pub(super) async fn dispatch_shell_tool(
     _call: &crate::replay_policy::StoredToolCall,
     _risk: bistre_protocol::ToolRiskTier,
     args: &serde_json::Value,
+    verified: bistre_protocol::VerifiedCapability<'_>,
 ) -> bistre_protocol::BistreResult<crate::ToolExecutionOutput> {
     if cfg!(target_os = "android") {
         return dispatch_android_shell(
-            storage, services, catalog, helper, events_tx, thread_id, run_id, args,
+            storage, services, helper, events_tx, thread_id, run_id, args, verified,
         )
         .await;
     }

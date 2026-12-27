@@ -84,7 +84,7 @@ fn seed_searchable_corpus(
                     &body,
                     base_ts + i64::try_from(n).unwrap_or(0)
                 ])?;
-                search::sync_node_cjk_insert(&tx, tx.last_insert_rowid(), &body)?;
+                search::sync_node_cjk_insert(&tx, tx.last_insert_rowid(), &body, true)?;
                 parent = Some(nid);
             }
         }

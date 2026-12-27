@@ -57,6 +57,7 @@ class ContextBreakdownPanel extends StatefulWidget {
 
 class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   bool _mcpPage = false;
+  int? _hoveredBarIndex;
 
   /// Holds focus inside the popover so Esc reaches this panel first (back a page, then the
   /// overlay closes).
@@ -77,8 +78,17 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   }
 
   void _setPage(bool mcp) {
-    setState(() => _mcpPage = mcp);
+    setState(() {
+      _mcpPage = mcp;
+      _hoveredBarIndex = null;
+    });
     _focus.requestFocus();
+  }
+
+  void _setHoveredBar(int? index) {
+    if (_hoveredBarIndex != index) {
+      setState(() => _hoveredBarIndex = index);
+    }
   }
 
   String _tokensLabel(BistreLocalizationController l10n, int tokens) =>
@@ -240,6 +250,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         ? theme.borderControl.withValues(alpha: 0.35)
         : theme.contextRingTrack.withValues(alpha: 0.42),
     highContrast: theme.reducedEffects,
+    highlightedIndex: _hoveredBarIndex,
   );
 
   Widget _buildTelemetrySubrow(
@@ -308,6 +319,7 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       Color d, {
       String? p,
       bool brd = false,
+      int? barIndex,
       VoidCallback? tap,
     }) => (
       l: l,
@@ -315,25 +327,38 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       p: p ?? pct(t),
       d: d,
       brd: brd,
+      barIndex: barIndex,
       tap: tap,
     );
     final tr = l10n.t;
+    var nextBarIdx = 0;
+    final primary = <_Row>[
+      for (final s in sent)
+        mk(
+          tr(_labelFor(s.kind), {'count': s.count ?? 0}),
+          s.tokens,
+          s.color,
+          barIndex: nextBarIdx++,
+          tap: s.kind == 'mcp_tools' && hasDrill ? () => _setPage(true) : null,
+        ),
+      if (reserve > 0)
+        mk(
+          tr(L10nKey.chatContextCatReserve),
+          reserve,
+          reserveColor,
+          barIndex: nextBarIdx++,
+        ),
+      if (limit != null)
+        mk(
+          tr(L10nKey.chatContextCatFree),
+          free,
+          theme.bgSurface,
+          brd: true,
+          barIndex: free > 0 ? nextBarIdx++ : null,
+        ),
+    ];
     return (
-      primary: [
-        for (final s in sent)
-          mk(
-            tr(_labelFor(s.kind), {'count': s.count ?? 0}),
-            s.tokens,
-            s.color,
-            tap: s.kind == 'mcp_tools' && hasDrill
-                ? () => _setPage(true)
-                : null,
-          ),
-        if (reserve > 0)
-          mk(tr(L10nKey.chatContextCatReserve), reserve, reserveColor),
-        if (limit != null)
-          mk(tr(L10nKey.chatContextCatFree), free, theme.bgSurface, brd: true),
-      ],
+      primary: primary,
       deferred: [
         for (final c in notSent)
           mk(
@@ -458,6 +483,10 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       ),
       child: const SizedBox.square(dimension: 8),
     );
+    final isHighlighted = r.barIndex != null && _hoveredBarIndex == r.barIndex;
+    final rubricColor = theme.reducedEffects
+        ? theme.borderControl
+        : (r.brd ? theme.inkMuted : r.d);
     final content = BistreSpacing.symV(6).pad(
       LabelControlLayout(
         gap: 6,
@@ -485,38 +514,71 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       'tokens': r.t,
       'percent': r.p,
     });
-    return r.tap == null
-        ? Semantics(
-            container: true,
-            excludeSemantics: true,
-            label: rowLabel,
+    if (r.tap == null) {
+      Widget staticRow = Stack(
+        children: [
+          bistrePanel(
+            isHighlighted ? theme.hoverTint : null,
+            radius: BistreRadius.tiny,
             child: content,
-          )
-        : BistreInteractive(
-            onTap: r.tap,
-            semanticsLabel: rowLabel,
-            builder: (_, hovered, _) => Stack(
-              children: [
-                bistrePanel(
-                  hovered ? theme.hoverTint : null,
-                  radius: BistreRadius.tiny,
-                  child: content.constrain(minHeight: 40),
-                ),
-                if (hovered)
-                  PositionedDirectional(
-                    start: 0,
-                    top: 6,
-                    bottom: 6,
-                    width: 2,
-                    child: ColoredBox(
-                      color: theme.reducedEffects
-                          ? theme.borderControl
-                          : theme.accentBrass,
-                    ),
-                  ),
-              ],
+          ),
+          if (isHighlighted)
+            PositionedDirectional(
+              start: 0,
+              top: 5,
+              bottom: 5,
+              width: 2,
+              child: ColoredBox(color: rubricColor),
             ),
-          );
+        ],
+      );
+      if (r.barIndex case final barIdx?) {
+        staticRow = MouseRegion(
+          opaque: false,
+          onEnter: (_) => _setHoveredBar(barIdx),
+          onExit: (_) {
+            if (_hoveredBarIndex == barIdx) _setHoveredBar(null);
+          },
+          child: staticRow,
+        );
+      }
+      return Semantics(
+        container: true,
+        excludeSemantics: true,
+        label: rowLabel,
+        child: staticRow,
+      );
+    }
+    return BistreInteractive(
+      onTap: r.tap,
+      onHoverChanged: (hovered) {
+        if (r.barIndex case final barIdx?) {
+          if (hovered) {
+            _setHoveredBar(barIdx);
+          } else if (_hoveredBarIndex == barIdx) {
+            _setHoveredBar(null);
+          }
+        }
+      },
+      semanticsLabel: rowLabel,
+      builder: (_, hovered, _) => Stack(
+        children: [
+          bistrePanel(
+            hovered ? theme.hoverTint : null,
+            radius: BistreRadius.tiny,
+            child: content.constrain(minHeight: 40),
+          ),
+          if (hovered)
+            PositionedDirectional(
+              start: 0,
+              top: 6,
+              bottom: 6,
+              width: 2,
+              child: ColoredBox(color: rubricColor),
+            ),
+        ],
+      ),
+    );
   }
 
   List<Widget> _buildFooter(
@@ -616,6 +678,7 @@ typedef _Row = ({
   String p,
   Color d,
   bool brd,
+  int? barIndex,
   VoidCallback? tap,
 });
 typedef _RowLayout = ({bool stack, double tokW, double pctW});

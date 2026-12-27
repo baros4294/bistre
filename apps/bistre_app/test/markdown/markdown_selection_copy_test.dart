@@ -11,7 +11,6 @@ import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
-import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -622,11 +621,6 @@ void main() {
                   selected: false,
                   onTap: () {},
                 ),
-                ThemePresetChoices(
-                  activePresetId: 'day',
-                  l10n: BistreLocalizations.of(context),
-                  onSelectPreset: (_) {},
-                ),
               ],
             ),
           ),
@@ -646,16 +640,6 @@ void main() {
       expect(checkIconsIn(selPill), findsOneWidget);
       expect(frameBorder(tester, unselPill).top.width, 1.0);
       expect(checkIconsIn(unselPill), findsNothing);
-
-      final presets = find.byType(ThemePresetChoices);
-      expect(
-        find.descendant(
-          of: presets,
-          matching: find.byType(BistreSelectionFrame),
-        ),
-        findsNWidgets(BistreThemePreset.presets.length),
-      );
-      expect(checkIconsIn(presets), findsOneWidget);
     },
   );
 

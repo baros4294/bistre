@@ -920,3 +920,59 @@ async fn update_thread_mode_change_revokes_inflight_act_tokens()
     assert_eq!(err.detail_code.as_deref(), Some("capability_revoked"));
     Ok(())
 }
+
+#[tokio::test]
+async fn resume_paused_survives_prepare_step_and_clears_on_end_turn_or_terminal_error()
+-> Result<(), Box<dyn std::error::Error>> {
+    let harness = StepTestHarness::new(2, 0)?;
+    let mut run = harness.durable_run();
+    let state = RunMachineState::new(RunMachineConfig {
+        run_id: run.run_id.to_owned(),
+        thread_id: run.thread_id.to_owned(),
+        kind: RunKind::Primary,
+        max_steps: 20,
+        max_transport_retries: 6,
+        max_consecutive_tool_failures: 5,
+    });
+
+    run.resume_paused = true;
+    let StepPrep::Ready(mut step) = run.prepare_step().await else {
+        return Err("expected prepared step".into());
+    };
+    assert!(
+        run.resume_paused,
+        "prepare_step must not clear resume_paused before stream commit"
+    );
+
+    let paused = crate::providers::StreamOutcome {
+        full_text: "paused chunk".to_owned(),
+        finish: Some(bistre_protocol::finish::FinishKind::PauseTurn),
+        ..crate::providers::StreamOutcome::default()
+    };
+    drop(run.handle_stream_ok(&state, &mut step, ("req-pause", None, 10), paused));
+    assert!(
+        run.resume_paused,
+        "chained pause_turn must re-arm resume_paused"
+    );
+
+    let finished = crate::providers::StreamOutcome {
+        full_text: "final chunk".to_owned(),
+        finish: Some(bistre_protocol::finish::FinishKind::Stop),
+        ..crate::providers::StreamOutcome::default()
+    };
+    drop(run.handle_stream_ok(&state, &mut step, ("req-end", None, 10), finished));
+    assert!(
+        !run.resume_paused,
+        "end_turn commit must reset resume_paused for subsequent non-paused steps"
+    );
+
+    run.resume_paused = true;
+    let fatal =
+        bistre_protocol::BistreError::new(bistre_protocol::DiagnosticKey::ProviderAuthFailed);
+    drop(run.handle_stream_err(&state, &mut step, ("req-fail", None, 10), fatal));
+    assert!(
+        !run.resume_paused,
+        "terminal stream failure must reset resume_paused"
+    );
+    Ok(())
+}

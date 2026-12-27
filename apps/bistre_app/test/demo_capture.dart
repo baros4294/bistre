@@ -786,9 +786,7 @@ Future<void> _recordDesktopShowcase(
   }
   await rec.hold(60);
 
-  final themeTrigger = find.text(
-    l10n.t(L10nKey.settingsAppearancePresetWarmSepia),
-  );
+  final themeTrigger = find.byKey(const ValueKey('appearance_theme_dropdown'));
   if (themeTrigger.evaluate().isNotEmpty) {
     await _glideAndTap(
       tester,
@@ -1066,7 +1064,7 @@ Future<void> _recordMobileShowcase(
     final studioRow = find.text(l10n.t(L10nKey.studioTitle));
     if (studioRow.evaluate().isNotEmpty) {
       await _touchTap(tester, rec, ptr, studioRow);
-      await tester.pumpAndSettle();
+      await rec.animate(10);
     } else {
       ctrl.openStudioPane();
       await rec.animate(10);
@@ -1156,9 +1154,7 @@ Future<void> _recordMobileShowcase(
     await rec.hold(60);
   }
 
-  final themeTrigger = find.text(
-    l10n.t(L10nKey.settingsAppearancePresetWarmSepia),
-  );
+  final themeTrigger = find.byKey(const ValueKey('appearance_theme_dropdown'));
   if (themeTrigger.evaluate().isNotEmpty) {
     await _touchTap(
       tester,
