@@ -33,10 +33,12 @@ class RunsDockPanel extends StatefulWidget {
   const RunsDockPanel({
     super.key,
     required this.controller,
+    this.width,
     this.initialCompareOpen = false,
   });
 
   final FolioController controller;
+  final double? width;
   final bool initialCompareOpen;
 
   @override
@@ -372,22 +374,10 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       },
     );
 
-    final viewportWidth = MediaQuery.sizeOf(context).width;
-    final hasComparableRuns =
-        ctrl.agentRuns.where((r) => !r.isSubagent).length >= 2;
-    final expandedCompare =
-        _compareOpen &&
-        hasComparableRuns &&
-        ctrl.workbenchTab == WorkbenchTab.work &&
-        viewportWidth >= 720.0;
-    final maxPanelWidth = expandedCompare
-        ? (viewportWidth - 32.0).clamp(320.0, 560.0)
-        : (viewportWidth - 32.0).clamp(240.0, 320.0);
-
-    return ColoredBox(
+    final panel = ColoredBox(
       color: theme.bgSurface,
       child: bistreColumn([
-        BistreSpacing.steb(14, 12, 8, 8).pad(
+        BistreSpacing.steb(14, 11, 8, 9).pad(
           BistrePanelHeader(
             title: l10n.t(L10nKey.studioTitle),
             titleColor: theme.inkPrimary,
@@ -425,7 +415,22 @@ class _RunsDockPanelState extends State<RunsDockPanel>
           _keepAwakeFooter(theme, l10n, isAwake, needsBatteryAction, ctrl),
         ],
       ], max: true),
-    ).constrain(maxWidth: maxPanelWidth);
+    );
+    if (widget.width case final explicitWidth?) {
+      return SizedBox(width: explicitWidth, child: panel);
+    }
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final hasComparableRuns =
+        ctrl.agentRuns.where((r) => !r.isSubagent).length >= 2;
+    final expandedCompare =
+        _compareOpen &&
+        hasComparableRuns &&
+        ctrl.workbenchTab == WorkbenchTab.work &&
+        viewportWidth >= 720.0;
+    final maxPanelWidth = expandedCompare
+        ? (viewportWidth - 32.0).clamp(320.0, 560.0)
+        : (viewportWidth - 32.0).clamp(240.0, 320.0);
+    return panel.constrain(maxWidth: maxPanelWidth);
   }
 }
 

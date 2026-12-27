@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart'
     show EngineAgentRun, EngineSearchHit;
+import '../../../design/controls/resize_divider.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/sidebar_drawer_host.dart';
 import '../../../design/overlays/popover_placement.dart';
@@ -67,6 +69,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
   final _composerFocus = FocusNode(), _searchFocus = FocusNode();
   final _searchController = TextEditingController();
   final _mobileSidebarCtrl = InteractiveSidebarController();
+  final _sidebarWidthNotifier = ValueNotifier<double?>(null);
+  final _workbenchWidthNotifier = ValueNotifier<double?>(null);
+  final _subagentWidthNotifier = ValueNotifier<double?>(null);
   bool Function()? _settingsBackHandler;
   DateTime? _lastRootBackAt;
   BuildContext? _scopedContext;
@@ -250,6 +255,9 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     _detachController(widget.controller);
     _detachHostListeners?.call();
     _mobileSidebarCtrl.dispose();
+    _sidebarWidthNotifier.dispose();
+    _workbenchWidthNotifier.dispose();
+    _subagentWidthNotifier.dispose();
     _chatFocusScope.dispose();
     _composerFocus.dispose();
     _searchController.dispose();
@@ -458,14 +466,38 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             final (dockedWorkbenchOpen, dockedSubagent, reduceMotion) = d;
             final open = dockedSubagent != null || dockedWorkbenchOpen;
             return _trailingDock(
-              open,
-              reduceMotion,
-              dockedSubagent != null
-                  ? (ctx) => SubagentLiveDrawer(
+              open: open,
+              reduceMotionOverride: reduceMotion,
+              widthNotifier: dockedSubagent != null
+                  ? _subagentWidthNotifier
+                  : _workbenchWidthNotifier,
+              defaultWidth: dockedSubagent != null
+                  ? BistreSpacing.subagentDockedWidth
+                  : BistreSpacing.workbenchWidth,
+              minWidth: dockedSubagent != null
+                  ? BistreSpacing.subagentDockedMinWidth
+                  : BistreSpacing.workbenchMinWidth,
+              maxWidth: dockedSubagent != null
+                  ? BistreSpacing.subagentDockedMaxWidth
+                  : BistreSpacing.workbenchMaxWidth,
+              dividerKey: ValueKey<String>(
+                dockedSubagent != null
+                    ? 'shell.subagent_resize_divider'
+                    : 'shell.workbench_resize_divider',
+              ),
+              semanticsLabel: l10n.t(
+                dockedSubagent != null
+                    ? L10nKey.shellResizeDrawer
+                    : L10nKey.shellResizeWorkbench,
+              ),
+              semanticsHint: l10n.t(L10nKey.shellResizeHint),
+              paneBuilder: dockedSubagent != null
+                  ? (ctx, w) => SubagentLiveDrawer(
                       key: ValueKey<String>(effectiveSubRunId(dockedSubagent)),
                       controller: ctrl,
                       run: dockedSubagent,
                       docked: true,
+                      dockedWidth: w,
                       onClose: ctrl.closeSubagentDrawer,
                       onOpenConflict: (liveRun) => unawaited(
                         SubagentOverlayCoordinator.openConflictSheet(
@@ -474,11 +506,11 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                         ),
                       ),
                     )
-                  : (_) => RunsDockPanel(controller: ctrl),
-              dockedSubagent != null
+                  : (_, w) => RunsDockPanel(controller: ctrl, width: w),
+              onDismiss: dockedSubagent != null
                   ? ctrl.closeSubagentDrawer
                   : ctrl.closeWorkbench,
-              ws!,
+              child: ws!,
             );
           },
         );
@@ -498,14 +530,51 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       footer: const SizedBox.shrink(),
     );
 
-    final desktopSidebar = bistreRow([
-      ListenableBuilder(
-        listenable: ctrl.stores.sidebar,
-        builder: (context, _) =>
-            FolioSidebar(controller: ctrl, onSelectThreadComplete: () {}),
-      ),
-      const FolioDivider(vertical: true),
-    ], crossAxisAlignment: CrossAxisAlignment.stretch);
+    final desktopSidebar = ValueListenableBuilder<double?>(
+      valueListenable: _sidebarWidthNotifier,
+      builder: (context, customWidth, _) {
+        final defaultWidth = textScaledWidth(
+          context,
+          BistreSpacing.sidebarWidth,
+        );
+        final effectiveWidth = (customWidth ?? defaultWidth).clamp(
+          BistreSpacing.sidebarMinWidth,
+          BistreSpacing.sidebarMaxWidth,
+        );
+        final sidebarPane = ListenableBuilder(
+          listenable: ctrl.stores.sidebar,
+          builder: (context, _) => FolioSidebar(
+            controller: ctrl,
+            width: double.infinity,
+            onSelectThreadComplete: () {},
+          ),
+        );
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final maxFit = constraints.hasBoundedWidth
+                ? math.max(0.0, constraints.maxWidth - 1.0)
+                : BistreSpacing.sidebarMaxWidth;
+            final fitWidth = math.min(effectiveWidth, maxFit);
+            return bistreRow([
+              SizedBox(width: fitWidth, child: sidebarPane),
+              ResizeDivider(
+                key: const ValueKey<String>('shell.sidebar_resize_divider'),
+                width: fitWidth,
+                defaultWidth: defaultWidth,
+                minWidth: BistreSpacing.sidebarMinWidth,
+                maxWidth: math.min(BistreSpacing.sidebarMaxWidth, maxFit),
+                paneSide: ResizePaneSide.leading,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                semanticsLabel: l10n.t(L10nKey.shellResizeSidebar),
+                semanticsHint: l10n.t(L10nKey.shellResizeHint),
+                onChanged: (next) => _sidebarWidthNotifier.value =
+                    (next - defaultWidth).abs() < 0.25 ? null : next,
+              ),
+            ], crossAxisAlignment: CrossAxisAlignment.stretch);
+          },
+        );
+      },
+    );
     final baseLayout = ColoredBox(
       color: theme.bgCanvas,
       child: Builder(
@@ -668,22 +737,61 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
     );
   }
 
-  Widget _trailingDock(
-    bool open,
-    bool reduceMotionOverride,
-    WidgetBuilder paneBuilder,
-    VoidCallback onDismiss,
-    Widget child,
-  ) => SidebarDock(
+  Widget _trailingDock({
+    required bool open,
+    required bool reduceMotionOverride,
+    required ValueNotifier<double?> widthNotifier,
+    required double defaultWidth,
+    required double minWidth,
+    required double maxWidth,
+    required Key dividerKey,
+    required String semanticsLabel,
+    required String semanticsHint,
+    required Widget Function(BuildContext context, double width) paneBuilder,
+    required VoidCallback onDismiss,
+    required Widget child,
+  }) => SidebarDock(
     open: open,
     trailing: true,
     reduceMotionOverride: reduceMotionOverride,
     minDockedContentWidth: 420,
     onDismissOverlay: onDismiss,
-    sidebarBuilder: (ctx) => bistreRow([
-      const FolioDivider(vertical: true),
-      paneBuilder(ctx),
-    ], crossAxisAlignment: CrossAxisAlignment.stretch),
+    sidebarBuilder: (ctx) => ValueListenableBuilder<double?>(
+      valueListenable: widthNotifier,
+      builder: (context, customWidth, _) {
+        final effectiveWidth = (customWidth ?? defaultWidth).clamp(
+          minWidth,
+          maxWidth,
+        );
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            bistreRow([
+              const SizedBox(width: 1),
+              paneBuilder(context, effectiveWidth),
+            ], crossAxisAlignment: CrossAxisAlignment.stretch),
+            PositionedDirectional(
+              start: 0,
+              top: 0,
+              bottom: 0,
+              child: ResizeDivider(
+                key: dividerKey,
+                width: effectiveWidth,
+                defaultWidth: defaultWidth,
+                minWidth: minWidth,
+                maxWidth: maxWidth,
+                paneSide: ResizePaneSide.trailing,
+                reduceMotionOverride: reduceMotionOverride,
+                semanticsLabel: semanticsLabel,
+                semanticsHint: semanticsHint,
+                onChanged: (next) => widthNotifier.value =
+                    (next - defaultWidth).abs() < 0.25 ? null : next,
+              ),
+            ),
+          ],
+        );
+      },
+    ),
     child: child,
   );
 
@@ -747,14 +855,24 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
       },
     );
 
-    return BistreSpacing.xy(tightPhone ? 8 : 16, tightPhone ? 8 : 9).pad(
-      bistreColumn([
-        if (isWide && scale >= kHeaderStackTextScale)
-          LayoutBuilder(
-            builder: (_, c) => buildHeaderRow(c.maxWidth / scale < 600),
-          )
-        else
-          buildHeaderRow(false),
+    final hPad = tightPhone ? 8.0 : 16.0;
+    final vPad = tightPhone ? 6.0 : 8.0;
+    return bistreColumn([
+      ConstrainedBox(
+        key: const ValueKey<String>('shell.titlebar_band'),
+        constraints: BoxConstraints(
+          minHeight: tightPhone ? 46.0 : BistreSpacing.topBarHeight,
+        ),
+        child: BistreSpacing.xy(hPad, vPad).pad(
+          isWide && scale >= kHeaderStackTextScale
+              ? LayoutBuilder(
+                  builder: (_, c) => buildHeaderRow(c.maxWidth / scale < 600),
+                )
+              : buildHeaderRow(false),
+        ),
+      ),
+      const FolioDivider(),
+      BistreSpacing.sym(hPad).pad(
         InlineFindBarHost(
           visible: ctrl.searchPanelOpen,
           reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -764,7 +882,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
           onClose: _toggleSearch,
           onOpenGlobalSearch: _openGlobalSearchFromInlineFind,
         ),
-      ]),
-    );
+      ),
+    ]);
   }
 }
