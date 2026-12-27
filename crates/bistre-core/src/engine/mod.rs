@@ -1,4 +1,5 @@
 pub(crate) mod agent;
+pub(crate) mod bin_rpc;
 pub(crate) mod chat_extras;
 pub(crate) mod crash_resume;
 pub(crate) mod durability;

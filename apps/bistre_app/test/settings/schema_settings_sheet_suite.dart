@@ -77,7 +77,7 @@ const EngineSettingSectionSpec _kSyntheticSection = EngineSettingSectionSpec(
       control: EngineSettingControlSpec(
         kind: 'action',
         actionId: 'reset_all',
-        labelKey: 'settings.profile.avatar_clear',
+        labelKey: 'settings.storage.reset_settings_action',
         destructive: true,
       ),
     ),
@@ -116,7 +116,9 @@ void main() {
         settle: true,
       );
 
-      final resetBtn = find.text(l10n.t(L10nKey.settingsProfileAvatarClear));
+      final resetBtn = find.text(
+        l10n.t(L10nKey.settingsStorageResetSettingsAction),
+      );
       await tester.tap(resetBtn);
       await tester.pump();
       expect(actions, isEmpty);

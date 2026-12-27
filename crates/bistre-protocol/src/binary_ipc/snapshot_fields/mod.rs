@@ -12,18 +12,23 @@ use crate::{
 
 use super::{BinReader, BinWriter, decode_err};
 
+pub use thread_records::write_background_task;
 pub use workspace_records::ProjectedProviderProfile;
 pub(crate) use workspace_records::{
-    read_assistants, read_default_models, read_health, read_projected_providers, read_settings,
-    write_assistants, write_default_models, write_health, write_projected_providers,
+    read_assistant, read_assistants, read_default_models, read_health, read_projected_provider,
+    read_projected_providers, read_settings, write_assistant, write_assistants,
+    write_default_models, write_health, write_projected_provider, write_projected_providers,
     write_settings,
 };
 
 pub(crate) use thread_records::{
-    read_background_tasks, read_chat_files, read_checkpoints, read_grounding, read_opt_goal,
-    read_opt_search_hits, read_opt_thread_summary, read_steering_messages, read_todos,
-    write_background_tasks, write_chat_files, write_checkpoints, write_grounding, write_opt_goal,
-    write_opt_search_hits, write_opt_thread_summary, write_steering_messages, write_todos,
+    read_background_tasks, read_chat_files, read_checkpoints, read_grounding,
+    read_opt_background_task, read_opt_goal, read_opt_search_hits, read_opt_steering_message,
+    read_opt_thread_summary, read_steering_message, read_steering_messages,
+    read_thread_node_summary, read_todos, write_background_tasks, write_chat_files,
+    write_checkpoints, write_grounding, write_opt_background_task, write_opt_goal,
+    write_opt_search_hits, write_opt_steering_message, write_opt_thread_summary,
+    write_steering_message, write_steering_messages, write_thread_node_summary, write_todos,
 };
 
 pub(super) const fn canonical_dialect(dialect: ProviderDialect) -> ProviderDialect {

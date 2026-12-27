@@ -1,5 +1,10 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show gzip;
+import 'dart:typed_data';
 import 'dart:ui' show PlatformDispatcher;
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 
 import 'l10n_catalogs.g.dart';
@@ -204,18 +209,66 @@ class BistreLocaleCatalog {
   }
 }
 
-/// Live localization controller supporting instant zero-I/O locale switching over
-/// compile-time `const` catalogs.
+/// Default compile-time English catalog backed by `kEnglishLocaleMessages`.
+const BistreLocaleCatalog kEnglishLocaleCatalog = BistreLocaleCatalog(
+  locale: 'en',
+  direction: TextDirection.ltr,
+  messages: kEnglishLocaleMessages,
+);
+
+/// Decodes a gzip-compressed binary locale table (`assets/l10n/<locale>.bin.gz`).
+BistreLocaleCatalog decodeLocaleCatalogBinGz(String locale, Uint8List gzBytes) {
+  final raw = Uint8List.fromList(gzip.decode(gzBytes));
+  if (raw.length < 10 ||
+      raw[0] != 0x42 ||
+      raw[1] != 0x4C ||
+      raw[2] != 0x31 ||
+      raw[3] != 0x30 ||
+      raw[4] != 1) {
+    throw const FormatException('invalid_l10n_bin_header');
+  }
+  final dir = (raw[5] & 1) != 0 ? TextDirection.rtl : TextDirection.ltr;
+  final data = ByteData.sublistView(raw);
+  final count = data.getUint32(6, Endian.little);
+  var offset = 10;
+  final messages = List<String>.filled(count, '');
+  for (var i = 0; i < count; i++) {
+    if (offset + 4 > raw.length) {
+      throw const FormatException('truncated_l10n_bin_len');
+    }
+    final byteLen = data.getUint32(offset, Endian.little);
+    offset += 4;
+    if (offset + byteLen > raw.length) {
+      throw const FormatException('truncated_l10n_bin_str');
+    }
+    if (byteLen > 0) {
+      messages[i] = utf8.decode(
+        Uint8List.sublistView(raw, offset, offset + byteLen),
+      );
+      offset += byteLen;
+    }
+  }
+  return BistreLocaleCatalog(
+    locale: normalizeLocaleCode(locale),
+    direction: dir,
+    messages: messages,
+  );
+}
+
+/// Live localization controller with zero-I/O compiled English startup and lazy
+/// compressed asset hydration (`assets/l10n/<locale>.bin.gz`) for `vi` and `ar`.
 class BistreLocalizationController extends ChangeNotifier {
   BistreLocalizationController({
     Map<String, BistreLocaleCatalog>? catalogs,
     String? initialLocale,
+    Future<Uint8List> Function(String assetPath)? assetLoader,
   }) : _catalogs = catalogs == null
-           ? kBundledLocaleCatalogs
+           ? <String, BistreLocaleCatalog>{'en': kEnglishLocaleCatalog}
            : <String, BistreLocaleCatalog>{
                for (final e in catalogs.entries)
                  normalizeLocaleCode(e.key): e.value,
              },
+       _assetLoader = assetLoader ?? _defaultAssetLoader,
        _desiredLocale = normalizeLocaleCode(initialLocale ?? 'en'),
        _activeLocale = 'en' {
     _enCatalog = _catalogs['en'];
@@ -223,6 +276,11 @@ class BistreLocalizationController extends ChangeNotifier {
       _activeLocale = _desiredLocale;
     }
     _currentCatalog = _catalogs[_activeLocale] ?? _enCatalog ?? _emptyFallback;
+  }
+
+  static Future<Uint8List> _defaultAssetLoader(String assetPath) async {
+    final data = await rootBundle.load(assetPath);
+    return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
   }
 
   static const BistreLocaleCatalog _emptyFallback = BistreLocaleCatalog(
@@ -240,41 +298,92 @@ class BistreLocalizationController extends ChangeNotifier {
   );
 
   final Map<String, BistreLocaleCatalog> _catalogs;
+  final Future<Uint8List> Function(String assetPath) _assetLoader;
+  final Map<String, Future<void>> _inFlightLoads = <String, Future<void>>{};
   late final BistreLocaleCatalog? _enCatalog;
   late BistreLocaleCatalog _currentCatalog;
   String _activeLocale, _desiredLocale;
   bool _disposed = false;
 
   String get activeLocale => _activeLocale;
+  String get desiredLocale => _desiredLocale;
 
   BistreLocaleCatalog get currentCatalog => _currentCatalog;
 
   TextDirection get textDirection {
-    final cat = _catalogs[_activeLocale];
-    if (cat != null && cat.messages.isNotEmpty) return cat.direction;
+    if (_desiredLocale == _activeLocale) {
+      final cat = _catalogs[_activeLocale];
+      if (cat != null && cat.messages.isNotEmpty) return cat.direction;
+    }
     return isRtlLocaleCode(_desiredLocale)
         ? TextDirection.rtl
-        : (cat?.direction ?? TextDirection.ltr);
+        : TextDirection.ltr;
   }
 
-  /// Switches active locale instantaneously against the compile-time `const` catalogs.
+  /// Switches locale immediately when cached (including `'en'`), or triggers lazy
+  /// compressed asset hydration while updating RTL directionality synchronously.
   void setLocale(String locale) {
     if (_disposed) return;
     final norm = normalizeLocaleCode(locale);
+    final prevDir = textDirection;
     _desiredLocale = norm;
-    if (_activeLocale == norm) return;
     final next = _catalogs[norm];
     if (next != null) {
-      _activeLocale = norm;
-      _currentCatalog = next;
-      notifyListeners();
+      if (_activeLocale != norm || _currentCatalog != next) {
+        _activeLocale = norm;
+        _currentCatalog = next;
+        notifyListeners();
+      }
+      return;
+    }
+    if (textDirection != prevDir) notifyListeners();
+    if (kLazyLocaleAssets.contains(norm)) {
+      unawaited(_hydrateLocale(norm));
     }
   }
 
-  /// Synchronous-completing helper for call sites that await locale sync.
+  /// Switches locale and awaits lazy decompression when a non-English asset is needed.
   Future<void> setLocaleAndLoad(String locale) {
-    setLocale(locale);
-    return Future<void>.value();
+    if (_disposed) return Future<void>.value();
+    final norm = normalizeLocaleCode(locale);
+    setLocale(norm);
+    if (_catalogs.containsKey(norm) || !kLazyLocaleAssets.contains(norm)) {
+      return Future<void>.value();
+    }
+    return _hydrateLocale(norm);
+  }
+
+  /// Hydrates [desiredLocale] if it was selected at startup before async asset I/O ran.
+  Future<void> ensureDesiredLocaleLoaded() =>
+      _catalogs.containsKey(_desiredLocale) ||
+          !kLazyLocaleAssets.contains(_desiredLocale)
+      ? Future<void>.value()
+      : _hydrateLocale(_desiredLocale);
+
+  Future<void> _hydrateLocale(String norm) {
+    final existing = _inFlightLoads[norm];
+    if (existing != null) return existing;
+    final load = _runHydrate(norm);
+    _inFlightLoads[norm] = load;
+    return load;
+  }
+
+  Future<void> _runHydrate(String norm) async {
+    try {
+      final bytes = await _assetLoader('assets/l10n/$norm.bin.gz');
+      if (_disposed) return;
+      final decoded = decodeLocaleCatalogBinGz(norm, bytes);
+      _catalogs[norm] = decoded;
+      if (_desiredLocale == norm) {
+        _activeLocale = norm;
+        _currentCatalog = decoded;
+        notifyListeners();
+      }
+    } on Object catch (err) {
+      debugPrint('[BistreL10n] Failed to hydrate locale `$norm`: $err');
+    } finally {
+      unawaited(_inFlightLoads.remove(norm));
+    }
   }
 
   @override
@@ -283,18 +392,20 @@ class BistreLocalizationController extends ChangeNotifier {
     super.dispose();
   }
 
-  /// Whether [dotKey] exists in the active catalog or English fallback.
+  /// Whether [key] exists in the active catalog or English fallback.
+  bool hasL10nKey(L10nKey key) =>
+      _currentCatalog.lookup(key) != null || _enCatalog?.lookup(key) != null;
+
+  /// Whether dynamic wire [dotKey] exists in the active catalog or English fallback.
   bool hasKey(String dotKey) {
     final key = L10nKey.tryFromKey(dotKey);
-    if (key == null) return false;
-    return _currentCatalog.lookup(key) != null ||
-        _enCatalog?.lookup(key) != null;
+    return key != null && hasL10nKey(key);
   }
 
   /// Resolves a compile-time checked `L10nKey` with optional ICU arguments in O(1).
   String t(L10nKey key, [Map<String, Object?> args = const {}]) {
     final pattern =
-        _currentCatalog.lookup(key) ?? _enCatalog?.lookup(key) ?? key.key;
+        _currentCatalog.lookup(key) ?? _enCatalog?.lookup(key) ?? key.name;
     return evaluateIcuMessage(pattern, _activeLocale, args);
   }
 

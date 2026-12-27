@@ -5,6 +5,7 @@ import 'bin_reader.dart';
 import 'engine_events.dart';
 import 'engine_harness_records.dart';
 import 'engine_records.dart';
+import 'snapshot_bin_fields.dart';
 
 Map<String, Object?> _obj(Map<String, Object?> m, String k) =>
     (m[k] as Map<String, Object?>?) ?? const <String, Object?>{};
@@ -50,6 +51,7 @@ BistreEvent decodeEngineEventBin(Uint8List bytes) {
       envelope: env,
     ),
     9 => EventStreamRestoredEvent(envelope: env),
+    10 => BackgroundTaskUpdatedEvent(readBackgroundTaskBin(r), envelope: env),
     _ => throw const FormatException('binary_event_opcode'),
   };
   r.finish();
@@ -211,8 +213,6 @@ final Map<String, _EvtDecoder> _eventDecoders = {
     payloadJson: jsonEncode(m['status'] ?? const <String, Object?>{}),
     envelope: env,
   ),
-  'node_committed': (m, env) =>
-      NodeCommittedEvent(EngineNode.fromJson(_obj(m, 'node')), envelope: env),
   'draft_saved': (m, env) => DraftSavedEvent(
     threadId: jsonStr(m, 'thread_id'),
     updatedAtMs: jsonInt(m, 'updated_at_ms'),
@@ -281,10 +281,6 @@ final Map<String, _EvtDecoder> _eventDecoders = {
       totalBytes: jsonInt(m, 'total_bytes'),
       phase: jsonStr(m, 'phase', 'downloading'),
     ),
-    envelope: env,
-  ),
-  'background_task_updated': (m, env) => BackgroundTaskUpdatedEvent(
-    EngineBackgroundTask.fromJson(_obj(m, 'task')),
     envelope: env,
   ),
   'goal_updated': (m, env) => GoalUpdatedEvent(

@@ -129,7 +129,7 @@ Future<void> main(List<String> args) async {
     translateKey: l10nController.t,
     onLocaleSynced: (locale) {
       l10nController.setLocale(locale);
-      if (l10nController.hasKey(L10nKey.sidebarNewFolio.key)) {
+      if (l10nController.hasL10nKey(L10nKey.sidebarNewFolio)) {
         folioController.defaultThreadTitle = l10nController.t(
           L10nKey.sidebarNewFolio,
         );
@@ -218,6 +218,7 @@ Future<void> _bootstrapAfterFirstFrame({
   required FolioController folioController,
 }) async {
   unawaited(configureGpuResourceCacheCap(lowMemory: false));
+  unawaited(l10nController.ensureDesiredLocaleLoaded());
   final prewarm = BistreAndroidHostCallbacks.takeBootstrapPrewarm();
   primePrewarmedAndroidVaultKey(prewarm?.vaultKey);
   final (dataDir, isDevEnv) = await resolveBistreDataDir(
@@ -284,7 +285,7 @@ class _BistreAppState extends State<BistreApp> with WidgetsBindingObserver {
   static final bool _isDesktop = Platform.isWindows || Platform.isLinux;
 
   void _followLanguage() {
-    if (!widget.l10nController.hasKey(L10nKey.sidebarNewFolio.key)) return;
+    if (!widget.l10nController.hasL10nKey(L10nKey.sidebarNewFolio)) return;
     widget.folioController.defaultThreadTitle = widget.l10nController.t(
       L10nKey.sidebarNewFolio,
     );

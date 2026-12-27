@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::Finding;
-use crate::io_util::{collect_files, write_string};
+use crate::io_util::{collect_files, write_bytes, write_string};
 
 pub use callsites::check_callsite_placeholders;
 pub use catalog::{extract_icu_placeholders, has_balanced_icu_braces};
@@ -24,6 +24,7 @@ pub(super) const CATALOG_DIR: &str = "l10n/catalog";
 pub(super) const CATALOG_SUFFIX: &str = ".bistre-l10n.json";
 pub(super) const GENERATED_KEYS_DART: &str = "apps/bistre_app/lib/l10n/l10n_keys.g.dart";
 pub(super) const GENERATED_CATALOGS_DART: &str = "apps/bistre_app/lib/l10n/l10n_catalogs.g.dart";
+pub(super) const GENERATED_ASSETS_DIR: &str = "apps/bistre_app/assets/l10n";
 pub(super) const DART_LIB_DIR: &str = "apps/bistre_app/lib";
 
 /// Validates all localization catalogs, ICU syntax/placeholders, Arabic plurals,
@@ -65,12 +66,13 @@ pub fn check_i18n(repo_root: &Path) -> Vec<Finding> {
     catalog::check_diagnostic_key_parity(repo_root, &en_keys, &mut findings);
     check_unused_keys_with_prefixes(repo_root, &en_keys, DYNAMIC_KEY_PREFIXES, &mut findings);
     check_callsite_placeholders(repo_root, &en_placeholders, &mut findings);
-    codegen::check_generated_artifacts(repo_root, &catalogs, en, &mut findings);
+    let dynamic_keys = unused_keys::collect_dynamic_keys(repo_root, &en_keys);
+    codegen::check_generated_artifacts(repo_root, &catalogs, en, &dynamic_keys, &mut findings);
 
     findings
 }
 
-/// Regenerates `l10n_keys.g.dart` and compile-time `const` `l10n_catalogs.g.dart`.
+/// Regenerates `l10n_keys.g.dart`, English-only `l10n_catalogs.g.dart`, and compressed `.bin.gz` locale assets.
 pub fn gen_i18n(repo_root: &Path) -> Result<Vec<String>, String> {
     let mut findings = Vec::new();
     let catalogs = catalog::load_catalogs(repo_root, &mut findings);
@@ -81,15 +83,27 @@ pub fn gen_i18n(repo_root: &Path) -> Result<Vec<String>, String> {
         return Err("missing canonical l10n/catalog/en.bistre-l10n.json".into());
     };
 
+    let en_keys: BTreeSet<&str> = en.entries.keys().map(String::as_str).collect();
+    let dynamic_keys = unused_keys::collect_dynamic_keys(repo_root, &en_keys);
     let mut written = Vec::new();
 
-    let dart_src = codegen::render_l10n_keys_dart(en);
+    let dart_src = codegen::render_l10n_keys_dart(en, &dynamic_keys);
     write_string(&repo_root.join(GENERATED_KEYS_DART), &dart_src)?;
     written.push(GENERATED_KEYS_DART.to_owned());
 
     let catalogs_src = codegen::render_l10n_catalogs_dart(&catalogs, en);
     write_string(&repo_root.join(GENERATED_CATALOGS_DART), &catalogs_src)?;
     written.push(GENERATED_CATALOGS_DART.to_owned());
+
+    for (locale, cat) in &catalogs {
+        if locale == "en" {
+            continue;
+        }
+        let rel = codegen::locale_asset_rel_path(locale);
+        let bytes = codegen::encode_locale_bin_gz(cat, en)?;
+        write_bytes(&repo_root.join(&rel), &bytes)?;
+        written.push(rel);
+    }
 
     Ok(written)
 }

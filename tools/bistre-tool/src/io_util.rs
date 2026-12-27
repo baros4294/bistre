@@ -71,6 +71,13 @@ pub(crate) fn read_string_opt(path: &Path) -> Option<String> {
     }
 }
 
+pub(crate) fn read_bytes_opt(path: &Path) -> Option<Vec<u8>> {
+    match fs::read(path) {
+        Ok(bytes) => Some(bytes),
+        Err(_) => None,
+    }
+}
+
 pub(crate) fn collect_files(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
@@ -90,16 +97,20 @@ pub(crate) fn collect_files(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-pub(crate) fn write_string(path: &Path, content: &str) -> Result<(), String> {
+pub(crate) fn write_bytes(path: &Path, content: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|err| format!("failed to create {}: {err}", parent.display()))?;
     }
     let mut file =
         File::create(path).map_err(|err| format!("failed to create {}: {err}", path.display()))?;
-    file.write_all(content.as_bytes())
+    file.write_all(content)
         .map_err(|err| format!("failed to write {}: {err}", path.display()))?;
     Ok(())
+}
+
+pub(crate) fn write_string(path: &Path, content: &str) -> Result<(), String> {
+    write_bytes(path, content.as_bytes())
 }
 
 #[expect(

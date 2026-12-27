@@ -6,7 +6,10 @@ use std::path::Path;
 
 use super::catalog::{CatalogEntry, CatalogFile};
 use super::check_unused_keys_with_prefixes;
-use super::codegen::{render_l10n_catalogs_dart, render_l10n_keys_dart};
+use super::codegen::{
+    LOCALE_BIN_FLAG_RTL, LOCALE_BIN_MAGIC, LOCALE_BIN_VERSION, encode_locale_bin_gz,
+    render_l10n_catalogs_dart, render_l10n_keys_dart,
+};
 
 const MAX_PROD_SLOC: usize = 450;
 const MIN_PROD_SLOC: usize = 30;
@@ -103,7 +106,7 @@ fn unused_key_diagnostic_points_to_unused_keys_submodule() -> Result<(), String>
 }
 
 #[test]
-fn codegen_emits_binary_search_try_from_key_and_indexed_lists() {
+fn codegen_emits_sparse_dynamic_keys_english_list_and_compressed_assets() -> Result<(), String> {
     let mut en_entries = BTreeMap::new();
     en_entries.insert(
         "beta.label".to_owned(),
@@ -139,23 +142,37 @@ fn codegen_emits_binary_search_try_from_key_and_indexed_lists() {
         entries: ar_entries,
     };
 
-    let keys_dart = render_l10n_keys_dart(&en);
+    let dynamic_keys: BTreeSet<String> = ["alpha.title".to_owned()].into_iter().collect();
+    let keys_dart = render_l10n_keys_dart(&en, &dynamic_keys);
     assert!(keys_dart.contains("static L10nKey? tryFromKey(String? raw)"));
-    assert!(!keys_dart.contains("byKey"));
-    let alpha_pos = keys_dart.find("alphaTitle('alpha.title')");
-    let beta_pos = keys_dart.find("betaLabel('beta.label')");
-    assert!(alpha_pos < beta_pos);
+    assert!(keys_dart.contains("const Map<String, L10nKey> kDynamicL10nKeys"));
+    assert!(!keys_dart.contains("final String key;"));
+    assert!(keys_dart.contains("'alpha.title': L10nKey.alphaTitle,"));
+    assert!(!keys_dart.contains("'beta.label'"));
 
     let mut catalogs = BTreeMap::new();
     catalogs.insert("ar".to_owned(), ar);
     catalogs.insert("en".to_owned(), en);
-    let en_ref = catalogs.get("en");
-    assert!(en_ref.is_some());
-    if let Some(en_cat) = en_ref {
-        let catalogs_dart = render_l10n_catalogs_dart(&catalogs, en_cat);
-        assert!(catalogs_dart.contains("messages: <String>["));
-        assert!(!catalogs_dart.contains("<String, String>{"));
-        assert!(catalogs_dart.contains("      'ألفا',\n      '',\n"));
-        assert!(catalogs_dart.contains("      'Alpha',\n      'Beta',\n"));
-    }
+    let en_cat = catalogs.get("en").ok_or("missing en")?;
+    let ar_cat = catalogs.get("ar").ok_or("missing ar")?;
+
+    let catalogs_dart = render_l10n_catalogs_dart(&catalogs, en_cat);
+    assert!(catalogs_dart.contains("const List<String> kEnglishLocaleMessages = <String>["));
+    assert!(catalogs_dart.contains("  'Alpha',\n  'Beta',\n"));
+    assert!(!catalogs_dart.contains("ألفا"));
+    assert!(catalogs_dart.contains("const Set<String> kLazyLocaleAssets = <String>{\n  'ar',\n};"));
+
+    let gz_a = encode_locale_bin_gz(ar_cat, en_cat)?;
+    let gz_b = encode_locale_bin_gz(ar_cat, en_cat)?;
+    assert_eq!(gz_a, gz_b, "compressed locale assets must be deterministic");
+
+    let mut decoder = flate2::read::GzDecoder::new(gz_a.as_slice());
+    let mut raw = Vec::new();
+    std::io::Read::read_to_end(&mut decoder, &mut raw)
+        .map_err(|err| format!("gzip decode failed: {err}"))?;
+    assert_eq!(raw.get(..4), Some(LOCALE_BIN_MAGIC.as_slice()));
+    assert_eq!(raw.get(4), Some(&LOCALE_BIN_VERSION));
+    assert_eq!(raw.get(5), Some(&LOCALE_BIN_FLAG_RTL));
+    assert_eq!(raw.get(6..10), Some(2_u32.to_le_bytes().as_slice()));
+    Ok(())
 }

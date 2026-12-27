@@ -155,6 +155,47 @@ pub(crate) fn read_node_records(r: &mut BinReader<'_>) -> BistreResult<Vec<NodeR
     Ok(out)
 }
 
+pub(crate) fn write_thread_summary(w: &mut BinWriter<'_>, t: &ThreadSummary) -> BistreResult<()> {
+    w.write_str(&t.id)?;
+    w.write_str(&t.workspace_id)?;
+    w.write_str(&t.title)?;
+    w.write_u8(encode_thread_mode(t.mode));
+    w.write_str(&t.topic)?;
+    w.write_str(&t.assistant_id)?;
+    w.write_bool(t.is_pinned);
+    w.write_opt_str(t.active_head_node_id.as_deref())?;
+    w.write_opt_str(t.provider_id_override.as_deref())?;
+    w.write_opt_str(t.model_id_override.as_deref())?;
+    w.write_opt_str(t.system_prompt_override.as_deref())?;
+    w.write_opt_u32(t.temperature_milli);
+    w.write_opt_u32(t.max_output_tokens);
+    w.write_opt_u32(t.top_p_milli);
+    w.write_i64(t.created_at_ms);
+    w.write_i64(t.updated_at_ms);
+    Ok(())
+}
+
+pub(crate) fn read_thread_summary(r: &mut BinReader<'_>) -> BistreResult<ThreadSummary> {
+    Ok(ThreadSummary {
+        id: r.read_string()?,
+        workspace_id: r.read_string()?,
+        title: r.read_string()?,
+        mode: decode_thread_mode(r.read_u8()?),
+        topic: r.read_string()?,
+        assistant_id: r.read_string()?,
+        is_pinned: r.read_bool()?,
+        active_head_node_id: r.read_opt_string()?,
+        provider_id_override: r.read_opt_string()?,
+        model_id_override: r.read_opt_string()?,
+        system_prompt_override: r.read_opt_string()?,
+        temperature_milli: r.read_opt_u32()?,
+        max_output_tokens: r.read_opt_u32()?,
+        top_p_milli: r.read_opt_u32()?,
+        created_at_ms: r.read_i64()?,
+        updated_at_ms: r.read_i64()?,
+    })
+}
+
 pub(crate) fn write_thread_summaries(
     w: &mut BinWriter<'_>,
     threads: &[ThreadSummary],
@@ -162,22 +203,7 @@ pub(crate) fn write_thread_summaries(
     let count = u32::try_from(threads.len()).map_err(|_| decode_err())?;
     w.write_u32(count);
     for t in threads {
-        w.write_str(&t.id)?;
-        w.write_str(&t.workspace_id)?;
-        w.write_str(&t.title)?;
-        w.write_u8(encode_thread_mode(t.mode));
-        w.write_str(&t.topic)?;
-        w.write_str(&t.assistant_id)?;
-        w.write_bool(t.is_pinned);
-        w.write_opt_str(t.active_head_node_id.as_deref())?;
-        w.write_opt_str(t.provider_id_override.as_deref())?;
-        w.write_opt_str(t.model_id_override.as_deref())?;
-        w.write_opt_str(t.system_prompt_override.as_deref())?;
-        w.write_opt_u32(t.temperature_milli);
-        w.write_opt_u32(t.max_output_tokens);
-        w.write_opt_u32(t.top_p_milli);
-        w.write_i64(t.created_at_ms);
-        w.write_i64(t.updated_at_ms);
+        write_thread_summary(w, t)?;
     }
     Ok(())
 }
@@ -186,40 +212,7 @@ pub(crate) fn read_thread_summaries(r: &mut BinReader<'_>) -> BistreResult<Vec<T
     let count = r.read_count()?;
     let mut out = Vec::with_capacity(count.min(4096));
     for _ in 0..count {
-        let id = r.read_string()?;
-        let workspace_id = r.read_string()?;
-        let title = r.read_string()?;
-        let mode = decode_thread_mode(r.read_u8()?);
-        let topic = r.read_string()?;
-        let assistant_id = r.read_string()?;
-        let is_pinned = r.read_bool()?;
-        let active_head_node_id = r.read_opt_string()?;
-        let provider_id_override = r.read_opt_string()?;
-        let model_id_override = r.read_opt_string()?;
-        let system_prompt_override = r.read_opt_string()?;
-        let temperature_milli = r.read_opt_u32()?;
-        let max_output_tokens = r.read_opt_u32()?;
-        let top_p_milli = r.read_opt_u32()?;
-        let created_at_ms = r.read_i64()?;
-        let updated_at_ms = r.read_i64()?;
-        out.push(ThreadSummary {
-            id,
-            workspace_id,
-            title,
-            mode,
-            topic,
-            assistant_id,
-            is_pinned,
-            active_head_node_id,
-            provider_id_override,
-            model_id_override,
-            system_prompt_override,
-            temperature_milli,
-            max_output_tokens,
-            top_p_milli,
-            created_at_ms,
-            updated_at_ms,
-        });
+        out.push(read_thread_summary(r)?);
     }
     Ok(out)
 }
@@ -272,6 +265,20 @@ pub fn decode_node_records(bytes: &[u8]) -> BistreResult<Vec<NodeRecord>> {
     let nodes = read_node_records(&mut r)?;
     r.finish()?;
     Ok(nodes)
+}
+
+/// Encodes a single [`ThreadSummary`] directly into `out`.
+pub fn encode_thread_summary(thread: &ThreadSummary, out: &mut Vec<u8>) -> BistreResult<()> {
+    let mut w = BinWriter::new(out);
+    write_thread_summary(&mut w, thread)
+}
+
+/// Decodes a single [`ThreadSummary`] from `bytes`.
+pub fn decode_thread_summary(bytes: &[u8]) -> BistreResult<ThreadSummary> {
+    let mut r = BinReader::new(bytes);
+    let thread = read_thread_summary(&mut r)?;
+    r.finish()?;
+    Ok(thread)
 }
 
 /// Encodes a slice of [`ThreadSummary`] values directly into `out`.
@@ -403,6 +410,20 @@ pub(crate) fn read_projected_nodes(
     for _ in 0..count {
         out.push(read_projected_node(r)?);
     }
+    Ok(out)
+}
+
+/// Projects and encodes a single [`NodeRecord`] directly into `out`.
+pub fn encode_projected_node(node: &NodeRecord, out: &mut Vec<u8>) -> BistreResult<()> {
+    let mut w = BinWriter::new(out);
+    write_projected_node(&mut w, node)
+}
+
+/// Decodes a single UI-projected node record encoded by [`encode_projected_node`].
+pub fn decode_projected_node(bytes: &[u8]) -> BistreResult<ProjectedNodeRecord> {
+    let mut r = BinReader::new(bytes);
+    let out = read_projected_node(&mut r)?;
+    r.finish()?;
     Ok(out)
 }
 

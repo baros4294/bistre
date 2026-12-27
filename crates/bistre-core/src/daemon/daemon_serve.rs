@@ -391,7 +391,10 @@ async fn try_dispatch_binary_projection_rpc(
                     .map(BinaryRpcPayload::UnfoldBranchBytes),
             )
         }
-        _ => None,
+        _ => {
+            crate::engine::bin_rpc::try_dispatch_binary_record_rpc(engine, method, params.get())
+                .await
+        }
     }
 }
 
