@@ -130,7 +130,7 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
         onPressed: widget.busy ? null : widget.onPrimary,
       );
       return widget.hint != null
-          ? HoverHint(message: '${widget.label} (${widget.hint})', child: btn)
+          ? HoverHint(message: widget.label, shortcut: widget.hint, child: btn)
           : btn;
     }
 
@@ -171,7 +171,8 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
     );
     final wrappedPrimary = widget.hint != null
         ? HoverHint(
-            message: '${widget.label} (${widget.hint})',
+            message: widget.label,
+            shortcut: widget.hint,
             child: primarySeg,
           )
         : primarySeg;

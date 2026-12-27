@@ -11,6 +11,7 @@ import 'bistre_haptics.dart';
 
 export 'bistre_action_row.dart';
 export 'bistre_interactive.dart';
+export 'bistre_scrollbar.dart';
 export 'bistre_segmented_control.dart';
 export 'bistre_selection_frame.dart';
 export 'bistre_settings_section.dart';

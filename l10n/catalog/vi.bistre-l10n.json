@@ -10073,6 +10073,41 @@
       "max_chars": 18,
       "placeholders": {}
     },
+    "shell.resize_drawer": {
+      "message": "Chỉnh chiều rộng ngăn tác tử phụ",
+      "context": "Accessible label for the resizable split-pane divider on the docked subagent drawer",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "shell.resize_hint": {
+      "message": "Kéo hoặc dùng phím mũi tên trái và phải để chỉnh, Enter hoặc nhấp đúp để đặt lại",
+      "context": "Accessible hint for a resizable split-pane divider",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "shell.resize_settings_nav": {
+      "message": "Chỉnh chiều rộng mục cài đặt",
+      "context": "Accessible label for the resizable split-pane divider on the Settings navigation rail",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "shell.resize_sidebar": {
+      "message": "Chỉnh chiều rộng thanh bên",
+      "context": "Accessible label for the resizable split-pane divider on the chat sidebar",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "shell.resize_workbench": {
+      "message": "Chỉnh chiều rộng bảng Studio",
+      "context": "Accessible label for the resizable split-pane divider on the docked Studio workbench",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "shell.role.assistant": {
       "message": "Bistre",
       "context": "Speaker label for assistant replies",
@@ -10421,6 +10456,81 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "sidebar.bulk.archive": {
+      "message": "Lưu trữ",
+      "context": "Bulk action bar button to archive selected chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.bulk.clear": {
+      "message": "Bỏ chọn",
+      "context": "Bulk action bar button to clear selected chats and exit selection mode",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.bulk.confirm_delete": {
+      "message": "Xác nhận xóa",
+      "context": "Inline confirmation button to permanently delete selected chats",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.bulk.delete": {
+      "message": "Xóa",
+      "context": "Bulk action bar button to delete selected chats",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "sidebar.bulk.exit": {
+      "message": "Xong chọn",
+      "context": "Sidebar header toggle tooltip when bulk selection mode is active",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.bulk.pin": {
+      "message": "Ghim",
+      "context": "Bulk action bar button to pin selected chats",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "sidebar.bulk.selected_count": {
+      "message": "Đã chọn {count}",
+      "context": "Tabular count of selected chats in the sidebar bulk action bar",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {
+        "count": {
+          "type": "string",
+          "example": "3"
+        }
+      }
+    },
+    "sidebar.bulk.toggle": {
+      "message": "Chọn cuộc trò chuyện",
+      "context": "Sidebar header button to enter bulk selection mode",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.bulk.unarchive": {
+      "message": "Bỏ lưu trữ",
+      "context": "Bulk action bar button to unarchive selected chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.bulk.unpin": {
+      "message": "Bỏ ghim",
+      "context": "Bulk action bar button to unpin selected chats",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "sidebar.clear_all": {
       "message": "Xóa tất cả",
       "context": "Quiet sidebar button to clear all conversations",
@@ -10452,6 +10562,13 @@
       "context": "Filter box inside left sidebar",
       "tone": "calm_editorial",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "sidebar.group.archived": {
+      "message": "Đã lưu trữ",
+      "context": "Sidebar section header for archived chats",
+      "tone": "calm_editorial",
+      "max_chars": 24,
       "placeholders": {}
     },
     "sidebar.group.older": {
@@ -10521,6 +10638,41 @@
       "message": "Đang trả lời",
       "context": "Spoken label of the small dot on a chat in the sidebar: this chat is replying right now",
       "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.scope.active": {
+      "message": "Đang hoạt động",
+      "context": "Sidebar scope dropdown option showing active non-archived chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.scope.all": {
+      "message": "Tất cả",
+      "context": "Sidebar scope dropdown option showing both active and archived chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.scope.archived": {
+      "message": "Đã lưu trữ",
+      "context": "Sidebar scope dropdown option showing only archived chats",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "sidebar.scope.label": {
+      "message": "Lọc cuộc trò chuyện",
+      "context": "Semantics label for the sidebar vertical scope filter dropdown",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "sidebar.scope.pinned": {
+      "message": "Đã ghim",
+      "context": "Sidebar scope dropdown option showing only pinned chats",
+      "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
@@ -10751,6 +10903,48 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "studio.compare.baseline": {
+      "message": "Chuẩn gốc",
+      "context": "Label for baseline run in Studio comparison ledger",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.compare.candidate": {
+      "message": "Ứng viên",
+      "context": "Label for candidate run in Studio comparison ledger",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.compare.copied": {
+      "message": "Đã sao chép số liệu",
+      "context": "Live status confirmation after copying Studio run comparison telemetry",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "studio.compare.delta": {
+      "message": "Chênh lệch",
+      "context": "Column header for metric delta between baseline and candidate runs",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "studio.compare.runs": {
+      "message": "So sánh",
+      "context": "Toggle button to compare two Studio runs side by side",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.compare.search_runs": {
+      "message": "Lọc lượt chạy...",
+      "context": "Search placeholder inside Studio run comparison picker",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "studio.confirm_completed": {
       "message": "Xác nhận xong",
       "context": "Action resolving indeterminate halted step as already completed",
@@ -10976,6 +11170,41 @@
       "context": "Workbench tab for active runs, background tasks, sources, and next request",
       "tone": "concise_action",
       "max_chars": 18,
+      "placeholders": {}
+    },
+    "studio.telemetry.latency": {
+      "message": "Độ trễ",
+      "context": "Telemetry row label for average tool latency in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.payload": {
+      "message": "Tải trọng",
+      "context": "Telemetry row label for prompt request payload size in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.status": {
+      "message": "Trạng thái",
+      "context": "Telemetry row label for agent run status in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.steps": {
+      "message": "Bước",
+      "context": "Telemetry row label for agent run step count in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "studio.telemetry.updated": {
+      "message": "Cập nhật",
+      "context": "Telemetry row label for agent run last updated timestamp in Studio",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "studio.title": {
@@ -11453,6 +11682,13 @@
         }
       }
     },
+    "thread.archive": {
+      "message": "Lưu trữ",
+      "context": "Context menu action to archive a chat",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "thread.cancel": {
       "message": "Hủy",
       "context": "Cancel action",
@@ -11509,10 +11745,31 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "thread.select": {
+      "message": "Chọn cuộc trò chuyện",
+      "context": "Context menu action to select a chat for bulk actions",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "thread.unarchive": {
+      "message": "Bỏ lưu trữ",
+      "context": "Context menu action to restore an archived chat",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "thread.unpin": {
       "message": "Bỏ ghim",
       "context": "Unpin chat from top of sidebar",
       "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "toast.archived": {
+      "message": "Đã lưu trữ",
+      "context": "Toast confirmation after archiving one or more chats",
+      "tone": "calm_editorial",
       "max_chars": 24,
       "placeholders": {}
     },
@@ -11861,6 +12118,13 @@
       "context": "Toast shown after translating a message into a new version.",
       "tone": "calm_editorial",
       "max_chars": 60,
+      "placeholders": {}
+    },
+    "toast.unarchived": {
+      "message": "Đã bỏ lưu trữ",
+      "context": "Toast confirmation after restoring archived chats",
+      "tone": "calm_editorial",
+      "max_chars": 24,
       "placeholders": {}
     },
     "toast.undo": {

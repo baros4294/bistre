@@ -29,18 +29,12 @@ flutter:
     - assets/icons/ui/
     - assets/icons/labs/
     - assets/l10n/
-    # Registered lazily on the first math block (lib/design/theme/math_font_gate.dart).
+    # Registered lazily on first use (lib/design/theme/lazy_font_gate.dart).
     - assets/fonts/noto-sans-math-regular.ttf
+    - assets/fonts/jetbrains-mono-regular.ttf
+    - assets/fonts/jetbrains-mono-medium.ttf
+    - assets/fonts/noto-sans-arabic-regular.ttf
   fonts:
     - family: Inter
       fonts:
         - asset: assets/fonts/inter-variable.ttf
-    - family: JetBrainsMono
-      fonts:
-        - asset: assets/fonts/jetbrains-mono-regular.ttf
-          weight: 400
-        - asset: assets/fonts/jetbrains-mono-medium.ttf
-          weight: 500
-    - family: BistreArabicFallback
-      fonts:
-        - asset: assets/fonts/noto-sans-arabic-regular.ttf

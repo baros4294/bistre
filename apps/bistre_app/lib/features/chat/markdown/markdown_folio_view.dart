@@ -7,6 +7,7 @@ import '../../../bridge/display_frame.dart';
 import '../../../design/layout/line_selection.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
+import '../../../design/theme/lazy_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/live_turn_notifier.dart' show LiveTurn;
@@ -100,7 +101,12 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: LazyFontGate.anyReady,
+    builder: (context, _) => _buildView(context),
+  );
+
+  Widget _buildView(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.maybeOf(context);
     final baseStyle = widget.compact

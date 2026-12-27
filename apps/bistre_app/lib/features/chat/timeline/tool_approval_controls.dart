@@ -131,7 +131,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
       onPressed: _busy ? null : tap,
     );
     return widget.isActiveApproval && hint != null
-        ? HoverHint(message: '$lbl ($hint)', child: btn)
+        ? HoverHint(message: lbl, shortcut: hint, child: btn)
         : btn;
   }
 

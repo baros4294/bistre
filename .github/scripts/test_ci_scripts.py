@@ -4171,6 +4171,24 @@ class InstallRustScriptTests(unittest.TestCase):
         self.assertIn("release.yml", audited_workflows)
         self.assertEqual(violations, [], "\n".join(violations))
 
+    def test_publish_demo_assets_workflow_enforces_rebuild_only_invariants(self) -> None:
+        wf_text = (REPO_ROOT / ".github/workflows/publish-demo-assets.yml").read_text(encoding="utf-8")
+        self.assertNotIn("\u2014", wf_text)
+        self.assertIn("permissions: {}", wf_text)
+        self.assertIn('if [ "$CURRENT_REF" != "refs/heads/main" ]', wf_text)
+        self.assertIn("BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none test/demo_capture.dart", wf_text)
+        self.assertIn("python3 tools/assemble_demo_mp4.py --all", wf_text)
+        self.assertIn('git -C "$tmp_repo" push --force "$origin_url" "HEAD:refs/heads/assets"', wf_text)
+        for retired in (
+            "steps.mode",
+            "mode=bootstrap",
+            "mode=rebuild",
+            "--audit-only",
+            "docs/assets/bistre-demo-60fps.mp4",
+            "docs/assets/bistre-demo-mobile-60fps.mp4",
+        ):
+            self.assertNotIn(retired, wf_text, f"Retired bootstrap token `{retired}` must not remain")
+
 
 if __name__ == "__main__":
     unittest.main()

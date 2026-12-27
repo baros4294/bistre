@@ -22,8 +22,8 @@ const WRITER_QUEUE_CAPACITY: usize = 256;
 
 pub(crate) enum WriterMessage {
     Execute(WriteTask),
-    ShrinkMemory {
-        reply: mpsc::SyncSender<BistreResult<()>>,
+    EvictAndExit {
+        reply: mpsc::SyncSender<(BistreResult<()>, bool, (u64, bool))>,
     },
     #[cfg(any(test, feature = "test-support"))]
     InspectDeferredOpen {
@@ -109,7 +109,7 @@ pub(crate) fn shutdown_unopened_writer(
     )
 }
 
-fn shrink_and_evict_writer(
+pub(crate) fn shrink_and_evict_writer(
     slot: &mut Option<Connection>,
     db_path: &Path,
     deferred_open: &mut bool,
@@ -189,7 +189,8 @@ fn spawn_writer_thread(
             let mut slot = conn;
             let mut deferred_open = slot.is_none();
             let mut has_written = boot_state == boot_snapshot::WriterBootState::DirtyReady;
-            let mut deferred_pragmas = boot_state == boot_snapshot::WriterBootState::CleanDeferred;
+            let mut deferred_pragmas =
+                slot.is_none() || boot_state == boot_snapshot::WriterBootState::CleanDeferred;
             while let Ok(msg) = rx.recv() {
                 match msg {
                     WriterMessage::Execute(task) => execute_writer_task(
@@ -200,16 +201,17 @@ fn spawn_writer_thread(
                         &mut deferred_pragmas,
                         &mut has_written,
                     ),
-                    WriterMessage::ShrinkMemory { reply } => {
+                    WriterMessage::EvictAndExit { reply } => {
                         let outcome = shrink_and_evict_writer(
                             &mut slot,
                             &db_path,
                             &mut deferred_open,
                             &mut deferred_pragmas,
                         );
-                        if reply.send(outcome).is_err() {
-                            tracing::debug!("storage shrink_memory reply receiver dropped");
+                        if reply.send((outcome, has_written, baseline_meta)).is_err() {
+                            tracing::debug!("storage evict_and_exit reply receiver dropped");
                         }
+                        break;
                     }
                     #[cfg(any(test, feature = "test-support"))]
                     WriterMessage::InspectDeferredOpen { reply } => {
@@ -277,14 +279,6 @@ impl StorageHandle {
         let cloned = tx.clone();
         *guard = WriterLifecycle::Running { tx, handle };
         Ok(cloned)
-    }
-
-    pub(crate) fn running_writer_tx(&self) -> Option<mpsc::SyncSender<WriterMessage>> {
-        let guard = lock_or_recover(&self.writer, "writer");
-        match &*guard {
-            WriterLifecycle::Running { tx, .. } => Some(tx.clone()),
-            WriterLifecycle::Pending { .. } | WriterLifecycle::Stopped => None,
-        }
     }
 
     /// Executes `f` with direct mutable access to the writer connection slot.

@@ -253,7 +253,7 @@ impl crate::InProcessEngine {
     ) -> bistre_protocol::BistreResult<()> {
         let data_dir = self.data_dir.clone();
         let storage = Arc::clone(&self.storage);
-        let vault = Arc::clone(&self.vault);
+        let vault = self.vault();
         let exact_token_cache = self.exact_token_cache.clone();
         crate::off_worker::blocking(move || {
             let profile = storage.get_provider(&provider_id)?;
@@ -314,7 +314,9 @@ impl crate::InProcessEngine {
     ) -> bistre_protocol::BistreResult<u32> {
         for thread_id in &thread_ids {
             self.stop_previous_run(thread_id).await?;
-            self.bg_tasks.kill_thread_tasks(thread_id);
+            if let Some(bg) = self.bg_tasks_if_init() {
+                bg.kill_thread_tasks(thread_id);
+            }
             bistre_protocol::lock_or_recover(&self.thread_auto_approvals, "approval_memory")
                 .forget_thread(thread_id);
         }

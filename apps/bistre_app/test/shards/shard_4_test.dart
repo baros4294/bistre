@@ -5,6 +5,7 @@ import '../chat/voice_playback_dictation_test.dart' as s13;
 import '../design/wave14_overlay_motion_test.dart' as s24;
 import '../design/wave25_shortcuts_focus_test.dart' as s25;
 import '../design/wave40_shortcuts_palette_focus_test.dart' as s30;
+import '../design/wave56_micro_interaction_physics_test.dart' as s34;
 import '../ffi_roundtrip_test.dart' as s03;
 import '../gateway/engine_events_test.dart' as s14;
 import '../gateway/engine_records_test.dart' as s15;
@@ -29,6 +30,8 @@ import '../shell/wave30_assistant_mcp_redesign_test.dart' as s27;
 import '../shell/wave31_sidebar_redesign_test.dart' as s29;
 import '../shell/wave46_export_bookmarks_schedules_test.dart' as s31;
 import '../shell/wave54_mobile_tablet_ergonomics_test.dart' as s33;
+import '../shell/wave57_sidebar_bulk_search_test.dart' as s35;
+import '../shell/wave60_window_chrome_split_pane_resize_test.dart' as s36;
 import 'shard_harness.dart';
 
 /// Balanced Flutter test shard 4 (including tagged `ffi` round-trip).
@@ -64,6 +67,12 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
   ShardSuite('shell/wave46_export_bookmarks_schedules_test.dart', s31.main),
   ShardSuite('assistants/wave48_assistant_editor_redesign_test.dart', s32.main),
   ShardSuite('shell/wave54_mobile_tablet_ergonomics_test.dart', s33.main),
+  ShardSuite('design/wave56_micro_interaction_physics_test.dart', s34.main),
+  ShardSuite('shell/wave57_sidebar_bulk_search_test.dart', s35.main),
+  ShardSuite(
+    'shell/wave60_window_chrome_split_pane_resize_test.dart',
+    s36.main,
+  ),
 ];
 
 void main() => runShard(shard4Suites);

@@ -11,14 +11,17 @@ import '../../design/controls/bistre_haptics.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/controls/press_feedback.dart';
+import '../../design/layout/fuzzy_search.dart';
 import '../../design/overlays/context_menu.dart';
 import '../../design/primitives/ink_primitives.dart';
+import '../../design/primitives/ink_text_style.dart';
 import '../../design/primitives/tap_target_expander.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/feed/content_direction.dart';
 import '../shell/controller/folio_controller.dart';
+import 'folio_sidebar_bulk_bar.dart';
 import 'folio_sidebar_rows.dart';
 
 const double _kActiveThreadRailWidth = 2.5;
@@ -44,6 +47,13 @@ class ThreadListTile extends StatefulWidget {
     required this.onRename,
     required this.onRegenerateTitle,
     required this.onRequestDelete,
+    this.onToggleArchive,
+    this.onToggleBulkSelect,
+    this.onEnterSelectionMode,
+    this.selectionMode = false,
+    this.isBulkSelected = false,
+    this.isArchived = false,
+    this.searchQuery = '',
     this.timestampLabel,
     this.inPinnedGroup = false,
     this.confirmBeforeDelete = false,
@@ -55,10 +65,13 @@ class ThreadListTile extends StatefulWidget {
   final EngineThread thread;
   final ThreadRunState runState;
   final bool isSelected, isConfirmingDelete, isGeneratingTitle, inPinnedGroup;
+  final bool selectionMode, isBulkSelected, isArchived;
+  final String searchQuery;
   final String? subtitle, timestampLabel;
   final VoidCallback onTap, onTogglePin, onRename, onRegenerateTitle;
   final VoidCallback onRequestDelete;
-  final VoidCallback? onCancelDelete;
+  final VoidCallback? onCancelDelete, onToggleArchive;
+  final VoidCallback? onToggleBulkSelect, onEnterSelectionMode;
   final bool confirmBeforeDelete, reduceMotionOverride;
   final FocusNode? focusNode;
 
@@ -89,7 +102,10 @@ class _ThreadListTileState extends State<ThreadListTile> {
       buildThreadContextMenuEntries(
         l10n: l10n,
         isPinned: widget.thread.isPinned,
+        isArchived: widget.isArchived,
         onTogglePin: widget.onTogglePin,
+        onToggleArchive: widget.onToggleArchive,
+        onSelectThread: widget.onEnterSelectionMode,
         onRename: widget.onRename,
         onRegenerateTitle: widget.onRegenerateTitle,
         onRequestDelete: widget.onRequestDelete,
@@ -97,18 +113,56 @@ class _ThreadListTileState extends State<ThreadListTile> {
         isConfirmingDelete: widget.isConfirmingDelete,
       );
 
+  Widget _buildTitleText(BistreThemeData theme) {
+    final title = widget.thread.title;
+    final role = widget.isSelected || widget.isBulkSelected
+        ? InkTextRole.labelStrong
+        : InkTextRole.bodyCompact;
+    final baseColor = widget.isArchived ? theme.inkSecondary : theme.inkPrimary;
+    final q = widget.searchQuery.trim();
+    if (q.isNotEmpty) {
+      final ranges = findFuzzyHighlightRanges(title, q);
+      if (ranges.isNotEmpty) {
+        final baseStyle = resolveInkTextStyle(
+          role,
+          theme,
+          color: baseColor,
+          boldText: MediaQuery.boldTextOf(context),
+        );
+        final matchBg = theme.reducedEffects
+            ? theme.bgElevated
+            : theme.accentBrass.withValues(alpha: theme.isDark ? 0.24 : 0.18);
+        final matchStyle = baseStyle.copyWith(
+          color: theme.inkPrimary,
+          fontWeight: FontWeight.w600,
+          backgroundColor: matchBg,
+        );
+        final spans = <TextSpan>[];
+        var cursor = 0;
+        for (final r in ranges) {
+          if (r.start > cursor) {
+            spans.add(TextSpan(text: title.substring(cursor, r.start)));
+          }
+          spans.add(
+            TextSpan(text: title.substring(r.start, r.end), style: matchStyle),
+          );
+          cursor = r.end;
+        }
+        if (cursor < title.length) {
+          spans.add(TextSpan(text: title.substring(cursor)));
+        }
+        return Text.rich(
+          TextSpan(style: baseStyle, children: spans),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        );
+      }
+    }
+    return InkText(title, role: role, color: baseColor, singleLine: true);
+  }
+
   Widget _buildLeading(BistreThemeData theme) => bistreColumn([
-    OwnDirection(
-      text: widget.thread.title,
-      child: InkText(
-        widget.thread.title,
-        role: widget.isSelected
-            ? InkTextRole.labelStrong
-            : InkTextRole.bodyCompact,
-        color: theme.inkPrimary,
-        singleLine: true,
-      ),
-    ),
+    OwnDirection(text: widget.thread.title, child: _buildTitleText(theme)),
     if (widget.subtitle case final sub? when sub.isNotEmpty)
       InkText.caption(sub, color: theme.inkMuted, singleLine: true),
   ], start: true);
@@ -211,30 +265,56 @@ class _ThreadListTileState extends State<ThreadListTile> {
             selected: widget.isSelected,
             builder: (_, hovered, hasFocusWithin) {
               final showActions =
-                  hovered ||
-                  hasFocusWithin ||
-                  widget.isConfirmingDelete ||
-                  _menuOpen ||
-                  (isTouchPlatform && widget.isSelected);
+                  !widget.selectionMode &&
+                  (hovered ||
+                      hasFocusWithin ||
+                      widget.isConfirmingDelete ||
+                      _menuOpen ||
+                      (isTouchPlatform && widget.isSelected));
               final activeFill = theme.reducedEffects
                   ? theme.bgElevated
+                  : (theme.isDark
+                        ? BistreHsv.blendOver(
+                            theme.accentBrass.withValues(alpha: 0.05),
+                            theme.bgElevated,
+                          )
+                        : BistreHsv.blendOver(
+                            theme.accentBrass.withValues(alpha: 0.09),
+                            theme.bgSurface,
+                          ));
+              final bulkFill = theme.reducedEffects
+                  ? theme.bgElevated
                   : BistreHsv.blendOver(
-                      theme.accentBrass.withValues(
-                        alpha: theme.isDark ? 0.10 : 0.09,
+                      theme.accentWax.withValues(
+                        alpha: theme.isDark ? 0.16 : 0.10,
                       ),
                       theme.bgSurface,
                     );
+              final rowHighlighted = widget.isBulkSelected || widget.isSelected;
+              final railActive = widget.isBulkSelected || widget.isSelected;
+              final railColor = widget.isBulkSelected
+                  ? (theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.accentWax)
+                  : theme.accentBrass;
+              final railKey = widget.isBulkSelected
+                  ? const ValueKey<String>('bulk_selected_thread_rail')
+                  : (widget.isSelected
+                        ? const ValueKey<String>('active_thread_rail')
+                        : null);
               return BistreFocusWithinRing(
                 hasFocusWithin: hasFocusWithin,
                 borderRadius: BistreRadius.control,
                 reduceMotionOverride: widget.reduceMotionOverride,
                 child: EaseDecoration(
                   decoration: bistreBox(
-                    color: widget.isSelected
+                    color: widget.isBulkSelected
+                        ? bulkFill
+                        : widget.isSelected
                         ? activeFill
                         : (hovered ? theme.hoverTint : null),
                     radius: BistreRadius.control,
-                    borderColor: widget.isSelected && theme.reducedEffects
+                    borderColor: rowHighlighted && theme.reducedEffects
                         ? theme.borderControl
                         : null,
                   ),
@@ -247,8 +327,9 @@ class _ThreadListTileState extends State<ThreadListTile> {
                         bottom: 6,
                         width: _kActiveThreadRailWidth,
                         child: _ActiveThreadRail(
-                          active: widget.isSelected,
-                          color: theme.accentBrass,
+                          active: railActive,
+                          color: railColor,
+                          railKey: railKey,
                           reduceMotionOverride: widget.reduceMotionOverride,
                         ),
                       ),
@@ -256,9 +337,22 @@ class _ThreadListTileState extends State<ThreadListTile> {
                         ConstrainedBox(
                           constraints: const BoxConstraints(minHeight: 24),
                           child: bistreRow([
+                            if (widget.selectionMode)
+                              SidebarBulkCheckbox(
+                                visible: true,
+                                checked: widget.isBulkSelected,
+                                semanticsLabel: joinSemanticsLabel(
+                                  l10n.t(L10nKey.threadSelect),
+                                  title,
+                                ),
+                                reduceMotionOverride:
+                                    widget.reduceMotionOverride,
+                                onTap:
+                                    widget.onToggleBulkSelect ?? widget.onTap,
+                              ),
                             BistreInteractive(
                               focusNode: widget.focusNode,
-                              selected: widget.isSelected,
+                              selected: rowHighlighted,
                               showDefaultFocusRing: false,
                               semanticsLabel: joinSemanticsLabel(
                                 title,
@@ -274,17 +368,18 @@ class _ThreadListTileState extends State<ThreadListTile> {
                                 reduceMotionOverride:
                                     widget.reduceMotionOverride,
                               ),
-                            RestAccessibleActions(
-                              visible: showActions,
-                              child: showActions
-                                  ? _QuietActionReveal(
-                                      visible: true,
-                                      reduceMotionOverride:
-                                          widget.reduceMotionOverride,
-                                      child: _buildActions(theme, l10n, true),
-                                    )
-                                  : _buildActions(theme, l10n, false),
-                            ),
+                            if (!widget.selectionMode)
+                              RestAccessibleActions(
+                                visible: showActions,
+                                child: showActions
+                                    ? _QuietActionReveal(
+                                        visible: true,
+                                        reduceMotionOverride:
+                                            widget.reduceMotionOverride,
+                                        child: _buildActions(theme, l10n, true),
+                                      )
+                                    : _buildActions(theme, l10n, false),
+                              ),
                             if (!showActions && restingMeta != null)
                               restingMeta,
                           ], max: true),
@@ -309,10 +404,12 @@ class _ActiveThreadRail extends StatefulWidget {
     required this.active,
     required this.color,
     required this.reduceMotionOverride,
+    this.railKey,
   });
 
   final bool active, reduceMotionOverride;
   final Color color;
+  final Key? railKey;
 
   @override
   State<_ActiveThreadRail> createState() => _ActiveThreadRailState();
@@ -384,7 +481,7 @@ class _ActiveThreadRailState extends State<_ActiveThreadRail>
   Widget build(BuildContext context) {
     final ctrl = _ctrl;
     final bar = DecoratedBox(
-      key: widget.active ? const ValueKey<String>('active_thread_rail') : null,
+      key: widget.active ? widget.railKey : null,
       decoration: BoxDecoration(
         color: widget.color,
         borderRadius: const BorderRadius.all(Radius.circular(2)),

@@ -197,7 +197,7 @@ void main() {
       );
       expect(
         (nightTheme.isDark, nightTheme.codeCardSurface.toARGB32()),
-        (true, 0xFF1B1A18),
+        (true, 0xFF161514),
       );
     });
 

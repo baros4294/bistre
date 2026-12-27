@@ -205,10 +205,10 @@ class FolioFeedNavRail extends StatelessWidget {
     if (always) return ClipRect(child: paddedRail);
     return ClipRect(
       child: LayoutBuilder(
-        builder: (context, constraints) =>
-            canShowForWidth(context, constraints.maxWidth)
-            ? paddedRail
-            : const SizedBox.shrink(),
+        builder: (context, constraints) => Offstage(
+          offstage: !canShowForWidth(context, constraints.maxWidth),
+          child: paddedRail,
+        ),
       ),
     );
   }

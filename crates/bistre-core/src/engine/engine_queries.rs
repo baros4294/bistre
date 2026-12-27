@@ -56,8 +56,8 @@ pub(crate) fn load_thread_context(
 struct BootHousekeepingWork {
     #[cfg(feature = "desktop-host")]
     dir: PathBuf,
+    engine: std::sync::Weak<InProcessEngine>,
     storage: Arc<StorageHandle>,
-    vault: Arc<bistre_crypto::LocalSecretVault>,
     power: Arc<PowerCoordinator>,
     preseeded_http: Option<http_clients::HttpClient>,
 }
@@ -77,8 +77,8 @@ fn execute_boot_housekeeping_work(work: &BootHousekeepingWork) {
     run_boot_housekeeping(
         #[cfg(feature = "desktop-host")]
         &work.dir,
+        &work.engine,
         &work.storage,
-        &work.vault,
         &work.power,
         work.preseeded_http.as_ref(),
     );
@@ -94,26 +94,35 @@ pub(crate) struct BootHousekeepingGate {
 }
 
 impl BootHousekeepingGate {
-    pub(crate) fn spawn(
+    pub(crate) fn new() -> Self {
+        let (done_tx, done_rx) = tokio::sync::watch::channel(false);
+        Self {
+            work: Arc::new(Mutex::new(None)),
+            done_tx: Arc::new(done_tx),
+            done_rx,
+        }
+    }
+
+    pub(crate) fn start(
+        &self,
         #[cfg(feature = "desktop-host")] dir: PathBuf,
+        engine: std::sync::Weak<InProcessEngine>,
         storage: Arc<StorageHandle>,
-        vault: Arc<bistre_crypto::LocalSecretVault>,
         power: Arc<PowerCoordinator>,
         preseeded_http: Option<http_clients::HttpClient>,
-    ) -> Self {
-        let (done_tx, done_rx) = tokio::sync::watch::channel(false);
-        let done_tx = Arc::new(done_tx);
-        let work = Arc::new(Mutex::new(Some(BootHousekeepingWork {
-            #[cfg(feature = "desktop-host")]
-            dir,
-            storage,
-            vault,
-            power,
-            preseeded_http,
-        })));
+    ) {
+        *bistre_protocol::lock_or_recover(&self.work, "boot_housekeeping") =
+            Some(BootHousekeepingWork {
+                #[cfg(feature = "desktop-host")]
+                dir,
+                engine,
+                storage,
+                power,
+                preseeded_http,
+            });
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            let work_ref = Arc::clone(&work);
-            let done_ref = Arc::clone(&done_tx);
+            let work_ref = Arc::clone(&self.work);
+            let done_ref = Arc::clone(&self.done_tx);
             crate::task_spawn::spawn_on_erased(&handle, async move {
                 let Some(task_work) =
                     bistre_protocol::lock_or_recover(&work_ref, "boot_housekeeping").take()
@@ -129,11 +138,6 @@ impl BootHousekeepingGate {
                     tracing::warn!(error = %join_err, "deferred boot housekeeping task panicked");
                 }
             });
-        }
-        Self {
-            work,
-            done_tx,
-            done_rx,
         }
     }
 
@@ -170,8 +174,8 @@ impl BootHousekeepingGate {
 /// finished OTA cleanup, and startup drain of `pending_remote_deletions`).
 pub(crate) fn run_boot_housekeeping(
     #[cfg(feature = "desktop-host")] dir: &Path,
+    engine: &std::sync::Weak<InProcessEngine>,
     storage: &Arc<StorageHandle>,
-    vault: &Arc<bistre_crypto::LocalSecretVault>,
     power: &PowerCoordinator,
     preseeded_http: Option<&http_clients::HttpClient>,
 ) {
@@ -194,8 +198,8 @@ pub(crate) fn run_boot_housekeeping(
         ota_install::clear_finished_updates(dir, CORE_VERSION),
     );
     crate::remote_cleanup::spawn_startup_drain(
+        std::sync::Weak::clone(engine),
         Arc::clone(storage),
-        Arc::clone(vault),
         preseeded_http.cloned(),
     );
 }
@@ -436,7 +440,7 @@ impl InProcessEngine {
             http: self.http_client()?,
             web: self.web().clone(),
             mcp_http: self.mcp_http().clone(),
-            vault: Arc::clone(&self.vault),
+            vault: self.vault(),
             pricing: Arc::clone(self.pricing()),
             wake: Arc::clone(wake),
             data_dir: self.data_dir.clone(),
@@ -449,7 +453,7 @@ impl InProcessEngine {
             power: Arc::clone(&self.power),
             unpriced_allowed: false,
             host_actions: Arc::clone(self.host_actions()),
-            bg_tasks: Arc::clone(&self.bg_tasks),
+            bg_tasks: Arc::clone(self.bg_tasks()),
             exact_token_cache: self.exact_token_cache.clone(),
             clock: self.replay.clock.clone(),
             stream_transport: self.replay.transport.clone(),
@@ -461,7 +465,8 @@ impl InProcessEngine {
     crate::engine::engine_impl::async_methods! {
         self.regenerate_reply_guided(thread_id: String, user_node_id: String, guidance: String, provider_id: Option<String>, model_id: Option<String>) -> String => { let guidance = guidance.trim().to_owned(); if guidance.chars().count() > MAX_REPLY_GUIDANCE_CHARS { return Err(crate::tool_spill::err_invalid("guidance_length")); } self.await_boot_housekeeping().await; let deps = self.execution_target_deps(); let (tid, uid) = (thread_id.clone(), user_node_id.clone()); let mut turn = blocking(move || { let turn = deps.prepare_thread_turn(&tid, (provider_id.as_deref(), model_id.as_deref()))?; if deps.storage.get_node(&tid, &uid)?.is_none() { return Err(BistreError::new(DiagnosticKey::StorageNotFound)); } Ok(turn) }).await?;
             if !guidance.is_empty() { turn.system_prompt.push_str("\n\n[Direction for this reply]\n"); turn.system_prompt.push_str(&guidance); } self.stop_previous_run(&thread_id).await?; self.spawn_prepared_stream_async(turn, user_node_id, crate::agent::RunApprovalPolicy::INTERACTIVE).await };
-        self.boot_snapshot(node_window_limit: usize) -> BootSnapshot => { let started = Instant::now(); let mut snap = off_worker(&self.storage, move |s| s.load_boot_snapshot(node_window_limit)).await?; diag_log::record_slow_query("boot_snapshot", started.elapsed().as_millis()); CORE_VERSION.clone_into(&mut snap.health.core_version); snap.health.active_runs = self.active_runs.load(Ordering::Relaxed); (snap.health.vault_state, snap.health.vault_detail) = self.vault.state_detail(); snap.providers = snap.providers.into_iter().map(|p| self.hydrate_provider(p)).collect(); Ok(snap) };
+        self.boot_snapshot(node_window_limit: usize) -> BootSnapshot => { let started = Instant::now(); let mut snap = off_worker(&self.storage, move |s| s.load_boot_snapshot(node_window_limit)).await?; diag_log::record_slow_query("boot_snapshot", started.elapsed().as_millis()); CORE_VERSION.clone_into(&mut snap.health.core_version); snap.health.active_runs = self.active_runs.load(Ordering::Relaxed); (snap.health.vault_state, snap.health.vault_detail) = self.vault_state_detail(); snap.providers = snap.providers.into_iter().map(|p| self.hydrate_provider(p)).collect(); Ok(snap) };
+        self.reclaim_idle_memory() -> () => { off_worker(&self.storage, StorageHandle::reclaim_idle_memory).await?; reclaim_allocator_memory(); Ok(()) };
         self.list_checkpoints_metadata(thread_id: String, limit: u32) -> Vec<CheckpointMetadata> => off_worker(&self.storage, move |s| s.list_checkpoints_metadata(&thread_id, limit)).await;
         self.get_checkpoint_blob(checkpoint_id: String) -> Option<Vec<u8>> => off_worker(&self.storage, move |s| s.get_checkpoint_blob(&checkpoint_id)).await;
         self.list_unread_done_summary() -> Vec<UnreadDoneEntry> => off_worker(&self.storage, StorageHandle::list_unread_done_summary).await;
@@ -469,7 +474,7 @@ impl InProcessEngine {
         self.list_pinned_nodes(thread_id: String) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_pinned_nodes(&thread_id)).await;
         self.list_tree_outline(thread_id: String) -> Vec<TreeOutlineNode> => off_worker(&self.storage, move |s| s.list_tree_outline(&thread_id)).await;
         self.list_nodes_window_around(thread_id: String, anchor_node_id: String, before: u32, after: u32) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes_window_around(&thread_id, &anchor_node_id, before, after)).await;
-        self.get_background_task_output(task_id: String) -> Option<BackgroundTaskRecord> => { let bg_tasks = Arc::clone(&self.bg_tasks); blocking(move || bg_tasks.read_task_output(&task_id)).await };
+        self.get_background_task_output(task_id: String) -> Option<BackgroundTaskRecord> => { let bg_tasks = Arc::clone(self.bg_tasks()); blocking(move || bg_tasks.read_task_output(&task_id)).await };
         self.export_wallet_ledger(since_unix_ms: i64, format: String) -> String => off_worker(&self.storage, move |s| s.export_wallet_ledger(since_unix_ms, &format)).await;
         self.search_nodes_filtered(query: String, thread_id: Option<String>, limit: u32, filter: SearchNodesFilter) -> Vec<SearchHit> => off_worker(&self.storage, move |s| s.search_nodes_filtered(&query, thread_id.as_deref(), limit, &filter)).await;
     }

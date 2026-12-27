@@ -203,9 +203,13 @@ fn spawn_unary_future<'a>(
     request: DaemonRpcRequest,
     apps: &'a AttachedApps,
 ) -> InflightRpc<'a> {
-    // Passive liveness probes (`health`) must not reset the active-scoped idle timer; real app
-    // unary RPCs touch activity and wake all waiters.
-    if request.method != "health" && request.method != "bin:health" {
+    // Passive liveness and memory-reclaim probes (`health`, `bin:health`, `reclaim_idle_memory`)
+    // must not reset the active-scoped idle timer; real app unary RPCs touch activity and wake all
+    // waiters.
+    if !matches!(
+        request.method.as_str(),
+        "health" | "bin:health" | "reclaim_idle_memory"
+    ) {
         apps.touch_activity();
     }
     let request_id = request.request_id;

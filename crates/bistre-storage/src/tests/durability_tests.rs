@@ -1165,9 +1165,7 @@ fn reclaim_idle_memory_evicts_writer_and_preserves_reopen_and_clean_shutdown() -
         storage.reclaim_idle_memory()?;
         assert_eq!(
             storage.writer_lifecycle_state(),
-            crate::WriterLifecycleState::Running {
-                deferred_open: true
-            }
+            crate::WriterLifecycleState::Pending { conn_open: false }
         );
 
         storage.create_thread(None, "AfterReopen", ThreadMode::Act, None, None)?;
@@ -1196,9 +1194,7 @@ fn reclaim_idle_memory_evicts_writer_and_preserves_reopen_and_clean_shutdown() -
         storage.reclaim_idle_memory()?;
         assert_eq!(
             storage.writer_lifecycle_state(),
-            crate::WriterLifecycleState::Running {
-                deferred_open: true
-            }
+            crate::WriterLifecycleState::Pending { conn_open: false }
         );
         storage.shutdown()?;
         cursor

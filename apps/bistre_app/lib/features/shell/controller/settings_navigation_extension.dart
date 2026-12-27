@@ -48,6 +48,18 @@ mixin SettingsNavigationMixin
     }
   }
 
+  SidebarThreadScope get sidebarThreadScope => prefs.sidebarThreadScope;
+
+  void setSidebarThreadScope(SidebarThreadScope scope) {
+    _setBoolFlag(
+      prefs.sidebarThreadScope != scope,
+      () => prefs.sidebarThreadScope = scope,
+    );
+    if (scope != SidebarThreadScope.active && folio.hasMoreThreads) {
+      unawaited(folio.threadController.ensureAllThreadsLoaded());
+    }
+  }
+
   void setSidebarFilter(String query) {
     folio.sidebarFilterQuery.value = query;
     if (query.trim().isNotEmpty && folio.hasMoreThreads) {
@@ -399,6 +411,9 @@ mixin SettingsControllerFacade on FolioControllerBase {
   Listenable get sidebarList => _settings.sidebarList;
   void toggleSidebar() => _settings.toggleSidebar();
   void setSidebarTab(SidebarTab tab) => _settings.setSidebarTab(tab);
+  SidebarThreadScope get sidebarThreadScope => _settings.sidebarThreadScope;
+  void setSidebarThreadScope(SidebarThreadScope scope) =>
+      _settings.setSidebarThreadScope(scope);
   void setSidebarFilter(String query) => _settings.setSidebarFilter(query);
   void toggleSearchPanel() => _settings.toggleSearchPanel();
   void openGlobalSearch() => _settings.openGlobalSearch();

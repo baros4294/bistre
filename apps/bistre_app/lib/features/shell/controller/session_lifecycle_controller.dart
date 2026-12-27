@@ -270,7 +270,7 @@ class SessionLifecycleController {
       () {
         _ses.postBootIdleReclaimTimer = null;
         if (_inactive) return;
-        evictIdleCaches();
+        evictIdleCaches(clearImageCache: true, clearLiveImages: true);
       },
     );
   }

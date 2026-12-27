@@ -164,8 +164,8 @@ fn load_primary_vault_key(
 /// Spawns the non-blocking startup drain for `pending_remote_deletions` when running inside a
 /// Tokio runtime. Safe no-op if called from a synchronous test thread without a runtime.
 pub(crate) fn spawn_startup_drain(
+    engine: std::sync::Weak<crate::InProcessEngine>,
     storage: Arc<StorageHandle>,
-    vault: Arc<LocalSecretVault>,
     preseeded_http: Option<crate::http_clients::HttpClient>,
 ) {
     let Ok(handle) = tokio::runtime::Handle::try_current() else {
@@ -173,6 +173,31 @@ pub(crate) fn spawn_startup_drain(
     };
     crate::task_spawn::spawn_on_erased(&handle, async move {
         let now = crate::turn_context::utc_now_unix_ms();
+        let has_due = {
+            let s = Arc::clone(&storage);
+            crate::off_worker::blocking(move || {
+                Ok(!s
+                    .list_due_pending_remote_deletions(
+                        now,
+                        MAX_DELETE_ATTEMPTS,
+                        STARTUP_DRAIN_BATCH_LIMIT,
+                    )?
+                    .is_empty())
+            })
+            .await
+        };
+        match has_due {
+            Ok(false) => return,
+            Ok(true) => {}
+            Err(err) => {
+                crate::events::warn_err(&err, "startup check of pending remote deletions failed");
+                return;
+            }
+        }
+        let Some(engine) = engine.upgrade() else {
+            return;
+        };
+        let vault = engine.vault();
         match drain_pending_remote_deletions(&storage, &vault, preseeded_http, now).await {
             Ok(count) if count > 0 => {
                 tracing::info!(

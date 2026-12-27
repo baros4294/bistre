@@ -284,13 +284,84 @@ impl Drop for KillOnCloseJob {
     }
 }
 
-/// Launches `bistre-daemon --active-scoped --data-dir <data_dir>` fully detached on Windows.
-pub fn spawn_detached_daemon(
+/// Parent-side OS readiness channel for a detached Windows `bistre-daemon` launch.
+#[derive(Debug)]
+pub struct DaemonReadiness {
+    ready_event: OwnedWinHandle,
+    process: OwnedWinHandle,
+}
+
+impl DaemonReadiness {
+    /// Synchronously waits up to `timeout` for the daemon to signal its named event or exit.
+    pub fn wait_timeout(
+        &self,
+        timeout: std::time::Duration,
+    ) -> crate::containment::DaemonReadinessOutcome {
+        use crate::containment::DaemonReadinessOutcome;
+        let handles = [
+            self.ready_event.0 as win_fd::HANDLE,
+            self.process.0 as win_fd::HANDLE,
+        ];
+        let ms = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX - 1);
+        // SAFETY: both handles are live owned Win32 synchronization handles for the duration of the wait.
+        let wait = unsafe { win_th::WaitForMultipleObjects(2, handles.as_ptr(), 0, ms) };
+        if wait == win_fd::WAIT_OBJECT_0 {
+            DaemonReadinessOutcome::Ready
+        } else if wait == win_fd::WAIT_TIMEOUT {
+            DaemonReadinessOutcome::TimedOut
+        } else {
+            DaemonReadinessOutcome::ExitedEarly
+        }
+    }
+}
+
+/// Child-side readiness notifier for Windows `bistre-daemon` (`--ready-event`).
+#[derive(Debug, Default)]
+pub struct DaemonReadyNotifier {
+    event_name: Option<String>,
+}
+
+impl DaemonReadyNotifier {
+    /// Wraps an optional `Local\bistre-ready-*` event name from CLI arguments.
+    pub fn from_event_name(event_name: Option<String>) -> Self {
+        Self { event_name }
+    }
+
+    /// Opens the parent-created manual-reset event and signals readiness.
+    pub fn notify(&mut self) {
+        let Some(name) = self.event_name.take() else {
+            return;
+        };
+        let wide: Vec<u16> = name.encode_utf16().chain(core::iter::once(0)).collect();
+        // SAFETY: `wide` is NUL-terminated UTF-16 and `EVENT_MODIFY_STATE` requests only SetEvent.
+        let raw = unsafe { win_th::OpenEventW(win_th::EVENT_MODIFY_STATE, 0, wide.as_ptr()) };
+        if let Some(handle) = OwnedWinHandle::new(raw as usize) {
+            // SAFETY: `handle` is a live Win32 event opened with `EVENT_MODIFY_STATE`.
+            let signaled = unsafe { win_th::SetEvent(handle.0 as win_fd::HANDLE) };
+            debug_assert_ne!(signaled, 0);
+        }
+    }
+}
+
+fn create_windows_readiness_event() -> std::io::Result<(String, OwnedWinHandle)> {
+    let mut nonce = [0_u8; 16];
+    getrandom::fill(&mut nonce)
+        .map_err(|err| std::io::Error::other(format!("readiness nonce failed: {err}")))?;
+    let name = format!("Local\\bistre-ready-{}", hex::encode(nonce));
+    let wide: Vec<u16> = name.encode_utf16().chain(core::iter::once(0)).collect();
+    // SAFETY: manual-reset, non-signaled, non-inheritable event in current session namespace.
+    let raw = unsafe { win_th::CreateEventW(core::ptr::null(), 1, 0, wide.as_ptr()) };
+    let handle = OwnedWinHandle::new(raw as usize).ok_or_else(std::io::Error::last_os_error)?;
+    Ok((name, handle))
+}
+
+fn spawn_detached_daemon_win32(
     exe: &std::path::Path,
     data_dir: &std::path::Path,
-) -> std::io::Result<()> {
+    ready_event: Option<&str>,
+) -> std::io::Result<OwnedWinHandle> {
     let (app_wide, cmdline, env_block) =
-        crate::daemon_env_win32::build_windows_daemon_inputs(exe, data_dir)?;
+        crate::daemon_env_win32::build_windows_daemon_inputs(exe, data_dir, ready_event)?;
     let base = win_th::CREATE_NO_WINDOW
         | win_th::CREATE_NEW_PROCESS_GROUP
         | win_th::CREATE_UNICODE_ENVIRONMENT;
@@ -317,9 +388,32 @@ pub fn spawn_detached_daemon(
         };
         if ok != 0 {
             close_win_handle(pi.hThread as usize);
-            close_win_handle(pi.hProcess as usize);
-            return Ok(());
+            return OwnedWinHandle::new(pi.hProcess as usize)
+                .ok_or_else(std::io::Error::last_os_error);
         }
     }
     Err(std::io::Error::last_os_error())
+}
+
+/// Launches `bistre-daemon --active-scoped --data-dir <data_dir>` fully detached on Windows.
+pub fn spawn_detached_daemon(
+    exe: &std::path::Path,
+    data_dir: &std::path::Path,
+) -> std::io::Result<()> {
+    let process = spawn_detached_daemon_win32(exe, data_dir, None)?;
+    drop(process);
+    Ok(())
+}
+
+/// Launches `bistre-daemon` detached on Windows with a session-scoped readiness event.
+pub fn spawn_detached_daemon_with_readiness(
+    exe: &std::path::Path,
+    data_dir: &std::path::Path,
+) -> std::io::Result<DaemonReadiness> {
+    let (name, ready_event) = create_windows_readiness_event()?;
+    let process = spawn_detached_daemon_win32(exe, data_dir, Some(&name))?;
+    Ok(DaemonReadiness {
+        ready_event,
+        process,
+    })
 }

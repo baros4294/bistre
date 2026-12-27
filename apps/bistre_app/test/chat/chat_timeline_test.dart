@@ -2,7 +2,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/design/theme/math_font_gate.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/features/chat/timeline/activity_timeline_helpers.dart';
@@ -175,7 +175,7 @@ void main() {
   testWidgets(
     'drawer: approval diff, search, images, quote, rewind, Markdown',
     (t) async {
-      await t.runAsync(MathFontGate.ensureLoaded);
+      await t.runAsync(LazyFontGate.math.ensureLoaded);
       String? url, qt, cp, ap, ln;
       EngineNodeAttachment? img;
       await _put(

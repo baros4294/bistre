@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../motion/scroll_edge_fade.dart';
+import '../motion/sliding_rubric_rail.dart';
 import '../overlays/popover_placement.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
@@ -281,8 +282,9 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                   : (widget.pill && !theme.reducedEffects
                         ? theme.borderHairline
                         : theme.borderControl);
-              final chevron = BistreIcon(
-                _open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown,
+              final chevron = VSyncDisclosureChevron(
+                open: _open,
+                vertical: true,
                 size: isForm ? 13 : 11,
                 color: widget.active ? theme.accentBrass : theme.inkSecondary,
               );

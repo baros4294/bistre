@@ -403,3 +403,88 @@ async fn unix_blocked_socket_exits_nonzero() -> TestResult {
     );
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_cold_start_mux_boot_shares_single_daemon() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
+    let endpoint = daemon_ipc_endpoint(dir.path());
+    assert!(!probe_daemon_alive(&endpoint).await);
+
+    let mut tasks = Vec::new();
+    for _ in 0..3 {
+        let dir_path = dir.path().to_path_buf();
+        let exe_path = exe.clone();
+        tasks.push(bistre_core::task_spawn::spawn_erased_value(async move {
+            bistre_ipc_client::raw_client::IpcRawClient::open_desktop_with_boot_snapshot(
+                &dir_path,
+                Some(exe_path),
+                50,
+            )
+            .await
+        }));
+    }
+
+    let mut clients = Vec::new();
+    for task in tasks {
+        let (client, boot_bytes) = task.await??;
+        assert_ne!(boot_bytes.len(), 0);
+        clients.push(client);
+    }
+
+    let (first, rest) = clients.split_first().ok_or("missing concurrent client")?;
+    let created = first
+        .call_raw_response(
+            "create_thread",
+            r#"[null,"Concurrent cold start","act",null,null]"#,
+        )
+        .await?;
+    assert!(created.binary_payload.is_some());
+    for client in rest {
+        let health = client.call_raw("health", serde_json::Value::Null).await?;
+        assert_eq!(health.get("thread_count"), Some(&serde_json::json!(1)));
+    }
+
+    for client in &clients {
+        client.shutdown().await;
+    }
+    drop(clients);
+    assert!(
+        wait_for(false, &endpoint).await,
+        "shared daemon must exit cleanly once all concurrent clients detach"
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn single_pass_bootstrap_runs_erase_on_start_under_lock() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_bistre-daemon"));
+    let endpoint = daemon_ipc_endpoint(dir.path());
+    let stale_file = dir.path().join("stale-before-wipe.txt");
+    let marker = dir.path().join("erase-on-start");
+    bistre_protocol::atomic_write_bytes(&stale_file, b"wipe-me")?;
+    bistre_protocol::atomic_write_bytes(&marker, b"")?;
+
+    let (client, boot_bytes) =
+        bistre_ipc_client::raw_client::IpcRawClient::open_desktop_with_boot_snapshot(
+            dir.path(),
+            Some(exe),
+            50,
+        )
+        .await?;
+    assert_ne!(boot_bytes.len(), 0);
+    assert!(
+        std::fs::symlink_metadata(&stale_file).is_err(),
+        "erase-on-start must remove stale files during single-pass bootstrap"
+    );
+    assert!(
+        std::fs::symlink_metadata(&marker).is_err(),
+        "erase-on-start marker must be cleared after verified wipe"
+    );
+
+    client.shutdown().await;
+    drop(client);
+    assert!(wait_for(false, &endpoint).await);
+    Ok(())
+}
