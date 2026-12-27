@@ -487,11 +487,9 @@ class _PassageItemState extends State<PassageItem>
     return Semantics(
       label: chip.displayLabel,
       child: bistrePanel(
-        theme.bgElevated,
-        radius: BistreRadius.chip,
-        border: theme.reducedEffects
-            ? theme.borderControl
-            : theme.borderHairline,
+        theme.bgSurface,
+        radius: BistreRadius.tiny,
+        border: theme.reducedEffects ? theme.borderControl : null,
         padding: BistreSpacing.xy(7, 3),
         child: bistreRow([
           icon.glyph(11, theme.accentBrass),
@@ -631,10 +629,8 @@ class _PassageItemState extends State<PassageItem>
           if (isAssistant)
             bistrePanel(
               theme.bgSurface,
-              radius: const BorderRadius.all(Radius.circular(8)),
-              border: theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.borderHairline,
+              radius: BistreRadius.chip,
+              border: theme.reducedEffects ? theme.borderControl : null,
               padding: const EdgeInsetsDirectional.all(5),
               child: LabIcon(
                 iconSlug: usage?.iconSlug.isNotEmpty == true

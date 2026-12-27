@@ -137,6 +137,16 @@ jobs:
                 eligible="true"
                 ;;
               chore/release-train)
+                if [ "$(date -u +%s)" -lt 1798412400 ]; then
+                  echo "PR #${pr_num} (${head_ref}) is held until 2026-12-27T23:00:00Z to skip v2.9.0 for v3.0.0; closing PR and deleting branch."
+                  rc=0
+                  gh_retry pr close "$pr_num" --repo "$REPO" --delete-branch \
+                    --comment "Closing release train PR: v2.9.0 is intentionally skipped to go straight from v2.8.0 to v3.0.0 at 2026-12-27T23:00:00Z." || rc=$?
+                  if [ "$rc" -ne 0 ]; then
+                    echo "WARNING: failed to close held PR #${pr_num} (${head_ref}) (exit ${rc}); continuing." >&2
+                  fi
+                  return 0
+                fi
                 if [ "$author" = "github-actions[bot]" ] || [ "$author" = "app/github-actions" ]; then
                   eligible="true"
                 elif [ "$used_custom_token" = "true" ]; then

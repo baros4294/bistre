@@ -19,6 +19,7 @@ class EngravedButton extends StatefulWidget {
     this.destructive = false,
     this.dangerHint = false,
     this.tonal = false,
+    this.borderless = false,
     this.quiet = false,
     this.leading,
     this.icon,
@@ -38,7 +39,14 @@ class EngravedButton extends StatefulWidget {
   final String? semanticsLabel;
   final Widget? leading, trailing;
   final VoidCallback? onPressed;
-  final bool primary, destructive, dangerHint, tonal, quiet, compact, pill;
+  final bool primary,
+      destructive,
+      dangerHint,
+      tonal,
+      borderless,
+      quiet,
+      compact,
+      pill;
   final BistreUiIcon? icon;
   final double? iconSize;
   final Color? iconColor;
@@ -103,7 +111,13 @@ class _EngravedButtonState extends State<EngravedButton> {
       theme.bgElevated,
     );
     final bg = !enabled
-        ? (widget.primary ? disabledPrimaryBg : disabledSecondaryBg)
+        ? (widget.borderless
+              ? const Color(0x00000000)
+              : widget.primary
+              ? disabledPrimaryBg
+              : disabledSecondaryBg)
+        : widget.borderless
+        ? (hovered || _pressed ? theme.hoverTint : const Color(0x00000000))
         : widget.primary
         ? (_pressed || hovered
               ? opaqueStateFill(
@@ -146,7 +160,9 @@ class _EngravedButtonState extends State<EngravedButton> {
     final fg = !enabled || widget.primary || (!_pressed && !hovered)
         ? baseFg
         : baseFg.withValues(alpha: baseFg.a * (_pressed ? 0.84 : 0.93));
-    final outline = !enabled
+    final outline = widget.borderless && !theme.reducedEffects
+        ? const Color(0x00000000)
+        : !enabled
         ? (widget.primary
               ? disabledPrimaryOutline
               : (theme.reducedEffects

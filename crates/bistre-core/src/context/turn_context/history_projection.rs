@@ -75,16 +75,11 @@ pub(crate) fn is_human_user_turn(node: &NodeRecord) -> bool {
     else {
         return true;
     };
-    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) else {
-        return false;
-    };
-    if let Some(origin) = map
-        .get(crate::goal::TURN_ORIGIN_KEY)
-        .and_then(Value::as_str)
-    {
-        return origin == crate::goal::ORIGIN_HUMAN;
-    }
-    map.keys().all(|k| k == "attachments")
+    crate::context::parsed_history::json_is_human_user_turn_meta(
+        raw,
+        crate::goal::TURN_ORIGIN_KEY,
+        crate::goal::ORIGIN_HUMAN,
+    )
 }
 
 /// Loads everything one model turn needs: branch history (respecting context pin, masked tools,
@@ -402,16 +397,9 @@ pub(crate) fn is_trailing_turn_context(node: &NodeRecord) -> bool {
     if node.id == TRAILING_CONTEXT_NODE_ID {
         return true;
     }
-    let Some(raw) = node.provider_meta_json.as_deref() else {
-        return false;
-    };
-    match serde_json::from_str::<Value>(raw) {
-        Ok(v) => v
-            .get(TRAILING_CONTEXT_MARK)
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        Err(_) => false,
-    }
+    node.provider_meta_json.as_deref().is_some_and(|raw| {
+        crate::context::parsed_history::json_has_true_bool_flag(raw, TRAILING_CONTEXT_MARK)
+    })
 }
 
 /// Appends or refreshes a single ephemeral trailing `User` note outside `frozen_system_prompt`.

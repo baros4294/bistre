@@ -4361,3 +4361,71 @@ mod tests {
         "unexpected no-unbounded-fs-read findings: {ok:?}"
     );
 }
+
+#[test]
+fn catches_hot_path_json_dom_in_context_and_attachment_storage() {
+    let bad = r"
+use serde_json::Value;
+
+pub fn parse_all(raw: &str, bytes: &[u8]) {
+    let _a = serde_json::from_str::<Value>(raw);
+    let _b = serde_json::from_slice::<serde_json::Value>(bytes);
+    let _c: Value = serde_json::from_str(raw).unwrap_or_default();
+    let _d: Result<serde_json::Value, _> = serde_json::from_slice(bytes);
+}
+";
+    for path in [
+        "crates/bistre-core/src/context/history_recall.rs",
+        "crates/bistre-core/src/context/turn_context/cache_metrics.rs",
+        "crates/bistre-core/src/media/attachment_storage.rs",
+    ] {
+        let findings = lint_one(path, bad);
+        let hits: Vec<&Finding> = findings
+            .iter()
+            .filter(|f| f.rule == "no-hot-path-json-dom")
+            .collect();
+        assert_eq!(hits.len(), 4, "{path}: expected 4 hits, got: {hits:?}");
+    }
+
+    let good = r#"
+use serde::Deserialize;
+use serde_json::value::RawValue;
+
+#[derive(Deserialize)]
+struct Meta {
+    name: String,
+}
+
+pub fn parse_typed(raw: &str, bytes: &[u8]) {
+    let _a = serde_json::from_str::<Meta>(raw);
+    let _b = serde_json::from_slice::<Meta>(bytes);
+    let _c = serde_json::from_str::<&RawValue>(raw);
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+    #[test]
+    fn dom_allowed_in_tests() {
+        let _v = serde_json::from_str::<Value>("{}");
+        let _b = serde_json::from_slice::<Value>(b"{}");
+    }
+}
+"#;
+    for path in [
+        "crates/bistre-core/src/context/history_recall.rs",
+        "crates/bistre-core/src/media/attachment_storage.rs",
+    ] {
+        let ok = lint_one(path, good);
+        assert!(
+            !ok.iter().any(|f| f.rule == "no-hot-path-json-dom"),
+            "{path}: unexpected findings: {ok:?}"
+        );
+    }
+
+    let unguarded = lint_one("crates/bistre-core/src/other.rs", bad);
+    assert!(
+        !unguarded.iter().any(|f| f.rule == "no-hot-path-json-dom"),
+        "expected unguarded path to be skipped, got: {unguarded:?}"
+    );
+}

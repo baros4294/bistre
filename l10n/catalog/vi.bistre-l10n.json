@@ -9790,6 +9790,13 @@
         }
       }
     },
+    "shortcut.activate": {
+      "message": "Kích hoạt mục đang chọn",
+      "context": "Keyboard shortcuts overlay entry for Enter key activation",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "shortcut.escape": {
       "message": "Đóng hộp thoại hoặc dừng trả lời",
       "context": "Shortcut description for Escape",
@@ -9804,9 +9811,30 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "shortcut.focus_next": {
+      "message": "Chuyển sang mục tiếp theo",
+      "context": "Keyboard shortcuts overlay entry for Tab focus traversal",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "shortcut.focus_prev": {
+      "message": "Chuyển sang mục trước",
+      "context": "Keyboard shortcuts overlay entry for Shift+Tab reverse focus traversal",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "shortcut.jump_prompt": {
       "message": "Đi tới câu hỏi trước đó",
       "context": "Keyboard shortcut description for Ctrl+Alt+G",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "shortcut.list_navigate": {
+      "message": "Di chuyển lựa chọn",
+      "context": "Keyboard shortcuts overlay entry for Up and Down arrow list navigation",
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
@@ -9874,6 +9902,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "shortcuts.customize": {
+      "message": "Tùy chỉnh",
+      "context": "Action in keyboard shortcuts overlay to open shortcut rebinding in Settings",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "shortcuts.escape_fixed": {
       "message": "Luôn là Esc, không thể đổi.",
       "context": "Settings > Shortcuts: why the close/back shortcut row cannot be recorded",
@@ -9895,6 +9930,13 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "shortcuts.overlay_title": {
+      "message": "Phím tắt",
+      "context": "Heading of the keyboard shortcuts overlay",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "shortcuts.record_hint": {
       "message": "Nhấn tổ hợp phím mới hoặc Esc để hủy",
       "context": "Prompt while recording a custom keyboard shortcut",
@@ -9914,6 +9956,48 @@
       "context": "Confirmation dialog body when resetting custom keyboard shortcuts to defaults",
       "tone": "calm_editorial",
       "max_chars": 140,
+      "placeholders": {}
+    },
+    "shortcuts.search_placeholder": {
+      "message": "Tìm phím tắt...",
+      "context": "Fuzzy search input placeholder in the keyboard shortcuts overlay",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "shortcuts.section_all": {
+      "message": "Tất cả",
+      "context": "Section rail filter showing all keyboard shortcuts",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "shortcuts.section_chat": {
+      "message": "Trò chuyện",
+      "context": "Section rail filter for chat keyboard shortcuts",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "shortcuts.section_focus": {
+      "message": "Tiêu điểm",
+      "context": "Section rail filter for keyboard focus traversal shortcuts",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "shortcuts.section_navigation": {
+      "message": "Điều hướng",
+      "context": "Section rail filter for workspace navigation keyboard shortcuts",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "shortcuts.section_search": {
+      "message": "Tìm kiếm",
+      "context": "Section rail filter for search keyboard shortcuts",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "shortcuts.taken": {
