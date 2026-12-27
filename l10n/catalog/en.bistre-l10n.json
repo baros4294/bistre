@@ -6136,6 +6136,20 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.agent.mcp_search_servers": {
+      "message": "Search MCP servers...",
+      "context": "Fuzzy search input for filtering configured MCP servers",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_search_tools": {
+      "message": "Search tools...",
+      "context": "Fuzzy search input for filtering discovered MCP server tools",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.agent.mcp_server_perm": {
       "message": "Default permission",
       "context": "Label for an MCP server's default permission dropdown in Settings",
@@ -9927,6 +9941,13 @@
           "example": "New chat"
         }
       }
+    },
+    "sidebar.assistants_search_placeholder": {
+      "message": "Search assistants...",
+      "context": "Fuzzy search input inside the sidebar Assistant directory",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
     },
     "sidebar.clear_all": {
       "message": "Clear all",

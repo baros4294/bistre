@@ -9,7 +9,6 @@ import '../../design/controls/press_feedback.dart';
 import '../../design/layout/bistre_safe_area.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
-import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/overlays/popover_placement.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -18,6 +17,7 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
+import 'assistant_directory_pane.dart';
 import 'assistant_editor_dialog.dart';
 import 'folio_sidebar_rows.dart';
 import 'folio_sidebar_sections.dart';
@@ -400,9 +400,22 @@ class _FolioSidebarState extends State<FolioSidebar> {
                   key: ValueKey<SidebarTab>(ctrl.sidebarTab),
                   fadeColor: theme.bgSurface,
                   child: switch (ctrl.sidebarTab) {
-                    SidebarTab.assistant => SingleChildScrollView(
-                      padding: kSidebarListPadding,
-                      child: _buildAssistantsList(l10n, ctrl),
+                    SidebarTab.assistant => AssistantDirectoryPane(
+                      controller: ctrl,
+                      onSelectAssistant: (assistant) {
+                        unawaited(
+                          ctrl.assistantCatalogController.selectAssistant(
+                            assistant.id,
+                          ),
+                        );
+                        widget.onSelectThreadComplete();
+                      },
+                      onCreateAssistant: () => _openAssistantEditor(ctrl),
+                      onEditAssistant: (assistant) =>
+                          _openAssistantEditor(ctrl, initial: assistant),
+                      onDeleteAssistant: (assistant) => unawaited(
+                        _confirmDeleteAssistant(l10n, ctrl, assistant),
+                      ),
                     ),
                     SidebarTab.chat => _buildGroupedChatsList(
                       theme,
@@ -509,76 +522,6 @@ class _FolioSidebarState extends State<FolioSidebar> {
         ],
       ], max: true),
     );
-  }
-
-  Widget _buildAssistantsList(
-    BistreLocalizationController l10n,
-    FolioController ctrl,
-  ) {
-    final theme = BistreTheme.of(context);
-    final canDelete = ctrl.assistants.length > 1;
-    final selectedFill = theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            theme.accentWax.withValues(alpha: theme.isDark ? 0.18 : 0.11),
-            theme.bgSurface,
-          );
-    return bistreColumn([
-      BistreSpacing.only(b: 8).pad(
-        SizedBox(
-          width: double.infinity,
-          child: EngravedButton(
-            key: const Key('sidebar_add_assistant_btn'),
-            icon: BistreUiIcon.plus,
-            label: l10n.t(L10nKey.settingsAssistantsCreateAction),
-            tonal: true,
-            compact: true,
-            onPressed: () => _openAssistantEditor(ctrl),
-          ),
-        ),
-      ),
-      SlidingRubricSelectionRail<String>(
-        selected: ctrl.assistants.any((a) => a.id == ctrl.activeAssistantId)
-            ? ctrl.activeAssistantId
-            : null,
-        itemIds: [for (final a in ctrl.assistants) a.id],
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-        borderRadius: const BorderRadius.all(Radius.circular(9)),
-        fillColor: selectedFill,
-        borderColor: theme.reducedEffects
-            ? theme.borderControl
-            : theme.bgSurface.withValues(alpha: 0),
-        barStartInset: 10,
-        builder: (_, keyFor, gliding) => bistreColumn([
-          for (final assistant in ctrl.assistants)
-            KeyedSubtree(
-              key: keyFor(assistant.id),
-              child: AssistantListTile(
-                assistant: assistant,
-                isSelected: ctrl.activeAssistantId == assistant.id,
-                suppressActiveChrome:
-                    gliding && ctrl.activeAssistantId == assistant.id,
-                canDelete: canDelete,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                onTap: () {
-                  unawaited(
-                    ctrl.assistantCatalogController.selectAssistant(
-                      assistant.id,
-                    ),
-                  );
-                  widget.onSelectThreadComplete();
-                },
-                onEdit: () => _openAssistantEditor(ctrl, initial: assistant),
-                onDelete: canDelete
-                    ? () => unawaited(
-                        _confirmDeleteAssistant(l10n, ctrl, assistant),
-                      )
-                    : null,
-              ),
-            ),
-        ]),
-      ),
-    ]);
   }
 
   Widget _buildGroupedChatsList(
