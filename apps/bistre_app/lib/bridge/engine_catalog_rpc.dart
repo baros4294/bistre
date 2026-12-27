@@ -64,48 +64,24 @@ abstract interface class EngineModelCatalogGateway {
 
 /// Mixin implementing model-catalog RPCs on [FrbBistreEngineGateway].
 mixin FrbModelCatalogRpcMixin {
-  Future<Object?> _catalogRpc(String method, List<Object?> params) async =>
-      jsonDecode(
-        await frb.rpcCall(method: method, paramsJson: jsonEncode(params)),
-      );
-
   Future<EngineModelCatalogInfo?> lookupModelCatalogInfo(
     String providerId,
     String modelId,
-  ) async => switch (await _catalogRpc('lookup_model_catalog_info', [
+  ) => frbRpcBin('lookup_model_catalog_info', decodeOptModelCatalogInfoBin, [
     providerId,
     modelId,
-  ])) {
-    final Map<String, Object?> v => EngineModelCatalogInfo.fromJson(v),
-    _ => null,
-  };
+  ]);
 
   Future<Map<String, EngineModelCatalogInfo>> resolveProviderModelCatalog(
     String providerId,
     List<String> modelIds,
-  ) async {
-    final raw = await _catalogRpc('resolve_provider_model_catalog', [
-      providerId,
-      modelIds,
-    ]);
-    if (raw is! Map<Object?, Object?>) return const {};
-    return <String, EngineModelCatalogInfo>{
-      for (final e in raw.entries)
-        if (e.key is String && e.value is Map<Object?, Object?>)
-          e.key! as String: EngineModelCatalogInfo.fromJson(
-            (e.value! as Map<Object?, Object?>).cast<String, Object?>(),
-          ),
-    };
-  }
+  ) => frbRpcBin('resolve_provider_model_catalog', decodeModelCatalogMapBin, [
+    providerId,
+    modelIds,
+  ]);
 
-  Future<List<EngineProviderModel>> fetchProviderModels(
-    String providerId,
-  ) async => [
-    for (final item
-        in (await _catalogRpc('fetch_provider_models', [providerId]))!
-            as List<Object?>)
-      EngineProviderModel.fromJson(item! as Map<String, Object?>),
-  ];
+  Future<List<EngineProviderModel>> fetchProviderModels(String providerId) =>
+      frbRpcBin('fetch_provider_models', decodeProviderModelsBin, [providerId]);
 
   Future<DefaultModelsConfig> getDefaultModels() =>
       frbRpcBin('get_default_models', decodeDefaultModelsBin);
@@ -123,7 +99,7 @@ mixin FrbModelCatalogRpcMixin {
   ) async => EngineSettingMutationResult.fromBin(
     await frb.rpcCallBin(
       method: 'apply_setting_mutation',
-      paramsJson: jsonEncode([mutation.toJson()]),
+      paramsJson: jsonEncode([mutation.toWireMap()]),
     ),
   );
 
@@ -132,7 +108,7 @@ mixin FrbModelCatalogRpcMixin {
   ) async => EngineRenderProjection.fromBin(
     await frb.rpcCallBin(
       method: 'get_thread_render_projection',
-      paramsJson: jsonEncode([request.toJson()]),
+      paramsJson: jsonEncode([request.toWireMap()]),
     ),
   );
 
@@ -141,7 +117,7 @@ mixin FrbModelCatalogRpcMixin {
   ) async => EngineUnfoldBranchResult.fromBin(
     await frb.rpcCallBin(
       method: 'unfold_branch',
-      paramsJson: jsonEncode([request.toJson()]),
+      paramsJson: jsonEncode([request.toWireMap()]),
     ),
   );
 }

@@ -174,16 +174,17 @@ impl<'a> BinWriter<'a> {
 
 /// Safe, zero-copy little-endian binary reader advancing across a borrowed `&[u8]` slice.
 #[derive(Debug)]
-pub(crate) struct BinReader<'a> {
+pub struct BinReader<'a> {
     rem: &'a [u8],
 }
 
 impl<'a> BinReader<'a> {
-    pub(crate) const fn new(bytes: &'a [u8]) -> Self {
+    #[must_use]
+    pub const fn new(bytes: &'a [u8]) -> Self {
         Self { rem: bytes }
     }
 
-    pub(crate) fn finish(self) -> BistreResult<()> {
+    pub fn finish(self) -> BistreResult<()> {
         if self.rem.is_empty() {
             Ok(())
         } else {
@@ -199,12 +200,12 @@ impl<'a> BinReader<'a> {
         Ok(head)
     }
 
-    pub(crate) fn read_u8(&mut self) -> BistreResult<u8> {
+    pub fn read_u8(&mut self) -> BistreResult<u8> {
         let bytes = self.take(1)?;
         bytes.first().copied().ok_or_else(decode_err)
     }
 
-    pub(crate) fn read_bool(&mut self) -> BistreResult<bool> {
+    pub fn read_bool(&mut self) -> BistreResult<bool> {
         match self.read_u8()? {
             0 => Ok(false),
             1 => Ok(true),
@@ -212,45 +213,45 @@ impl<'a> BinReader<'a> {
         }
     }
 
-    pub(crate) fn read_u32(&mut self) -> BistreResult<u32> {
+    pub fn read_u32(&mut self) -> BistreResult<u32> {
         let raw: [u8; 4] = self.take(4)?.try_into().map_err(|_| decode_err())?;
         Ok(u32::from_le_bytes(raw))
     }
 
-    pub(crate) fn read_i32(&mut self) -> BistreResult<i32> {
+    pub fn read_i32(&mut self) -> BistreResult<i32> {
         let raw: [u8; 4] = self.take(4)?.try_into().map_err(|_| decode_err())?;
         Ok(i32::from_le_bytes(raw))
     }
 
-    pub(crate) fn read_u64(&mut self) -> BistreResult<u64> {
+    pub fn read_u64(&mut self) -> BistreResult<u64> {
         let raw: [u8; 8] = self.take(8)?.try_into().map_err(|_| decode_err())?;
         Ok(u64::from_le_bytes(raw))
     }
 
-    pub(crate) fn read_i64(&mut self) -> BistreResult<i64> {
+    pub fn read_i64(&mut self) -> BistreResult<i64> {
         let raw: [u8; 8] = self.take(8)?.try_into().map_err(|_| decode_err())?;
         Ok(i64::from_le_bytes(raw))
     }
 
-    pub(crate) fn read_usize_u32(&mut self) -> BistreResult<usize> {
+    pub fn read_usize_u32(&mut self) -> BistreResult<usize> {
         usize::try_from(self.read_u32()?).map_err(|_| decode_err())
     }
 
-    pub(crate) fn read_bytes(&mut self) -> BistreResult<&'a [u8]> {
+    pub fn read_bytes(&mut self) -> BistreResult<&'a [u8]> {
         let len = self.read_usize_u32()?;
         self.take(len)
     }
 
-    pub(crate) fn read_str(&mut self) -> BistreResult<&'a str> {
+    pub fn read_str(&mut self) -> BistreResult<&'a str> {
         let bytes = self.read_bytes()?;
         std::str::from_utf8(bytes).map_err(|_| decode_err())
     }
 
-    pub(crate) fn read_string(&mut self) -> BistreResult<String> {
+    pub fn read_string(&mut self) -> BistreResult<String> {
         self.read_str().map(str::to_owned)
     }
 
-    pub(crate) fn read_opt_string(&mut self) -> BistreResult<Option<String>> {
+    pub fn read_opt_string(&mut self) -> BistreResult<Option<String>> {
         match self.read_u8()? {
             0 => Ok(None),
             1 => self.read_string().map(Some),

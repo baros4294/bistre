@@ -1,5 +1,3 @@
-import 'engine_settings_record.dart';
-
 export 'engine_context_records.dart';
 export 'engine_rewind_records.dart';
 export 'engine_subagent_records.dart';
@@ -74,7 +72,7 @@ class EngineMcpServerConfig {
     return copyWith(env: const {}, envSecretKeys: keys.toList()..sort());
   }
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toWireMap() => {
     'id': id,
     'name': name,
     'transport': transport,
@@ -87,7 +85,7 @@ class EngineMcpServerConfig {
     if (authMode.isNotEmpty && authMode != 'bearer') 'auth_mode': authMode,
   };
 
-  static EngineMcpServerConfig fromJson(Map<String, Object?> m) {
+  static EngineMcpServerConfig fromWireMap(Map<String, Object?> m) {
     final rawEnv = m['env'];
     final parsedEnv = <String, String>{
       if (rawEnv is Map<Object?, Object?>)
@@ -96,29 +94,29 @@ class EngineMcpServerConfig {
             entry.key! as String: entry.value! as String,
     };
     return EngineMcpServerConfig(
-      id: jsonStr(m, 'id'),
-      name: jsonStr(m, 'name'),
-      transport: jsonStr(m, 'transport', 'http'),
-      command: jsonStr(m, 'command'),
-      args: jsonStrList(m, 'args'),
-      url: jsonStr(m, 'url'),
-      enabled: jsonBool(m, 'enabled', true),
+      id: m['id'] as String? ?? '',
+      name: m['name'] as String? ?? '',
+      transport: m['transport'] as String? ?? 'http',
+      command: m['command'] as String? ?? '',
+      args: _strList(m['args']),
+      url: m['url'] as String? ?? '',
+      enabled: m['enabled'] as bool? ?? true,
       env: parsedEnv,
-      envSecretKeys: jsonStrList(m, 'env_secret_keys'),
-      authMode: jsonStr(m, 'auth_mode', 'bearer'),
+      envSecretKeys: _strList(m['env_secret_keys']),
+      authMode: m['auth_mode'] as String? ?? 'bearer',
     );
   }
 }
+
+List<String> _strList(Object? v) => v is List<Object?>
+    ? v.whereType<String>().toList(growable: false)
+    : const [];
 
 class EngineMcpRegistryPage {
   const EngineMcpRegistryPage({required this.entries, this.nextCursor});
 
   final List<EngineMcpRegistryEntry> entries;
   final String? nextCursor;
-
-  EngineMcpRegistryPage.fromJson(Map<String, Object?> m)
-    : entries = jsonMapList(m['entries'], EngineMcpRegistryEntry.fromJson),
-      nextCursor = m['next_cursor'] as String?;
 }
 
 class EngineMcpRegistryEntry {
@@ -131,14 +129,6 @@ class EngineMcpRegistryEntry {
 
   final String name, description, version;
   final EngineMcpServerConfig server;
-
-  EngineMcpRegistryEntry.fromJson(Map<String, Object?> m)
-    : name = m['name']! as String,
-      description = m['description']! as String,
-      version = m['version']! as String,
-      server = EngineMcpServerConfig.fromJson(
-        m['server']! as Map<String, Object?>,
-      );
 }
 
 class EngineMcpDiscoveryReport {
@@ -149,19 +139,6 @@ class EngineMcpDiscoveryReport {
 
   final String negotiatedProtocol;
   final List<String> toolNames;
-
-  static EngineMcpDiscoveryReport fromJson(Map<String, Object?> m) {
-    final rawTools = m['tools'];
-    return EngineMcpDiscoveryReport(
-      negotiatedProtocol: jsonStr(m, 'negotiated_protocol'),
-      toolNames: <String>[
-        if (rawTools is List<Object?>)
-          for (final item in rawTools)
-            if (item is Map<String, Object?> && item['name'] is String)
-              item['name']! as String,
-      ],
-    );
-  }
 }
 
 class EngineMemoryEntry {
@@ -178,15 +155,6 @@ class EngineMemoryEntry {
   final String id, scope, scopeId, key, content;
   final bool pinned;
   final int updatedAtMs;
-
-  EngineMemoryEntry.fromJson(Map<String, Object?> m)
-    : id = jsonStr(m, 'id'),
-      scope = jsonStr(m, 'scope'),
-      scopeId = jsonStr(m, 'scope_id'),
-      key = jsonStr(m, 'key'),
-      content = jsonStr(m, 'content'),
-      pinned = jsonBool(m, 'pinned'),
-      updatedAtMs = jsonInt(m, 'updated_at_ms');
 }
 
 class EngineSkillIndex {
@@ -197,11 +165,6 @@ class EngineSkillIndex {
   });
 
   final String name, description, path;
-
-  EngineSkillIndex.fromJson(Map<String, Object?> m)
-    : name = jsonStr(m, 'name'),
-      description = jsonStr(m, 'description'),
-      path = jsonStr(m, 'path');
 }
 
 class EngineCronJob {
@@ -227,7 +190,7 @@ class EngineCronJob {
   final int nextRunMs;
   final String? lastRunId;
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toWireMap() => {
     'id': id,
     'name': name,
     'workspace_id': workspaceId,
@@ -242,21 +205,6 @@ class EngineCronJob {
     'last_run_id': lastRunId,
     'last_status': lastStatus,
   };
-
-  EngineCronJob.fromJson(Map<String, Object?> m)
-    : id = jsonStr(m, 'id'),
-      name = jsonStr(m, 'name'),
-      workspaceId = jsonStr(m, 'workspace_id', 'default'),
-      assistantId = jsonStr(m, 'assistant_id', 'default_assistant'),
-      scheduleExpr = jsonStr(m, 'schedule_expr'),
-      prompt = jsonStr(m, 'prompt'),
-      mode = jsonStr(m, 'mode', 'act'),
-      unattendedPolicy = jsonStr(m, 'unattended_policy', 'pause_and_notify'),
-      useWorktree = jsonBool(m, 'use_worktree'),
-      enabled = jsonBool(m, 'enabled', true),
-      nextRunMs = jsonInt(m, 'next_run_ms'),
-      lastRunId = m['last_run_id'] as String?,
-      lastStatus = jsonStr(m, 'last_status', 'idle');
 }
 
 class EngineModelCatalogInfo {
@@ -301,28 +249,28 @@ class EngineModelCatalogInfo {
       resolutions.isNotEmpty ||
       durationsS.isNotEmpty;
 
-  static EngineModelCatalogInfo fromJson(Map<String, Object?> m) {
+  static EngineModelCatalogInfo fromWireMap(Map<String, Object?> m) {
     final rawDur = m['durations_s'];
     return EngineModelCatalogInfo(
-      contextWindow: jsonOptInt(m, 'context_window'),
-      maxOutputTokens: jsonOptInt(m, 'max_output_tokens'),
-      inputPerMtokMicros: jsonOptInt(m, 'input_per_mtok_micros'),
-      outputPerMtokMicros: jsonOptInt(m, 'output_per_mtok_micros'),
-      cachedInputPerMtokMicros: jsonOptInt(m, 'cached_input_per_mtok_micros'),
-      cacheWritePerMtokMicros: jsonOptInt(m, 'cache_write_per_mtok_micros'),
-      cacheWrite1hPerMtokMicros: jsonOptInt(
-        m,
-        'cache_write_1h_per_mtok_micros',
-      ),
+      contextWindow: (m['context_window'] as num?)?.toInt(),
+      maxOutputTokens: (m['max_output_tokens'] as num?)?.toInt(),
+      inputPerMtokMicros: (m['input_per_mtok_micros'] as num?)?.toInt(),
+      outputPerMtokMicros: (m['output_per_mtok_micros'] as num?)?.toInt(),
+      cachedInputPerMtokMicros: (m['cached_input_per_mtok_micros'] as num?)
+          ?.toInt(),
+      cacheWritePerMtokMicros: (m['cache_write_per_mtok_micros'] as num?)
+          ?.toInt(),
+      cacheWrite1hPerMtokMicros: (m['cache_write_1h_per_mtok_micros'] as num?)
+          ?.toInt(),
       reasoning: m['reasoning'] as bool?,
-      effortLevels: jsonStrList(m, 'effort_levels'),
-      writesText: jsonBool(m, 'writes_text', true),
-      writesImages: jsonBool(m, 'writes_images'),
-      writesVideo: jsonBool(m, 'writes_video'),
-      writesAudio: jsonBool(m, 'writes_audio'),
+      effortLevels: _strList(m['effort_levels']),
+      writesText: m['writes_text'] as bool? ?? true,
+      writesImages: m['writes_images'] as bool? ?? false,
+      writesVideo: m['writes_video'] as bool? ?? false,
+      writesAudio: m['writes_audio'] as bool? ?? false,
       defaultVoice: m['default_voice'] as String?,
-      aspectRatios: jsonStrList(m, 'aspect_ratios'),
-      resolutions: jsonStrList(m, 'resolutions'),
+      aspectRatios: _strList(m['aspect_ratios']),
+      resolutions: _strList(m['resolutions']),
       durationsS: [
         if (rawDur is List<Object?>)
           for (final n in rawDur)
@@ -335,7 +283,7 @@ class EngineModelCatalogInfo {
     );
   }
 
-  Map<String, Object?> toJson() => <String, Object?>{
+  Map<String, Object?> toWireMap() => <String, Object?>{
     if (contextWindow != null) 'context_window': contextWindow,
     if (maxOutputTokens != null) 'max_output_tokens': maxOutputTokens,
     if (inputPerMtokMicros != null) 'input_per_mtok_micros': inputPerMtokMicros,
@@ -373,7 +321,7 @@ class EngineAttachmentInput {
 
   final String name, mimeType, localPath;
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toWireMap() => {
     'name': name,
     'mime_type': mimeType,
     'local_path': localPath,
@@ -392,12 +340,6 @@ class EngineUnreadDoneEntry {
   final String threadId;
   final int latestRev, lastViewedRev;
   final bool hasViewedRev;
-
-  EngineUnreadDoneEntry.fromJson(Map<String, Object?> m)
-    : threadId = jsonStr(m, 'thread_id'),
-      latestRev = jsonInt(m, 'latest_rev'),
-      lastViewedRev = jsonInt(m, 'last_viewed_rev'),
-      hasViewedRev = jsonBool(m, 'has_viewed_rev');
 }
 
 /// Lightweight thread counts, token usage, and settled spend.

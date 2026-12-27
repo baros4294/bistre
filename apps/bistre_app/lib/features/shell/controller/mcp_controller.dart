@@ -42,7 +42,7 @@ class McpController {
   }) => persistControllerKv(
     _folio,
     'agent.mcp_servers',
-    jsonEncode([for (final s in list) s.toJson()]),
+    jsonEncode([for (final s in list) s.toWireMap()]),
     savedToastKey: toast,
   );
 

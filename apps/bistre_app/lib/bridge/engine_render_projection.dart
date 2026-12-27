@@ -30,7 +30,7 @@ class EngineRenderProjectionRequest {
   final String? beforeNodeId, fromNodeId;
   final int? limit;
 
-  _J toJson() => <String, Object?>{
+  _J toWireMap() => <String, Object?>{
     'thread_id': threadId,
     'selected_children': selectedChildren,
     'show_thinking_cards': showThinkingCards,
@@ -237,7 +237,7 @@ class EngineUnfoldBranchRequest {
   final String? foldNodeId;
   final bool showThinkingCards, showToolCards;
 
-  _J toJson() => <String, Object?>{
+  _J toWireMap() => <String, Object?>{
     'thread_id': threadId,
     'folded_branch_head': foldedBranchHead,
     if (foldNodeId != null) 'fold_node_id': foldNodeId,

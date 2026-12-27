@@ -162,7 +162,7 @@ class EngineSettingMutation {
   final String id, _kind;
   final Object? _value;
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toWireMap() => {
     'id': id,
     'value': _kind == 'action'
         ? const {'kind': 'action'}

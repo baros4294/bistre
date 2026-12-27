@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -13,8 +14,8 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import 'settings_editorial_surface.dart';
 import 'settings_helpers.dart' show SettingsControllerListenerMixin;
+import 'settings_ledger_widgets.dart';
 import 'settings_search.dart';
 
 /// One page in the phone settings list: tinted icon box, name, summary, chevron,
@@ -244,8 +245,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
-    VoidCallback? busyAct(Future<void> Function() fn) =>
-        _loading ? null : () => unawaited(fn());
+    final ctrl = widget.controller;
 
     return bistreColumn([
       BistreSettingRow(
@@ -253,11 +253,13 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
         label: l10n.t(L10nKey.settingsStorageAppLogTitle),
         description: l10n.t(L10nKey.settingsStorageAppLogHint),
         trailing: bistreWrap([
-          EngravedButton(
+          SettingsQuietActionButton(
+            key: const Key('diagnostic_log_copy_btn'),
             label: l10n.t(L10nKey.settingsStorageAppLogCopy),
-            compact: true,
+            confirmedLabel: l10n.t(L10nKey.chatActionCopied),
             icon: BistreUiIcon.copy,
-            onPressed: () => unawaited(_copy()),
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            onPressed: _copy,
           ),
           EngravedButton(
             label: l10n.t(
@@ -266,34 +268,54 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                   : L10nKey.settingsStorageAppLogShow,
             ),
             compact: true,
+            borderless: true,
+            quiet: true,
             expanded: _expanded,
+            trailing: VSyncDisclosureChevron(
+              open: _expanded,
+              vertical: true,
+              color: theme.inkMuted,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+            ),
             onPressed: () => unawaited(_toggle()),
           ),
-        ], spacing: 6),
+        ], spacing: 4),
       ),
       DisclosureReveal(
         open: _expanded,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
         child: BistreSpacing.steb(BistreSpacing.s16, 0, BistreSpacing.s16, 14)
             .pad(
               bistreColumn([
-                SettingsEditorialPanel(
-                  borderRadius: BistreRadius.r8,
-                  padding: const EdgeInsetsDirectional.all(10),
+                const FolioDivider(),
+                if (_loading)
+                  LiveHairlineActivityRule(
+                    color: theme.accentBrass,
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                  ),
+                SettingsRubricRow(
+                  rubricKey: const Key('diagnostic_log_rubric'),
+                  rubricColor: theme.accentBrass,
                   child: SingleChildScrollView(
-                    child: BistreSelectableRegion(
-                      child: InkText(
-                        _logText,
-                        role: InkTextRole.codeBlock,
-                        color: theme.inkSecondary,
+                    child: Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: BistreSelectableRegion(
+                        child: InkText(
+                          _logText,
+                          role: InkTextRole.codeBlock,
+                          color: theme.inkSecondary,
+                        ),
                       ),
                     ),
                   ).constrain(maxHeight: 240),
                 ),
+                const FolioDivider(),
                 bistreWrap([
-                  EngravedButton(
+                  SettingsQuietActionButton(
                     label: l10n.t(L10nKey.settingsStorageRefreshFiles),
-                    compact: true,
-                    onPressed: busyAct(_refresh),
+                    icon: BistreUiIcon.refresh,
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    onPressed: _loading ? null : _refresh,
                   ),
                   BistreSettingAnchor(
                     anchorKey: 'updates.diagnostic_log_clear',

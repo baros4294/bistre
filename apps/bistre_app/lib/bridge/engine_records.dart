@@ -25,16 +25,6 @@ class EngineRestoreDatabaseResult {
   final String safetyBackupPath;
   final int schemaVersion, threadCount, nodeCount, restoredAttachments;
   final int restoredProviders;
-
-  static EngineRestoreDatabaseResult fromJson(Map<String, Object?> m) =>
-      EngineRestoreDatabaseResult(
-        safetyBackupPath: jsonStr(m, 'safety_backup_path'),
-        schemaVersion: jsonInt(m, 'schema_version'),
-        threadCount: jsonInt(m, 'thread_count'),
-        nodeCount: jsonInt(m, 'node_count'),
-        restoredAttachments: jsonInt(m, 'restored_attachments'),
-        restoredProviders: jsonInt(m, 'restored_providers'),
-      );
 }
 
 class EngineThreadGoal {
@@ -75,15 +65,6 @@ class EngineChatFile {
     sizeBytes: sizeBytes,
     blobRelPath: blobRelPath,
   );
-
-  EngineChatFile.fromJson(Map<String, Object?> m)
-    : nodeId = jsonStr(m, 'node_id'),
-      fromUser = jsonBool(m, 'from_user'),
-      name = jsonStr(m, 'name'),
-      mimeType = jsonStr(m, 'mime_type'),
-      sizeBytes = jsonInt(m, 'size_bytes'),
-      blobRelPath = jsonStr(m, 'blob_rel_path'),
-      createdAtMs = jsonInt(m, 'created_at_ms');
 }
 
 class EngineRawExchange {
@@ -96,12 +77,6 @@ class EngineRawExchange {
 
   final String url, requestBody, response;
   final bool truncated;
-
-  EngineRawExchange.fromJson(Map<String, Object?> m)
-    : url = jsonStr(m, 'url'),
-      requestBody = jsonStr(m, 'request_body'),
-      response = jsonStr(m, 'response'),
-      truncated = jsonBool(m, 'truncated');
 }
 
 class EngineHealth {
@@ -138,16 +113,6 @@ class EngineStorageStats {
   final String dataDir, coreVersion;
   final int dbSizeBytes, schemaVersion, threadCount, nodeCount, activeRuns;
   final bool walModeActive;
-
-  EngineStorageStats.fromJson(Map<String, Object?> m)
-    : dataDir = jsonStr(m, 'data_dir'),
-      dbSizeBytes = jsonInt(m, 'db_size_bytes'),
-      coreVersion = jsonStr(m, 'core_version'),
-      schemaVersion = jsonInt(m, 'schema_version'),
-      walModeActive = jsonBool(m, 'wal_mode_active'),
-      threadCount = jsonInt(m, 'thread_count'),
-      nodeCount = jsonInt(m, 'node_count'),
-      activeRuns = jsonInt(m, 'active_runs');
 }
 
 class EngineUpdateCheck {
@@ -170,20 +135,6 @@ class EngineUpdateCheck {
   final String releaseNotes, downloadUrl, sha256Hex;
   final bool updateAvailable, signatureVerified, activeRunsBlocking;
   final int downloadSizeBytes, checkedAtMs;
-
-  EngineUpdateCheck.fromJson(Map<String, Object?> m)
-    : currentVersion = jsonStr(m, 'current_version'),
-      latestVersion = jsonStr(m, 'latest_version'),
-      updateAvailable = jsonBool(m, 'update_available'),
-      track = jsonStr(m, 'track'),
-      ownershipMode = jsonStr(m, 'ownership_mode'),
-      signatureVerified = jsonBool(m, 'signature_verified'),
-      activeRunsBlocking = jsonBool(m, 'active_runs_blocking'),
-      releaseNotes = jsonStr(m, 'release_notes'),
-      downloadUrl = jsonStr(m, 'download_url'),
-      sha256Hex = jsonStr(m, 'sha256_hex'),
-      downloadSizeBytes = jsonInt(m, 'download_size_bytes'),
-      checkedAtMs = jsonInt(m, 'checked_at_ms');
 }
 
 class EngineProvider {
@@ -227,15 +178,6 @@ class EngineProviderModel {
 
   EngineProviderModel withCatalog(EngineModelCatalogInfo? next) =>
       EngineProviderModel(id: id, displayName: displayName, catalog: next);
-
-  EngineProviderModel.fromJson(Map<String, Object?> m)
-    : id = jsonStr(m, 'id'),
-      displayName = jsonStr(m, 'display_name'),
-      catalog = m['catalog'] is Map<Object?, Object?>
-          ? EngineModelCatalogInfo.fromJson(
-              (m['catalog']! as Map<Object?, Object?>).cast<String, Object?>(),
-            )
-          : null;
 }
 
 class EngineAssistant {
@@ -328,24 +270,4 @@ class EngineBootSnapshot {
 final class DeltaChunk {
   const DeltaChunk({required this.nodeId, required this.textDelta});
   final String nodeId, textDelta;
-
-  static List<DeltaChunk> coalesceFromJson(Object? raw) {
-    if (raw is! List<Object?> || raw.isEmpty) return const [];
-    final out = <DeltaChunk>[];
-    String? openNode;
-    final buf = StringBuffer();
-    for (final item in raw) {
-      if (item is! Map<String, Object?>) continue;
-      final nid = jsonStr(item, 'node_id'), delta = jsonStr(item, 'text_delta');
-      if (openNode != null && openNode != nid) {
-        out.add(DeltaChunk(nodeId: openNode, textDelta: buf.toString()));
-        buf.clear();
-      }
-      openNode = nid;
-      buf.write(delta);
-    }
-    if (openNode != null)
-      out.add(DeltaChunk(nodeId: openNode, textDelta: buf.toString()));
-    return out;
-  }
 }

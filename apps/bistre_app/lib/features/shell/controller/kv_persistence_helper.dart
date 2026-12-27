@@ -105,7 +105,7 @@ void applyUiPrefsKvBootstrap(
   void Function(Object error) onError,
 ) {
   if (tryDecodeJsonMap(raw, onError) case final m?) {
-    prefs.uiPrefs = UiDisplayPrefs.fromJson(m);
+    prefs.uiPrefs = UiDisplayPrefs.fromWireMap(m);
     if (m.containsKey('sidebarTab')) {
       prefs.sidebarTab = SidebarTab.fromStorage(m['sidebarTab']);
     }

@@ -212,10 +212,7 @@ class AssistantCatalogController {
         '${AssistantToolConfig.kvPrefix}$assistantId',
       );
       if (_ses.disposed) return;
-      _setAssistantToolsEntry(
-        assistantId,
-        AssistantToolConfig.fromJsonString(raw),
-      );
+      _setAssistantToolsEntry(assistantId, AssistantToolConfig.decodeWire(raw));
     }),
   );
 
@@ -231,7 +228,7 @@ class AssistantCatalogController {
     final ok = await persistControllerKv(
       _folio,
       '${AssistantToolConfig.kvPrefix}$cleanId',
-      config.isEmpty ? '' : config.toJsonString(),
+      config.isEmpty ? '' : config.encodeWire(),
       revert: () {
         if (config.isEmpty
             ? !_cat.assistantTools.containsKey(cleanId)

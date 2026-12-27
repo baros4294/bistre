@@ -100,7 +100,7 @@ mixin SettingsHostPrefsMixin on SettingsControllerBase {
     bool immediate = false,
   }) async {
     if (session.bootState != BootState.ready) return;
-    final encoded = bounds.toJsonString();
+    final encoded = bounds.encodeWire();
     if (encoded == prefs.settings.windowBoundsJson &&
         pendingWindowBoundsJson == null) {
       return;

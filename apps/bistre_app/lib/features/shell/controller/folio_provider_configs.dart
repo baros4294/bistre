@@ -25,7 +25,7 @@ class ModelConfigOverride {
   final String cacheWritePerMillion, cacheWriteLongPerMillion;
   final String reasoningPerMillion, outputKind;
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toWireMap() => {
     'contextLimit': contextLimit,
     'maxOutputTokens': maxOutputTokens,
     'inputPerMillion': inputPerMillion,
@@ -37,7 +37,7 @@ class ModelConfigOverride {
     if (outputKind.isNotEmpty) 'outputKind': outputKind,
   };
 
-  static ModelConfigOverride fromJson(Map<String, Object?> m) =>
+  static ModelConfigOverride fromWireMap(Map<String, Object?> m) =>
       ModelConfigOverride(
         contextLimit: (m['contextLimit'] as num?)?.toInt() ?? 128000,
         maxOutputTokens: (m['maxOutputTokens'] as num?)?.toInt() ?? 8192,
@@ -119,7 +119,7 @@ class ProviderAdvancedConfig {
     modelOverrides: modelOverrides ?? this.modelOverrides,
   );
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toWireMap() => {
     'customDialect': customDialect,
     'endpointPathOverride': endpointPathOverride,
     'authHeaderMode': authHeaderMode,
@@ -134,17 +134,17 @@ class ProviderAdvancedConfig {
     'serviceTier': serviceTier,
     'backgroundLongDecode': backgroundLongDecode,
     'modelOverrides': <String, Object?>{
-      for (final e in modelOverrides.entries) e.key: e.value.toJson(),
+      for (final e in modelOverrides.entries) e.key: e.value.toWireMap(),
     },
   };
 
-  static ProviderAdvancedConfig fromJson(Map<String, Object?> m) {
+  static ProviderAdvancedConfig fromWireMap(Map<String, Object?> m) {
     final rawModels = m['modelOverrides'];
     final models = <String, ModelConfigOverride>{
       if (rawModels is Map<String, Object?>)
         for (final e in rawModels.entries)
           if (e.value is Map<String, Object?>)
-            e.key: ModelConfigOverride.fromJson(
+            e.key: ModelConfigOverride.fromWireMap(
               e.value! as Map<String, Object?>,
             ),
     };

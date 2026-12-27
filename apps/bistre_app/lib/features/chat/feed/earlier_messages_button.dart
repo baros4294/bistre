@@ -85,10 +85,17 @@ Widget buildPassageBranchPager(
 }) => DecoratedBox(
   decoration: BoxDecoration(
     color: comparing
-        ? BistreHsv.blendOver(
-            theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.10),
-            theme.bgSurface,
-          )
+        ? (theme.reducedEffects
+              ? theme.bgSurface
+              : BistreHsv.blendOver(
+                  theme.accentBrass.withValues(
+                    alpha: theme.isDark ? 0.16 : 0.10,
+                  ),
+                  theme.bgSurface,
+                ))
+        : null,
+    border: comparing && theme.reducedEffects
+        ? Border.all(color: theme.borderControl)
         : null,
     borderRadius: BistreRadius.chip,
   ),
@@ -97,7 +104,7 @@ Widget buildPassageBranchPager(
       BistreIconButton(
         icon: BistreUiIcon.chevronStart,
         size: 12,
-        dimension: 22,
+        dimension: 24,
         semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
         onPressed: index > 0 ? () => onDelta(-1) : null,
       ),
@@ -108,21 +115,32 @@ Widget buildPassageBranchPager(
             'total': total,
           }),
           color: comparing ? theme.accentBrass : theme.inkSecondary,
+          fontWeight: comparing ? FontWeight.w600 : FontWeight.w500,
+          singleLine: true,
           tabularFigures: true,
+          textDirection: TextDirection.ltr,
         ),
       ),
       BistreIconButton(
         icon: BistreUiIcon.chevronEnd,
         size: 12,
-        dimension: 22,
+        dimension: 24,
         semanticsLabel: l10n.t(L10nKey.chatBranchNext),
         onPressed: index + 1 < total ? () => onDelta(1) : null,
       ),
-      if (onToggleCompare != null)
+      if (onToggleCompare != null) ...[
+        BistreSpacing.sym(2).pad(
+          ColoredBox(
+            color: theme.reducedEffects
+                ? theme.borderControl
+                : theme.borderHairline,
+            child: const SizedBox(width: 1, height: 12),
+          ),
+        ),
         BistreIconButton(
           icon: BistreUiIcon.branchTree,
           size: 12,
-          dimension: 22,
+          dimension: 24,
           active: comparing,
           toggled: comparing,
           color: comparing ? theme.accentBrass : theme.inkMuted,
@@ -133,6 +151,7 @@ Widget buildPassageBranchPager(
           ),
           onPressed: onToggleCompare,
         ),
+      ],
     ]),
   ),
 );

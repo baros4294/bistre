@@ -1,8 +1,4 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart' show listEquals;
-
-import 'engine_settings_record.dart';
 
 class EngineStorageFileEntry {
   const EngineStorageFileEntry({
@@ -12,13 +8,6 @@ class EngineStorageFileEntry {
     required this.modifiedMs,
     required this.deletable,
   });
-
-  EngineStorageFileEntry.fromJson(Map<String, Object?> m)
-    : relPath = jsonStr(m, 'rel_path'),
-      category = jsonStr(m, 'category'),
-      sizeBytes = jsonInt(m, 'size_bytes'),
-      modifiedMs = jsonInt(m, 'modified_ms'),
-      deletable = jsonBool(m, 'deletable');
 
   final String relPath, category;
   final int sizeBytes, modifiedMs;
@@ -32,11 +21,6 @@ class EngineWorkspaceHook {
     this.toolFilter,
   });
 
-  EngineWorkspaceHook.fromJson(Map<String, Object?> m)
-    : event = jsonStr(m, 'event'),
-      command = jsonStr(m, 'command'),
-      toolFilter = m['tool_filter'] as String?;
-
   final String event, command;
   final String? toolFilter;
 }
@@ -47,11 +31,6 @@ class EngineWorkspaceHooksStatus {
     required this.digest,
     required this.approved,
   });
-
-  EngineWorkspaceHooksStatus.fromJson(Map<String, Object?> m)
-    : hooks = jsonMapList(m['hooks'], EngineWorkspaceHook.fromJson),
-      digest = jsonStr(m, 'digest'),
-      approved = jsonBool(m, 'approved');
 
   final List<EngineWorkspaceHook> hooks;
   final String digest;
@@ -72,9 +51,6 @@ class EngineGroundingSource {
   String get host => Uri.tryParse(url)?.host ?? url;
 }
 
-List<T> _decodeJsonList<T>(String raw, T Function(Map<String, Object?>) fn) =>
-    jsonMapList(jsonDecode(raw), fn);
-
 class EngineDialectDescriptor {
   const EngineDialectDescriptor({
     required this.id,
@@ -83,17 +59,8 @@ class EngineDialectDescriptor {
     required this.requiresApiKey,
   });
 
-  EngineDialectDescriptor.fromJson(Map<String, Object?> m)
-    : id = jsonStr(m, 'id'),
-      defaultBaseUrl = jsonStr(m, 'default_base_url'),
-      endpointPath = jsonStr(m, 'endpoint_path'),
-      requiresApiKey = jsonBool(m, 'requires_api_key', true);
-
   final String id, defaultBaseUrl, endpointPath;
   final bool requiresApiKey;
-
-  static List<EngineDialectDescriptor> listFromJson(String raw) =>
-      _decodeJsonList(raw, EngineDialectDescriptor.fromJson);
 }
 
 class EngineProviderPreset {
@@ -105,18 +72,8 @@ class EngineProviderPreset {
     required this.iconSlug,
   });
 
-  EngineProviderPreset.fromJson(Map<String, Object?> m)
-    : name = jsonStr(m, 'name'),
-      dialect = jsonStr(m, 'dialect'),
-      defaultBaseUrl = jsonStr(m, 'default_base_url'),
-      requiresApiKey = jsonBool(m, 'requires_api_key', true),
-      iconSlug = jsonStr(m, 'icon_slug');
-
   final String name, dialect, defaultBaseUrl, iconSlug;
   final bool requiresApiKey;
-
-  static List<EngineProviderPreset> listFromJson(String raw) =>
-      _decodeJsonList(raw, EngineProviderPreset.fromJson);
 }
 
 class EngineResolvedEndpoint {
@@ -124,10 +81,6 @@ class EngineResolvedEndpoint {
     required this.chatUrl,
     required this.modelsUrl,
   });
-
-  EngineResolvedEndpoint.fromJson(Map<String, Object?> m)
-    : chatUrl = jsonStr(m, 'chat_url'),
-      modelsUrl = jsonStr(m, 'models_url');
 
   final String chatUrl, modelsUrl;
 }
@@ -139,12 +92,6 @@ class EngineContextCategory {
     this.count,
     this.sent = true,
   });
-
-  EngineContextCategory.fromJson(Map<String, Object?> m)
-    : kind = jsonStr(m, 'kind'),
-      tokens = jsonInt(m, 'tokens'),
-      count = jsonOptInt(m, 'count'),
-      sent = jsonBool(m, 'sent', true);
 
   final String kind;
   final int tokens;
@@ -169,12 +116,6 @@ class EngineMcpToolUsage {
     this.disabled = false,
   });
 
-  EngineMcpToolUsage.fromJson(Map<String, Object?> m)
-    : name = jsonStr(m, 'name'),
-      tokens = jsonInt(m, 'tokens'),
-      deferred = jsonBool(m, 'deferred'),
-      disabled = jsonBool(m, 'disabled');
-
   final String name;
   final int tokens;
   final bool deferred;
@@ -196,11 +137,6 @@ class EngineMcpServerUsage {
     required this.label,
     required this.tools,
   });
-
-  EngineMcpServerUsage.fromJson(Map<String, Object?> m)
-    : serverId = jsonStr(m, 'server_id'),
-      label = jsonStr(m, 'label'),
-      tools = jsonMapList(m['tools'], EngineMcpToolUsage.fromJson);
 
   final String serverId, label;
   final List<EngineMcpToolUsage> tools;
@@ -243,23 +179,6 @@ class EngineContextBreakdown {
 
   int? countOf(String kind) =>
       categories.where((c) => c.kind == kind).firstOrNull?.count;
-
-  static EngineContextBreakdown fromJson(Map<String, Object?> m) {
-    final cats = jsonMapList(m['categories'], EngineContextCategory.fromJson);
-    return EngineContextBreakdown(
-      categories: cats,
-      totalSent: cats.where((c) => c.sent).fold(0, (s, c) => s + c.tokens),
-      limitTokens: jsonOptInt(m, 'limit_tokens'),
-      reserveTokens: jsonInt(m, 'reserve_tokens'),
-      mcp: jsonMapList(m['mcp'], EngineMcpServerUsage.fromJson),
-      mcpTruncated: jsonBool(m, 'mcp_truncated'),
-      estimatedRequestCostMicros: jsonOptInt(
-        m,
-        'estimated_request_cost_micros',
-      ),
-      promptCacheHitPct: jsonOptInt(m, 'prompt_cache_hit_pct'),
-    );
-  }
 
   @override
   bool operator ==(Object other) =>
@@ -305,18 +224,6 @@ class EnginePruneThreadContextResult {
   final int tokensBefore, tokensAfter, targetTokens;
   final int maskedToolCount, excludedNodeCount;
   final String? handoffSummary;
-
-  static EnginePruneThreadContextResult fromJson(Map<String, Object?> m) =>
-      EnginePruneThreadContextResult(
-        pruned: jsonBool(m, 'pruned'),
-        tokensBefore: jsonInt(m, 'tokens_before'),
-        tokensAfter: jsonInt(m, 'tokens_after'),
-        targetTokens: jsonInt(m, 'target_tokens'),
-        maskedToolCount: jsonInt(m, 'masked_tool_count'),
-        excludedNodeCount: jsonInt(m, 'excluded_node_count'),
-        reachedTarget: jsonBool(m, 'reached_target'),
-        handoffSummary: m['handoff_summary'] as String?,
-      );
 }
 
 class EngineInspectedRequest {
@@ -328,19 +235,6 @@ class EngineInspectedRequest {
     required this.headers,
     required this.bodyJson,
   });
-
-  EngineInspectedRequest.fromJson(Map<String, Object?> m)
-    : method = jsonStr(m, 'method'),
-      url = jsonStr(m, 'url'),
-      dialect = jsonStr(m, 'dialect'),
-      model = jsonStr(m, 'model'),
-      headers = [
-        if (m['headers'] case final List<Object?> rawH)
-          for (final p in rawH)
-            if (p is List<Object?> && p.length >= 2)
-              (p[0] as String? ?? '', p[1] as String? ?? ''),
-      ],
-      bodyJson = jsonStr(m, 'body_json');
 
   final String method, url, dialect, model, bodyJson;
   final List<(String, String)> headers;
