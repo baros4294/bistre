@@ -354,7 +354,7 @@ class _MessageNavRailState extends State<MessageNavRail>
         14;
     final count = '(${entries.length}/${visible.length})';
     final mapTitle =
-        '${l10n.t(L10nKey.chatNavMap)} ${dir == TextDirection.rtl ? l10n.isolate(count) : count}';
+        '${l10n.t(L10nKey.chatNavMap)} ${dir == TextDirection.rtl ? l10n.isolateLtr(count) : count}';
     final t = l10n.t, filterHint = t(L10nKey.chatNavFilterPlaceholder);
     return modalRouteSemantics(
       child: Stack(
