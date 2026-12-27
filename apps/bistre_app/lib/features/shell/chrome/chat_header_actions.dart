@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/overlays/context_menu.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -62,6 +63,7 @@ typedef _MenuRowCtx = (
   BistreLocalizationController,
   bool,
   void Function({bool immediate}),
+  bool,
 );
 
 /// Adaptive trailing action cluster for the chat header (wide buttons + overflow menu).
@@ -89,6 +91,7 @@ class ChatHeaderActions extends StatelessWidget {
     final label = l10n.t(key);
     return BistreIconButton(
       icon: icon,
+      dimension: 34,
       active: active,
       semanticsLabel: label,
       tooltip: sc == null
@@ -127,6 +130,7 @@ class ChatHeaderActions extends StatelessWidget {
     trailing: trailing,
     active: active,
     autofocus: auto,
+    ledger: ctx.$4,
     onSelected: fn == null
         ? null
         : () {
@@ -143,9 +147,10 @@ class ChatHeaderActions extends StatelessWidget {
         !ctrl.isStreaming &&
         !ctrl.sessionOpsController.isGeneratingTitle(thread.id);
     final compact = isCompactViewport(hostContext);
+    final divider = ctx.$4 ? const FolioDivider() : _menuDivider;
     return [
       if (compact && (thread.isPinned || hasMsg)) ...[
-        _menuDivider,
+        divider,
         _menuRow(
           ctx,
           thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
@@ -154,7 +159,8 @@ class ChatHeaderActions extends StatelessWidget {
           active: thread.isPinned,
         ),
       ],
-      if (compact && hasMsg)
+      if (compact && hasMsg) ...[
+        if (ctx.$4) const FolioDivider(),
         _menuRow(
           ctx,
           BistreUiIcon.refresh,
@@ -165,8 +171,9 @@ class ChatHeaderActions extends StatelessWidget {
                 )
               : null,
         ),
+      ],
       if (hasMsg) ...[
-        _menuDivider,
+        divider,
         _menuRow(
           ctx,
           BistreUiIcon.exportIcon,
@@ -185,19 +192,22 @@ class ChatHeaderActions extends StatelessWidget {
   Widget _buildMenuList(
     BuildContext hostContext,
     BuildContext context,
-    void Function({bool immediate}) close,
-  ) {
+    void Function({bool immediate}) close, {
+    bool ledger = false,
+  }) {
     final ctx = (
       BistreLocalizations.of(context),
       !isPhoneWidth(context) && textScaleOf(context) < kHeaderStackTextScale,
       close,
+      ledger,
     );
     final deferredOta = deferredOtaBannerAction(
       hostContext,
       ctx.$1,
       controller,
     );
-    return SingleChildScrollView(
+    final divider = ledger ? const FolioDivider() : _menuDivider;
+    final list = SingleChildScrollView(
       child: bistreColumn([
         if (deferredOta != null) ...[
           ContextMenuRow(
@@ -206,6 +216,7 @@ class ChatHeaderActions extends StatelessWidget {
             label: deferredOta.label,
             active: true,
             autofocus: true,
+            ledger: ledger,
             onSelected: deferredOta.onPressed == null
                 ? null
                 : () {
@@ -213,10 +224,11 @@ class ChatHeaderActions extends StatelessWidget {
                     deferredOta.onPressed!();
                   },
           ),
-          _menuDivider,
+          divider,
         ],
         if (!isWide) ...[
-          for (final (i, t) in _headerTools().indexed)
+          for (final (i, t) in _headerTools().indexed) ...[
+            if (ledger && i > 0) const FolioDivider(),
             _menuRow(
               ctx,
               t.$1,
@@ -226,6 +238,8 @@ class ChatHeaderActions extends StatelessWidget {
               active: t.$4,
               auto: deferredOta == null && i == 0,
             ),
+          ],
+          if (ledger) const FolioDivider(),
           _menuRow(
             ctx,
             BistreUiIcon.server,
@@ -233,7 +247,7 @@ class ChatHeaderActions extends StatelessWidget {
             controller.toggleWorkbench,
             active: controller.workbenchOpen,
           ),
-          _menuDivider,
+          divider,
         ],
         _menuRow(
           ctx,
@@ -246,10 +260,17 @@ class ChatHeaderActions extends StatelessWidget {
         ..._threadMenuRows(hostContext, ctx),
       ]),
     );
+    return ledger
+        ? ScrollEdgeFade(
+            fadeColor: BistreTheme.of(context).bgElevated,
+            child: list,
+          )
+        : list;
   }
 
   void _openMobileActionSheet(BuildContext hostContext) {
     final ctrl = controller;
+    final l10n = BistreLocalizations.of(hostContext);
     unawaited(
       pushBistreModal(
         hostContext,
@@ -258,13 +279,30 @@ class ChatHeaderActions extends StatelessWidget {
           debugLabel: 'chat_header_action_sheet',
           onDismiss: onClose,
           reduceMotionOverride: ctrl.reduceMotionOverride,
-          padding: const EdgeInsetsDirectional.fromSTEB(12, 2, 12, 12),
+          recessedHeader: true,
+          showDivider: true,
+          padding: EdgeInsetsDirectional.zero,
+          header: BistreSpacing.steb(16, 2, 10, 10).pad(
+            BistrePanelHeader(
+              title: l10n.t(L10nKey.shellHeaderChatActions),
+              role: InkTextRole.titleMedium,
+              singleLine: true,
+              trailing: bistreCloseButton(
+                l10n.t(L10nKey.shellDismiss),
+                onClose,
+                size: 13,
+                dimension: 34,
+              ),
+              trailingGap: BistreSpacing.s8,
+            ),
+          ),
           child: ListenableBuilder(
             listenable: ctrl,
             builder: (c, _) => _buildMenuList(
               hostContext,
               c,
               ({bool immediate = false}) => onClose(),
+              ledger: true,
             ),
           ),
         ),
@@ -362,7 +400,7 @@ class ChatHeaderActions extends StatelessWidget {
     ];
     return Row(
       mainAxisSize: MainAxisSize.min,
-      spacing: tightPhone ? 0 : 2,
+      spacing: tightPhone ? 0 : (isWide ? 4 : 2),
       children: items,
     );
   }
@@ -372,6 +410,7 @@ class ChatHeaderActions extends StatelessWidget {
     return BistreIconButton(
       key: const ValueKey('chat_header_studio_btn'),
       icon: BistreUiIcon.server,
+      dimension: 34,
       active: controller.workbenchOpen,
       toggled: controller.workbenchOpen,
       semanticsLabel: lbl,

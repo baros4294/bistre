@@ -23,6 +23,7 @@ import '../design/wave55_presets_hc_bidi_audit_test.dart' as s35;
 import '../design/wave62_day_theme_recessed_well_test.dart' as s38;
 import '../design/wave65_command_palette_slash_nav_test.dart' as s39;
 import '../design/wave68_onboarding_empty_error_states_test.dart' as s41;
+import '../design/wave76_chrome_sheets_toast_kinetics_test.dart' as s45;
 import '../feed_paging_test.dart' as s04;
 import '../feed_reveal_nav_rail_test.dart' as s10;
 import '../markdown/markdown_parser_scaling_test.dart' as s02;
@@ -44,7 +45,7 @@ import '../studio/wave33_studio_workbench_test.dart' as s24;
 import '../studio/wave58_studio_comparison_telemetry_test.dart' as s36;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (44 suites, lightweight warmup first).
+/// Balanced Flutter test shard 3 (45 suites, lightweight warmup first).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_selection_copy_test.dart', s01.main),
   ShardSuite('markdown/markdown_parser_scaling_test.dart', s02.main),
@@ -96,6 +97,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
     'markdown/wave75_editorial_math_mermaid_citations_test.dart',
     s44.main,
   ),
+  ShardSuite('design/wave76_chrome_sheets_toast_kinetics_test.dart', s45.main),
 ];
 
 void main() => runShard(shard3Suites);
