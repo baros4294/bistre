@@ -158,8 +158,9 @@ pub use shell_state::{
     ShellComposerReadiness, ShellDefaultModelsInput, ShellDiagnostic, ShellDiagnosticScope,
     ShellModelCapabilityInput, ShellPinnedNodeInput, ShellProviderInput, ShellReducer,
     ShellRunInput, ShellSettingsInput, ShellSidebarTab, ShellSidebarView, ShellStateDelta,
-    ShellStateSnapshot, ShellThreadInput, decode_shell_state_delta, decode_shell_state_snapshot,
-    encode_shell_state_delta, encode_shell_state_snapshot, extract_diagnostic_fields,
+    ShellStateSnapshot, ShellThreadInput, decode_shell_command, decode_shell_state_delta,
+    decode_shell_state_snapshot, encode_shell_command, encode_shell_state_delta,
+    encode_shell_state_snapshot, extract_diagnostic_fields,
 };
 pub mod speculative_edit;
 pub use speculative_edit::{

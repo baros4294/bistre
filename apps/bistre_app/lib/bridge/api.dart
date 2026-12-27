@@ -288,9 +288,9 @@ class BistreNativeBridge {
   void streamProjectorDestroy(int handle) => _streamProjectorDestroy(handle);
 
   int shellReducerCreate() => _shellReducerCreate();
-  Uint8List shellReducerDispatchBin(int handle, String commandJson) =>
-      _withUtf8(
-        commandJson,
+  Uint8List shellReducerDispatchBin(int handle, Uint8List commandBytes) =>
+      _withBytes(
+        commandBytes,
         (p, l) => _takeBufBytes(_shellReducerDispatchBin(handle, p, l)),
       );
   Uint8List shellReducerSnapshotBin(int handle) =>

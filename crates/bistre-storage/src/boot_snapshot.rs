@@ -102,6 +102,7 @@ fn hydrate_boot_active_thread(
     let branch_head = nodes.last().map(|n| n.id.as_str());
     snap.active_pinned_nodes = list_pinned_nodes_by_ids_on(&conn, tid, &kv.pinned_node_ids)?;
     snap.active_todos = list_todos_for_branch_on(&conn, tid, branch_head)?;
+    drop(nodes);
     snap.active_background_tasks =
         list_background_tasks_on(&conn, Some(tid), DEFAULT_BOOT_BG_TASK_LIMIT)?;
     snap.active_context_start_pin = kv.context_start_pin;
@@ -111,7 +112,6 @@ fn hydrate_boot_active_thread(
     snap.active_excluded_node_ids = excluded;
     snap.active_persistent_override = kv.persistent_override;
     snap.active_goal = ThreadGoal::decode_json(kv.goal_json.as_deref())?;
-    snap.active_nodes = nodes;
     snap.active_has_earlier_nodes = has_earlier;
     Ok(())
 }

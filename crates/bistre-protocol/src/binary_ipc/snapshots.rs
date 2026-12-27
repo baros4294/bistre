@@ -30,7 +30,7 @@ use super::snapshot_fields::{
 use super::{BinReader, BinWriter, decode_err};
 
 /// Binary wire format version for `encode_boot_snapshot_ui` and `encode_thread_snapshot_ui`.
-pub const SNAPSHOT_BIN_VERSION: u8 = 3;
+pub const SNAPSHOT_BIN_VERSION: u8 = 4;
 
 /// UI-projected `BootSnapshot` decoded from [`encode_boot_snapshot_ui`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -202,7 +202,6 @@ pub fn encode_boot_snapshot_ui(snap: &BootSnapshot) -> BistreResult<Vec<u8>> {
     w.write_opt_str(sidebar_tab)?;
     write_default_models(&mut w, &snap.default_models)?;
     w.write_opt_str(snap.active_thread_id.as_deref())?;
-    write_projected_nodes(&mut w, &snap.active_nodes)?;
     w.write_bool(snap.active_has_earlier_nodes);
     write_opt_i64(&mut w, snap.active_thread_spend_micros);
     write_steering_messages(&mut w, &snap.active_pending_steering)?;
@@ -215,6 +214,7 @@ pub fn encode_boot_snapshot_ui(snap: &BootSnapshot) -> BistreResult<Vec<u8>> {
         w.write_bytes(&proj_bytes)?;
     } else {
         w.write_u8(0);
+        write_projected_nodes(&mut w, &snap.active_nodes)?;
     }
     w.write_i64(snap.active_history_rev);
     write_strings(&mut w, &snap.active_pinned_node_ids)?;
@@ -250,16 +250,15 @@ pub fn decode_boot_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedBootSnapsh
     }
     let default_models = read_default_models(&mut r)?;
     let active_thread_id = r.read_opt_string()?;
-    let active_nodes = read_projected_nodes(&mut r)?;
     let active_has_earlier_nodes = r.read_bool()?;
     let active_thread_spend_micros = read_opt_i64(&mut r)?;
     let active_pending_steering = read_steering_messages(&mut r)?;
     let active_context_start_pin = r.read_opt_string()?;
     let active_checkpoints = read_checkpoints(&mut r)?;
     let active_draft = r.read_opt_string()?;
-    let active_render_projection = match r.read_u8()? {
-        0 => None,
-        1 => Some(decode_render_projection(r.read_bytes()?)?),
+    let (active_render_projection, active_nodes) = match r.read_u8()? {
+        0 => (None, read_projected_nodes(&mut r)?),
+        1 => (Some(decode_render_projection(r.read_bytes()?)?), Vec::new()),
         _ => return Err(decode_err()),
     };
     let active_history_rev = r.read_i64()?;
@@ -312,7 +311,6 @@ pub fn encode_thread_snapshot_ui(snap: &ThreadSnapshot) -> BistreResult<Vec<u8>>
     let mut w = BinWriter::new(&mut out);
     w.write_u8(SNAPSHOT_BIN_VERSION);
     w.write_str(&snap.thread_id)?;
-    write_projected_nodes(&mut w, &snap.nodes)?;
     w.write_bool(snap.has_earlier_nodes);
     write_opt_i64(&mut w, snap.thread_spend_micros);
     w.write_i64(snap.history_rev);
@@ -352,7 +350,6 @@ pub fn decode_thread_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedThreadSn
         return Err(decode_err());
     }
     let thread_id = r.read_string()?;
-    let nodes = read_projected_nodes(&mut r)?;
     let has_earlier_nodes = r.read_bool()?;
     let thread_spend_micros = read_opt_i64(&mut r)?;
     let history_rev = r.read_i64()?;
@@ -382,7 +379,7 @@ pub fn decode_thread_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedThreadSn
     r.finish()?;
     Ok(ProjectedThreadSnapshot {
         thread_id,
-        nodes,
+        nodes: Vec::new(),
         has_earlier_nodes,
         thread_spend_micros,
         history_rev,

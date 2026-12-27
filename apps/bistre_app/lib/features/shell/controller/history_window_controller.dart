@@ -43,9 +43,19 @@ class HistoryWindowController {
   }
 
   List<EngineThread> get filteredThreads {
+    final source = _ts.threads;
+    if (!_folio.isNativeShellHydrated) {
+      final q = _folio.prefs.sidebarFilterQuery.value.trim().toLowerCase();
+      if (q.isEmpty) return source;
+      return <EngineThread>[
+        for (final t in source)
+          if (t.title.toLowerCase().contains(q) ||
+              t.topic.toLowerCase().contains(q))
+            t,
+      ];
+    }
     _folio.ensureShellStateSynced();
     final ids = _folio.shellState.current.sidebar.filteredThreadIds;
-    final source = _ts.threads;
     if (ids.length == source.length) return source;
     if (_filteredThreadsMemo case (final s, final k, final list)
         when identical(s, source) && _sameStringList(k, ids)) {
@@ -57,9 +67,15 @@ class HistoryWindowController {
   }
 
   List<EngineThread> get pinnedThreads {
+    final source = _ts.threads;
+    if (!_folio.isNativeShellHydrated) {
+      return <EngineThread>[
+        for (final t in source)
+          if (t.isPinned) t,
+      ];
+    }
     _folio.ensureShellStateSynced();
     final ids = _folio.shellState.current.sidebar.pinnedThreadIds;
-    final source = _ts.threads;
     if (_pinnedThreadsMemo case (final s, final k, final list)
         when identical(s, source) && _sameStringList(k, ids)) {
       return list;
@@ -70,9 +86,17 @@ class HistoryWindowController {
   }
 
   List<EngineNode> get filteredPinnedNodes {
+    final pinned = _ts.pinnedNodes;
+    if (!_folio.isNativeShellHydrated) {
+      final q = _folio.prefs.sidebarFilterQuery.value.trim().toLowerCase();
+      if (q.isEmpty) return pinned;
+      return <EngineNode>[
+        for (final n in pinned)
+          if (n.content.toLowerCase().contains(q)) n,
+      ];
+    }
     _folio.ensureShellStateSynced();
     final ids = _folio.shellState.current.sidebar.filteredPinnedNodeIds;
-    final pinned = _ts.pinnedNodes;
     final srcSig = Object.hash(pinned.length, _ts.pinnedNodeIds.length);
     if (_filteredPinnedNodesMemo case (final s, final k, final list)
         when s == srcSig && _sameStringList(k, ids)) {

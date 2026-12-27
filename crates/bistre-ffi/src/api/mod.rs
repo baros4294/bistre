@@ -31,6 +31,18 @@ pub use display_frame::{
 #[cfg(test)]
 pub(crate) use projection::project_node_json;
 pub(crate) use projection::{needs_ui_projection, project_agent_run_json, project_ui_response};
+pub(crate) use shell_state::{
+    hydrate_shell_reducers_assistants, hydrate_shell_reducers_provider_upsert,
+    hydrate_shell_reducers_providers, hydrate_shell_reducers_runs, hydrate_shell_reducers_settings,
+    hydrate_shell_reducers_thread_remove, hydrate_shell_reducers_thread_upsert,
+    hydrate_shell_reducers_threads,
+};
+#[cfg(feature = "in-process-engine")]
+pub(crate) use shell_state::{hydrate_shell_reducers_boot, hydrate_shell_reducers_thread};
+#[cfg(all(any(windows, target_os = "linux"), not(feature = "desktop-in-process")))]
+pub(crate) use shell_state::{
+    hydrate_shell_reducers_projected_boot, hydrate_shell_reducers_projected_thread,
+};
 pub use shell_state::{
     shell_reducer_create, shell_reducer_destroy, shell_reducer_dispatch_bin,
     shell_reducer_snapshot_bin,

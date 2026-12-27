@@ -148,25 +148,34 @@ class ThreadStore extends ChangeNotifier {
   EngineRenderProjection? _loadedSpendFor;
   int _loadedSpendMicros = 0;
 
-  /// Sums loaded node spend directly from [renderProjection] without materializing
-  /// [_visibleNodesCache].
-  int computeLoadedNodesSpendMicros() {
-    final proj = renderProjection;
-    if (proj.rows.isEmpty) return 0;
-    if (identical(_loadedSpendFor, proj)) return _loadedSpendMicros;
+  static int _projectionSpendMicros(EngineRenderProjection proj) {
     var total = 0;
     for (final r in proj.rows) {
       if (r.kind != 'tool_activity_group' &&
           r.kind != 'streaming_turn' &&
           r.kind != 'branch_fold_banner') {
+        final turnCost = r.turn?.turnUsage?.totalCostMicros;
+        if (turnCost != null && turnCost > 0) {
+          total += turnCost;
+          continue;
+        }
         final raw = r.providerMetaJson;
         if (raw != null && raw.isNotEmpty) {
           total += NodeUsageMeta.tryParse(raw)?.costMicros ?? 0;
         }
       }
     }
+    return total;
+  }
+
+  /// Sums loaded node spend directly from [renderProjection] without materializing
+  /// [_visibleNodesCache].
+  int computeLoadedNodesSpendMicros() {
+    final proj = renderProjection;
+    if (proj.rows.isEmpty) return 0;
+    if (identical(_loadedSpendFor, proj)) return _loadedSpendMicros;
     _loadedSpendFor = proj;
-    return _loadedSpendMicros = total;
+    return _loadedSpendMicros = _projectionSpendMicros(proj);
   }
 
   /// Last visible committed node ID without materializing [_visibleNodesCache].
@@ -299,7 +308,7 @@ class ThreadStore extends ChangeNotifier {
       thread: thread,
       partialSpendMicros: _snapshotSpendMicros(
         snap.activeThreadSpendMicros,
-        snap.activeNodes,
+        effectiveProjection,
       ),
       pinnedContextNodeId: snap.activeContextStartPin,
       checkpoints: snap.activeCheckpoints,
@@ -379,13 +388,13 @@ class ThreadStore extends ChangeNotifier {
     renderProjectionKey = null;
   }
 
-  static int? _snapshotSpendMicros(int? explicitSpend, List<EngineNode> nodes) {
+  static int? _snapshotSpendMicros(
+    int? explicitSpend,
+    EngineRenderProjection? projection,
+  ) {
     if (explicitSpend != null) return explicitSpend;
-    if (nodes.isEmpty) return null;
-    var total = 0;
-    for (final n in nodes) {
-      total += n.usageMeta?.costMicros ?? 0;
-    }
+    if (projection == null || projection.rows.isEmpty) return null;
+    final total = _projectionSpendMicros(projection);
     return total > 0 ? total : null;
   }
 
@@ -395,7 +404,10 @@ class ThreadStore extends ChangeNotifier {
     EngineThreadSnapshot snap, {
     bool preserveBranchSelection = false,
   }) {
-    final spend = _snapshotSpendMicros(snap.threadSpendMicros, snap.nodes);
+    final spend = _snapshotSpendMicros(
+      snap.threadSpendMicros,
+      snap.renderProjection,
+    );
     if (preserveBranchSelection) {
       activeThread = thread;
       if (snap.renderProjection.threadId == thread.id) {

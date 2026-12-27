@@ -1,7 +1,8 @@
+import 'dart:typed_data' show Uint8List;
+
 import 'package:flutter/foundation.dart'
     show ValueListenable, ValueNotifier, immutable;
 
-import '../../../bridge/bistre_engine.dart';
 import '../../../bridge/shell_state.dart';
 import 'folio_controller_models.dart';
 
@@ -101,7 +102,20 @@ final class ShellStateAdapter {
   ValueListenable<ShellBannerState> get bannerSlice => _banner;
   ValueListenable<ShellChromeState> get chromeSlice => _chrome;
 
-  ShellStateDelta dispatch(Map<String, Object?> command) {
+  /// Pulls the latest Rust-hydrated snapshot into all changed slice notifiers.
+  void refresh() {
+    if (_disposed || !_reducer.isNativeAttached) return;
+    final next = _reducer.snapshot();
+    if (next.revision == _snapshot.value.revision) return;
+    _snapshot.value = next;
+    _header.value = ShellHeaderSlice.fromSnapshot(next);
+    _sidebar.value = next.sidebar;
+    _composer.value = next.composer;
+    _banner.value = next.banner;
+    _chrome.value = next.chrome;
+  }
+
+  ShellStateDelta dispatchBytes(Uint8List commandBytes) {
     if (_disposed) {
       return ShellStateDelta(
         revision: current.revision,
@@ -109,7 +123,7 @@ final class ShellStateAdapter {
         snapshot: current,
       );
     }
-    final delta = _reducer.dispatch(command);
+    final delta = _reducer.dispatch(commandBytes);
     _applyDelta(delta);
     return delta;
   }
@@ -146,141 +160,47 @@ final class ShellStateAdapter {
     }
   }
 
-  ShellStateDelta syncCatalog({
-    required List<EngineProvider> providers,
-    required List<EngineAssistant> assistants,
-    required DefaultModelsConfig defaultModels,
-    String? fallbackAssistantId,
-  }) => dispatch(<String, Object?>{
-    'cmd': 'sync_catalog',
-    'providers': <Map<String, Object?>>[
-      for (final p in providers)
-        <String, Object?>{
-          'id': p.id,
-          'default_model': p.defaultModel,
-          'is_enabled': p.isEnabled,
-          'is_ready': p.isReady,
-        },
-    ],
-    'assistants': <Map<String, Object?>>[
-      for (final a in assistants)
-        <String, Object?>{
-          'id': a.id,
-          'name': a.name,
-          'role_subtitle': a.roleSubtitle,
-          'badge_code': a.badgeCode,
-          'default_provider_id': a.defaultProviderId,
-          'default_model_id': a.defaultModelId,
-        },
-    ],
-    'default_models': <String, Object?>{
-      'global_provider_id': defaultModels.globalProviderId,
-      'global_model_id': defaultModels.globalModelId,
-    },
-    'fallback_assistant_id': fallbackAssistantId,
-  });
-
-  ShellStateDelta syncThreads({
-    required List<EngineThread> threads,
-    required String? activeThreadId,
-    List<EngineNode> pinnedNodes = const <EngineNode>[],
-    int? partialThreadSpendMicros,
-    int loadedNodesSpendMicros = 0,
-  }) => dispatch(<String, Object?>{
-    'cmd': 'sync_threads',
-    'threads': <Map<String, Object?>>[
-      for (final t in threads) _threadPayload(t),
-    ],
-    'active_thread_id': activeThreadId,
-    'pinned_nodes': <Map<String, Object?>>[
-      for (final n in pinnedNodes)
-        <String, Object?>{'id': n.id, 'content': n.content},
-    ],
-    'partial_thread_spend_micros': partialThreadSpendMicros,
-    'loaded_nodes_spend_micros': loadedNodesSpendMicros,
-  });
-
-  ShellStateDelta syncSettings({
-    required EngineSettings settings,
-    required bool systemIsDark,
-  }) => dispatch(<String, Object?>{
-    'cmd': 'sync_settings',
-    'settings': <String, Object?>{
-      'active_provider_id': settings.activeProviderId,
-      'active_model_id': settings.activeModelId,
-      'theme': settings.theme,
-      'accent_preset': settings.accentPreset,
-      'custom_accent_hex': settings.customAccentHex,
-      'reduce_motion_override': settings.reduceMotionOverride,
-      'send_on_enter': settings.sendOnEnter,
-      'show_token_metrics': settings.showTokenMetrics,
-      'sidebar_open': settings.sidebarOpen,
-      'mask_window_title': settings.maskWindowTitleAndNotifications,
-    },
-    'system_is_dark': systemIsDark,
-  });
-
-  ShellStateDelta syncRuns({
-    required List<EngineAgentRun> runs,
-    required Iterable<String> pendingStartThreadIds,
-    required Iterable<String> unreadDoneThreadIds,
-    required int pendingSteeringCount,
-    required bool eventStreamDisconnected,
-  }) => dispatch(<String, Object?>{
-    'cmd': 'sync_runs',
-    'runs': <Map<String, Object?>>[
-      for (final r in runs)
-        <String, Object?>{
-          'thread_id': r.threadId,
-          'is_active': r.isActive,
-          'is_subagent': r.parentRunId != null && r.parentRunId!.isNotEmpty,
-        },
-    ],
-    'pending_start_thread_ids': pendingStartThreadIds.toList(growable: false),
-    'unread_done_thread_ids': unreadDoneThreadIds.toList(growable: false),
-    'pending_steering_count': pendingSteeringCount,
-    'event_stream_disconnected': eventStreamDisconnected,
-  });
-
   ShellStateDelta setBootState(
     BootState bootState, {
     bool? safeMode,
     bool? lowMemoryMode,
-  }) => dispatch(<String, Object?>{
-    'cmd': 'set_boot_state',
-    'boot_state': switch (bootState) {
-      BootState.ready => 'ready',
-      BootState.failed => 'failed',
-      BootState.loading => 'loading',
-    },
-    'safe_mode': safeMode,
-    'low_memory_mode': lowMemoryMode,
-  });
+  }) => dispatchBytes(
+    ShellCommandBin.setBootState(
+      bootState: switch (bootState) {
+        BootState.ready => 'ready',
+        BootState.failed => 'failed',
+        BootState.loading => 'loading',
+      },
+      safeMode: safeMode,
+      lowMemoryMode: lowMemoryMode,
+    ),
+  );
 
   ShellStateDelta setCrashReport(String? report) =>
-      dispatch(<String, Object?>{'cmd': 'set_crash_report', 'report': report});
+      dispatchBytes(ShellCommandBin.setCrashReport(report));
 
   ShellStateDelta setSidebarFilter(String query) =>
-      dispatch(<String, Object?>{'cmd': 'set_sidebar_filter', 'query': query});
+      dispatchBytes(ShellCommandBin.setSidebarFilter(query));
 
-  ShellStateDelta setSidebarTab(SidebarTab tab) => dispatch(<String, Object?>{
-    'cmd': 'set_sidebar_tab',
-    'tab': tab == SidebarTab.assistant ? 'assistant' : 'chat',
-  });
+  ShellStateDelta setSidebarTab(SidebarTab tab) => dispatchBytes(
+    ShellCommandBin.setSidebarTab(
+      tab == SidebarTab.assistant ? 'assistant' : 'chat',
+    ),
+  );
 
   ShellStateDelta setSidebarOpen(bool open) =>
-      dispatch(<String, Object?>{'cmd': 'set_sidebar_open', 'open': open});
+      dispatchBytes(ShellCommandBin.setSidebarOpen(open));
 
   ShellStateDelta setActiveThread(String? threadId, {bool switching = false}) =>
-      dispatch(<String, Object?>{
-        'cmd': 'set_active_thread',
-        'thread_id': threadId,
-        'switching': switching,
-      });
+      dispatchBytes(
+        ShellCommandBin.setActiveThread(
+          threadId: threadId,
+          switching: switching,
+        ),
+      );
 
-  ShellStateDelta setSwitchingThread(bool switching) => dispatch(
-    <String, Object?>{'cmd': 'set_switching_thread', 'switching': switching},
-  );
+  ShellStateDelta setSwitchingThread(bool switching) =>
+      dispatchBytes(ShellCommandBin.setSwitchingThread(switching));
 
   ShellStateDelta setDiagnostic({
     required String scope,
@@ -288,39 +208,37 @@ final class ShellStateAdapter {
     required String rawError,
     String? explicitDetail,
     String? explicitReason,
-  }) => dispatch(<String, Object?>{
-    'cmd': 'set_diagnostic',
-    'scope': scope,
-    'thread_id': threadId,
-    'raw_error': rawError,
-    'explicit_detail': explicitDetail,
-    'explicit_reason': explicitReason,
-  });
+  }) => dispatchBytes(
+    ShellCommandBin.setDiagnostic(
+      scope: scope,
+      threadId: threadId,
+      rawError: rawError,
+      explicitDetail: explicitDetail,
+      explicitReason: explicitReason,
+    ),
+  );
 
   ShellStateDelta clearDiagnostic({required String scope, String? threadId}) =>
-      dispatch(<String, Object?>{
-        'cmd': 'clear_diagnostic',
-        'scope': scope,
-        'thread_id': threadId,
-      });
+      dispatchBytes(
+        ShellCommandBin.clearDiagnostic(scope: scope, threadId: threadId),
+      );
 
   ShellStateDelta setBackoff({
     required String threadId,
     int? retryAtMs,
     int? attempt,
     String? reasonDetail,
-  }) => dispatch(<String, Object?>{
-    'cmd': 'set_backoff',
-    'thread_id': threadId,
-    'retry_at_ms': retryAtMs,
-    'attempt': attempt,
-    'reason_detail': reasonDetail,
-  });
+  }) => dispatchBytes(
+    ShellCommandBin.setBackoff(
+      threadId: threadId,
+      retryAtMs: retryAtMs,
+      attempt: attempt,
+      reasonDetail: reasonDetail,
+    ),
+  );
 
-  ShellStateDelta clearBackoff(String threadId) => dispatch(<String, Object?>{
-    'cmd': 'clear_backoff',
-    'thread_id': threadId,
-  });
+  ShellStateDelta clearBackoff(String threadId) =>
+      dispatchBytes(ShellCommandBin.clearBackoff(threadId));
 
   ShellStateDelta setChromePanel({
     bool? settingsOpen,
@@ -333,19 +251,20 @@ final class ShellStateAdapter {
     bool? commandPaletteOpen,
     bool? pinnedPanelOpen,
     bool? rewindMenuOpen,
-  }) => dispatch(<String, Object?>{
-    'cmd': 'set_chrome_panel',
-    'settings_open': settingsOpen,
-    'settings_opened_explicitly': settingsOpenedExplicitly,
-    'settings_tab': settingsTab,
-    'workbench_open': workbenchOpen,
-    'workbench_tab': workbenchTab,
-    'search_panel_open': searchPanelOpen,
-    'global_search_open': globalSearchOpen,
-    'command_palette_open': commandPaletteOpen,
-    'pinned_panel_open': pinnedPanelOpen,
-    'rewind_menu_open': rewindMenuOpen,
-  });
+  }) => dispatchBytes(
+    ShellCommandBin.setChromePanel(
+      settingsOpen: settingsOpen,
+      settingsOpenedExplicitly: settingsOpenedExplicitly,
+      settingsTab: settingsTab,
+      workbenchOpen: workbenchOpen,
+      workbenchTab: workbenchTab,
+      searchPanelOpen: searchPanelOpen,
+      globalSearchOpen: globalSearchOpen,
+      commandPaletteOpen: commandPaletteOpen,
+      pinnedPanelOpen: pinnedPanelOpen,
+      rewindMenuOpen: rewindMenuOpen,
+    ),
+  );
 
   ShellStateDelta setModelCapabilities({
     required String providerId,
@@ -354,21 +273,19 @@ final class ShellStateAdapter {
     bool supportsVision = false,
     bool supportsTools = false,
     bool supportsThinking = false,
-  }) => dispatch(<String, Object?>{
-    'cmd': 'set_model_capabilities',
-    'capabilities': <String, Object?>{
-      'provider_id': providerId,
-      'model_id': modelId,
-      'context_limit': contextLimit,
-      'supports_vision': supportsVision,
-      'supports_tools': supportsTools,
-      'supports_thinking': supportsThinking,
-    },
-  });
-
-  ShellStateDelta clearThreadData(String threadId) => dispatch(
-    <String, Object?>{'cmd': 'clear_thread_data', 'thread_id': threadId},
+  }) => dispatchBytes(
+    ShellCommandBin.setModelCapabilities(
+      providerId: providerId,
+      modelId: modelId,
+      contextLimit: contextLimit,
+      supportsVision: supportsVision,
+      supportsTools: supportsTools,
+      supportsThinking: supportsThinking,
+    ),
   );
+
+  ShellStateDelta clearThreadData(String threadId) =>
+      dispatchBytes(ShellCommandBin.clearThreadData(threadId));
 
   void dispose() {
     if (_disposed) return;
@@ -381,17 +298,4 @@ final class ShellStateAdapter {
     _banner.dispose();
     _chrome.dispose();
   }
-
-  static Map<String, Object?> _threadPayload(EngineThread t) =>
-      <String, Object?>{
-        'id': t.id,
-        'title': t.title,
-        'topic': t.topic,
-        'mode': t.mode,
-        'is_pinned': t.isPinned,
-        'updated_at_ms': t.updatedAtMs,
-        'assistant_id': t.assistantId,
-        'provider_id_override': t.providerIdOverride ?? '',
-        'model_id_override': t.modelIdOverride ?? '',
-      };
 }
