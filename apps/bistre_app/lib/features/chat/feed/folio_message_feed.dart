@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -127,7 +128,13 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
                         thickness: 4,
                         child: SubagentActionsScope(
                           controller: ctrl,
-                          child: _buildFeedContent(context, l10n, ctrl),
+                          child: FolioSwitchTransition(
+                            transitionKey: ctrl.activeThread?.id ?? '__empty__',
+                            beginOpacity: 0.15,
+                            duration: BistreMotion.micro,
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                            child: _buildFeedContent(context, l10n, ctrl),
+                          ),
                         ),
                       ),
                     ),

@@ -17,7 +17,7 @@ import os
 import pathlib
 import re
 import subprocess
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, NamedTuple, Set
 
 try:
     import tomllib
@@ -321,29 +321,16 @@ def _cfg_matches_android(target_spec: str) -> bool:
     return result is not False
 
 
-_DESKTOP_ONLY_FEATURE_TOKENS = ("desktop", "daemon")
+ANDROID_ROOT_CRATE = "bistre-ffi"
+ANDROID_ROOT_FEATURES: tuple[str, ...] = ("in-process-engine",)
 
 
-def _is_desktop_only_optional_dep(manifest_data: Dict[str, Any], dep_key: str) -> bool:
-    features = manifest_data.get("features")
-    if not isinstance(features, dict):
-        return False
-    activating: List[str] = []
-    dep_prefix = f"{dep_key}/"
-    dep_explicit = f"dep:{dep_key}"
-    for feat_name, entries in features.items():
-        if feat_name == "default" or not isinstance(entries, list):
-            continue
-        if any(
-            isinstance(item, str)
-            and (item == dep_explicit or item == dep_key or item.startswith(dep_prefix))
-            for item in entries
-        ):
-            activating.append(feat_name)
-    return bool(activating) and all(
-        any(tok in name.lower() for tok in _DESKTOP_ONLY_FEATURE_TOKENS)
-        for name in activating
-    )
+class _WorkspaceDepEdge(NamedTuple):
+    dep_key: str
+    target_crate: str
+    optional: bool
+    default_features: bool
+    features: tuple[str, ...]
 
 
 def _iter_dep_tables(
@@ -375,36 +362,225 @@ def _iter_dep_tables(
     return tables
 
 
-def _extract_workspace_deps(
+def _spec_default_features(spec: Dict[str, Any], fallback: bool = True) -> bool:
+    if "default-features" in spec:
+        return bool(spec["default-features"])
+    if "default_features" in spec:
+        return bool(spec["default_features"])
+    return fallback
+
+
+def _spec_features(spec: Dict[str, Any]) -> List[str]:
+    raw = spec.get("features")
+    if not isinstance(raw, list):
+        return []
+    return [item for item in raw if isinstance(item, str) and item]
+
+
+def _extract_workspace_dep_edges(
     manifest_data: Dict[str, Any],
     ws_deps: Dict[str, Any],
     crate_names: Set[str],
     *,
     android_only: bool = False,
-) -> List[str]:
-    found: Set[str] = set()
+) -> List[_WorkspaceDepEdge]:
+    edges: List[_WorkspaceDepEdge] = []
     for table in _iter_dep_tables(manifest_data, android_only=android_only):
         for dep_key, dep_spec in table.items():
             if not isinstance(dep_spec, dict):
                 continue
-            if (
-                android_only
-                and dep_spec.get("optional") is True
-                and _is_desktop_only_optional_dep(manifest_data, dep_key)
-            ):
-                continue
             target_name: str | None = None
+            ws_spec: Dict[str, Any] | None = None
             if "path" in dep_spec:
                 pkg_override = dep_spec.get("package")
                 target_name = pkg_override if isinstance(pkg_override, str) else dep_key
             elif dep_spec.get("workspace") is True:
-                ws_spec = ws_deps.get(dep_key)
-                if isinstance(ws_spec, dict) and "path" in ws_spec:
-                    pkg_override = ws_spec.get("package")
+                raw_ws_spec = ws_deps.get(dep_key)
+                if isinstance(raw_ws_spec, dict) and "path" in raw_ws_spec:
+                    ws_spec = raw_ws_spec
+                    pkg_override = raw_ws_spec.get("package")
                     target_name = pkg_override if isinstance(pkg_override, str) else dep_key
-            if target_name and target_name in crate_names:
-                found.add(target_name)
-    return sorted(found)
+            if not target_name or target_name not in crate_names:
+                continue
+            ws_default = _spec_default_features(ws_spec) if ws_spec is not None else True
+            default_features = _spec_default_features(dep_spec, fallback=ws_default)
+            merged_features: List[str] = []
+            if ws_spec is not None:
+                merged_features.extend(_spec_features(ws_spec))
+            merged_features.extend(_spec_features(dep_spec))
+            edges.append(
+                _WorkspaceDepEdge(
+                    dep_key=dep_key,
+                    target_crate=target_name,
+                    optional=dep_spec.get("optional") is True,
+                    default_features=default_features,
+                    features=tuple(dict.fromkeys(merged_features)),
+                )
+            )
+    return edges
+
+
+def _extract_workspace_deps(
+    manifest_data: Dict[str, Any],
+    ws_deps: Dict[str, Any],
+    crate_names: Set[str],
+) -> List[str]:
+    return sorted(
+        {edge.target_crate for edge in _extract_workspace_dep_edges(manifest_data, ws_deps, crate_names)}
+    )
+
+
+def _parse_manifest_features(manifest_data: Dict[str, Any]) -> tuple[Dict[str, List[str]], Set[str]]:
+    raw_features = manifest_data.get("features")
+    if not isinstance(raw_features, dict):
+        return {}, set()
+    features_table: Dict[str, List[str]] = {}
+    explicit_dep_keys: Set[str] = set()
+    for feat_name, entries in raw_features.items():
+        if not isinstance(feat_name, str) or not isinstance(entries, list):
+            continue
+        cleaned = [item for item in entries if isinstance(item, str) and item]
+        features_table[feat_name] = cleaned
+        for item in cleaned:
+            if item.startswith("dep:"):
+                explicit_dep_keys.add(item[4:])
+    return features_table, explicit_dep_keys
+
+
+def _expand_crate_features(
+    features_table: Dict[str, List[str]],
+    optional_dep_keys: Set[str],
+    explicit_dep_keys: Set[str],
+    active_feats: Set[str],
+    active_opt_deps: Set[str],
+    strong_dep_feats: Dict[str, Set[str]],
+    weak_dep_feats: Dict[str, Set[str]],
+) -> bool:
+    changed = False
+    for feat in list(active_feats):
+        entries = features_table.get(feat)
+        if entries is None:
+            if feat in optional_dep_keys and feat not in explicit_dep_keys and feat not in active_opt_deps:
+                active_opt_deps.add(feat)
+                changed = True
+            continue
+        for item in entries:
+            if item.startswith("dep:"):
+                dk = item[4:]
+                if dk not in active_opt_deps:
+                    active_opt_deps.add(dk)
+                    changed = True
+            elif "?/" in item:
+                dk, sub = item.split("?/", 1)
+                bucket = weak_dep_feats.setdefault(dk, set())
+                if sub not in bucket:
+                    bucket.add(sub)
+                    changed = True
+            elif "/" in item:
+                dk, sub = item.split("/", 1)
+                if dk not in active_opt_deps:
+                    active_opt_deps.add(dk)
+                    changed = True
+                bucket = strong_dep_feats.setdefault(dk, set())
+                if sub not in bucket:
+                    bucket.add(sub)
+                    changed = True
+            elif item in features_table:
+                if item not in active_feats:
+                    active_feats.add(item)
+                    changed = True
+            elif item in optional_dep_keys and item not in explicit_dep_keys:
+                if item not in active_opt_deps:
+                    active_opt_deps.add(item)
+                    changed = True
+    return changed
+
+
+def _resolve_android_workspace_deps(
+    crate_manifests: Dict[str, tuple[Dict[str, Any], str]],
+    ws_deps: Dict[str, Any],
+    *,
+    root_crate: str = ANDROID_ROOT_CRATE,
+    root_features: tuple[str, ...] = ANDROID_ROOT_FEATURES,
+) -> Dict[str, List[str]]:
+    crate_names = set(crate_manifests.keys())
+    android_edges: Dict[str, List[_WorkspaceDepEdge]] = {}
+    features_tables: Dict[str, Dict[str, List[str]]] = {}
+    explicit_dep_keys: Dict[str, Set[str]] = {}
+    optional_dep_keys: Dict[str, Set[str]] = {}
+
+    for cname, (manifest_data, _) in crate_manifests.items():
+        edges = _extract_workspace_dep_edges(manifest_data, ws_deps, crate_names, android_only=True)
+        android_edges[cname] = edges
+        ftable, explicit_keys = _parse_manifest_features(manifest_data)
+        features_tables[cname] = ftable
+        explicit_dep_keys[cname] = explicit_keys
+        optional_dep_keys[cname] = {edge.dep_key for edge in edges if edge.optional}
+
+    reachable: Set[str] = set()
+    active_feats: Dict[str, Set[str]] = {cname: set() for cname in crate_names}
+    active_opt_deps: Dict[str, Set[str]] = {cname: set() for cname in crate_names}
+    strong_dep_feats: Dict[str, Dict[str, Set[str]]] = {cname: {} for cname in crate_names}
+    weak_dep_feats: Dict[str, Dict[str, Set[str]]] = {cname: {} for cname in crate_names}
+
+    if root_crate in crate_names:
+        reachable.add(root_crate)
+        if "default" in features_tables[root_crate]:
+            active_feats[root_crate].add("default")
+        active_feats[root_crate].update(root_features)
+
+    changed = True
+    while changed:
+        changed = False
+        for cname in list(reachable):
+            if _expand_crate_features(
+                features_tables[cname],
+                optional_dep_keys[cname],
+                explicit_dep_keys[cname],
+                active_feats[cname],
+                active_opt_deps[cname],
+                strong_dep_feats[cname],
+                weak_dep_feats[cname],
+            ):
+                changed = True
+            for edge in android_edges[cname]:
+                if edge.optional and edge.dep_key not in active_opt_deps[cname]:
+                    continue
+                target = edge.target_crate
+                if target not in reachable:
+                    reachable.add(target)
+                    changed = True
+                target_feats = active_feats[target]
+                if edge.default_features and "default" in features_tables[target] and "default" not in target_feats:
+                    target_feats.add("default")
+                    changed = True
+                for feat in edge.features:
+                    if feat not in target_feats:
+                        target_feats.add(feat)
+                        changed = True
+                for feat in strong_dep_feats[cname].get(edge.dep_key, ()):
+                    if feat not in target_feats:
+                        target_feats.add(feat)
+                        changed = True
+                for feat in weak_dep_feats[cname].get(edge.dep_key, ()):
+                    if feat not in target_feats:
+                        target_feats.add(feat)
+                        changed = True
+
+    return {
+        cname: (
+            sorted(
+                {
+                    edge.target_crate
+                    for edge in android_edges[cname]
+                    if not edge.optional or edge.dep_key in active_opt_deps[cname]
+                }
+            )
+            if cname in reachable
+            else []
+        )
+        for cname in crate_names
+    }
 
 
 def discover_workspace_crates(repo_root: pathlib.Path) -> Dict[str, Dict[str, Any]]:
@@ -460,13 +636,12 @@ def discover_workspace_crates(repo_root: pathlib.Path) -> Dict[str, Dict[str, An
         return DEFAULT_RUST_CRATES
 
     crate_names = set(crate_manifests.keys())
+    android_workspace_deps = _resolve_android_workspace_deps(crate_manifests, ws_deps_table)
     return {
         name: {
             "rel_dir": rel_dir,
             "workspace_deps": _extract_workspace_deps(member_data, ws_deps_table, crate_names),
-            "android_workspace_deps": _extract_workspace_deps(
-                member_data, ws_deps_table, crate_names, android_only=True
-            ),
+            "android_workspace_deps": android_workspace_deps[name],
         }
         for name, (member_data, rel_dir) in sorted(crate_manifests.items())
     }
