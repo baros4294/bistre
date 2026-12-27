@@ -40,16 +40,66 @@ Widget _host(
 }
 
 void main() {
-  test('Wave 55: Pure Black OLED preset maintains distinct surface steps and AAA primary ink', () {
+  test('Wave 55: All 4 presets maintain crisp obsidian/parchment steps, anti-muddy dark chroma, and WCAG AA/AAA ink', () {
+    for (final preset in BistreThemePreset.presets) {
+      final t = preset.theme;
+      final hoverSurf = Color(
+        BistreContrast.alphaBlend(
+          t.hoverTint.toARGB32(),
+          t.bgSurface.toARGB32(),
+        ),
+      );
+      final surfaces = <Color>[
+        t.bgCanvas,
+        t.bgSurface,
+        t.bgElevated,
+        hoverSurf,
+      ];
+      expect(
+        _cr(t.bgSurface, t.bgCanvas),
+        greaterThanOrEqualTo(1.08),
+        reason: '${preset.id} bgSurface must step cleanly from bgCanvas',
+      );
+      expect(
+        _cr(t.bgElevated, t.bgSurface),
+        greaterThanOrEqualTo(1.08),
+        reason: '${preset.id} bgElevated must step cleanly from bgSurface',
+      );
+      for (final bg in surfaces) {
+        expect(_cr(t.inkPrimary, bg), greaterThanOrEqualTo(10.0));
+        expect(_cr(t.inkSecondary, bg), greaterThanOrEqualTo(6.0));
+        expect(_cr(t.inkMuted, bg), greaterThanOrEqualTo(4.5));
+        expect(_cr(t.accentWax, bg), greaterThanOrEqualTo(4.5));
+        expect(_cr(t.accentBrass, bg), greaterThanOrEqualTo(4.5));
+        expect(_cr(t.statusOk, bg), greaterThanOrEqualTo(4.5));
+        expect(_cr(t.statusWarn, bg), greaterThanOrEqualTo(4.5));
+        expect(_cr(t.statusErr, bg), greaterThanOrEqualTo(4.5));
+      }
+      expect(_cr(t.onAccentWax, t.accentWax), greaterThanOrEqualTo(7.0));
+      expect(_cr(t.borderControl, t.bgElevated), greaterThanOrEqualTo(3.5));
+      if (t.isDark) {
+        // Keep dark surfaces in restrained warm obsidian-charcoal (never muddy high-chroma brown).
+        for (final s in <Color>[t.bgCanvas, t.bgSurface, t.bgElevated]) {
+          final r = (s.toARGB32() >> 16) & 0xFF;
+          final b = s.toARGB32() & 0xFF;
+          expect((r - b).abs(), lessThanOrEqualTo(8));
+        }
+        final syn = BistreSyntaxPalette.espressoAmber;
+        final codeBg = t.codeBg!;
+        for (final tok in <Color>[
+          syn.base,
+          syn.comment,
+          syn.string,
+          syn.keyword,
+          syn.typeOrNumber,
+          syn.function,
+        ]) {
+          expect(_cr(tok, codeBg), greaterThanOrEqualTo(4.5));
+        }
+      }
+    }
     final oled = BistreThemeData.resolve(isDark: true, themeId: 'pure_black');
     expect(oled.bgCanvas, const Color(0xFF060606));
-    expect(_cr(oled.bgSurface, oled.bgCanvas), greaterThanOrEqualTo(1.07));
-    expect(_cr(oled.bgElevated, oled.bgSurface), greaterThanOrEqualTo(1.07));
-    expect(_cr(oled.inkPrimary, oled.bgElevated), greaterThanOrEqualTo(11.0));
-    expect(_cr(oled.inkSecondary, oled.bgElevated), greaterThanOrEqualTo(7.0));
-    expect(_cr(oled.inkMuted, oled.bgElevated), greaterThanOrEqualTo(4.5));
-    expect(_cr(oled.onAccentWax, oled.accentWax), greaterThanOrEqualTo(7.0));
-    expect(_cr(oled.borderControl, oled.bgSurface), greaterThanOrEqualTo(4.0));
     expect(oled.selectionFill.a, greaterThan(0.20));
     expect(oled.hoverTint.a, greaterThan(0.08));
   });

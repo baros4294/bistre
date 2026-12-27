@@ -20,23 +20,23 @@ Bistre's visual identity is a bespoke editorial atelier sheet, not a generic Saa
 
 Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreThemePreset.presets` (`Warm Sepia`, `Deep Sepia`, `Warm Dark`, `Pure Black`). Surface separation uses 1px translucent hairline borders and stepped warm tonal layers (`bgCanvas` -> `bgSurface` -> `bgElevated`).
 
-- `bgCanvas`: Warm Sepia `#F6EFE2`, Warm Dark `#19120D` - Primary reading sheet / app backdrop
-- `bgSurface`: Warm Sepia `#EFE3CF`, Warm Dark `#231912` - Sidebar, message container, code frame
-- `bgElevated`: Warm Sepia `#FFFDF8`, Warm Dark `#2E2118` - Composer sheet (`QuillInput`), popovers, overlays
-- `inkPrimary`: Warm Sepia `#24160E`, Warm Dark `#F2E6D3` - Primary reading prose and headings
-- `inkSecondary`: Warm Sepia `#594030`, Warm Dark `#C9B69E` - Secondary labels, speaker names, subtle prose
-- `inkMuted`: Warm Sepia `#674D3C`, Warm Dark `#B5A087` - Timestamps, token counts, hints
-- `accentWax`: Warm Sepia `#7C4300`, Warm Dark `#E5A44D` - Default primary CTA and emphasis
-- `onAccentWax`: Warm Sepia `#FFFDF8`, Warm Dark `#19120D` - High-contrast ink atop `accentWax` fills
-- `accentBrass`: Warm Sepia `#7E4B10`, Warm Dark `#F0BE73` - Focus rings, active tabs, interactive highlights
-- `statusOk`: Warm Sepia `#235739`, Warm Dark `#74B88E` - Verified status (paired with icon + text)
-- `statusWarn`: Warm Sepia `#7A4809`, Warm Dark `#E6A856` - Budget warning, degraded fallback
-- `statusErr`: Warm Sepia `#942316`, Warm Dark `#F07D6D` - Hard block, signature failure, storage error
-- `borderHairline`: Warm Sepia `#6B4B32` @ 18%, Warm Dark `#E8D7BC` @ 16% - 1px translucent ink dividers and outlines
-- `borderControl`: Warm Sepia `#836F5B`, Warm Dark `#887663` - Interactive control outlines (>= 3.0:1)
-- `selectionFill`: Warm Sepia `#DA8F3D` @ 26%, Warm Dark `#E8A955` @ 28% - Text selection highlight
-- `hoverTint`: Warm Sepia `#6B4B32` @ 8%, Warm Dark `#E8D7BC` @ 8% - Subtle hover highlight on rows and buttons
-- `scrim`: Warm Sepia `#24160E` @ 32%, Warm Dark `#0D0906` @ 56% - Modal backdrop and mobile drawer scrim
+- `bgCanvas`: Warm Sepia `#F6EFE2`, Warm Dark `#161514` - Primary reading sheet / app backdrop
+- `bgSurface`: Warm Sepia `#EFE3CF`, Warm Dark `#1E1D1B` - Sidebar, message container, code frame
+- `bgElevated`: Warm Sepia `#FFFDF8`, Warm Dark `#272522` - Composer sheet (`QuillInput`), popovers, overlays
+- `inkPrimary`: Warm Sepia `#24160E`, Warm Dark `#EFECE7` - Primary reading prose and headings
+- `inkSecondary`: Warm Sepia `#594030`, Warm Dark `#BDB6AC` - Secondary labels, speaker names, subtle prose
+- `inkMuted`: Warm Sepia `#674D3C`, Warm Dark `#9E968B` - Timestamps, token counts, hints
+- `accentWax`: Warm Sepia `#7C4300`, Warm Dark `#DE9151` - Default primary CTA and emphasis
+- `onAccentWax`: Warm Sepia `#FFFDF8`, Warm Dark `#161514` - High-contrast ink atop `accentWax` fills
+- `accentBrass`: Warm Sepia `#7E4B10`, Warm Dark `#E5AF65` - Focus rings, active tabs, interactive highlights
+- `statusOk`: Warm Sepia `#235739`, Warm Dark `#6EC291` - Verified status (paired with icon + text)
+- `statusWarn`: Warm Sepia `#7A4809`, Warm Dark `#E5A952` - Budget warning, degraded fallback
+- `statusErr`: Warm Sepia `#942316`, Warm Dark `#EC786A` - Hard block, signature failure, storage error
+- `borderHairline`: Warm Sepia `#6B4B32` @ 18%, Warm Dark `#EFECE7` @ 14% - 1px translucent ink dividers and outlines
+- `borderControl`: Warm Sepia `#836F5B`, Warm Dark `#837C73` - Interactive control outlines (>= 3.0:1)
+- `selectionFill`: Warm Sepia `#DA8F3D` @ 26%, Warm Dark `#E5AF65` @ 24% - Text selection highlight
+- `hoverTint`: Warm Sepia `#6B4B32` @ 8%, Warm Dark `#EFECE7` @ 8% - Subtle hover highlight on rows and buttons
+- `scrim`: Warm Sepia `#24160E` @ 32%, Warm Dark `#0A0908` @ 60% - Modal backdrop and mobile drawer scrim
 
 `readableInk` enforces `>= 4.5:1` WCAG AA contrast for muted, accent, and status inks across all four reading surfaces (`bgCanvas`, `bgSurface`, `bgElevated`, and `hoverTint`).
 

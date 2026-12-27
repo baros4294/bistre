@@ -107,11 +107,11 @@ class BistreAccentOption {
 
   static final List<BistreAccentOption> presets =
       List<BistreAccentOption>.unmodifiable(<BistreAccentOption>[
-        BistreAccentOption._p('wax', 'FF8B281A,FF6F3F0D,FFE8725F,FFE8A955'),
-        BistreAccentOption._p('brass', 'FF6F3F0D,FF683B0B,FFE5A44D,FFF0BE73'),
-        BistreAccentOption._p('pine', 'FF1C4E35,FF1F5339,FF6BC295,FF85D1A8'),
-        BistreAccentOption._p('cobalt', 'FF1F4275,FF21467B,FF77A8E8,FF93BCEF'),
-        BistreAccentOption._p('plum', 'FF632D57,FF68305B,FFD68CC5,FFE3A6D5'),
+        BistreAccentOption._p('wax', 'FF8B281A,FF6F3F0D,FFE06E5B,FFE5AF65'),
+        BistreAccentOption._p('brass', 'FF6F3F0D,FF683B0B,FFDE9151,FFE5AF65'),
+        BistreAccentOption._p('pine', 'FF1C4E35,FF1F5339,FF6EC291,FF88D1A6'),
+        BistreAccentOption._p('cobalt', 'FF1F4275,FF21467B,FF76A7E6,FF92BBEE'),
+        BistreAccentOption._p('plum', 'FF632D57,FF68305B,FFD48BC3,FFE1A4D3'),
       ]);
 
   static BistreAccentOption byId(String id) =>
@@ -357,7 +357,7 @@ class BistreThemeData {
 
     final scrim = customCanvas != null
         ? (effectiveDark
-              ? const Color(0x8F0D0906)
+              ? const Color(0x990A0908)
               : inkPrimary.withValues(alpha: 0.32))
         : base.scrim;
     final windowBorder = customCanvas != null
@@ -386,8 +386,8 @@ class BistreThemeData {
       borderControl: tok(solved?.borderControl, rawBorderControl),
       selectionFill: accentBrass.withValues(
         alpha: highContrast
-            ? (effectiveDark ? 0.34 : 0.26)
-            : (effectiveDark ? 0.28 : 0.22),
+            ? (effectiveDark ? 0.32 : 0.26)
+            : (effectiveDark ? 0.24 : 0.22),
       ),
       hoverTint: solved != null
           ? Color(solved.hoverTint)
@@ -460,25 +460,25 @@ class BistreThemeData {
 
   static const BistreThemeData warmDark = BistreThemeData(
     isDark: true,
-    bgCanvas: Color(0xFF19120D),
-    bgSurface: Color(0xFF231912),
-    bgElevated: Color(0xFF2E2118),
-    inkPrimary: Color(0xFFF2E6D3),
-    inkSecondary: Color(0xFFC9B69E),
-    inkMuted: Color(0xFFB5A087),
-    accentWax: Color(0xFFE5A44D),
-    onAccentWax: Color(0xFF19120D),
-    accentBrass: Color(0xFFF0BE73),
-    statusOk: Color(0xFF74B88E),
-    statusWarn: Color(0xFFE6A856),
-    statusErr: Color(0xFFF07D6D),
-    borderHairline: Color(0x29E8D7BC),
-    borderControl: Color(0xFF887663),
-    selectionFill: Color(0x47E8A955),
-    hoverTint: Color(0x14E8D7BC),
-    scrim: Color(0x8F0D0906),
-    windowBorder: Color(0xFF3D2F24),
-    codeBg: Color(0xFF201914),
+    bgCanvas: Color(0xFF161514),
+    bgSurface: Color(0xFF1E1D1B),
+    bgElevated: Color(0xFF272522),
+    inkPrimary: Color(0xFFEFECE7),
+    inkSecondary: Color(0xFFBDB6AC),
+    inkMuted: Color(0xFF9E968B),
+    accentWax: Color(0xFFDE9151),
+    onAccentWax: Color(0xFF161514),
+    accentBrass: Color(0xFFE5AF65),
+    statusOk: Color(0xFF6EC291),
+    statusWarn: Color(0xFFE5A952),
+    statusErr: Color(0xFFEC786A),
+    borderHairline: Color(0x24EFECE7),
+    borderControl: Color(0xFF837C73),
+    selectionFill: Color(0x3DE5AF65),
+    hoverTint: Color(0x14EFECE7),
+    scrim: Color(0x990A0908),
+    windowBorder: Color(0xFF34312D),
+    codeBg: Color(0xFF1B1A18),
   );
 
   /// Canonical distinct color for a context breakdown segment (`messages`, `system_prompt`, ...).
@@ -550,13 +550,13 @@ class BistreThemePreset {
         _p(
           'deep_sepia',
           false,
-          'FFEADBC0,FFDECBA8,FFFAF2E4,FF1F160F,FF4B3828,FF564332,FF7C2D1A,FFFFFDF8,FF64400C,FF1F4B31,FF6B3D08,FF8A1E12,33523F2E,FF715D47,3D9E6B24,141F160F,521F160F,FFC4AE88,FFDFD1B7',
+          'FFEFE2CA,FFE4D3B5,FFFBF4E7,FF21160F,FF4E3929,FF5C4635,FF7D2D1B,FFFFFDF8,FF6A420E,FF1F5134,FF704108,FF8E1F13,30523D2B,FF75604A,3DA87028,1421160F,5221160F,FFCBB795,FFE6D7BC',
         ),
         const BistreThemePreset(id: 'night', theme: BistreThemeData.warmDark),
         _p(
           'pure_black',
           true,
-          'FF060606,FF141210,FF1E1B17,FFECE5D8,FFC2B49F,FFA89A86,FFE09252,FF060606,FFDDB064,FF74B88E,FFE4AA56,FFF07968,38E5DDD0,FF8A7F70,52D48448,1CE5DDD0,A6000000,FF332D26,FF11100F',
+          'FF060606,FF131211,FF1D1C1A,FFF2EFEA,FFC2BBB0,FF9F988D,FFE09454,FF060606,FFE7B36A,FF6EC291,FFE5A952,FFEC786A,2EF2EFEA,FF857E75,42E7B36A,1AF2EFEA,AD000000,FF2D2B28,FF0F0E0D',
         ),
       ]);
 
@@ -636,7 +636,7 @@ class BistreSyntaxPalette {
   );
   static final BistreSyntaxPalette espressoAmber = BistreSyntaxPalette._p(
     'espresso_amber',
-    'FF1E1915,FFEDE4D4,FFA39583,FF82C99A,FFEC8B60,FFE4BA62,FF8AB4E8',
+    'FF1B1A18,FFEDEAE4,FF9A9288,FF7CC896,FFE8875E,FFE4B762,FF88B5EA',
   );
   static final BistreSyntaxPalette slateDark = BistreSyntaxPalette._p(
     'slate_dark',

@@ -83,7 +83,7 @@ abstract final class BistreContrast {
   /// Picks high-contrast ink on filled accent pills (`>= minRatio`), preferring warm ivory/ink.
   static int bestOnFill(int bgArgb, {double minRatio = 4.5}) {
     const warmIvory = 0xFFFFFDF8;
-    const warmInk = 0xFF19120D;
+    const warmInk = 0xFF161514;
     const white = 0xFFFFFFFF;
     const black = 0xFF000000;
     final lightRatio = contrastRatio(warmIvory, bgArgb);
