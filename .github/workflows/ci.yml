@@ -2250,7 +2250,7 @@ jobs:
         with:
           path: target/release/bistre-tool.exe
           key: bistre-tool-win-bin-v1-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
-      - name: Enforce Spec 11 desktop budgets and run profile perf & platform tests
+      - name: Enforce desktop size/perf budgets and run profile perf & platform tests
         shell: bash
         env:
           RUNNER_OS_NAME: ${{ runner.os }}

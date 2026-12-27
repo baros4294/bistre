@@ -2816,6 +2816,8 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
     );
 
     for path in [
+        "README.md",
+        "CONTRIBUTING.md",
         "SOUL.md",
         "AGENTS.md",
         "docs/ARCHITECTURE.md",
@@ -2850,8 +2852,6 @@ fn text_checks_bans_vague_approximation_phrasing_and_em_dashes_in_docs() {
     }
 
     for out_of_scope in [
-        "README.md",
-        "CONTRIBUTING.md",
         "crates/bistre-core/src/lib.rs",
         "apps/bistre_app/lib/main.dart",
     ] {
@@ -5079,4 +5079,212 @@ fn doc_checks_validate_assemble_demo_mp4_cli_flags() -> Result<(), String> {
         "valid flags and unrelated cargo --locked must not trigger doc-cli-flag: {cli_findings:?}"
     );
     Ok(())
+}
+
+#[test]
+fn unified_doc_scope_flags_root_doc_and_template_marketing_slop() {
+    let hype = "Supercharge your workflow with seamless AI-powered tooling.\n";
+    for path in [
+        "README.md",
+        "CONTRIBUTING.md",
+        "AGENTS.md",
+        "SOUL.md",
+        "docs/ARCHITECTURE.md",
+        ".agents/skills/plan/SKILL.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(path, hype, &mut findings);
+        assert!(
+            findings.iter().any(|f| f.rule == "no-ai-marketing-slop"),
+            "expected no-ai-marketing-slop in {path}, got: {findings:?}"
+        );
+    }
+
+    let mut non_doc = Vec::new();
+    crate::text_checks::scan_text_file("CHANGELOG.md", hype, &mut non_doc);
+    assert!(
+        !non_doc.iter().any(|f| f.rule == "no-ai-marketing-slop"),
+        "CHANGELOG.md should not be in scoped doc marketing guard: {non_doc:?}"
+    );
+}
+
+#[test]
+fn temporal_label_guard_flags_docs_and_exempts_technical_terms_and_code() {
+    let bad_doc = concat!(
+        "AudioWaveformScrubber and VoiceAcousticWaveform with phase-timestamp telemetry.\n",
+        "Wave 67 flattened settings and Phase 2 updated the drawer.\n",
+        "Sprint 14 shipped telemetry.\n",
+    );
+    for path in [
+        "README.md",
+        "docs/UI_DESIGN.md",
+        "AGENTS.md",
+        ".agents/skills/plan/SKILL.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(path, bad_doc, &mut findings);
+        let temporal: Vec<(usize, &str)> = findings
+            .iter()
+            .filter(|f| f.rule == "doc-temporal-label")
+            .map(|f| (f.line, f.message.as_str()))
+            .collect();
+        assert_eq!(
+            temporal.len(),
+            3,
+            "expected 3 doc-temporal-label findings in {path}, got: {temporal:?}"
+        );
+        assert!(
+            !temporal.iter().any(|(line, _)| *line == 1),
+            "technical waveform/phase terms on line 1 must not trigger: {temporal:?}"
+        );
+    }
+
+    let mut code_findings = Vec::new();
+    crate::text_checks::scan_text_file(
+        "crates/bistre-core/src/lib.rs",
+        bad_doc,
+        &mut code_findings,
+    );
+    assert!(
+        !code_findings.iter().any(|f| f.rule == "doc-temporal-label"),
+        "code files must not trigger doc-temporal-label: {code_findings:?}"
+    );
+}
+
+#[test]
+fn doc_checks_validate_bistre_tool_subcommands_against_live_cli() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_tool_subcmd_test")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(
+        &root.join("docs/CI_AND_RELEASE.md"),
+        concat!(
+            "# CI\n",
+            "Run `bistre-tool check --with-fmt` and `./target/release/bistre-tool ffi-isolation`.\n",
+            "Stale: `bistre-tool bogus-cmd`.\n",
+            "```bash\n",
+            "./target/release/bistre-tool ghost-check\n",
+            "bistre-tool --help\n",
+            "```\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    let sub_findings: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "doc-bistre-tool-subcommand")
+        .collect();
+    assert_eq!(
+        sub_findings.len(),
+        2,
+        "expected 2 doc-bistre-tool-subcommand findings, got: {sub_findings:?}"
+    );
+    assert!(
+        sub_findings
+            .iter()
+            .any(|f| f.line == 3 && f.message.contains("bogus-cmd"))
+    );
+    assert!(
+        sub_findings
+            .iter()
+            .any(|f| f.line == 5 && f.message.contains("ghost-check"))
+    );
+
+    let main_rs = include_str!("main.rs");
+    for &sub in crate::CLI_SUBCOMMANDS {
+        let needle = format!("\"{sub}\"");
+        assert!(
+            main_rs.contains(&needle),
+            "CLI_SUBCOMMANDS entry `{sub}` missing from main.rs"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn readme_toolchain_parity_flags_mismatched_rust_flutter_and_ndk() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_readme_toolchain_parity")?;
+    std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(
+        &root.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.100.0\"\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/ci.yml"),
+        concat!(
+            "env:\n",
+            "  RUST_VERSION: \"1.100.0\"\n",
+            "  FLUTTER_VERSION: \"3.50.1\"\n",
+            "  ANDROID_NDK_VERSION: \"30.0.16248370\"\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("README.md"),
+        "Prerequisites: Rust `1.100.0`, Flutter `3.50.1`, Android NDK `30.0.16248370`.\n",
+    )?;
+
+    let mut clean = Vec::new();
+    crate::version_surfaces::check_readme_toolchain_parity(&root, &mut clean);
+    assert!(clean.is_empty(), "expected clean parity, got: {clean:?}");
+
+    crate::io_util::write_string(
+        &root.join("README.md"),
+        "Prerequisites: Rust `1.99.0`, Flutter `3.49.0`, Android NDK `29.0.0`.\n",
+    )?;
+    let mut drifted = Vec::new();
+    crate::version_surfaces::check_readme_toolchain_parity(&root, &mut drifted);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        drifted.len(),
+        3,
+        "expected 3 readme-toolchain-sync findings, got: {drifted:?}"
+    );
+    assert!(drifted.iter().all(|f| f.rule == "readme-toolchain-sync"));
+    assert!(drifted.iter().any(|f| f.message.contains("Rust")));
+    assert!(drifted.iter().any(|f| f.message.contains("Flutter")));
+    assert!(drifted.iter().any(|f| f.message.contains("Android NDK")));
+    Ok(())
+}
+
+#[test]
+fn mp4_ffmpeg_spec_duplication_is_blocked_outside_canonical_ui_design_section() {
+    let ffmpeg_line = "Encode with `-c:v libx264 -profile:v high -level:v 4.2 -pix_fmt yuv420p -color_range pc -movflags +faststart`.\n";
+
+    let canonical_doc = format!(
+        "# UI Design\n\n## Motion\nSee MP4 Walkthrough Verification.\n\n## MP4 Walkthrough Verification\n- {ffmpeg_line}"
+    );
+    let mut ok = Vec::new();
+    crate::text_checks::scan_text_file("docs/UI_DESIGN.md", &canonical_doc, &mut ok);
+    assert!(
+        !ok.iter().any(|f| f.rule == "doc-duplicate-mp4-spec"),
+        "canonical MP4 section must be allowed: {ok:?}"
+    );
+
+    let wrong_section = format!("# UI Design\n\n## Chat Layout\n- {ffmpeg_line}");
+    let mut ui_dup = Vec::new();
+    crate::text_checks::scan_text_file("docs/UI_DESIGN.md", &wrong_section, &mut ui_dup);
+    assert!(
+        ui_dup.iter().any(|f| f.rule == "doc-duplicate-mp4-spec"),
+        "ffmpeg block outside canonical section in UI_DESIGN.md must fail: {ui_dup:?}"
+    );
+
+    for other in [
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "docs/CI_AND_RELEASE.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        ".agents/skills/plan/SKILL.md",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(other, ffmpeg_line, &mut findings);
+        assert!(
+            findings.iter().any(|f| f.rule == "doc-duplicate-mp4-spec"),
+            "duplicated ffmpeg block in {other} must fail: {findings:?}"
+        );
+    }
 }
