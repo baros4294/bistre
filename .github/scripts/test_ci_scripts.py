@@ -4765,6 +4765,14 @@ class InstallRustScriptTests(unittest.TestCase):
         self.assertIn('if [ "$CURRENT_REF" != "refs/heads/main" ]', wf_text)
         self.assertIn("BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none test/demo_capture.dart", wf_text)
         self.assertIn("python3 tools/assemble_demo_mp4.py --all", wf_text)
+        self.assertIn(
+            'cp apps/bistre_app/build/demo_mp4/bistre-demo-desktop.png "${stage_dir}/demos/bistre-demo-desktop.png"',
+            wf_text,
+        )
+        self.assertIn(
+            'cp apps/bistre_app/build/demo_mp4/bistre-demo-mobile.png "${stage_dir}/demos/bistre-demo-mobile.png"',
+            wf_text,
+        )
         self.assertIn('git -C "$tmp_repo" push --force "$origin_url" "HEAD:refs/heads/assets"', wf_text)
         self._assert_ffi_and_flutter_cache_invariants("publish-demo-assets.yml", wf_text)
         for retired in (
@@ -4774,6 +4782,8 @@ class InstallRustScriptTests(unittest.TestCase):
             "--audit-only",
             "docs/assets/bistre-demo-60fps.mp4",
             "docs/assets/bistre-demo-mobile-60fps.mp4",
+            "docs/assets/bistre-demo-desktop.png",
+            "docs/assets/bistre-demo-mobile.png",
         ):
             self.assertNotIn(retired, wf_text, f"Retired bootstrap token `{retired}` must not remain")
 
