@@ -37,6 +37,8 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
   final TextEditingController _queryCtrl = TextEditingController();
   final FocusNode _queryFocus = FocusNode();
   String _query = '';
+  int _indexedSig = 0;
+  FuzzySearchIndex<EngineNode>? _pinnedIndex;
 
   @override
   void dispose() {
@@ -51,12 +53,27 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
   ) {
     final q = _query.trim();
     if (q.isEmpty) return pinned;
-    return fuzzyFilter<EngineNode>(pinned, q, (n) {
-      final role = l10n.t(
-        n.role == 'user' ? L10nKey.shellRoleUser : L10nKey.shellRoleAssistant,
+    final sig = Object.hash(
+      pinned.length,
+      pinned.isEmpty ? '' : pinned.first.id,
+      pinned.isEmpty ? '' : pinned.last.id,
+      l10n.t(L10nKey.shellRoleUser),
+    );
+    if (_pinnedIndex == null || _indexedSig != sig) {
+      _indexedSig = sig;
+      _pinnedIndex = FuzzySearchIndex<EngineNode>(
+        pinned,
+        fieldsOf: (n) => <String>[
+          n.content,
+          l10n.t(
+            n.role == 'user'
+                ? L10nKey.shellRoleUser
+                : L10nKey.shellRoleAssistant,
+          ),
+        ],
       );
-      return <String>[n.content, role];
-    });
+    }
+    return _pinnedIndex!.search(q);
   }
 
   Widget _buildSearchBar(
@@ -70,20 +87,24 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
         key: const ValueKey<String>('pinned_ledger_search'),
         controller: _queryCtrl,
         focusNode: _queryFocus,
+        inset: true,
         placeholder: l10n.t(L10nKey.chatNavFilterPlaceholder),
         semanticsLabel: l10n.t(L10nKey.chatNavFilterPlaceholder),
         leading: BistreUiIcon.search.glyph(14, t.inkMuted),
         trailing: _query.isEmpty
             ? null
-            : BistreIconButton(
-                icon: BistreUiIcon.close,
-                size: 12,
-                dimension: 26,
-                semanticsLabel: l10n.t(L10nKey.shellClose),
-                onPressed: () {
-                  _queryCtrl.clear();
-                  setState(() => _query = '');
-                },
+            : AdaptiveTapTarget(
+                compact: true,
+                child: BistreIconButton(
+                  icon: BistreUiIcon.close,
+                  size: 12,
+                  dimension: 26,
+                  semanticsLabel: l10n.t(L10nKey.shellClose),
+                  onPressed: () {
+                    _queryCtrl.clear();
+                    setState(() => _query = '');
+                  },
+                ),
               ),
         onChanged: (v) => setState(() => _query = v),
         onSubmitted: () {},
@@ -93,6 +114,7 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
           '$shown/$total',
           color: t.inkMuted,
           tabularFigures: true,
+          textDirection: TextDirection.ltr,
         ),
     ],
     spacing: BistreSpacing.s8,
@@ -237,20 +259,18 @@ class _PinnedLedgerRowState extends State<_PinnedLedgerRow> {
     final touch = isTouchPlatform || isPhoneWidth(context);
     final btnDim = touch ? 36.0 : 28.0;
 
-    return BistreInteractive(
-      key: ValueKey<String>('pinned_row_${node.id}'),
-      onTap: widget.onJump,
-      semanticsLabel: '$role, $stamp, $excerpt',
-      focusBorderRadius: BistreRadius.r6,
+    return BistreActionRow(
       builder: (_, hov, focused) {
-        final active = hov || focused || touch || t.reducedEffects;
-        final iconTint = active ? t.inkSecondary : t.inkMuted;
+        final active = hov || focused;
+        final iconTint = (active || touch || t.reducedEffects)
+            ? t.inkSecondary
+            : t.inkMuted;
+        final railColor = active
+            ? (t.reducedEffects ? t.borderControl : t.accentBrass)
+            : t.borderHairline;
         return EaseDecoration(
           decoration: BoxDecoration(
-            color: (hov || focused)
-                ? t.hoverTint
-                : t.hoverTint.withValues(alpha: 0),
-            borderRadius: BistreRadius.chip,
+            color: active ? t.hoverTint : t.hoverTint.withValues(alpha: 0),
           ),
           child: BistreSpacing.xy(6, touch ? 12 : 10).pad(
             Row(
@@ -258,11 +278,11 @@ class _PinnedLedgerRowState extends State<_PinnedLedgerRow> {
               spacing: BistreSpacing.s8,
               children: [
                 SizedBox(
-                  width: 3,
+                  width: 2.5,
                   height: 36,
                   child: EaseDecoration(
                     decoration: BoxDecoration(
-                      color: (hov || focused) ? t.accentWax : t.borderHairline,
+                      color: railColor,
                       borderRadius: const BorderRadius.all(
                         Radius.circular(1.5),
                       ),
@@ -274,81 +294,118 @@ class _PinnedLedgerRowState extends State<_PinnedLedgerRow> {
                   [
                     bistreRow(
                       [
-                        bistreWrap(
-                          [
-                            InkText.caption(
-                              idxLabel,
-                              color: t.inkMuted,
-                              tabularFigures: true,
-                            ),
-                            InkText.label(
-                              role,
-                              color: t.accentBrass,
-                              singleLine: true,
-                            ),
-                            if (stamp.isNotEmpty)
-                              InkText.caption(
-                                stamp,
-                                color: t.inkMuted,
-                                tabularFigures: true,
-                              ),
-                          ],
-                          spacing: BistreSpacing.s8,
-                          center: true,
+                        BistreInteractive(
+                          key: ValueKey<String>('pinned_row_${node.id}'),
+                          onTap: widget.onJump,
+                          semanticsLabel: '$role, $stamp, $excerpt',
+                          focusBorderRadius: BistreRadius.r6,
+                          builder: (_, _, _) => bistreColumn(
+                            [
+                              bistreRow([
+                                InkText.caption(
+                                  idxLabel,
+                                  color: t.inkMuted,
+                                  tabularFigures: true,
+                                  textDirection: TextDirection.ltr,
+                                ),
+                                Flexible(
+                                  child: InkText.label(
+                                    role,
+                                    color: t.accentBrass,
+                                    singleLine: true,
+                                  ),
+                                ),
+                                if (!touch && stamp.isNotEmpty)
+                                  Flexible(
+                                    child: InkText.caption(
+                                      stamp,
+                                      color: t.inkMuted,
+                                      tabularFigures: true,
+                                      textDirection: TextDirection.ltr,
+                                      singleLine: true,
+                                    ),
+                                  ),
+                              ], spacing: BistreSpacing.s8),
+                              if (touch && stamp.isNotEmpty)
+                                InkText.caption(
+                                  stamp,
+                                  color: t.inkMuted,
+                                  tabularFigures: true,
+                                  textDirection: TextDirection.ltr,
+                                  singleLine: true,
+                                ),
+                            ],
+                            spacing: 2,
+                            start: true,
+                          ),
                         ).exp,
                         bistreRow([
-                          BistreIconButton(
-                            key: ValueKey<String>('pinned_copy_${node.id}'),
-                            icon: _copied
-                                ? BistreUiIcon.check
-                                : BistreUiIcon.copy,
-                            size: 13,
-                            dimension: btnDim,
-                            color: _copied ? t.statusOk : iconTint,
-                            semanticsLabel: l10n.t(
-                              _copied
-                                  ? L10nKey.chatActionCopied
-                                  : L10nKey.chatActionCopy,
+                          AdaptiveTapTarget(
+                            compact: true,
+                            child: BistreIconButton(
+                              key: ValueKey<String>('pinned_copy_${node.id}'),
+                              icon: _copied
+                                  ? BistreUiIcon.check
+                                  : BistreUiIcon.copy,
+                              size: 13,
+                              dimension: btnDim,
+                              color: _copied ? t.statusOk : iconTint,
+                              semanticsLabel: l10n.t(
+                                _copied
+                                    ? L10nKey.chatActionCopied
+                                    : L10nKey.chatActionCopy,
+                              ),
+                              tooltip: l10n.t(
+                                _copied
+                                    ? L10nKey.chatActionCopied
+                                    : L10nKey.chatActionCopy,
+                              ),
+                              onPressed: _handleCopy,
                             ),
-                            tooltip: l10n.t(
-                              _copied
-                                  ? L10nKey.chatActionCopied
-                                  : L10nKey.chatActionCopy,
+                          ),
+                          AdaptiveTapTarget(
+                            compact: true,
+                            child: BistreIconButton(
+                              key: ValueKey<String>('pinned_unpin_${node.id}'),
+                              icon: BistreUiIcon.pinFilled,
+                              size: 13,
+                              dimension: btnDim,
+                              color: iconTint,
+                              semanticsLabel: l10n.t(L10nKey.chatUnpinReply),
+                              tooltip: l10n.t(L10nKey.chatUnpinReply),
+                              onPressed: widget.onUnpin,
                             ),
-                            onPressed: _handleCopy,
                           ),
-                          BistreIconButton(
-                            key: ValueKey<String>('pinned_unpin_${node.id}'),
-                            icon: BistreUiIcon.pinFilled,
-                            size: 13,
-                            dimension: btnDim,
-                            color: iconTint,
-                            semanticsLabel: l10n.t(L10nKey.chatUnpinReply),
-                            tooltip: l10n.t(L10nKey.chatUnpinReply),
-                            onPressed: widget.onUnpin,
-                          ),
-                          BistreIconButton(
-                            key: ValueKey<String>('pinned_jump_${node.id}'),
-                            icon: BistreUiIcon.chevronEnd,
-                            size: 13,
-                            dimension: btnDim,
-                            color: (hov || focused) ? t.accentWax : iconTint,
-                            semanticsLabel: l10n.t(L10nKey.chatPinnedShow),
-                            tooltip: l10n.t(L10nKey.chatPinnedShow),
-                            onPressed: widget.onJump,
+                          AdaptiveTapTarget(
+                            compact: true,
+                            child: BistreIconButton(
+                              key: ValueKey<String>('pinned_jump_${node.id}'),
+                              icon: BistreUiIcon.chevronEnd,
+                              size: 13,
+                              dimension: btnDim,
+                              color: active ? t.accentBrass : iconTint,
+                              semanticsLabel: l10n.t(L10nKey.chatPinnedShow),
+                              tooltip: l10n.t(L10nKey.chatPinnedShow),
+                              onPressed: widget.onJump,
+                            ),
                           ),
                         ], spacing: 2),
                       ],
                       spacing: BistreSpacing.s8,
                       max: true,
                     ),
-                    OwnDirection(
-                      text: excerpt,
-                      child: InkText.compact(
-                        excerpt,
-                        color: t.inkPrimary,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
+                    BistreInteractive(
+                      onTap: widget.onJump,
+                      semanticsLabel: excerpt,
+                      focusBorderRadius: BistreRadius.r6,
+                      builder: (_, _, _) => OwnDirection(
+                        text: excerpt,
+                        child: InkText.compact(
+                          excerpt,
+                          color: t.inkPrimary,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                   ],

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/folio_loading_shimmer.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -57,13 +58,37 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
   @override
   bool get paletteReduceMotion => widget.controller.reduceMotionOverride;
 
-  String? _selectedRole;
+  String? _selectedRole, _selectedThreadId;
   int? _selectedDays;
   _SearchState _panelState = const _SearchState.empty();
   int _searchSeq = 0;
   Timer? _debounce;
+  List<EngineSearchHit> _indexedSource = const [];
+  FuzzySearchIndex<EngineSearchHit>? _hitsIndex;
 
-  List<EngineSearchHit> get _hits => _panelState.dataOrNull ?? const [];
+  List<EngineSearchHit> get _rawHits => _panelState.dataOrNull ?? const [];
+
+  FuzzySearchIndex<EngineSearchHit> _hitsIndexFor(List<EngineSearchHit> raw) {
+    if (!identical(_indexedSource, raw) || _hitsIndex == null) {
+      _indexedSource = raw;
+      _hitsIndex = FuzzySearchIndex<EngineSearchHit>(
+        raw,
+        fieldsOf: (h) => <String>[h.threadTitle, h.snippet, h.role],
+      );
+    }
+    return _hitsIndex!;
+  }
+
+  List<EngineSearchHit> get _hits {
+    final raw = _rawHits;
+    if (raw.isEmpty) return raw;
+    final tid = _selectedThreadId;
+    if (tid == null) return raw;
+    return _hitsIndexFor(raw).search('', where: (h) => h.threadId == tid);
+  }
+
+  bool get _hasActiveFilters =>
+      (_selectedRole ?? _selectedDays ?? _selectedThreadId) != null;
 
   @override
   void initState() {
@@ -134,11 +159,18 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     widget.onSelectHit(hit, queryController.text.trim());
   }
 
+  void _clearFilters() => _applyFilter(() {
+    _selectedRole = null;
+    _selectedDays = null;
+    _selectedThreadId = null;
+  });
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
+    final media = MediaQuery.sizeOf(context);
     final hits = _hits;
     final clampedIndex = hits.isEmpty
         ? 0
@@ -147,8 +179,14 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
     final twoPane =
         canActivate &&
-        MediaQuery.sizeOf(context).width >= 740 &&
+        media.width >= 740 &&
         MediaQuery.textScalerOf(context).scale(1.0) < 1.5;
+    final modalMaxW = twoPane
+        ? (media.width * 0.88).clamp(740.0, 1060.0)
+        : (media.width * 0.92).clamp(300.0, 640.0);
+    final modalMaxH = twoPane
+        ? (media.height * 0.82).clamp(500.0, 640.0)
+        : (media.height * 0.80).clamp(440.0, 560.0);
     final resultsColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -167,6 +205,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     return PaletteModalFrame(
       onDismiss: widget.onClose,
       reduceMotionOverride: ctrl.reduceMotionOverride,
+      flushHeader: true,
       onKeyEvent: (_, event) => handlePaletteKeyEvent(
         event: event,
         editingValue: queryController.value,
@@ -176,8 +215,8 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         onActivate: () => _activateHit(hits[clampedIndex]),
       ),
       topPadding: 56,
-      maxWidth: twoPane ? 840 : 640,
-      maxHeight: twoPane ? 560 : 540,
+      maxWidth: modalMaxW,
+      maxHeight: modalMaxH,
       queryController: queryController,
       queryFocus: queryFocus,
       placeholder: l10n.t(L10nKey.searchGlobalPlaceholder),
@@ -186,11 +225,14 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         if (canActivate) _activateHit(hits[clampedIndex]);
       },
       onChanged: (_) => _scheduleSearch(),
-      trailing: BistreIconButton(
-        iconBuilder: (c) => SearchCloseGlyph(color: c),
-        dimension: 30,
-        semanticsLabel: l10n.t(L10nKey.shellClose),
-        onPressed: widget.onClose,
+      trailing: AdaptiveTapTarget(
+        compact: true,
+        child: BistreIconButton(
+          iconBuilder: (c) => SearchCloseGlyph(color: c),
+          dimension: 30,
+          semanticsLabel: l10n.t(L10nKey.shellClose),
+          onPressed: widget.onClose,
+        ),
       ),
       children: [
         if (twoPane)
@@ -201,7 +243,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
                 Expanded(flex: 11, child: resultsColumn),
                 const FolioDivider(vertical: true),
                 Expanded(
-                  flex: 9,
+                  flex: 10,
                   child: GlobalSearchPreviewPane(
                     controller: ctrl,
                     hit: hits[clampedIndex],
@@ -233,12 +275,16 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     String key,
     T? selected,
     List<(T?, String)> options,
-    ValueChanged<T?> onChanged,
-  ) => BistreDropdown<T?>(
+    ValueChanged<T?> onChanged, {
+    bool searchable = false,
+    String? searchPlaceholder,
+  }) => BistreDropdown<T?>(
     key: ValueKey(key),
     alignStart: true,
     quiet: true,
     active: selected != null,
+    searchable: searchable,
+    searchPlaceholder: searchPlaceholder,
     reduceMotionOverride: widget.controller.reduceMotionOverride,
     semanticsLabel: options.first.$2,
     selected: selected,
@@ -248,6 +294,27 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         BistreDropdownOption(value: v, label: label),
     ],
   );
+
+  List<(String?, String)> _threadFilterOptions(
+    BistreLocalizationController l10n,
+  ) {
+    final seen = <String, String>{};
+    for (final h in _rawHits) {
+      seen.putIfAbsent(
+        h.threadId,
+        () => GlobalSearchHitCard.resolveHitTitle(widget.controller, h, l10n),
+      );
+    }
+    for (final th in widget.controller.threads) {
+      if (th.title.trim().isNotEmpty) {
+        seen.putIfAbsent(th.id, th.title.trim);
+      }
+    }
+    return <(String?, String)>[
+      (null, l10n.t(L10nKey.sidebarScopeAll)),
+      for (final e in seen.entries) (e.key, e.value),
+    ];
+  }
 
   Widget _buildFilterBar(
     BistreThemeData theme,
@@ -291,15 +358,22 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
                 (30, t(L10nKey.searchFilterLast30Days)),
                 (90, t(L10nKey.searchFilterLast90Days)),
               ], (v) => _selectedDays = v),
-              if ((_selectedRole ?? _selectedDays) != null)
+              if (_threadFilterOptions(l10n) case final threadOpts
+                  when threadOpts.length > 2)
+                _filterDropdown<String>(
+                  'global_search_thread_filter',
+                  _selectedThreadId,
+                  threadOpts,
+                  (v) => _selectedThreadId = v,
+                  searchable: true,
+                  searchPlaceholder: t(L10nKey.sidebarFilterPlaceholder),
+                ),
+              if (_hasActiveFilters)
                 BistreInteractive(
                   key: const ValueKey('global_search_clear_filters'),
                   semanticsLabel: t(L10nKey.searchFilterClear),
                   focusBorderRadius: BistreRadius.r6,
-                  onTap: () => _applyFilter(() {
-                    _selectedRole = null;
-                    _selectedDays = null;
-                  }),
+                  onTap: _clearFilters,
                   builder: (_, hovered, _) => DecoratedBox(
                     decoration: BoxDecoration(
                       color: hovered ? theme.hoverTint : null,
@@ -308,7 +382,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
                     child: BistreSpacing.xy(8, 4).pad(
                       InkText.caption(
                         t(L10nKey.searchFilterClear),
-                        color: theme.accentWax,
+                        color: theme.accentBrass,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -351,22 +425,18 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         ),
       ),
     );
-    final hasActiveFilters = (_selectedRole ?? _selectedDays) != null;
     Widget emptyState(String text, {bool offerClearFilters = false}) =>
         FolioEmptyState(
           icon: BistreUiIcon.search,
           title: text,
-          actionLabel: offerClearFilters && hasActiveFilters
+          actionLabel: offerClearFilters && _hasActiveFilters
               ? l10n.t(L10nKey.searchFilterClear)
               : null,
-          actionKey: offerClearFilters && hasActiveFilters
+          actionKey: offerClearFilters && _hasActiveFilters
               ? const ValueKey<String>('global_search_empty_clear_filters')
               : null,
-          onAction: offerClearFilters && hasActiveFilters
-              ? () => _applyFilter(() {
-                  _selectedRole = null;
-                  _selectedDays = null;
-                })
+          onAction: offerClearFilters && _hasActiveFilters
+              ? _clearFilters
               : null,
           padding: BistreSpacing.xy(20, BistreSpacing.s24),
         );
@@ -381,42 +451,49 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
       return quietNotice(l10n.t(L10nKey.searchMinCharsPrompt));
     }
     final emptyLabel = l10n.t(L10nKey.shellSearchResults, {'count': 0});
+    final effectivePanel = _panelState is AsyncPanelReady && _hits.isEmpty
+        ? const _SearchState.empty()
+        : _panelState;
     return FolioAsyncPanel<List<EngineSearchHit>>(
-      state: _panelState,
+      state: effectivePanel,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       skeletonVariant: FolioSkeletonVariant.searchHits,
       onRetry: () => unawaited(_runSearch()),
       emptyAnnouncement: emptyLabel,
       emptyBuilder: (_) => emptyState(emptyLabel, offerClearFilters: true),
-      builder: (_, hits) => ScrollEdgeFade.singleChild(
-        fadeColor: theme.bgElevated,
-        controller: scrollCtrl,
-        padding: EdgeInsetsDirectional.zero,
-        child: PaletteSelectionGlide(
-          activeKey: tileKeys.putIfAbsent(clampedIndex, GlobalKey.new),
-          reduceMotionOverride: widget.controller.reduceMotionOverride,
-          flush: true,
-          child: bistreColumn([
-            for (var i = 0; i < hits.length; i++) ...[
-              if (i > 0) const FolioDivider(),
-              GlobalSearchHitCard(
-                key: itemKeys.putIfAbsent(i, GlobalKey.new),
-                tileKey: tileKeys.putIfAbsent(i, GlobalKey.new),
-                controller: widget.controller,
-                hit: hits[i],
-                isSelected: i == clampedIndex,
-                externalSelectionHighlight: true,
-                expandedSnippet: compactPreview && i == clampedIndex,
-                use24Hour: use24Hour,
-                onHoverEnter: () {
-                  if (selectedIndex != i) setState(() => selectedIndex = i);
-                },
-                onTap: () => _activateHit(hits[i]),
-              ),
-            ],
-          ]),
-        ),
-      ),
+      builder: (_, _) {
+        final visibleHits = _hits;
+        return ScrollEdgeFade.singleChild(
+          fadeColor: theme.bgElevated,
+          controller: scrollCtrl,
+          padding: EdgeInsetsDirectional.zero,
+          child: PaletteSelectionGlide(
+            activeKey: tileKeys.putIfAbsent(clampedIndex, GlobalKey.new),
+            reduceMotionOverride: widget.controller.reduceMotionOverride,
+            flush: true,
+            railColor: theme.accentBrass,
+            child: bistreColumn([
+              for (var i = 0; i < visibleHits.length; i++) ...[
+                if (i > 0) const FolioDivider(),
+                GlobalSearchHitCard(
+                  key: itemKeys.putIfAbsent(i, GlobalKey.new),
+                  tileKey: tileKeys.putIfAbsent(i, GlobalKey.new),
+                  controller: widget.controller,
+                  hit: visibleHits[i],
+                  isSelected: i == clampedIndex,
+                  externalSelectionHighlight: true,
+                  expandedSnippet: compactPreview && i == clampedIndex,
+                  use24Hour: use24Hour,
+                  onHoverEnter: () {
+                    if (selectedIndex != i) setState(() => selectedIndex = i);
+                  },
+                  onTap: () => _activateHit(visibleHits[i]),
+                ),
+              ],
+            ]),
+          ),
+        );
+      },
     );
   }
 }

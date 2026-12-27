@@ -88,10 +88,12 @@ class FolioFeedScrollCoordinator {
   GlobalKey _revealKey = GlobalKey();
   String? _revealNodeId;
   bool _revealCompare = false;
+  int _revealSeq = 0;
 
   GlobalKey get revealKey => _revealKey;
   String? get revealNodeId => _revealNodeId;
   bool get revealCompare => _revealCompare;
+  int get revealSeq => _revealSeq;
   String? get appendedRowKey => _appendedRowKey;
 
   EngineRenderProjection get matchingProjection {
@@ -452,10 +454,15 @@ class FolioFeedScrollCoordinator {
     final rows = matchingProjection.rows;
     final rowIdx = rows.indexWhere((r) => r.matchesNodeId(nodeId));
     if (rowIdx < 0) return;
-    if (_revealNodeId != nodeId || _revealCompare != isCompare) {
+    final changedTarget =
+        _revealNodeId != nodeId || _revealCompare != isCompare;
+    if (changedTarget) {
       _revealKey = GlobalKey();
       _revealNodeId = nodeId;
       _revealCompare = isCompare;
+    }
+    if (!isCompare) _revealSeq++;
+    if (changedTarget || !isCompare) {
       _onRevealTargetChanged();
     }
     _autoFollow = false;
@@ -470,7 +477,14 @@ class FolioFeedScrollCoordinator {
       if (_revealCompare) {
         _revealCompareTarget(target, pos);
       } else {
-        unawaited(Scrollable.ensureVisible(target, alignment: 0.1));
+        unawaited(
+          Scrollable.ensureVisible(
+            target,
+            alignment: 0.12,
+            duration: _panelDuration(),
+            curve: BistreMotion.easeOut,
+          ),
+        );
       }
       return;
     }
