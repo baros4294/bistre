@@ -389,3 +389,43 @@ pub(crate) fn tokens_contain_ffi_path(tokens: proc_macro2::TokenStream) -> bool 
     }
     false
 }
+
+pub(crate) fn is_bare_wildcard_pat(pat: &syn::Pat) -> bool {
+    match pat {
+        syn::Pat::Wild(_) => true,
+        syn::Pat::Type(pt) => matches!(&*pt.pat, syn::Pat::Wild(_)),
+        _ => false,
+    }
+}
+
+pub(crate) fn is_direct_critical_call(expr: &syn::Expr) -> bool {
+    match expr {
+        syn::Expr::Paren(p) => is_direct_critical_call(&p.expr),
+        syn::Expr::Await(a) => is_direct_critical_call(&a.base),
+        syn::Expr::MethodCall(mc) => is_storage_or_vault_expr(&mc.receiver),
+        syn::Expr::Call(call) => {
+            if let syn::Expr::Path(ep) = &*call.func {
+                let name = path_to_string(&ep.path);
+                let last = name.rsplit("::").next().unwrap_or(name.as_str());
+                matches!(last, "load_tool_permissions" | "load_provider_overrides")
+                    || name.ends_with("context_exclusion::load")
+            } else {
+                false
+            }
+        }
+        _ => false,
+    }
+}
+
+fn is_storage_or_vault_expr(expr: &syn::Expr) -> bool {
+    match expr {
+        syn::Expr::Path(ep) => matches!(path_to_string(&ep.path).as_str(), "storage" | "vault"),
+        syn::Expr::Field(ef) => matches!(
+            ef.member.to_token_stream().to_string().as_str(),
+            "storage" | "vault"
+        ),
+        syn::Expr::Reference(er) => is_storage_or_vault_expr(&er.expr),
+        syn::Expr::Paren(ep) => is_storage_or_vault_expr(&ep.expr),
+        _ => false,
+    }
+}
