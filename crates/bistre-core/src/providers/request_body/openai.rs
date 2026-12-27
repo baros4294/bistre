@@ -195,10 +195,14 @@ pub(crate) fn openai_compat_chat_body(
     if openrouter {
         apply_openrouter_chat_fields(&mut obj, options);
     }
-    for (key, value) in
-        crate::media_wire::chat_output_fields(options.media_out, true, options.voice)
+    if let Some(out) = crate::media_wire::chat_output_fields(options.media_out, true, options.voice)
     {
-        put(&mut obj, key, value);
+        put(&mut obj, "modalities", out.modalities);
+        if let Some(audio) = out.audio
+            && let Ok(val) = serde_json::to_value(audio)
+        {
+            put(&mut obj, "audio", val);
+        }
     }
     // OpenRouter rejects requests containing both `reasoning` (e.g. from extra_body_fields) and
     // `reasoning_effort` with HTTP 400.
@@ -210,9 +214,12 @@ pub(crate) fn openai_compat_chat_body(
         put(&mut obj, "reasoning_effort", effort);
     }
     insert_sampling_params(&mut obj, gen_params, Some("max_tokens"), "top_p");
-    let mut body = Value::Object(obj);
-    if openrouter && options.media_out.contains(Modality::Image) {
-        options.media_pick.apply(PickWire::ChatImage, &mut body);
+    if openrouter
+        && options.media_out.contains(Modality::Image)
+        && let Some(fields) = options.media_pick.image_wire_fields(PickWire::ChatImage)
+        && let Ok(val) = serde_json::to_value(fields)
+    {
+        put(&mut obj, "image_config", val);
     }
-    body
+    Value::Object(obj)
 }
