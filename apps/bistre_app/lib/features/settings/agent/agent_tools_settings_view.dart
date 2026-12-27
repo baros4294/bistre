@@ -775,12 +775,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                 _l.t(L10nKey.settingsAgentMcpEmptyTitle),
                 color: _t.inkPrimary,
               ),
-              const SizedBox(height: BistreSpacing.s4),
-              InkText.caption(
-                _l.t(L10nKey.settingsAgentMcpEmptyHint),
-                color: _t.inkMuted,
-                textAlign: TextAlign.center,
-              ),
             ],
           ),
         ),

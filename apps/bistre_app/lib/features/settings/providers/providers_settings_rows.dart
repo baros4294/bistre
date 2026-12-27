@@ -380,7 +380,6 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context), ctrl = widget.controller;
     Widget field(int i, L10nKey l, L10nKey p, {L10nKey? d, bool obs = false}) =>
         SettingsInputRow(
@@ -398,11 +397,6 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
         );
     return bistreColumn([
       SettingsPageHeader(title: l10n.t(L10nKey.providerAddTitle)),
-      const SizedBox(height: 4),
-      InkText.compact(
-        l10n.t(L10nKey.providerAddSubtitle),
-        color: theme.inkSecondary,
-      ),
       const SizedBox(height: BistreSpacing.s16),
       buildProviderPresetPicker(
         l10n,

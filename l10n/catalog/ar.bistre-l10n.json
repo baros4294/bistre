@@ -1541,18 +1541,6 @@
       "max_chars": 72,
       "placeholders": {}
     },
-    "chat.effort.fixed_hint": {
-      "message": "استخدم دائمًا مستوى التفكير {level} للردود",
-      "context": "Hover hint for a single fixed thinking effort chip",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {
-        "level": {
-          "type": "string",
-          "example": "High"
-        }
-      }
-    },
     "chat.effort_extra": {
       "message": "مرتفع جدًا",
       "context": "Thinking effort above High",
@@ -2482,22 +2470,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "chat.media.choice_hint": {
-      "message": "اضبط {option} على {value}",
-      "context": "Hover hint for a media option chip such as aspect ratio, size, or quality",
-      "tone": "concise_action",
-      "max_chars": 72,
-      "placeholders": {
-        "option": {
-          "type": "string",
-          "example": "Quality"
-        },
-        "value": {
-          "type": "string",
-          "example": "High"
-        }
-      }
-    },
     "chat.media.count": {
       "message": "العدد",
       "context": "Number of images to generate per turn",
@@ -2525,18 +2497,6 @@
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
-    },
-    "chat.media.default_hint": {
-      "message": "دع النموذج يختار {option} تلقائيًا",
-      "context": "Hover hint for the Default chip in a media options group",
-      "tone": "calm_editorial",
-      "max_chars": 72,
-      "placeholders": {
-        "option": {
-          "type": "string",
-          "example": "Shape"
-        }
-      }
     },
     "chat.media.fps": {
       "message": "معدل الإطارات",
@@ -2707,13 +2667,6 @@
       "context": "Choice that leaves this format setting to the provider",
       "tone": "concise_action",
       "max_chars": 16,
-      "placeholders": {}
-    },
-    "chat.media_hint": {
-      "message": "الافتراضي يترك الاختيار للمزود. تُرسل القيم المخصصة مباشرة إلى المزود.",
-      "context": "Hint under the format choices",
-      "tone": "calm_editorial",
-      "max_chars": 96,
       "placeholders": {}
     },
     "chat.media_length": {
@@ -3425,13 +3378,6 @@
           "example": "4د 41ث"
         }
       }
-    },
-    "chat.thinking_hint": {
-      "message": "التكيفي يترك الاختيار للنموذج. تُرسل القيم المخصصة مباشرة إلى المزود.",
-      "context": "Hint under the thinking effort slider",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
     },
     "chat.thinking_label": {
       "message": "التفكير",
@@ -5204,13 +5150,6 @@
       "max_chars": 32,
       "placeholders": {}
     },
-    "provider.add_subtitle": {
-      "message": "اختر قالباً جاهزاً أو اربط أي خادم متوافق مع OpenAI.",
-      "context": "Helper subtitle on add provider screen",
-      "tone": "calm_editorial",
-      "max_chars": 110,
-      "placeholders": {}
-    },
     "provider.add_title": {
       "message": "إضافة مزوّد ذكاء اصطناعي",
       "context": "Title of add provider panel",
@@ -5500,7 +5439,7 @@
       "placeholders": {}
     },
     "provider.setup.body": {
-      "message": "اختر مزوّداً والصق مفتاح API لبدء المحادثة. تبقى المفاتيح مشفّرة على هذا الجهاز.",
+      "message": "تبقى المفاتيح مشفّرة على هذا الجهاز.",
       "context": "Onboarding card body explaining inline provider setup",
       "tone": "calm_editorial",
       "max_chars": 160,
@@ -5922,7 +5861,7 @@
       "placeholders": {}
     },
     "settings.agent.computer_use_hint": {
-      "message": "معطل افتراضياً. كل إجراء يتطلب موافقة صريحة ولا تُحفظ لقطات الشاشة.",
+      "message": "كل إجراء يتطلب موافقة صريحة ولا تُحفظ لقطات الشاشة.",
       "context": "Safety description for opt-in computer use",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -6075,13 +6014,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.agent.mcp_empty_hint": {
-      "message": "أضف خادم HTTP أو أمراً محلياً أعلاه، أو تصفح السجل، أو استورد JSON.",
-      "context": "Guidance text in the MCP settings empty state when no servers are configured",
-      "tone": "calm_editorial",
-      "max_chars": 110,
-      "placeholders": {}
-    },
     "settings.agent.mcp_empty_title": {
       "message": "لا توجد خوادم MCP بعد",
       "context": "Title for the MCP settings empty state when no servers are configured",
@@ -6184,7 +6116,7 @@
       "placeholders": {}
     },
     "settings.agent.mcp_hub_hint": {
-      "message": "خوادم MCP، استيراد JSON، السجل",
+      "message": "الخوادم، استيراد JSON، السجل",
       "context": "Subtitle on the MCP hub row in Agent settings",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -6432,7 +6364,7 @@
       "placeholders": {}
     },
     "settings.agent.memory_hub_hint": {
-      "message": "الذاكرة المحفوظة عبر المحادثات",
+      "message": "حقائق محفوظة عبر المحادثات",
       "context": "Subtitle on the Memory hub row in Agent settings",
       "tone": "calm_editorial",
       "max_chars": 48,
@@ -6615,7 +6547,7 @@
       "placeholders": {}
     },
     "settings.agent.skills_hub_hint": {
-      "message": "مهارات مساحة العمل والتطبيق",
+      "message": "مساحة العمل والمضمّنة",
       "context": "Subtitle on the Skills hub row in Agent settings",
       "tone": "calm_editorial",
       "max_chars": 72,
@@ -7936,20 +7868,6 @@
         }
       }
     },
-    "settings.engine.telemetry": {
-      "message": "دون تتبع · مفاتيح مشفرة محلياً · تخزين محلي دون اتصال",
-      "context": "Privacy note in Storage & Engine tab",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
-    },
-    "settings.general.shortcuts_hint": {
-      "message": "تخصيص اختصارات لوحة المفاتيح",
-      "context": "Subtitle on the Shortcuts drill-down row in General settings",
-      "tone": "calm_editorial",
-      "max_chars": 64,
-      "placeholders": {}
-    },
     "settings.history_limit": {
       "message": "عدد الرسائل المرسلة كسجل",
       "context": "Setting: how many of the latest messages each request sends",
@@ -9162,13 +9080,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.sleep.section_subtitle": {
-      "message": "إبقاء الوكلاء يعملون دون توقف عند قفل الشاشة أو السكون أو إغلاق النافذة.",
-      "context": "Settings section subtitle for sleep survival controls",
-      "tone": "calm_editorial",
-      "max_chars": 110,
-      "placeholders": {}
-    },
     "settings.sleep.section_title": {
       "message": "الاستمرار بالخلفية",
       "context": "Settings section heading for long-horizon sleep/daemon controls",
@@ -9371,7 +9282,7 @@
       "placeholders": {}
     },
     "settings.storage.export_import_hint": {
-      "message": "تصدير أو استعادة المحادثات والإعدادات غير السرية محليًا كملفات محمولة.",
+      "message": "لا تتضمن ملفات تصدير الإعدادات مفاتيح API.",
       "context": "Subtitle of the Export & Import section in Updates & Storage settings",
       "tone": "calm_editorial",
       "max_chars": 108,

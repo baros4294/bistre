@@ -120,7 +120,6 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
                     anchorKey: 'appearance.shortcuts',
                     icon: BistreUiIcon.keyboard,
                     label: l10n.t(L10nKey.settingsTabShortcuts),
-                    description: l10n.t(L10nKey.settingsGeneralShortcutsHint),
                     onTap: () => openSubpage(true),
                   ),
                 ],

@@ -140,9 +140,6 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
         if (levels.length == 1)
           InkChip(
             label: l10n.t(levels.single.$2),
-            tooltip: l10n.t(L10nKey.chatEffortFixedHint, {
-              'level': l10n.t(levels.single.$2),
-            }),
             selected: at == 0,
             onSelected: () => widget.onChanged(levels.single.$1),
           ),
@@ -250,9 +247,7 @@ class _ThinkingControlState extends State<ThinkingControl> {
       overlayBuilder: _buildPopover,
       builder: (_, isOpen) => ComposerGhostChip(
         label: widget.compact ? level : full,
-        semanticsLabel: widget.compact
-            ? full
-            : l10n.t(L10nKey.chatThinkingHint),
+        semanticsLabel: full,
         active: active,
         expanded: isOpen,
         leading: BistreUiIcon.think.glyph(
@@ -299,7 +294,6 @@ class _ThinkingControlState extends State<ThinkingControl> {
           reduceMotionOverride: widget.reduceMotionOverride,
           disabledLevels: widget.disabledLevels,
         ),
-        InkText.caption(l10n.t(L10nKey.chatThinkingHint)),
       ], spacing: BistreSpacing.s8),
     );
   }

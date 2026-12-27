@@ -637,7 +637,6 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'agent.sleep',
           'settings.sleep.keep_awake',
           s.keepAwakeWhileRunning,
-          desc: 'settings.sleep.section_subtitle',
         ),
         _toggleRow(
           'daemon_keep_alive_when_active',
