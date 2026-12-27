@@ -15,6 +15,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'settings_editorial_surface.dart';
 import 'settings_rows.dart' show SettingsDrilldownRow, SettingsSubpageHeader;
 
 export 'settings_master_detail.dart'
@@ -325,13 +326,14 @@ class SettingsDirtyBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
     return BistreSpacing.only(b: BistreSpacing.s12).pad(
-      FolioSurface(
+      SettingsEditorialPanel(
+        tone: FolioTone.elevated,
         padding: BistreSpacing.xy(BistreSpacing.s12, BistreSpacing.s8),
         child: bistreWrap(
           [
-            WaxSealBadge(
+            SettingsStatusIndicator(
               label: l10n.t(L10nKey.settingsUnsavedChanges),
-              status: WaxSealStatus.warn,
+              tone: SettingsStatusTone.accent,
             ),
             bistreWrap([
               EngravedButton(

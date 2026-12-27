@@ -15,6 +15,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/kv_persistence_helper.dart'
     show copyRedactedDiagnostic;
+import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_rows.dart' show SettingsNoticeBox;
 import 'mcp_env_editor.dart';
 import 'mcp_permission_helpers.dart';
@@ -267,10 +268,9 @@ class _McpServerRowState extends State<McpServerRow> {
     final tools = widget.report?.toolNames.isNotEmpty == true
         ? (widget.report!.toolNames.toSet().toList()..sort())
         : cachedMcpToolsFor(ctrl, s.id);
-    return FolioSurface(
+    return SettingsEditorialPanel(
       tone: FolioTone.elevated,
       borderRadius: BistreRadius.r12,
-      boxShadow: theme.cardShadow,
       child: bistreColumn([
         _buildHeader(l10n, widget.report?.toolNames.length ?? tools.length),
         const SizedBox(height: 8),

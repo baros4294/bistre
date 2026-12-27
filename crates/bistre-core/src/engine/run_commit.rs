@@ -5,16 +5,21 @@ use std::sync::Arc;
 
 use bistre_protocol::{
     BistreError, BistreResult, EngineEvent, ProviderDialect, ProviderProfile, SpendPurpose,
-    UsageMetrics,
+    StoredAttachment, UsageMetrics,
 };
 use bistre_storage::{
     AtomicAssistantCommit, AtomicTurnFinalization, AtomicWalletSettlement, StorageHandle,
 };
+use serde::Serialize;
 use tokio::sync::broadcast;
 
 use crate::events::emit;
-use crate::providers::{self, StreamOutcome};
-use crate::replay_policy::{ServerStateMeta, TurnOriginMeta};
+use crate::grounding::{self, GroundingMeta};
+use crate::providers::StreamOutcome;
+use crate::replay_policy::{
+    ContinuationSegment, ReasoningBlock, ServerStateMeta, StoredToolCall, TurnOriginMeta,
+};
+use crate::tps_metrics::StreamUsageMeta;
 use crate::turn_context::StreamServices;
 use crate::wallet::SpendReservation;
 
@@ -127,106 +132,163 @@ fn cleanup_orphan_media(paths: &[PathBuf]) {
     }
 }
 
-fn build_assistant_meta_json(
+/// Zero-DOM typed payload serialized directly into `provider_meta_json` on assistant nodes.
+#[derive(Serialize)]
+struct AssistantProviderMeta<'a> {
+    provider_id: &'a str,
+    provider_name: &'a str,
+    icon_slug: &'a str,
+    model_id: &'a str,
+    request_id: &'a str,
+    cancelled: bool,
+    interrupted: bool,
+    truncated: bool,
+    run_id: &'a str,
+    origin: &'a TurnOriginMeta,
+    #[serde(flatten)]
+    usage: StreamUsageMeta,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    server_state: Option<ServerStateMeta>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    continuation_segments: Option<&'a [ContinuationSegment]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_blocks: Option<&'a [ReasoningBlock]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_calls: Option<&'a [StoredToolCall]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attachments: Option<&'a [StoredAttachment]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    grounding: Option<GroundingMeta<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking_text: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking_duration_ms: Option<i64>,
+}
+
+fn store_commit_media(
     args: &AssistantCommitArgs<'_>,
     res: &mut StreamOutcome,
-) -> BistreResult<(String, Vec<PathBuf>)> {
+) -> BistreResult<(Option<Vec<StoredAttachment>>, Vec<PathBuf>)> {
+    let mut written_media = Vec::new();
+    let media = core::mem::take(&mut res.media);
+    if media.is_empty() {
+        return Ok((None, written_media));
+    }
+    match crate::media_gen::store_generated(&args.services.data_dir, media) {
+        Ok(atts) => {
+            written_media.extend(
+                atts.iter()
+                    .map(|a| args.services.data_dir.join(&a.blob_rel_path)),
+            );
+            if bistre_storage::fail_point_hit!("turn_commit_after_media_write") {
+                cleanup_orphan_media(&written_media);
+                return Err(crate::tool_spill::err_internal(
+                    "failpoint:turn_commit_after_media_write",
+                ));
+            }
+            Ok((Some(atts), written_media))
+        }
+        Err(err) => {
+            emit_err_diag(args.events_tx, err);
+            Ok((None, written_media))
+        }
+    }
+}
+
+struct AssistantMetaContext<'a> {
+    provider: &'a ProviderProfile,
+    model: &'a str,
+    request_id: &'a str,
+    run_id: &'a str,
+    origin: &'a TurnOriginMeta,
+    store_enabled: bool,
+    elapsed_ms: i64,
+    cost_known: bool,
+}
+
+fn encode_assistant_meta_json(
+    ctx: &AssistantMetaContext<'_>,
+    res: &mut StreamOutcome,
+    attachments: Option<&[StoredAttachment]>,
+    had_media: bool,
+) -> Result<String, serde_json::Error> {
     let server_state = res
         .provider_response_id
         .as_ref()
         .map(|rid| ServerStateMeta {
-            response_id: (args.provider.dialect != ProviderDialect::GoogleGemini)
+            response_id: (ctx.provider.dialect != ProviderDialect::GoogleGemini)
                 .then(|| rid.clone()),
-            interaction_id: (args.provider.dialect == ProviderDialect::GoogleGemini)
+            interaction_id: (ctx.provider.dialect == ProviderDialect::GoogleGemini)
                 .then(|| rid.clone()),
-            store_enabled: args.store_enabled,
+            store_enabled: ctx.store_enabled,
         });
     let truncated = matches!(res.finish, Some(crate::finish::FinishKind::Length));
     let thinking_only_stop = res.full_text.trim().is_empty()
         && res.tool_calls.is_empty()
-        && res.media.is_empty()
+        && !had_media
         && !res.thinking_text.trim().is_empty();
     let interrupted = res.interrupted || thinking_only_stop;
-    let mut meta_obj = serde_json::json!({ "provider_id": args.provider.id, "provider_name": args.provider.name, "icon_slug": args.provider.icon_slug, "model_id": args.model, "request_id": args.request_id, "cancelled": res.cancelled, "interrupted": interrupted, "truncated": truncated, "run_id": args.run_id, "origin": args.origin });
-    let mut written_media = Vec::new();
-    if let Some(map) = meta_obj.as_object_mut() {
-        providers::insert_stream_usage_meta(
-            map,
-            args.provider.dialect,
-            res,
-            args.elapsed_ms,
-            args.cost_known,
-        );
-        written_media = insert_optional_meta_fields(args, res, server_state, map)?;
-    }
-    Ok((meta_obj.to_string(), written_media))
+    let usage =
+        StreamUsageMeta::from_outcome(ctx.provider.dialect, res, ctx.elapsed_ms, ctx.cost_known);
+    let (continuation_segments, reasoning_blocks) = if res.continuation_segments.len() >= 2 {
+        (Some(res.continuation_segments.as_slice()), None)
+    } else if !res.reasoning_blocks.is_empty() {
+        (None, Some(res.reasoning_blocks.as_slice()))
+    } else {
+        (None, None)
+    };
+    let thinking = core::mem::take(&mut res.thinking_text);
+    let (thinking_text, thinking_duration_ms) = if thinking.trim().is_empty() {
+        (None, None)
+    } else {
+        (Some(thinking.as_str()), Some(res.thinking_duration_ms))
+    };
+    let meta = AssistantProviderMeta {
+        provider_id: &ctx.provider.id,
+        provider_name: &ctx.provider.name,
+        icon_slug: &ctx.provider.icon_slug,
+        model_id: ctx.model,
+        request_id: ctx.request_id,
+        cancelled: res.cancelled,
+        interrupted,
+        truncated,
+        run_id: ctx.run_id,
+        origin: ctx.origin,
+        usage,
+        server_state,
+        continuation_segments,
+        reasoning_blocks,
+        tool_calls: (!res.tool_calls.is_empty()).then_some(res.tool_calls.as_slice()),
+        attachments,
+        grounding: (!res.grounding.is_empty()).then(|| grounding::grounding_meta(&res.grounding)),
+        thinking_text,
+        thinking_duration_ms,
+    };
+    serde_json::to_string(&meta)
 }
 
-fn insert_json<T: serde::Serialize>(
-    map: &mut serde_json::Map<String, serde_json::Value>,
-    key: &str,
-    val: T,
-) {
-    if let Ok(v) = bistre_protocol::to_json_value(&val) {
-        map.insert(key.to_owned(), v);
-    }
-}
-
-fn insert_optional_meta_fields(
+fn build_assistant_meta_json(
     args: &AssistantCommitArgs<'_>,
     res: &mut StreamOutcome,
-    server_state: Option<ServerStateMeta>,
-    map: &mut serde_json::Map<String, serde_json::Value>,
-) -> BistreResult<Vec<PathBuf>> {
-    if let Some(ss) = server_state {
-        insert_json(map, "server_state", ss);
-    }
-    if res.continuation_segments.len() >= 2 {
-        insert_json(map, "continuation_segments", &res.continuation_segments);
-    } else if !res.reasoning_blocks.is_empty() {
-        insert_json(map, "reasoning_blocks", &res.reasoning_blocks);
-    }
-    if !res.tool_calls.is_empty() {
-        insert_json(map, "tool_calls", &res.tool_calls);
-    }
-    let mut written_media = Vec::new();
-    let media = core::mem::take(&mut res.media);
-    if !media.is_empty() {
-        match crate::media_gen::store_generated(&args.services.data_dir, media) {
-            Ok(atts) => {
-                written_media.extend(
-                    atts.iter()
-                        .map(|a| args.services.data_dir.join(&a.blob_rel_path)),
-                );
-                map.insert("attachments".to_owned(), serde_json::json!(atts));
-                if bistre_storage::fail_point_hit!("turn_commit_after_media_write") {
-                    cleanup_orphan_media(&written_media);
-                    return Err(crate::tool_spill::err_internal(
-                        "failpoint:turn_commit_after_media_write",
-                    ));
-                }
-            }
-            Err(err) => emit_err_diag(args.events_tx, err),
-        }
-    }
-    if !res.grounding.is_empty() {
-        map.insert(
-            "grounding".to_owned(),
-            crate::grounding::grounding_meta(&res.grounding),
-        );
-    }
-    let thinking = core::mem::take(&mut res.thinking_text);
-    if !thinking.trim().is_empty() {
-        map.insert(
-            "thinking_text".to_owned(),
-            serde_json::Value::String(thinking),
-        );
-        map.insert(
-            "thinking_duration_ms".to_owned(),
-            serde_json::Value::from(res.thinking_duration_ms),
-        );
-    }
-    Ok(written_media)
+) -> BistreResult<(String, Vec<PathBuf>)> {
+    let had_media = !res.media.is_empty();
+    let (attachments, written_media) = store_commit_media(args, res)?;
+    let ctx = AssistantMetaContext {
+        provider: args.provider,
+        model: args.model,
+        request_id: args.request_id,
+        run_id: args.run_id,
+        origin: &args.origin,
+        store_enabled: args.store_enabled,
+        elapsed_ms: args.elapsed_ms,
+        cost_known: args.cost_known,
+    };
+    let encoded = encode_assistant_meta_json(&ctx, res, attachments.as_deref(), had_media)
+        .map_err(|err| {
+            cleanup_orphan_media(&written_media);
+            crate::tool_spill::err_internal(format!("assistant_meta_encode: {err}"))
+        })?;
+    Ok((encoded, written_media))
 }
 
 fn emit_err_diag(events_tx: &broadcast::Sender<EngineEvent>, err: BistreError) {
@@ -341,3 +403,7 @@ pub(crate) fn fallback_origin(
         tools_hash,
     }
 }
+
+#[cfg(test)]
+#[path = "run_commit_tests.rs"]
+mod tests;

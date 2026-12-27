@@ -49,25 +49,12 @@ pub(crate) fn load_shell_prefix_allowlist(
             return BTreeMap::new();
         }
     };
-    let Ok(serde_json::Value::Object(parsed)) = serde_json::from_str::<serde_json::Value>(&raw)
-    else {
+    let Ok(parsed) = serde_json::from_str::<BTreeMap<String, Vec<String>>>(&raw) else {
         tracing::warn!("malformed shell prefix allowlist json; failing closed");
         return BTreeMap::new();
     };
     let mut out = BTreeMap::new();
-    for (ws, val) in parsed.into_iter().take(MAX_ALLOWLIST_WORKSPACES) {
-        let Some(arr) = val.as_array() else {
-            tracing::warn!("malformed shell prefix allowlist json; failing closed");
-            return BTreeMap::new();
-        };
-        let mut prefixes = Vec::with_capacity(arr.len());
-        for item in arr {
-            let Some(s) = item.as_str() else {
-                tracing::warn!("malformed shell prefix allowlist json; failing closed");
-                return BTreeMap::new();
-            };
-            prefixes.push(s.to_owned());
-        }
+    for (ws, prefixes) in parsed.into_iter().take(MAX_ALLOWLIST_WORKSPACES) {
         let ws_clean = ws.trim();
         if ws_clean.is_empty() {
             continue;

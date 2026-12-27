@@ -19,6 +19,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/schema_settings_sheet.dart';
+import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 
@@ -309,7 +310,7 @@ class BudgetTodaySpendCard extends StatelessWidget {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final warn = ratio >= 0.9;
-    return FolioSurface(
+    return SettingsEditorialPanel(
       padding: const EdgeInsetsDirectional.all(16),
       borderRadius: BistreRadius.r12,
       child: bistreColumn([
@@ -323,11 +324,11 @@ class BudgetTodaySpendCard extends StatelessWidget {
                 fontWeight: FontWeight.w600,
               ).flexible,
             ], spacing: 8),
-            WaxSealBadge(
+            SettingsStatusIndicator(
               label: spendBadgeLabel,
-              status: isUnlimited || !warn
-                  ? WaxSealStatus.ok
-                  : WaxSealStatus.error,
+              tone: isUnlimited || !warn
+                  ? SettingsStatusTone.ok
+                  : SettingsStatusTone.error,
               tabularFigures: true,
             ),
           ],

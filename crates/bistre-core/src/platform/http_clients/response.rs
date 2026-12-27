@@ -7,8 +7,7 @@ use bistre_protocol::{BistreError, BistreResult};
 use bytes::Bytes;
 use http::StatusCode;
 use http::header::{CONTENT_ENCODING, CONTENT_LENGTH, HeaderMap};
-use http_body_util::BodyExt;
-use hyper::body::Incoming;
+use tokio::sync::mpsc;
 
 use crate::platform::http_gzip::GzipStreamDecoder;
 
@@ -17,11 +16,15 @@ use super::client::HttpError;
 /// Hard global ceiling on bodies read through [`read_body_capped`].
 pub(crate) const MAX_CAPPED_BODY_BYTES: usize = 256 * 1024 * 1024;
 
+/// Optional backpressure wake hook notified after a body chunk is consumed.
+pub(super) type UnpauseHook = Box<dyn Fn() + Send>;
+
 /// Streaming HTTP response with transparent bounded RFC 1952 gzip decompression.
 pub struct HttpResponse {
     status: StatusCode,
     headers: HeaderMap,
-    body: Incoming,
+    body: mpsc::Receiver<Result<Bytes, HttpError>>,
+    unpause: Option<UnpauseHook>,
     read_timeout: Option<Duration>,
     gzip: Option<GzipStreamDecoder>,
     eof: bool,
@@ -40,7 +43,8 @@ impl HttpResponse {
     pub(super) fn new(
         status: StatusCode,
         headers: HeaderMap,
-        body: Incoming,
+        body: mpsc::Receiver<Result<Bytes, HttpError>>,
+        unpause: Option<UnpauseHook>,
         read_timeout: Option<Duration>,
         is_gzip: bool,
     ) -> Self {
@@ -48,6 +52,7 @@ impl HttpResponse {
             status,
             headers,
             body,
+            unpause,
             read_timeout,
             gzip: if is_gzip {
                 Some(GzipStreamDecoder::new())
@@ -90,21 +95,22 @@ impl HttpResponse {
 
     async fn next_raw_chunk(&mut self) -> Result<Option<Bytes>, HttpError> {
         loop {
-            let next_fut = self.body.frame();
-            let frame_opt = match self.read_timeout {
+            let next_fut = self.body.recv();
+            let item = match self.read_timeout {
                 Some(limit) => tokio::time::timeout(limit, next_fut)
                     .await
                     .map_err(|_| HttpError::timeout("read_timeout"))?,
                 None => next_fut.await,
             };
-            let Some(frame_res) = frame_opt else {
+            if let Some(wake) = &self.unpause {
+                wake();
+            }
+            let Some(chunk_res) = item else {
                 self.eof = true;
                 return Ok(None);
             };
-            let frame = frame_res.map_err(|e| HttpError::msg(e.to_string()))?;
-            if let Ok(data) = frame.into_data()
-                && !data.is_empty()
-            {
+            let data = chunk_res?;
+            if !data.is_empty() {
                 return Ok(Some(data));
             }
         }

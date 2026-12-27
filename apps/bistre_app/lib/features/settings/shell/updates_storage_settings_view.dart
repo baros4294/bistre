@@ -16,6 +16,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../../shell/screen/folio_shell_parts.dart' show updateProgressLabel;
 import 'diagnostic_log_card.dart';
 import 'schema_settings_sheet.dart';
+import 'settings_editorial_surface.dart';
 import 'settings_helpers.dart';
 import 'settings_rows.dart';
 import 'storage_file_manager_row.dart';
@@ -251,9 +252,9 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
             ], max: true),
           ),
         if (ctrl.isDevEnvironment)
-          WaxSealBadge(
+          SettingsStatusIndicator(
             label: l10n.t(L10nKey.settingsStorageDevBadge),
-            status: WaxSealStatus.warn,
+            tone: SettingsStatusTone.warn,
           ),
       ],
       spacing: 8,

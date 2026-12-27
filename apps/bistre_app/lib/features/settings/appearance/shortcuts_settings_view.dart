@@ -12,6 +12,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/chrome/shortcut_combo.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart'
     show buildSettingsHoverTile, settingsScrollPage;
 
@@ -320,9 +321,16 @@ Widget _shortcutRow(
         trailing: recording
             ? Semantics(
                 liveRegion: true,
-                child: WaxSealBadge(
-                  label: recordHint,
-                  status: WaxSealStatus.warn,
+                child: SettingsKeycapTag(
+                  borderColor: theme.reducedEffects
+                      ? theme.statusWarn
+                      : theme.statusWarn.withValues(
+                          alpha: theme.isDark ? 0.45 : 0.35,
+                        ),
+                  child: SettingsStatusIndicator(
+                    label: recordHint,
+                    tone: SettingsStatusTone.warn,
+                  ),
                 ),
               )
             : (combo.isEmpty
@@ -339,14 +347,7 @@ Widget _keycapStrip(BistreThemeData theme, String combo) => Directionality(
   child: bistreWrap(
     [
       for (final key in combo.split('+'))
-        bistrePanel(
-          theme.bgSurface,
-          radius: BistreRadius.chip,
-          border: theme.reducedEffects
-              ? theme.borderControl
-              : theme.borderHairline,
-          boxShadow: theme.cardShadow,
-          padding: BistreSpacing.xy(8, 3),
+        SettingsKeycapTag(
           child: InkText(
             key,
             role: InkTextRole.kbdKey,

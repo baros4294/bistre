@@ -12,6 +12,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart';
 import '../shell/settings_rows.dart';
 import 'provider_api_keys_section.dart';
@@ -498,12 +499,11 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
           onSave: () => unawaited(_flushUnsavedConfig(p)),
           onDiscard: () => setState(() => _applyProviderFields(p)),
         ),
-      // Top Identity Card
-      FolioSurface(
+      // Top Identity Panel
+      SettingsEditorialPanel(
         tone: FolioTone.elevated,
         padding: const EdgeInsetsDirectional.all(BistreSpacing.s16),
         borderRadius: BistreRadius.r14,
-        boxShadow: theme.cardShadow,
         child: LayoutBuilder(
           builder: (context, cardBox) {
             final identityHeader = bistreRow(
@@ -520,16 +520,16 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        WaxSealBadge(
+                        SettingsStatusIndicator(
                           label: l10n.t(
                             BistreStatusMark.providerStatusKey(
                               isActiveGlobal: isActiveGlobal,
                               isReady: p.isReady,
                             ),
                           ),
-                          status: p.isReady
-                              ? WaxSealStatus.ok
-                              : WaxSealStatus.warn,
+                          tone: p.isReady
+                              ? SettingsStatusTone.ok
+                              : SettingsStatusTone.warn,
                         ),
                       ],
                       spacing: 8,
