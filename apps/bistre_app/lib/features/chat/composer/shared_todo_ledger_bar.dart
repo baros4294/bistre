@@ -66,12 +66,11 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
     );
     final listMaxHeight = (availHeight * 0.34).clamp(96.0, 320.0);
 
-    return FolioSurface(
+    return bistrePanel(
+      theme.bgElevated,
       key: const Key('shared_todo_ledger_bar'),
-      tone: FolioTone.elevated,
-      borderRadius: BistreRadius.r12,
-      padding: EdgeInsetsDirectional.zero,
-      boxShadow: theme.cardShadow,
+      radius: BistreRadius.surface,
+      border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
       child: bistreColumn([
         BistreInteractive(
           key: const Key('shared_todo_ledger_toggle'),

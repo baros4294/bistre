@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_status_mark.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -56,10 +57,20 @@ Widget buildComposerSteeringBanner(
   return _composerBanner(
     t.bgSurface.withValues(alpha: 0.65),
     bistreColumn([
-      WaxSealBadge(
-        label: l.t(L10nKey.composerSteerQueued, {'count': items.length}),
-        status: WaxSealStatus.warn,
-      ).align(AlignmentDirectional.centerStart),
+      bistreRow([
+        BistreStatusMark(
+          shape: BistreStatusShape.dot,
+          color: t.statusWarn,
+          size: 8,
+        ),
+        InkText.caption(
+          l.t(L10nKey.composerSteerQueued, {'count': items.length}),
+          color: t.statusWarn,
+          fontWeight: FontWeight.w600,
+          singleLine: true,
+          tabularFigures: true,
+        ),
+      ], spacing: 6).align(AlignmentDirectional.centerStart),
       for (final (i, item) in items.indexed) ...[
         if (i > 0) const FolioDivider(),
         _buildSteeringItemRow(t, l, controller, item, onEdit),
@@ -80,14 +91,27 @@ Widget _buildSteeringItemRow(
   return bistreColumn([
     bistreRow(
       [
-        WaxSealBadge(
+        KeyedSubtree(
           key: ValueKey('steering_lane_${item.id}'),
-          label: l.t(
-            item.isSteerLane
-                ? L10nKey.composerSteerLaneSteer
-                : L10nKey.composerSteerLaneFollowUp,
-          ),
-          status: item.isSteerLane ? WaxSealStatus.warn : WaxSealStatus.neutral,
+          child: bistreRow([
+            BistreStatusMark(
+              shape: item.isSteerLane
+                  ? BistreStatusShape.dot
+                  : BistreStatusShape.ring,
+              color: item.isSteerLane ? t.statusWarn : t.inkMuted,
+              size: 7,
+            ),
+            InkText.caption(
+              l.t(
+                item.isSteerLane
+                    ? L10nKey.composerSteerLaneSteer
+                    : L10nKey.composerSteerLaneFollowUp,
+              ),
+              color: item.isSteerLane ? t.statusWarn : t.inkSecondary,
+              fontWeight: FontWeight.w500,
+              singleLine: true,
+            ),
+          ], spacing: 5),
         ),
         if (item.content.isNotEmpty)
           InkText.caption(
@@ -97,7 +121,7 @@ Widget _buildSteeringItemRow(
             overflow: TextOverflow.ellipsis,
           ).exp,
       ],
-      spacing: 6,
+      spacing: 8,
       max: true,
       crossAxisAlignment: CrossAxisAlignment.start,
     ),
@@ -124,10 +148,13 @@ Widget _buildSteeringItemRow(
               ], spacing: 3),
             ),
           if (ctxCount > 0)
-            WaxSealBadge(
+            InkText.caption(
+              '@$ctxCount',
               key: ValueKey('steering_ctx_${item.id}'),
-              label: '@$ctxCount',
-              status: WaxSealStatus.neutral,
+              color: t.inkSecondary,
+              fontWeight: FontWeight.w500,
+              singleLine: true,
+              tabularFigures: true,
             ),
         ],
         spacing: 6,
@@ -275,9 +302,10 @@ class _SideAnswerCard extends StatelessWidget {
       const SizedBox(height: BistreSpacing.s8),
       if (compact) liveAnswer else liveAnswer.flexible,
     ]);
-    return FolioSurface(
-      tone: FolioTone.elevated,
-      boxShadow: theme.cardShadow,
+    return bistrePanel(
+      theme.bgElevated,
+      radius: BistreRadius.card,
+      border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
       padding: BistreSpacing.steb(
         BistreSpacing.s12,
         compact ? 4 : 8,

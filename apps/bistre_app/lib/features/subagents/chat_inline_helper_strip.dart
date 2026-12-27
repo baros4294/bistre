@@ -47,8 +47,12 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                   ReadingColumn(
                     child: KeyedSubtree(
                       key: const ValueKey<String>('chat_inline_helper_strip'),
-                      child: FolioSurface(
-                        padding: EdgeInsets.zero,
+                      child: bistrePanel(
+                        theme.bgSurface,
+                        radius: BistreRadius.card,
+                        border: theme.reducedEffects
+                            ? theme.borderControl
+                            : theme.borderHairline,
                         child: bistreColumn([
                           _buildHeader(ctx, theme, l10n, runs.length),
                           if (_open)
@@ -95,7 +99,7 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
             ? theme.bgSurface
             : theme.bgSurface.withValues(alpha: theme.isDark ? 0.38 : 0.45),
         radius: _open
-            ? const BorderRadius.vertical(top: Radius.circular(11))
+            ? const BorderRadius.vertical(top: Radius.circular(9))
             : BistreRadius.card,
         padding: BistreSpacing.xy(14, 10),
         child: bistreRow(
