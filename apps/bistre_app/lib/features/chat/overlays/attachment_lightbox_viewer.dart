@@ -13,6 +13,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller_models.dart';
+import '../audio/audio_playback_card.dart';
 import '../feed/folio_message_cards.dart' show attachmentIconFor;
 import 'attachment_lightbox_stage.dart';
 
@@ -427,6 +428,27 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
               setState(() => _imageDims = dims);
             }
           },
+        ),
+      );
+    }
+    if (att.mimeType.toLowerCase().startsWith('audio/')) {
+      return Padding(
+        padding: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: AudioPlaybackCard(
+              key: ValueKey<String>('lightbox_audio_${att.id}'),
+              title: att.name,
+              sizeBytes: att.sizeBytes,
+              transcript: att.inlineReference,
+              initiallyExpandedTranscript: att.inlineReference.isNotEmpty,
+              reduceMotionOverride: widget.reduceMotionOverride,
+              onPlay: widget.onPlay,
+              onPause: widget.onStop,
+              onCopiedTranscript: widget.onCopied,
+            ),
+          ),
         ),
       );
     }
