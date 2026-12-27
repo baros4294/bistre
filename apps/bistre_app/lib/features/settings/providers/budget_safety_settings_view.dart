@@ -7,8 +7,10 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/layout/formatters.dart';
+import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/folio_activity_indicators.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -41,6 +43,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
   final TextEditingController _customAmountCtrl = TextEditingController();
   final FocusNode _customAmountFocus = FocusNode();
   bool _customAmountInvalid = false;
+  bool _customSelected = false;
 
   static const List<(int, String)> _quickCaps = <(int, String)>[
     (1000000, r'$1.00'),
@@ -71,7 +74,11 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
   }
 
   void _applyCap(int micros) {
-    setState(() => _customAmountInvalid = false);
+    final isPreset = _quickCaps.any((p) => p.$1 == micros);
+    setState(() {
+      _customAmountInvalid = false;
+      _customSelected = !isPreset;
+    });
     _customAmountCtrl.text = formatMicrosUsd(micros, includeSymbol: false);
     unawaited(
       widget.controller.applySettingMutation(
@@ -218,36 +225,54 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                       }
                     },
                   ),
-                  'wallet_daily_ceiling_micros': (ctx) => BistreSettingRow(
-                    anchorKey: 'trust.daily_limit',
-                    label: l10n.t(L10nKey.settingsBudgetCustomAmount),
-                    trailing: BistreDropdown<int?>(
-                      key: const ValueKey('budget_quick_cap_dropdown'),
-                      semanticsLabel: l10n.t(
-                        L10nKey.settingsBudgetCustomAmount,
-                      ),
-                      searchable: true,
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      selected: _quickCaps.any((p) => p.$1 == capMicros)
-                          ? capMicros
-                          : null,
-                      onSelected: (micros) {
-                        if (micros != null) _applyCap(micros);
-                      },
-                      options: [
-                        BistreDropdownOption<int?>(
-                          value: null,
-                          label: l10n.t(L10nKey.settingsBudgetCustomAmount),
+                  'wallet_daily_ceiling_micros': (ctx) {
+                    final isPreset = _quickCaps.any((p) => p.$1 == capMicros);
+                    final showCustom =
+                        _customSelected || (capMicros != null && !isPreset);
+                    return BistreSettingRow(
+                      anchorKey: 'trust.daily_limit',
+                      label: l10n.t(L10nKey.settingsBudgetCustomAmount),
+                      trailing: BistreDropdown<int?>(
+                        key: const ValueKey('budget_quick_cap_dropdown'),
+                        semanticsLabel: l10n.t(
+                          L10nKey.settingsBudgetCustomAmount,
                         ),
-                        for (final preset in _quickCaps)
+                        searchable: true,
+                        reduceMotionOverride: ctrl.reduceMotionOverride,
+                        selected: showCustom ? null : capMicros,
+                        onSelected: (micros) {
+                          if (micros != null) {
+                            _applyCap(micros);
+                          } else {
+                            setState(() {
+                              _customSelected = true;
+                              _customAmountInvalid = false;
+                            });
+                            restoreFocusNextFrame(_customAmountFocus);
+                          }
+                        },
+                        options: [
                           BistreDropdownOption<int?>(
-                            value: preset.$1,
-                            label: rtl ? l10n.isolateLtr(preset.$2) : preset.$2,
+                            value: null,
+                            label: l10n.t(L10nKey.settingsBudgetCustomAmount),
                           ),
-                      ],
-                    ),
-                    bottom: _buildDailyLimitInput(ctx, l10n),
-                  ),
+                          for (final preset in _quickCaps)
+                            BistreDropdownOption<int?>(
+                              value: preset.$1,
+                              label: rtl
+                                  ? l10n.isolateLtr(preset.$2)
+                                  : preset.$2,
+                            ),
+                        ],
+                      ),
+                      bottomSpacing: showCustom ? BistreSpacing.s12 : 0,
+                      bottom: DisclosureReveal(
+                        open: showCustom,
+                        reduceMotionOverride: ctrl.reduceMotionOverride,
+                        child: _buildDailyLimitInput(ctx, l10n),
+                      ),
+                    );
+                  },
                 },
                 rowBottomBuilders: {
                   'pricing_auto_refresh': (_) => EngravedButton(
@@ -285,10 +310,8 @@ class BudgetTodaySpendCard extends StatelessWidget {
         l10n = BistreLocalizations.of(context);
     final warn = ratio >= 0.9;
     return FolioSurface(
-      tone: FolioTone.elevated,
-      padding: const EdgeInsetsDirectional.all(20),
-      borderRadius: BistreRadius.r14,
-      boxShadow: theme.cardShadow,
+      padding: const EdgeInsetsDirectional.all(16),
+      borderRadius: BistreRadius.r12,
       child: bistreColumn([
         bistreWrap(
           [

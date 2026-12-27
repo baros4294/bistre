@@ -329,8 +329,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
           )
         : null;
     return BistreSettingsSection(
-      title: tr(L10nKey.settingsOtaSectionTitle),
-      subtitle: tr(L10nKey.settingsOtaSectionSubtitle),
       children: [
         BistreSettingRow(
           anchorKey: 'updates.current_version',

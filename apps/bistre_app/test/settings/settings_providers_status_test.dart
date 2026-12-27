@@ -555,9 +555,9 @@ void main() {
           findsNothing,
         );
         await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcp));
-        await t.enterText(
-          _inputPlaceholder(s.t(L10nKey.settingsAgentMcpServerPlaceholder)),
-          'Draft MCP',
+        expect(
+          find.byKey(const Key('mcp_servers_empty_state')),
+          findsOneWidget,
         );
         await _tapSubTab(t, f(L10nKey.settingsBack));
         await _tapSubTab(t, f(L10nKey.settingsSubtabAgentWorkspaceTools));
