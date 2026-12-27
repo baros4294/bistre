@@ -7176,6 +7176,39 @@
       "max_chars": 48,
       "placeholders": {}
     },
+    "settings.assistants.capabilities_overrides_count": {
+      "message": "{count} مخصص",
+      "context": "Compact tabular count of custom capability overrides in assistant editor",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "3"
+        }
+      }
+    },
+    "settings.assistants.capabilities_reset": {
+      "message": "إعادة ضبط",
+      "context": "Action to reset assistant capability or sampling overrides to app defaults",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.assistants.capabilities_search": {
+      "message": "تصفية القدرات...",
+      "context": "Search input placeholder for assistant capability and MCP tool list",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "settings.assistants.capabilities_section": {
+      "message": "القدرات",
+      "context": "Section header for per-assistant tool and MCP capability assignments",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.assistants.copy_name": {
       "message": "{name} (نسخة)",
       "context": "Name given to a duplicated assistant",
@@ -7201,6 +7234,18 @@
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
+    },
+    "settings.assistants.created_at": {
+      "message": "أُنشئ {time}",
+      "context": "Colophon timestamp showing when an existing assistant was created",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {
+        "time": {
+          "type": "string",
+          "example": "2026-04-12 14:30"
+        }
+      }
     },
     "settings.assistants.default_model": {
       "message": "النموذج الافتراضي",
@@ -7268,6 +7313,27 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.assistants.kind_builtin": {
+      "message": "مدمج",
+      "context": "Provenance label for a built-in agent tool in assistant capability list",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.assistants.kind_mcp_server": {
+      "message": "خادم MCP",
+      "context": "Provenance label for an MCP server entry in assistant capability list",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.assistants.kind_mcp_tool": {
+      "message": "أداة MCP",
+      "context": "Provenance label for an individual MCP tool entry in assistant capability list",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.assistants.max_tokens": {
       "message": "الحد الأقصى للرموز",
       "context": "Generation max output tokens label",
@@ -7310,11 +7376,48 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "settings.assistants.perm_default": {
+      "message": "افتراضي",
+      "context": "Permission state inheriting app default for an assistant capability",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.assistants.prompt_clear": {
+      "message": "مسح",
+      "context": "Action clearing the assistant system prompt editor",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "settings.assistants.prompt_metrics": {
+      "message": "~{tokens} tok · {chars} حرف",
+      "context": "Compact tabular estimated token and character readout for system prompt editor",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {
+        "tokens": {
+          "type": "int",
+          "example": "42"
+        },
+        "chars": {
+          "type": "int",
+          "example": "168"
+        }
+      }
+    },
     "settings.assistants.prompt_placeholder": {
       "message": "تعليمات النظام لهذا المساعد",
       "context": "Input placeholder for assistant system prompt",
       "tone": "calm_editorial",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.assistants.prompt_revert": {
+      "message": "تراجع",
+      "context": "Action reverting edited system prompt back to last saved text",
+      "tone": "concise_action",
+      "max_chars": 16,
       "placeholders": {}
     },
     "settings.assistants.sampling_custom": {
@@ -7373,6 +7476,69 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "settings.assistants.template_architect": {
+      "message": "مهندس أنظمة",
+      "context": "Starter system prompt template name for systems engineering",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.assistants.template_architect_body": {
+      "message": "صمّم حلولاً موجزة وموثوقة مع توضيح المفاضلات. فضّل التجريد الأدنى وتحقق من الحالات الحدية وقدّم شرحاً عملياً محدداً.",
+      "context": "Starter system prompt template body for systems engineering",
+      "tone": "calm_editorial",
+      "max_chars": 220,
+      "placeholders": {}
+    },
+    "settings.assistants.template_debugger": {
+      "message": "شريك تصحيح الأخطاء",
+      "context": "Starter system prompt template name for debugging",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.assistants.template_debugger_body": {
+      "message": "اعزل السبب الجذري قبل اقتراح الإصلاحات. اطلب مخرجات الخطأ الدقيقة واقترح فرضيات قابلة للاختبار وتحقق من كل تعديل.",
+      "context": "Starter system prompt template body for debugging",
+      "tone": "calm_editorial",
+      "max_chars": 220,
+      "placeholders": {}
+    },
+    "settings.assistants.template_editor": {
+      "message": "محرر موجز",
+      "context": "Starter system prompt template name for editorial writing",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.assistants.template_editor_body": {
+      "message": "اختصر النص لزيادة الوضوح والدقة مع الحفاظ على أسلوب الكاتب. احذف الحشو واجعل البنية مباشرة ونبّه إلى أي غموض.",
+      "context": "Starter system prompt template body for editorial writing",
+      "tone": "calm_editorial",
+      "max_chars": 220,
+      "placeholders": {}
+    },
+    "settings.assistants.template_research": {
+      "message": "محلل بحثي",
+      "context": "Starter system prompt template name for research analysis",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.assistants.template_research_body": {
+      "message": "لخّص الحقائق الأساسية وافصل الأدلة الموثقة عن الافتراضات واعرض النتائج بشكل منظم مع توضيح التحفظات.",
+      "context": "Starter system prompt template body for research analysis",
+      "tone": "calm_editorial",
+      "max_chars": 220,
+      "placeholders": {}
+    },
+    "settings.assistants.templates_label": {
+      "message": "قوالب",
+      "context": "Picker label for applying starter system prompt templates",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.assistants.top_p": {
       "message": "Top P",
       "context": "Nucleus sampling top-p parameter label",
@@ -7392,6 +7558,20 @@
       "context": "Inline validation error for assistant top P",
       "tone": "calm_editorial",
       "max_chars": 64,
+      "placeholders": {}
+    },
+    "settings.assistants.trust_preset_label": {
+      "message": "صلاحية الأدوات",
+      "context": "Dropdown label for per-assistant tool access trust preset override",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.assistants.unsaved": {
+      "message": "غير محفوظ",
+      "context": "Compact header state label when assistant editor has unsaved edits",
+      "tone": "concise_action",
+      "max_chars": 20,
       "placeholders": {}
     },
     "settings.assistants.use_global_default": {
