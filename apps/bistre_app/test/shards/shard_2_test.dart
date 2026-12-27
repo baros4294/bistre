@@ -23,6 +23,7 @@ import '../markdown/wave24_editorial_markdown_test.dart' as s25;
 import '../search/inline_find_global_test.dart' as s15;
 import '../search/search_fuzzy_test.dart' as s06;
 import '../search/wave29_editorial_search_test.dart' as s28;
+import '../search/wave49_search_typography_test.dart' as s33;
 import '../settings/settings_mcp_dirty_test.dart' as s09;
 import '../settings/settings_ota_updates_test.dart' as s08;
 import '../settings/settings_providers_status_test.dart' as s12;
@@ -69,6 +70,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
     'chat/wave47_composer_dock_attachments_popover_test.dart',
     s32.main,
   ),
+  ShardSuite('search/wave49_search_typography_test.dart', s33.main),
 ];
 
 void main() => runShard(shard2Suites);
