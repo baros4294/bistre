@@ -75,7 +75,7 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
           double.infinity,
         );
         final compact = widget.isPhone || constraints.maxWidth < 520;
-        final showStarters = constraints.maxHeight >= 230;
+        final showStarters = constraints.maxHeight >= 210;
         if (_cached != null &&
             _lastCompact == compact &&
             _lastShowStarters == showStarters &&

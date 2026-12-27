@@ -389,7 +389,7 @@ class _ShellChatColumnDelegate extends MultiChildLayoutDelegate {
       0.0,
       size.height,
     );
-    final feedHeight = centerEmpty ? remaining * 0.56 : remaining;
+    final feedHeight = centerEmpty ? remaining * 0.4 : remaining;
     if (hasChild(_ChatColumnSlot.feed)) {
       layoutChild(
         _ChatColumnSlot.feed,
