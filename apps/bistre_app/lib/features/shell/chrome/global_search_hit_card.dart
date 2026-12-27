@@ -1,11 +1,6 @@
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
-import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/controls/bistre_keyboard_listbox.dart';
-import '../../../design/controls/press_feedback.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -14,228 +9,9 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/feed/content_direction.dart';
 import '../../chat/feed/search_highlight_spans.dart';
 import '../controller/folio_controller.dart';
+import 'palette_modal_frame.dart';
 
-/// Shared top-aligned keyboard-navigable modal frame used by `CommandPalette` and
-/// `GlobalSearchModal`.
-class PaletteModalFrame extends StatelessWidget {
-  const PaletteModalFrame({
-    super.key,
-    required this.onDismiss,
-    required this.reduceMotionOverride,
-    required this.onKeyEvent,
-    required this.topPadding,
-    required this.maxWidth,
-    required this.maxHeight,
-    required this.queryController,
-    required this.queryFocus,
-    required this.placeholder,
-    required this.semanticsLabel,
-    required this.onSubmitted,
-    required this.onChanged,
-    this.trailing,
-    required this.children,
-  });
-
-  final VoidCallback onDismiss, onSubmitted;
-  final bool reduceMotionOverride;
-  final FocusOnKeyEventCallback onKeyEvent;
-  final double topPadding, maxWidth, maxHeight;
-  final TextEditingController queryController;
-  final FocusNode queryFocus;
-  final String placeholder, semanticsLabel;
-  final ValueChanged<String> onChanged;
-  final Widget? trailing;
-  final List<Widget> children;
-
-  Widget _buildSearchHeader(BistreThemeData theme) => ColoredBox(
-    color: theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            theme.bgSurface.withValues(alpha: theme.isDark ? 0.36 : 0.42),
-            theme.bgElevated,
-          ),
-    child: BistreSpacing.steb(12, 10, 12, 10).pad(
-      ListenableBuilder(
-        listenable: queryFocus,
-        builder: (context, child) {
-          final focused = queryFocus.hasFocus;
-          final soft = !theme.reducedEffects;
-          final fill = !focused && soft
-              ? BistreHsv.blendOver(
-                  theme.bgCanvas.withValues(alpha: theme.isDark ? 0.55 : 0.65),
-                  theme.bgElevated,
-                )
-              : theme.bgElevated;
-          final border = focused
-              ? theme.accentBrass
-              : (soft ? theme.borderHairline : theme.borderControl);
-          final shadow = focused && soft
-              ? <BoxShadow>[
-                  BoxShadow(
-                    color: theme.accentBrass.withValues(
-                      alpha: theme.isDark ? 0.24 : 0.16,
-                    ),
-                    blurRadius: 6,
-                    spreadRadius: 1.5,
-                  ),
-                ]
-              : null;
-          return EaseDecoration(
-            decoration: bistreBox(
-              color: fill,
-              radius: BistreRadius.card,
-              borderColor: border,
-              borderWidth: focused ? 1.5 : 1,
-              boxShadow: shadow,
-            ),
-            child: child!,
-          );
-        },
-        child: BistreSpacing.steb(12, 7, 8, 7).pad(
-          bistreRow([
-            const BistreIcon.accent(BistreUiIcon.search, size: 15),
-            const SizedBox(width: 10),
-            QuillInput(
-              controller: queryController,
-              focusNode: queryFocus,
-              placeholder: placeholder,
-              semanticsLabel: semanticsLabel,
-              maxLines: 1,
-              submitOnEnter: false,
-              frameless: true,
-              showFocusBorder: false,
-              onSubmitted: onSubmitted,
-              onChanged: onChanged,
-            ).exp,
-            ?trailing,
-          ], max: true),
-        ),
-      ),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final showKeyHints =
-        !isPhoneWidth(context) &&
-        !isCompactHeight(context) &&
-        MediaQuery.textScalerOf(context).scale(1.0) < 1.5;
-    return FolioModalBackdrop(
-      onDismiss: onDismiss,
-      reduceMotionOverride: reduceMotionOverride,
-      alignment: AlignmentDirectional.topCenter,
-      child:
-          BistreSpacing.steb(
-            BistreSpacing.s16,
-            topPadding,
-            BistreSpacing.s16,
-            BistreSpacing.s16,
-          ).pad(
-            Focus(
-              canRequestFocus: false,
-              skipTraversal: true,
-              onKeyEvent: onKeyEvent,
-              child: bistrePanel(
-                null,
-                radius: BistreRadius.modal,
-                boxShadow: theme.floatingShadow,
-                child: ClipRRect(
-                  borderRadius: BistreRadius.modal,
-                  child: FolioSurface(
-                    tone: FolioTone.elevated,
-                    padding: EdgeInsetsDirectional.zero,
-                    borderRadius: BistreRadius.r14,
-                    child: bistreColumn([
-                      _buildSearchHeader(theme),
-                      const FolioDivider(),
-                      ...children,
-                      if (showKeyHints) ...[
-                        const FolioDivider(),
-                        ColoredBox(
-                          color: theme.reducedEffects
-                              ? theme.bgSurface
-                              : theme.bgSurface.withValues(
-                                  alpha: theme.isDark ? 0.50 : 0.60,
-                                ),
-                          child: BistreSpacing.xy(16, 9).pad(
-                            bistreRow(
-                              [
-                                buildPaletteKeycaps(theme, '↑+↓'),
-                                buildPaletteKeycaps(theme, 'Enter'),
-                                const Spacer(),
-                                buildPaletteKeycaps(theme, 'Esc'),
-                              ],
-                              spacing: 10,
-                              max: true,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ]),
-                  ),
-                ),
-              ).constrain(maxWidth: maxWidth, maxHeight: maxHeight),
-            ),
-          ),
-    );
-  }
-}
-
-/// Shared selectable row/card tile used by `CommandPalette` and `GlobalSearchHitCard`.
-Widget buildPaletteTile({
-  required BistreThemeData theme,
-  required String semanticsLabel,
-  required bool isSelected,
-  required VoidCallback onHoverEnter,
-  required VoidCallback onTap,
-  required EdgeInsetsGeometry padding,
-  required Widget child,
-  Color? restingFill,
-  Color? restingBorder,
-}) => BistreInteractive(
-  semanticsLabel: semanticsLabel,
-  selected: isSelected,
-  onHoverChanged: (inside) {
-    if (inside) onHoverEnter();
-  },
-  onTap: onTap,
-  builder: (_, _, _) => Stack(
-    children: [
-      EaseDecoration(
-        decoration: bistreBox(
-          color: isSelected
-              ? BistreHsv.blendOver(
-                  theme.accentBrass.withValues(
-                    alpha: theme.isDark ? 0.16 : 0.09,
-                  ),
-                  theme.bgElevated,
-                )
-              : restingFill,
-          radius: BistreRadius.card,
-          borderColor: isSelected
-              ? (theme.reducedEffects
-                    ? theme.accentBrass
-                    : theme.accentBrass.withValues(
-                        alpha: theme.isDark ? 0.30 : 0.22,
-                      ))
-              : (restingBorder ?? theme.accentBrass.withValues(alpha: 0)),
-          borderWidth: isSelected && theme.reducedEffects ? 1.5 : 1,
-          boxShadow: isSelected ? theme.cardShadow : null,
-        ),
-        child: padding.pad(child),
-      ),
-      if (isSelected)
-        PositionedDirectional(
-          start: 3,
-          top: 8,
-          bottom: 8,
-          width: 3,
-          child: bistrePanel(theme.accentBrass, radius: BistreRadius.tiny),
-        ),
-    ],
-  ),
-);
+export 'palette_modal_frame.dart';
 
 /// Result card rendered inside `GlobalSearchModal` displaying the chat title,
 /// speaker role, formatted timestamp, and matched snippet.
@@ -248,12 +24,15 @@ class GlobalSearchHitCard extends StatelessWidget {
     required this.use24Hour,
     required this.onHoverEnter,
     required this.onTap,
+    this.tileKey,
+    this.externalSelectionHighlight = false,
   });
 
   final FolioController controller;
   final EngineSearchHit hit;
-  final bool isSelected, use24Hour;
+  final bool isSelected, use24Hour, externalSelectionHighlight;
   final VoidCallback onHoverEnter, onTap;
+  final Key? tileKey;
 
   static List<SearchMatchRange> _safeRanges(
     String snippet,
@@ -270,6 +49,20 @@ class GlobalSearchHitCard extends StatelessWidget {
       }
     }
     return out;
+  }
+
+  /// Resolves the WCAG AA match highlight fill and ink color pair for [theme].
+  static ({Color ink, Color wash}) matchHighlightColors(BistreThemeData theme) {
+    final wash = theme.selectionFill;
+    final effectiveBg = BistreHsv.blendOver(wash, theme.bgElevated);
+    final brassContrast = BistreAccentOption.contrastRatio(
+      theme.accentBrass,
+      effectiveBg,
+    );
+    return (
+      ink: brassContrast >= 4.5 ? theme.accentBrass : theme.inkPrimary,
+      wash: wash,
+    );
   }
 
   Widget _buildSnippet(
@@ -292,10 +85,11 @@ class GlobalSearchHitCard extends StatelessWidget {
       theme.inkSecondary,
       config: theme.typography,
     );
+    final hl = matchHighlightColors(theme);
     final matchStyle = base.copyWith(
-      color: theme.inkPrimary,
+      color: hl.ink,
       fontWeight: FontWeight.w700,
-      backgroundColor: theme.selectionFill,
+      backgroundColor: hl.wash,
     );
     return Text.rich(
       TextSpan(
@@ -322,7 +116,7 @@ class GlobalSearchHitCard extends StatelessWidget {
   ) {
     final icon = BistreUiIcon.chat.glyph(
       13,
-      isSelected ? theme.accentBrass : theme.inkSecondary,
+      isSelected ? theme.accentWax : theme.inkMuted,
     );
     final titleText = InkText(
       title,
@@ -351,7 +145,7 @@ class GlobalSearchHitCard extends StatelessWidget {
             bistreRow([icon, titleText], spacing: 8, max: true),
             Wrap(spacing: 8, runSpacing: 2, children: meta),
           ],
-          spacing: 2,
+          spacing: 3,
           start: true,
         );
       },
@@ -384,93 +178,22 @@ class GlobalSearchHitCard extends StatelessWidget {
               '${l10n.formatClockTime(dt, use24Hour: use24Hour)}';
     final snippet = hit.snippet;
     return buildPaletteTile(
+      tileKey: tileKey,
       theme: theme,
       semanticsLabel: '$title, $roleLabel, $timestamp: $snippet',
       isSelected: isSelected,
+      externalSelectionHighlight: externalSelectionHighlight,
       onHoverEnter: onHoverEnter,
       onTap: onTap,
-      padding: BistreSpacing.xy(14, 11),
+      padding: BistreSpacing.xy(14, 12),
       child: bistreColumn(
         [
           _buildHeader(context, theme, title, roleLabel, timestamp),
           _buildSnippet(context, theme, snippet),
         ],
-        spacing: 5,
+        spacing: 6,
         start: true,
       ),
     );
   }
-}
-
-/// Shared controller, focus, scroll, and keyboard-selection lifecycle for
-/// `CommandPalette` and `GlobalSearchModal`.
-mixin PaletteModalStateMixin<T extends StatefulWidget> on State<T> {
-  String get initialPaletteQuery => '';
-  bool get paletteReduceMotion;
-
-  late final TextEditingController queryController = TextEditingController(
-    text: initialPaletteQuery,
-  );
-  final FocusNode queryFocus = FocusNode();
-  final ScrollController scrollCtrl = ScrollController();
-  final Map<int, GlobalKey> itemKeys = {};
-  int selectedIndex = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) queryFocus.requestFocus();
-    });
-  }
-
-  @override
-  void dispose() {
-    queryController.dispose();
-    queryFocus.dispose();
-    scrollCtrl.dispose();
-    super.dispose();
-  }
-
-  void selectAndReveal(int index) {
-    setState(() => selectedIndex = index);
-    BistreListboxScroll.revealKeyedItem(
-      context,
-      itemKeys[index],
-      alignment: 0.5,
-      alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
-      reduceMotionOverride: paletteReduceMotion,
-    );
-  }
-}
-
-/// Shared keyboard navigation handler for `CommandPalette` and `GlobalSearchModal`.
-KeyEventResult handlePaletteKeyEvent({
-  required KeyEvent event,
-  required TextEditingValue editingValue,
-  required int itemCount,
-  required int selectedIndex,
-  required ValueChanged<int> onSelect,
-  required VoidCallback onActivate,
-}) {
-  if (event is! KeyDownEvent || isImeComposing(editingValue)) {
-    return KeyEventResult.ignored;
-  }
-  final next = BistreListboxStep.nextIndex(
-    event,
-    currentIndex: selectedIndex,
-    itemCount: itemCount,
-    composingValue: editingValue,
-  );
-  if (next != null) {
-    onSelect(next);
-    return KeyEventResult.handled;
-  }
-  if ((event.logicalKey == LogicalKeyboardKey.enter ||
-          event.logicalKey == LogicalKeyboardKey.numpadEnter) &&
-      itemCount > 0) {
-    onActivate();
-    return KeyEventResult.handled;
-  }
-  return KeyEventResult.ignored;
 }

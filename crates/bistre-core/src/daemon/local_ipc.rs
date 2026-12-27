@@ -12,7 +12,7 @@ use bistre_protocol::{
 };
 use serde::{Serialize, de::DeserializeOwned};
 
-use super::{BYTE_METHODS, from_base64, to_base64, to_payload, with_engine_rpc_table};
+use super::{BYTE_METHODS, to_payload, with_engine_rpc_table};
 use crate::tool_spill::err_internal;
 use crate::{
     AgentRunRecord, AppHealthSnapshot, AppSettings, AssistantPatch, AssistantRecord,
@@ -161,32 +161,49 @@ impl LocalIpcEngine {
         method: &str,
         wait: RpcWaitKind,
         params: &P,
+        binary_body: Option<&[u8]>,
     ) -> Result<R, RpcCallError> {
         let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
-        let request = DaemonRpcRequest {
-            protocol_version: IPC_PROTOCOL_VERSION,
-            request_id,
-            method: method.to_owned(),
-            params: to_payload(params).map_err(RpcCallError::Remote)?,
-        };
+        let raw_params = to_payload(params).map_err(RpcCallError::Remote)?;
         let limit = match wait {
             RpcWaitKind::Reply => IPC_REPLY_TIMEOUT,
             RpcWaitKind::Work => IPC_WORK_REPLY_TIMEOUT,
         };
-        let response = self
-            .pool
-            .call(
-                request,
-                limit,
-                &self.coordinator,
-                self.data_dir.as_deref(),
-                self.relaunch.as_ref(),
-            )
-            .await
-            .map_err(|err| match err {
-                MuxCallError::NotSent(e) => RpcCallError::NotSent(e),
-                MuxCallError::Transport(e) => RpcCallError::Transport(e),
-            })?;
+        let call_res = if let Some(body) = binary_body {
+            self.pool
+                .call_raw_bin(
+                    request_id,
+                    method,
+                    raw_params.get(),
+                    body,
+                    limit,
+                    &self.coordinator,
+                    self.data_dir.as_deref(),
+                    self.relaunch.as_ref(),
+                )
+                .await
+        } else {
+            let request = DaemonRpcRequest {
+                protocol_version: IPC_PROTOCOL_VERSION,
+                request_id,
+                method: method.to_owned(),
+                params: raw_params,
+                binary_body: None,
+            };
+            self.pool
+                .call(
+                    request,
+                    limit,
+                    &self.coordinator,
+                    self.data_dir.as_deref(),
+                    self.relaunch.as_ref(),
+                )
+                .await
+        };
+        let response = call_res.map_err(|err| match err {
+            MuxCallError::NotSent(e) => RpcCallError::NotSent(e),
+            MuxCallError::Transport(e) => RpcCallError::Transport(e),
+        })?;
         if let Some(err) = response.error {
             return Err(RpcCallError::Remote(err));
         }
@@ -202,11 +219,24 @@ impl LocalIpcEngine {
         method: &str,
         params: &P,
     ) -> BistreResult<Result<W, Arc<crate::InProcessEngine>>> {
+        self.call_rpc_with_binary_or_failover(method, params, None)
+            .await
+    }
+
+    async fn call_rpc_with_binary_or_failover<
+        P: Serialize + Sync,
+        W: DeserializeOwned + 'static,
+    >(
+        &self,
+        method: &str,
+        params: &P,
+        binary_body: Option<&[u8]>,
+    ) -> BistreResult<Result<W, Arc<crate::InProcessEngine>>> {
         if let Some((local, _)) = self.failover.read().await.as_ref() {
             return Ok(Err(Arc::clone(local)));
         }
         let (wait, mutability) = classify_rpc_method(method);
-        match self.call_rpc(method, wait, params).await {
+        match self.call_rpc(method, wait, params, binary_body).await {
             Ok(wire) => Ok(Ok(wire)),
             Err(RpcCallError::NotSent(err)) => {
                 self.failover_or_activate().await.map(Err).ok_or(err)
@@ -280,13 +310,13 @@ impl EngineClient for LocalIpcEngine {
     ) -> BoxFuture<'_, BistreResult<Vec<u8>>> {
         Box::pin(async move {
             match self
-                .call_rpc_or_failover::<_, String>(
+                .call_rpc_or_failover::<_, Vec<u8>>(
                     BYTE_METHODS[0],
                     &(&provider_id, &model_id, &text, &voice),
                 )
                 .await?
             {
-                Ok(audio) => from_base64(&audio),
+                Ok(audio) => Ok(audio),
                 Err(local) => {
                     local
                         .synthesize_speech(provider_id, model_id, text, voice)
@@ -302,10 +332,10 @@ impl EngineClient for LocalIpcEngine {
     ) -> BoxFuture<'_, BistreResult<Option<Vec<u8>>>> {
         Box::pin(async move {
             match self
-                .call_rpc_or_failover::<_, Option<String>>(BYTE_METHODS[1], &(&checkpoint_id,))
+                .call_rpc_or_failover::<_, Option<Vec<u8>>>(BYTE_METHODS[1], &(&checkpoint_id,))
                 .await?
             {
-                Ok(encoded) => encoded.map(|raw| from_base64(&raw)).transpose(),
+                Ok(blob) => Ok(blob),
                 Err(local) => local.get_checkpoint_blob(checkpoint_id).await,
             }
         })
@@ -317,7 +347,7 @@ impl EngineClient for LocalIpcEngine {
     ) -> BoxFuture<'_, BistreResult<String>> {
         Box::pin(async move {
             match self
-                .call_rpc_or_failover(BYTE_METHODS[2], &(to_base64(&wav_bytes),))
+                .call_rpc_with_binary_or_failover(BYTE_METHODS[2], &(), Some(wav_bytes.as_slice()))
                 .await?
             {
                 Ok(text) => Ok(text),
@@ -447,6 +477,8 @@ fn decode_binary_record_any(
         P::ThreadNodeSummaryBytes(b) => {
             Box::new(bistre_protocol::decode_thread_node_summary(&b).map_err(err)?)
         }
+        P::RawBytes(b) => Box::new(b),
+        P::OptRawBytes(b) => Box::new(bistre_protocol::decode_opt_raw_bytes(&b).map_err(err)?),
         _ => return Err(RpcCallError::Remote(err_internal("rpc_decode"))),
     })
 }

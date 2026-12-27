@@ -6,6 +6,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -474,7 +475,23 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
           },
         ),
       ],
-      detailChildrenBuilder: (context, wide) => <Widget>[buildRightPane()],
+      detailChildrenBuilder: (context, wide) => <Widget>[
+        FolioFadeSlide(
+          key: ValueKey<Object>((
+            _creating,
+            _subpage,
+            _selectedId,
+            _editingModelId,
+          )),
+          beginOffset: _subpage != 'main' || _creating
+              ? const Offset(0.03, 0)
+              : const Offset(0, 0.014),
+          fade: true,
+          duration: BistreMotion.travelling,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          child: buildRightPane(),
+        ),
+      ],
     );
   }
 
@@ -643,6 +660,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             providerName: p.name,
             open: _iconPickerOpen,
             maxHeight: 240,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
             onToggle: () => setState(() => _iconPickerOpen = !_iconPickerOpen),
             onUploadCustom: () => unawaited(_pickCustomProviderIcon(p)),
             onClearCustom: () => unawaited(

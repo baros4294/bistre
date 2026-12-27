@@ -1,18 +1,18 @@
-//! Windows OS-native HTTP/1.1 transport backed by `windows-sys` `WinHTTP`.
+//! Windows OS-native asynchronous HTTP/1.1 transport backed by `windows-sys` `WinHTTP`.
 
 use std::net::IpAddr;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use http::StatusCode;
-use http::header::{HOST, HeaderMap, HeaderName, HeaderValue, PROXY_AUTHORIZATION};
-use tokio::sync::{mpsc, oneshot};
+use http::header::{CONTENT_LENGTH, HOST, HeaderMap, HeaderName, HeaderValue, PROXY_AUTHORIZATION};
+use http::{Method, StatusCode};
+use tokio::sync::mpsc;
 
 use super::client::{HttpError, TransportConfig, TransportRequest, TransportResponse};
+use super::winhttp_async::AsyncWinHttpRequest;
 use super::winhttp_ffi::{
-    WinHttpHandle, add_request_headers, configure_timeouts_and_no_redirects, connect, open_request,
-    open_session, query_raw_headers, query_status_code, read_data, send_and_receive,
-    set_named_proxy,
+    WinHttpHandle, add_request_headers, configure_timeouts_and_no_redirects, connect,
+    open_async_session, open_request, set_named_proxy,
 };
 
 const BODY_CHANNEL_CAP: usize = 32;
@@ -26,81 +26,114 @@ pub(super) struct PlatformTransport {
 
 impl PlatformTransport {
     pub(super) fn new(cfg: TransportConfig) -> Result<Self, HttpError> {
-        let session = Arc::new(open_session(super::USER_AGENT)?);
+        let session = Arc::new(open_async_session(super::USER_AGENT)?);
         Ok(Self { session, cfg })
     }
 
     pub(super) async fn send(&self, req: TransportRequest) -> Result<TransportResponse, HttpError> {
-        let session = Arc::clone(&self.session);
-        let cfg = self.cfg.clone();
-        let (resp_tx, resp_rx) = oneshot::channel();
-        crate::task_spawn::spawn_blocking_erased(move || {
-            execute_winhttp_blocking(&session, &cfg, &req, resp_tx);
-        });
-        resp_rx
-            .await
-            .map_err(|_| HttpError::msg("winhttp_response_dropped"))?
+        let method = req.method.clone();
+        let async_req = prepare_async_request(Arc::clone(&self.session), &self.cfg, req)?;
+        async_req.send_request().await?;
+        match async_req.receive_response().await {
+            Ok(()) => {
+                let (status, headers) = read_status_and_headers(&async_req)?;
+                let (body_tx, body_rx) = mpsc::channel(BODY_CHANNEL_CAP);
+                if !is_bodiless_response(&method, status) {
+                    let expected_len = expected_body_len(&headers);
+                    crate::task_spawn::spawn_erased(stream_winhttp_body(
+                        async_req,
+                        body_tx,
+                        expected_len,
+                    ));
+                }
+                Ok(TransportResponse {
+                    status,
+                    headers,
+                    body: body_rx,
+                    unpause: None,
+                })
+            }
+            Err(err) => {
+                if let Ok((status, headers)) = read_status_and_headers(&async_req) {
+                    let (body_tx, body_rx) = mpsc::channel(1);
+                    if body_tx.try_send(Err(err)).is_err() {
+                        tracing::trace!("winhttp post-header error dropped");
+                    }
+                    return Ok(TransportResponse {
+                        status,
+                        headers,
+                        body: body_rx,
+                        unpause: None,
+                    });
+                }
+                Err(err)
+            }
+        }
     }
 }
 
-fn execute_winhttp_blocking(
-    session: &WinHttpHandle,
+fn prepare_async_request(
+    session: Arc<WinHttpHandle>,
     cfg: &TransportConfig,
-    req: &TransportRequest,
-    resp_tx: oneshot::Sender<Result<TransportResponse, HttpError>>,
-) {
-    let (body_tx, body_rx) = mpsc::channel(BODY_CHANNEL_CAP);
-    match open_and_send_winhttp(session, cfg, req) {
-        Ok((_conn, request, status, headers)) => {
-            let resp = TransportResponse {
-                status,
-                headers,
-                body: body_rx,
-                unpause: None,
-            };
-            if resp_tx.send(Ok(resp)).is_err() {
-                return;
-            }
-            stream_winhttp_body(&request, &body_tx);
-        }
-        Err(err) => {
-            if resp_tx.send(Err(err)).is_err() {
-                tracing::trace!("winhttp error dropped after receiver closed");
-            }
-        }
-    }
-}
-
-fn open_and_send_winhttp(
-    session: &WinHttpHandle,
-    cfg: &TransportConfig,
-    req: &TransportRequest,
-) -> Result<(WinHttpHandle, WinHttpHandle, StatusCode, HeaderMap), HttpError> {
+    req: TransportRequest,
+) -> Result<AsyncWinHttpRequest, HttpError> {
     let orig_host = req
         .url
         .host_str()
-        .ok_or_else(|| HttpError::msg("missing_host"))?;
+        .ok_or_else(|| HttpError::msg("missing_host"))?
+        .to_owned();
     let port = req.url.port_or_known_default().unwrap_or(80);
     let is_https = req.url.scheme().eq_ignore_ascii_case("https");
-    let connect_host =
-        if !is_https && let Some(first) = req.resolved_addrs.as_ref().and_then(|v| v.first()) {
-            first.ip().to_string()
-        } else {
-            orig_host.trim_matches(['[', ']']).to_owned()
-        };
-    let conn = connect(session, &connect_host, port)?;
+    let pinned_ip = if is_https {
+        None
+    } else {
+        req.resolved_addrs
+            .as_ref()
+            .and_then(|v| v.first())
+            .map(|a| a.ip().to_string())
+    };
+    let connect_host = pinned_ip
+        .clone()
+        .unwrap_or_else(|| orig_host.trim_matches(['[', ']']).to_owned());
+    let conn = connect(&session, &connect_host, port)?;
     let path_q = match req.url.query() {
         Some(q) => format!("{}?{q}", req.url.path()),
         None => req.url.path().to_owned(),
     };
     let request = open_request(&conn, req.method.as_str(), &path_q, is_https)?;
-    configure_winhttp_request(&request, cfg, req, orig_host, connect_host != orig_host)?;
-    let require_public_ip = req.require_public_ip && !is_loopback_literal(orig_host);
-    send_and_receive(&request, &req.body, require_public_ip)?;
-    let code = query_status_code(&request)?;
+    configure_winhttp_request(&request, cfg, &req, &orig_host, connect_host != orig_host)?;
+    // Enforce CONNECTED_TO_SERVER public-IP check only when WinHTTP performs its own DNS lookup
+    // (HTTPS or unpinned requests); plain HTTP with a pinned DnsResolver already validated the IP.
+    let require_public_ip =
+        req.require_public_ip && pinned_ip.is_none() && !is_loopback_literal(&orig_host);
+    AsyncWinHttpRequest::attach(session, conn, request, req.body, require_public_ip)
+}
+
+fn read_status_and_headers(
+    request: &AsyncWinHttpRequest,
+) -> Result<(StatusCode, HeaderMap), HttpError> {
+    let code = request.query_status_code()?;
     let status = StatusCode::from_u16(code).map_err(|_| HttpError::msg("invalid_status_code"))?;
-    let headers = parse_winhttp_headers(&query_raw_headers(&request)?);
-    Ok((conn, request, status, headers))
+    let headers = parse_winhttp_headers(&request.query_raw_headers()?);
+    Ok((status, headers))
+}
+
+fn is_bodiless_response(method: &Method, status: StatusCode) -> bool {
+    method == Method::HEAD
+        || status == StatusCode::NO_CONTENT
+        || status == StatusCode::NOT_MODIFIED
+        || status.is_informational()
+}
+
+fn expected_body_len(headers: &HeaderMap) -> Option<u64> {
+    let val = headers.get(CONTENT_LENGTH)?;
+    match val.to_str() {
+        Ok(s) => match s.trim().parse::<u64>() {
+            Ok(n) => Some(n),
+            Err(_) => None,
+        },
+        Err(_) => None,
+    }
 }
 
 fn is_loopback_literal(host: &str) -> bool {
@@ -116,10 +149,12 @@ fn configure_winhttp_request(
     orig_host: &str,
     override_host_header: bool,
 ) -> Result<(), HttpError> {
-    let connect_ms = i32::try_from(cfg.connect_timeout.as_millis()).unwrap_or(15_000);
+    let connect_ms = i32::try_from(cfg.connect_timeout.as_millis())
+        .unwrap_or(15_000)
+        .max(1);
     let read_ms = req
         .read_timeout
-        .map_or(0, |d| i32::try_from(d.as_millis()).unwrap_or(60_000));
+        .map_or(0, |d| i32::try_from(d.as_millis()).unwrap_or(60_000).max(1));
     configure_timeouts_and_no_redirects(request, connect_ms, read_ms);
     if let Some(proxy) = &req.proxy {
         set_named_proxy(request, &format!("{}:{}", proxy.host, proxy.port));
@@ -162,19 +197,65 @@ fn parse_winhttp_headers(raw: &str) -> HeaderMap {
     map
 }
 
-fn stream_winhttp_body(request: &WinHttpHandle, body_tx: &mpsc::Sender<Result<Bytes, HttpError>>) {
-    let mut buf = vec![0_u8; READ_CHUNK_SIZE];
+async fn stream_winhttp_body(
+    request: AsyncWinHttpRequest,
+    body_tx: mpsc::Sender<Result<Bytes, HttpError>>,
+    expected_len: Option<u64>,
+) {
+    let mut bytes_read: u64 = 0;
     loop {
-        match read_data(request, &mut buf) {
-            Ok(0) => return,
-            Ok(n) => {
-                let chunk = Bytes::copy_from_slice(buf.get(..n).unwrap_or(&[]));
-                if body_tx.blocking_send(Ok(chunk)).is_err() {
+        let avail_res = tokio::select! {
+            biased;
+            () = body_tx.closed() => return,
+            res = request.query_data_available() => res,
+        };
+        let avail = match avail_res {
+            Ok(0) => {
+                if expected_len.is_some_and(|exp| bytes_read < exp)
+                    && body_tx
+                        .send(Err(HttpError::msg("winhttp_truncated_body")))
+                        .await
+                        .is_err()
+                {
+                    tracing::trace!("winhttp truncated body error dropped");
+                }
+                return;
+            }
+            Ok(n) => usize::try_from(n)
+                .unwrap_or(READ_CHUNK_SIZE)
+                .min(READ_CHUNK_SIZE),
+            Err(err) => {
+                if body_tx.send(Err(err)).await.is_err() {
+                    tracing::trace!("winhttp query error dropped after receiver closed");
+                }
+                return;
+            }
+        };
+        let read_res = tokio::select! {
+            biased;
+            () = body_tx.closed() => return,
+            res = request.read_data(avail) => res,
+        };
+        match read_res {
+            Ok(chunk) if chunk.is_empty() => {
+                if expected_len.is_some_and(|exp| bytes_read < exp)
+                    && body_tx
+                        .send(Err(HttpError::msg("winhttp_truncated_body")))
+                        .await
+                        .is_err()
+                {
+                    tracing::trace!("winhttp truncated body error dropped");
+                }
+                return;
+            }
+            Ok(chunk) => {
+                bytes_read = bytes_read.saturating_add(u64::try_from(chunk.len()).unwrap_or(0));
+                if body_tx.send(Ok(chunk)).await.is_err() {
                     return;
                 }
             }
             Err(err) => {
-                if body_tx.blocking_send(Err(err)).is_err() {
+                if body_tx.send(Err(err)).await.is_err() {
                     tracing::trace!("winhttp read error dropped after receiver closed");
                 }
                 return;

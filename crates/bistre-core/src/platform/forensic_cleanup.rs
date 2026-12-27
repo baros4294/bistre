@@ -313,7 +313,7 @@ impl crate::InProcessEngine {
         thread_ids: Vec<String>,
     ) -> bistre_protocol::BistreResult<u32> {
         for thread_id in &thread_ids {
-            self.stop_previous_run(thread_id).await;
+            self.stop_previous_run(thread_id).await?;
             self.bg_tasks.kill_thread_tasks(thread_id);
             bistre_protocol::lock_or_recover(&self.thread_auto_approvals, "approval_memory")
                 .forget_thread(thread_id);

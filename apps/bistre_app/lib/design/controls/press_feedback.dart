@@ -136,10 +136,12 @@ class EaseDecoration extends StatefulWidget {
     super.key,
     required this.decoration,
     required this.child,
+    this.position = DecorationPosition.background,
   });
 
   final Decoration decoration;
   final Widget child;
+  final DecorationPosition position;
 
   @override
   State<EaseDecoration> createState() => _EaseDecorationState();
@@ -196,6 +198,7 @@ class _EaseDecorationState extends State<EaseDecoration>
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
+    position: widget.position,
     decoration: _current(widget.decoration),
     child: widget.child,
   );

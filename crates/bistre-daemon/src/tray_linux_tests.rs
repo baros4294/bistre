@@ -105,6 +105,7 @@ where
         request_id: 1,
         method: "subscribe_events".to_owned(),
         params: serde_json::value::to_raw_value(&serde_json::json!([0]))?,
+        binary_body: None,
     };
     write_ipc_frame(stream, &req).await?;
     let ready: DaemonEventFrame = read_ipc_frame(stream).await?;
@@ -269,6 +270,7 @@ async fn live_daemon_flushes_after_tray_quit() -> TestResult {
             thread.id,
             "unsaved draft before quit"
         ]))?,
+        binary_body: None,
     };
     write_ipc_frame(&mut write_client, &save_req).await?;
     let resp: DaemonRpcResponse =

@@ -13,9 +13,9 @@ use super::curl_ffi::{
     CURL_HTTP_VERSION_1_1, CURL_WRITEFUNC_PAUSE, CURLOPT_CONNECTTIMEOUT_MS, CURLOPT_CUSTOMREQUEST,
     CURLOPT_FOLLOWLOCATION, CURLOPT_HTTP_VERSION, CURLOPT_HTTPHEADER, CURLOPT_MAXAGE_CONN,
     CURLOPT_NOBODY, CURLOPT_NOSIGNAL, CURLOPT_PROXY, CURLOPT_PROXYUSERPWD, CURLOPT_RESOLVE,
-    CURLOPT_SSL_VERIFYHOST, CURLOPT_SSL_VERIFYPEER, CURLOPT_TCP_KEEPALIVE, CURLOPT_TCP_KEEPIDLE,
-    CURLOPT_TCP_KEEPINTVL, CURLOPT_TCP_NODELAY, CURLOPT_URL, CurlLib, CurlTransferSink, OwnedSlist,
-    SafeEasy,
+    CURLOPT_SSL_VERIFYHOST, CURLOPT_SSL_VERIFYPEER, CURLOPT_SUPPRESS_CONNECT_HEADERS,
+    CURLOPT_TCP_KEEPALIVE, CURLOPT_TCP_KEEPIDLE, CURLOPT_TCP_KEEPINTVL, CURLOPT_TCP_NODELAY,
+    CURLOPT_URL, CurlLib, CurlTransferSink, OwnedSlist, SafeEasy,
 };
 use super::transport_linux::{DriverCmd, send_cancel};
 
@@ -28,6 +28,8 @@ pub(super) struct TransferCtx {
     pub(super) resp_tx: Option<oneshot::Sender<Result<TransportResponse, HttpError>>>,
     pub(super) body_tx: mpsc::Sender<Result<Bytes, HttpError>>,
     pub(super) body_rx: Option<mpsc::Receiver<Result<Bytes, HttpError>>>,
+    pub(super) terminal_err_tx: Option<oneshot::Sender<HttpError>>,
+    pub(super) terminal_err_rx: Option<oneshot::Receiver<HttpError>>,
     pub(super) unpause_tx: mpsc::WeakSender<DriverCmd>,
     pub(super) paused: bool,
 }
@@ -87,6 +89,7 @@ fn process_header_line(ctx: &mut TransferCtx, raw: &[u8]) {
                     status,
                     headers: std::mem::take(&mut ctx.headers),
                     body: body_rx,
+                    terminal_err: ctx.terminal_err_rx.take(),
                     unpause: Some(unpause),
                     cancel: Some(cancel),
                 };
@@ -136,6 +139,7 @@ pub(super) fn build_easy_handle(
 ) -> Result<ActiveTransfer, HttpError> {
     let easy = SafeEasy::new(lib).ok_or_else(|| HttpError::msg("curl_easy_init_failed"))?;
     let (body_tx, body_rx) = mpsc::channel(BODY_CHANNEL_CAP);
+    let (terminal_err_tx, terminal_err_rx) = oneshot::channel();
     let mut ctx = Box::new(TransferCtx {
         id,
         status: None,
@@ -143,6 +147,8 @@ pub(super) fn build_easy_handle(
         resp_tx: Some(resp_tx),
         body_tx,
         body_rx: Some(body_rx),
+        terminal_err_tx: Some(terminal_err_tx),
+        terminal_err_rx: Some(terminal_err_rx),
         unpause_tx,
         paused: false,
     });
@@ -178,8 +184,7 @@ fn configure_easy(
     }
     let resolve_slist = build_resolve_slist(lib, req)?;
     let proxy_c = match &req.proxy {
-        Some(p) => CString::new(format!("http://{}:{}", p.host, p.port))
-            .map_err(|_| HttpError::msg("invalid_proxy_nul"))?,
+        Some(p) => CString::new(p.curl_url()).map_err(|_| HttpError::msg("invalid_proxy_nul"))?,
         None => CString::new("").map_err(|_| HttpError::msg("invalid_proxy_nul"))?,
     };
     let proxy_auth_c = match req.proxy.as_ref().and_then(|p| p.userpwd.as_deref()) {
@@ -234,6 +239,7 @@ fn apply_easy_policy_opts(easy: &SafeEasy, cfg: &TransportConfig, ctx: &mut Tran
     easy.setopt_long(CURLOPT_FOLLOWLOCATION, 0);
     easy.setopt_long(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
     easy.setopt_long(CURLOPT_NOSIGNAL, 1);
+    easy.setopt_long(CURLOPT_SUPPRESS_CONNECT_HEADERS, 1);
     easy.setopt_long(CURLOPT_TCP_NODELAY, 1);
     easy.setopt_long(CURLOPT_SSL_VERIFYPEER, 1);
     easy.setopt_long(CURLOPT_SSL_VERIFYHOST, 2);

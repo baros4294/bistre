@@ -491,3 +491,235 @@ async fn linux_curl_cancels_transfer_on_response_drop_mid_stream() -> TestResult
     );
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn linux_curl_suppresses_proxy_connect_headers_and_returns_upstream_response() -> TestResult {
+    use std::ffi::c_int;
+    use tokio::io::AsyncWriteExt;
+
+    const CURLOPT_HTTPPROXYTUNNEL: c_int = 61;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let proxy_addr = listener.local_addr()?;
+
+    crate::task_spawn::spawn_erased(async move {
+        if let Ok((mut stream, _)) = listener.accept().await
+            && read_http_request_head(&mut stream).await.is_ok()
+        {
+            let connect_ok =
+                b"HTTP/1.1 200 Connection established\r\nProxy-Agent: test-proxy\r\n\r\n";
+            if stream.write_all(connect_ok).await.is_ok()
+                && stream.flush().await.is_ok()
+                && read_http_request_head(&mut stream).await.is_ok()
+            {
+                let upstream = b"HTTP/1.1 201 Created\r\nX-Upstream: real-origin\r\nContent-Length: 2\r\n\r\nok";
+                if stream.write_all(upstream).await.is_err() || stream.flush().await.is_err() {
+                    tracing::trace!("test proxy failed writing upstream response");
+                }
+            }
+        }
+    });
+
+    let lib = curl_ffi::curl_lib().map_err(HttpError::msg)?;
+    let cfg = client::TransportConfig {
+        connect_timeout: Duration::from_secs(5),
+        tcp_keepalive: None,
+        pool_idle_timeout: None,
+    };
+    let proxy = crate::platform::http_proxy::parse_proxy_url(&format!("http://{proxy_addr}"))
+        .ok_or("valid loopback proxy url")?;
+    let req = client::TransportRequest {
+        method: http::Method::GET,
+        url: Url::parse("http://127.0.0.1:80/proxied")?,
+        headers: http::HeaderMap::new(),
+        body: bytes::Bytes::new(),
+        proxy: Some(proxy),
+        resolved_addrs: None,
+    };
+    let (resp_tx, resp_rx) = tokio::sync::oneshot::channel();
+    let (cmd_tx, _cmd_rx) = tokio::sync::mpsc::channel(4);
+    let active = curl_easy::build_easy_handle(lib, &cfg, 1, req, resp_tx, cmd_tx.downgrade())?;
+    active.easy.setopt_long(CURLOPT_HTTPPROXYTUNNEL, 1);
+
+    let driver = crate::task_spawn::spawn_blocking_erased(move || {
+        let rc = active.easy.perform();
+        drop(active);
+        rc
+    });
+
+    let mut resp = tokio::time::timeout(Duration::from_secs(5), resp_rx).await???;
+    assert_eq!(resp.status, http::StatusCode::CREATED);
+    assert_eq!(
+        resp.headers.get("x-upstream"),
+        Some(&http::HeaderValue::from_static("real-origin"))
+    );
+    assert!(resp.headers.get("proxy-agent").is_none());
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.body.recv().await {
+        body.extend_from_slice(&chunk?);
+    }
+    assert_eq!(body, b"ok");
+    let rc = driver.await?;
+    assert_eq!(rc, curl_consts::CURLE_OK);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn linux_curl_preserves_mid_stream_error_when_body_channel_is_full() -> TestResult {
+    use tokio::io::AsyncWriteExt;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let (step_tx, mut step_rx) = tokio::sync::mpsc::channel::<bool>(64);
+
+    crate::task_spawn::spawn_erased(async move {
+        if let Ok((mut stream, _)) = listener.accept().await
+            && read_http_request_head(&mut stream).await.is_ok()
+        {
+            let head = b"HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\n\r\n";
+            if stream.write_all(head).await.is_ok() && stream.flush().await.is_ok() {
+                let payload = [b'x'; 1024];
+                while let Some(send_more) = step_rx.recv().await {
+                    if !send_more {
+                        break;
+                    }
+                    if stream.write_all(&payload).await.is_err() || stream.flush().await.is_err() {
+                        break;
+                    }
+                }
+            }
+            drop(stream);
+        }
+    });
+
+    let transport = transport_linux::PlatformTransport::new(client::TransportConfig {
+        connect_timeout: Duration::from_secs(5),
+        tcp_keepalive: None,
+        pool_idle_timeout: None,
+    })?;
+    let req = client::TransportRequest {
+        method: http::Method::GET,
+        url: Url::parse(&format!("http://{addr}/truncated"))?,
+        headers: http::HeaderMap::new(),
+        body: bytes::Bytes::new(),
+        proxy: None,
+        resolved_addrs: None,
+    };
+    let raw_resp = transport.send(req).await?;
+    assert_eq!(raw_resp.status, http::StatusCode::OK);
+
+    // Fill all 32 body channel slots without triggering pause on a 33rd chunk.
+    let fill_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while raw_resp.body.len() < 32 {
+        let prev = raw_resp.body.len();
+        step_tx.send(true).await?;
+        while raw_resp.body.len() == prev {
+            assert!(
+                tokio::time::Instant::now() < fill_deadline,
+                "timed out filling body channel at {prev}/32"
+            );
+            tokio::task::yield_now().await;
+        }
+    }
+    step_tx.send(false).await?;
+    while !raw_resp.body.is_closed() {
+        assert!(
+            tokio::time::Instant::now() < fill_deadline,
+            "timed out waiting for curl transfer completion"
+        );
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(raw_resp.body.len(), 32);
+
+    let mut resp = HttpResponse::new(
+        raw_resp.status,
+        raw_resp.headers,
+        raw_resp.body,
+        raw_resp.unpause,
+        None,
+        false,
+    )
+    .with_terminal_err(raw_resp.terminal_err)
+    .with_cancel(raw_resp.cancel);
+
+    for _ in 0..32 {
+        let chunk = resp.chunk().await?.ok_or("expected buffered chunk")?;
+        assert!(!chunk.is_empty());
+    }
+    let next = resp.chunk().await;
+    assert!(
+        next.is_err(),
+        "mid-stream curl error must not be dropped as clean EOF under 32-chunk backpressure: {next:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn http_response_decodes_multi_member_gzip_and_drops_without_cancel() -> TestResult {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use flate2::Compression;
+    use flate2::write::GzEncoder;
+
+    let mut enc1 = GzEncoder::new(Vec::new(), Compression::default());
+    enc1.write_all(b"alpha-")?;
+    let member1 = enc1.finish()?;
+    let mut enc2 = GzEncoder::new(Vec::new(), Compression::default());
+    enc2.write_all(b"beta")?;
+    let member2 = enc2.finish()?;
+    let mut combined = Vec::with_capacity(member1.len() + member2.len());
+    combined.extend_from_slice(&member1);
+    combined.extend_from_slice(&member2);
+
+    let server = MockServer::start(vec![
+        Scripted::bytes(&combined).with_header("Content-Encoding", "gzip"),
+    ])
+    .await?;
+    let client = loopback_client(Duration::from_secs(5), Duration::from_secs(5))?;
+    let resp = client
+        .get(format!("{}/multi-gz", server.base()))
+        .send()
+        .await?;
+    let body = read_body_capped(
+        resp,
+        1024,
+        err_provider("broken"),
+        err_provider("too_large"),
+    )
+    .await?;
+    assert_eq!(body, b"alpha-beta");
+    drop(server.finish().await);
+
+    let cancel_calls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&cancel_calls);
+    let (body_tx, body_rx) = tokio::sync::mpsc::channel(4);
+    body_tx.send(Ok(bytes::Bytes::from(combined))).await?;
+    drop(body_tx);
+
+    let mut direct_resp = HttpResponse::new(
+        http::StatusCode::OK,
+        http::HeaderMap::new(),
+        body_rx,
+        None,
+        None,
+        true,
+    )
+    .with_cancel(Some(Box::new(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    })));
+    let mut out = Vec::new();
+    while let Some(chunk) = direct_resp.chunk().await? {
+        out.extend_from_slice(&chunk);
+    }
+    drop(direct_resp);
+    assert_eq!(out, b"alpha-beta");
+    assert_eq!(
+        cancel_calls.load(Ordering::SeqCst),
+        0,
+        "dropping a completed gzip HttpResponse must invoke zero CancelHook calls"
+    );
+    Ok(())
+}

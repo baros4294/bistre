@@ -6,6 +6,7 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/motion/disclosure_reveal.dart';
+import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
@@ -19,10 +20,12 @@ class StudioBackgroundTasksSection extends StatefulWidget {
     super.key,
     required this.tasks,
     required this.onKillTask,
+    this.reduceMotionOverride = false,
   });
 
   final List<EngineBackgroundTask> tasks;
   final Future<void> Function(String taskId) onKillTask;
+  final bool reduceMotionOverride;
 
   @override
   State<StudioBackgroundTasksSection> createState() =>
@@ -131,16 +134,18 @@ class _StudioBackgroundTasksSectionState
     return bistreColumn([
       bistreRow(
         [
-          PressableArea(
-            label: '$title, $statusText',
+          BistreInteractive(
+            semanticsLabel: '$title, $statusText',
             expanded: expanded,
             selected: expanded,
-            borderRadius: BistreRadius.circular(BistreRadius.r8),
-            onPressed: () => setState(() {
+            onTap: () => setState(() {
               if (!_expandedIds.remove(task.id)) _expandedIds.add(task.id);
             }),
-            child: BistreSpacing.xy(4, 9).pad(
-              bistreColumn(
+            builder: (_, hovered, _) => bistrePanel(
+              hovered ? theme.hoverTint : null,
+              radius: BistreRadius.control,
+              padding: BistreSpacing.xy(4, 9),
+              child: bistreColumn(
                 [
                   bistreRow(
                     [
@@ -155,6 +160,12 @@ class _StudioBackgroundTasksSectionState
                         maxLines: expanded ? 3 : 1,
                         overflow: TextOverflow.ellipsis,
                       ).exp,
+                      VSyncDisclosureChevron(
+                        open: expanded,
+                        size: 11,
+                        color: theme.inkMuted,
+                        reduceMotionOverride: widget.reduceMotionOverride,
+                      ),
                     ],
                     spacing: 8,
                     max: true,
@@ -185,6 +196,7 @@ class _StudioBackgroundTasksSectionState
       ),
       DisclosureReveal(
         open: expanded,
+        reduceMotionOverride: widget.reduceMotionOverride,
         child: BistreSpacing.steb(17, 0, 4, 10).pad(
           bistreColumn(
             [

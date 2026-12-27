@@ -61,6 +61,7 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
     return anchoredPopoverTrigger(
       controller: _popover,
       link: _link,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
       overlayBuilder: _buildPopover,
       builder: (_, isOpen) => ComposerGhostChip(
         label: '',

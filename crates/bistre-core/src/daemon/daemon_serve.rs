@@ -209,6 +209,7 @@ fn spawn_unary_future<'a>(
         apps.touch_activity();
     }
     let request_id = request.request_id;
+    let mut request = request;
     Box::pin(async move {
         if let Some(res) = crate::engine::bin_rpc::try_dispatch_binary_rpc(
             engine,
@@ -223,13 +224,30 @@ fn spawn_unary_future<'a>(
             };
             return (request_id, response);
         }
-        let dispatched =
-            match crate::daemon::host_rpc::try_dispatch_host_rpc(&request.method, &request.params)
-                .await
-            {
-                Some(res) => res,
-                None => dispatch_engine_rpc(engine, &request.method, &request.params).await,
+        if let Some(res) = crate::engine_rpc::try_dispatch_binary_body_rpc(
+            engine,
+            &request.method,
+            &mut request.binary_body,
+        )
+        .await
+        {
+            let response = match res {
+                Ok(payload) => ok_response(request_id, payload),
+                Err(err) => error_response(request_id, err),
             };
+            return (request_id, response);
+        }
+        if let Some(response) = crate::daemon::host_rpc::try_dispatch_host_rpc(
+            request_id,
+            &request.method,
+            &request.params,
+            request.binary_body,
+        )
+        .await
+        {
+            return (request_id, response);
+        }
+        let dispatched = dispatch_engine_rpc(engine, &request.method, &request.params).await;
         let response = match dispatched {
             Ok(payload) => ok_response(request_id, payload),
             Err(err) => error_response(request_id, err),

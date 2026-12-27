@@ -147,6 +147,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         title: title,
         count: count,
         open: open,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
         onToggle: () => _toggle(id, current: open),
         child: child,
       );
@@ -176,6 +177,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         BistreSpacing.xy(14, 12).pad(
           StudioBackgroundTasksSection(
             tasks: bgTasks,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
             onKillTask: ctrl.sessionOpsController.killBackgroundTask,
           ),
         ),
@@ -215,6 +217,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         theme,
         title: l10n.t(L10nKey.studioTabPrompt),
         open: _nextRequestOpen,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
         onToggle: _toggleNextRequest,
         child: _nextRequestSectionBody(theme, l10n, ctrl),
       ),
@@ -279,6 +282,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
           BistreSegmentedControl<WorkbenchTab>(
             key: const ValueKey<String>('workbench_tab_switcher'),
             expand: true,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
             selected: ctrl.workbenchTab,
             onSelected: ctrl.setWorkbenchTab,
             options: <BistreSegmentedOption<WorkbenchTab>>[

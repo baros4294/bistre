@@ -8,6 +8,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_color_picker.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -35,6 +36,7 @@ Widget buildSyntaxThemeRow(BuildContext context, FolioController ctrl) {
       key: const ValueKey('prefs_syntax_theme_dropdown'),
       semanticsLabel: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
       searchable: true,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
       selected: activeSyntaxId,
       preferAbove: true,
       onSelected: (id) => unawaited(
@@ -244,8 +246,12 @@ class AppearanceThemeCustomizer extends StatelessWidget {
                       tabularFigures: true,
                     ),
                     const SizedBox(width: 6),
-                    (isOpen ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
-                        .glyph(12, theme.inkMuted),
+                    VSyncDisclosureChevron(
+                      open: isOpen,
+                      vertical: true,
+                      color: theme.inkMuted,
+                      reduceMotionOverride: controller.reduceMotionOverride,
+                    ),
                   ],
                 ),
               ).exp,

@@ -168,7 +168,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         size: 14,
       ),
       children: [
-        _buildFilterBar(l10n),
+        _buildFilterBar(theme, l10n),
         const FolioDivider(),
         _buildResultsBody(context, theme, l10n, clampedIndex).flexible,
       ],
@@ -183,7 +183,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
   ) => BistreDropdown<T?>(
     key: ValueKey(key),
     alignStart: true,
-    pill: true,
+    quiet: true,
     active: selected != null,
     reduceMotionOverride: widget.controller.reduceMotionOverride,
     semanticsLabel: options.first.$2,
@@ -195,9 +195,19 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     ],
   );
 
-  Widget _buildFilterBar(BistreLocalizationController l10n) {
+  Widget _buildFilterBar(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+  ) {
     final t = l10n.t;
-    return BistreSpacing.xy(14, 8).pad(
+    final hits = _hits;
+    final showCount =
+        _canDispatch(queryController.text.trim()) &&
+        (_panelState is AsyncPanelReady || _panelState.isRefreshing);
+    final countText = _panelState.isRefreshing
+        ? t(L10nKey.asyncPanelLoading)
+        : t(L10nKey.shellSearchResults, {'count': hits.length});
+    return BistreSpacing.xy(12, 6).pad(
       Row(
         key: const ValueKey('global_search_filter_bar'),
         spacing: BistreSpacing.s8,
@@ -221,17 +231,23 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
                 (30, t(L10nKey.searchFilterLast30Days)),
                 (90, t(L10nKey.searchFilterLast90Days)),
               ], (v) => _selectedDays = v),
-            ], spacing: BistreSpacing.s8),
+              if ((_selectedRole ?? _selectedDays) != null)
+                EngravedButton(
+                  key: const ValueKey('global_search_clear_filters'),
+                  label: t(L10nKey.searchFilterClear),
+                  compact: true,
+                  onPressed: () => _applyFilter(() {
+                    _selectedRole = null;
+                    _selectedDays = null;
+                  }),
+                ),
+            ], spacing: 4),
           ).exp,
-          if ((_selectedRole ?? _selectedDays) != null)
-            EngravedButton(
-              key: const ValueKey('global_search_clear_filters'),
-              label: t(L10nKey.searchFilterClear),
-              compact: true,
-              onPressed: () => _applyFilter(() {
-                _selectedRole = null;
-                _selectedDays = null;
-              }),
+          if (showCount)
+            BistreLiveStatus.text(
+              countText,
+              color: theme.inkMuted,
+              padding: EdgeInsetsDirectional.zero,
             ),
         ],
       ),
@@ -244,17 +260,33 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     BistreLocalizationController l10n,
     int clampedIndex,
   ) {
-    Widget note(String text) =>
-        const EdgeInsetsDirectional.all(BistreSpacing.s24).pad(
-          InkText.compact(
-            text,
-            color: theme.inkMuted,
-            textAlign: TextAlign.center,
-          ),
-        );
+    Widget emptyState(String text) => Center(
+      child: BistreSpacing.xy(BistreSpacing.s24, BistreSpacing.s24).pad(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: BistreSpacing.s8,
+          children: [
+            bistrePanel(
+              theme.bgSurface,
+              radius: BistreRadius.full,
+              border: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline,
+              padding: const EdgeInsetsDirectional.all(9),
+              child: BistreUiIcon.search.glyph(15, theme.inkMuted),
+            ),
+            InkText.compact(
+              text,
+              color: theme.inkMuted,
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
     final trimmed = queryController.text.trim();
     if (!_canDispatch(trimmed)) {
-      return note(
+      return emptyState(
         l10n.t(
           trimmed.isEmpty
               ? L10nKey.searchEmptyPrompt
@@ -269,28 +301,25 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       onRetry: () => unawaited(_runSearch()),
       emptyAnnouncement: emptyLabel,
-      emptyBuilder: (_) => note(emptyLabel),
-      builder: (_, hits) => bistreColumn([
-        BistreLiveStatus.text(
-          _panelState.isRefreshing
-              ? l10n.t(L10nKey.asyncPanelLoading)
-              : l10n.t(L10nKey.shellSearchResults, {'count': hits.length}),
-          color: theme.inkMuted,
-          padding: BistreSpacing.steb(14, 6, 14, 2),
-        ),
-        ScrollEdgeFade.singleChild(
-          fadeColor: theme.bgElevated,
-          controller: scrollCtrl,
-          padding: BistreSpacing.steb(10, 6, 10, 12),
+      emptyBuilder: (_) => emptyState(emptyLabel),
+      builder: (_, hits) => ScrollEdgeFade.singleChild(
+        fadeColor: theme.bgElevated,
+        controller: scrollCtrl,
+        padding: BistreSpacing.steb(8, 8, 8, 12),
+        child: PaletteSelectionGlide(
+          activeKey: tileKeys.putIfAbsent(clampedIndex, GlobalKey.new),
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
           child: bistreColumn([
             for (var i = 0; i < hits.length; i++) ...[
               if (i > 0 && i != clampedIndex && i - 1 != clampedIndex)
                 BistreSpacing.sym(12).pad(const FolioDivider()),
               GlobalSearchHitCard(
                 key: itemKeys.putIfAbsent(i, GlobalKey.new),
+                tileKey: tileKeys.putIfAbsent(i, GlobalKey.new),
                 controller: widget.controller,
                 hit: hits[i],
                 isSelected: i == clampedIndex,
+                externalSelectionHighlight: true,
                 use24Hour: use24Hour,
                 onHoverEnter: () {
                   if (selectedIndex != i) setState(() => selectedIndex = i);
@@ -299,8 +328,8 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
               ),
             ],
           ], spacing: 4),
-        ).flexible,
-      ]),
+        ),
+      ),
     );
   }
 }
