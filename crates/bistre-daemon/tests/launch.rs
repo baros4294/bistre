@@ -441,7 +441,8 @@ async fn concurrent_cold_start_mux_boot_shares_single_daemon() -> TestResult {
         .await?;
     assert!(created.binary_payload.is_some());
     for client in rest {
-        let health = client.call_raw("health", serde_json::Value::Null).await?;
+        let raw_health = client.call_raw_json("health", "null").await?;
+        let health: serde_json::Value = serde_json::from_str(&raw_health)?;
         assert_eq!(health.get("thread_count"), Some(&serde_json::json!(1)));
     }
 

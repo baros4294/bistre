@@ -535,7 +535,8 @@ mod unix_roundtrip_tests {
         let health = client.take_cached_health();
         assert_eq!(health.map(|h| h.thread_count), Some(300));
 
-        let reply = client.call_raw("health", serde_json::Value::Null).await?;
+        let raw_reply = client.call_raw_json("health", "null").await?;
+        let reply: serde_json::Value = serde_json::from_str(&raw_reply)?;
         assert_eq!(
             reply.get("ok").and_then(serde_json::Value::as_bool),
             Some(true)
@@ -689,21 +690,18 @@ mod unix_roundtrip_tests {
 
         let client = crate::raw_client::IpcRawClient::open_desktop(dir.path(), None).await?;
         let tts = client
-            .call_raw_bytes(
-                "synthesize_speech",
-                serde_json::json!(["p", "m", "hi", null]),
-            )
+            .call_raw_bytes("synthesize_speech", r#"["p","m","hi",null]"#)
             .await?;
         assert_eq!(tts, vec![0xAA, 0xBB, 0xCC]);
         assert_eq!(
             client
-                .call_opt_raw_bytes("get_checkpoint_blob", serde_json::json!(["cp-some"]))
+                .call_opt_raw_bytes("get_checkpoint_blob", r#"["cp-some"]"#)
                 .await?,
             Some(b"blob-bytes".to_vec())
         );
         assert_eq!(
             client
-                .call_opt_raw_bytes("get_checkpoint_blob", serde_json::json!(["cp-none"]))
+                .call_opt_raw_bytes("get_checkpoint_blob", r#"["cp-none"]"#)
                 .await?,
             None
         );
