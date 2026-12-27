@@ -7,9 +7,9 @@ use bistre_protocol::{BistreResult, ThreadMode};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
+use crate::agent_context::agent_memory_schema;
 #[cfg(feature = "desktop-host")]
-use crate::agent_context::req_str;
-use crate::agent_context::{agent_memory_schema, skill_load_schema, workspace_has_any_skills};
+use crate::agent_context::{req_str, skill_load_schema, workspace_has_any_skills};
 use crate::agent_tools::{ToolPermission as Perm, permission_key};
 use crate::computer_use::{computer_use_schema, is_computer_use_enabled};
 use crate::tool_spill::err_invalid;
@@ -91,6 +91,7 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
             schemas.push(crate::tools::speculative_edit::speculative_edit_schema());
         }
     }
+    #[cfg(feature = "desktop-host")]
     if allow_perm("skill_load")
         && ((has_workspace && workspace_has_any_skills(storage))
             || crate::skills::user_global_has_any_skills(storage))

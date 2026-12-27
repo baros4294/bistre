@@ -75,6 +75,7 @@ zeroize.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
+tokio = { workspace = true, features = ["net", "io-util"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

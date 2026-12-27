@@ -7,9 +7,37 @@ use std::path::{Path, PathBuf};
 pub use crate::agent::shell_launch::build_shell_or_direct_command;
 pub use crate::agent::shell_launch::{
     requires_shell_interpreter, resolve_direct_shell_invocation, resolve_exe_in_path_dirs,
-    resolve_exe_outside_workspace, should_auto_approve_tool,
+    resolve_exe_outside_workspace,
 };
 pub use crate::agent_tools::ToolPermission;
+
+/// Evaluates whether a tool call may execute without interactive user approval (`D1-05`).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Public re-export preserving the explicit orthogonal policy input signature."
+)]
+#[must_use]
+pub fn should_auto_approve_tool(
+    tool_name: &str,
+    risk: bistre_protocol::ToolRiskTier,
+    trust_preset: bistre_protocol::TrustPreset,
+    explicit_perm: Option<ToolPermission>,
+    always_asks_tool: bool,
+    chat_granted: bool,
+    shell_needs_interpreter: bool,
+    allowlisted_prefix: Option<&str>,
+) -> bool {
+    crate::agent::shell_launch::should_auto_approve_tool(
+        tool_name,
+        risk,
+        trust_preset,
+        explicit_perm,
+        always_asks_tool,
+        chat_granted,
+        shell_needs_interpreter,
+        allowlisted_prefix,
+    )
+}
 use crate::tools::secret_paths::{is_forbidden_secret_path, token_path_candidates};
 
 const SCRIPT_SHIM_EXTENSIONS: &[&str] = &[

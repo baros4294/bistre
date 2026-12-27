@@ -1,17 +1,24 @@
 //! Disabled-skill state persistence, prompt skills index rendering, and `skill_load` dispatch.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(feature = "desktop-host")]
+use std::path::PathBuf;
 
 use bistre_protocol::BistreResult;
 
-use super::discovery::{discover_all_skills_entries, discover_skills_for_thread};
+#[cfg(feature = "desktop-host")]
+use super::discovery::discover_all_skills_entries;
+use super::discovery::discover_skills_for_thread;
+#[cfg(feature = "desktop-host")]
 use super::frontmatter::{
     MAX_SKILL_DESCRIPTION_BYTES, MAX_SKILL_NAME_BYTES, sanitize_frontmatter_field,
 };
+#[cfg(feature = "desktop-host")]
 use super::fs::load_skill_body;
 
 /// Maximum raw byte budget of the assembled workspace skills index body.
+#[cfg(feature = "desktop-host")]
 const MAX_SKILLS_INDEX_BYTES: usize = 16 * 1024;
 const DISABLED_SKILLS_KV_PREFIX: &str = "skills.disabled:";
 
@@ -44,6 +51,7 @@ fn load_disabled_skill_slugs(
     }
 }
 
+#[cfg(feature = "desktop-host")]
 fn load_effective_disabled_skill_slugs(
     storage: &bistre_storage::StorageHandle,
     thread_id: Option<&str>,
@@ -55,11 +63,13 @@ fn load_effective_disabled_skill_slugs(
     disabled
 }
 
+#[cfg(feature = "desktop-host")]
 fn is_skill_disabled(disabled: &HashSet<String>, name: &str) -> bool {
     disabled.iter().any(|slug| slug.eq_ignore_ascii_case(name))
 }
 
 /// Builds the prompt index section listing discovered markdown skills across workspace + user folders.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn build_skills_index_section(
     storage: &bistre_storage::StorageHandle,
     workspace_roots: &[PathBuf],
@@ -103,6 +113,7 @@ pub(crate) fn build_skills_index_section(
 
 /// Dispatches `skill_load` against workspace and user-global markdown skill folders,
 /// wrapping the returned skill body in a randomized-nonce `wrap_untrusted` envelope.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn dispatch_skill_load(
     storage: &bistre_storage::StorageHandle,
     workspace_roots: &[PathBuf],

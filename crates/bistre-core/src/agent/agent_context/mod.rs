@@ -10,16 +10,17 @@ use bistre_protocol::{BistreResult, DiagnosticKey, ThreadMode, TrustPreset};
 use bistre_storage::{MemoryAccessScope, StorageHandle};
 use serde_json::Value;
 
+#[cfg(feature = "desktop-host")]
 use crate::skills;
 
 pub(crate) use crate::agent::prefix::{saved_memory_delta_section, snapshot_saved_memory_entries};
 #[cfg(not(feature = "desktop-host"))]
 pub(crate) use tools::run_workspace_file_tool_unsupported;
 #[cfg(feature = "desktop-host")]
-pub(crate) use tools::{WorkspaceToolRun, run_workspace_file_tool};
+pub(crate) use tools::{WorkspaceToolRun, run_workspace_file_tool, skill_load_schema};
 pub(crate) use tools::{
     agent_memory_schema, opt_usize, req_str, resolve_thread_project, resolve_thread_workspace,
-    run_agent_memory, skill_load_schema,
+    run_agent_memory,
 };
 
 const MAX_SAVED_MEMORY_BYTES: usize = 8 * 1024;
@@ -190,6 +191,7 @@ fn append_harness_prompt(mode: ThreadMode, roots: &[PathBuf], prompt: &mut Strin
 }
 
 /// Returns `true` when any bound workspace folder contains at least one indexed `SKILL.md`.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn workspace_has_any_skills(storage: &StorageHandle) -> bool {
     load_workspace_roots(storage)
         .iter()
@@ -204,7 +206,10 @@ pub(crate) fn append_agent_prompt_context(
     mode: ThreadMode,
     prompt: &mut String,
 ) {
+    #[cfg(feature = "desktop-host")]
     let home = crate::rules::resolve_user_home_dir();
+    #[cfg(not(feature = "desktop-host"))]
+    let home: Option<PathBuf> = None;
     append_agent_prompt_context_with_home(storage, thread_id, mode, prompt, home.as_deref());
 }
 
@@ -248,7 +253,8 @@ pub(crate) fn append_agent_prompt_context_with_home(
     thread_id: &str,
     mode: ThreadMode,
     prompt: &mut String,
-    home_dir: Option<&Path>,
+    #[cfg(feature = "desktop-host")] home_dir: Option<&Path>,
+    #[cfg(not(feature = "desktop-host"))] _home_dir: Option<&Path>,
 ) {
     #[cfg(test)]
     crate::engine::engine_runs_step_tests::note_append_agent_prompt_context();
@@ -257,12 +263,16 @@ pub(crate) fn append_agent_prompt_context_with_home(
     if tools_on {
         append_harness_prompt(mode, &roots, prompt);
     }
-    let static_instr = crate::rules::build_static_instructions_block(storage, &roots, home_dir);
-    append_prompt_section(prompt, &static_instr);
+    #[cfg(feature = "desktop-host")]
+    {
+        let static_instr = crate::rules::build_static_instructions_block(storage, &roots, home_dir);
+        append_prompt_section(prompt, &static_instr);
 
-    if tools_on {
-        let skills_section = skills::build_skills_index_section(storage, &roots, Some(thread_id));
-        append_prompt_section(prompt, &skills_section);
+        if tools_on {
+            let skills_section =
+                skills::build_skills_index_section(storage, &roots, Some(thread_id));
+            append_prompt_section(prompt, &skills_section);
+        }
     }
 
     let project_id = resolve_thread_project(storage, thread_id);
@@ -287,7 +297,9 @@ pub(crate) fn append_agent_prompt_context_with_home(
 
 #[cfg(test)]
 mod tests {
-    use super::{agent_memory_schema, load_workspace_roots, skill_load_schema};
+    #[cfg(feature = "desktop-host")]
+    use super::skill_load_schema;
+    use super::{agent_memory_schema, load_workspace_roots};
     use bistre_storage::StorageHandle;
     use serde_json::Value;
     use std::path::PathBuf;
@@ -316,13 +328,16 @@ mod tests {
 
     #[test]
     fn skill_load_and_agent_memory_schemas_are_cached_and_well_formed() {
-        let skill_first = skill_load_schema();
-        assert_eq!(skill_first, skill_load_schema());
-        assert_eq!(
-            skill_first.get("name").and_then(Value::as_str),
-            Some("skill_load")
-        );
-        assert!(skill_first.pointer("/parameters/properties/slug").is_some());
+        #[cfg(feature = "desktop-host")]
+        {
+            let skill_first = skill_load_schema();
+            assert_eq!(skill_first, skill_load_schema());
+            assert_eq!(
+                skill_first.get("name").and_then(Value::as_str),
+                Some("skill_load")
+            );
+            assert!(skill_first.pointer("/parameters/properties/slug").is_some());
+        }
 
         let mem_first = agent_memory_schema();
         assert_eq!(mem_first, agent_memory_schema());

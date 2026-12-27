@@ -1,23 +1,32 @@
 //! Local workspace-scoped shell command-prefix allowlist persisted in SQLite `kv_meta`.
 
+#[cfg(feature = "desktop-host")]
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::DiagnosticKey;
+#[cfg(feature = "desktop-host")]
+use bistre_protocol::{BistreError, BistreResult};
 use bistre_storage::StorageHandle;
 
+#[cfg(feature = "desktop-host")]
 pub(crate) const SHELL_PREFIX_ALLOWLIST_META_KEY: &str = "agent.shell_prefix_allowlist";
 
+#[cfg(feature = "desktop-host")]
 const MAX_ALLOWLIST_WORKSPACES: usize = 64;
+#[cfg(feature = "desktop-host")]
 const MAX_PREFIXES_PER_WORKSPACE: usize = 128;
+#[cfg(feature = "desktop-host")]
 const MAX_PREFIX_CHARS: usize = 128;
 
+#[cfg(feature = "desktop-host")]
 fn canonical_display(path: &Path) -> String {
     crate::platform::path_policy::canonicalize_or_normalize(path)
         .to_string_lossy()
         .into_owned()
 }
 
+#[cfg(feature = "desktop-host")]
 #[must_use]
 pub(crate) fn normalize_workspace_key(path: &Path) -> String {
     let raw = canonical_display(path);
@@ -30,6 +39,7 @@ pub(crate) fn normalize_workspace_key(path: &Path) -> String {
     }
 }
 
+#[cfg(feature = "desktop-host")]
 fn sanitize_prefix(raw: &str) -> Option<String> {
     let t = raw.trim();
     (!t.is_empty() && t.len() <= MAX_PREFIX_CHARS && !t.chars().any(char::is_control))
@@ -37,6 +47,7 @@ fn sanitize_prefix(raw: &str) -> Option<String> {
 }
 
 /// Loads the workspace-scoped shell prefix allowlist from `kv_meta` (fail-closed on corrupt JSON).
+#[cfg(feature = "desktop-host")]
 #[must_use]
 pub(crate) fn load_shell_prefix_allowlist(
     storage: &StorageHandle,
@@ -74,6 +85,7 @@ pub(crate) fn load_shell_prefix_allowlist(
 }
 
 /// Returns `true` when `scope_key` is saved in the local allowlist for `workspace_root`.
+#[cfg(feature = "desktop-host")]
 #[must_use]
 pub(crate) fn is_shell_prefix_allowlisted(
     storage: &StorageHandle,
@@ -93,6 +105,7 @@ pub(crate) fn is_shell_prefix_allowlisted(
 }
 
 /// Persists `scope_key` under `workspace_root` in `kv_meta["agent.shell_prefix_allowlist"]`.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn save_shell_prefix_allowlist_entry(
     storage: &StorageHandle,
     workspace_root: &Path,
@@ -137,6 +150,7 @@ pub(crate) struct ShellApprovalContext {
     pub(crate) eligible_allowlist_prefix: Option<String>,
 }
 
+#[cfg(feature = "desktop-host")]
 fn speculative_verify_needs_interpreter(
     parsed_args: &serde_json::Value,
     primary_ws: Option<&Path>,
@@ -163,6 +177,7 @@ fn speculative_verify_needs_interpreter(
 
 /// Resolves direct-argv shell approval context (auto-approval decision and whether
 /// "Always allow <prefix>" may be offered) for a single tool call.
+#[cfg(feature = "desktop-host")]
 #[expect(
     clippy::too_many_arguments,
     reason = "Internal approval-gate helper forwarding already-validated execute_tool_batch inputs."
@@ -221,6 +236,39 @@ pub(crate) fn resolve_shell_approval_context(
     }
 }
 
+#[cfg(not(feature = "desktop-host"))]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Internal approval-gate helper forwarding already-validated execute_tool_batch inputs."
+)]
+#[must_use]
+pub(crate) fn resolve_shell_approval_context(
+    _storage: &StorageHandle,
+    tool_name: &str,
+    risk: bistre_protocol::ToolRiskTier,
+    _parsed_args: &serde_json::Value,
+    _primary_ws: Option<&Path>,
+    trust_preset: bistre_protocol::TrustPreset,
+    explicit_perm: Option<crate::ToolPermission>,
+    always_asks: bool,
+    chat_granted: bool,
+) -> ShellApprovalContext {
+    let auto_approve = crate::agent::shell_launch::should_auto_approve_tool(
+        tool_name,
+        risk,
+        trust_preset,
+        explicit_perm,
+        always_asks,
+        chat_granted,
+        tool_name == "shell",
+        None,
+    );
+    ShellApprovalContext {
+        auto_approve,
+        eligible_allowlist_prefix: None,
+    }
+}
+
 fn bounded_feedback(feedback: Option<&str>) -> Option<String> {
     feedback
         .map(str::trim)
@@ -257,16 +305,19 @@ pub(crate) fn append_approval_feedback(output: String, feedback: Option<&str>) -
     reason = "Internal approval-grant helper forwarding already-validated execute_tool_batch inputs."
 )]
 pub(crate) fn record_approval_grants(
-    storage: &StorageHandle,
+    #[cfg(feature = "desktop-host")] storage: &StorageHandle,
+    #[cfg(not(feature = "desktop-host"))] _storage: &StorageHandle,
     thread_auto_approvals: &std::sync::Mutex<crate::agent::agent_approvals::ApprovalMemory>,
     thread_id: &str,
     tool_name: &str,
     parsed_args: &serde_json::Value,
     risk: bistre_protocol::ToolRiskTier,
     primary_ws: Option<&Path>,
-    eligible_allowlist_prefix: Option<&str>,
+    #[cfg(feature = "desktop-host")] eligible_allowlist_prefix: Option<&str>,
+    #[cfg(not(feature = "desktop-host"))] _eligible_allowlist_prefix: Option<&str>,
     response: &bistre_protocol::ToolApprovalResponse,
 ) {
+    #[cfg(feature = "desktop-host")]
     if response.save_allowlist
         && let (Some(ws), Some(prefix)) = (primary_ws, eligible_allowlist_prefix)
         && let Err(err) = save_shell_prefix_allowlist_entry(storage, ws, prefix)
@@ -328,7 +379,7 @@ pub(crate) fn register_pending_approval(
     (key, rx, request)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "desktop-host"))]
 mod tests {
     use super::*;
     use crate::ToolPermission;
@@ -415,6 +466,6 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "desktop-host"))]
 #[path = "../tests/proptests/shell_prefix_allowlist_proptest.rs"]
 mod proptests;

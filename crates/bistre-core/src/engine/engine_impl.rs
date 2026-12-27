@@ -258,12 +258,6 @@ impl InProcessEngine {
                 crate::mcp_stdio::STDIO_SHUTDOWN_GRACE
             ),
         );
-        #[cfg(not(feature = "desktop-host"))]
-        if let Some(bg) = self.bg_tasks_if_init() {
-            let _bg_clean = bg
-                .terminate_all_tasks(std::time::Duration::from_secs(2))
-                .await;
-        }
         crate::mcp_listen::stop_all();
         if !previous_mcp.is_empty() {
             let vault = self.vault();

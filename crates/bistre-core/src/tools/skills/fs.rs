@@ -14,6 +14,7 @@ use crate::tools::secret_paths::is_forbidden_secret_path;
 
 const MAX_SKILL_BODY_BYTES: usize = 128 * 1024;
 /// Maximum workspace instruction file read (`64 KiB`, `D1-01`).
+#[cfg(feature = "desktop-host")]
 pub(crate) const MAX_INSTRUCTION_READ_BYTES: u64 = 64 * 1024;
 
 pub(crate) fn read_confined_utf8_capped(
@@ -68,6 +69,7 @@ pub(crate) fn read_confined_utf8_capped(
     }
 }
 
+#[cfg(feature = "desktop-host")]
 pub(crate) fn has_reparse_component(base: &Path, rel: &Path) -> bool {
     let mut cur = base.to_path_buf();
     for comp in rel.components() {

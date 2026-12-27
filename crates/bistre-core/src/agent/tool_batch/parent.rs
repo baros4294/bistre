@@ -1,6 +1,7 @@
 //! Parent-turn batch adapter: prefetch dequeue, steering/waiting boundaries, and dispatch
 //! preparation delegating SQLite/DAG settlement to `parent_commit`.
 
+#[cfg(feature = "desktop-host")]
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -8,6 +9,7 @@ use bistre_protocol::ToolRiskTier;
 use bistre_storage::ToolStepSettlement;
 use serde_json::{Value, json};
 
+#[cfg(feature = "desktop-host")]
 use crate::agent::tool_prefetch::PrefetchedToolCall;
 use crate::durability::{ToolPreDispatchInput, ToolPreDispatchOutcome, begin_tool_pre_dispatch};
 use crate::events::note_write;
@@ -21,8 +23,10 @@ pub(super) struct ParentBatchAdapter<'a, 'b> {
     pub(super) ctx: &'a BatchContext<'a, 'b>,
     assistant_node_id: &'a str,
     pub(super) run_step_seq: &'a mut u32,
+    #[cfg(feature = "desktop-host")]
     prefetched: HashMap<usize, PrefetchedToolCall>,
     pub(super) outcome: ToolBatchOutcome,
+    #[cfg(feature = "desktop-host")]
     pub(super) current_prefetched: Option<PrefetchedToolCall>,
     pub(super) current_pre_dispatch: Option<ToolPreDispatchOutcome>,
     pub(super) current_started: Option<Instant>,
@@ -35,12 +39,13 @@ impl<'a, 'b> ParentBatchAdapter<'a, 'b> {
         assistant_node_id: &'a str,
         initial_parent_id: &str,
         run_step_seq: &'a mut u32,
-        prefetched: HashMap<usize, PrefetchedToolCall>,
+        #[cfg(feature = "desktop-host")] prefetched: HashMap<usize, PrefetchedToolCall>,
     ) -> Self {
         Self {
             ctx,
             assistant_node_id,
             run_step_seq,
+            #[cfg(feature = "desktop-host")]
             prefetched,
             outcome: ToolBatchOutcome {
                 last_node_id: initial_parent_id.to_owned(),
@@ -50,6 +55,7 @@ impl<'a, 'b> ParentBatchAdapter<'a, 'b> {
                 waiting_for_user: false,
                 steered: false,
             },
+            #[cfg(feature = "desktop-host")]
             current_prefetched: None,
             current_pre_dispatch: None,
             current_started: None,
@@ -72,15 +78,27 @@ impl<'a, 'b> ParentBatchAdapter<'a, 'b> {
 }
 
 impl BatchAdapter for ParentBatchAdapter<'_, '_> {
-    fn before_parse(&mut self, call_idx: usize, _call: &StoredToolCall) -> CallGate {
+    fn before_parse(
+        &mut self,
+        #[cfg(feature = "desktop-host")] call_idx: usize,
+        #[cfg(not(feature = "desktop-host"))] _call_idx: usize,
+        _call: &StoredToolCall,
+    ) -> CallGate {
         self.current_pre_dispatch = None;
         self.current_started = None;
         self.current_duration_ms = 0;
-        let hit = self.prefetched.remove(&call_idx);
-        *self.run_step_seq = hit
-            .as_ref()
-            .map_or_else(|| self.run_step_seq.saturating_add(1), |p| p.step_seq);
-        self.current_prefetched = hit;
+        #[cfg(feature = "desktop-host")]
+        {
+            let hit = self.prefetched.remove(&call_idx);
+            *self.run_step_seq = hit
+                .as_ref()
+                .map_or_else(|| self.run_step_seq.saturating_add(1), |p| p.step_seq);
+            self.current_prefetched = hit;
+        }
+        #[cfg(not(feature = "desktop-host"))]
+        {
+            *self.run_step_seq = self.run_step_seq.saturating_add(1);
+        }
         CallGate::Proceed
     }
 
@@ -121,8 +139,12 @@ impl BatchAdapter for ParentBatchAdapter<'_, '_> {
             );
             return AuthorizePrep::Skip;
         }
+        #[cfg(feature = "desktop-host")]
+        let skip_approval_for_prefetch = self.current_prefetched.is_some();
+        #[cfg(not(feature = "desktop-host"))]
+        let skip_approval_for_prefetch = false;
         AuthorizePrep::Proceed {
-            skip_approval_for_prefetch: self.current_prefetched.is_some(),
+            skip_approval_for_prefetch,
         }
     }
 
@@ -138,6 +160,7 @@ impl BatchAdapter for ParentBatchAdapter<'_, '_> {
     }
 
     fn prepare_dispatch(&mut self, call: &StoredToolCall, risk: ToolRiskTier) -> DispatchPrep {
+        #[cfg(feature = "desktop-host")]
         if let Some(hit) = self.current_prefetched.take() {
             self.current_pre_dispatch = Some(hit.pre_dispatch);
             self.current_duration_ms = hit.duration_ms;
@@ -179,7 +202,10 @@ impl BatchAdapter for ParentBatchAdapter<'_, '_> {
     fn record_outcome(&mut self, call: &StoredToolCall, outcome: CallOutcome<'_>) {
         match outcome {
             CallOutcome::InvalidArgs => {
-                self.current_prefetched = None;
+                #[cfg(feature = "desktop-host")]
+                {
+                    self.current_prefetched = None;
+                }
                 self.commit_failed(
                     call,
                     ToolRiskTier::Tier0ReadOnly,
@@ -203,6 +229,7 @@ impl BatchAdapter for ParentBatchAdapter<'_, '_> {
                     &message,
                 );
             }
+            #[cfg(feature = "desktop-host")]
             CallOutcome::HookBlocked {
                 risk,
                 message,

@@ -1,6 +1,7 @@
 //! Shared staged tool-call execution pipeline parameterized by a thin mode/sink adapter.
 
 use std::future::Future;
+#[cfg(feature = "desktop-host")]
 use std::path::PathBuf;
 use std::pin::Pin;
 
@@ -8,9 +9,9 @@ use bistre_protocol::{BistreError, BistreResult, CapabilityToken, ToolRiskTier};
 use serde_json::Value;
 
 use crate::agent::shell_prefix_allowlist::append_approval_feedback;
-use crate::agent_tools::{
-    dispatch_with_progress, parse_tool_arguments, pre_tool_hook_verdict, run_post_tool_hooks,
-};
+use crate::agent_tools::{dispatch_with_progress, parse_tool_arguments};
+#[cfg(feature = "desktop-host")]
+use crate::agent_tools::{pre_tool_hook_verdict, run_post_tool_hooks};
 use crate::replay_policy::StoredToolCall;
 use crate::tool_spill::err_stream;
 use crate::tools::{ToolExecutionOutput, classify_tool_risk};
@@ -33,6 +34,7 @@ pub(super) enum AuthorizePrep {
 /// Result of preparing tool dispatch in [`BatchAdapter::prepare_dispatch`].
 pub(super) enum DispatchPrep {
     /// Reuse a pre-executed read-only prefetch outcome without running dispatch again.
+    #[cfg(feature = "desktop-host")]
     Prefetched(BistreResult<ToolExecutionOutput>),
     /// Execute live dispatch with an optional parent assistant node ID.
     RunLive { assistant_node_id: Option<String> },
@@ -48,6 +50,7 @@ pub(super) enum CallOutcome<'a> {
         message: String,
         cancelled: bool,
     },
+    #[cfg(feature = "desktop-host")]
     HookBlocked {
         risk: ToolRiskTier,
         message: String,
@@ -155,22 +158,27 @@ async fn run_single_call(
         };
 
     adapter.on_starting(call, &parsed_args, risk);
-    let (hook_roots, hook_blocked, hook_cancelled) =
-        run_pre_tool_hooks(ctx, &call.name, tool_name, &parsed_args).await;
-    call_cancelled |= hook_cancelled;
-    if let Some(message) = hook_blocked {
-        adapter.record_outcome(
-            call,
-            CallOutcome::HookBlocked {
-                risk,
-                message,
-                cancelled: call_cancelled,
-            },
-        );
-        return;
-    }
+    #[cfg(feature = "desktop-host")]
+    let hook_roots = {
+        let (hook_roots, hook_blocked, hook_cancelled) =
+            run_pre_tool_hooks(ctx, &call.name, tool_name, &parsed_args).await;
+        call_cancelled |= hook_cancelled;
+        if let Some(message) = hook_blocked {
+            adapter.record_outcome(
+                call,
+                CallOutcome::HookBlocked {
+                    risk,
+                    message,
+                    cancelled: call_cancelled,
+                },
+            );
+            return;
+        }
+        hook_roots
+    };
 
     let (exec_res, dispatch_cancelled) = match adapter.prepare_dispatch(call, risk) {
+        #[cfg(feature = "desktop-host")]
         DispatchPrep::Prefetched(outcome) => (outcome, false),
         DispatchPrep::RunLive { assistant_node_id } => {
             dispatch_cancellable(
@@ -198,6 +206,7 @@ async fn run_single_call(
             .await;
             let committed_text =
                 append_approval_feedback(spilled.clone(), approval_feedback.as_deref());
+            #[cfg(feature = "desktop-host")]
             for ws in &hook_roots {
                 run_post_tool_hooks(ctx.storage, ws, tool_name, ctx.cancel_flag).await;
             }
@@ -237,6 +246,7 @@ fn classify_call_risk(name: &str, parsed_args: &Value) -> ToolRiskTier {
 
 /// Evaluates `PreToolUse` workspace hooks across all effective hook roots, aborting immediately on
 /// cancellation.
+#[cfg(feature = "desktop-host")]
 async fn run_pre_tool_hooks(
     ctx: &BatchContext<'_, '_>,
     raw_name: &str,
