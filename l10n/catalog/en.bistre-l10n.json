@@ -1458,13 +1458,6 @@
         }
       }
     },
-    "chat.context_estimate_hint": {
-      "message": "Counted on this device, after any shortening.",
-      "context": "Footnote of the context breakdown popover",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
-    },
     "chat.context_gauge.of_limit": {
       "message": "{used} of {limit} tokens used",
       "context": "Screen-reader label of the composer token gauge (conversation limit known)",
@@ -6136,6 +6129,20 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.agent.mcp_search_servers": {
+      "message": "Search MCP servers...",
+      "context": "Fuzzy search input for filtering configured MCP servers",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_search_tools": {
+      "message": "Search tools...",
+      "context": "Fuzzy search input for filtering discovered MCP server tools",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.agent.mcp_server_perm": {
       "message": "Default permission",
       "context": "Label for an MCP server's default permission dropdown in Settings",
@@ -6751,13 +6758,6 @@
       "context": "Accessible label for the custom accent hex color text input in Appearance settings",
       "tone": "concise_action",
       "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.appearance.custom_surfaces_hint": {
-      "message": "Fine-tune canvas, sidebar, and ink values.",
-      "context": "Subtitle on the Custom surface colors drill-down row in Appearance settings",
-      "tone": "calm_editorial",
-      "max_chars": 72,
       "placeholders": {}
     },
     "settings.appearance.customize_surfaces": {
@@ -9797,6 +9797,13 @@
         }
       }
     },
+    "shortcut.activate": {
+      "message": "Activate focused item",
+      "context": "Keyboard shortcuts overlay entry for Enter key activation",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "shortcut.escape": {
       "message": "Close overlay or stop reply",
       "context": "Shortcut description for Escape",
@@ -9811,9 +9818,30 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "shortcut.focus_next": {
+      "message": "Move to next control",
+      "context": "Keyboard shortcuts overlay entry for Tab focus traversal",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "shortcut.focus_prev": {
+      "message": "Move to previous control",
+      "context": "Keyboard shortcuts overlay entry for Shift+Tab reverse focus traversal",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "shortcut.jump_prompt": {
       "message": "Jump to earlier prompt",
       "context": "Keyboard shortcut description for Ctrl+Alt+G",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "shortcut.list_navigate": {
+      "message": "Move selection",
+      "context": "Keyboard shortcuts overlay entry for Up and Down arrow list navigation",
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
@@ -9881,6 +9909,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "shortcuts.customize": {
+      "message": "Customize",
+      "context": "Action in keyboard shortcuts overlay to open shortcut rebinding in Settings",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "shortcuts.escape_fixed": {
       "message": "Always Esc; it can't be changed.",
       "context": "Settings > Shortcuts: why the close/back shortcut row cannot be recorded",
@@ -9900,6 +9935,13 @@
       "context": "Settings > Shortcuts, while recording: the pressed key alone (or with Shift) would stop typing its character, so it needs Ctrl or Alt",
       "tone": "calm_editorial",
       "max_chars": 48,
+      "placeholders": {}
+    },
+    "shortcuts.overlay_title": {
+      "message": "Keyboard shortcuts",
+      "context": "Heading of the keyboard shortcuts overlay",
+      "tone": "calm_editorial",
+      "max_chars": 36,
       "placeholders": {}
     },
     "shortcuts.record_hint": {
@@ -9923,6 +9965,48 @@
       "max_chars": 140,
       "placeholders": {}
     },
+    "shortcuts.search_placeholder": {
+      "message": "Search shortcuts...",
+      "context": "Fuzzy search input placeholder in the keyboard shortcuts overlay",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "shortcuts.section_all": {
+      "message": "All",
+      "context": "Section rail filter showing all keyboard shortcuts",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "shortcuts.section_chat": {
+      "message": "Chat",
+      "context": "Section rail filter for chat keyboard shortcuts",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "shortcuts.section_focus": {
+      "message": "Focus",
+      "context": "Section rail filter for keyboard focus traversal shortcuts",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "shortcuts.section_navigation": {
+      "message": "Navigation",
+      "context": "Section rail filter for workspace navigation keyboard shortcuts",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "shortcuts.section_search": {
+      "message": "Search",
+      "context": "Section rail filter for search keyboard shortcuts",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "shortcuts.taken": {
       "message": "Already used by {action}.",
       "context": "Settings > Shortcuts, while recording: another action already uses the pressed shortcut; {action} is that action's name",
@@ -9934,6 +10018,13 @@
           "example": "New chat"
         }
       }
+    },
+    "sidebar.assistants_search_placeholder": {
+      "message": "Search assistants...",
+      "context": "Fuzzy search input inside the sidebar Assistant directory",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
     },
     "sidebar.clear_all": {
       "message": "Clear all",
@@ -11824,6 +11915,39 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "viewer.index_search": {
+      "message": "Filter attachments…",
+      "context": "Search field placeholder inside the attachment viewer index drawer",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "viewer.index_toggle": {
+      "message": "Attachments",
+      "context": "Toggles the vertical searchable attachment index inside the viewer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "viewer.more_attachments": {
+      "message": "+{count} more",
+      "context": "Overflow counter button when a message or draft has more attachments than fit cleanly",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "4"
+        }
+      }
+    },
+    "viewer.next_item": {
+      "message": "Next attachment",
+      "context": "Navigates to the next attachment in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "viewer.no_preview": {
       "message": "This file can’t be shown here.",
       "context": "The file viewer cannot show this kind of file",
@@ -11852,6 +11976,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "viewer.prev_item": {
+      "message": "Previous attachment",
+      "context": "Navigates to the previous attachment in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "viewer.save_copy": {
       "message": "Save a copy",
       "context": "Saves a copy of the file shown in the file viewer",
@@ -11877,6 +12008,27 @@
           "example": "256 KB"
         }
       }
+    },
+    "viewer.zoom_in": {
+      "message": "Zoom in",
+      "context": "Increases image magnification in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "viewer.zoom_out": {
+      "message": "Zoom out",
+      "context": "Decreases image magnification in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "viewer.zoom_reset": {
+      "message": "Fit to view",
+      "context": "Resets image zoom and pan to fit the lightbox stage",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
     },
     "voice.dictate.cancelled": {
       "message": "Dictation stopped.",

@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/motion/folio_loading_shimmer.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -14,6 +16,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
 import 'global_search_hit_card.dart';
+import 'search_vector_glyphs.dart';
 
 /// Keyboard-navigable cross-chat search modal (`Ctrl+Shift+F`) with
 /// speaker role and date-range filters backed by pre-LIMIT SQLite FTS5 queries.
@@ -162,13 +165,14 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         if (canActivate) _activateHit(hits[clampedIndex]);
       },
       onChanged: (_) => _scheduleSearch(),
-      trailing: bistreCloseButton(
-        l10n.t(L10nKey.shellClose),
-        widget.onClose,
-        size: 14,
+      trailing: BistreIconButton(
+        iconBuilder: (c) => SearchCloseGlyph(color: c),
+        dimension: 30,
+        semanticsLabel: l10n.t(L10nKey.shellClose),
+        onPressed: widget.onClose,
       ),
       children: [
-        _buildFilterBar(l10n),
+        _buildFilterBar(theme, l10n, clampedIndex),
         const FolioDivider(),
         _buildResultsBody(context, theme, l10n, clampedIndex).flexible,
       ],
@@ -183,7 +187,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
   ) => BistreDropdown<T?>(
     key: ValueKey(key),
     alignStart: true,
-    pill: true,
+    quiet: true,
     active: selected != null,
     reduceMotionOverride: widget.controller.reduceMotionOverride,
     semanticsLabel: options.first.$2,
@@ -195,9 +199,25 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     ],
   );
 
-  Widget _buildFilterBar(BistreLocalizationController l10n) {
+  Widget _buildFilterBar(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    int clampedIndex,
+  ) {
     final t = l10n.t;
-    return BistreSpacing.xy(14, 8).pad(
+    final hits = _hits;
+    final showCount =
+        _canDispatch(queryController.text.trim()) &&
+        (_panelState is AsyncPanelReady || _panelState.isRefreshing);
+    final announcement = _panelState.isRefreshing
+        ? t(L10nKey.asyncPanelLoading)
+        : t(L10nKey.shellSearchResults, {'count': hits.length});
+    final counterLabel = _panelState.isRefreshing
+        ? t(L10nKey.asyncPanelLoading)
+        : hits.isEmpty
+        ? '0 / 0'
+        : '${clampedIndex + 1} / ${hits.length}';
+    return BistreSpacing.steb(6, 6, 16, 6).pad(
       Row(
         key: const ValueKey('global_search_filter_bar'),
         spacing: BistreSpacing.s8,
@@ -221,17 +241,43 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
                 (30, t(L10nKey.searchFilterLast30Days)),
                 (90, t(L10nKey.searchFilterLast90Days)),
               ], (v) => _selectedDays = v),
-            ], spacing: BistreSpacing.s8),
+              if ((_selectedRole ?? _selectedDays) != null)
+                BistreInteractive(
+                  key: const ValueKey('global_search_clear_filters'),
+                  semanticsLabel: t(L10nKey.searchFilterClear),
+                  focusBorderRadius: BistreRadius.r6,
+                  onTap: () => _applyFilter(() {
+                    _selectedRole = null;
+                    _selectedDays = null;
+                  }),
+                  builder: (_, hovered, _) => DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: hovered ? theme.hoverTint : null,
+                      borderRadius: BorderRadius.circular(BistreRadius.r6),
+                    ),
+                    child: BistreSpacing.xy(8, 4).pad(
+                      InkText.caption(
+                        t(L10nKey.searchFilterClear),
+                        color: theme.accentWax,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+            ], spacing: 4),
           ).exp,
-          if ((_selectedRole ?? _selectedDays) != null)
-            EngravedButton(
-              key: const ValueKey('global_search_clear_filters'),
-              label: t(L10nKey.searchFilterClear),
-              compact: true,
-              onPressed: () => _applyFilter(() {
-                _selectedRole = null;
-                _selectedDays = null;
-              }),
+          if (showCount)
+            BistreLiveStatus(
+              announcement: announcement,
+              debounce: BistreLiveStatus.defaultDebounce,
+              child: InkText.caption(
+                counterLabel,
+                color: theme.inkMuted,
+                tabularFigures: true,
+                textDirection: _panelState.isRefreshing
+                    ? null
+                    : TextDirection.ltr,
+              ),
             ),
         ],
       ),
@@ -244,53 +290,71 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
     BistreLocalizationController l10n,
     int clampedIndex,
   ) {
-    Widget note(String text) =>
-        const EdgeInsetsDirectional.all(BistreSpacing.s24).pad(
-          InkText.compact(
-            text,
-            color: theme.inkMuted,
-            textAlign: TextAlign.center,
-          ),
+    Widget quietNotice(String text) => Center(
+      child: BistreSpacing.xy(BistreSpacing.s24, BistreSpacing.s24).pad(
+        InkText.compact(
+          text,
+          color: theme.inkMuted,
+          textAlign: TextAlign.center,
+        ),
+      ),
+    );
+    final hasActiveFilters = (_selectedRole ?? _selectedDays) != null;
+    Widget emptyState(String text, {bool offerClearFilters = false}) =>
+        FolioEmptyState(
+          icon: BistreUiIcon.search,
+          title: text,
+          actionLabel: offerClearFilters && hasActiveFilters
+              ? l10n.t(L10nKey.searchFilterClear)
+              : null,
+          actionKey: offerClearFilters && hasActiveFilters
+              ? const ValueKey<String>('global_search_empty_clear_filters')
+              : null,
+          onAction: offerClearFilters && hasActiveFilters
+              ? () => _applyFilter(() {
+                  _selectedRole = null;
+                  _selectedDays = null;
+                })
+              : null,
+          padding: BistreSpacing.xy(20, BistreSpacing.s24),
         );
     final trimmed = queryController.text.trim();
     if (!_canDispatch(trimmed)) {
-      return note(
-        l10n.t(
-          trimmed.isEmpty
-              ? L10nKey.searchEmptyPrompt
-              : L10nKey.searchMinCharsPrompt,
-        ),
-      );
+      if (trimmed.isEmpty) {
+        return Semantics(
+          label: l10n.t(L10nKey.searchEmptyPrompt),
+          child: const SizedBox(height: 44, width: double.infinity),
+        );
+      }
+      return quietNotice(l10n.t(L10nKey.searchMinCharsPrompt));
     }
     final emptyLabel = l10n.t(L10nKey.shellSearchResults, {'count': 0});
     final use24Hour = MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? false;
     return FolioAsyncPanel<List<EngineSearchHit>>(
       state: _panelState,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
+      skeletonVariant: FolioSkeletonVariant.searchHits,
       onRetry: () => unawaited(_runSearch()),
       emptyAnnouncement: emptyLabel,
-      emptyBuilder: (_) => note(emptyLabel),
-      builder: (_, hits) => bistreColumn([
-        BistreLiveStatus.text(
-          _panelState.isRefreshing
-              ? l10n.t(L10nKey.asyncPanelLoading)
-              : l10n.t(L10nKey.shellSearchResults, {'count': hits.length}),
-          color: theme.inkMuted,
-          padding: BistreSpacing.steb(14, 6, 14, 2),
-        ),
-        ScrollEdgeFade.singleChild(
-          fadeColor: theme.bgElevated,
-          controller: scrollCtrl,
-          padding: BistreSpacing.steb(10, 6, 10, 12),
+      emptyBuilder: (_) => emptyState(emptyLabel, offerClearFilters: true),
+      builder: (_, hits) => ScrollEdgeFade.singleChild(
+        fadeColor: theme.bgElevated,
+        controller: scrollCtrl,
+        padding: EdgeInsetsDirectional.zero,
+        child: PaletteSelectionGlide(
+          activeKey: tileKeys.putIfAbsent(clampedIndex, GlobalKey.new),
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+          flush: true,
           child: bistreColumn([
             for (var i = 0; i < hits.length; i++) ...[
-              if (i > 0 && i != clampedIndex && i - 1 != clampedIndex)
-                BistreSpacing.sym(12).pad(const FolioDivider()),
+              if (i > 0) const FolioDivider(),
               GlobalSearchHitCard(
                 key: itemKeys.putIfAbsent(i, GlobalKey.new),
+                tileKey: tileKeys.putIfAbsent(i, GlobalKey.new),
                 controller: widget.controller,
                 hit: hits[i],
                 isSelected: i == clampedIndex,
+                externalSelectionHighlight: true,
                 use24Hour: use24Hour,
                 onHoverEnter: () {
                   if (selectedIndex != i) setState(() => selectedIndex = i);
@@ -298,9 +362,9 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
                 onTap: () => _activateHit(hits[i]),
               ),
             ],
-          ], spacing: 4),
-        ).flexible,
-      ]),
+          ]),
+        ),
+      ),
     );
   }
 }

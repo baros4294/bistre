@@ -5,20 +5,30 @@ import '../chat/passage_overflow_popover_test.dart' as s17;
 import '../chat/wave10_banners_popover_composer_test.dart' as s18;
 import '../chat/wave13_reading_stream_test.dart' as s19;
 import '../chat/wave15_voice_attachments_toasts_motion_test.dart' as s20;
+import '../chat/wave19_stream_code_recovery_motion_test.dart' as s23;
+import '../chat/wave35_attachment_lightbox_vsync_test.dart' as s29;
+import '../chat/wave38_voice_waveform_dictation_test.dart' as s30;
 import '../design/bidi_primitives_overlays_test.dart' as s13;
+import '../design/demo_pointer_overlay_test.dart' as s26;
 import '../design/design_invariants_test.dart' as s02;
 import '../design/live_status_announcer_suite.dart' as s14;
 import '../design/primitive_semantics_test.dart' as s10;
 import '../design/sibling_action_row_semantics_test.dart' as s11;
+import '../design/wave26_empty_loading_craft_test.dart' as s27;
+import '../design/wave39_model_provider_selector_test.dart' as s31;
 import '../markdown/markdown_edge_cases_test.dart' as s01;
 import '../markdown/markdown_preprocessing_semantics_test.dart' as s16;
+import '../markdown/wave24_editorial_markdown_test.dart' as s25;
 import '../search/inline_find_global_test.dart' as s15;
 import '../search/search_fuzzy_test.dart' as s06;
+import '../search/wave29_editorial_search_test.dart' as s28;
 import '../settings/settings_mcp_dirty_test.dart' as s09;
 import '../settings/settings_ota_updates_test.dart' as s08;
 import '../settings/settings_providers_status_test.dart' as s12;
+import '../settings/wave17_settings_studio_vsync_test.dart' as s22;
 import '../shell/shell_lifecycle_threads_test.dart' as s07;
 import '../shell/wave16_drawer_shell_onboarding_vsync_test.dart' as s21;
+import '../shell/wave21_onboarding_redesign_test.dart' as s24;
 import 'shard_harness.dart';
 
 /// Balanced Flutter test shard 2 (9 suites, lightweight warmup first).
@@ -44,6 +54,16 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('chat/wave13_reading_stream_test.dart', s19.main),
   ShardSuite('chat/wave15_voice_attachments_toasts_motion_test.dart', s20.main),
   ShardSuite('shell/wave16_drawer_shell_onboarding_vsync_test.dart', s21.main),
+  ShardSuite('settings/wave17_settings_studio_vsync_test.dart', s22.main),
+  ShardSuite('chat/wave19_stream_code_recovery_motion_test.dart', s23.main),
+  ShardSuite('shell/wave21_onboarding_redesign_test.dart', s24.main),
+  ShardSuite('markdown/wave24_editorial_markdown_test.dart', s25.main),
+  ShardSuite('design/demo_pointer_overlay_test.dart', s26.main),
+  ShardSuite('design/wave26_empty_loading_craft_test.dart', s27.main),
+  ShardSuite('search/wave29_editorial_search_test.dart', s28.main),
+  ShardSuite('chat/wave35_attachment_lightbox_vsync_test.dart', s29.main),
+  ShardSuite('chat/wave38_voice_waveform_dictation_test.dart', s30.main),
+  ShardSuite('design/wave39_model_provider_selector_test.dart', s31.main),
 ];
 
 void main() => runShard(shard2Suites);

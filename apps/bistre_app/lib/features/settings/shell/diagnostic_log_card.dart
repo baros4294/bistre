@@ -51,89 +51,93 @@ class MobileSettingsCard extends StatelessWidget {
         ? matches
         : matches.take(kSettingsSearchCollapsedLimit).toList(growable: false);
 
-    return bistrePanel(
-      theme.bgElevated,
-      radius: BistreRadius.surface,
-      border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
-      child: bistreColumn([
-        Semantics(
-          hint: summary,
-          child: PressFeedback(
-            pressScale: kRowPressScale,
-            hoverScale: 1,
-            child: PressableArea(
-              label: label,
-              focusNode: focusNode,
-              borderRadius: BistreRadius.surface,
-              onPressed: onTap,
-              child: BistreSpacing.xy(14, 13).pad(
-                bistreRow([
-                  SizedBox.square(
-                    dimension: 36,
-                    child: bistrePanel(
-                      theme.reducedEffects
-                          ? theme.bgSurface
-                          : theme.accentBrass.withValues(
-                              alpha: theme.isDark ? 0.16 : 0.10,
+    return bistreColumn([
+      Semantics(
+        hint: summary,
+        child: PressFeedback(
+          pressScale: kRowPressScale,
+          hoverScale: 1,
+          child: PressableArea(
+            label: label,
+            focusNode: focusNode,
+            borderRadius: BistreRadius.card,
+            onPressed: onTap,
+            child: BistreSpacing.xy(6, 13).pad(
+              bistreRow([
+                SizedBox.square(
+                  dimension: 34,
+                  child: bistrePanel(
+                    theme.reducedEffects
+                        ? theme.bgSurface
+                        : Color.alphaBlend(
+                            theme.accentBrass.withValues(
+                              alpha: theme.isDark ? 0.14 : 0.08,
                             ),
-                      radius: BistreRadius.control,
-                      border: theme.reducedEffects
-                          ? theme.accentBrass
-                          : theme.accentBrass.withValues(alpha: 0.28),
-                      child: icon.glyph(18, theme.accentBrass).centered,
-                    ),
+                            theme.bgSurface,
+                          ),
+                    radius: BistreRadius.control,
+                    border: theme.reducedEffects ? theme.borderControl : null,
+                    child: icon.glyph(17, theme.accentBrass).centered,
                   ),
-                  const SizedBox(width: BistreSpacing.s12),
-                  bistreColumn(
-                    [
-                      InkText.label(label),
-                      InkText.caption(
-                        summary,
-                        color: theme.inkSecondary,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                    spacing: 2,
-                    start: true,
-                  ).exp,
-                  const SizedBox(width: 10),
-                  BistreUiIcon.chevronEnd.glyph(16, theme.inkMuted),
-                ], max: true),
-              ),
+                ),
+                const SizedBox(width: BistreSpacing.s12),
+                bistreColumn(
+                  [
+                    InkText.label(label),
+                    InkText.caption(
+                      summary,
+                      color: theme.inkSecondary,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                  spacing: 2,
+                  start: true,
+                ).exp,
+                const SizedBox(width: 10),
+                BistreUiIcon.chevronEnd.glyph(16, theme.inkMuted),
+              ], max: true),
             ),
           ),
         ),
-        if (visibleMatches.isNotEmpty)
-          BistreLiveStatus(
-            excludeSemantics: false,
-            announcement: matches.map((m) => m.label).join(', '),
-            debounce: BistreLiveStatus.defaultDebounce,
-            child: BistreSpacing.steb(14, 0, 14, 12).pad(
-              bistreWrap([
-                for (final match in visibleMatches)
-                  _mobileMatchChip(theme, match.label, () => onMatchTap(match)),
-                if (hasOverflow && onToggleExpanded != null)
-                  _mobileMatchChip(
-                    theme,
-                    settingsSearchOverflowLabel(
-                      l10n,
-                      matches.length,
-                      expanded: expanded,
-                    ),
-                    onToggleExpanded!,
-                    muted: true,
+      ),
+      if (visibleMatches.isNotEmpty)
+        BistreLiveStatus(
+          excludeSemantics: false,
+          announcement: matches.map((m) => m.label).join(', '),
+          debounce: BistreLiveStatus.defaultDebounce,
+          child: BistreSpacing.steb(52, 0, 6, 10).pad(
+            bistreColumn([
+              for (var i = 0; i < visibleMatches.length; i++) ...[
+                const FolioDivider(),
+                _mobileMatchRow(
+                  theme,
+                  visibleMatches[i].label,
+                  () => onMatchTap(visibleMatches[i]),
+                ),
+              ],
+              if (hasOverflow && onToggleExpanded != null) ...[
+                const FolioDivider(),
+                _mobileMatchRow(
+                  theme,
+                  settingsSearchOverflowLabel(
+                    l10n,
+                    matches.length,
                     expanded: expanded,
                   ),
-              ], spacing: 6),
-            ),
+                  onToggleExpanded!,
+                  muted: true,
+                  expanded: expanded,
+                ),
+              ],
+            ]),
           ),
-      ]),
-    );
+        ),
+    ]);
   }
 }
 
-Widget _mobileMatchChip(
+Widget _mobileMatchRow(
   BistreThemeData theme,
   String label,
   VoidCallback onPressed, {
@@ -145,21 +149,19 @@ Widget _mobileMatchChip(
   child: PressableArea(
     label: label,
     expanded: expanded,
-    borderRadius: BistreRadius.chip,
     onPressed: onPressed,
-    child: bistrePanel(
-      muted
-          ? theme.bgSurface
-          : theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.1),
-      radius: BistreRadius.chip,
-      border: muted
-          ? theme.borderHairline
-          : theme.accentBrass.withValues(alpha: 0.35),
-      padding: BistreSpacing.xy(9, 5),
-      child: InkText.caption(
-        label,
-        color: muted ? theme.inkSecondary : theme.accentBrass,
-        singleLine: true,
+    child: BistreSpacing.xy(4, 7).pad(
+      bistreRow(
+        [
+          InkText.caption(
+            label,
+            color: muted ? theme.inkSecondary : theme.accentBrass,
+            singleLine: true,
+          ).exp,
+          if (!muted) BistreUiIcon.chevronEnd.glyph(13, theme.inkMuted),
+        ],
+        spacing: 6,
+        max: true,
       ),
     ),
   ),

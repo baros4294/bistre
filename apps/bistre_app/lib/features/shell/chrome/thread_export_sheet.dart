@@ -1,10 +1,10 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -32,77 +32,122 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
   String _branchScope = 'active_branch';
   bool _includeThinking = true, _includeTools = true;
 
-  Widget _tile(
+  Widget _formatRow(
+    BuildContext context,
     BistreThemeData t,
     ChatExportFormat fmt,
     String title,
     String sub,
   ) {
     final sel = _format == fmt;
+    final touchRow = isTouchPlatform || isPhoneWidth(context);
     return BistreInteractive(
       key: ValueKey('export_format_${fmt.name}'),
       onTap: () => setState(() => _format = fmt),
       selected: sel,
       inMutuallyExclusiveGroup: true,
       semanticsLabel: '$title, $sub',
-      builder: (_, hov, _) => bistrePanel(
-        sel
-            ? t.accentBrass.withValues(alpha: 0.12)
-            : (hov ? t.hoverTint : t.bgElevated),
-        radius: BistreRadius.control,
-        border: sel ? t.accentBrass : t.borderControl,
-        borderWidth: sel ? 1.8 : 1,
-        child: BistreSpacing.xy(10, 8).pad(
-          bistreColumn(
-            [
-              InkText.label(title, color: t.inkPrimary, singleLine: true),
-              InkText.caption(sub, color: t.inkMuted, singleLine: true),
-            ],
-            spacing: 2,
-            start: true,
-          ),
+      focusBorderRadius: BistreRadius.r6,
+      builder: (_, hov, _) => EaseDecoration(
+        decoration: BoxDecoration(
+          color: sel
+              ? t.accentBrass.withValues(alpha: t.isDark ? 0.14 : 0.09)
+              : (hov ? t.hoverTint : t.hoverTint.withValues(alpha: 0)),
+          borderRadius: BistreRadius.chip,
         ),
+        child: BistreSpacing.xy(8, touchRow ? 10 : 8)
+            .pad(
+              bistreRow(
+                [
+                  SizedBox(
+                    width: 3,
+                    height: 22,
+                    child: EaseDecoration(
+                      decoration: BoxDecoration(
+                        color: sel
+                            ? t.accentWax
+                            : t.accentWax.withValues(alpha: 0),
+                        borderRadius: const BorderRadius.all(
+                          Radius.circular(1.5),
+                        ),
+                      ),
+                      child: const SizedBox.shrink(),
+                    ),
+                  ),
+                  BistreIcon(
+                    fmt.icon,
+                    size: 15,
+                    color: sel ? t.accentWax : t.inkMuted,
+                  ),
+                  bistreColumn(
+                    [
+                      InkText.label(
+                        title,
+                        color: t.inkPrimary,
+                        singleLine: true,
+                      ),
+                      InkText.caption(sub, color: t.inkMuted, singleLine: true),
+                    ],
+                    spacing: 2,
+                    start: true,
+                  ).exp,
+                  if (sel) BistreUiIcon.check.glyph(14, t.accentWax),
+                ],
+                spacing: BistreSpacing.s8,
+                max: true,
+              ),
+            )
+            .constrain(minHeight: touchRow ? 48.0 : 40.0),
       ),
     );
   }
 
   Widget _checkRow(
+    BuildContext context,
     BistreThemeData t,
     String k,
     String label,
     bool on,
     VoidCallback toggle,
-  ) => BistreInteractive(
-    key: ValueKey(k),
-    onTap: toggle,
-    checked: on,
-    semanticsLabel: label,
-    focusBorderRadius: BistreRadius.r6,
-    builder: (_, hov, _) => bistrePanel(
-      hov ? t.hoverTint : null,
-      radius: BistreRadius.chip,
-      child: BistreSpacing.xy(4, 6).pad(
-        bistreRow(
-          [
-            SizedBox.square(
-              dimension: 18,
-              child: bistrePanel(
-                on ? t.accentWax : t.bgElevated,
-                radius: BistreRadius.tiny,
-                border: on ? t.accentWax : t.borderControl,
-                child: on
-                    ? BistreUiIcon.check.glyph(12, t.onAccentWax).centered
-                    : null,
+  ) {
+    final touchRow = isTouchPlatform || isPhoneWidth(context);
+    return BistreInteractive(
+      key: ValueKey(k),
+      onTap: toggle,
+      checked: on,
+      semanticsLabel: label,
+      focusBorderRadius: BistreRadius.r6,
+      builder: (_, hov, _) => bistrePanel(
+        hov ? t.hoverTint : null,
+        radius: BistreRadius.chip,
+        child: BistreSpacing.xy(4, touchRow ? 10 : 6).pad(
+          bistreRow(
+            [
+              SizedBox.square(
+                dimension: 18,
+                child: EaseDecoration(
+                  decoration: BoxDecoration(
+                    color: on ? t.accentWax : t.bgElevated,
+                    borderRadius: BistreRadius.tiny,
+                    border: Border.all(
+                      color: on ? t.accentWax : t.borderControl,
+                      width: 1.25,
+                    ),
+                  ),
+                  child: on
+                      ? BistreUiIcon.check.glyph(12, t.onAccentWax).centered
+                      : const SizedBox.shrink(),
+                ),
               ),
-            ),
-            InkText(label, color: t.inkPrimary).exp,
-          ],
-          spacing: BistreSpacing.s8,
-          max: true,
+              InkText(label, color: t.inkPrimary).exp,
+            ],
+            spacing: BistreSpacing.s8,
+            max: true,
+          ),
         ),
-      ),
-    ).constrain(minHeight: 36),
-  );
+      ).constrain(minHeight: touchRow ? 48.0 : 36.0),
+    );
+  }
 
   Widget _sec(String title, List<Widget> kids, [double gap = 8]) =>
       bistreColumn([
@@ -140,44 +185,40 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
   ], spacing: BistreSpacing.s12);
 
   Widget _formatSection(
+    BuildContext context,
     BistreThemeData t,
     BistreLocalizationController l10n,
-    bool stacked,
-  ) {
-    Widget item(ChatExportFormat f, L10nKey k, String sub) {
-      final w = _tile(t, f, l10n.t(k), sub);
-      return stacked ? w : w.exp;
-    }
-
-    return _sec(l10n.t(L10nKey.chatExportFormat), [
-      Flex(
-        direction: stacked ? Axis.vertical : Axis.horizontal,
-        crossAxisAlignment: stacked
-            ? CrossAxisAlignment.stretch
-            : CrossAxisAlignment.center,
-        spacing: BistreSpacing.s8,
-        children: [
-          item(
-            ChatExportFormat.markdown,
-            L10nKey.chatExportFormatMarkdown,
-            '.md',
-          ),
-          item(
-            ChatExportFormat.html,
-            L10nKey.chatExportFormatHtml,
-            l10n.t(L10nKey.chatExportFormatHtmlHint),
-          ),
-          item(ChatExportFormat.json, L10nKey.chatExportFormatJson, '.json'),
-        ],
+  ) => _sec(l10n.t(L10nKey.chatExportFormat), [
+    bistreColumn([
+      _formatRow(
+        context,
+        t,
+        ChatExportFormat.markdown,
+        l10n.t(L10nKey.chatExportFormatMarkdown),
+        '.md',
       ),
-    ]);
-  }
+      const FolioDivider(),
+      _formatRow(
+        context,
+        t,
+        ChatExportFormat.html,
+        l10n.t(L10nKey.chatExportFormatHtml),
+        l10n.t(L10nKey.chatExportFormatHtmlHint),
+      ),
+      const FolioDivider(),
+      _formatRow(
+        context,
+        t,
+        ChatExportFormat.json,
+        l10n.t(L10nKey.chatExportFormatJson),
+        '.json',
+      ),
+    ]),
+  ], BistreSpacing.s4);
 
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
-    final stacked =
-        isPhoneWidth(context) || textScaleOf(context) >= kHeaderStackTextScale;
     return BistreModalDialog(
       key: const ValueKey('thread_export_sheet'),
       title: l10n.t(L10nKey.chatInspectorExportSection),
@@ -189,7 +230,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
       footer: _buildFooter(l10n),
       child: SingleChildScrollView(
         child: bistreColumn([
-          _formatSection(t, l10n, stacked),
+          _formatSection(context, t, l10n),
           _sec(l10n.t(L10nKey.chatExportBranchScope), [
             BistreSegmentedControl<String>(
               expand: true,
@@ -210,6 +251,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
           ]),
           _sec(l10n.t(L10nKey.chatExportContent), [
             _checkRow(
+              context,
               t,
               'export_include_thinking',
               l10n.t(L10nKey.chatExportIncludeThinking),
@@ -217,6 +259,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
               () => setState(() => _includeThinking = !_includeThinking),
             ),
             _checkRow(
+              context,
               t,
               'export_include_tools',
               l10n.t(L10nKey.chatExportIncludeTools),

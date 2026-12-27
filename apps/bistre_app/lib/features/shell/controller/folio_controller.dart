@@ -66,7 +66,6 @@ export 'session_lifecycle_controller.dart';
 export 'session_ops_controller.dart';
 export 'session_store.dart';
 export 'settings_controller.dart';
-export 'shell_state_adapter.dart';
 export 'store_routing.dart' show ShellStoreBindings, StoreMask;
 export 'thread_activation_controller.dart';
 export 'thread_branch_controller.dart';
@@ -235,18 +234,14 @@ class FolioController extends FolioControllerBase
   bool get installingUpdate => catalog.installingUpdate;
   String? get pendingUpdateVersion => catalog.pendingUpdateVersion;
   bool get showUpdateBanner => catalog.showUpdateBanner;
-  int get readyProviderCount => isNativeShellHydrated
-      ? syncedShellSnapshot().readyProviderCount
-      : catalog.providers.where((p) => p.isReady).length;
+  int get readyProviderCount =>
+      catalog.providers.where((p) => p.isReady).length;
 
-  bool get hasConfiguredProvider => isNativeShellHydrated
-      ? syncedShellSnapshot().hasConfiguredProvider
-      : catalog.providers.any((p) => p.isReady);
+  bool get hasConfiguredProvider => catalog.providers.any((p) => p.isReady);
 
-  int get activeThreadSpendMicros => isNativeShellHydrated
-      ? syncedShellSnapshot().activeThreadSpendMicros
-      : (threadStore.partialThreadSpendMicros ??
-            threadStore.computeLoadedNodesSpendMicros());
+  int get activeThreadSpendMicros =>
+      threadStore.partialThreadSpendMicros ??
+      threadStore.computeLoadedNodesSpendMicros();
 
   bool get pinnedPanelOpen => prefs.pinnedPanelOpen;
   String get replyPrefill => threadStore.replyPrefill;
@@ -254,6 +249,9 @@ class FolioController extends FolioControllerBase
   int? get activeChatSpendLimitMicros => threadStore.activeChatSpendLimitMicros;
   Map<String, String> get toolPermissions => threadStore.toolPermissions;
   ComposerAttachment? get previewingAttachment => media.previewingAttachment;
+  List<ComposerAttachment> get previewingAttachments =>
+      media.previewingAttachments;
+  int get previewingAttachmentIndex => media.previewingAttachmentIndex;
   EngineNode? get inspectingTurnNode => media.inspectingTurnNode;
   String? get highlightedSettingKey => prefs.highlightedSettingKey;
   bool get sidebarOpen => prefs.sidebarOpen;
@@ -265,6 +263,7 @@ class FolioController extends FolioControllerBase
   bool get settingsOpenedExplicitly => prefs.settingsOpenedExplicitly;
   SettingsTab get settingsTab => prefs.settingsTab;
   bool get commandPaletteOpen => prefs.commandPaletteOpen;
+  bool get shortcutsOverlayOpen => prefs.shortcutsOverlayOpen;
   L10nKey? get toastKey => prefs.toast.value?.key;
   String get restoredDraft => threadStore.restoredDraft;
   int get draftEpoch => threadStore.draftEpoch;
@@ -279,9 +278,7 @@ class FolioController extends FolioControllerBase
     }
   }
 
-  String get activeModelId => isNativeShellHydrated
-      ? syncedShellSnapshot().activeModelId
-      : resolveStubActiveModelId();
+  String get activeModelId => resolveActiveModelId();
 
   String get activeProviderModelDisplay {
     final p = activeProvider;

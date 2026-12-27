@@ -69,8 +69,8 @@ impl InProcessEngine {
         self.send_live_voice_pcm_chunk(session_id: String, pcm_base64: String) -> () => self.live_voice().send_pcm_chunk(&session_id, pcm_base64);
         self.stop_live_voice_session(session_id: String) -> () => { if let Some(lv) = self.live_voice.get() { lv.stop_session(&session_id); } Ok(()) };
         self.delete_node(thread_id: String, node_id: String) -> () => off_worker(&self.storage, move |s| s.delete_node(thread_id, node_id)).await;
-        self.delete_from_node(thread_id: String, node_id: String) -> () => { self.stop_previous_run(&thread_id).await; off_worker(&self.storage, move |s| s.delete_from_node(thread_id, node_id)).await };
-        self.clear_thread_messages(thread_id: String) -> () => { self.stop_previous_run(&thread_id).await; off_worker(&self.storage, move |s| s.clear_thread_messages(thread_id)).await };
+        self.delete_from_node(thread_id: String, node_id: String) -> () => { self.stop_previous_run(&thread_id).await?; off_worker(&self.storage, move |s| s.delete_from_node(thread_id, node_id)).await };
+        self.clear_thread_messages(thread_id: String) -> () => { self.stop_previous_run(&thread_id).await?; off_worker(&self.storage, move |s| s.clear_thread_messages(thread_id)).await };
         self.wallet_daily_spend_micros() -> MoneyMicros => off_worker(&self.storage, |s| s.sum_wallet_spend_since_micros(utc_day_start_unix_ms())).await;
         self.search_mcp_registry(query: String, cursor: Option<String>) -> McpRegistryPage => crate::mcp_registry::search_registry(self.web(), &query, cursor.as_deref()).await;
         self.thread_spend_micros(thread_id: String) -> MoneyMicros => off_worker(&self.storage, move |s| s.thread_spend_micros(&thread_id)).await;
@@ -93,7 +93,7 @@ impl InProcessEngine {
         self.append_node(thread_id: String, parent_id: Option<String>, role: NodeRole, content: String, provider_meta_json: Option<String>) -> NodeRecord => self.append_node_inner(thread_id, parent_id, role, content, provider_meta_json).await;
         self.send_and_stream_reply(thread_id: String, parent_id: Option<String>, user_content: String) -> NodeRecord => self.send_and_stream_reply_with_context(thread_id, parent_id, user_content, Vec::new(), Vec::new()).await;
         self.send_and_stream_reply_with_attachments(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>) -> NodeRecord => self.send_and_stream_reply_with_context(thread_id, parent_id, user_content, attachments, Vec::new()).await;
-        self.send_and_stream_reply_with_context(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> NodeRecord => { self.refresh_stale_mcp_tools(); self.stop_previous_run(&thread_id).await; self.send_with_attachments_and_context_inner(thread_id, parent_id, user_content, attachments, context_items).await };
+        self.send_and_stream_reply_with_context(thread_id: String, parent_id: Option<String>, user_content: String, attachments: Vec<AttachmentInput>, context_items: Vec<bistre_protocol::ResolvedContextItem>) -> NodeRecord => { self.refresh_stale_mcp_tools(); self.stop_previous_run(&thread_id).await?; self.send_with_attachments_and_context_inner(thread_id, parent_id, user_content, attachments, context_items).await };
         self.import_settings_json(raw_json: String, allow_loosening: bool) -> AppSettings => self.import_settings_json_inner(raw_json, allow_loosening).await;
         self.regenerate_reply(thread_id: String, user_node_id: String) -> String => self.regenerate_reply_guided(thread_id, user_node_id, String::new(), None, None).await;
         self.pending_update_version() -> Option<String> => self.pending_update_version_inner().await;
@@ -104,7 +104,7 @@ impl InProcessEngine {
         self.fork_thread(thread_id: String, node_id: String) -> ThreadSummary => { let data_dir = self.data_dir.clone(); off_worker(&self.storage, move |s| { let forked = s.fork_thread(&thread_id, &node_id, &[crate::context_exclusion::KEY_PREFIX, crate::context_prune::MASKED_TOOL_KEY_PREFIX, crate::goal::KEY_PREFIX])?; let copied = crate::tool_spill::copy_thread_blobs_for_fork(&data_dir, &thread_id, &forked.id); tracing::debug!(%thread_id, forked_id = %forked.id, copied, "fork blob copy completed"); Ok(forked) }).await };
         self.storage_stats() -> StorageStats => { let (data_dir, active_runs) = (self.data_dir.to_string_lossy().into_owned(), std::sync::Arc::clone(&self.active_runs)); off_worker(&self.storage, move |s| { let h = s.health()?; Ok(StorageStats { data_dir, db_size_bytes: s.storage_file_size_bytes(), core_version: CORE_VERSION.to_owned(), schema_version: h.schema_version, wal_mode_active: h.wal_mode_active, thread_count: h.thread_count, node_count: h.node_count, active_runs: active_runs.load(Ordering::Relaxed) }) }).await };
         self.install_staged_update() -> crate::engine_client::StagedInstall => self.install_staged_update_inner().await;
-        self.cancel_active_run(thread_id: String) -> bool => self.cancel_active_run_inner(&thread_id);
+        self.cancel_active_run(thread_id: String) -> bool => self.cancel_active_run_inner(&thread_id).await;
         self.save_settings(settings: AppSettings) -> AppSettings => self.save_settings_inner(settings).await;
         self.update_provider(provider_id: String, patch: ProviderPatch) -> ProviderProfile => self.update_provider_inner(provider_id, patch).await;
         self.set_provider_api_key(provider_id: String, api_key: String) -> ProviderProfile => self.set_provider_api_key_inner(provider_id, api_key).await;
@@ -327,8 +327,8 @@ impl InProcessEngine {
     }
 
     async_methods! {
-        self.continue_turn(thread_id: String, assistant_node_id: String) -> String => { let deps = self.execution_target_deps(); let (tid, aid) = (thread_id.clone(), assistant_node_id); let (turn, parent_id) = crate::off_worker::blocking(move || { let turn = deps.prepare_thread_turn(&tid, (None, None))?; let target = deps.storage.get_node(&tid, &aid)?.filter(|n| n.role == NodeRole::Assistant).ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?; Ok((turn, target.parent_id.unwrap_or(target.id))) }).await?; self.stop_previous_run(&thread_id).await; self.spawn_prepared_stream_async(turn, parent_id, crate::agent::RunApprovalPolicy::INTERACTIVE).await };
-        self.edit_user_node_and_stream(thread_id: String, node_id: String, new_content: String) -> NodeRecord => { let (tid, nid) = (thread_id.clone(), node_id); let original = off_worker(&self.storage, move |s| s.get_node(&tid, &nid)).await?.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?; let preserved = crate::attachments::parse_node_attachments(original.provider_meta_json.as_deref()); self.stop_previous_run(&thread_id).await; self.send_with_stored_attachments_inner(thread_id, original.parent_id, new_content, preserved, crate::agent::RunApprovalPolicy::INTERACTIVE).await };
+        self.continue_turn(thread_id: String, assistant_node_id: String) -> String => { self.await_boot_housekeeping().await; let deps = self.execution_target_deps(); let (tid, aid) = (thread_id.clone(), assistant_node_id); let (turn, parent_id) = crate::off_worker::blocking(move || { let turn = deps.prepare_thread_turn(&tid, (None, None))?; let target = deps.storage.get_node(&tid, &aid)?.filter(|n| n.role == NodeRole::Assistant).ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?; Ok((turn, target.parent_id.unwrap_or(target.id))) }).await?; self.stop_previous_run(&thread_id).await?; self.spawn_prepared_stream_async(turn, parent_id, crate::agent::RunApprovalPolicy::INTERACTIVE).await };
+        self.edit_user_node_and_stream(thread_id: String, node_id: String, new_content: String) -> NodeRecord => { let (tid, nid) = (thread_id.clone(), node_id); let original = off_worker(&self.storage, move |s| s.get_node(&tid, &nid)).await?.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?; let preserved = crate::attachments::parse_node_attachments(original.provider_meta_json.as_deref()); self.stop_previous_run(&thread_id).await?; self.send_with_stored_attachments_inner(thread_id, original.parent_id, new_content, preserved, crate::agent::RunApprovalPolicy::INTERACTIVE).await };
         self.resolve_context_mentions(thread_id: String, mentions: Vec<ContextMentionRequest>) -> ResolveContextResponse => crate::context::resolvers::resolve_context_mentions(&self.storage, &thread_id, mentions).await;
         self.list_todos_for_branch(thread_id: String, head_node_id: Option<String>) -> Vec<TodoItemRecord> => off_worker(&self.storage, move |s| s.list_todos_for_branch(&thread_id, head_node_id.as_deref())).await;
         self.create_todo(input: CreateTodoInput) -> TodoItemRecord => off_worker(&self.storage, move |s| s.create_todo(input)).await;
@@ -345,13 +345,13 @@ impl InProcessEngine {
 /// `engine_rpc.rs` lists them all, so none can be missed: a missing one would call itself,
 /// which the `unconditional_recursion` lint rejects.
 macro_rules! in_process_methods {
-    ($($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+    ($($wait:ident $mutability:ident $wire:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         $(fn $name(&self, $($arg: $ty),*) -> BoxFuture<'_, BistreResult<$ret>> { InProcessEngine::$name(self, $($arg),*) })*
     };
 }
 
 macro_rules! companion_engine_trait {
-    ($trait_name:ident; $($wait:ident $mutability:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+    ($trait_name:ident; $($wait:ident $mutability:ident $wire:ident fn $name:ident ($($arg:ident : $ty:ty),* $(,)?) -> $ret:ty;)*) => {
         pub trait $trait_name: Send + Sync { $(fn $name(&self, $($arg: $ty),*) -> BoxFuture<'_, BistreResult<$ret>>;)* }
         impl $trait_name for InProcessEngine { $(fn $name(&self, $($arg: $ty),*) -> BoxFuture<'_, BistreResult<$ret>> { InProcessEngine::$name(self $(, $arg)*) })* }
     };
@@ -361,9 +361,9 @@ pub(crate) use companion_engine_trait;
 impl EngineClient for InProcessEngine {
     crate::engine_rpc::with_engine_rpc_table!(in_process_methods);
     in_process_methods! {
-        Work Mutating fn synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8>;
-        Reply Idempotent fn get_checkpoint_blob(checkpoint_id: String) -> Option<Vec<u8>>;
-        Work Mutating fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String;
+        Work Mutating Bin fn synthesize_speech(provider_id: String, model_id: String, text: String, voice: Option<String>) -> Vec<u8>;
+        Reply Idempotent Bin fn get_checkpoint_blob(checkpoint_id: String) -> Option<Vec<u8>>;
+        Work Mutating Json fn transcribe_dictation_audio(wav_bytes: Vec<u8>) -> String;
     }
 
     fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {

@@ -1,23 +1,26 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'voice_acoustic_waveform.dart';
 
-/// Compact single-row sculpted editorial strip for OS dictation and Live Voice sessions.
-/// Pairs a 60/120 Hz GPU-composited waveform level meter (frozen under reduced motion),
-/// live transcript/status text, tabular elapsed timer, and tactile quiet controls.
+/// Sculpted editorial acoustic dock for OS dictation and Live Voice sessions.
+///
+/// Pairs a directional 2.5 px start-edge acoustic rail, 60 fps VSYNC
+/// [VoiceAcousticWaveform] reactive to microphone PCM RMS amplitude, live
+/// transcript/status readout (`BistreLiveStatus`), tabular elapsed duration,
+/// and borderless tactile controls with zero nested bordered boxes or shadows.
 class FloatingVoicePill extends StatelessWidget {
   const FloatingVoicePill({super.key, required this.controller});
 
@@ -29,6 +32,21 @@ class FloatingVoicePill extends StatelessWidget {
       ctrl.voiceController.liveVoiceActive ||
       ctrl.voiceController.liveVoiceConnecting ||
       ctrl.voiceController.liveVoiceError != null;
+
+  static VoiceAcousticPhase resolvePhase(FolioController ctrl) {
+    final vc = ctrl.voiceController;
+    if (vc.liveVoiceError != null) return VoiceAcousticPhase.error;
+    if (vc.liveVoiceConnecting || vc.liveVoiceState == 'connecting') {
+      return VoiceAcousticPhase.connecting;
+    }
+    if (vc.dictatingTranscribing || vc.liveVoiceState == 'transcribing') {
+      return VoiceAcousticPhase.transcribing;
+    }
+    if (!vc.liveVoiceActive && vc.dictationPaused) {
+      return VoiceAcousticPhase.paused;
+    }
+    return VoiceAcousticPhase.listening;
+  }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -42,192 +60,287 @@ class FloatingVoicePill extends StatelessWidget {
 
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final vc = ctrl.voiceController;
     final mediaWidth = MediaQuery.sizeOf(context).width;
     final scaledBody = MediaQuery.textScalerOf(context).scale(14);
-    final hasError = ctrl.voiceController.liveVoiceError != null;
-    final isLive =
-        ctrl.voiceController.liveVoiceActive ||
-        ctrl.voiceController.liveVoiceConnecting ||
-        hasError;
-    final isActivelyListening =
-        !hasError && !ctrl.voiceController.dictationPaused;
+    final phase = resolvePhase(ctrl);
+    final hasError = phase == VoiceAcousticPhase.error;
+    final isLive = vc.liveVoiceActive || vc.liveVoiceConnecting || hasError;
+    final isTimerRunning =
+        phase == VoiceAcousticPhase.listening ||
+        phase == VoiceAcousticPhase.connecting;
     final showTimer = !hasError && mediaWidth >= 360 && scaledBody <= 20;
-    final showHandsFreeSeal =
+    final showHandsFree =
         isLive &&
-        ctrl.voiceController.liveVoiceHandsFree &&
+        vc.liveVoiceHandsFree &&
         mediaWidth >= 480 &&
         scaledBody <= 20;
 
-    final fallbackStatusText = hasError
-        ? l10n.tRawKey(ctrl.voiceController.liveVoiceError!)
-        : l10n.t(
-            isLive && ctrl.voiceController.liveVoiceState == 'connecting'
-                ? L10nKey.composerLiveVoiceConnecting
-                : !isLive && ctrl.voiceController.dictationPaused
-                ? L10nKey.voicePillPaused
-                : L10nKey.voicePillListening,
-          );
-    final accent = hasError
-        ? theme.statusErr
-        : isActivelyListening
-        ? theme.accentWax
-        : theme.inkMuted;
+    final rawAccent = switch (phase) {
+      VoiceAcousticPhase.error => theme.statusErr,
+      VoiceAcousticPhase.listening => theme.accentWax,
+      VoiceAcousticPhase.connecting ||
+      VoiceAcousticPhase.transcribing => theme.accentBrass,
+      VoiceAcousticPhase.paused => theme.inkMuted,
+    };
     final surfaceFill = theme.reducedEffects
         ? theme.bgElevated
         : BistreHsv.blendOver(
-            accent.withValues(alpha: theme.isDark ? 0.11 : 0.055),
+            rawAccent.withValues(alpha: theme.isDark ? 0.11 : 0.055),
             theme.bgElevated,
           );
     final surfaceBorder = theme.reducedEffects
         ? theme.borderControl
         : hasError
-        ? theme.statusErr.withValues(alpha: theme.isDark ? 0.48 : 0.38)
-        : isActivelyListening
-        ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.36 : 0.28)
+        ? theme.statusErr.withValues(alpha: theme.isDark ? 0.46 : 0.36)
+        : phase == VoiceAcousticPhase.listening
+        ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.34 : 0.26)
         : theme.borderHairline;
+    final accentInk = _inkOn(theme, rawAccent, surfaceFill);
+    final statusInk = hasError
+        ? _inkOn(theme, theme.statusErr, surfaceFill)
+        : theme.inkPrimary;
+    final mutedInk = _inkOn(theme, theme.inkMuted, surfaceFill);
+    final dividerColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final compactWaveform = mediaWidth < 380 || scaledBody > 20;
 
-    return FolioFadeSlide(
-      beginOffset: const Offset(0, 0.14),
-      beginScale: 0.97,
-      fade: true,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-      child: bistrePanel(
-        surfaceFill,
-        key: const Key('floating_voice_strip'),
-        radius: BistreRadius.surface,
-        border: surfaceBorder,
-        boxShadow: folioFloatingShadows(theme),
-        padding: BistreSpacing.steb(10, 5, 6, 5),
-        child: bistreRow([
-          _VoiceWaveformMeter(
-            active: isActivelyListening,
-            hasError: hasError,
-            color: accent,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
+    final fallbackStatusText = hasError
+        ? l10n.tRawKey(vc.liveVoiceError!)
+        : l10n.t(
+            phase == VoiceAcousticPhase.connecting
+                ? L10nKey.composerLiveVoiceConnecting
+                : phase == VoiceAcousticPhase.paused
+                ? L10nKey.voicePillPaused
+                : L10nKey.voicePillListening,
+          );
+
+    return Align(
+      alignment: AlignmentDirectional.center,
+      heightFactor: 1.0,
+      child: FolioFadeSlide(
+        beginOffset: const Offset(0, 0.14),
+        beginScale: 0.97,
+        fade: true,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: (mediaWidth - 32).clamp(220.0, 560.0),
           ),
-          const SizedBox(width: BistreSpacing.s8),
-          Flexible(
-            flex: 2,
-            child: ValueListenableBuilder<int>(
-              valueListenable: ctrl.voiceController.liveVoiceTranscriptNotifier,
-              builder: (_, _, _) => BistreLiveStatus.text(
-                !hasError &&
-                        isLive &&
-                        ctrl.voiceController.liveVoiceTranscript.isNotEmpty
-                    ? l10n.t(L10nKey.composerLiveVoiceLine, {
-                        'speaker': l10n.t(
-                          ctrl.voiceController.liveVoiceTranscriptIsUser
-                              ? L10nKey.shellRoleUser
-                              : L10nKey.shellRoleAssistant,
-                        ),
-                        'text': l10n.isolate(
-                          ctrl.voiceController.liveVoiceTranscript,
-                        ),
-                      })
-                    : fallbackStatusText,
-                color: hasError ? theme.statusErr : theme.inkPrimary,
-                singleLine: true,
-                debounce: hasError
-                    ? Duration.zero
-                    : BistreLiveStatus.defaultDebounce,
-              ),
-            ),
-          ),
-          if (showTimer) ...[
-            const SizedBox(width: BistreSpacing.s8),
-            _VoiceElapsedTimer(
-              running: isActivelyListening,
-              color: theme.inkMuted,
-            ),
-          ],
-          if (showHandsFreeSeal) ...[
-            const SizedBox(width: BistreSpacing.s8),
-            WaxSealBadge(label: l10n.t(L10nKey.voicePillHandsFreeMode)),
-          ],
-          const SizedBox(width: BistreSpacing.s8),
-          Container(width: 1, height: 18, color: theme.borderHairline),
-          const SizedBox(width: BistreSpacing.s4),
-          if (!isLive) ...[
-            Flexible(
-              flex: 3,
-              child: _pillTextAction(
-                theme,
-                l10n.t(
-                  ctrl.voiceController.dictationPaused
-                      ? L10nKey.voicePillResumeMic
-                      : L10nKey.voicePillPauseMic,
+          child: Stack(
+            children: [
+              EaseDecoration(
+                key: const Key('floating_voice_strip'),
+                decoration: BoxDecoration(
+                  color: surfaceFill,
+                  borderRadius: BistreRadius.surface,
+                  border: Border.all(color: surfaceBorder),
                 ),
-                () => unawaited(
-                  ctrl.voiceController.dictationPaused
-                      ? ctrl.voiceController.resumeDictation()
-                      : ctrl.voiceController.pauseDictation(),
+                child: BistreSpacing.steb(16, 6, 8, 6).pad(
+                  bistreRow([
+                    VoiceAcousticWaveform(
+                      phase: phase,
+                      color: accentInk,
+                      axisColor: dividerColor,
+                      amplitudeListenable: vc.voiceAmplitudeNotifier,
+                      highContrast: theme.reducedEffects,
+                      width: compactWaveform ? 30.0 : 40.0,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                    ),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      flex: 2,
+                      child: _buildLiveStatusText(
+                        l10n: l10n,
+                        isLive: isLive,
+                        hasError: hasError,
+                        fallbackText: fallbackStatusText,
+                        textColor: statusInk,
+                      ),
+                    ),
+                    if (showTimer) ...[
+                      const SizedBox(width: BistreSpacing.s8),
+                      VoiceElapsedReadout(
+                        running: isTimerRunning,
+                        color: mutedInk,
+                        sessionKey: isLive
+                            ? (vc.liveVoiceSessionId ?? 'live')
+                            : 'dictation',
+                      ),
+                    ],
+                    if (showHandsFree) ...[
+                      const SizedBox(width: BistreSpacing.s8),
+                      _hairlineDivider(dividerColor, 14),
+                      const SizedBox(width: BistreSpacing.s8),
+                      InkText.caption(
+                        l10n.t(L10nKey.voicePillHandsFreeMode),
+                        color: _inkOn(theme, theme.accentBrass, surfaceFill),
+                        fontWeight: FontWeight.w500,
+                        singleLine: true,
+                      ),
+                    ],
+                    const SizedBox(width: BistreSpacing.s8),
+                    _hairlineDivider(dividerColor, 18),
+                    const SizedBox(width: BistreSpacing.s4),
+                    ..._buildActions(
+                      theme: theme,
+                      l10n: l10n,
+                      surfaceFill: surfaceFill,
+                      isLive: isLive,
+                      hasError: hasError,
+                    ),
+                  ]),
                 ),
               ),
-            ),
-            const SizedBox(width: 2),
-            _pillIconBtn(
-              theme,
-              BistreUiIcon.audioLines,
-              theme.accentWax,
-              l10n.t(L10nKey.voicePillStartLive),
-              () => unawaited(
-                ctrl.voiceController.escalateDictationToLiveVoice(),
+              PositionedDirectional(
+                start: 6,
+                top: 9,
+                bottom: 9,
+                width: 2.5,
+                child: IgnorePointer(
+                  child: EaseDecoration(
+                    key: const Key('voice_acoustic_rail'),
+                    decoration: BoxDecoration(
+                      color: accentInk,
+                      borderRadius: const BorderRadius.all(Radius.circular(2)),
+                    ),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(width: 2),
-            _pillIconBtn(
-              theme,
-              ctrl.voiceController.dictationPaused
-                  ? BistreUiIcon.close
-                  : BistreUiIcon.stop,
-              theme.inkPrimary,
-              l10n.t(L10nKey.voicePillStop),
-              () => unawaited(ctrl.voiceController.stopDictation()),
-              circled: true,
-            ),
-          ] else ...[
-            if (hasError) ...[
-              _pillTextAction(
-                theme,
-                l10n.t(L10nKey.commonRetry),
-                () => unawaited(ctrl.voiceController.toggleLiveVoiceSession()),
-              ).flexible,
-              const SizedBox(width: 2),
-              _pillIconBtn(
-                theme,
-                BistreUiIcon.settings,
-                theme.inkSecondary,
-                l10n.t(L10nKey.sidebarSettings),
-                () {
-                  unawaited(ctrl.voiceController.stopLiveVoice());
-                  ctrl.openSettings(SettingsTab.providers);
-                },
-              ),
-              const SizedBox(width: 2),
-            ] else if (ctrl.voiceController.liveVoiceHandsFree) ...[
-              _pillIconBtn(
-                theme,
-                BistreUiIcon.mic,
-                theme.accentWax,
-                l10n.t(L10nKey.voicePillContinue),
-                () => unawaited(ctrl.voiceController.runHandsFreeVoiceTurn()),
-              ),
-              const SizedBox(width: 2),
             ],
-            _pillIconBtn(
-              theme,
-              BistreUiIcon.stop,
-              theme.statusErr,
-              l10n.t(L10nKey.voicePillEndLive),
-              () => unawaited(ctrl.voiceController.stopLiveVoice()),
-              circled: true,
-              destructiveTint: true,
-            ),
-          ],
-        ]),
-      ).constrain(maxWidth: (mediaWidth - 32).clamp(220.0, 500.0)),
+          ),
+        ),
+      ),
     );
   }
+
+  Widget _buildLiveStatusText({
+    required BistreLocalizationController l10n,
+    required bool isLive,
+    required bool hasError,
+    required String fallbackText,
+    required Color textColor,
+  }) {
+    final vc = controller.voiceController;
+    return ValueListenableBuilder<int>(
+      valueListenable: vc.liveVoiceTranscriptNotifier,
+      builder: (_, _, _) => BistreLiveStatus.text(
+        !hasError && isLive && vc.liveVoiceTranscript.isNotEmpty
+            ? l10n.t(L10nKey.composerLiveVoiceLine, {
+                'speaker': l10n.t(
+                  vc.liveVoiceTranscriptIsUser
+                      ? L10nKey.shellRoleUser
+                      : L10nKey.shellRoleAssistant,
+                ),
+                'text': l10n.isolate(vc.liveVoiceTranscript),
+              })
+            : fallbackText,
+        color: textColor,
+        singleLine: true,
+        debounce: hasError ? Duration.zero : BistreLiveStatus.defaultDebounce,
+      ),
+    );
+  }
+
+  List<Widget> _buildActions({
+    required BistreThemeData theme,
+    required BistreLocalizationController l10n,
+    required Color surfaceFill,
+    required bool isLive,
+    required bool hasError,
+  }) {
+    final ctrl = controller;
+    final vc = ctrl.voiceController;
+    final actionTextInk = _inkOn(theme, theme.inkSecondary, surfaceFill);
+    final waxInk = _inkOn(theme, theme.accentWax, surfaceFill);
+    final errInk = _inkOn(theme, theme.statusErr, surfaceFill);
+
+    if (!isLive) {
+      return <Widget>[
+        Flexible(
+          flex: 3,
+          child: _pillTextAction(
+            theme,
+            l10n.t(
+              vc.dictationPaused
+                  ? L10nKey.voicePillResumeMic
+                  : L10nKey.voicePillPauseMic,
+            ),
+            actionTextInk,
+            () => unawaited(
+              vc.dictationPaused ? vc.resumeDictation() : vc.pauseDictation(),
+            ),
+          ),
+        ),
+        const SizedBox(width: 2),
+        _pillIconBtn(
+          theme,
+          BistreUiIcon.audioLines,
+          waxInk,
+          l10n.t(L10nKey.voicePillStartLive),
+          () => unawaited(vc.escalateDictationToLiveVoice()),
+        ),
+        const SizedBox(width: 2),
+        _pillIconBtn(
+          theme,
+          vc.dictationPaused ? BistreUiIcon.close : BistreUiIcon.stop,
+          theme.inkPrimary,
+          l10n.t(L10nKey.voicePillStop),
+          () => unawaited(vc.stopDictation()),
+          tonalWell: true,
+        ),
+      ];
+    }
+
+    return <Widget>[
+      if (hasError) ...[
+        _pillTextAction(
+          theme,
+          l10n.t(L10nKey.commonRetry),
+          actionTextInk,
+          () => unawaited(vc.toggleLiveVoiceSession()),
+        ).flexible,
+        const SizedBox(width: 2),
+        _pillIconBtn(
+          theme,
+          BistreUiIcon.settings,
+          actionTextInk,
+          l10n.t(L10nKey.sidebarSettings),
+          () {
+            unawaited(vc.stopLiveVoice());
+            ctrl.openSettings(SettingsTab.providers);
+          },
+        ),
+        const SizedBox(width: 2),
+      ] else if (vc.liveVoiceHandsFree) ...[
+        _pillIconBtn(
+          theme,
+          BistreUiIcon.mic,
+          waxInk,
+          l10n.t(L10nKey.voicePillContinue),
+          () => unawaited(vc.runHandsFreeVoiceTurn()),
+        ),
+        const SizedBox(width: 2),
+      ],
+      _pillIconBtn(
+        theme,
+        BistreUiIcon.stop,
+        errInk,
+        l10n.t(L10nKey.voicePillEndLive),
+        () => unawaited(vc.stopLiveVoice()),
+        tonalWell: true,
+        destructiveTint: true,
+      ),
+    ];
+  }
+
+  Color _inkOn(BistreThemeData theme, Color ink, Color surface) =>
+      BistreAccentOption.readableInk(ink, <Color>[surface], theme.inkPrimary);
+
+  Widget _hairlineDivider(Color color, double height) =>
+      Container(width: 1, height: height, color: color);
 
   Widget _pillIconBtn(
     BistreThemeData theme,
@@ -235,244 +348,43 @@ class FloatingVoicePill extends StatelessWidget {
     Color color,
     String label,
     VoidCallback onPressed, {
-    bool circled = false,
+    bool tonalWell = false,
     bool destructiveTint = false,
   }) {
-    final btn = BistreIconButton(
-      icon: icon,
-      size: circled ? 13 : 15,
-      dimension: 32,
-      color: color,
-      semanticsLabel: label,
-      onPressed: onPressed,
-    );
-    if (!circled) return btn;
-    final fill = destructiveTint && !theme.reducedEffects
+    final wellFill = !tonalWell
+        ? null
+        : destructiveTint && !theme.reducedEffects
         ? BistreHsv.blendOver(
             theme.statusErr.withValues(alpha: theme.isDark ? 0.20 : 0.11),
             theme.bgSurface,
           )
         : theme.bgSurface;
-    final border = theme.reducedEffects
-        ? theme.borderControl
-        : destructiveTint
-        ? theme.statusErr.withValues(alpha: theme.isDark ? 0.36 : 0.24)
-        : theme.borderHairline;
-    return bistrePanel(
-      fill,
-      radius: BistreRadius.control,
-      border: border,
+    final iconColor = wellFill == null ? color : _inkOn(theme, color, wellFill);
+    final btn = BistreIconButton(
+      icon: icon,
+      size: tonalWell ? 13 : 15,
+      dimension: 32,
+      color: iconColor,
+      semanticsLabel: label,
+      onPressed: onPressed,
+    );
+    if (wellFill == null) return btn;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: wellFill,
+        borderRadius: BistreRadius.chip,
+      ),
       child: btn,
     );
   }
 }
 
-/// Decorative 5-bar GPU-composited audio level waveform meter driven by a VSYNC
-/// [AnimationController] (zero `saveLayer`, `size.isFinite` guarded). Freezes to
-/// a balanced rest silhouette when paused, errored, or under reduced motion.
-class _VoiceWaveformMeter extends StatefulWidget {
-  const _VoiceWaveformMeter({
-    required this.active,
-    required this.hasError,
-    required this.color,
-    required this.reduceMotionOverride,
-  });
-
-  final bool active, hasError, reduceMotionOverride;
-  final Color color;
-
-  @override
-  State<_VoiceWaveformMeter> createState() => _VoiceWaveformMeterState();
-}
-
-class _VoiceWaveformMeterState extends State<_VoiceWaveformMeter>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 960),
-  );
-
-  void _sync() {
-    final reduce = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    if (!widget.active || reduce) {
-      if (_controller.isAnimating) _controller.stop();
-      _controller.value = 0.25;
-    } else if (!_controller.isAnimating) {
-      _controller.repeat().ignore();
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(covariant _VoiceWaveformMeter oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _sync();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final reduce = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    return ExcludeSemantics(
-      child: RepaintBoundary(
-        child: CustomPaint(
-          key: const Key('voice_waveform_meter'),
-          size: const Size(20, 14),
-          painter: _VoiceWaveformPainter(
-            animation: _controller,
-            color: widget.color,
-            active: widget.active && !reduce,
-            hasError: widget.hasError,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _VoiceWaveformPainter extends CustomPainter {
-  _VoiceWaveformPainter({
-    required this.animation,
-    required this.color,
-    required this.active,
-    required this.hasError,
-  }) : super(repaint: animation);
-
-  static const _restHeights = <double>[0.36, 0.72, 0.96, 0.64, 0.40];
-  static const _phaseOffsets = <double>[0.0, 1.25, 2.5, 3.75, 5.0];
-
-  final Animation<double> animation;
-  final Color color;
-  final bool active, hasError;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (!size.isFinite || size.isEmpty) return;
-    const count = 5;
-    final barW = (size.width / (count * 2 - 1)).clamp(1.8, 3.0);
-    final gap = count > 1 ? (size.width - barW * count) / (count - 1) : 0.0;
-    final phase = animation.value * math.pi * 2.0;
-    final paint = Paint()..style = PaintingStyle.fill;
-    for (var i = 0; i < count; i++) {
-      final frac = hasError
-          ? 0.24
-          : active
-          ? (0.28 +
-                    0.72 *
-                        (0.5 +
-                            0.5 *
-                                math.sin(phase + _phaseOffsets[i]) *
-                                (0.72 + 0.28 * math.cos(phase * 0.5 + i))))
-                .clamp(0.24, 1.0)
-          : _restHeights[i];
-      final h = math.max(barW, size.height * frac);
-      final left = i * (barW + gap);
-      final top = (size.height - h) * 0.5;
-      paint.color = color.withValues(
-        alpha: color.a * (active ? (0.55 + 0.45 * frac) : 0.85),
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(left, top, barW, h),
-          Radius.circular(barW * 0.5),
-        ),
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_VoiceWaveformPainter old) =>
-      old.color != color ||
-      old.active != active ||
-      old.hasError != hasError ||
-      old.animation != animation;
-}
-
-/// Tabular elapsed timer (`m:ss`) that ticks at 1 Hz only while a voice session
-/// is actively listening (zero idle polling when paused or stopped).
-class _VoiceElapsedTimer extends StatefulWidget {
-  const _VoiceElapsedTimer({required this.running, required this.color});
-
-  final bool running;
-  final Color color;
-
-  @override
-  State<_VoiceElapsedTimer> createState() => _VoiceElapsedTimerState();
-}
-
-class _VoiceElapsedTimerState extends State<_VoiceElapsedTimer> {
-  Timer? _ticker;
-  int _seconds = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.running) _start();
-  }
-
-  @override
-  void didUpdateWidget(covariant _VoiceElapsedTimer oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.running == oldWidget.running) return;
-    if (widget.running) {
-      _start();
-    } else {
-      _ticker?.cancel();
-      _ticker = null;
-    }
-  }
-
-  void _start() {
-    _ticker?.cancel();
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _seconds++);
-    });
-  }
-
-  @override
-  void dispose() {
-    _ticker?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final mins = _seconds ~/ 60;
-    final secs = (_seconds % 60).toString().padLeft(2, '0');
-    return ExcludeSemantics(
-      child: InkText.caption(
-        '$mins:$secs',
-        key: const Key('voice_elapsed_timer'),
-        color: widget.color,
-        singleLine: true,
-        tabularFigures: true,
-      ),
-    );
-  }
-}
-
-/// Borderless single-line text action inside [FloatingVoicePill] with hover tint, keyboard
-/// focus ring, and an expanded accessible tap target.
+/// Borderless single-line text action inside [FloatingVoicePill] with hover tint,
+/// keyboard focus ring, and an expanded accessible tap target.
 Widget _pillTextAction(
   BistreThemeData theme,
   String label,
+  Color textColor,
   VoidCallback onPressed,
 ) => TapTargetExpander(
   minSize: minTapTarget,
@@ -491,7 +403,7 @@ Widget _pillTextAction(
                 heightFactor: 1,
                 child: InkText.caption(
                   label,
-                  color: theme.inkSecondary,
+                  color: textColor,
                   fontWeight: FontWeight.w500,
                   singleLine: true,
                 ),

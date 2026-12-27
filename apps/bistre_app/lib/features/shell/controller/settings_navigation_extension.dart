@@ -130,6 +130,20 @@ mixin SettingsNavigationMixin
 
   void togglePinnedPanel() {
     prefs.pinnedPanelOpen = !prefs.pinnedPanelOpen;
+    if (prefs.pinnedPanelOpen) {
+      final tid = folio.activeThread?.id;
+      if (tid != null &&
+          folio.threadStore.pinnedNodeIds.isNotEmpty &&
+          folio.threadStore.pinnedNodesCache.length <
+              folio.threadStore.pinnedNodeIds.length) {
+        unawaited(
+          folio.threadBranchController.loadThreadKvExtras(
+            tid,
+            folio.threadEpoch,
+          ),
+        );
+      }
+    }
     folio.notify(StoreMask.prefs);
   }
 
@@ -149,6 +163,24 @@ mixin SettingsNavigationMixin
   void closeCommandPalette() => _setBoolFlag(
     prefs.commandPaletteOpen,
     () => prefs.commandPaletteOpen = false,
+  );
+
+  void toggleShortcutsOverlay() {
+    prefs.shortcutsOverlayOpen = !prefs.shortcutsOverlayOpen;
+    if (prefs.shortcutsOverlayOpen) prefs.commandPaletteOpen = false;
+    folio.notify(StoreMask.prefs);
+  }
+
+  void openShortcutsOverlay() {
+    if (prefs.shortcutsOverlayOpen) return;
+    prefs.shortcutsOverlayOpen = true;
+    prefs.commandPaletteOpen = false;
+    folio.notify(StoreMask.prefs);
+  }
+
+  void closeShortcutsOverlay() => _setBoolFlag(
+    prefs.shortcutsOverlayOpen,
+    () => prefs.shortcutsOverlayOpen = false,
   );
 
   void closeRewindMenu() => _setBoolFlag(prefs.rewindMenuOpen, () {
@@ -253,6 +285,7 @@ mixin SettingsNavigationMixin
       (prefs.pinnedPanelOpen, closePinnedPanel),
       (prefs.rewindMenuOpen, closeRewindMenu),
       (prefs.globalSearchOpen, closeGlobalSearch),
+      (prefs.shortcutsOverlayOpen, closeShortcutsOverlay),
       (prefs.commandPaletteOpen, closeCommandPalette),
       if (includeWorkspace) ...[
         (prefs.settingsOpen, closeSettings),
@@ -398,6 +431,9 @@ mixin SettingsControllerFacade on FolioControllerBase {
   void clearHighlightedSetting() => _settings.clearHighlightedSetting();
   void toggleCommandPalette() => _settings.toggleCommandPalette();
   void closeCommandPalette() => _settings.closeCommandPalette();
+  void toggleShortcutsOverlay() => _settings.toggleShortcutsOverlay();
+  void openShortcutsOverlay() => _settings.openShortcutsOverlay();
+  void closeShortcutsOverlay() => _settings.closeShortcutsOverlay();
   void closeRewindMenu() => _settings.closeRewindMenu();
   bool get rewindMenuOpen => _settings.rewindMenuOpen;
   String? get rewindCheckpointId => _settings.rewindCheckpointId;

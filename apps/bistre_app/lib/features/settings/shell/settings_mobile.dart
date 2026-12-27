@@ -79,7 +79,9 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
 
   void _closeMobilePage() {
     final returnTab = _lastOpenedMobileTab ?? _mobilePage;
-    setState(() => _mobilePage = null);
+    setState(() {
+      _mobilePage = null;
+    });
     final target = returnTab != null ? _mobileCardFocusNodes[returnTab] : null;
     restoreFocusNextFrame(target ?? _mobileRootHeaderFocus);
   }
@@ -121,22 +123,8 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
   void _openMobileMatch(SettingsSearchMatch match) =>
       _openMobilePage(match.entry.tab, match);
 
-  String _summary(BistreLocalizationController l10n, SettingsTab tab) {
-    final ctrl = widget.controller;
-    return switch (tab) {
-      SettingsTab.general => l10n.t(L10nKey.settingsSubGeneral),
-      SettingsTab.appearance => l10n.t(L10nKey.settingsSubAppearance),
-      SettingsTab.providers => l10n.joinMeta([
-        if (ctrl.activeProvider?.name.isNotEmpty ?? false)
-          ctrl.activeProvider!.name,
-        l10n.t(L10nKey.settingsSubProviders, {'count': ctrl.providers.length}),
-      ]),
-      SettingsTab.defaultModels => l10n.t(L10nKey.settingsSubDefaultModels),
-      SettingsTab.trust => l10n.t(L10nKey.settingsSubTrust),
-      SettingsTab.agent => l10n.t(L10nKey.settingsSubAgent),
-      SettingsTab.data => l10n.t(L10nKey.settingsSubUpdates),
-    };
-  }
+  String _summary(BistreLocalizationController l10n, SettingsTab tab) =>
+      settingsTabSummary(l10n, widget.controller, tab);
 
   Widget buildMobile(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -260,7 +248,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
                 primary: false,
                 padding: listPad,
                 itemCount: visible.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                separatorBuilder: (_, _) => const FolioDivider(),
                 itemBuilder: (_, i) {
                   final t = visible[i];
                   final matches = settingsMatchingEntries(
@@ -320,13 +308,15 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
               _resetDrag();
             },
             onHorizontalDragCancel: _resetDrag,
-            child: FolioSwitchTransition(
-              transitionKey: page,
-              beginOffset: Offset(page != null ? 0.035 : -0.035, 0),
-              beginOpacity: 0.15,
-              duration: BistreMotion.travelling,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              child: body,
+            child: RepaintBoundary(
+              child: FolioSwitchTransition(
+                transitionKey: page,
+                beginOffset: Offset(page != null ? 0.035 : -0.035, 0),
+                beginOpacity: 0.15,
+                duration: BistreMotion.travelling,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                child: body,
+              ),
             ),
           ),
         ),
@@ -345,6 +335,12 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     (SettingsTab, L10nKey, BistreUiIcon) entry,
   ) => bistreRow(
     [
+      SizedBox(
+        key: const ValueKey<String>('settings_mobile_header_rubric'),
+        width: 2.5,
+        height: 18,
+        child: bistrePanel(theme.accentBrass, radius: BistreRadius.tiny),
+      ),
       BistreIcon(entry.$3, size: 17, color: theme.accentBrass),
       SettingsPageHeader(
         title: l10n.t(entry.$2),

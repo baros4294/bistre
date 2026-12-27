@@ -94,13 +94,8 @@ impl DurableRun<'_> {
         let (tool_catalog, estimated_input_tokens, ctx_window, hydrated_replay) =
             match self.pending_tool_ctx.take() {
                 Some((catalog, est, win)) => (catalog, est, win, false),
-                None => match self.ensure_turn_snapshot().await {
-                    Ok(snap) => {
-                        let mut catalog = snap.base_catalog.clone();
-                        let ctx_window = snap.ctx_window;
-                        self.mint_catalog_capability(&mut catalog, state.step_index);
-                        (catalog, 0, ctx_window, true)
-                    }
+                None => match self.prepare_hydrated_tool_catalog(state.step_index).await {
+                    Ok((catalog, est, ctx_window)) => (catalog, est, ctx_window, true),
                     Err((err, detail)) => {
                         return RunEvent::StepFailed {
                             error_key: err.key,
@@ -352,36 +347,41 @@ impl RunEffectAdapter for DurableRun<'_> {
         Some(u64::try_from(remaining.max(0)).unwrap_or(0))
     }
 
+    #[inline(never)]
     async fn handle_effect(
         &mut self,
         state: &mut RunMachineState,
         effect: RunEffect,
     ) -> BistreResult<Option<RunEvent>> {
-        match effect {
-            RunEffect::TransitionStatus { to, error_key, .. } => {
+        let fut: crate::BoxFuture<'_, BistreResult<Option<RunEvent>>> = match effect {
+            RunEffect::TransitionStatus { to, error_key, .. } => Box::pin(async move {
                 if !state.phase.is_terminal() {
                     self.persist_transition_status(to, error_key).await;
                 }
                 Ok(None)
-            }
+            }),
             RunEffect::InvokeLlm {
                 request_id,
                 step_index,
                 ..
-            } => Ok(Some(
-                self.invoke_llm_effect(state, request_id, step_index).await,
-            )),
+            } => Box::pin(async move {
+                Ok(Some(
+                    self.invoke_llm_effect(state, request_id, step_index).await,
+                ))
+            }),
             RunEffect::ExecuteToolBatch {
                 assistant_node_id,
                 calls,
-            } => Ok(Some(
-                self.execute_tool_batch_effect(state, assistant_node_id, calls)
-                    .await,
-            )),
+            } => Box::pin(async move {
+                Ok(Some(
+                    self.execute_tool_batch_effect(state, assistant_node_id, calls)
+                        .await,
+                ))
+            }),
             RunEffect::WaitBackoff {
                 wait_ms,
                 retry_attempt,
-            } => {
+            } => Box::pin(async move {
                 let scope =
                     ProviderBackoff::scope_key(&self.provider.id, self.model, self.keys.primary());
                 let err = self.pending_retry_err.take();
@@ -397,22 +397,25 @@ impl RunEffectAdapter for DurableRun<'_> {
                 )
                 .await;
                 Ok(Some(ev))
-            }
-            RunEffect::EmitDiagnostic { key, detail_code } => {
+            }),
+            RunEffect::EmitDiagnostic { key, detail_code } => Box::pin(async move {
                 self.emit_diagnostic_logged_async(key, detail_code).await;
                 Ok(None)
+            }),
+            RunEffect::ResolveSteering => {
+                Box::pin(async move { Ok(Some(self.resolve_steering_effect(state).await)) })
             }
-            RunEffect::ResolveSteering => Ok(Some(self.resolve_steering_effect(state).await)),
             RunEffect::FinalizeRun {
                 final_status,
                 error_key,
                 step_index,
                 total_cost,
-            } => {
+            } => Box::pin(async move {
                 self.finalize_from_machine(final_status, error_key, step_index, total_cost)
                     .await;
                 Ok(None)
-            }
-        }
+            }),
+        };
+        fut.await
     }
 }

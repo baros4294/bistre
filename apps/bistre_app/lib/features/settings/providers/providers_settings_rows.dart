@@ -4,12 +4,17 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
+import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/chrome/model_picker_metadata.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart';
@@ -25,10 +30,11 @@ class ProviderListRow extends StatelessWidget {
     required this.isActiveGlobal,
     required this.onTap,
     this.cardRow = false,
+    this.suppressActiveChrome = false,
   });
 
   final EngineProvider provider;
-  final bool selected, isActiveGlobal, cardRow;
+  final bool selected, isActiveGlobal, cardRow, suppressActiveChrome;
   final VoidCallback onTap;
 
   @override
@@ -38,6 +44,7 @@ class ProviderListRow extends StatelessWidget {
     muted: !provider.isEnabled,
     selected: selected,
     cardRow: cardRow,
+    suppressActiveChrome: suppressActiveChrome,
     onTap: onTap,
     leading: providerLabIcon(provider, size: 18),
     trailing: BistreStatusMark.providerStatus(
@@ -56,16 +63,29 @@ class SelectableModelRow extends StatelessWidget {
     required this.onTap,
     required this.onConfigure,
     required this.onHide,
+    this.highlighted = false,
+    this.isLocal = false,
   });
 
   final EngineProviderModel model;
-  final bool selected;
+  final bool selected, highlighted, isLocal;
   final VoidCallback onTap, onConfigure, onHide;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final indicators = buildModelCapabilityIndicators(
+      theme,
+      l10n,
+      model.catalog,
+    );
+    final ledger = buildModelLedgerColumns(
+      theme,
+      catalog: model.catalog,
+      isLocal: isLocal,
+      compact: true,
+    );
     Widget iconBtn(BistreUiIcon icon, L10nKey labelKey, VoidCallback onTap) =>
         BistreIconButton(
           icon: icon,
@@ -77,45 +97,78 @@ class SelectableModelRow extends StatelessWidget {
     return BistreActionRow(
       selected: selected,
       repaintBoundary: true,
-      builder: (_, hovered, hasFocusWithin) => bistrePanel(
-        selected || hovered ? theme.hoverTint : null,
-        radius: BistreRadius.control,
-        border: hasFocusWithin ? theme.accentBrass : null,
-        borderWidth: 1.5,
-        padding: BistreSpacing.xy(10, 6),
-        child: bistreRow(
-          [
-            BistreInteractive(
-              semanticsLabel: model.id,
-              selected: selected,
-              onTap: onTap,
-              builder: (_, _, _) => bistreRow(
+      builder: (context, hovered, hasFocusWithin) => EaseDecoration(
+        decoration: editorialActiveRailDecoration(
+          theme,
+          selected: selected,
+          hovered: hovered,
+          highlighted: highlighted || hasFocusWithin,
+        ),
+        child: Padding(
+          padding: BistreSpacing.only(s: 10, e: 6, t: 6, b: 6),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final wideLedger =
+                  ledger != null &&
+                  constraints.maxWidth >= 320 &&
+                  textScaleOf(context) < 1.5;
+              final secondLine = <Widget>[
+                ...indicators,
+                if (!wideLedger && ledger != null) ledger,
+              ];
+              return bistreRow(
                 [
-                  InkText.caption(
-                    model.id,
-                    color: selected ? theme.inkPrimary : theme.inkSecondary,
-                    singleLine: true,
+                  BistreInteractive(
+                    semanticsLabel: model.id,
+                    selected: selected,
+                    onTap: onTap,
+                    builder: (_, _, _) => bistreRow(
+                      [
+                        bistreColumn([
+                          InkText.compact(
+                            model.id,
+                            color: selected
+                                ? theme.accentBrass
+                                : theme.inkPrimary,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            singleLine: true,
+                          ),
+                          if (secondLine.isNotEmpty)
+                            Padding(
+                              padding: BistreSpacing.only(t: 2),
+                              child: bistreWrap(
+                                secondLine,
+                                spacing: 8,
+                                runSpacing: 2,
+                              ),
+                            ),
+                        ]).exp,
+                        if (wideLedger) ledger,
+                        if (selected)
+                          const BistreIcon.accent(BistreUiIcon.check, size: 13),
+                      ],
+                      spacing: 8,
+                      max: true,
+                    ),
                   ).exp,
-                  if (selected)
-                    const BistreIcon.accent(BistreUiIcon.check, size: 13),
+                  iconBtn(
+                    BistreUiIcon.settings,
+                    L10nKey.providerModelSettingsNamed,
+                    onConfigure,
+                  ),
+                  iconBtn(
+                    BistreUiIcon.trash,
+                    L10nKey.settingsProviderRemoveModel,
+                    onHide,
+                  ),
                 ],
                 spacing: 4,
                 max: true,
-              ),
-            ).exp,
-            iconBtn(
-              BistreUiIcon.settings,
-              L10nKey.providerModelSettingsNamed,
-              onConfigure,
-            ),
-            iconBtn(
-              BistreUiIcon.trash,
-              L10nKey.settingsProviderRemoveModel,
-              onHide,
-            ),
-          ],
-          spacing: 4,
-          max: true,
+              );
+            },
+          ),
         ),
       ),
     );
@@ -135,13 +188,14 @@ class ProviderIconRow extends StatelessWidget {
     this.dialect = '',
     this.providerName = '',
     this.maxHeight = 220,
+    this.reduceMotionOverride = false,
     this.onUploadCustom,
     this.onClearCustom,
   });
 
   final Key searchFieldKey;
   final String iconSlug, customIconPath, dialect, providerName;
-  final bool open;
+  final bool open, reduceMotionOverride;
   final double maxHeight;
   final VoidCallback onToggle;
   final ValueChanged<LabIconEntry> onSelected;
@@ -151,17 +205,37 @@ class ProviderIconRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final picker = VerticalFuzzyPicker<LabIconEntry>(
-      searchFieldKey: searchFieldKey,
-      items: LabIconCatalog.all,
-      maxHeight: maxHeight,
-      searchPlaceholder: l10n.t(L10nKey.settingsProvidersSearchIcons),
-      labelOf: (e) => e.displayName,
-      searchFieldsOf: (e) => <String>[e.displayName, e.slug],
-      leadingOf: (e, _) => LabIcon(iconSlug: e.slug, size: 18),
-      isSelected: (e) => customIconPath.isEmpty && iconSlug == e.slug,
-      onSelected: onSelected,
-    );
+    Widget buildPicker() {
+      final picker = VerticalFuzzyPicker<LabIconEntry>(
+        searchFieldKey: searchFieldKey,
+        items: LabIconCatalog.all,
+        maxHeight: maxHeight,
+        searchPlaceholder: l10n.t(L10nKey.settingsProvidersSearchIcons),
+        labelOf: (e) => e.displayName,
+        searchFieldsOf: (e) => <String>[e.displayName, e.slug],
+        leadingOf: (e, _) => LabIcon(iconSlug: e.slug, size: 18),
+        isSelected: (e) => customIconPath.isEmpty && iconSlug == e.slug,
+        onSelected: onSelected,
+      );
+      if (onUploadCustom == null) return picker;
+      return bistreColumn([
+        bistreWrap([
+          EngravedButton(
+            label: l10n.t(L10nKey.providerIconCustomUpload),
+            compact: true,
+            onPressed: onUploadCustom,
+          ),
+          if (customIconPath.isNotEmpty && onClearCustom != null)
+            EngravedButton(
+              label: l10n.t(L10nKey.providerIconClearCustom),
+              compact: true,
+              onPressed: onClearCustom,
+            ),
+        ], spacing: 6),
+        picker,
+      ], spacing: BistreSpacing.s8);
+    }
+
     return BistreSettingRow(
       label: l10n.t(L10nKey.providerIconLabel),
       trailing: EngravedButton(
@@ -175,30 +249,20 @@ class ProviderIconRow extends StatelessWidget {
           providerName: providerName,
           size: 15,
         ),
-        trailing: (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
-            .glyph(12, theme.inkMuted),
+        trailing: VSyncDisclosureChevron(
+          open: open,
+          vertical: true,
+          color: theme.inkMuted,
+          reduceMotionOverride: reduceMotionOverride,
+        ),
         onPressed: onToggle,
       ),
-      bottom: !open
-          ? null
-          : onUploadCustom == null
-          ? picker
-          : bistreColumn([
-              bistreWrap([
-                EngravedButton(
-                  label: l10n.t(L10nKey.providerIconCustomUpload),
-                  compact: true,
-                  onPressed: onUploadCustom,
-                ),
-                if (customIconPath.isNotEmpty && onClearCustom != null)
-                  EngravedButton(
-                    label: l10n.t(L10nKey.providerIconClearCustom),
-                    compact: true,
-                    onPressed: onClearCustom,
-                  ),
-              ], spacing: 6),
-              picker,
-            ], spacing: BistreSpacing.s8),
+      bottomSpacing: open ? BistreSpacing.s12 : 0,
+      bottom: DisclosureReveal(
+        open: open,
+        reduceMotionOverride: reduceMotionOverride,
+        childBuilder: (_) => buildPicker(),
+      ),
     );
   }
 }
@@ -412,6 +476,7 @@ class _ProviderCreatePanelState extends State<ProviderCreatePanel> {
             searchFieldKey: const ValueKey('provider_create_icon_search'),
             iconSlug: _iconSlug,
             open: _iconPickerOpen,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
             onToggle: () => setState(() => _iconPickerOpen = !_iconPickerOpen),
             onSelected: (e) => setState(() {
               _iconSlug = e.slug;

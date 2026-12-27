@@ -27,7 +27,14 @@ List<BistreDropdownOption<String>> providerDropdownOptions(
     BistreDropdownOption(
       value: p.id,
       label: p.name,
-      leading: LabIcon(iconSlug: p.iconSlug, size: 14),
+      leading: LabIcon(
+        iconSlug: p.iconSlug,
+        customIconPath: p.customIconPath,
+        dialect: p.dialect,
+        providerName: p.name,
+        size: 14,
+      ),
+      searchTerms: <String>[p.dialect, p.defaultModel],
     ),
 ];
 
@@ -60,6 +67,7 @@ Widget buildDefaultModelSlotRow(
             key: dropdownKey,
             semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
             searchable: true,
+            reduceMotionOverride: controller.reduceMotionOverride,
             selected: effectiveSelected,
             onSelected: (id) {
               if (id.isEmpty) {

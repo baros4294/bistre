@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
+import 'bistre_keycap.dart';
 import 'ink_text_style.dart';
 
 /// 3. `InkText`: Semantic text primitive bound to Sepia Book typography & contrast tokens.
@@ -118,24 +119,17 @@ class InkText extends StatelessWidget {
   }
 }
 
-/// Renders a `+`-separated keyboard shortcut combo as compact keycap pills.
-Widget buildPaletteKeycaps(BistreThemeData theme, String combo) =>
-    Directionality(
-      textDirection: TextDirection.ltr,
-      child: bistreRow([
-        for (final k in combo.split('+'))
-          bistrePanel(
-            theme.bgElevated,
-            radius: BistreRadius.chip,
-            border: theme.reducedEffects
-                ? theme.borderControl
-                : theme.borderHairline,
-            padding: BistreSpacing.xy(7, 2.5),
-            child: InkText(
-              k,
-              role: InkTextRole.kbdKey,
-              color: theme.inkSecondary,
-            ),
-          ),
-      ], spacing: 3),
-    );
+/// Renders a `+`-separated keyboard shortcut combo as engraved tabular Inter keycaps.
+Widget buildPaletteKeycaps(
+  BistreThemeData theme,
+  String combo, {
+  bool highlighted = false,
+  String query = '',
+  bool compact = true,
+}) => BistreKeycapGroup(
+  combo: combo,
+  highlighted: highlighted,
+  query: query,
+  compact: compact,
+  reduceMotionOverride: theme.reducedEffects,
+);

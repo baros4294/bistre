@@ -13,7 +13,6 @@ use bistre_core::{EngineClient, InProcessEngine};
 #[cfg(any(feature = "in-process-engine", test))]
 use bistre_protocol::EngineEvent;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, SequencedEngineEvent};
-use serde_json::Value;
 #[cfg(any(windows, target_os = "linux"))]
 use serde_json::json;
 use tokio::sync::{
@@ -137,19 +136,14 @@ impl ActiveEngine {
             #[cfg(any(windows, target_os = "linux"))]
             Self::Ipc(client) => {
                 let resp = client.call_raw_response(method, params_json).await?;
-                if let Some(binary) = resp.binary_payload {
-                    return binary.to_json_string();
+                if resp.binary_payload.is_some() {
+                    return Err(BistreError::with_detail(
+                        DiagnosticKey::InvalidInput,
+                        "rpc_bin_required",
+                    ));
                 }
                 let raw = resp.payload.get();
-                hydrate_shell_from_rpc_json(method, params_json, raw);
-                if !crate::api::needs_ui_projection(method) {
-                    return Ok(raw.to_owned());
-                }
-                let mut result: Value = serde_json::from_str(raw)
-                    .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
-                crate::api::project_ui_response(method, &mut result);
-                serde_json::to_string(&result)
-                    .map_err(|_| BistreError::new(DiagnosticKey::InternalError))
+                Ok(raw.to_owned())
             }
             #[cfg(feature = "in-process-engine")]
             Self::InProcess { client, .. } => {
@@ -158,15 +152,7 @@ impl ActiveEngine {
                         BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params")
                     })?;
                 let raw = bistre_core::dispatch_engine_rpc(client.as_ref(), method, params).await?;
-                hydrate_shell_from_rpc_json(method, params_json, raw.get());
-                if !crate::api::needs_ui_projection(method) {
-                    return Ok(raw.get().to_owned());
-                }
-                let mut result: Value = serde_json::from_str(raw.get())
-                    .map_err(|_| BistreError::new(DiagnosticKey::InternalError))?;
-                crate::api::project_ui_response(method, &mut result);
-                serde_json::to_string(&result)
-                    .map_err(|_| BistreError::new(DiagnosticKey::InternalError))
+                Ok(raw.get().to_owned())
             }
             #[cfg(test)]
             Self::TestStub(_) => {
@@ -322,24 +308,4 @@ pub(crate) struct EventStreamHandle {
     pub(crate) shutdown_rx: watch::Receiver<bool>,
     pub(crate) cancel_rx: watch::Receiver<u64>,
     pub(crate) generation: u64,
-}
-
-fn hydrate_shell_from_rpc_json(method: &str, params_json: &str, raw_result: &str) {
-    match method {
-        "delete_thread" => {
-            if let Ok(args) = serde_json::from_str::<Vec<String>>(params_json)
-                && let Some(thread_id) = args.first()
-            {
-                crate::api::hydrate_shell_reducers_thread_remove(thread_id);
-            }
-        }
-        "list_agent_runs" => {
-            if let Ok(runs) =
-                serde_json::from_str::<Vec<bistre_protocol::AgentRunRecord>>(raw_result)
-            {
-                crate::api::hydrate_shell_reducers_runs(&runs);
-            }
-        }
-        _ => {}
-    }
 }

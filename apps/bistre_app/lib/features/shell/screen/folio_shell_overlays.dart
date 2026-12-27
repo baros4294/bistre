@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart' show EngineSearchHit;
 import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -17,6 +16,7 @@ import '../../subagents/subagent_live_drawer.dart';
 import '../../subagents/subagent_overlay_coordinator.dart';
 import '../chrome/command_palette.dart';
 import '../chrome/global_search_modal.dart';
+import '../chrome/shortcuts_overlay.dart';
 import '../chrome/thread_export_sheet.dart';
 import '../controller/folio_controller.dart';
 import 'folio_shell_parts.dart';
@@ -24,6 +24,7 @@ import 'folio_shell_parts.dart';
 /// True when any shell modal overlay (palette, session tree, rewind, pins, or previews) is open.
 bool hasFolioModalOverlayOpen(FolioController ctrl) =>
     ctrl.commandPaletteOpen ||
+    ctrl.shortcutsOverlayOpen ||
     ctrl.prefs.globalSearchOpen ||
     ctrl.rewindMenuOpen ||
     ctrl.pinnedPanelOpen ||
@@ -96,10 +97,7 @@ Widget buildBootStateGate(
       ? (BootState.failed, ctrl.lastDiagnosticKey, ctrl.lastDiagnosticDetail)
       : (ctrl.bootState, null, null),
   builder: (context, boot, _) => switch (boot.$1) {
-    BootState.loading => _buildBootLoadingSurface(
-      context,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-    ),
+    BootState.loading => ColoredBox(color: BistreTheme.of(context).bgCanvas),
     BootState.failed => BootFailedPage(
       diagnosticKey: boot.$2,
       diagnosticDetail: boot.$3,
@@ -115,42 +113,6 @@ Widget buildBootStateGate(
   },
 );
 
-Widget _buildBootLoadingSurface(
-  BuildContext context, {
-  required bool reduceMotionOverride,
-}) {
-  final theme = BistreTheme.of(context);
-  return ColoredBox(
-    color: theme.bgCanvas,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      spacing: BistreSpacing.s16,
-      children: [
-        bistrePanel(
-          theme.bgElevated,
-          radius: BistreRadius.sheet,
-          border: theme.reducedEffects
-              ? theme.borderControl
-              : theme.borderHairline,
-          padding: const EdgeInsetsDirectional.all(14),
-          child: const EngravedIcon(
-            assetPath: 'assets/icons/bistre_icon.vec',
-            semanticsLabel: '',
-            size: 28,
-          ),
-        ),
-        SizedBox(
-          width: 120,
-          child: FolioProgressBar(
-            progress: null,
-            reduceMotionOverride: reduceMotionOverride,
-          ),
-        ),
-      ],
-    ).centered,
-  );
-}
-
 /// Leaf-scoped modal and drawer overlay layer for `FolioShellScreen`.
 Widget buildFolioModalOverlays({
   required FolioController controller,
@@ -161,39 +123,55 @@ Widget buildFolioModalOverlays({
   required void Function(EngineSearchHit hit, String query)
   onSelectGlobalSearchHit,
   String globalSearchInitialQuery = '',
-}) => ListenableSelector<Object>(
-  listenable: controller,
-  selector: () => (
-    controller.settingsOpen,
-    controller.workbenchOpen,
-    controller.inspectedSubagentRun,
-    controller.commandPaletteOpen,
-    controller.prefs.globalSearchOpen,
-    controller.rewindMenuOpen,
-    controller.rewindCheckpointId,
-    controller.pinnedPanelOpen,
-    controller.inspectingTurnNode,
-    controller.previewingAttachment,
-    controller.reduceMotionOverride,
-  ),
-  builder: (context, _, _) => _overlayStack(<Widget>[
-    ..._buildNavigationOverlays(
-      context,
-      controller,
-      canDockInspector: canDockInspector,
+}) => Stack(
+  fit: StackFit.expand,
+  children: [
+    ListenableSelector<Object>(
+      listenable: controller,
+      selector: () => (
+        controller.settingsOpen,
+        controller.workbenchOpen,
+        controller.inspectedSubagentRun,
+        controller.commandPaletteOpen,
+        controller.prefs.globalSearchOpen,
+        controller.rewindMenuOpen,
+        controller.rewindCheckpointId,
+        controller.pinnedPanelOpen,
+        controller.inspectingTurnNode,
+        controller.previewingAttachment,
+        controller.previewingAttachments.length,
+        controller.previewingAttachmentIndex,
+        controller.reduceMotionOverride,
+      ),
+      builder: (context, _, _) => _overlayStack(<Widget>[
+        ..._buildNavigationOverlays(
+          context,
+          controller,
+          canDockInspector: canDockInspector,
+          onTriggerFindInChat: onTriggerFindInChat,
+          onTriggerSearch: onTriggerSearch,
+          onToggleSidebar: onToggleSidebar,
+          onSelectGlobalSearchHit: onSelectGlobalSearchHit,
+          globalSearchInitialQuery: globalSearchInitialQuery,
+        ),
+        if (controller.pinnedPanelOpen)
+          PinnedRepliesModal(
+            controller: controller,
+            onClose: controller.closePinnedPanel,
+          ),
+        ...buildFolioDetailOverlays(
+          controller,
+          BistreLocalizations.of(context),
+        ),
+      ]),
+    ),
+    ShortcutsOverlayHost(
+      controller: controller,
       onTriggerFindInChat: onTriggerFindInChat,
       onTriggerSearch: onTriggerSearch,
       onToggleSidebar: onToggleSidebar,
-      onSelectGlobalSearchHit: onSelectGlobalSearchHit,
-      globalSearchInitialQuery: globalSearchInitialQuery,
     ),
-    if (controller.pinnedPanelOpen)
-      PinnedRepliesModal(
-        controller: controller,
-        onClose: controller.closePinnedPanel,
-      ),
-    ...buildFolioDetailOverlays(controller, BistreLocalizations.of(context)),
-  ]),
+  ],
 );
 
 Widget _overlayStack(List<Widget> overlays) => overlays.isEmpty
@@ -286,6 +264,9 @@ Widget _buildAttachmentViewerModal(
   final canPlay = ctrl.threadTransferController.canPlayOf(att);
   return AttachmentViewerModal(
     attachment: att,
+    attachments: ctrl.previewingAttachments,
+    initialIndex: ctrl.previewingAttachmentIndex,
+    onSelectAttachment: ctrl.threadTransferController.selectPreviewAttachment,
     reduceMotionOverride: ctrl.reduceMotionOverride,
     onClose: ctrl.closeAttachmentPreview,
     onOpenFolder: when(

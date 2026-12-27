@@ -1,4 +1,4 @@
-//! Binary RPC payload extraction, shell-reducer hydration, and in-process delegation.
+//! Binary RPC payload extraction and in-process delegation.
 
 #[cfg(feature = "in-process-engine")]
 use bistre_core::EngineClient;
@@ -56,6 +56,8 @@ pub(super) fn is_rpc_bin_method(method: &str) -> bool {
             | "get_background_task_output"
             | "get_thread_goal"
             | "set_thread_goal"
+            | "list_agent_runs"
+            | "resolve_indeterminate_run"
     )
 }
 
@@ -100,7 +102,8 @@ fn extract_record_payload(method: &str, payload: BinaryRpcPayload) -> Option<Vec
         | ("list_todos_for_branch", P::TodosBytes(b))
         | ("list_background_tasks", P::BackgroundTasksBytes(b))
         | ("get_background_task_output", P::OptBackgroundTaskBytes(b))
-        | ("get_thread_goal" | "set_thread_goal", P::OptGoalBytes(b)) => Some(b),
+        | ("get_thread_goal" | "set_thread_goal", P::OptGoalBytes(b))
+        | ("resolve_indeterminate_run", P::AgentRunBytes(b)) => Some(b),
         _ => None,
     }
 }
@@ -113,36 +116,16 @@ pub(super) fn extract_rpc_bin_payload(
         ("get_thread_render_projection", Some(BinaryRpcPayload::RenderProjectionBytes(bytes)))
         | ("unfold_branch", Some(BinaryRpcPayload::UnfoldBranchBytes(bytes)))
         | ("get_settings_projection", Some(BinaryRpcPayload::SettingsProjectionBytes(bytes)))
-        | ("list_threads_page", Some(BinaryRpcPayload::ThreadsBytes(bytes)))
+        | ("apply_setting_mutation", Some(BinaryRpcPayload::SettingMutationResultBytes(bytes)))
+        | ("boot_snapshot", Some(BinaryRpcPayload::BootSnapshotBytes(bytes)))
+        | ("load_thread_snapshot", Some(BinaryRpcPayload::ThreadSnapshotBytes(bytes)))
+        | ("list_threads" | "list_threads_page", Some(BinaryRpcPayload::ThreadsBytes(bytes)))
         | ("list_tree_outline", Some(BinaryRpcPayload::TreeOutlineBytes(bytes)))
+        | ("list_agent_runs", Some(BinaryRpcPayload::AgentRunsBytes(bytes)))
         | (
             "list_nodes" | "list_nodes_window" | "list_nodes_window_around" | "list_pinned_nodes",
             Some(BinaryRpcPayload::ProjectedNodesBytes(bytes)),
         ) => Ok(bytes),
-        ("apply_setting_mutation", Some(BinaryRpcPayload::SettingMutationResultBytes(bytes))) => {
-            if let Ok(res) = bistre_protocol::decode_setting_mutation_result(&bytes) {
-                crate::api::hydrate_shell_reducers_settings(&res.settings);
-            }
-            Ok(bytes)
-        }
-        ("boot_snapshot", Some(BinaryRpcPayload::BootSnapshotBytes(bytes))) => {
-            if let Ok(snap) = bistre_protocol::decode_boot_snapshot_ui(&bytes) {
-                crate::api::hydrate_shell_reducers_projected_boot(&snap);
-            }
-            Ok(bytes)
-        }
-        ("load_thread_snapshot", Some(BinaryRpcPayload::ThreadSnapshotBytes(bytes))) => {
-            if let Ok(snap) = bistre_protocol::decode_thread_snapshot_ui(&bytes) {
-                crate::api::hydrate_shell_reducers_projected_thread(&snap);
-            }
-            Ok(bytes)
-        }
-        ("list_threads", Some(BinaryRpcPayload::ThreadsBytes(bytes))) => {
-            if let Ok(threads) = bistre_protocol::decode_thread_summaries(&bytes) {
-                crate::api::hydrate_shell_reducers_threads(&threads);
-            }
-            Ok(bytes)
-        }
         (m, Some(other)) => extract_record_payload(m, other).ok_or_else(|| {
             if is_rpc_bin_method(m) {
                 BistreError::with_detail(DiagnosticKey::InternalError, "rpc_bin_payload_mismatch")

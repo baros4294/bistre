@@ -22,6 +22,9 @@ use std::ffi::OsString;
 /// Rollback receipt file written under `<data_dir>/ota_staging/` during `AppImage` handover.
 pub(crate) const ROLLBACK_RECEIPT_FILE: &str = "rollback.json";
 
+/// Maximum size of a rollback receipt JSON file (64 KiB).
+const MAX_ROLLBACK_RECEIPT_BYTES: usize = 64 * 1024;
+
 /// Lifecycle state recorded in [`RollbackReceipt`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -75,9 +78,13 @@ pub(crate) fn evaluate_rollback_on_boot(
 /// rollback state should be preserved for inspection/retry.
 pub(crate) fn reconcile_rollback_on_boot(staging_dir: &Path, running: &str) -> BistreResult<bool> {
     let receipt_path = staging_dir.join(ROLLBACK_RECEIPT_FILE);
-    let bytes = match std::fs::read(&receipt_path) {
+    let bytes = match bistre_protocol::read_bounded_bytes(&receipt_path, MAX_ROLLBACK_RECEIPT_BYTES)
+    {
         Ok(bytes) => bytes,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+        Err(err) if err.kind() == std::io::ErrorKind::InvalidData => {
+            return Err(err_ota_integrity("ota_rollback_invalid"));
+        }
         Err(_) => {
             return Err(err_internal("ota_rollback_read"));
         }
@@ -113,8 +120,8 @@ pub(crate) fn reconcile_rollback_on_boot(staging_dir: &Path, running: &str) -> B
                 state: RollbackState::RolledBack,
                 ..receipt
             };
-            let encoded = serde_json::to_vec_pretty(&updated)
-                .map_err(|_| err_internal("ota_rollback_write"))?;
+            let encoded =
+                serde_json::to_vec(&updated).map_err(|_| err_internal("ota_rollback_write"))?;
             bistre_protocol::atomic_write_bytes_private(&receipt_path, &encoded)
                 .map_err(|_| err_internal("ota_rollback_write"))?;
             Ok(false)
@@ -385,4 +392,26 @@ pub(crate) fn stage_deb_for_apt(
             .map_err(|_| io_err("ota_deb_dir_chmod"))?;
     }
     Ok(staged)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oversized_rollback_receipt_fails_closed() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let bloated = vec![b' '; MAX_ROLLBACK_RECEIPT_BYTES + 64];
+        bistre_protocol::atomic_write_bytes(&dir.path().join(ROLLBACK_RECEIPT_FILE), &bloated)?;
+        let err = reconcile_rollback_on_boot(dir.path(), "2.8.0").err();
+        assert_eq!(
+            err.as_ref().map(|e| e.key),
+            Some(bistre_protocol::DiagnosticKey::OtaIntegrityFailed)
+        );
+        assert_eq!(
+            err.and_then(|e| e.detail_code),
+            Some("ota_rollback_invalid".to_owned())
+        );
+        Ok(())
+    }
 }

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -11,6 +12,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/schema_settings_sheet.dart';
+import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart'
     show SettingsTextFields, settingsScrollPage;
 import '../shell/settings_rows.dart';
@@ -170,8 +172,10 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
         reduceMotionOverride: ctrl.reduceMotionOverride,
         onChanged: (v) => _patch(patchFollow(v)),
       ),
-      if (!followGlobal)
-        buildDefaultModelSlotRow(
+      DisclosureReveal(
+        open: !followGlobal,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        childBuilder: (_) => buildDefaultModelSlotRow(
           l10n,
           controller: ctrl,
           selectedProviderId: providerId,
@@ -180,6 +184,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           onSelectProvider: (pid) => _patch(patchProvider(pid)),
           onSaveModel: () => _patch(patchModel(_ctrl(slot).text.trim())),
         ),
+      ),
     ];
 
     Widget optionalSlotSection({
@@ -218,186 +223,183 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
       context,
       child: bistreColumn([
         SettingsPageHeader(title: t(L10nKey.settingsTabDefaultModels)),
-        // 1. Global Default
-        BistreSettingsSection(
-          title: t(L10nKey.settingsDefaultModelsGlobalHeading),
-          subtitle: t(L10nKey.settingsDefaultModelsGlobalHint),
-          children: [
-            BistreSettingRow(
-              anchorKey: 'providers.default_provider',
-              label: t(L10nKey.settingsAssistantsDefaultProvider),
-              trailing: providers.isEmpty
-                  ? null
-                  : BistreDropdown(
-                      key: const ValueKey(
-                        'default_models_global_provider_dropdown',
+        const SizedBox(height: BistreSpacing.s16),
+        SettingsTwoColumnBand(
+          stackedGap: BistreSpacing.s24,
+          start: BistreSettingsSection(
+            title: t(L10nKey.settingsDefaultModelsGlobalHeading),
+            children: [
+              BistreSettingRow(
+                anchorKey: 'providers.default_provider',
+                label: t(L10nKey.settingsAssistantsDefaultProvider),
+                trailing: providers.isEmpty
+                    ? null
+                    : BistreDropdown(
+                        key: const ValueKey(
+                          'default_models_global_provider_dropdown',
+                        ),
+                        semanticsLabel: t(
+                          L10nKey.settingsAssistantsDefaultProvider,
+                        ),
+                        searchable: true,
+                        reduceMotionOverride: ctrl.reduceMotionOverride,
+                        selected: globalPid.isNotEmpty
+                            ? globalPid
+                            : providers.first.id,
+                        onSelected: (id) {
+                          unawaited(_warmProviderModels(id));
+                          _patch(dm.copyWith(globalProviderId: id));
+                        },
+                        options: providerDropdownOptions(providers),
                       ),
-                      semanticsLabel: t(
-                        L10nKey.settingsAssistantsDefaultProvider,
-                      ),
-                      searchable: true,
-                      selected: globalPid.isNotEmpty
-                          ? globalPid
-                          : providers.first.id,
-                      onSelected: (id) {
-                        unawaited(_warmProviderModels(id));
-                        _patch(dm.copyWith(globalProviderId: id));
+              ),
+              BistreSettingRow(
+                anchorKey: 'providers.default_model',
+                label: t(L10nKey.settingsAssistantsDefaultModel),
+                bottom: ModelPickerField(
+                  controller: ctrl,
+                  providerId: globalPid,
+                  textController: _ctrl(_DmSlot.globalModel),
+                  focusNode: _node(_DmSlot.globalModel),
+                  semanticsLabel: t(L10nKey.settingsAssistantsDefaultModel),
+                  placeholder: t(L10nKey.settingsAssistantsDefaultModel),
+                  onSelectedModel: (id) =>
+                      _patch(dm.copyWith(globalModelId: id)),
+                ),
+              ),
+              BistreSettingRow(
+                anchorKey: 'providers.disabled_thinking_levels',
+                label: t(L10nKey.settingsDefaultModelsThinkingLevelsHeading),
+                bottom: ThinkingLevelsChecklist(controller: ctrl),
+              ),
+            ],
+          ),
+          end: BistreSettingsSection(
+            title: t(L10nKey.settingsDefaultModelsTitleHeading),
+            children: [
+              ...followSlotRows(
+                followGlobal: dm.titleFollowGlobal,
+                providerId: dm.titleProviderId,
+                slot: _DmSlot.titleModel,
+                patchFollow: (v) => dm.copyWith(titleFollowGlobal: v),
+                patchProvider: (pid) => dm.copyWith(titleProviderId: pid),
+                patchModel: (mid) => dm.copyWith(titleModelId: mid),
+              ),
+              SettingsInputRow(
+                anchorKey: 'providers.title_prompt',
+                label: t(L10nKey.settingsDefaultModelsTitlePrompt),
+                controller: _ctrl(_DmSlot.titlePrompt),
+                focusNode: _node(_DmSlot.titlePrompt),
+                placeholder: t(L10nKey.settingsDefaultModelsTitlePrompt),
+                maxLines: 3,
+                bottomExtra: bistreWrap(
+                  [
+                    EngravedButton(
+                      label: t(L10nKey.settingsAppearanceFontReset),
+                      compact: true,
+                      onPressed: () {
+                        _ctrl(_DmSlot.titlePrompt).text = widget
+                            .controller
+                            .threadController
+                            .builtInTitlePrompt;
+                        _patch(dm.copyWith(titlePromptTemplate: ''));
                       },
-                      options: providerDropdownOptions(providers),
                     ),
-            ),
-            BistreSettingRow(
-              anchorKey: 'providers.default_model',
-              label: t(L10nKey.settingsAssistantsDefaultModel),
-              bottom: ModelPickerField(
+                    EngravedButton(
+                      label: t(L10nKey.threadSave),
+                      primary: true,
+                      compact: true,
+                      onPressed: () => _patch(
+                        dm.copyWith(titlePromptTemplate: _ownTitlePrompt()),
+                      ),
+                    ),
+                  ],
+                  spacing: 8,
+                  alignment: WrapAlignment.end,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: BistreSpacing.s24),
+        SettingsTwoColumnBand(
+          stackedGap: BistreSpacing.s24,
+          start: BistreSettingsSection(
+            title: t(L10nKey.settingsDefaultModelsSummaryHeading),
+            children: [
+              SchemaSettingsSheet(
                 controller: ctrl,
-                providerId: globalPid,
-                textController: _ctrl(_DmSlot.globalModel),
-                focusNode: _node(_DmSlot.globalModel),
-                semanticsLabel: t(L10nKey.settingsAssistantsDefaultModel),
-                placeholder: t(L10nKey.settingsAssistantsDefaultModel),
-                onSelectedModel: (id) => _patch(dm.copyWith(globalModelId: id)),
+                sectionIds: const ['default_models.behavior'],
+                wrapInSection: false,
               ),
-            ),
-            BistreSettingRow(
-              anchorKey: 'providers.disabled_thinking_levels',
-              label: t(L10nKey.settingsDefaultModelsThinkingLevelsHeading),
-              description: t(L10nKey.settingsDefaultModelsThinkingLevelsHint),
-              bottom: ThinkingLevelsChecklist(controller: ctrl),
-            ),
-          ],
-        ),
-        const SizedBox(height: BistreSpacing.s24),
-
-        // 2. Title Generation
-        BistreSettingsSection(
-          title: t(L10nKey.settingsDefaultModelsTitleHeading),
-          children: [
-            ...followSlotRows(
-              followGlobal: dm.titleFollowGlobal,
-              providerId: dm.titleProviderId,
-              slot: _DmSlot.titleModel,
-              patchFollow: (v) => dm.copyWith(titleFollowGlobal: v),
-              patchProvider: (pid) => dm.copyWith(titleProviderId: pid),
-              patchModel: (mid) => dm.copyWith(titleModelId: mid),
-            ),
-            SettingsInputRow(
-              anchorKey: 'providers.title_prompt',
-              label: t(L10nKey.settingsDefaultModelsTitlePrompt),
-              controller: _ctrl(_DmSlot.titlePrompt),
-              focusNode: _node(_DmSlot.titlePrompt),
-              placeholder: t(L10nKey.settingsDefaultModelsTitlePrompt),
-              maxLines: 3,
-              bottomExtra: bistreWrap(
-                [
-                  EngravedButton(
-                    label: t(L10nKey.settingsAppearanceFontReset),
-                    compact: true,
-                    onPressed: () {
-                      _ctrl(_DmSlot.titlePrompt).text =
-                          widget.controller.threadController.builtInTitlePrompt;
-                      _patch(dm.copyWith(titlePromptTemplate: ''));
-                    },
+              HistoryLimitRow(controller: ctrl),
+              ...followSlotRows(
+                followGlobal: dm.summaryFollowGlobal,
+                providerId: dm.summaryProviderId,
+                slot: _DmSlot.summaryModel,
+                patchFollow: (v) => dm.copyWith(summaryFollowGlobal: v),
+                patchProvider: (pid) => dm.copyWith(summaryProviderId: pid),
+                patchModel: (mid) => dm.copyWith(summaryModelId: mid),
+              ),
+            ],
+          ),
+          end: BistreSettingsSection(
+            title: t(L10nKey.settingsDefaultModelsTranslationHeading),
+            children: [
+              ...followSlotRows(
+                followGlobal: dm.translationFollowGlobal,
+                providerId: dm.translationProviderId,
+                slot: _DmSlot.transModel,
+                patchFollow: (v) => dm.copyWith(translationFollowGlobal: v),
+                patchProvider: (pid) => dm.copyWith(translationProviderId: pid),
+                patchModel: (mid) => dm.copyWith(translationModelId: mid),
+              ),
+              BistreSettingRow(
+                anchorKey: 'providers.target_lang',
+                label: t(L10nKey.settingsDefaultModelsTargetLang),
+                bottom: SettingsInputActionBar(
+                  controller: _ctrl(_DmSlot.transLang),
+                  focusNode: _node(_DmSlot.transLang),
+                  placeholder: t(L10nKey.settingsDefaultModelsTargetLang),
+                  actionLabel: t(L10nKey.threadSave),
+                  actionLeading: const BistreIcon.accent(
+                    BistreUiIcon.check,
+                    size: 13,
                   ),
-                  EngravedButton(
-                    label: t(L10nKey.threadSave),
-                    primary: true,
-                    compact: true,
-                    onPressed: () => _patch(
-                      dm.copyWith(titlePromptTemplate: _ownTitlePrompt()),
+                  onSubmit: () => _patch(
+                    dm.copyWith(
+                      translationTargetLanguage: _ctrl(_DmSlot.transLang).text
+                          .trim(),
                     ),
                   ),
-                ],
-                spacing: 8,
-                alignment: WrapAlignment.end,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: BistreSpacing.s24),
-
-        // 3. Summary / Shorten Conversation
-        BistreSettingsSection(
-          title: t(L10nKey.settingsDefaultModelsSummaryHeading),
-          children: [
-            SchemaSettingsSheet(
-              controller: ctrl,
-              sectionIds: const ['default_models.behavior'],
-              wrapInSection: false,
-            ),
-            HistoryLimitRow(controller: ctrl),
-            ...followSlotRows(
-              followGlobal: dm.summaryFollowGlobal,
-              providerId: dm.summaryProviderId,
-              slot: _DmSlot.summaryModel,
-              patchFollow: (v) => dm.copyWith(summaryFollowGlobal: v),
-              patchProvider: (pid) => dm.copyWith(summaryProviderId: pid),
-              patchModel: (mid) => dm.copyWith(summaryModelId: mid),
-            ),
-          ],
-        ),
-        const SizedBox(height: BistreSpacing.s24),
-
-        // 4. Translation
-        BistreSettingsSection(
-          title: t(L10nKey.settingsDefaultModelsTranslationHeading),
-          children: [
-            ...followSlotRows(
-              followGlobal: dm.translationFollowGlobal,
-              providerId: dm.translationProviderId,
-              slot: _DmSlot.transModel,
-              patchFollow: (v) => dm.copyWith(translationFollowGlobal: v),
-              patchProvider: (pid) => dm.copyWith(translationProviderId: pid),
-              patchModel: (mid) => dm.copyWith(translationModelId: mid),
-            ),
-            BistreSettingRow(
-              anchorKey: 'providers.target_lang',
-              label: t(L10nKey.settingsDefaultModelsTargetLang),
-              bottom: SettingsInputActionBar(
-                controller: _ctrl(_DmSlot.transLang),
-                focusNode: _node(_DmSlot.transLang),
-                placeholder: t(L10nKey.settingsDefaultModelsTargetLang),
-                actionLabel: t(L10nKey.threadSave),
-                actionLeading: const BistreIcon.accent(
-                  BistreUiIcon.check,
-                  size: 13,
-                ),
-                onSubmit: () => _patch(
-                  dm.copyWith(
-                    translationTargetLanguage: _ctrl(_DmSlot.transLang).text
-                        .trim(),
-                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         const SizedBox(height: BistreSpacing.s24),
-
-        // 5. Read aloud: a provider speech model, or the system voice.
-        optionalSlotSection(
-          anchorKey: 'providers.speech',
-          titleKey: L10nKey.settingsDefaultModelsSpeechHeading,
-          dropdownId: 'default_models_speech_provider_dropdown',
-          providerId: dm.speechProviderId,
-          slot: _DmSlot.speechModel,
-          noneKey: L10nKey.settingsDefaultModelsSystemVoice,
-          patch: ({pid, mid}) =>
-              dm.copyWith(speechProviderId: pid, speechModelId: mid),
-        ),
-        const SizedBox(height: BistreSpacing.s24),
-
-        // 6. Speech to text: a provider transcription model, or automatic discovery.
-        optionalSlotSection(
-          anchorKey: 'providers.stt',
-          titleKey: L10nKey.settingsDefaultModelsSttHeading,
-          subtitleKey: L10nKey.settingsDefaultModelsSttHint,
-          dropdownId: 'default_models_stt_provider_dropdown',
-          providerId: dm.sttProviderId,
-          slot: _DmSlot.sttModel,
-          noneKey: L10nKey.settingsDefaultModelsSttAuto,
-          patch: ({pid, mid}) =>
-              dm.copyWith(sttProviderId: pid, sttModelId: mid),
+        SettingsTwoColumnBand(
+          stackedGap: BistreSpacing.s24,
+          start: optionalSlotSection(
+            anchorKey: 'providers.speech',
+            titleKey: L10nKey.settingsDefaultModelsSpeechHeading,
+            dropdownId: 'default_models_speech_provider_dropdown',
+            providerId: dm.speechProviderId,
+            slot: _DmSlot.speechModel,
+            noneKey: L10nKey.settingsDefaultModelsSystemVoice,
+            patch: ({pid, mid}) =>
+                dm.copyWith(speechProviderId: pid, speechModelId: mid),
+          ),
+          end: optionalSlotSection(
+            anchorKey: 'providers.stt',
+            titleKey: L10nKey.settingsDefaultModelsSttHeading,
+            dropdownId: 'default_models_stt_provider_dropdown',
+            providerId: dm.sttProviderId,
+            slot: _DmSlot.sttModel,
+            noneKey: L10nKey.settingsDefaultModelsSttAuto,
+            patch: ({pid, mid}) =>
+                dm.copyWith(sttProviderId: pid, sttModelId: mid),
+          ),
         ),
       ]),
     );

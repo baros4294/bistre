@@ -184,10 +184,15 @@ fn finish_windows_install(
 }
 
 #[cfg(not(any(windows, target_os = "android")))]
+const MAX_DAEMON_PID_FILE_BYTES: usize = 64;
+
+#[cfg(not(any(windows, target_os = "android")))]
 fn collect_handover_pids(data_dir: &Path) -> Vec<u32> {
     let mut pids = vec![std::process::id()];
-    if let Ok(raw) = std::fs::read_to_string(data_dir.join("daemon.pid"))
-        && let Ok(pid) = raw.trim().parse::<u32>()
+    if let Ok(raw) = bistre_protocol::read_bounded_to_string(
+        &data_dir.join("daemon.pid"),
+        MAX_DAEMON_PID_FILE_BYTES,
+    ) && let Ok(pid) = raw.trim().parse::<u32>()
         && pid > 1
         && !pids.contains(&pid)
     {
@@ -308,7 +313,7 @@ fn handover_linux_appimage(
         state: RollbackState::HandedOver,
     };
     let rollback_bytes =
-        serde_json::to_vec_pretty(&rollback).map_err(|_| io_error("ota_rollback_write"))?;
+        serde_json::to_vec(&rollback).map_err(|_| io_error("ota_rollback_write"))?;
     bistre_protocol::atomic_write_bytes_private(&rollback_path, &rollback_bytes)
         .map_err(|_| io_error("ota_rollback_write"))?;
 

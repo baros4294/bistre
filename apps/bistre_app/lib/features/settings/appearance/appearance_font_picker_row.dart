@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -55,39 +56,44 @@ class AppearanceFontPickerRow extends StatelessWidget {
         semanticsLabel: label,
         expanded: open,
         compact: true,
-        trailing: (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
-            .glyph(12, theme.inkSecondary),
+        trailing: VSyncDisclosureChevron(
+          open: open,
+          vertical: true,
+          color: theme.inkSecondary,
+          reduceMotionOverride: controller.reduceMotionOverride,
+        ),
         onPressed: onToggleOpen,
       ),
-      bottom: open
-          ? buildAppearanceFontPickerList(
-              context,
-              fonts: isMono
-                  ? controller.systemFonts
-                        .where((f) => f.isMonospaceHint)
-                        .toList(growable: false)
-                  : controller.systemFonts,
-              filterCtrl: filterCtrl,
-              filterFocus: filterFocus,
-              filter: filter,
-              selectedFamily: selectedFamily,
-              onFilterChanged: onFilterChanged,
-              onReset: () => unawaited(
-                (isMono
-                    ? controller.resetMonoFont
-                    : controller.resetProseFont)(),
-              ),
-              onBrowse: onBrowse,
-              onPickFont: (f) => unawaited(
-                (isMono
-                    ? controller.applyLocalMonoFont
-                    : controller.applyLocalProseFont)(
-                  familyLabel: f.familyName,
-                  filePath: f.filePath,
-                ),
-              ),
-            )
-          : null,
+      bottomSpacing: open ? BistreSpacing.s12 : 0,
+      bottom: DisclosureReveal(
+        open: open,
+        reduceMotionOverride: controller.reduceMotionOverride,
+        childBuilder: (ctx) => buildAppearanceFontPickerList(
+          ctx,
+          fonts: isMono
+              ? controller.systemFonts
+                    .where((f) => f.isMonospaceHint)
+                    .toList(growable: false)
+              : controller.systemFonts,
+          filterCtrl: filterCtrl,
+          filterFocus: filterFocus,
+          filter: filter,
+          selectedFamily: selectedFamily,
+          onFilterChanged: onFilterChanged,
+          onReset: () => unawaited(
+            (isMono ? controller.resetMonoFont : controller.resetProseFont)(),
+          ),
+          onBrowse: onBrowse,
+          onPickFont: (f) => unawaited(
+            (isMono
+                ? controller.applyLocalMonoFont
+                : controller.applyLocalProseFont)(
+              familyLabel: f.familyName,
+              filePath: f.filePath,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

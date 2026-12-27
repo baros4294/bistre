@@ -5,7 +5,7 @@
 
 use serde_json::{Value, json};
 
-use super::{get_checkpoint_blob, init_runtime, rpc_call, shutdown_runtime};
+use super::{get_checkpoint_blob, init_runtime, rpc_call, rpc_call_bin, shutdown_runtime};
 use crate::state::TEST_ENGINE_SERIAL_LOCK as CONTRACT_LOCK;
 
 #[path = "lifecycle_tests.rs"]
@@ -29,9 +29,9 @@ fn dir_string(dir: &tempfile::TempDir) -> Result<String, Box<dyn std::error::Err
 struct RoundtripSnapshot {
     health: Value,
     thread_id: String,
-    appended: Value,
+    appended: bistre_protocol::ProjectedNodeRecord,
     thread_listed: bool,
-    nodes: Vec<Value>,
+    nodes: Vec<bistre_protocol::ProjectedNodeRecord>,
 }
 
 async fn run_schema_and_thread_roundtrip(
@@ -40,39 +40,30 @@ async fn run_schema_and_thread_roundtrip(
     content: &str,
 ) -> Result<RoundtripSnapshot, Box<dyn std::error::Error>> {
     let health = parse_json(health_raw)?;
-    let created = parse_json(
-        &rpc_call(
+    let created = bistre_protocol::decode_thread_summary(
+        &rpc_call_bin(
             "create_thread".to_owned(),
             json!([null, title, "act", null, null]).to_string(),
         )
         .await?,
     )?;
-    let thread_id = created
-        .get("id")
-        .and_then(Value::as_str)
-        .ok_or("missing created thread id")?
-        .to_owned();
-    let appended = parse_json(
-        &rpc_call(
+    let thread_id = created.id;
+    let appended = bistre_protocol::decode_projected_node(
+        &rpc_call_bin(
             "append_node".to_owned(),
             json!([thread_id, null, "user", content, null]).to_string(),
         )
         .await?,
     )?;
-    let threads = parse_json(&rpc_call("list_threads".to_owned(), "[null]".to_owned()).await?)?;
+    let threads = bistre_protocol::decode_thread_summaries(
+        &rpc_call_bin("list_threads".to_owned(), "[null]".to_owned()).await?,
+    )?;
     let thread_listed = threads
-        .as_array()
-        .ok_or("list_threads did not return an array")?
         .iter()
-        .any(|t| {
-            t.get("id").and_then(Value::as_str) == Some(thread_id.as_str())
-                && t.get("title").and_then(Value::as_str) == Some(title)
-        });
-    let nodes =
-        parse_json(&rpc_call("list_nodes".to_owned(), json!([thread_id]).to_string()).await?)?
-            .as_array()
-            .ok_or("list_nodes did not return an array")?
-            .clone();
+        .any(|t| t.id == thread_id && t.title == title);
+    let nodes = bistre_protocol::decode_projected_nodes(
+        &rpc_call_bin("list_nodes".to_owned(), json!([thread_id]).to_string()).await?,
+    )?;
     Ok(RoundtripSnapshot {
         health,
         thread_id,
@@ -83,15 +74,15 @@ async fn run_schema_and_thread_roundtrip(
 }
 
 async fn assert_lightweight_queries_contract(thread_id: &str, node_id: &str) -> TestResult {
-    let summary = parse_json(
-        &rpc_call(
+    let summary = bistre_protocol::decode_thread_node_summary(
+        &rpc_call_bin(
             "list_thread_summary".to_owned(),
             json!([thread_id]).to_string(),
         )
         .await?,
     )?;
-    assert_eq!(summary.get("total_nodes").and_then(Value::as_u64), Some(1));
-    assert_eq!(summary.get("user_turns").and_then(Value::as_u64), Some(1));
+    assert_eq!(summary.total_nodes, 1);
+    assert_eq!(summary.user_turns, 1);
 
     rpc_call(
         "set_kv_meta".to_owned(),
@@ -102,80 +93,65 @@ async fn assert_lightweight_queries_contract(thread_id: &str, node_id: &str) -> 
         .to_string(),
     )
     .await?;
-    let pinned = parse_json(
-        &rpc_call(
+    let pinned = bistre_protocol::decode_projected_nodes(
+        &rpc_call_bin(
             "list_pinned_nodes".to_owned(),
             json!([thread_id]).to_string(),
         )
         .await?,
     )?;
-    assert_eq!(pinned.as_array().map(Vec::len), Some(1));
-    assert_eq!(
-        pinned
-            .as_array()
-            .and_then(|a| a.first())
-            .and_then(|n| n.get("id"))
-            .and_then(Value::as_str),
-        Some(node_id)
-    );
+    assert_eq!(pinned.len(), 1);
+    assert_eq!(pinned.first().map(|n| n.id.as_str()), Some(node_id));
 
-    let outline = parse_json(
-        &rpc_call(
+    let outline = bistre_protocol::decode_tree_outline(
+        &rpc_call_bin(
             "list_tree_outline".to_owned(),
             json!([thread_id]).to_string(),
         )
         .await?,
     )?;
-    assert_eq!(outline.as_array().map(Vec::len), Some(1));
+    assert_eq!(outline.len(), 1);
 
-    let around = parse_json(
-        &rpc_call(
+    let around = bistre_protocol::decode_projected_nodes(
+        &rpc_call_bin(
             "list_nodes_window_around".to_owned(),
             json!([thread_id, node_id, 10, 10]).to_string(),
         )
         .await?,
     )?;
-    assert_eq!(around.as_array().map(Vec::len), Some(1));
+    assert_eq!(around.len(), 1);
 
     let unread =
         parse_json(&rpc_call("list_unread_done_summary".to_owned(), "null".to_owned()).await?)?;
     assert!(unread.is_array());
 
-    let checkpoints = parse_json(
-        &rpc_call(
+    let checkpoints = bistre_protocol::decode_checkpoints(
+        &rpc_call_bin(
             "list_checkpoints".to_owned(),
             json!([thread_id, 10]).to_string(),
         )
         .await?,
     )?;
-    assert!(checkpoints.is_array());
+    assert_eq!(checkpoints, Vec::new());
     assert_eq!(get_checkpoint_blob("missing-cp".to_owned()).await?, None);
 
     assert_boot_snapshot_contract(thread_id).await
 }
 
 async fn assert_boot_snapshot_contract(thread_id: &str) -> TestResult {
-    let boot = parse_json(&rpc_call("boot_snapshot".to_owned(), json!([50]).to_string()).await?)?;
+    let boot = bistre_protocol::decode_boot_snapshot_ui(
+        &rpc_call_bin("boot_snapshot".to_owned(), json!([50]).to_string()).await?,
+    )?;
+    assert_eq!(boot.active_thread_id.as_deref(), Some(thread_id));
+    assert_eq!(boot.active_nodes.len(), 0);
     assert_eq!(
-        boot.get("active_thread_id").and_then(Value::as_str),
-        Some(thread_id)
-    );
-    assert_eq!(
-        boot.get("active_nodes")
-            .and_then(Value::as_array)
-            .map(Vec::len),
-        Some(0)
-    );
-    assert_eq!(
-        boot.pointer("/active_render_projection/rows")
-            .and_then(Value::as_array)
-            .map(Vec::len),
+        boot.active_render_projection.as_ref().map(|p| p.rows.len()),
         Some(1)
     );
     assert!(
-        boot.get("providers")
-            .and_then(Value::as_array)
-            .is_some_and(|list| list.iter().all(|p| p.get("requires_api_key").is_some()))
+        boot.providers
+            .iter()
+            .all(|p| !p.id.is_empty() && !p.name.is_empty())
     );
     Ok(())
 }
@@ -183,26 +159,24 @@ async fn assert_boot_snapshot_contract(thread_id: &str) -> TestResult {
 async fn update_and_save_settings(
     theme: &str,
     locale: &str,
-    font_size_px: u64,
-    reading_width_px: u64,
-) -> Result<Value, Box<dyn std::error::Error>> {
-    let mut settings = parse_json(&rpc_call("load_settings".to_owned(), "null".to_owned()).await?)?;
-    let obj = settings
-        .as_object_mut()
-        .ok_or("load_settings did not return JSON object")?;
-    obj.insert("theme".to_owned(), Value::String(theme.to_owned()));
-    obj.insert("locale".to_owned(), Value::String(locale.to_owned()));
-    obj.insert("font_size_px".to_owned(), json!(font_size_px));
-    obj.insert("reading_width_px".to_owned(), json!(reading_width_px));
-    obj.insert(
-        "mask_window_title_and_notifications".to_owned(),
-        json!(true),
-    );
-    parse_json(&rpc_call("save_settings".to_owned(), json!([settings]).to_string()).await?)
+    font_size_px: u32,
+    reading_width_px: u32,
+) -> Result<bistre_protocol::AppSettings, Box<dyn std::error::Error>> {
+    let mut settings = load_settings_bin().await?;
+    settings.theme = theme.to_owned();
+    settings.locale = locale.to_owned();
+    settings.font_size_px = font_size_px;
+    settings.reading_width_px = reading_width_px;
+    settings.mask_window_title_and_notifications = true;
+    Ok(bistre_protocol::decode_settings(
+        &rpc_call_bin("save_settings".to_owned(), json!([settings]).to_string()).await?,
+    )?)
 }
 
-async fn load_settings_json() -> Result<Value, Box<dyn std::error::Error>> {
-    parse_json(&rpc_call("load_settings".to_owned(), "null".to_owned()).await?)
+async fn load_settings_bin() -> Result<bistre_protocol::AppSettings, Box<dyn std::error::Error>> {
+    Ok(bistre_protocol::decode_settings(
+        &rpc_call_bin("load_settings".to_owned(), "null".to_owned()).await?,
+    )?)
 }
 
 async fn assert_typed_error_propagation() -> TestResult {
@@ -325,14 +299,7 @@ mod ipc_contract {
         )
         .await;
         let queries_ok = match &snap {
-            Ok(s) => {
-                let node_id = s
-                    .appended
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                assert_lightweight_queries_contract(&s.thread_id, node_id).await
-            }
+            Ok(s) => assert_lightweight_queries_contract(&s.thread_id, &s.appended.id).await,
             Err(_) => Ok(()),
         };
         shutdown_runtime().await?;
@@ -359,16 +326,10 @@ mod ipc_contract {
         );
         assert_ne!(snap.thread_id, "");
         assert!(snap.thread_listed);
-        assert_eq!(
-            snap.appended.get("interrupted").and_then(Value::as_bool),
-            Some(false)
-        );
+        assert!(!snap.appended.interrupted);
         assert_eq!(snap.nodes.len(), 1);
         assert_eq!(
-            snap.nodes
-                .first()
-                .and_then(|n| n.get("content"))
-                .and_then(Value::as_str),
+            snap.nodes.first().map(|n| n.content.as_str()),
             Some("stored via daemon IPC")
         );
         Ok(())
@@ -386,27 +347,16 @@ mod ipc_contract {
         shutdown_runtime().await?;
 
         init_runtime(data_dir, None).await?;
-        let reloaded = load_settings_json().await;
+        let reloaded = load_settings_bin().await;
         shutdown_runtime().await?;
         daemon.stop_cleanly().await?;
         let reloaded = reloaded?;
-        assert_eq!(saved.get("theme").and_then(Value::as_str), Some("night"));
-        assert_eq!(reloaded.get("theme").and_then(Value::as_str), Some("night"));
-        assert_eq!(reloaded.get("locale").and_then(Value::as_str), Some("vi"));
-        assert_eq!(
-            reloaded.get("font_size_px").and_then(Value::as_u64),
-            Some(19)
-        );
-        assert_eq!(
-            reloaded.get("reading_width_px").and_then(Value::as_u64),
-            Some(860)
-        );
-        assert_eq!(
-            reloaded
-                .get("mask_window_title_and_notifications")
-                .and_then(Value::as_bool),
-            Some(true)
-        );
+        assert_eq!(saved.theme, "night");
+        assert_eq!(reloaded.theme, "night");
+        assert_eq!(reloaded.locale, "vi");
+        assert_eq!(reloaded.font_size_px, 19);
+        assert_eq!(reloaded.reading_width_px, 860);
+        assert!(reloaded.mask_window_title_and_notifications);
         Ok(())
     }
 
@@ -461,7 +411,7 @@ mod ipc_contract {
                 from_node_id: None,
                 limit: None,
             };
-            let render_bin = crate::api::rpc_call_bin(
+            let render_bin = rpc_call_bin(
                 "get_thread_render_projection".to_owned(),
                 serde_json::to_string(&[render_req])?,
             )
@@ -471,8 +421,7 @@ mod ipc_contract {
             assert_eq!(render_proj.rows.len(), 1);
 
             let settings_bin =
-                crate::api::rpc_call_bin("get_settings_projection".to_owned(), "[]".to_owned())
-                    .await?;
+                rpc_call_bin("get_settings_projection".to_owned(), "[]".to_owned()).await?;
             let settings_proj = decode_settings_projection(&settings_bin)?;
             assert_ne!(settings_proj.sections.len(), 0);
 
@@ -480,7 +429,7 @@ mod ipc_contract {
                 id: SettingId::ShowUserAvatar,
                 value: SettingValue::Bool(false),
             };
-            let mutation_bin = crate::api::rpc_call_bin(
+            let mutation_bin = rpc_call_bin(
                 "apply_setting_mutation".to_owned(),
                 serde_json::to_string(&[mutation])?,
             )
@@ -488,19 +437,14 @@ mod ipc_contract {
             let mutation_res = decode_setting_mutation_result(&mutation_bin)?;
             assert_ne!(mutation_res.projection.sections.len(), 0);
 
-            let health_bin =
-                crate::api::rpc_call_bin("health".to_owned(), "null".to_owned()).await?;
+            let health_bin = rpc_call_bin("health".to_owned(), "null".to_owned()).await?;
             let decoded_health = bistre_protocol::decode_health(&health_bin)?;
             assert!(decoded_health.thread_count >= 1);
 
-            let bad = crate::api::rpc_call_bin("storage_stats".to_owned(), "null".to_owned()).await;
+            let bad = rpc_call_bin("storage_stats".to_owned(), "null".to_owned()).await;
             assert!(bad.err().is_some_and(|e| e.contains("rpc_bin_method")));
 
-            let node_id = s
-                .appended
-                .get("id")
-                .and_then(Value::as_str)
-                .ok_or("missing node id")?;
+            let node_id = s.appended.id.as_str();
             assert_history_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
             assert_snapshot_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
             Ok(())
@@ -529,14 +473,7 @@ mod in_process_contract {
         )
         .await;
         let queries_ok = match &snap {
-            Ok(s) => {
-                let node_id = s
-                    .appended
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                assert_lightweight_queries_contract(&s.thread_id, node_id).await
-            }
+            Ok(s) => assert_lightweight_queries_contract(&s.thread_id, &s.appended.id).await,
             Err(_) => Ok(()),
         };
         shutdown_runtime().await?;
@@ -558,16 +495,10 @@ mod in_process_contract {
         );
         assert_ne!(snap.thread_id, "");
         assert!(snap.thread_listed);
-        assert_eq!(
-            snap.appended.get("truncated").and_then(Value::as_bool),
-            Some(false)
-        );
+        assert!(!snap.appended.truncated);
         assert_eq!(snap.nodes.len(), 1);
         assert_eq!(
-            snap.nodes
-                .first()
-                .and_then(|n| n.get("content"))
-                .and_then(Value::as_str),
+            snap.nodes.first().map(|n| n.content.as_str()),
             Some("stored via direct FFI")
         );
         Ok(())
@@ -585,26 +516,15 @@ mod in_process_contract {
         shutdown_runtime().await?;
 
         init_runtime(data_dir, Some(key)).await?;
-        let reloaded = load_settings_json().await;
+        let reloaded = load_settings_bin().await;
         shutdown_runtime().await?;
         let reloaded = reloaded?;
-        assert_eq!(saved.get("locale").and_then(Value::as_str), Some("ar"));
-        assert_eq!(reloaded.get("theme").and_then(Value::as_str), Some("night"));
-        assert_eq!(reloaded.get("locale").and_then(Value::as_str), Some("ar"));
-        assert_eq!(
-            reloaded.get("font_size_px").and_then(Value::as_u64),
-            Some(20)
-        );
-        assert_eq!(
-            reloaded.get("reading_width_px").and_then(Value::as_u64),
-            Some(900)
-        );
-        assert_eq!(
-            reloaded
-                .get("mask_window_title_and_notifications")
-                .and_then(Value::as_bool),
-            Some(true)
-        );
+        assert_eq!(saved.locale, "ar");
+        assert_eq!(reloaded.theme, "night");
+        assert_eq!(reloaded.locale, "ar");
+        assert_eq!(reloaded.font_size_px, 20);
+        assert_eq!(reloaded.reading_width_px, 900);
+        assert!(reloaded.mask_window_title_and_notifications);
         Ok(())
     }
 
@@ -628,34 +548,25 @@ mod in_process_contract {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         init_runtime(dir_string(&dir)?, Some(vec![3_u8; 32])).await?;
-        let proj =
-            parse_json(&rpc_call("get_settings_projection".to_owned(), "null".to_owned()).await?)?;
-        let mutated = parse_json(
-            &rpc_call(
+        let proj = bistre_protocol::decode_settings_projection(
+            &rpc_call_bin("get_settings_projection".to_owned(), "null".to_owned()).await?,
+        )?;
+        let mutated = bistre_protocol::decode_setting_mutation_result(
+            &rpc_call_bin(
                 "apply_setting_mutation".to_owned(),
                 json!([{"id": "font_size_px", "value": {"kind": "int", "value": 21}}]).to_string(),
             )
             .await?,
         )?;
-        let rejected = rpc_call(
+        let rejected = rpc_call_bin(
             "apply_setting_mutation".to_owned(),
             json!([{"id": "font_size_px", "value": {"kind": "int", "value": 999}}]).to_string(),
         )
         .await;
         shutdown_runtime().await?;
-        assert!(proj.get("schema_version").and_then(Value::as_u64).is_some());
-        assert!(
-            proj.get("sections")
-                .and_then(Value::as_array)
-                .is_some_and(|s| !s.is_empty())
-        );
-        assert_eq!(
-            mutated
-                .get("settings")
-                .and_then(|s| s.get("font_size_px"))
-                .and_then(Value::as_u64),
-            Some(21)
-        );
+        assert!(proj.schema_version >= 1);
+        assert_ne!(proj.sections.len(), 0);
+        assert_eq!(mutated.settings.font_size_px, 21);
         assert!(rejected.is_err());
         Ok(())
     }
@@ -665,65 +576,47 @@ mod in_process_contract {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         init_runtime(dir_string(&dir)?, Some(vec![7_u8; 32])).await?;
-        let created = parse_json(
-            &rpc_call(
+        let created = bistre_protocol::decode_thread_summary(
+            &rpc_call_bin(
                 "create_thread".to_owned(),
                 json!([null, "FFI Render", "act", null, null]).to_string(),
             )
             .await?,
         )?;
-        let tid = created
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or("missing thread id")?
-            .to_owned();
-        let empty = parse_json(
-            &rpc_call(
+        let tid = created.id;
+        let empty = bistre_protocol::decode_render_projection(
+            &rpc_call_bin(
                 "get_thread_render_projection".to_owned(),
                 json!([{"thread_id": tid}]).to_string(),
             )
             .await?,
         )?;
-        let u1 = parse_json(
-            &rpc_call(
+        let u1 = bistre_protocol::decode_projected_node(
+            &rpc_call_bin(
                 "append_node".to_owned(),
                 json!([tid, null, "user", "Hello FFI", null]).to_string(),
             )
             .await?,
         )?;
-        let u1_id = u1
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or("missing user node id")?;
-        rpc_call(
+        rpc_call_bin(
             "append_node".to_owned(),
-            json!([tid, u1_id, "assistant", "Hi from Rust", null]).to_string(),
+            json!([tid, u1.id, "assistant", "Hi from Rust", null]).to_string(),
         )
         .await?;
-        let proj = parse_json(
-            &rpc_call(
+        let proj = bistre_protocol::decode_render_projection(
+            &rpc_call_bin(
                 "get_thread_render_projection".to_owned(),
                 json!([{"thread_id": tid, "is_streaming": true}]).to_string(),
             )
             .await?,
         )?;
         shutdown_runtime().await?;
+        assert_eq!(empty.rows.len(), 0);
+        assert_eq!(proj.schema_version, 1);
+        assert_eq!(proj.rows.len(), 3);
         assert_eq!(
-            empty.get("rows").and_then(Value::as_array).map(Vec::len),
-            Some(0)
-        );
-        assert_eq!(proj.get("schema_version").and_then(Value::as_u64), Some(1));
-        assert_eq!(
-            proj.get("rows").and_then(Value::as_array).map(Vec::len),
-            Some(3)
-        );
-        assert_eq!(
-            proj.get("rows")
-                .and_then(Value::as_array)
-                .and_then(|r| r.get(2))
-                .and_then(|r| r.get("kind"))
-                .and_then(Value::as_str),
-            Some("streaming_turn")
+            proj.rows.get(2).map(|r| r.kind),
+            Some(bistre_protocol::RenderRowKind::StreamingTurn)
         );
         Ok(())
     }
@@ -733,19 +626,15 @@ mod in_process_contract {
         let _lock = CONTRACT_LOCK.lock().await;
         let dir = tempfile::tempdir()?;
         init_runtime(dir_string(&dir)?, Some(vec![7_u8; 32])).await?;
-        let created = parse_json(
-            &rpc_call(
+        let created = bistre_protocol::decode_thread_summary(
+            &rpc_call_bin(
                 "create_thread".to_owned(),
                 json!([null, "FFI Unfold", "act", null, null]).to_string(),
             )
             .await?,
         )?;
-        let tid = created
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or("missing thread id")?
-            .to_owned();
-        let err = rpc_call(
+        let tid = created.id;
+        let err = rpc_call_bin(
             "unfold_branch".to_owned(),
             json!([{"thread_id": tid, "folded_branch_head": "invalid"}]).to_string(),
         )
@@ -770,18 +659,13 @@ mod in_process_contract {
         .await;
         let check: TestResult = async {
             let s = snap?;
-            let node_id = s
-                .appended
-                .get("id")
-                .and_then(Value::as_str)
-                .ok_or("missing node id")?;
+            let node_id = s.appended.id.as_str();
             assert_history_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
             assert_snapshot_rpc_bin_roundtrip(&s.thread_id, node_id).await?;
-            let health_bin =
-                crate::api::rpc_call_bin("health".to_owned(), "null".to_owned()).await?;
+            let health_bin = rpc_call_bin("health".to_owned(), "null".to_owned()).await?;
             let decoded_health = bistre_protocol::decode_health(&health_bin)?;
             assert!(decoded_health.thread_count >= 1);
-            let bad = crate::api::rpc_call_bin("storage_stats".to_owned(), "null".to_owned()).await;
+            let bad = rpc_call_bin("storage_stats".to_owned(), "null".to_owned()).await;
             assert!(bad.err().is_some_and(|e| e.contains("rpc_bin_method")));
             Ok(())
         }
@@ -794,12 +678,11 @@ mod in_process_contract {
 async fn assert_history_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> TestResult {
     use bistre_protocol::{decode_projected_nodes, decode_thread_summaries, decode_tree_outline};
 
-    let threads_bin =
-        crate::api::rpc_call_bin("list_threads".to_owned(), "[null]".to_owned()).await?;
+    let threads_bin = rpc_call_bin("list_threads".to_owned(), "[null]".to_owned()).await?;
     let threads = decode_thread_summaries(&threads_bin)?;
     assert!(threads.iter().any(|t| t.id == thread_id));
 
-    let outline_bin = crate::api::rpc_call_bin(
+    let outline_bin = rpc_call_bin(
         "list_tree_outline".to_owned(),
         json!([thread_id]).to_string(),
     )
@@ -808,43 +691,48 @@ async fn assert_history_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> Tes
     assert_eq!(outline.len(), 1);
     assert_eq!(outline.first().map(|n| n.id.as_str()), Some(node_id));
 
-    let nodes_bin =
-        crate::api::rpc_call_bin("list_nodes".to_owned(), json!([thread_id]).to_string()).await?;
+    let nodes_bin = rpc_call_bin("list_nodes".to_owned(), json!([thread_id]).to_string()).await?;
     let nodes = decode_projected_nodes(&nodes_bin)?;
     assert_eq!(nodes.len(), 1);
     assert_eq!(nodes.first().map(|n| n.id.as_str()), Some(node_id));
 
-    let win_bin = crate::api::rpc_call_bin(
+    let win_bin = rpc_call_bin(
         "list_nodes_window".to_owned(),
         json!([thread_id, Value::Null, 20]).to_string(),
     )
     .await?;
     assert_eq!(decode_projected_nodes(&win_bin)?.len(), 1);
 
-    let around_bin = crate::api::rpc_call_bin(
+    let around_bin = rpc_call_bin(
         "list_nodes_window_around".to_owned(),
         json!([thread_id, node_id, 5, 5]).to_string(),
     )
     .await?;
     assert_eq!(decode_projected_nodes(&around_bin)?.len(), 1);
 
-    let pinned_bin = crate::api::rpc_call_bin(
+    let pinned_bin = rpc_call_bin(
         "list_pinned_nodes".to_owned(),
         json!([thread_id]).to_string(),
     )
     .await?;
     assert_eq!(decode_projected_nodes(&pinned_bin)?, Vec::new());
+
+    let runs_bin = rpc_call_bin(
+        "list_agent_runs".to_owned(),
+        json!([thread_id, false, 20]).to_string(),
+    )
+    .await?;
+    assert_eq!(
+        bistre_protocol::decode_projected_agent_runs(&runs_bin)?,
+        Vec::new()
+    );
     Ok(())
 }
 
 async fn assert_snapshot_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> TestResult {
-    use bistre_protocol::{
-        decode_boot_snapshot_ui, decode_shell_state_snapshot, decode_thread_snapshot_ui,
-    };
+    use bistre_protocol::{decode_boot_snapshot_ui, decode_thread_snapshot_ui};
 
-    let reducer = crate::api::shell_reducer_create();
-    let boot_bin =
-        crate::api::rpc_call_bin("boot_snapshot".to_owned(), json!([50]).to_string()).await?;
+    let boot_bin = rpc_call_bin("boot_snapshot".to_owned(), json!([50]).to_string()).await?;
     let boot = decode_boot_snapshot_ui(&boot_bin)?;
     assert_eq!(boot.active_thread_id.as_deref(), Some(thread_id));
     assert_eq!(boot.active_nodes.len(), 0);
@@ -856,15 +744,8 @@ async fn assert_snapshot_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> Te
         Some(node_id)
     );
     assert_ne!(boot.providers.len(), 0);
-    let shell_after_boot =
-        decode_shell_state_snapshot(&crate::api::shell_reducer_snapshot_bin(reducer))?;
-    assert_eq!(
-        shell_after_boot.active_thread_id.as_deref(),
-        Some(thread_id)
-    );
-    assert_ne!(shell_after_boot.sidebar.ordered_thread_ids.len(), 0);
 
-    let snap_bin = crate::api::rpc_call_bin(
+    let snap_bin = rpc_call_bin(
         "load_thread_snapshot".to_owned(),
         json!([{"thread_id": thread_id, "limit": 50, "include_tree_outline": true}]).to_string(),
     )
@@ -881,12 +762,5 @@ async fn assert_snapshot_rpc_bin_roundtrip(thread_id: &str, node_id: &str) -> Te
         Some(node_id)
     );
     assert_eq!(snap.tree_outline.as_ref().map(Vec::len), Some(1));
-    let shell_after_thread =
-        decode_shell_state_snapshot(&crate::api::shell_reducer_snapshot_bin(reducer))?;
-    assert_eq!(
-        shell_after_thread.active_thread_id.as_deref(),
-        Some(thread_id)
-    );
-    crate::api::shell_reducer_destroy(reducer);
     Ok(())
 }

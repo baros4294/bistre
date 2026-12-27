@@ -13,9 +13,13 @@ use serde_json::Value;
 use crate::skills;
 
 pub(crate) use crate::agent::prefix::{saved_memory_delta_section, snapshot_saved_memory_entries};
+#[cfg(not(feature = "desktop-host"))]
+pub(crate) use tools::run_workspace_file_tool_unsupported;
+#[cfg(feature = "desktop-host")]
+pub(crate) use tools::{WorkspaceToolRun, run_workspace_file_tool};
 pub(crate) use tools::{
-    WorkspaceToolRun, agent_memory_schema, opt_usize, req_str, resolve_thread_project,
-    resolve_thread_workspace, run_agent_memory, run_workspace_file_tool, skill_load_schema,
+    agent_memory_schema, opt_usize, req_str, resolve_thread_project, resolve_thread_workspace,
+    run_agent_memory, skill_load_schema,
 };
 
 const MAX_SAVED_MEMORY_BYTES: usize = 8 * 1024;
@@ -102,6 +106,7 @@ pub(crate) fn resolve_workspace_path<'r, 'p>(
 
 /// Returns the case-preserving root-qualified path for checkpoints and display:
 /// normalized `rel` for the primary root, or `<root_name>/<rel>` for secondary roots.
+#[cfg(feature = "desktop-host")]
 #[must_use]
 pub(crate) fn root_qualified_path(roots: &[PathBuf], root: &Path, rel: &str) -> String {
     let clean = crate::tools::normalize_rel_display(rel);

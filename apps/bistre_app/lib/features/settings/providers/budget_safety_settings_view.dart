@@ -175,117 +175,108 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
       child: SingleChildScrollView(
         controller: _scrollCtrl,
         padding: settingsPagePadding(context, top: 22, bottom: 40),
-        child: Align(
-          alignment: AlignmentDirectional.topStart,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: settingsContentMaxWidth(context),
-            ),
-            child: bistreColumn([
-              BudgetTodaySpendCard(
-                spendBadgeLabel: spendBadgeLabel,
-                isUnlimited: isUnlimited,
-                ratio: ratio,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-              ),
-              SchemaSettingsSheet(
-                controller: ctrl,
-                sectionIds: const [
-                  'trust.budget',
-                  'trust.prices',
-                  'trust.privacy',
-                  'trust.preset',
-                ],
-                excludeRowIds: isUnlimited
-                    ? const {'wallet_daily_ceiling_micros'}
-                    : const <String>{},
-                customRowBuilders: {
-                  'wallet_unlimited': (_) => settingsToggleRow(
-                    anchorKey: 'trust.unlimited',
-                    label: l10n.t(L10nKey.settingsBudgetUnlimitedToggle),
-                    value: isUnlimited,
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onChanged: (unlimited) {
-                      if (unlimited) {
-                        setState(() => _customAmountInvalid = false);
-                        unawaited(
-                          ctrl.applySettingMutation(
-                            const EngineSettingMutation.boolValue(
-                              'wallet_unlimited',
-                              true,
-                            ),
-                          ),
-                        );
-                      } else {
-                        final parsed =
-                            FolioController.parseUsdToMicros(
-                              _customAmountCtrl.text,
-                            ) ??
-                            10000000;
-                        _applyCap(parsed > 0 ? parsed : 10000000);
-                      }
-                    },
-                  ),
-                  'wallet_daily_ceiling_micros': (ctx) {
-                    final isPreset = _quickCaps.any((p) => p.$1 == capMicros);
-                    final showCustom =
-                        _customSelected || (capMicros != null && !isPreset);
-                    return BistreSettingRow(
-                      anchorKey: 'trust.daily_limit',
-                      label: l10n.t(L10nKey.settingsBudgetCustomAmount),
-                      trailing: BistreDropdown<int?>(
-                        key: const ValueKey('budget_quick_cap_dropdown'),
-                        semanticsLabel: l10n.t(
-                          L10nKey.settingsBudgetCustomAmount,
-                        ),
-                        searchable: true,
-                        reduceMotionOverride: ctrl.reduceMotionOverride,
-                        selected: showCustom ? null : capMicros,
-                        onSelected: (micros) {
-                          if (micros != null) {
-                            _applyCap(micros);
-                          } else {
-                            setState(() {
-                              _customSelected = true;
-                              _customAmountInvalid = false;
-                            });
-                            restoreFocusNextFrame(_customAmountFocus);
-                          }
-                        },
-                        options: [
-                          BistreDropdownOption<int?>(
-                            value: null,
-                            label: l10n.t(L10nKey.settingsBudgetCustomAmount),
-                          ),
-                          for (final preset in _quickCaps)
-                            BistreDropdownOption<int?>(
-                              value: preset.$1,
-                              label: rtl
-                                  ? l10n.isolateLtr(preset.$2)
-                                  : preset.$2,
-                            ),
-                        ],
-                      ),
-                      bottomSpacing: showCustom ? BistreSpacing.s12 : 0,
-                      bottom: DisclosureReveal(
-                        open: showCustom,
-                        reduceMotionOverride: ctrl.reduceMotionOverride,
-                        child: _buildDailyLimitInput(ctx, l10n),
-                      ),
-                    );
-                  },
-                },
-                rowBottomBuilders: {
-                  'pricing_auto_refresh': (_) => EngravedButton(
-                    label: l10n.t(L10nKey.settingsPricesRefreshNow),
-                    compact: true,
-                    onPressed: () => unawaited(ctrl.refreshPrices()),
-                  ).align(AlignmentDirectional.centerStart),
-                },
-              ),
-            ], spacing: BistreSpacing.s24),
+        child: bistreColumn([
+          BudgetTodaySpendCard(
+            spendBadgeLabel: spendBadgeLabel,
+            isUnlimited: isUnlimited,
+            ratio: ratio,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
           ),
-        ),
+          SettingsTwoColumnBand(
+            start: SchemaSettingsSheet(
+              controller: ctrl,
+              sectionIds: const ['trust.budget', 'trust.prices'],
+              excludeRowIds: isUnlimited
+                  ? const {'wallet_daily_ceiling_micros'}
+                  : const <String>{},
+              customRowBuilders: {
+                'wallet_unlimited': (_) => settingsToggleRow(
+                  anchorKey: 'trust.unlimited',
+                  label: l10n.t(L10nKey.settingsBudgetUnlimitedToggle),
+                  value: isUnlimited,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  onChanged: (unlimited) {
+                    if (unlimited) {
+                      setState(() => _customAmountInvalid = false);
+                      unawaited(
+                        ctrl.applySettingMutation(
+                          const EngineSettingMutation.boolValue(
+                            'wallet_unlimited',
+                            true,
+                          ),
+                        ),
+                      );
+                    } else {
+                      final parsed =
+                          FolioController.parseUsdToMicros(
+                            _customAmountCtrl.text,
+                          ) ??
+                          10000000;
+                      _applyCap(parsed > 0 ? parsed : 10000000);
+                    }
+                  },
+                ),
+                'wallet_daily_ceiling_micros': (ctx) {
+                  final isPreset = _quickCaps.any((p) => p.$1 == capMicros);
+                  final showCustom =
+                      _customSelected || (capMicros != null && !isPreset);
+                  return BistreSettingRow(
+                    anchorKey: 'trust.daily_limit',
+                    label: l10n.t(L10nKey.settingsBudgetCustomAmount),
+                    trailing: BistreDropdown<int?>(
+                      key: const ValueKey('budget_quick_cap_dropdown'),
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsBudgetCustomAmount,
+                      ),
+                      searchable: true,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      selected: showCustom ? null : capMicros,
+                      onSelected: (micros) {
+                        if (micros != null) {
+                          _applyCap(micros);
+                        } else {
+                          setState(() {
+                            _customSelected = true;
+                            _customAmountInvalid = false;
+                          });
+                          restoreFocusNextFrame(_customAmountFocus);
+                        }
+                      },
+                      options: [
+                        BistreDropdownOption<int?>(
+                          value: null,
+                          label: l10n.t(L10nKey.settingsBudgetCustomAmount),
+                        ),
+                        for (final preset in _quickCaps)
+                          BistreDropdownOption<int?>(
+                            value: preset.$1,
+                            label: rtl ? l10n.isolateLtr(preset.$2) : preset.$2,
+                          ),
+                      ],
+                    ),
+                    bottomSpacing: showCustom ? BistreSpacing.s12 : 0,
+                    bottom: DisclosureReveal(
+                      open: showCustom,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      child: _buildDailyLimitInput(ctx, l10n),
+                    ),
+                  );
+                },
+              },
+              rowBottomBuilders: {
+                'pricing_auto_refresh': (_) => EngravedButton(
+                  label: l10n.t(L10nKey.settingsPricesRefreshNow),
+                  compact: true,
+                  onPressed: () => unawaited(ctrl.refreshPrices()),
+                ).align(AlignmentDirectional.centerStart),
+              },
+            ),
+            end: SchemaSettingsSheet(
+              controller: ctrl,
+              sectionIds: const ['trust.privacy', 'trust.preset'],
+            ),
+          ),
+        ], spacing: BistreSpacing.s24),
       ),
     );
     return SettingsScrollAnchorHost(controller: _scrollCtrl, child: body);
@@ -310,41 +301,47 @@ class BudgetTodaySpendCard extends StatelessWidget {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final warn = ratio >= 0.9;
-    return SettingsEditorialPanel(
-      padding: const EdgeInsetsDirectional.all(16),
-      borderRadius: BistreRadius.r12,
-      child: bistreColumn([
-        bistreWrap(
-          [
-            bistreRow([
-              const BistreIcon.accent(BistreUiIcon.shield),
-              SettingsPageHeader(
-                title: l10n.t(L10nKey.settingsBudgetTodaySpend),
-                role: InkTextRole.titleMedium,
-                fontWeight: FontWeight.w600,
-              ).flexible,
-            ], spacing: 8),
-            SettingsStatusIndicator(
-              label: spendBadgeLabel,
-              tone: isUnlimited || !warn
-                  ? SettingsStatusTone.ok
-                  : SettingsStatusTone.error,
-              tabularFigures: true,
-            ),
-          ],
-          spacing: 8,
-          runSpacing: 6,
-          alignment: WrapAlignment.spaceBetween,
-          center: true,
-        ),
-        if (!isUnlimited)
-          FolioProgressBar(
-            progress: ratio,
-            height: 6,
-            color: warn ? theme.statusErr : theme.accentBrass,
-            reduceMotionOverride: reduceMotionOverride,
+    final ruleColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(bottom: BorderSide(color: ruleColor)),
+      ),
+      child: BistreSpacing.only(b: 16).pad(
+        bistreColumn([
+          bistreWrap(
+            [
+              bistreRow([
+                const BistreIcon.accent(BistreUiIcon.shield),
+                SettingsPageHeader(
+                  title: l10n.t(L10nKey.settingsBudgetTodaySpend),
+                  role: InkTextRole.titleMedium,
+                  fontWeight: FontWeight.w600,
+                ).flexible,
+              ], spacing: 8),
+              SettingsStatusIndicator(
+                label: spendBadgeLabel,
+                tone: isUnlimited || !warn
+                    ? SettingsStatusTone.ok
+                    : SettingsStatusTone.error,
+                tabularFigures: true,
+              ),
+            ],
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            center: true,
           ),
-      ], spacing: 12),
+          if (!isUnlimited)
+            FolioProgressBar(
+              progress: ratio,
+              height: 6,
+              color: warn ? theme.statusErr : theme.accentBrass,
+              reduceMotionOverride: reduceMotionOverride,
+            ),
+        ], spacing: 12),
+      ),
     );
   }
 }

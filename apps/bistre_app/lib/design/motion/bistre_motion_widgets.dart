@@ -6,6 +6,7 @@ import '../overlays/hover_hint.dart';
 import '../overlays/popover_placement.dart';
 import '../theme/bistre_theme.dart';
 
+export '../overlays/bistre_bottom_sheet.dart';
 export '../overlays/bistre_modal_dialog.dart';
 export 'folio_activity_indicators.dart';
 export 'folio_toast_banner.dart';
@@ -20,6 +21,7 @@ class FolioFadeSlide extends StatefulWidget {
     required this.child,
     this.beginOffset = const Offset(0, 0.035),
     this.beginScale = 1.0,
+    this.scaleAlignment = Alignment.center,
     this.fade = false,
     this.duration,
     this.delay = Duration.zero,
@@ -32,6 +34,7 @@ class FolioFadeSlide extends StatefulWidget {
 
   /// Pop-in pills (toasts, Jump to latest) also grow from this scale (DESIGN §6: 0.90).
   final double beginScale;
+  final AlignmentGeometry scaleAlignment;
   final bool fade, reduceMotionOverride;
   final Duration? duration;
   final Duration delay;
@@ -133,7 +136,11 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
     final dir = Directionality.maybeOf(context);
     Widget layer = widget.child;
     if (widget.beginScale != 1.0) {
-      layer = ScaleTransition(scale: _scale, child: layer);
+      layer = ScaleTransition(
+        scale: _scale,
+        alignment: widget.scaleAlignment.resolve(dir),
+        child: layer,
+      );
     }
     if (widget.beginOffset != Offset.zero) {
       layer = SlideTransition(
@@ -292,16 +299,23 @@ class FolioModalBackdrop extends StatefulWidget {
     required this.child,
     this.reduceMotionOverride = false,
     this.alignment = AlignmentDirectional.center,
+    this.scaleAlignment = Alignment.center,
+    this.visible = true,
+    this.onExitComplete,
     this.duration,
     this.slideBeginOffset,
     this.debugLabel = 'modal',
     this.registerInPopoverRegistry = false,
+    this.safeAreaBottom = true,
   });
 
-  final VoidCallback? onDismiss;
+  final VoidCallback? onDismiss, onExitComplete;
   final Widget child;
-  final bool reduceMotionOverride, registerInPopoverRegistry;
-  final AlignmentGeometry alignment;
+  final bool reduceMotionOverride,
+      registerInPopoverRegistry,
+      visible,
+      safeAreaBottom;
+  final AlignmentGeometry alignment, scaleAlignment;
   final Duration? duration;
   final Offset? slideBeginOffset;
   final String debugLabel;
@@ -317,7 +331,18 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
   CurvedAnimation? _routeFade;
   Animation<double>? _boundRouteAnim;
   bool _standaloneStarted = false;
+  bool _exitNotified = false;
   late final int _overlayDepth;
+
+  void _onControllerStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed &&
+        !widget.visible &&
+        !_exitNotified &&
+        mounted) {
+      _exitNotified = true;
+      widget.onExitComplete?.call();
+    }
+  }
 
   @override
   void initState() {
@@ -367,28 +392,49 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
     final ctrl = _controller ??= AnimationController(
       vsync: this,
       duration: dur == Duration.zero ? BistreMotion.arriving : dur,
-    );
+      reverseDuration: BistreMotion.leaving,
+    )..addStatusListener(_onControllerStatus);
     _standaloneFade ??= CurvedAnimation(
       parent: ctrl,
       curve: BistreMotion.easeOut,
+      reverseCurve: BistreMotion.easeIn,
     );
     if (dur == Duration.zero) {
       if (ctrl.isAnimating) ctrl.stop();
-      ctrl.value = 1.0;
+      ctrl.value = widget.visible ? 1.0 : 0.0;
       _standaloneStarted = true;
+      if (widget.visible) {
+        _exitNotified = false;
+      } else if (!_exitNotified) {
+        _exitNotified = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !widget.visible) widget.onExitComplete?.call();
+        });
+      }
       return;
     }
-    if (_standaloneStarted) return;
-    _standaloneStarted = true;
     ctrl.duration = dur;
-    ctrl.forward().ignore();
+    if (!widget.visible) {
+      if (ctrl.status != AnimationStatus.reverse &&
+          ctrl.status != AnimationStatus.dismissed) {
+        ctrl.reverse().ignore();
+      }
+      return;
+    }
+    _exitNotified = false;
+    if (!_standaloneStarted || ctrl.status == AnimationStatus.reverse) {
+      _standaloneStarted = true;
+      ctrl.forward().ignore();
+    }
   }
 
   @override
   void dispose() {
     _routeFade?.dispose();
     _standaloneFade?.dispose();
-    _controller?.dispose();
+    _controller
+      ?..removeStatusListener(_onControllerStatus)
+      ..dispose();
     HoverHint.endOverlay();
     super.dispose();
   }
@@ -405,6 +451,8 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
         ? kAlwaysCompleteAnimation
         : (_routeFade ?? _standaloneFade ?? kAlwaysCompleteAnimation);
     final slideBegin = widget.slideBeginOffset;
+    final resolvedScaleAlign = widget.scaleAlignment.resolve(dir);
+    final defaultDySign = resolvedScaleAlign.y < 0 ? -0.018 : 0.018;
     final motionChild = FadeTransition(
       opacity: progress,
       alwaysIncludeSemantics: true,
@@ -422,12 +470,12 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
               child: widget.child,
               builder: (_, child) {
                 final t = progress.value;
-                final s = 0.96 + 0.04 * t;
-                final dy = 0.02 * (1.0 - t);
+                final s = 0.97 + 0.03 * t;
+                final dy = defaultDySign * (1.0 - t);
                 return FractionalTranslation(
                   translation: Offset(0, dy),
                   child: Transform(
-                    alignment: Alignment.center,
+                    alignment: resolvedScaleAlign,
                     transform: s == 1.0
                         ? Matrix4.identity()
                         : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
@@ -437,35 +485,39 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
               },
             ),
     );
-    return modalRouteSemantics(
-      child: BistreOverlayFocusTrap(
-        debugLabel: widget.debugLabel,
-        registerInPopoverRegistry: widget.registerInPopoverRegistry,
-        onDismiss: widget.onDismiss,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            overlayDismissBackdrop(
-              context,
-              onDismiss: widget.onDismiss,
-              child: AnimatedBuilder(
-                animation: progress,
-                builder: (context, _) => ColoredBox(
-                  color: theme.scrim.withValues(
-                    alpha: theme.scrim.a * progress.value,
+    return IgnorePointer(
+      ignoring: !widget.visible,
+      child: modalRouteSemantics(
+        child: BistreOverlayFocusTrap(
+          debugLabel: widget.debugLabel,
+          registerInPopoverRegistry: widget.registerInPopoverRegistry,
+          onDismiss: widget.visible ? widget.onDismiss : null,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              overlayDismissBackdrop(
+                context,
+                onDismiss: widget.visible ? widget.onDismiss : null,
+                child: AnimatedBuilder(
+                  animation: progress,
+                  builder: (context, _) => ColoredBox(
+                    color: theme.scrim.withValues(
+                      alpha: theme.scrim.a * progress.value,
+                    ),
                   ),
                 ),
               ),
-            ),
-            HoverHint.overlayScope(
-              depth: _overlayDepth,
-              child: BistreSafeArea(
-                includeKeyboard: true,
-                child: RepaintBoundary(child: motionChild)
-                    .align(widget.alignment),
+              HoverHint.overlayScope(
+                depth: _overlayDepth,
+                child: BistreSafeArea(
+                  bottom: widget.safeAreaBottom,
+                  includeKeyboard: widget.safeAreaBottom,
+                  child: RepaintBoundary(child: motionChild)
+                      .align(widget.alignment),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

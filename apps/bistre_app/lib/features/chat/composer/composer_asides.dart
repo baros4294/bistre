@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
@@ -305,22 +306,31 @@ class _SideAnswerCard extends StatelessWidget {
       const SizedBox(height: BistreSpacing.s8),
       if (compact) liveAnswer else liveAnswer.flexible,
     ]);
-    return bistrePanel(
-      theme.bgElevated,
-      radius: BistreRadius.card,
-      border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
-      padding: BistreSpacing.steb(
-        BistreSpacing.s12,
-        compact ? 4 : 8,
-        6,
-        compact ? 4 : 10,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.bgElevated,
+        border: theme.reducedEffects
+            ? Border.all(color: theme.borderControl)
+            : BorderDirectional(
+                start: BorderSide(color: theme.accentBrass, width: 2.5),
+                top: BorderSide(color: theme.borderHairline),
+                bottom: BorderSide(color: theme.borderHairline),
+              ),
       ),
-      child: compact
-          ? ScrollEdgeFade.singleChild(
-              fadeColor: theme.bgElevated,
-              child: content,
-            )
-          : content,
+      child:
+          BistreSpacing.steb(
+            BistreSpacing.s12,
+            compact ? 4 : 8,
+            6,
+            compact ? 4 : 10,
+          ).pad(
+            compact
+                ? ScrollEdgeFade.singleChild(
+                    fadeColor: theme.bgElevated,
+                    child: content,
+                  )
+                : content,
+          ),
     ).constrain(maxHeight: viewportCap);
   }
 }
@@ -329,11 +339,14 @@ class _SideAnswerCard extends StatelessWidget {
 Widget buildComposerAttachments(BuildContext context, FolioController ctrl) {
   final theme = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
   final maxW = (MediaQuery.sizeOf(context).width - 48).clamp(140.0, 268.0);
+  final all = ctrl.attachments;
+  final visible = all.take(4).toList(growable: false);
+  final overflow = all.length - visible.length;
   return bistreColumn([
     BistreSpacing.steb(12, 8, 12, 7).pad(
       bistreWrap(
         [
-          for (final att in ctrl.attachments)
+          for (final att in visible)
             FolioFadeSlide(
               key: ValueKey<String>('composer_att_${att.id}'),
               beginOffset: const Offset(0, 0.12),
@@ -347,9 +360,33 @@ Widget buildComposerAttachments(BuildContext context, FolioController ctrl) {
                 att,
               ).constrain(maxWidth: maxW),
             ),
+          if (overflow > 0)
+            PressableArea(
+              key: const Key('composer_att_overflow'),
+              label: l10n.t(L10nKey.viewerMoreAttachments, {'count': overflow}),
+              borderRadius: BistreRadius.chip,
+              onPressed: () => ctrl.threadTransferController
+                  .openAttachmentPreview(all[4], siblings: all),
+              child: bistrePanel(
+                theme.bgSurface,
+                radius: BistreRadius.chip,
+                border: theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline,
+                padding: BistreSpacing.steb(8, 5, 8, 5),
+                child: InkText.caption(
+                  l10n.t(L10nKey.viewerMoreAttachments, {'count': overflow}),
+                  color: theme.inkSecondary,
+                  fontWeight: FontWeight.w500,
+                  singleLine: true,
+                  tabularFigures: true,
+                ),
+              ),
+            ),
         ],
         spacing: 6,
         runSpacing: 6,
+        center: true,
       ),
     ),
     const FolioDivider(),
@@ -357,8 +394,8 @@ Widget buildComposerAttachments(BuildContext context, FolioController ctrl) {
 }
 
 /// Editorial removable attachment chip shown above the composer text input.
-/// Pairs a tonal file-type icon medallion, middle-ellipsized filename, tabular
-/// file-size metadata, crisp 1 px hairline border, and a quiet remove control.
+/// Pairs a micro-thumbnail (for local images) or file-type glyph, middle-ellipsized
+/// filename, hairline-separated tabular size metadata, and a quiet remove control.
 Widget buildComposerAttachmentChip(
   BistreThemeData theme,
   BistreLocalizationController l10n,
@@ -367,49 +404,70 @@ Widget buildComposerAttachmentChip(
 ) {
   final icon = attachmentIconFor(att.mimeType, att.name);
   final sizeText = att.sizeBytes > 0 ? l10n.fileSize(att.sizeBytes) : '';
+  final showThumb =
+      att.isImage && att.path.isNotEmpty && att.mimeType != 'image/svg+xml';
+  final leading = showThumb
+      ? ClipRRect(
+          borderRadius: const BorderRadius.all(Radius.circular(3)),
+          child: SizedBox.square(
+            dimension: 18,
+            child: Image(
+              image: ResizeImage(
+                FileImage(File(att.path)),
+                width: 54,
+                height: 54,
+                policy: ResizeImagePolicy.fit,
+              ),
+              fit: BoxFit.cover,
+              excludeFromSemantics: true,
+              frameBuilder: (_, child, frame, wasSync) =>
+                  wasSync || frame != null
+                  ? child
+                  : icon.glyph(13, theme.accentBrass),
+              errorBuilder: (_, _, _) => icon.glyph(13, theme.accentBrass),
+            ),
+          ),
+        )
+      : icon.glyph(13, theme.accentBrass);
   return bistrePanel(
     theme.bgSurface,
-    radius: BistreRadius.control,
-    border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
-    padding: BistreSpacing.steb(4, 3, 4, 3),
+    radius: BistreRadius.chip,
+    border: theme.reducedEffects ? theme.borderControl : null,
+    padding: BistreSpacing.steb(6, 3, 4, 3),
     child: bistreRow([
       TapTargetExpander(
         minSize: minTapTarget,
         child: PressableArea(
           label: att.name,
           borderRadius: BistreRadius.chip,
-          onPressed: () =>
-              ctrl.threadTransferController.openAttachmentPreview(att),
-          child: BistreSpacing.steb(4, 2, 4, 2).pad(
+          onPressed: () => ctrl.threadTransferController.openAttachmentPreview(
+            att,
+            siblings: ctrl.attachments,
+          ),
+          child: BistreSpacing.steb(2, 2, 4, 2).pad(
             bistreRow([
-              bistrePanel(
-                theme.bgElevated,
-                radius: BistreRadius.tiny,
-                border: theme.reducedEffects
-                    ? theme.borderControl
-                    : theme.borderHairline,
-                padding: const EdgeInsetsDirectional.all(4),
-                child: icon.glyph(11, theme.accentBrass),
-              ),
-              bistreColumn(
-                [
-                  InkText.caption(
-                    middleEllipsis(att.name, max: 24),
-                    color: theme.inkPrimary,
-                    fontWeight: FontWeight.w500,
-                    singleLine: true,
-                  ),
-                  if (sizeText.isNotEmpty)
-                    InkText.caption(
-                      sizeText,
-                      color: theme.inkMuted,
-                      singleLine: true,
-                      tabularFigures: true,
-                    ),
-                ],
-                spacing: 0,
-                start: true,
+              leading,
+              InkText.caption(
+                middleEllipsis(att.name, max: 24),
+                color: theme.inkPrimary,
+                fontWeight: FontWeight.w500,
+                singleLine: true,
               ).flexible,
+              if (sizeText.isNotEmpty) ...[
+                Container(
+                  width: 1,
+                  height: 11,
+                  color: theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.borderHairline,
+                ),
+                InkText.caption(
+                  sizeText,
+                  color: theme.inkMuted,
+                  singleLine: true,
+                  tabularFigures: true,
+                ),
+              ],
             ], spacing: 6),
           ),
         ).constrain(minWidth: 24, minHeight: 24),

@@ -20,6 +20,10 @@ Color dualFocusHaloColor(BistreThemeData theme) {
       : theme.bgCanvas;
 }
 
+/// Resolves the WCAG 2.2 AA Focus Appearance ring color (`accentWax`, or `borderControl` in High Contrast).
+Color focusRingColor(BistreThemeData theme) =>
+    theme.reducedEffects ? theme.borderControl : theme.accentWax;
+
 /// Pure-Widgets dual-color focus ring (`BoxShadow` spread rings, zero `saveLayer`, W3C C40 / G195).
 List<BoxShadow> dualFocusRingShadows(
   BistreThemeData theme, {
@@ -27,7 +31,7 @@ List<BoxShadow> dualFocusRingShadows(
 }) => <BoxShadow>[
   ...baseShadows,
   BoxShadow(
-    color: theme.accentBrass,
+    color: focusRingColor(theme),
     spreadRadius: kDualFocusInnerWidth + kDualFocusOuterWidth,
   ),
   BoxShadow(
@@ -35,6 +39,20 @@ List<BoxShadow> dualFocusRingShadows(
     spreadRadius: kDualFocusInnerWidth,
   ),
 ];
+
+/// Subtle engraved bottom lip bevel for shortcut keycaps (empty in `reducedEffects` / High Contrast).
+List<BoxShadow> keycapBevelShadows(
+  BistreThemeData theme, {
+  bool highlighted = false,
+}) {
+  if (theme.reducedEffects) return const <BoxShadow>[];
+  final lipColor = highlighted
+      ? theme.accentWax.withValues(alpha: theme.isDark ? 0.50 : 0.30)
+      : (theme.isDark ? theme.scrim : theme.inkPrimary).withValues(
+          alpha: theme.isDark ? 0.48 : 0.12,
+        );
+  return <BoxShadow>[BoxShadow(color: lipColor, offset: const Offset(0, 1.0))];
+}
 
 /// Multi-layer warm ambient elevation for the composer dock and anchored popovers.
 /// Returns empty in `reducedEffects` / High Contrast mode (zero shadows).

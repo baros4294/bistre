@@ -150,7 +150,8 @@ impl<R: Read + Seek> MiniZipArchive<R> {
     }
 
     /// Reads up to `max_bytes` of uncompressed data from entry `index`.
-    /// Verifies CRC32 when the entire entry is read within `max_bytes`.
+    /// Verifies exact uncompressed size and CRC32 when the entire entry fits within `max_bytes`,
+    /// and rejects stored size mismatches or streams exceeding their declared uncompressed size.
     pub fn read_entry_bounded(&mut self, index: usize, max_bytes: usize) -> io::Result<Vec<u8>> {
         let entry = self
             .entries
@@ -171,27 +172,38 @@ impl<R: Read + Seek> MiniZipArchive<R> {
         self.reader.seek(SeekFrom::Current(skip))?;
 
         let cap = u64::try_from(max_bytes).unwrap_or(u64::MAX);
+        let probe_cap = cap.saturating_add(1);
         let mut out = Vec::new();
         let compressed = (&mut self.reader).take(entry.comp_size);
         match entry.method {
             METHOD_STORED => {
-                compressed.take(cap).read_to_end(&mut out)?;
+                if entry.comp_size != entry.uncomp_size {
+                    return Err(bad_data("zip_stored_size_mismatch"));
+                }
+                compressed.take(probe_cap).read_to_end(&mut out)?;
             }
             METHOD_DEFLATED => {
                 DeflateDecoder::new(compressed)
-                    .take(cap)
+                    .take(probe_cap)
                     .read_to_end(&mut out)?;
             }
             _ => return Err(bad_data("zip_unsupported_method")),
         }
-        let full_read = u64::try_from(out.len()).unwrap_or(u64::MAX) == entry.uncomp_size
-            && out.len() < max_bytes;
-        if full_read {
-            let mut crc = Crc::new();
-            crc.update(&out);
-            if crc.sum() != entry.crc32 {
-                return Err(bad_data("zip_crc_mismatch"));
+        if out.len() > max_bytes {
+            if entry.uncomp_size <= cap {
+                return Err(bad_data("zip_size_mismatch"));
             }
+            out.truncate(max_bytes);
+            return Ok(out);
+        }
+        let actual_len = u64::try_from(out.len()).map_err(|_| bad_data("zip_size_overflow"))?;
+        if actual_len != entry.uncomp_size {
+            return Err(bad_data("zip_size_mismatch"));
+        }
+        let mut crc = Crc::new();
+        crc.update(&out);
+        if crc.sum() != entry.crc32 {
+            return Err(bad_data("zip_crc_mismatch"));
         }
         Ok(out)
     }
@@ -631,5 +643,157 @@ mod tests {
         assert!(mk("/etc/passwd").enclosed_name().is_none());
         assert!(mk("C:\\win\\file").enclosed_name().is_none());
         assert!(mk("a\0b").enclosed_name().is_none());
+    }
+
+    fn build_single_zip(name: &str, data: &[u8], deflate: bool) -> io::Result<Vec<u8>> {
+        let mut buf = Vec::new();
+        let mut zw = MiniZipWriter::new(Cursor::new(&mut buf));
+        zw.start_file(name, deflate)?;
+        zw.write_all(data)?;
+        zw.finish()?;
+        Ok(buf)
+    }
+
+    fn patch_first_cdh(
+        buf: &mut [u8],
+        crc32: Option<u32>,
+        comp_size: Option<u32>,
+        uncomp_size: Option<u32>,
+    ) -> Result<(), &'static str> {
+        let sig = SIG_CDH.to_le_bytes();
+        let off = buf.windows(4).position(|w| w == sig).ok_or("cdh_missing")?;
+        if let Some(v) = crc32 {
+            write_u32_le(buf, off + 16, v);
+        }
+        if let Some(v) = comp_size {
+            write_u32_le(buf, off + 20, v);
+        }
+        if let Some(v) = uncomp_size {
+            write_u32_le(buf, off + 24, v);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_stored_size_mismatch_and_truncated_stored_entry() -> TestResult {
+        let base = build_single_zip("a.txt", b"hello stored world", false)?;
+
+        let mut bad_comp = base.clone();
+        patch_first_cdh(&mut bad_comp, None, Some(17), None)?;
+        let mut ar = MiniZipArchive::new(Cursor::new(&bad_comp))?;
+        assert!(ar.read_by_name_bounded("a.txt", 64).is_err());
+        assert!(ar.read_by_name_bounded("a.txt", 5).is_err());
+
+        let mut truncated = base;
+        patch_first_cdh(&mut truncated, None, Some(512), Some(512))?;
+        let mut ar_trunc = MiniZipArchive::new(Cursor::new(&truncated))?;
+        assert!(ar_trunc.read_by_name_bounded("a.txt", 1024).is_err());
+        let avail = truncated.len().saturating_sub(35);
+        assert!(ar_trunc.read_by_name_bounded("a.txt", avail).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn enforces_crc32_at_exact_max_bytes_for_stored_and_deflated() -> TestResult {
+        let s_payload = b"exact-len-12";
+        let d_payload = b"deflated-exact-length-payload!";
+        let mut s_zip = build_single_zip("s.txt", s_payload, false)?;
+        let mut d_zip = build_single_zip("d.txt", d_payload, true)?;
+
+        let mut s_ar = MiniZipArchive::new(Cursor::new(&s_zip))?;
+        assert_eq!(
+            s_ar.read_by_name_bounded("s.txt", s_payload.len())?,
+            s_payload
+        );
+        let mut d_ar = MiniZipArchive::new(Cursor::new(&d_zip))?;
+        assert_eq!(
+            d_ar.read_by_name_bounded("d.txt", d_payload.len())?,
+            d_payload
+        );
+
+        let s_crc = s_ar.entry_meta(0).ok_or("missing s")?.crc32;
+        let d_crc = d_ar.entry_meta(0).ok_or("missing d")?.crc32;
+        patch_first_cdh(&mut s_zip, Some(s_crc ^ 1), None, None)?;
+        patch_first_cdh(&mut d_zip, Some(d_crc ^ 1), None, None)?;
+
+        let mut s_bad = MiniZipArchive::new(Cursor::new(&s_zip))?;
+        assert!(
+            s_bad
+                .read_by_name_bounded("s.txt", s_payload.len())
+                .is_err()
+        );
+        let mut d_bad = MiniZipArchive::new(Cursor::new(&d_zip))?;
+        assert!(
+            d_bad
+                .read_by_name_bounded("d.txt", d_payload.len())
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_deflated_size_mismatch_and_stream_exceeding_uncomp_size() -> TestResult {
+        let payload = b"deflated payload of 32 bytes!!!!";
+        let base = build_single_zip("d.txt", payload, true)?;
+
+        let mut declared_larger = base.clone();
+        patch_first_cdh(&mut declared_larger, None, None, Some(64))?;
+        let mut ar_larger = MiniZipArchive::new(Cursor::new(&declared_larger))?;
+        assert!(ar_larger.read_by_name_bounded("d.txt", 128).is_err());
+        assert!(
+            ar_larger
+                .read_by_name_bounded("d.txt", payload.len())
+                .is_err()
+        );
+
+        let mut declared_smaller = base.clone();
+        patch_first_cdh(&mut declared_smaller, None, None, Some(16))?;
+        let mut ar_smaller = MiniZipArchive::new(Cursor::new(&declared_smaller))?;
+        assert!(ar_smaller.read_by_name_bounded("d.txt", 16).is_err());
+        assert!(ar_smaller.read_by_name_bounded("d.txt", 20).is_err());
+        assert!(ar_smaller.read_by_name_bounded("d.txt", 64).is_err());
+
+        let mut trunc_comp = base;
+        patch_first_cdh(&mut trunc_comp, None, Some(2), None)?;
+        let mut ar_trunc = MiniZipArchive::new(Cursor::new(&trunc_comp))?;
+        assert!(ar_trunc.read_by_name_bounded("d.txt", 64).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn allows_valid_capped_prefix_reads_and_edge_cases() -> TestResult {
+        let s_payload = b"0123456789abcdef";
+        let d_payload = b"repeated prefix test repeated prefix test";
+        let mut s_zip = build_single_zip("s.txt", s_payload, false)?;
+        let d_zip = build_single_zip("d.txt", d_payload, true)?;
+
+        let mut s_ar = MiniZipArchive::new(Cursor::new(&s_zip))?;
+        assert_eq!(s_ar.read_by_name_bounded("s.txt", 8)?, b"01234567");
+        assert_eq!(s_ar.read_by_name_bounded("s.txt", 0)?, b"");
+        assert_eq!(s_ar.read_by_name_bounded("s.txt", usize::MAX)?, s_payload);
+
+        let mut d_ar = MiniZipArchive::new(Cursor::new(&d_zip))?;
+        assert_eq!(d_ar.read_by_name_bounded("d.txt", 10)?, b"repeated p");
+        assert_eq!(d_ar.read_by_name_bounded("d.txt", 0)?, b"");
+        assert_eq!(d_ar.read_by_name_bounded("d.txt", usize::MAX)?, d_payload);
+
+        let s_crc = s_ar.entry_meta(0).ok_or("missing s")?.crc32;
+        patch_first_cdh(&mut s_zip, Some(s_crc ^ 1), None, None)?;
+        let mut s_bad = MiniZipArchive::new(Cursor::new(&s_zip))?;
+        assert!(s_bad.read_by_name_bounded("s.txt", usize::MAX).is_err());
+
+        let mut empty_stored = build_single_zip("e.txt", b"", false)?;
+        let empty_deflated = build_single_zip("ed.txt", b"", true)?;
+        let mut empty_stored_ar = MiniZipArchive::new(Cursor::new(&empty_stored))?;
+        assert_eq!(empty_stored_ar.read_by_name_bounded("e.txt", 0)?, b"");
+        assert_eq!(empty_stored_ar.read_by_name_bounded("e.txt", 16)?, b"");
+        let mut empty_deflated_ar = MiniZipArchive::new(Cursor::new(&empty_deflated))?;
+        assert_eq!(empty_deflated_ar.read_by_name_bounded("ed.txt", 0)?, b"");
+        assert_eq!(empty_deflated_ar.read_by_name_bounded("ed.txt", 16)?, b"");
+
+        patch_first_cdh(&mut empty_stored, Some(1), None, None)?;
+        let mut empty_stored_bad = MiniZipArchive::new(Cursor::new(&empty_stored))?;
+        assert!(empty_stored_bad.read_by_name_bounded("e.txt", 0).is_err());
+        Ok(())
     }
 }

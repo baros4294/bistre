@@ -1,34 +1,32 @@
 /// Deterministic 60 fps end-to-end showcase captures for:
-/// - `docs/assets/bistre-demo-60fps.webp` (Desktop Full HD `1920x1080` with animated cursor)
-/// - `docs/assets/bistre-demo-mobile-60fps.webp` (Mobile portrait `588x1266` with thumb tracking)
+/// - `docs/assets/bistre-demo-60fps.mp4` (desktop 1920x1080, 1.5x DPR)
+/// - `docs/assets/bistre-demo-mobile-60fps.mp4` (mobile 1080x2340, 3.0x DPR)
+/// - `docs/assets/bistre-demo-desktop.png` and `docs/assets/bistre-demo-mobile.png`
 ///
 /// Regenerate cleanly from the repository root with:
-///   just demo-webp
+///   just demo-mp4
 /// Or manually:
 ///   cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub test/demo_capture.dart
-///   python3 tools/assemble_demo_webp.py
-///   python3 tools/assemble_demo_webp.py \
-///     --frames-dir apps/bistre_app/build/demo_mobile_frames \
-///     --output docs/assets/bistre-demo-mobile-60fps.webp \
-///     --width 588 --height 1266
+///   python3 tools/assemble_demo_mp4.py --all
 library;
 
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
-import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/main.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'gallery_sheets.dart' show seedMultiKeyProvider;
+import 'support/demo_pointer_overlay.dart';
 import 'support/gallery_harness.dart';
 import 'support/gallery_scenes.dart';
 import 'support/shell_harness.dart' show configureTestView;
@@ -36,15 +34,18 @@ import 'support/shell_harness.dart' show configureTestView;
 const Size _kDesktopPhysicalSize = Size(1920, 1080);
 const double _kDesktopDevicePixelRatio = 1.5;
 
-const Size _kMobilePhysicalSize = Size(588, 1266);
-const double _kMobileDevicePixelRatio = 1.5;
+const Size _kMobilePhysicalSize = Size(1080, 2340);
+const double _kMobileDevicePixelRatio = 3.0;
 
 const Duration _kFrameStep = Duration(milliseconds: 16);
 
 void main() {
-  setUpAll(loadBundledFonts);
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await loadBundledFonts();
+  });
 
-  testWidgets('demo: deterministic 60 fps end-to-end Bistre desktop showcase', (
+  testWidgets('demo: deterministic 60 fps end-to-end Bistre showcase', (
     tester,
   ) async {
     resetGalleryView(tester);
@@ -57,36 +58,32 @@ void main() {
     );
     l10n.setLocale('en');
 
-    final pointer = _DemoPointerController(
-      style: _PointerStyle.desktop,
-      initialPosition: const Offset(680, 420),
+    final pointer = DemoPointerController(
+      initialPosition: const Offset(760, 460),
     );
     final recorder = _DemoRecorder(
       tester: tester,
       boundaryKey: GlobalKey(),
-      outDir: Directory('build/demo_frames'),
-      pixelRatio: _kDesktopDevicePixelRatio,
-      writeDisk: Platform.environment['BISTRE_CAPTURE_DEMO'] == '1',
       pointer: pointer,
+      outDir: Directory('build/demo_frames'),
+      devicePixelRatio: _kDesktopDevicePixelRatio,
+      writeDisk: Platform.environment['BISTRE_CAPTURE_DEMO'] == '1',
     );
     recorder.prepareOutputDir();
 
     await tester.pumpWidget(
       RepaintBoundary(
         key: recorder.boundaryKey,
-        child: Stack(
-          fit: StackFit.expand,
-          textDirection: TextDirection.ltr,
-          children: <Widget>[
-            BistreApp(l10nController: l10n, folioController: ctrl),
-            _DemoPointerOverlay(controller: pointer),
-          ],
+        child: DemoPointerOverlay(
+          controller: pointer,
+          devicePixelRatio: _kDesktopDevicePixelRatio,
+          child: BistreApp(l10nController: l10n, folioController: ctrl),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    await _recordDesktopShowcase(tester, ctrl, gw, recorder, pointer);
+    await _recordDesktopShowcase(tester, ctrl, gw, l10n, recorder, pointer);
 
     expect(tester.takeException(), isNull);
     expect(recorder.frameCount, greaterThan(400));
@@ -99,11 +96,9 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('demo: deterministic 60 fps portrait mobile Bistre showcase', (
+  testWidgets('demo: deterministic 60 fps mobile Bistre showcase', (
     tester,
   ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     resetGalleryView(tester);
     configureTestView(tester, _kMobilePhysicalSize, registerTearDown: false);
     tester.view.devicePixelRatio = _kMobileDevicePixelRatio;
@@ -114,40 +109,35 @@ void main() {
     );
     l10n.setLocale('en');
 
-    final pointer = _DemoPointerController(
-      style: _PointerStyle.touch,
-      initialPosition: const Offset(270, 620),
-      initialVisible: false,
+    final pointer = DemoPointerController(
+      initialPosition: const Offset(180, 560),
     );
     final recorder = _DemoRecorder(
       tester: tester,
       boundaryKey: GlobalKey(),
-      outDir: Directory('build/demo_mobile_frames'),
-      pixelRatio: _kMobileDevicePixelRatio,
-      writeDisk: Platform.environment['BISTRE_CAPTURE_DEMO'] == '1',
       pointer: pointer,
+      outDir: Directory('build/demo_frames_mobile'),
+      devicePixelRatio: _kMobileDevicePixelRatio,
+      writeDisk: Platform.environment['BISTRE_CAPTURE_DEMO'] == '1',
     );
     recorder.prepareOutputDir();
 
     await tester.pumpWidget(
       RepaintBoundary(
         key: recorder.boundaryKey,
-        child: Stack(
-          fit: StackFit.expand,
-          textDirection: TextDirection.ltr,
-          children: <Widget>[
-            BistreApp(l10nController: l10n, folioController: ctrl),
-            _DemoPointerOverlay(controller: pointer),
-          ],
+        child: DemoTouchOverlay(
+          controller: pointer,
+          devicePixelRatio: _kMobileDevicePixelRatio,
+          child: BistreApp(l10nController: l10n, folioController: ctrl),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    await _recordMobileShowcase(tester, ctrl, gw, recorder, pointer);
+    await _recordMobileShowcase(tester, ctrl, gw, l10n, recorder, pointer);
 
     expect(tester.takeException(), isNull);
-    expect(recorder.frameCount, greaterThan(350));
+    expect(recorder.frameCount, greaterThan(400));
 
     pointer.dispose();
     ctrl.dispose();
@@ -250,11 +240,10 @@ Future<void> _recordDesktopShowcase(
   WidgetTester tester,
   FolioController ctrl,
   GalleryGateway gw,
+  BistreLocalizationController l10n,
   _DemoRecorder rec,
-  _DemoPointerController ptr,
+  DemoPointerController ptr,
 ) async {
-  const restPos = Offset(680, 420);
-
   // Beat 1: Clean Home / Editorial Welcome centerpiece in Warm Sepia.
   await ctrl.threadController.createNewFolio();
   await tester.pumpAndSettle();
@@ -265,8 +254,8 @@ Future<void> _recordDesktopShowcase(
     of: find.byType(FolioComposer),
     matching: find.byType(EditableText),
   );
-  await _cursorTapFinder(tester, rec, ptr, composerField);
-  await rec.animate(10);
+  await _glideAndTap(tester, rec, ptr, composerField, fadeIn: true);
+  await rec.animate(6);
   await _typeGradually(
     tester,
     rec,
@@ -277,168 +266,177 @@ Future<void> _recordDesktopShowcase(
   await rec.hold(44);
   await tester.enterText(composerField, '');
   FocusManager.instance.primaryFocus?.unfocus();
-  await rec.animate(10);
+  await rec.animate(8);
 
   // Beat 3: Sidebar thread switch + Thought VSYNC disclosure + Shared Todo Ledger + @ mentions.
-  await _cursorTapFinder(
-    tester,
-    rec,
-    ptr,
-    find.text('Refactor SQLite WAL actor').first,
-  );
-  await rec.animate(14);
+  await _glideAndTap(tester, rec, ptr, find.text('Refactor SQLite WAL actor'));
+  await rec.animate(12);
   await ctrl.refreshTodos();
   await ctrl.libraryController.ensureLibraryLoaded();
-  await rec.animate(10);
+  await rec.animate(8);
   await rec.hold(48);
 
   // Expand and collapse the VSYNC Thought 2s disclosure row.
   final thoughtToggle = find.textContaining('Thought');
   if (thoughtToggle.evaluate().isNotEmpty) {
-    await _cursorTapFinder(tester, rec, ptr, thoughtToggle.first);
-    await rec.animate(16);
+    await _glideAndTap(tester, rec, ptr, thoughtToggle);
+    await rec.animate(12);
     await rec.hold(84);
-    await _cursorTapFinder(tester, rec, ptr, thoughtToggle.first);
-    await rec.animate(14);
+    await _glideAndTap(tester, rec, ptr, thoughtToggle);
+    await rec.animate(10);
   }
 
   // Expand and collapse the Shared Todo Ledger.
   final todoToggle = find.byKey(const Key('shared_todo_ledger_toggle'));
   if (todoToggle.evaluate().isNotEmpty) {
-    await _cursorTapFinder(tester, rec, ptr, todoToggle);
-    await rec.animate(16);
+    await _glideAndTap(tester, rec, ptr, todoToggle);
+    await rec.animate(12);
     await rec.hold(84);
-    await _cursorTapFinder(tester, rec, ptr, todoToggle);
-    await rec.animate(14);
+    await _glideAndTap(tester, rec, ptr, todoToggle);
+    await rec.animate(10);
   }
 
   // Live @ context mention popup above the docked composer.
-  await _cursorTapFinder(tester, rec, ptr, composerField);
+  await _glideAndTap(tester, rec, ptr, composerField);
   await tester.enterText(composerField, '@');
-  await rec.animate(14);
+  await rec.animate(12);
   await rec.hold(84);
   await tester.enterText(composerField, '');
   FocusManager.instance.primaryFocus?.unfocus();
-  await rec.animate(12);
+  await rec.animate(10);
+
+  // Park cursor quietly in the right margin during live token streaming.
+  await _glidePointer(rec, ptr, const Offset(1120, 420), steps: 8);
 
   // Beat 4: Live streaming reply (Thinking + Tool timeline + 60 fps token stream).
-  await _movePointerTo(rec, ptr, const Offset(860, 440), steps: 14);
   await _recordLiveStreamingBeat(tester, gw, rec);
 
   // Beat 5: Sidebar switch to Rich Technical Artifacts (LaTeX, GFM Table, Mermaid).
-  await _cursorTapFinder(
+  await _glideAndTap(
     tester,
     rec,
     ptr,
-    find.text('Architecture & Benchmark Report').first,
+    find.text('Architecture & Benchmark Report'),
   );
-  await rec.animate(16);
+  await rec.animate(10);
   await _scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 2);
-  await _movePointerTo(rec, ptr, const Offset(760, 380), steps: 10);
   await rec.hold(72);
   await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 36);
   await rec.hold(90);
 
   // Beat 6: Studio Workbench (Work + Files tabs) & full-width Diff Review.
-  await _cursorTapFinder(
-    tester,
-    rec,
-    ptr,
-    find.text('Refactor SQLite WAL actor').first,
-  );
-  await rec.animate(16);
+  await _glideAndTap(tester, rec, ptr, find.text('Refactor SQLite WAL actor'));
+  await rec.animate(10);
 
-  final studioBtn = find.byKey(const ValueKey('chat_header_studio_btn'));
+  final studioBtn = find.byKey(
+    const ValueKey<String>('chat_header_studio_btn'),
+  );
   if (studioBtn.evaluate().isNotEmpty) {
-    await _cursorTapFinder(tester, rec, ptr, studioBtn.first);
+    await _glideAndTap(tester, rec, ptr, studioBtn);
   } else {
     ctrl.openStudioPane();
   }
-  await rec.animate(18);
+  await rec.animate(12);
   await rec.hold(84);
 
-  final filesTab = find.text('Files');
+  final filesTab = find.text(l10n.t(L10nKey.studioTabFiles));
   if (filesTab.evaluate().isNotEmpty) {
-    await _cursorTapFinder(tester, rec, ptr, filesTab.first);
+    await _glideAndTap(tester, rec, ptr, filesTab);
   } else {
     ctrl.setWorkbenchTab(WorkbenchTab.files);
   }
-  await rec.animate(14);
+  await rec.animate(8);
   await rec.hold(84);
 
   // Close Studio completely so Diff Review spans the full reading column.
   if (studioBtn.evaluate().isNotEmpty) {
-    await _cursorTapFinder(tester, rec, ptr, studioBtn.first);
+    await _glideAndTap(tester, rec, ptr, studioBtn);
   } else {
     ctrl.toggleWorkbench();
   }
-  await rec.animate(16);
+  await rec.animate(10);
 
   // Full-width Diff Review: Diff-Highlight -> Side-by-Side transition.
   ctrl.toggleLatestForkCompare();
-  await rec.animate(14);
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 18);
+  await rec.animate(12);
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 12);
   await rec.hold(84);
 
   final sideBySide = find.text('Side-by-Side');
   if (sideBySide.evaluate().isNotEmpty) {
-    await _cursorTapFinder(tester, rec, ptr, sideBySide.first);
-    await rec.animate(18);
+    await _glideAndTap(tester, rec, ptr, sideBySide);
+    await rec.animate(10);
     await rec.hold(90);
   }
   ctrl.toggleLatestForkCompare();
-  await rec.animate(14);
+  await rec.animate(8);
 
   // Beat 7: Editorial Settings + clean Warm Sepia -> Warm Dark theme shift.
-  final settingsBtn = find.text('Settings');
+  final settingsBtn = find.text(l10n.t(L10nKey.settingsTitle));
   if (settingsBtn.evaluate().isNotEmpty) {
-    await _movePointerTo(rec, ptr, tester.getCenter(settingsBtn.last));
-    await _animateCursorClick(rec, ptr, () async {
-      ctrl.openSettings(SettingsTab.appearance);
+    final target = tester.getCenter(settingsBtn.first);
+    final dist = (target - ptr.position).distance;
+    await _glidePointer(
+      rec,
+      ptr,
+      target,
+      steps: (dist / 85.0).round().clamp(6, 9),
+    );
+    await _clickEffect(rec, ptr, () async {
+      await tester.tap(settingsBtn.first);
       // Skip the initial opacity=0 frame of FolioFadeSlide so zero blank frames appear.
       await tester.pump(_kFrameStep);
-      await tester.pump(_kFrameStep);
     });
+    await rec.animate(10);
+    final appearanceTab = find.text(l10n.t(L10nKey.settingsTabAppearance));
+    if (appearanceTab.evaluate().isNotEmpty) {
+      await _glideAndTap(tester, rec, ptr, appearanceTab);
+      await rec.animate(8);
+    }
   } else {
     ctrl.openSettings(SettingsTab.appearance);
     await tester.pump(_kFrameStep);
-    await tester.pump(_kFrameStep);
+    await rec.animate(12);
   }
-  await rec.animate(14);
   await rec.hold(84);
 
-  final warmDarkCard = find.text('Warm Dark');
-  if (warmDarkCard.evaluate().isNotEmpty) {
-    await _movePointerTo(rec, ptr, tester.getCenter(warmDarkCard.first));
-    await _animateCursorClick(rec, ptr, () async {
+  final themeTrigger = find.text(
+    l10n.t(L10nKey.settingsAppearancePresetWarmSepia),
+  );
+  if (themeTrigger.evaluate().isNotEmpty) {
+    await _glidePointer(
+      rec,
+      ptr,
+      tester.getCenter(themeTrigger.first),
+      steps: 8,
+    );
+    await _clickEffect(rec, ptr, () async {
       await _switchThemeCleanly(tester, ctrl, 'night');
     });
   } else {
     await _switchThemeCleanly(tester, ctrl, 'night');
   }
-  await rec.animate(14);
   await rec.hold(84);
 
   // Return to live chat in Warm Dark.
-  final backToChat = find.text('Chat');
+  final backToChat = find.text(l10n.t(L10nKey.settingsBackToChat));
   if (backToChat.evaluate().isNotEmpty) {
-    await _cursorTapFinder(tester, rec, ptr, backToChat.first);
+    await _glideAndTap(tester, rec, ptr, backToChat);
   } else {
     ctrl.closeSettings();
   }
-  await rec.animate(16);
+  await rec.animate(10);
   await rec.hold(90);
 
   // Beat 8: Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
   await _switchThemeCleanly(tester, ctrl, 'day');
   final newChatRow = find.text('New chat');
   if (newChatRow.evaluate().isNotEmpty) {
-    await _cursorTapFinder(tester, rec, ptr, newChatRow.first);
+    await _glideAndTap(tester, rec, ptr, newChatRow);
   }
-  await _movePointerTo(rec, ptr, restPos, steps: 16);
-  await rec.animate(16);
+  await rec.animate(10);
+  await _fadeOutPointer(rec, ptr, steps: 5);
   await tester.pumpAndSettle();
-  ptr.clearEffects();
   await rec.captureFrame();
 }
 
@@ -446,191 +444,248 @@ Future<void> _recordMobileShowcase(
   WidgetTester tester,
   FolioController ctrl,
   GalleryGateway gw,
+  BistreLocalizationController l10n,
   _DemoRecorder rec,
-  _DemoPointerController ptr,
+  DemoPointerController ptr,
 ) async {
-  // Beat 1: Editorial Welcome on phone + streamlined mobile composer dock (Warm Sepia).
+  // Beat 1: Spotless portrait Editorial Welcome in Warm Sepia.
   await ctrl.threadController.createNewFolio();
   await tester.pumpAndSettle();
-  ptr.setVisible(false);
-  await rec.hold(84);
+  await rec.hold(90);
 
+  // Beat 2: Streamlined mobile composer dock + typing.
   final composerField = find.descendant(
     of: find.byType(FolioComposer),
     matching: find.byType(EditableText),
   );
-  await _thumbTapFinder(tester, rec, ptr, composerField);
-  await rec.animate(10);
-  await _fadeOutThumb(rec, ptr);
+  await _touchTap(tester, rec, ptr, composerField, fadeIn: true);
+  await rec.animate(6);
   await _typeGradually(
     tester,
     rec,
     composerField,
-    'Check WAL latency',
+    'Compare SQLite WAL checkpoints',
     framesPerChar: 2,
   );
   await rec.hold(42);
   await tester.enterText(composerField, '');
   FocusManager.instance.primaryFocus?.unfocus();
-  await rec.animate(10);
-
-  // Beat 2: Smooth left-edge swipe with thumb tracking to open the mobile sidebar drawer.
-  await _thumbSwipe(
-    tester,
-    rec,
-    ptr,
-    from: const Offset(14, 240),
-    to: const Offset(280, 240),
-    steps: 10,
-  );
   await rec.animate(8);
-  expect(find.text('Refactor SQLite WAL actor'), findsWidgets);
-  await _fadeOutThumb(rec, ptr);
-  await rec.hold(54);
 
-  // Tap thread inside the open mobile sidebar drawer.
-  await _thumbTapFinder(
-    tester,
-    rec,
-    ptr,
-    find.descendant(
-      of: find.byType(FolioSidebar),
-      matching: find.text('Refactor SQLite WAL actor'),
-    ),
-  );
-  await rec.animate(8);
+  // Beat 3: Mobile sidebar drawer VSYNC open/close.
+  final sidebarToggle = find.bySemanticsLabel(l10n.t(L10nKey.sidebarToggle));
+  await _touchTap(tester, rec, ptr, sidebarToggle);
+  await rec.animate(11);
+  await tester.pumpAndSettle();
+  await rec.hold(60);
+
+  await _touchTap(tester, rec, ptr, find.text('Refactor SQLite WAL actor'));
+  await rec.animate(11);
+  await tester.pumpAndSettle();
   await ctrl.refreshTodos();
   await ctrl.libraryController.ensureLibraryLoaded();
-  await _fadeOutThumb(rec, ptr);
-  await rec.hold(48);
-
-  // Beat 3: VSYNC Thought disclosure + live streaming + thumb-tracked vertical scroll over artifacts.
-  final thoughtToggle = find.textContaining('Thought');
-  expect(thoughtToggle, findsWidgets);
-  await _thumbTapFinder(tester, rec, ptr, thoughtToggle.first);
-  await rec.animate(10);
-  await _fadeOutThumb(rec, ptr);
-  await rec.hold(66);
-  await _thumbTapFinder(tester, rec, ptr, thoughtToggle.first);
-  await rec.animate(8);
-  await _fadeOutThumb(rec, ptr);
-
-  // Live streaming reply on mobile.
-  await _recordLiveStreamingBeat(tester, gw, rec, holdFrames: 72);
-
-  // Open drawer via swipe & switch to Rich Technical Artifacts for thumb-tracked scroll.
-  await _thumbSwipe(
-    tester,
-    rec,
-    ptr,
-    from: const Offset(14, 240),
-    to: const Offset(280, 240),
-    steps: 10,
-  );
   await rec.animate(6);
-  await _thumbTapFinder(
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 2);
+  await rec.hold(48);
+
+  // Beat 4: Thought VSYNC disclosure + live streaming reply on mobile.
+  final thoughtToggle = find.textContaining('Thought');
+  if (thoughtToggle.evaluate().isNotEmpty) {
+    await _touchTap(tester, rec, ptr, thoughtToggle);
+    await rec.animate(8);
+    await rec.hold(60);
+    await _touchTap(tester, rec, ptr, thoughtToggle);
+    await rec.animate(8);
+  }
+
+  // Fade touch contact indicator during passive token streaming.
+  await _fadeOutPointer(rec, ptr, steps: 4);
+  await _recordLiveStreamingBeat(tester, gw, rec, mobileTouch: ptr);
+
+  // Beat 5: Rich Technical Artifacts (LaTeX, GFM Table, Mermaid) with thumb scroll.
+  await _touchTap(tester, rec, ptr, sidebarToggle, fadeIn: true);
+  await rec.animate(11);
+  await tester.pumpAndSettle();
+  await _touchTap(
     tester,
     rec,
     ptr,
-    find.descendant(
-      of: find.byType(FolioSidebar),
-      matching: find.text('Architecture & Benchmark Report'),
-    ),
+    find.text('Architecture & Benchmark Report'),
   );
-  await rec.animate(8);
+  await rec.animate(11);
+  await tester.pumpAndSettle();
   await _scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 2);
-  await _fadeOutThumb(rec, ptr);
-  await rec.hold(48);
-
-  // Smooth thumb-tracked upward scroll gesture through LaTeX / GFM Table / Mermaid.
-  await _thumbScrollFeed(
+  await rec.hold(60);
+  await _scrollFeedWithTouch(
     tester,
     rec,
     ptr,
     targetFraction: 1.0,
-    steps: 18,
-    startThumb: const Offset(250, 620),
-    endThumb: const Offset(250, 260),
+    steps: 22,
+    startPoint: const Offset(205, 560),
+    endPoint: const Offset(190, 230),
   );
-  await _fadeOutThumb(rec, ptr);
-  await rec.hold(72);
+  await rec.hold(78);
 
-  // Beat 4: Mobile Settings & Warm Sepia -> Warm Dark shift, then seamless loop back.
-  await _thumbSwipe(
-    tester,
-    rec,
-    ptr,
-    from: const Offset(14, 240),
-    to: const Offset(280, 240),
-    steps: 10,
-  );
-  await rec.animate(6);
+  // Beat 6: Mobile Settings root list -> Appearance -> Warm Dark theme shift -> Chat.
+  await _touchTap(tester, rec, ptr, sidebarToggle);
+  await rec.animate(11);
+  await tester.pumpAndSettle();
 
-  final settingsRow = find.descendant(
-    of: find.byType(FolioSidebar),
-    matching: find.text('Settings'),
-  );
-  if (settingsRow.evaluate().isNotEmpty) {
-    await _thumbTapFinder(tester, rec, ptr, settingsRow.last);
-  } else {
-    ctrl.openSettings();
-  }
-  await tester.pump(_kFrameStep);
-  await tester.pump(_kFrameStep);
-  await rec.animate(8);
-  await _fadeOutThumb(rec, ptr);
-  await rec.hold(60);
+  final settingsBtn = find.text(l10n.t(L10nKey.settingsTitle));
+  if (settingsBtn.evaluate().isNotEmpty) {
+    final target = tester.getCenter(settingsBtn.first);
+    await _touchEffect(rec, ptr, target, () async {
+      await tester.tap(settingsBtn.first);
+      // Skip initial opacity=0 frame of FolioFadeSlide so zero blank frames appear.
+      await tester.pump(_kFrameStep);
+    });
+    await rec.animate(10);
+    await tester.pumpAndSettle();
+    await rec.hold(60);
 
-  // Tap Appearance card in Mobile Settings list.
-  final appearanceCard = find.text('Appearance');
-  if (appearanceCard.evaluate().isNotEmpty) {
-    await _thumbTapFinder(tester, rec, ptr, appearanceCard.first);
-    await rec.animate(12);
-    await _fadeOutThumb(rec, ptr);
-    await rec.hold(48);
+    final appearanceCard = find.text(l10n.t(L10nKey.settingsTabAppearance));
+    if (appearanceCard.evaluate().isNotEmpty) {
+      await _touchTap(tester, rec, ptr, appearanceCard);
+      await rec.animate(10);
+      await tester.pumpAndSettle();
+      await rec.hold(60);
+    }
   } else {
     ctrl.openSettings(SettingsTab.appearance);
+    await tester.pump(_kFrameStep);
     await rec.animate(10);
+    await rec.hold(60);
   }
 
-  // Tap Warm Dark theme card and settle cleanly.
-  final warmDarkCard = find.text('Warm Dark');
-  if (warmDarkCard.evaluate().isNotEmpty) {
-    final target = tester.getCenter(warmDarkCard.first);
-    await _showThumbAt(rec, ptr, target);
-    await _animateThumbTap(rec, ptr, () async {
-      await _switchThemeCleanly(tester, ctrl, 'night');
-    });
+  final themeTrigger = find.text(
+    l10n.t(L10nKey.settingsAppearancePresetWarmSepia),
+  );
+  if (themeTrigger.evaluate().isNotEmpty) {
+    await _touchEffect(
+      rec,
+      ptr,
+      tester.getCenter(themeTrigger.first),
+      () async {
+        await _switchThemeCleanly(tester, ctrl, 'night');
+      },
+    );
   } else {
     await _switchThemeCleanly(tester, ctrl, 'night');
   }
-  await rec.animate(10);
-  await _fadeOutThumb(rec, ptr);
   await rec.hold(72);
 
-  // Return to live chat in Warm Dark via the header Chat button.
-  final backToChat = find.text('Chat');
+  // Step back from Appearance -> Settings root -> live chat in Warm Dark.
+  final backToSettings = find.text(l10n.t(L10nKey.settingsTitle));
+  if (backToSettings.evaluate().isNotEmpty) {
+    await _touchTap(tester, rec, ptr, backToSettings);
+    await rec.animate(8);
+  }
+  final backToChat = find.text(l10n.t(L10nKey.settingsBackToChat));
   if (backToChat.evaluate().isNotEmpty) {
-    await _thumbTapFinder(tester, rec, ptr, backToChat.first);
-    await _fadeOutThumb(rec, ptr);
+    await _touchTap(tester, rec, ptr, backToChat);
   } else {
     ctrl.closeSettings();
   }
-  await rec.animate(12);
-  await rec.hold(72);
+  await rec.animate(8);
+  await _fadeOutPointer(rec, ptr, steps: 4);
+  await tester.pumpAndSettle();
+  await rec.hold(78);
 
-  // Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
+  // Beat 7: Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
   await _switchThemeCleanly(tester, ctrl, 'day');
-  await ctrl.threadController.createNewFolio();
-  FocusManager.instance.primaryFocus?.unfocus();
-  await tester.pumpAndSettle(
-    const Duration(milliseconds: 100),
-    EnginePhase.sendSemanticsUpdate,
-    const Duration(seconds: 3),
-  );
-  ptr.setVisible(false);
-  ptr.clearEffects();
+  final welcomeThread = ctrl.threads
+      .where((t) => t.title == 'New chat')
+      .firstOrNull;
+  if (welcomeThread != null) {
+    await ctrl.threadController.selectThread(welcomeThread.id);
+  }
+  await rec.animate(8);
+  await tester.pumpAndSettle();
   await rec.captureFrame();
+}
+
+/// Glides the desktop cursor smoothly at 60 fps to [finder], renders a tactile
+/// press with a fine hairline ring, and taps the widget.
+Future<void> _glideAndTap(
+  WidgetTester tester,
+  _DemoRecorder rec,
+  DemoPointerController ptr,
+  Finder finder, {
+  bool fadeIn = false,
+}) async {
+  final target = tester.getCenter(finder.first);
+  final dist = (target - ptr.position).distance;
+  final steps = (dist / 85.0).round().clamp(6, 9);
+  await _glidePointer(rec, ptr, target, steps: steps, fadeIn: fadeIn);
+  await _clickEffect(rec, ptr, () => tester.tap(finder.first));
+}
+
+/// Renders tactile mobile touch-down compression and hairline micro-pulse
+/// release at [finder], and taps the widget.
+Future<void> _touchTap(
+  WidgetTester tester,
+  _DemoRecorder rec,
+  DemoPointerController ptr,
+  Finder finder, {
+  bool fadeIn = false,
+}) async {
+  final target = tester.getCenter(finder.first);
+  await _touchEffect(rec, ptr, target, () => tester.tap(finder.first));
+}
+
+Future<void> _glidePointer(
+  _DemoRecorder rec,
+  DemoPointerController ptr,
+  Offset target, {
+  required int steps,
+  bool fadeIn = false,
+}) async {
+  if (fadeIn && !ptr.visible) {
+    ptr.showAt(ptr.position);
+  }
+  final dist = (target - ptr.position).distance;
+  final arcMag = math.min(dist * 0.06, 18.0);
+  await ptr.moveTo(
+    target,
+    frames: steps,
+    arcHeight: arcMag,
+    onFrame: rec.captureFrame,
+  );
+}
+
+Future<void> _clickEffect(
+  _DemoRecorder rec,
+  DemoPointerController ptr,
+  Future<void> Function() action,
+) async {
+  ptr.pressDown(emitClickRing: true);
+  await rec.animate(3);
+  await action();
+  ptr.release();
+  await rec.animate(6);
+}
+
+Future<void> _touchEffect(
+  _DemoRecorder rec,
+  DemoPointerController ptr,
+  Offset target,
+  Future<void> Function() action,
+) async {
+  ptr.pressDown(at: target);
+  await rec.animate(3);
+  await action();
+  ptr.release();
+  await rec.animate(8);
+}
+
+Future<void> _fadeOutPointer(
+  _DemoRecorder rec,
+  DemoPointerController ptr, {
+  required int steps,
+}) async {
+  ptr.hide();
+  await rec.animate(steps);
 }
 
 /// Applies a theme change and settles `EaseDecoration` / `AnimatedContainer` tweens
@@ -644,6 +699,7 @@ Future<void> _switchThemeCleanly(
     EngineSettingMutation.textValue('theme', themeId),
     quiet: true,
   );
+  // Settle BistreMotion.micro/travelling cross-fades before capturing the new palette.
   await tester.pump(const Duration(milliseconds: 240));
   await tester.pump(_kFrameStep);
 }
@@ -652,7 +708,7 @@ Future<void> _recordLiveStreamingBeat(
   WidgetTester tester,
   GalleryGateway gw,
   _DemoRecorder rec, {
-  int holdFrames = 90,
+  DemoPointerController? mobileTouch,
 }) async {
   gw.emit(const RunStartedEvent(threadId: 't-1', nodeId: 'live-demo'));
   await rec.animate(8);
@@ -692,7 +748,19 @@ Future<void> _recordLiveStreamingBeat(
       outputText: '',
     ),
   );
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 14);
+  if (mobileTouch != null) {
+    await _scrollFeedWithTouch(
+      tester,
+      rec,
+      mobileTouch,
+      targetFraction: 1.0,
+      steps: 14,
+      startPoint: const Offset(230, 560),
+      endPoint: const Offset(224, 390),
+    );
+  } else {
+    await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 14);
+  }
   await rec.animate(14);
 
   gw.emit(
@@ -707,7 +775,7 @@ Future<void> _recordLiveStreamingBeat(
       outputText: 'p95 1.4 ms across 8 readers',
     ),
   );
-  await rec.animate(14);
+  await rec.animate(12);
 
   const chunks = <String>[
     '**PASSIVE** ',
@@ -732,9 +800,11 @@ Future<void> _recordLiveStreamingBeat(
     );
     await rec.animate(5);
   }
-  await rec.animate(32);
+  // Drain every remaining VSYNC character reveal so the final sentence finishes cleanly
+  // before holding on the completed streamed reply.
+  await rec.animate(30);
   await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 10);
-  await rec.hold(holdFrames);
+  await rec.hold(90);
 
   gw.emit(
     const RunFinishedEvent(
@@ -743,7 +813,7 @@ Future<void> _recordLiveStreamingBeat(
       cancelled: false,
     ),
   );
-  await rec.animate(12);
+  await rec.animate(10);
 }
 
 Future<void> _typeGradually(
@@ -783,14 +853,16 @@ Future<void> _scrollFeedSmoothly(
   }
 }
 
-Future<void> _thumbScrollFeed(
+/// Scrolls the active feed smoothly while rendering a tactile thumb contact ring
+/// and subtle tapered motion trail along the swipe gesture.
+Future<void> _scrollFeedWithTouch(
   WidgetTester tester,
   _DemoRecorder rec,
-  _DemoPointerController ptr, {
+  DemoPointerController ptr, {
   required double targetFraction,
   required int steps,
-  required Offset startThumb,
-  required Offset endThumb,
+  required Offset startPoint,
+  required Offset endPoint,
 }) async {
   final feed = find.bySubtype<CustomScrollView>();
   if (feed.evaluate().isEmpty) return;
@@ -800,494 +872,26 @@ Future<void> _thumbScrollFeed(
   );
   if (scrollable.evaluate().isEmpty) return;
   final pos = tester.state<ScrollableState>(scrollable.first).position;
-  final startPx = pos.pixels;
-  final endPx = pos.maxScrollExtent * targetFraction;
+  final startScroll = pos.pixels;
+  final endScroll = pos.maxScrollExtent * targetFraction;
 
-  await _showThumbAt(rec, ptr, startThumb);
-  ptr.setPressed(true);
-  ptr.triggerRipple(startThumb);
-  await rec.animate(3);
+  // Engage thumb contact at startPoint.
+  ptr.pressDown(at: startPoint);
+  await rec.captureFrame();
 
   for (var i = 1; i <= steps; i++) {
     final t = i / steps;
     final eased = t * t * (3 - 2 * t);
-    final thumbPos = Offset.lerp(startThumb, endThumb, eased)!;
-    ptr.setPosition(thumbPos, recordTrail: true);
-    pos.jumpTo(startPx + (endPx - startPx) * eased);
+    pos.jumpTo(startScroll + (endScroll - startScroll) * eased);
+
+    final finger = Offset.lerp(startPoint, endPoint, eased)!;
+    ptr.setPosition(finger);
     await rec.captureFrame();
   }
-  ptr.setPressed(false);
+
+  // Release cleanly on finger lift.
+  ptr.release();
   await rec.animate(8);
-}
-
-Future<void> _movePointerTo(
-  _DemoRecorder rec,
-  _DemoPointerController ptr,
-  Offset target, {
-  int? steps,
-  bool recordTrail = false,
-}) async {
-  final start = ptr.position;
-  final dist = (target - start).distance;
-  final count = steps ?? (10 + (dist / 70.0).round()).clamp(10, 17);
-  if (dist < 1.5) {
-    ptr.setPosition(target, recordTrail: recordTrail);
-    return;
-  }
-  for (var i = 1; i <= count; i++) {
-    final t = i / count;
-    // Cubic ease-in-out for natural cursor acceleration and deceleration.
-    final double eased = t < 0.5
-        ? 4 * t * t * t
-        : 1 - math.pow(-2 * t + 2, 3) / 2;
-    ptr.setPosition(
-      Offset.lerp(start, target, eased)!,
-      recordTrail: recordTrail,
-    );
-    await rec.captureFrame();
-  }
-}
-
-Future<void> _animateCursorClick(
-  _DemoRecorder rec,
-  _DemoPointerController ptr,
-  Future<void> Function() action,
-) async {
-  await rec.animate(2);
-  ptr.setPressed(true);
-  ptr.triggerRipple(ptr.position);
-  await rec.animate(3);
-  await action();
-  await rec.animate(2);
-  ptr.setPressed(false);
-}
-
-Future<void> _cursorTapFinder(
-  WidgetTester tester,
-  _DemoRecorder rec,
-  _DemoPointerController ptr,
-  Finder finder,
-) async {
-  if (finder.evaluate().isEmpty) return;
-  final resolved = finder.first;
-  final target = tester.getCenter(resolved);
-  await _movePointerTo(rec, ptr, target);
-  await _animateCursorClick(rec, ptr, () => tester.tap(resolved));
-}
-
-Future<void> _showThumbAt(
-  _DemoRecorder rec,
-  _DemoPointerController ptr,
-  Offset target,
-) async {
-  if (!ptr.visible) {
-    ptr.setPosition(target);
-    ptr.setVisible(true);
-    for (var i = 1; i <= 4; i++) {
-      ptr.setOpacity(i / 4.0);
-      await rec.captureFrame();
-    }
-  } else {
-    ptr.setOpacity(1.0);
-    await _movePointerTo(rec, ptr, target, steps: 14, recordTrail: true);
-  }
-}
-
-Future<void> _fadeOutThumb(
-  _DemoRecorder rec,
-  _DemoPointerController ptr,
-) async {
-  if (!ptr.visible) return;
-  for (var i = 3; i >= 0; i--) {
-    ptr.setOpacity(i / 4.0);
-    await rec.captureFrame();
-  }
-  ptr.setVisible(false);
-  ptr.clearEffects();
-}
-
-Future<void> _animateThumbTap(
-  _DemoRecorder rec,
-  _DemoPointerController ptr,
-  Future<void> Function() action,
-) async {
-  ptr.setPressed(true);
-  ptr.triggerRipple(ptr.position);
-  await rec.animate(4);
-  await action();
-  await rec.animate(3);
-  ptr.setPressed(false);
-}
-
-Future<void> _thumbTapFinder(
-  WidgetTester tester,
-  _DemoRecorder rec,
-  _DemoPointerController ptr,
-  Finder finder,
-) async {
-  if (finder.evaluate().isEmpty) return;
-  final resolved = finder.first;
-  final target = tester.getCenter(resolved);
-  await _showThumbAt(rec, ptr, target);
-  await _animateThumbTap(rec, ptr, () => tester.tap(resolved));
-}
-
-Future<void> _thumbSwipe(
-  WidgetTester tester,
-  _DemoRecorder rec,
-  _DemoPointerController ptr, {
-  required Offset from,
-  required Offset to,
-  required int steps,
-}) async {
-  final hostFinder = find.byType(InteractiveSidebarHost);
-  final hostCtrl = hostFinder.evaluate().isNotEmpty
-      ? tester.widget<InteractiveSidebarHost>(hostFinder.first).controller
-      : null;
-  await _showThumbAt(rec, ptr, from);
-  ptr.setPressed(true);
-  ptr.triggerRipple(from);
-  final gesture = await tester.startGesture(from);
-  await rec.animate(2);
-
-  var openedViaController = false;
-  for (var i = 1; i <= steps; i++) {
-    final t = i / steps;
-    final eased = t * t * (3 - 2 * t);
-    final next = Offset.lerp(from, to, eased)!;
-    await gesture.moveTo(next);
-    if (i == 2 &&
-        hostCtrl != null &&
-        !hostCtrl.isOpen &&
-        hostCtrl.progress < 0.05) {
-      hostCtrl.open();
-      openedViaController = true;
-    }
-    ptr.setPosition(next, recordTrail: true);
-    await rec.captureFrame();
-  }
-  await gesture.up();
-  ptr.setPressed(false);
-  if (!openedViaController &&
-      hostCtrl != null &&
-      !hostCtrl.isOpen &&
-      hostCtrl.progress < 0.1) {
-    hostCtrl.open();
-  }
-}
-
-enum _PointerStyle { desktop, touch }
-
-class _ClickRipple {
-  _ClickRipple(this.center);
-
-  final Offset center;
-  int age = 0;
-  static const int maxAge = 15;
-
-  double get progress => (age / maxAge).clamp(0.0, 1.0);
-  bool get expired => age >= maxAge;
-}
-
-class _TrailDot {
-  _TrailDot(this.position);
-
-  final Offset position;
-  int age = 0;
-  static const int maxAge = 10;
-
-  double get progress => (age / maxAge).clamp(0.0, 1.0);
-  bool get expired => age >= maxAge;
-}
-
-class _DemoPointerController extends ChangeNotifier {
-  _DemoPointerController({
-    required this.style,
-    required Offset initialPosition,
-    bool initialVisible = true,
-  }) : _position = initialPosition,
-       _visible = initialVisible,
-       _opacity = initialVisible ? 1.0 : 0.0;
-
-  final _PointerStyle style;
-  Offset _position;
-  bool _visible;
-  bool _pressed = false;
-  double _opacity;
-  double _pressScale = 1.0;
-
-  final List<_ClickRipple> _ripples = <_ClickRipple>[];
-  final List<_TrailDot> _trail = <_TrailDot>[];
-
-  Offset get position => _position;
-  bool get visible => _visible;
-  bool get pressed => _pressed;
-  double get opacity => _opacity;
-  double get pressScale => _pressScale;
-  List<_ClickRipple> get ripples => _ripples;
-  List<_TrailDot> get trail => _trail;
-
-  bool get hasActiveEffects =>
-      _ripples.isNotEmpty ||
-      _trail.isNotEmpty ||
-      (_pressScale - 1.0).abs() > 0.01;
-
-  void setPosition(Offset value, {bool recordTrail = false}) {
-    if (recordTrail && (value - _position).distance >= 2.0) {
-      _trail.add(_TrailDot(_position));
-      if (_trail.length > 10) {
-        _trail.removeAt(0);
-      }
-    }
-    _position = value;
-    notifyListeners();
-  }
-
-  void setVisible(bool value) {
-    _visible = value;
-    if (!value) {
-      _pressed = false;
-      _opacity = 0.0;
-    }
-    notifyListeners();
-  }
-
-  void setOpacity(double value) {
-    _opacity = value.clamp(0.0, 1.0);
-    notifyListeners();
-  }
-
-  void setPressed(bool value) {
-    _pressed = value;
-    notifyListeners();
-  }
-
-  void triggerRipple(Offset center) {
-    _ripples.add(_ClickRipple(center));
-    notifyListeners();
-  }
-
-  void clearEffects() {
-    _ripples.clear();
-    _trail.clear();
-    _pressed = false;
-    _pressScale = 1.0;
-    notifyListeners();
-  }
-
-  void tick() {
-    var dirty = false;
-    final targetScale = _pressed ? 0.86 : 1.0;
-    if ((_pressScale - targetScale).abs() > 0.005) {
-      _pressScale += (targetScale - _pressScale) * 0.45;
-      dirty = true;
-    } else if (_pressScale != targetScale) {
-      _pressScale = targetScale;
-      dirty = true;
-    }
-    if (_ripples.isNotEmpty) {
-      for (final r in _ripples) {
-        r.age++;
-      }
-      _ripples.removeWhere((r) => r.expired);
-      dirty = true;
-    }
-    if (_trail.isNotEmpty) {
-      for (final d in _trail) {
-        d.age++;
-      }
-      _trail.removeWhere((d) => d.expired);
-      dirty = true;
-    }
-    if (dirty) {
-      notifyListeners();
-    }
-  }
-}
-
-class _DemoPointerOverlay extends StatelessWidget {
-  const _DemoPointerOverlay({required this.controller});
-
-  final _DemoPointerController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: controller,
-        builder: (context, _) => CustomPaint(
-          painter: _DemoPointerPainter(controller),
-          size: Size.infinite,
-        ),
-      ),
-    );
-  }
-}
-
-class _DemoPointerPainter extends CustomPainter {
-  _DemoPointerPainter(this.ctrl);
-
-  final _DemoPointerController ctrl;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (ctrl.style == _PointerStyle.desktop) {
-      _paintDesktopRipples(canvas);
-      if (ctrl.visible && ctrl.opacity > 0.0) {
-        _paintDesktopCursor(canvas);
-      }
-    } else {
-      _paintTouchTrail(canvas);
-      _paintTouchRipples(canvas);
-      if (ctrl.visible && ctrl.opacity > 0.0) {
-        _paintTouchThumb(canvas);
-      }
-    }
-  }
-
-  void _paintDesktopRipples(Canvas canvas) {
-    for (final r in ctrl.ripples) {
-      final p = r.progress;
-      final eased = 1.0 - math.pow(1.0 - p, 2).toDouble();
-      final radius = 4.0 + 20.0 * eased;
-      final alpha = (1.0 - p) * 0.58;
-      final ringPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2 - 1.2 * p
-        ..color = Color.fromRGBO(186, 108, 56, alpha);
-      canvas.drawCircle(r.center, radius, ringPaint);
-      if (p < 0.45) {
-        final fillAlpha = (1.0 - p / 0.45) * 0.16;
-        final fillPaint = Paint()
-          ..style = PaintingStyle.fill
-          ..color = Color.fromRGBO(186, 108, 56, fillAlpha);
-        canvas.drawCircle(r.center, radius * 0.72, fillPaint);
-      }
-    }
-  }
-
-  void _paintDesktopCursor(Canvas canvas) {
-    canvas.save();
-    canvas.translate(ctrl.position.dx, ctrl.position.dy);
-    canvas.scale(ctrl.pressScale, ctrl.pressScale);
-
-    // Classic crisp macOS/desktop pointer arrow anchored with tip at (0, 0).
-    final arrow = Path()
-      ..moveTo(0.0, 0.0)
-      ..lineTo(0.0, 20.0)
-      ..lineTo(4.7, 15.6)
-      ..lineTo(8.3, 22.8)
-      ..lineTo(11.3, 21.3)
-      ..lineTo(7.7, 14.2)
-      ..lineTo(14.5, 13.9)
-      ..close();
-
-    // Soft drop shadow for clean legibility on both light and dark themes.
-    canvas.save();
-    canvas.translate(1.2, 2.2);
-    final shadowPaint = Paint()
-      ..color = Color.fromRGBO(0, 0, 0, 0.34 * ctrl.opacity)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.6);
-    canvas.drawPath(arrow, shadowPaint);
-    canvas.restore();
-
-    // High-contrast outer white stroke.
-    final outlinePaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.4
-      ..strokeJoin = StrokeJoin.round
-      ..strokeCap = StrokeCap.round
-      ..color = Color.fromRGBO(255, 255, 255, 0.96 * ctrl.opacity);
-    canvas.drawPath(arrow, outlinePaint);
-
-    // Crisp near-black interior fill.
-    final fillPaint = Paint()
-      ..style = PaintingStyle.fill
-      ..color = Color.fromRGBO(22, 20, 18, 0.98 * ctrl.opacity);
-    canvas.drawPath(arrow, fillPaint);
-
-    canvas.restore();
-  }
-
-  void _paintTouchTrail(Canvas canvas) {
-    for (final dot in ctrl.trail) {
-      final p = dot.progress;
-      final alpha = (1.0 - p) * 0.24;
-      final radius = 12.0 * (1.0 - p * 0.65);
-      final paint = Paint()
-        ..style = PaintingStyle.fill
-        ..color = Color.fromRGBO(196, 114, 62, alpha);
-      canvas.drawCircle(dot.position, radius, paint);
-    }
-  }
-
-  void _paintTouchRipples(Canvas canvas) {
-    for (final r in ctrl.ripples) {
-      final p = r.progress;
-      final eased = 1.0 - math.pow(1.0 - p, 2).toDouble();
-      final radius = 15.0 + 24.0 * eased;
-      final alpha = (1.0 - p) * 0.56;
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.4 - 1.4 * p
-        ..color = Color.fromRGBO(196, 114, 62, alpha);
-      canvas.drawCircle(r.center, radius, paint);
-    }
-  }
-
-  void _paintTouchThumb(Canvas canvas) {
-    final center = ctrl.position;
-    final op = ctrl.opacity;
-    final baseRadius = (ctrl.pressed ? 17.5 : 20.5) * ctrl.pressScale;
-
-    // Soft outer shadow so the thumb pad is clear on both Warm Sepia and Warm Dark.
-    final shadowPaint = Paint()
-      ..color = Color.fromRGBO(0, 0, 0, 0.20 * op)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5.0);
-    canvas.drawCircle(center + const Offset(0, 2), baseRadius, shadowPaint);
-
-    // Translucent radial thumb pad.
-    final fillAlpha = (ctrl.pressed ? 0.34 : 0.22) * op;
-    final radial = Paint()
-      ..shader = ui.Gradient.radial(center, baseRadius, <Color>[
-        Color.fromRGBO(210, 128, 72, fillAlpha * 1.25),
-        Color.fromRGBO(196, 114, 62, fillAlpha * 0.65),
-      ]);
-    canvas.drawCircle(center, baseRadius, radial);
-
-    // Crisp translucent rim.
-    final rimPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = ctrl.pressed ? 2.2 : 1.6
-      ..color = Color.fromRGBO(
-        255,
-        250,
-        245,
-        (ctrl.pressed ? 0.88 : 0.72) * op,
-      );
-    canvas.drawCircle(center, baseRadius, rimPaint);
-
-    // Subtle accent outer ring.
-    final accentRim = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..color = Color.fromRGBO(196, 114, 62, (ctrl.pressed ? 0.85 : 0.60) * op);
-    canvas.drawCircle(center, baseRadius + 1.0, accentRim);
-
-    // Tactile inner contact dot.
-    final corePaint = Paint()
-      ..style = PaintingStyle.fill
-      ..color = Color.fromRGBO(
-        255,
-        252,
-        248,
-        (ctrl.pressed ? 0.92 : 0.72) * op,
-      );
-    canvas.drawCircle(center, ctrl.pressed ? 4.6 : 3.8, corePaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _DemoPointerPainter oldDelegate) => true;
 }
 
 class _DemoRecorder {
@@ -1295,7 +899,7 @@ class _DemoRecorder {
     required this.tester,
     required this.boundaryKey,
     required this.outDir,
-    required this.pixelRatio,
+    required this.devicePixelRatio,
     required this.writeDisk,
     this.pointer,
   });
@@ -1303,9 +907,9 @@ class _DemoRecorder {
   final WidgetTester tester;
   final GlobalKey boundaryKey;
   final Directory outDir;
-  final double pixelRatio;
+  final double devicePixelRatio;
   final bool writeDisk;
-  final _DemoPointerController? pointer;
+  final DemoPointerController? pointer;
 
   int frameCount = 0;
 
@@ -1328,21 +932,17 @@ class _DemoRecorder {
 
   Future<void> hold(int frames) async {
     if (frames <= 0) return;
-    var remaining = frames;
-    // Drain any in-flight cursor ripple or touch trail before locking static hold bytes.
-    while (remaining > 1 && (pointer?.hasActiveEffects ?? false)) {
-      await captureFrame();
-      remaining--;
-    }
     final firstBytes = await captureFrame();
     if (!writeDisk || firstBytes == null) {
-      for (var i = 1; i < remaining; i++) {
+      for (var i = 1; i < frames; i++) {
+        pointer?.advanceFrame();
         await tester.pump(_kFrameStep);
         frameCount++;
       }
       return;
     }
-    for (var i = 1; i < remaining; i++) {
+    for (var i = 1; i < frames; i++) {
+      pointer?.advanceFrame();
       await tester.pump(_kFrameStep);
       final idx = frameCount++;
       final name = 'frame_${idx.toString().padLeft(4, '0')}.png';
@@ -1351,7 +951,7 @@ class _DemoRecorder {
   }
 
   Future<Uint8List?> captureFrame() async {
-    pointer?.tick();
+    pointer?.advanceFrame();
     await tester.pump(_kFrameStep);
     final idx = frameCount++;
     if (!writeDisk) return null;
@@ -1360,7 +960,7 @@ class _DemoRecorder {
       final ro =
           boundaryKey.currentContext!.findRenderObject()!
               as RenderRepaintBoundary;
-      final img = await ro.toImage(pixelRatio: pixelRatio);
+      final img = await ro.toImage(pixelRatio: devicePixelRatio);
       final data = await img.toByteData(format: ui.ImageByteFormat.png);
       img.dispose();
       if (data != null) {

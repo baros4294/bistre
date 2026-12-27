@@ -1,25 +1,22 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
-import '../../../design/layout/vertical_fuzzy_picker.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../timeline/tool_timeline_view.dart';
-
-String _fileBaseName(String path) {
-  final i = path.lastIndexOf('/');
-  return i >= 0 && i + 1 < path.length ? path.substring(i + 1) : path;
-}
-
-String _fileParentDir(String path) {
-  final i = path.lastIndexOf('/');
-  return i > 0 ? path.substring(0, i) : '';
-}
+import 'diff_review_file_rail.dart';
 
 /// File entry displayed in [DiffReviewWorkbench]'s searchable left rail.
 class DiffReviewFileItem {
@@ -41,8 +38,10 @@ class DiffReviewFileItem {
 
 /// Shared borderless split-pane workbench for turn rewind and subagent conflict review.
 ///
-/// Renders ONE outer elevated surface with a single hairline [FolioDivider] between
-/// the vertical fuzzy-searchable file rail and the full-bleed [ToolDiffViewer] stage.
+/// Renders ONE outer elevated surface with crisp architectural [FolioDivider] hairlines
+/// separating the vertical fuzzy-searchable [DiffReviewFileRail] and the full-bleed
+/// [ToolDiffViewer] stage with keyboard hunk navigation (`j`/`k`, `n`/`p`) and
+/// GPU-composited Split/Unified transitions.
 class DiffReviewWorkbench extends StatefulWidget {
   const DiffReviewWorkbench({
     super.key,
@@ -94,6 +93,15 @@ class DiffReviewWorkbench extends StatefulWidget {
 class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
   bool _splitMode = false;
   bool _narrowRailExpanded = false;
+  bool _copiedDiff = false;
+  int _focusedHunkIndex = 0;
+  Timer? _copyResetTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+  }
 
   DiffReviewFileItem? get _selectedFile {
     if (widget.files.isEmpty) return null;
@@ -104,6 +112,81 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
       }
     }
     return widget.files.first;
+  }
+
+  int _hunkCountFor(DiffReviewFileItem? file) {
+    if (file == null || file.isBinary || file.diffText.isEmpty) return 0;
+    final frame = memoizedDiffFrame(file.callId, file.diffText);
+    var count = 0;
+    for (final l in frame.lines) {
+      if (l.kind == 'hunk') count++;
+    }
+    return count;
+  }
+
+  @override
+  void didUpdateWidget(covariant DiffReviewWorkbench oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedFilePath != widget.selectedFilePath) {
+      _focusedHunkIndex = 0;
+      _copiedDiff = false;
+      _copyResetTimer?.cancel();
+    }
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
+    _copyResetTimer?.cancel();
+    super.dispose();
+  }
+
+  void _stepHunk(int delta, int hunkCount) {
+    if (hunkCount <= 0) return;
+    setState(() {
+      _focusedHunkIndex = (_focusedHunkIndex + delta + hunkCount) % hunkCount;
+    });
+  }
+
+  void _copyDiff(String diffText) {
+    unawaited(Clipboard.setData(ClipboardData(text: diffText)));
+    _copyResetTimer?.cancel();
+    setState(() => _copiedDiff = true);
+    _copyResetTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _copiedDiff = false);
+    });
+  }
+
+  bool _isTextInputFocused() {
+    final focusCtx = FocusManager.instance.primaryFocus?.context;
+    if (focusCtx == null) return false;
+    return focusCtx.widget is EditableText ||
+        focusCtx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  bool _handleHardwareKey(KeyEvent event) {
+    if (!mounted || widget.stageOverlay != null) return false;
+    final selected = _selectedFile;
+    final hunkCount = _hunkCountFor(selected);
+    if (hunkCount <= 0 ||
+        (event is! KeyDownEvent && event is! KeyRepeatEvent) ||
+        _isTextInputFocused()) {
+      return false;
+    }
+    final hw = HardwareKeyboard.instance;
+    if (hw.isControlPressed || hw.isMetaPressed || hw.isAltPressed) {
+      return false;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.keyJ || key == LogicalKeyboardKey.keyN) {
+      _stepHunk(1, hunkCount);
+      return true;
+    }
+    if (key == LogicalKeyboardKey.keyK || key == LogicalKeyboardKey.keyP) {
+      _stepHunk(-1, hunkCount);
+      return true;
+    }
+    return false;
   }
 
   @override
@@ -120,8 +203,17 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
         selected != null &&
         !selected.isBinary &&
         selected.diffText.isNotEmpty;
-    final approxStageWidth =
-        (wide ? size.width.clamp(0, 1040) - 300 : size.width - 32).toDouble();
+    final hunkCount = hasDiff ? _hunkCountFor(selected) : 0;
+    final safeHunk = hunkCount > 0
+        ? _focusedHunkIndex.clamp(0, hunkCount - 1)
+        : 0;
+    final maxW = wide
+        ? math.min(size.width - 24.0, 1360.0)
+        : math.min(size.width - 16.0, 760.0);
+    final maxH = wide
+        ? math.min(size.height - 88.0, 820.0)
+        : math.min(size.height - 132.0, 720.0);
+    final approxStageWidth = (wide ? maxW - 273.0 : maxW).clamp(0.0, 2000.0);
     final canSplit =
         hasDiff && (approxStageWidth / scale >= kSplitDiffMinWidth);
     final effectiveSplit = canSplit && _splitMode;
@@ -133,69 +225,87 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
       onDismiss: widget.onClose,
       reduceMotionOverride: widget.reduceMotionOverride,
       slideBeginOffset: const Offset(0, 0.025),
-      child: const EdgeInsetsDirectional.all(BistreSpacing.s16).pad(
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          excludeFromSemantics: true,
-          onTap: () {},
-          child: FolioSurface(
-            tone: FolioTone.elevated,
-            borderRadius: BistreRadius.r14,
-            padding: EdgeInsets.zero,
-            boxShadow: t.floatingShadow,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(BistreRadius.r14),
-              child: bistreColumn([
-                BistreLiveStatus.announcer(
-                  announcement: widget.liveAnnouncement,
-                ),
-                _buildHeader(t, l, canSplit, effectiveSplit),
-                const FolioDivider(),
-                if (wide)
-                  bistreRow(
-                    [
-                      if (showRail) ...[
-                        SizedBox(
-                          width: 268,
-                          child: ColoredBox(
-                            color: t.bgSurface,
-                            child: _buildRailContent(t, l, selected),
-                          ),
+      child:
+          EdgeInsetsDirectional.all(wide ? BistreSpacing.s12 : BistreSpacing.s8)
+              .pad(
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  excludeFromSemantics: true,
+                  onTap: () {},
+                  child: FolioSurface(
+                    tone: FolioTone.elevated,
+                    borderRadius: BistreRadius.r16,
+                    padding: EdgeInsets.zero,
+                    boxShadow: folioFloatingShadows(t),
+                    child: ClipRRect(
+                      borderRadius: BistreRadius.sheet,
+                      child: bistreColumn([
+                        BistreLiveStatus.announcer(
+                          announcement: widget.liveAnnouncement,
                         ),
-                        const FolioDivider(vertical: true),
-                      ],
-                      _buildStage(t, l, selected, effectiveSplit).exp,
-                    ],
-                    max: true,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                  ).exp
-                else ...[
-                  if (showRail) ...[
-                    _buildNarrowSelectorBar(t, l, selected),
-                    if (_narrowRailExpanded)
-                      ColoredBox(
-                        color: t.bgSurface,
-                        child: _buildRailContent(
-                          t,
-                          l,
-                          selected,
-                        ).constrain(maxHeight: 210),
-                      ),
-                    const FolioDivider(),
-                  ],
-                  _buildStage(t, l, selected, effectiveSplit).exp,
-                ],
-                if (widget.stageFooterBanner case final banner?)
-                  BistreSpacing.steb(16, 8, 16, 4).pad(banner),
-                if (widget.submittingBar case final bar?)
-                  BistreSpacing.steb(16, 6, 16, 6).pad(bar),
-                const FolioDivider(),
-                BistreSpacing.xy(16, 10).pad(widget.footer),
-              ], max: true),
-            ),
-          ).constrain(maxWidth: wide ? 1040 : 720, maxHeight: 680),
-        ),
-      ),
+                        _buildHeader(t, l, canSplit, effectiveSplit),
+                        const FolioDivider(),
+                        if (wide)
+                          bistreRow(
+                            [
+                              if (showRail) ...[
+                                SizedBox(
+                                  width: 272,
+                                  child: ColoredBox(
+                                    color: t.bgSurface,
+                                    child: _buildRailContent(selected),
+                                  ),
+                                ),
+                                const FolioDivider(vertical: true),
+                              ],
+                              _buildStage(
+                                t,
+                                l,
+                                selected,
+                                effectiveSplit,
+                                wide: true,
+                                hunkCount: hunkCount,
+                                focusedHunk: safeHunk,
+                              ).exp,
+                            ],
+                            max: true,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                          ).exp
+                        else ...[
+                          if (showRail) ...[
+                            _buildNarrowSelectorBar(t, l, selected),
+                            DisclosureReveal(
+                              open: _narrowRailExpanded,
+                              reduceMotionOverride: widget.reduceMotionOverride,
+                              child: ColoredBox(
+                                color: t.bgSurface,
+                                child: _buildRailContent(selected)
+                                    .constrain(maxHeight: 224),
+                              ),
+                            ),
+                            const FolioDivider(),
+                          ],
+                          _buildStage(
+                            t,
+                            l,
+                            selected,
+                            effectiveSplit,
+                            wide: false,
+                            hunkCount: hunkCount,
+                            focusedHunk: safeHunk,
+                          ).exp,
+                        ],
+                        if (widget.stageFooterBanner case final banner?)
+                          BistreSpacing.steb(16, 8, 16, 4).pad(banner),
+                        if (widget.submittingBar case final bar?)
+                          BistreSpacing.steb(16, 6, 16, 6).pad(bar),
+                        const FolioDivider(),
+                        BistreSpacing.xy(16, 10).pad(widget.footer),
+                      ], max: true),
+                    ),
+                  ).constrain(maxWidth: maxW, maxHeight: maxH),
+                ),
+              ),
     );
   }
 
@@ -235,12 +345,63 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
     BistreThemeData t,
     BistreLocalizationController l,
     bool split,
-  ) => EngravedButton(
-    key: const ValueKey<String>('tool_diff_mode_toggle'),
-    label: l.t(split ? L10nKey.toolDiffUnified : L10nKey.toolDiffSplit),
-    compact: true,
-    onPressed: () => setState(() => _splitMode = !split),
-  );
+  ) {
+    final unifiedLabel = l.t(L10nKey.toolDiffUnified);
+    final splitLabel = l.t(L10nKey.toolDiffSplit);
+    final activeBg = BistreHsv.blendOver(
+      t.accentWax.withValues(alpha: t.isDark ? 0.18 : 0.10),
+      t.bgSurface,
+    );
+    Widget segment(String label, bool targetSplit, bool active) =>
+        BistreInteractive(
+          key: !active
+              ? const ValueKey<String>('tool_diff_mode_toggle')
+              : ValueKey<String>(
+                  targetSplit
+                      ? 'tool_diff_mode_split'
+                      : 'tool_diff_mode_unified',
+                ),
+          semanticsLabel: label,
+          selected: active,
+          onTap: () {
+            if (_splitMode != targetSplit) {
+              setState(() => _splitMode = targetSplit);
+            }
+          },
+          builder: (_, hovered, _) => EaseDecoration(
+            decoration: BoxDecoration(
+              color: active ? activeBg : (hovered ? t.hoverTint : null),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: BistreSpacing.xy(10, 4).pad(
+              InkText.caption(
+                label,
+                color: active
+                    ? t.accentWax
+                    : (hovered ? t.inkPrimary : t.inkSecondary),
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                singleLine: true,
+              ),
+            ),
+          ),
+        );
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: t.bgSurface,
+        borderRadius: BistreRadius.control,
+        border: Border.all(
+          color: t.reducedEffects ? t.borderControl : t.borderHairline,
+        ),
+      ),
+      child: const EdgeInsetsDirectional.all(2).pad(
+        bistreRow([
+          segment(unifiedLabel, false, !split),
+          segment(splitLabel, true, split),
+        ], spacing: 2),
+      ),
+    );
+  }
 
   Widget _buildNarrowSelectorBar(
     BistreThemeData t,
@@ -288,36 +449,17 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
     );
   }
 
-  Widget _buildRailContent(
-    BistreThemeData t,
-    BistreLocalizationController l,
-    DiffReviewFileItem? selected,
-  ) {
+  Widget _buildRailContent(DiffReviewFileItem? selected) {
     final picker = widget.files.isEmpty
         ? null
-        : VerticalFuzzyPicker<DiffReviewFileItem>(
+        : DiffReviewFileRail(
             listKey: widget.fileRailKey,
             searchFieldKey: widget.searchFieldKey,
-            items: widget.files,
-            frameless: true,
-            fillHeight: true,
-            fadeColor: t.bgSurface,
-            showSearch: widget.files.length > 1,
-            searchPlaceholder: l.t(L10nKey.toolNameGrep),
-            labelDirection: TextDirection.ltr,
-            labelOf: (item) => _fileBaseName(item.path),
-            subtitleOf: (item) => _fileParentDir(item.path),
-            searchFieldsOf: (item) => [item.path, ?item.badgeLabel],
-            isSelected: (item) => item.path == selected?.path,
-            leadingOf: (item, isSel) => item.hasConflict
-                ? bistreDot(t.statusErr, 7)
-                : BistreUiIcon.document.glyph(
-                    12,
-                    isSel ? t.accentWax : (item.badgeColor ?? t.inkMuted),
-                  ),
-            trailingOf: (item, _) => _buildFileTrailing(t, l, item),
-            onSelected: (item) {
-              widget.onSelectFile(item.path);
+            files: widget.files,
+            selectedFilePath: selected?.path,
+            reduceMotionOverride: widget.reduceMotionOverride,
+            onSelectFile: (path) {
+              widget.onSelectFile(path);
               if (_narrowRailExpanded) {
                 setState(() => _narrowRailExpanded = false);
               }
@@ -335,38 +477,15 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
     return picker ?? const SizedBox.shrink();
   }
 
-  Widget? _buildFileTrailing(
-    BistreThemeData t,
-    BistreLocalizationController l,
-    DiffReviewFileItem item,
-  ) {
-    final counts = !item.isBinary && item.diffText.isNotEmpty
-        ? memoizedDiffLineCounts(item.callId, item.diffText)
-        : null;
-    final hasCounts =
-        counts != null && (counts.added > 0 || counts.removed > 0);
-    if (!hasCounts && item.badgeLabel == null) return null;
-    return bistreRow([
-      if (hasCounts) buildDiffLineCountsBadge(t, l, counts),
-      if (item.badgeLabel != null && !hasCounts)
-        InkText.caption(
-          item.badgeLabel!,
-          color: item.badgeColor ?? t.inkMuted,
-          fontWeight: FontWeight.w600,
-        ),
-    ], spacing: 4);
-  }
-
   Widget _buildStage(
     BistreThemeData t,
     BistreLocalizationController l,
     DiffReviewFileItem? selected,
-    bool split,
-  ) {
-    final reduce = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
+    bool split, {
+    required bool wide,
+    required int hunkCount,
+    required int focusedHunk,
+  }) {
     final Widget body;
     final String switchKey;
     if (widget.stageOverlay case final overlay?) {
@@ -402,6 +521,9 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
         showHeader: false,
         splitMode: split,
         horizontalScroll: !split,
+        enableContextFolds: true,
+        focusedHunkIndex: hunkCount > 0 ? focusedHunk : null,
+        reduceMotionOverride: widget.reduceMotionOverride,
       );
       switchKey = 'diff:${selected.path}:$split';
     }
@@ -415,20 +537,24 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
           const FolioDivider(),
         ],
         if (widget.stageOverlay == null && selected != null) ...[
-          _buildStageFileBar(t, l, selected),
+          _buildStageFileBar(
+            t,
+            l,
+            selected,
+            wide: wide,
+            hunkCount: hunkCount,
+            focusedHunk: focusedHunk,
+          ),
           const FolioDivider(),
         ],
         (widget.stageOverlay != null
                 ? body
-                : AnimatedSwitcher(
-                    duration: reduce ? Duration.zero : BistreMotion.micro,
-                    switchInCurve: BistreMotion.easeOut,
-                    switchOutCurve: Curves.easeIn,
-                    transitionBuilder: (child, anim) => reduce
-                        ? child
-                        : FadeTransition(opacity: anim, child: child),
-                    child: KeyedSubtree(
-                      key: ValueKey<String>(switchKey),
+                : RepaintBoundary(
+                    child: FolioSwitchTransition(
+                      transitionKey: switchKey,
+                      beginOpacity: 0.25,
+                      duration: BistreMotion.micro,
+                      reduceMotionOverride: widget.reduceMotionOverride,
                       child: body,
                     ),
                   ))
@@ -440,38 +566,99 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
   Widget _buildStageFileBar(
     BistreThemeData t,
     BistreLocalizationController l,
-    DiffReviewFileItem item,
-  ) {
+    DiffReviewFileItem item, {
+    required bool wide,
+    required int hunkCount,
+    required int focusedHunk,
+  }) {
     final counts = !item.isBinary && item.diffText.isNotEmpty
         ? memoizedDiffLineCounts(item.callId, item.diffText)
         : null;
     final hasCounts =
         counts != null && (counts.added > 0 || counts.removed > 0);
+    final canCopy = !item.isBinary && item.diffText.isNotEmpty;
+    final actions = <Widget>[
+      if (hunkCount > 0) ...[
+        BistreIconButton(
+          key: const ValueKey<String>('workbench_hunk_prev'),
+          icon: BistreUiIcon.chevronUp,
+          size: 12,
+          dimension: 24,
+          semanticsLabel: l.t(L10nKey.chatFindPrev),
+          onPressed: hunkCount > 1 ? () => _stepHunk(-1, hunkCount) : null,
+        ),
+        InkText.caption(
+          '${focusedHunk + 1}/$hunkCount',
+          key: const ValueKey<String>('workbench_hunk_counter'),
+          color: t.inkMuted,
+          tabularFigures: true,
+        ),
+        BistreIconButton(
+          key: const ValueKey<String>('workbench_hunk_next'),
+          icon: BistreUiIcon.chevronDown,
+          size: 12,
+          dimension: 24,
+          semanticsLabel: l.t(L10nKey.chatFindNext),
+          onPressed: hunkCount > 1 ? () => _stepHunk(1, hunkCount) : null,
+        ),
+      ],
+      if (canCopy)
+        BistreIconButton(
+          key: const ValueKey<String>('workbench_copy_diff'),
+          icon: _copiedDiff ? BistreUiIcon.check : BistreUiIcon.copy,
+          size: 13,
+          dimension: 24,
+          color: _copiedDiff ? t.statusOk : null,
+          semanticsLabel: l.t(
+            _copiedDiff ? L10nKey.toastCopied : L10nKey.chatActionCopy,
+          ),
+          onPressed: () => _copyDiff(item.diffText),
+        ),
+    ];
+    final meta = bistreRow([
+      if (item.badgeLabel case final badge?)
+        InkText.caption(
+          badge,
+          color: item.badgeColor ?? t.inkMuted,
+          fontWeight: FontWeight.w600,
+        ),
+      if (hasCounts) buildDiffLineCountsBadge(t, l, counts),
+    ], spacing: 8);
+
     return ColoredBox(
       color: t.bgSurface,
       child: BistreSpacing.xy(14, 6).pad(
-        bistreRow(
-          [
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: InkText(
-                item.path,
-                role: InkTextRole.codeBlock,
-                color: t.inkSecondary,
-                singleLine: true,
+        wide
+            ? bistreRow(
+                [
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: InkText(
+                      item.path,
+                      role: InkTextRole.codeBlock,
+                      color: t.inkSecondary,
+                      singleLine: true,
+                    ),
+                  ).exp,
+                  meta,
+                  if (hunkCount > 0)
+                    SizedBox(
+                      width: 1,
+                      height: 14,
+                      child: ColoredBox(color: t.borderHairline),
+                    ),
+                  ...actions,
+                ],
+                spacing: 8,
+                max: true,
+              )
+            : bistreWrap(
+                [meta, bistreRow(actions, spacing: 6)],
+                spacing: 8,
+                runSpacing: 4,
+                alignment: WrapAlignment.spaceBetween,
+                center: true,
               ),
-            ).exp,
-            if (item.badgeLabel case final badge?)
-              InkText.caption(
-                badge,
-                color: item.badgeColor ?? t.inkMuted,
-                fontWeight: FontWeight.w600,
-              ),
-            if (hasCounts) buildDiffLineCountsBadge(t, l, counts),
-          ],
-          spacing: 8,
-          max: true,
-        ),
       ),
     );
   }

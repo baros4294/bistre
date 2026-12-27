@@ -147,112 +147,125 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
       if (showRowHeader)
         Semantics(
           container: true,
-          child: BistreSpacing.symV(2).pad(
-            bistreRow(
-              [
-                ActivityRowTap(
-                  semanticsLabel: target.isEmpty ? label : '$label $target',
-                  expanded: !awaiting && canExpand ? _expanded : null,
-                  onPressed: awaiting ? null : rowTap,
-                  child: bistreRow(
-                    [
-                      if (running)
-                        StreamingPulseDot(
-                          color: theme.accentBrass,
-                          size: 7,
-                          reduceMotionOverride: theme.reducedEffects,
-                        )
-                      else
-                        rowIcon.glyph(12, iconColor),
-                      if (mcpNs != null) _pill(theme, mcpNs),
-                      bistreRow(
-                        [
-                          InkText.caption(
-                            label,
-                            color: failed ? theme.statusErr : theme.inkPrimary,
-                            singleLine: true,
-                          ).flexible,
-                          if (target.isNotEmpty && !hideRowDiffMeta)
-                            Expanded(
-                              flex: 3,
-                              child: InkText.caption(
-                                target,
-                                color: isWebFetch && !failed
-                                    ? theme.accentBrass
-                                    : theme.inkMuted,
-                                singleLine: true,
-                                textDirection: TextDirection.ltr,
-                              ),
-                            ),
-                        ],
-                        spacing: 6,
-                        max: true,
-                      ).exp,
-                      if (countPill != null) _pill(theme, countPill),
-                      if (!hideRowDiffMeta &&
-                          diffCounts != null &&
-                          (diffCounts.added > 0 || diffCounts.removed > 0))
-                        _diffBadges(l10n, theme, diffCounts),
-                      if (e.durationMs > 0)
-                        InkText.caption(
-                          l10n.formatDuration(
-                            e.durationMs,
-                            subSecondDecimals: true,
+          child:
+              (awaiting
+                      ? BistreSpacing.steb(16, 4, 16, 4)
+                      : BistreSpacing.symV(2))
+                  .pad(
+                    bistreRow(
+                      [
+                        ActivityRowTap(
+                          semanticsLabel: target.isEmpty
+                              ? label
+                              : '$label $target',
+                          expanded: !awaiting && canExpand ? _expanded : null,
+                          onPressed: awaiting ? null : rowTap,
+                          child: bistreRow(
+                            [
+                              if (running)
+                                StreamingPulseDot(
+                                  color: theme.accentBrass,
+                                  size: 7,
+                                  reduceMotionOverride: theme.reducedEffects,
+                                )
+                              else
+                                rowIcon.glyph(12, iconColor),
+                              if (mcpNs != null) _pill(theme, mcpNs),
+                              bistreRow(
+                                [
+                                  InkText.caption(
+                                    label,
+                                    color: failed
+                                        ? theme.statusErr
+                                        : theme.inkPrimary,
+                                    singleLine: true,
+                                  ).flexible,
+                                  if (target.isNotEmpty && !hideRowDiffMeta)
+                                    Expanded(
+                                      flex: 3,
+                                      child: InkText.caption(
+                                        target,
+                                        color: isWebFetch && !failed
+                                            ? theme.accentBrass
+                                            : theme.inkMuted,
+                                        singleLine: true,
+                                        textDirection: TextDirection.ltr,
+                                      ),
+                                    ),
+                                ],
+                                spacing: 6,
+                                max: true,
+                              ).exp,
+                              if (countPill != null) _pill(theme, countPill),
+                              if (!hideRowDiffMeta &&
+                                  diffCounts != null &&
+                                  (diffCounts.added > 0 ||
+                                      diffCounts.removed > 0))
+                                _diffBadges(l10n, theme, diffCounts),
+                              if (e.durationMs > 0)
+                                InkText.caption(
+                                  l10n.formatDuration(
+                                    e.durationMs,
+                                    subSecondDecimals: true,
+                                  ),
+                                  color: theme.inkMuted,
+                                  tabularFigures: true,
+                                ),
+                              if (!awaiting &&
+                                  canExpand &&
+                                  (!running || fullShellCmd.isNotEmpty))
+                                RepaintBoundary(
+                                  child: AnimatedRotation(
+                                    turns: _expanded
+                                        ? (isRtl ? -0.25 : 0.25)
+                                        : 0.0,
+                                    curve: BistreMotion.easeOut,
+                                    duration: BistreMotion.overlayDuration(
+                                      context,
+                                    ),
+                                    child: BistreUiIcon.chevronEnd.glyph(
+                                      11,
+                                      theme.inkMuted,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                            spacing: 6,
+                            max: true,
                           ),
-                          color: theme.inkMuted,
-                          tabularFigures: true,
-                        ),
-                      if (!awaiting &&
-                          canExpand &&
-                          (!running || fullShellCmd.isNotEmpty))
-                        RepaintBoundary(
-                          child: AnimatedRotation(
-                            turns: _expanded ? (isRtl ? -0.25 : 0.25) : 0.0,
-                            curve: BistreMotion.easeOut,
-                            duration: BistreMotion.overlayDuration(context),
-                            child: BistreUiIcon.chevronEnd.glyph(
-                              11,
-                              theme.inkMuted,
-                            ),
+                        ).exp,
+                        if (widget.subagentActions ??
+                                SubagentActionsScope.actionsFor(context, e)
+                            case final actions?)
+                          ...buildSubagentInspectButtons(
+                            l10n,
+                            actions.onInspect,
+                            onReviewConflict: actions.onReviewConflict,
                           ),
-                        ),
-                    ],
-                    spacing: 6,
-                    max: true,
+                        if (e.checkpointId case final cpId?
+                            when widget.onRewindCheckpoint != null)
+                          EngravedButton(
+                            label: l10n.t(L10nKey.toolRewind),
+                            compact: true,
+                            onPressed: () => widget.onRewindCheckpoint!(cpId),
+                          ),
+                      ],
+                      spacing: 6,
+                      max: true,
+                    ),
                   ),
-                ).exp,
-                if (widget.subagentActions ??
-                        SubagentActionsScope.actionsFor(context, e)
-                    case final actions?)
-                  ...buildSubagentInspectButtons(
-                    l10n,
-                    actions.onInspect,
-                    onReviewConflict: actions.onReviewConflict,
-                  ),
-                if (e.checkpointId case final cpId?
-                    when widget.onRewindCheckpoint != null)
-                  EngravedButton(
-                    label: l10n.t(L10nKey.toolRewind),
-                    compact: true,
-                    onPressed: () => widget.onRewindCheckpoint!(cpId),
-                  ),
-              ],
-              spacing: 6,
-              max: true,
-            ),
-          ),
         ),
       if (awaiting || _hadApproval)
         DisclosureReveal(
           open: awaiting,
           reduceMotionOverride: widget.reduceMotionOverride,
-          childBuilder: (_) => BistreSpacing.only(t: showRowHeader ? 6 : 0).pad(
-            BistreLiveStatus(
-              announcement:
-                  '${l10n.t(L10nKey.subagentStatusAwaitingApproval)}: $label',
-              excludeSemantics: false,
-              child: bistreColumn([
-                ToolApprovalPreview(entry: e, frameless: true),
+          childBuilder: (_) => BistreLiveStatus(
+            announcement:
+                '${l10n.t(L10nKey.subagentStatusAwaitingApproval)}: $label',
+            excludeSemantics: false,
+            child: bistreColumn([
+              ToolApprovalPreview(entry: e, frameless: true),
+              BistreSpacing.steb(16, 10, 16, 12).pad(
                 ToolApprovalControls(
                   entry: e,
                   isActiveApproval: widget.isActiveApproval,
@@ -263,8 +276,8 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                   onDeny: widget.onDeny,
                   onStop: widget.onStop,
                 ),
-              ], spacing: 10),
-            ),
+              ),
+            ]),
           ),
         ),
       if (!awaiting && canExpand)
@@ -355,9 +368,10 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     ], spacing: 4);
   }
 
-  Widget _pill(BistreThemeData theme, String text) => Container(
-    padding: BistreSpacing.xy(6, 1),
-    decoration: bistreBox(color: theme.bgSurface, radius: BistreRadius.full),
-    child: InkText.caption(text, color: theme.inkMuted),
+  Widget _pill(BistreThemeData theme, String text) => InkText.caption(
+    text,
+    color: theme.inkMuted,
+    tabularFigures: true,
+    singleLine: true,
   );
 }

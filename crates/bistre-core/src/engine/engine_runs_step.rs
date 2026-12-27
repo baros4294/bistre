@@ -220,8 +220,15 @@ impl DurableRun<'_> {
         loaded: &mut LoadedStep,
         ctx_window: Option<u64>,
     ) -> (ActiveToolCatalog, Vec<serde_json::Value>, (u64, u64)) {
-        let (tool_catalog, (mut branch_tokens, schema_tokens), tool_notices) =
-            self.build_tool_catalog(base_catalog, loaded, ctx_window);
+        let (tool_catalog, (mut branch_tokens, schema_tokens), tool_notices) = self
+            .build_tool_catalog(
+                base_catalog,
+                loaded.mode,
+                &loaded.history,
+                loaded.base_tokens,
+                ctx_window,
+                self.last_ui_step_index,
+            );
         let tools_wire = tool_catalog.wire_tools_for_dialect(self.provider.dialect);
         let delta = self.frozen_prefix.inject_trailing_context(
             self.storage,
@@ -355,11 +362,58 @@ impl DurableRun<'_> {
             .flatten()
     }
 
+    pub(super) async fn prepare_hydrated_tool_catalog(
+        &mut self,
+        turn_step: u32,
+    ) -> Result<(ActiveToolCatalog, u64, Option<u64>), (BistreError, Option<String>)> {
+        let (mode, base_catalog, ctx_window) = {
+            let snap = self.ensure_turn_snapshot().await?;
+            (snap.mode, snap.base_catalog.clone(), snap.ctx_window)
+        };
+        let resolved = self
+            .frozen_prefix
+            .resolve_system_prompt(
+                self.storage,
+                self.thread_id,
+                self.model,
+                mode,
+                self.system_prompt,
+            )
+            .await;
+        let (_prompt, base_tokens) = self.map_fatal(resolved, false)?;
+        let storage = std::sync::Arc::clone(self.storage);
+        let thread_id = self.thread_id.to_owned();
+        let parent_id = self.current_parent_id.clone();
+        let history_open_ok = history_open_permitted(&base_catalog);
+        let history_res = crate::off_worker::blocking(move || {
+            let opts = TurnHistoryOptions {
+                keep_assistant_tail: true,
+                history_open_available: None,
+                history_open_permitted: Some(history_open_ok),
+            };
+            project_turn_history_with_mode(&storage, &thread_id, &parent_id, mode, opts)
+        })
+        .await;
+        let history = self.map_fatal(history_res, false)?;
+        let (catalog, (branch_tokens, _schema_tokens), _notices) = self.build_tool_catalog(
+            base_catalog,
+            mode,
+            &history,
+            base_tokens,
+            ctx_window,
+            turn_step,
+        );
+        Ok((catalog, branch_tokens, ctx_window))
+    }
+
     fn build_tool_catalog(
         &mut self,
         mut live_catalog: ActiveToolCatalog,
-        loaded: &LoadedStep,
+        mode: ThreadMode,
+        history: &[NodeRecord],
+        base_tokens: u64,
         ctx_window: Option<u64>,
+        turn_step: u32,
     ) -> (ActiveToolCatalog, (u64, u64), Vec<String>) {
         if let Some(root) = &self.run_policy.sandbox {
             live_catalog.workspace_root = Some(root.clone());
@@ -375,19 +429,19 @@ impl DurableRun<'_> {
                 &self.services.bg_tasks,
                 self.thread_id,
                 self.model,
-                loaded.mode,
-                &loaded.history,
-                loaded.base_tokens,
+                mode,
+                history,
+                base_tokens,
                 ctx_window,
                 live_catalog,
                 &mut self.task_control_offered,
                 &mut self.prune_offered,
             );
-        self.mint_catalog_capability(&mut catalog, self.last_ui_step_index);
+        self.mint_catalog_capability(&mut catalog, turn_step);
         (catalog, (branch_tokens, schema_tokens), notices)
     }
 
-    pub(super) fn mint_catalog_capability(&self, catalog: &mut ActiveToolCatalog, turn_step: u32) {
+    fn mint_catalog_capability(&self, catalog: &mut ActiveToolCatalog, turn_step: u32) {
         let turn_id = format!("{}:turn:{turn_step}", self.run_id);
         match self.services.broker.mint_turn_capability(
             self.storage,

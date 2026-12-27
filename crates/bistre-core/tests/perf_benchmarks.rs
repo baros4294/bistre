@@ -18,11 +18,12 @@ use bistre_core::{
 use bistre_ipc_client::pool::IpcMuxPool;
 use bistre_ipc_client::relaunch::RelaunchCoordinator;
 use bistre_protocol::dag::{
-    default_dag_node_tokens, deterministic_fold_summary, fold_branch_in_dag, project_folded_context,
+    default_dag_node_tokens, deterministic_fold_summary, fold_and_project_branch_in_dag,
 };
 use bistre_protocol::{
-    DaemonRpcRequest, DagNode, FoldBranchRequest, FoldBudget, FoldOutcome, IPC_PROTOCOL_VERSION,
-    InMemoryDag, NodeId, NodeKind, NodePayload, NodeRecord, NodeRole, ProviderDialect, ThreadMode,
+    DaemonRpcRequest, DagNode, FoldBranchRequest, FoldBudget, FoldOutcome, FoldProjection,
+    IPC_PROTOCOL_VERSION, InMemoryDag, NodeId, NodeKind, NodePayload, NodeRecord, NodeRole,
+    ProviderDialect, ThreadMode,
 };
 use bistre_storage::{ImportedNodeInput, ImportedThreadInput, StorageHandle};
 use tokio::sync::watch;
@@ -401,6 +402,121 @@ fn bench_sse_tokenizer() -> TestResult {
     Ok(())
 }
 
+fn realistic_openai_tool_stream() -> Vec<String> {
+    let mut frames = Vec::with_capacity(420);
+    frames.push(r#"{"type":"response.output_item.added","sequence_number":1,"output_index":0,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"edit_file","arguments":""}}"#.to_owned());
+    for i in 0..200_u64 {
+        let seq = i + 2;
+        frames.push(format!(
+            r#"{{"type":"response.function_call_arguments.delta","sequence_number":{seq},"item_id":"fc_1","output_index":0,"delta":"\"k{i}\":\"val{i}\","}}"#
+        ));
+    }
+    frames.push(r#"{"type":"response.function_call_arguments.done","sequence_number":202,"item_id":"fc_1","output_index":0,"arguments":"{\"path\":\"src/lib.rs\",\"line\":42}"}"#.to_owned());
+    frames.push(r#"{"type":"response.output_item.done","sequence_number":203,"output_index":0,"item":{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"checked"}],"encrypted_content":"enc_blob_123"}}"#.to_owned());
+    frames.push(r#"{"type":"response.output_item.done","sequence_number":204,"output_index":1,"item":{"type":"message","content":[{"type":"output_text","text":"Done","annotations":[{"type":"url_citation","url":"https://docs.example.org/ref","title":"Ref"}]}]}}"#.to_owned());
+    frames.push(r#"{"type":"response.completed","sequence_number":205,"response":{"id":"resp_bench","service_tier":"priority","usage":{"input_tokens":1200,"output_tokens":340,"input_tokens_details":{"cached_tokens":800},"output_tokens_details":{"reasoning_tokens":120}},"output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"edit_file","status":"completed","arguments":"{\"path\":\"src/lib.rs\",\"line\":42}"}]}}"#.to_owned());
+    frames
+}
+
+fn realistic_anthropic_tool_stream() -> Vec<String> {
+    let mut frames = Vec::with_capacity(260);
+    frames.push(r#"{"type":"message_start","message":{"id":"msg_bench","speed":"fast","usage":{"input_tokens":1500,"cache_read_input_tokens":900,"cache_creation_input_tokens":100,"output_tokens":1}}}"#.to_owned());
+    frames.push(r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}"#.to_owned());
+    for _ in 0..40 {
+        frames.push(r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig_chunk_abcd1234"}}"#.to_owned());
+    }
+    frames.push(r#"{"type":"content_block_stop","index":0}"#.to_owned());
+    frames.push(r#"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"edit_file","input":{}}}"#.to_owned());
+    for i in 0..160_u64 {
+        frames.push(format!(
+            r#"{{"type":"content_block_delta","index":1,"delta":{{"type":"input_json_delta","partial_json":"\"f{i}\":\"v{i}\","}}}}"#
+        ));
+    }
+    frames.push(r#"{"type":"content_block_stop","index":1}"#.to_owned());
+    frames.push(r#"{"type":"content_block_delta","index":2,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location","url":"https://docs.example.org/anth","title":"Anth","cited_text":"excerpt"}}}"#.to_owned());
+    frames.push(r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":280,"server_tool_use":{"web_search_requests":1}}}"#.to_owned());
+    frames.push(r#"{"type":"message_stop"}"#.to_owned());
+    frames
+}
+
+fn realistic_gemini_tool_stream() -> Vec<String> {
+    let mut frames = Vec::with_capacity(260);
+    frames.push(r#"{"event_type":"step.start","event_id":"ev_0","index":0,"step":{"type":"function_call","id":"call_g1","name":"edit_file","arguments":{},"thought_signature":"gsig_1"}}"#.to_owned());
+    for i in 0..160_u64 {
+        let eid = i + 1;
+        frames.push(format!(
+            r#"{{"event_type":"step.delta","event_id":"ev_{eid}","index":0,"delta":{{"type":"arguments_delta","arguments":"\"g{i}\":\"v{i}\","}}}}"#
+        ));
+    }
+    frames.push(r#"{"event_type":"step.stop","event_id":"ev_200","index":0}"#.to_owned());
+    frames.push(r#"{"candidates":[{"content":{"parts":[{"text":"final","thoughtSignature":"gsig_t"}]},"groundingMetadata":{"webSearchQueries":["bistre"],"groundingChunks":[{"web":{"uri":"https://docs.example.org/gem","title":"Gem"}}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":900,"candidatesTokenCount":180,"thoughtsTokenCount":60,"cachedContentTokenCount":400}}"#.to_owned());
+    frames
+}
+
+fn realistic_custom_tool_stream() -> Vec<String> {
+    let mut frames = Vec::with_capacity(220);
+    frames.push(r#"{"id":"chatcmpl-1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_c1","type":"function","function":{"name":"edit_file","arguments":"{"}}]},"finish_reason":null}]}"#.to_owned());
+    for i in 0..180_u64 {
+        frames.push(format!(
+            r#"{{"id":"chatcmpl-1","choices":[{{"index":0,"delta":{{"tool_calls":[{{"index":0,"function":{{"arguments":"\"c{i}\":\"v{i}\","}}}}]}},"finish_reason":null}}]}}"#
+        ));
+    }
+    frames.push(r#"{"id":"chatcmpl-1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"done\":true}"}}],"annotations":[{"type":"url_citation","url_citation":{"url":"https://docs.example.org/chat","title":"Chat"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":700,"completion_tokens":210,"prompt_tokens_details":{"cached_tokens":300},"completion_tokens_details":{"reasoning_tokens":50}}}"#.to_owned());
+    frames.push("[DONE]".to_owned());
+    frames
+}
+
+#[test]
+#[ignore = "benchmark; run explicitly with --ignored"]
+fn bench_sse_wire_decode_realistic() {
+    let streams = [
+        (
+            "wire_realistic_openai",
+            ProviderDialect::OpenAi,
+            realistic_openai_tool_stream(),
+        ),
+        (
+            "wire_realistic_anthropic",
+            ProviderDialect::Anthropic,
+            realistic_anthropic_tool_stream(),
+        ),
+        (
+            "wire_realistic_gemini",
+            ProviderDialect::GoogleGemini,
+            realistic_gemini_tool_stream(),
+        ),
+        (
+            "wire_realistic_custom_openai",
+            ProviderDialect::CustomOpenAi,
+            realistic_custom_tool_stream(),
+        ),
+    ];
+    let n = iters(80, 12);
+    for (name, dialect, frames) in &streams {
+        let mut samples_us = Vec::with_capacity(n);
+        for _ in 0..n {
+            let mut state = StreamState::default();
+            let mut on_delta = |_: &str| {};
+            let mut on_thinking = |_: &str| {};
+            let t0 = Instant::now();
+            for frame in frames {
+                state.handle_payload(*dialect, frame, &mut on_delta, &mut on_thinking);
+            }
+            state.finalize(*dialect);
+            samples_us.push(t0.elapsed().as_micros());
+            assert!(
+                !state.outcome().grounding.is_empty(),
+                "{name} missing grounding"
+            );
+            assert!(
+                state.outcome().usage.input_tokens > 0,
+                "{name} missing usage"
+            );
+        }
+        report_ms(name, &samples_us);
+    }
+}
+
 #[test]
 #[ignore = "benchmark; run explicitly with --ignored"]
 fn bench_grounding_scaling() {
@@ -492,8 +608,12 @@ fn run_dag_fold_step(
         ref_name: Some("main"),
         created_at_ms,
     };
+    let mut projected = Vec::with_capacity(16);
     let t0 = Instant::now();
-    let outcome = fold_branch_in_dag(
+    let FoldProjection {
+        outcome,
+        projected_slots,
+    } = fold_and_project_branch_in_dag(
         dag,
         &req,
         deterministic_fold_summary,
@@ -502,102 +622,106 @@ fn run_dag_fold_step(
     let FoldOutcome::Folded {
         fold_node_id,
         new_head_id,
+        reanchored_tail_ids,
         projected_tokens,
-        ..
     } = outcome
     else {
         return Err("expected folded outcome during scaling step".into());
     };
-    let projected = project_folded_context(dag, &new_head_id)?;
-    let elapsed_us = t0.elapsed().as_micros().max(1);
+    projected_slots.project_into(dag, &mut projected);
+    let elapsed_ns = t0.elapsed().as_nanos().max(1);
     assert!(projected_tokens <= budget.max_context_tokens);
     assert_eq!(
         projected.first().map(|n| n.kind),
         Some(NodeKind::BranchFold)
     );
+    if let Some((old_id, new_id)) = reanchored_tail_ids.first() {
+        let old_node = dag.get(old_id).ok_or("missing old tail node")?;
+        let new_node = dag.get(new_id).ok_or("missing new tail node")?;
+        assert!(
+            Arc::ptr_eq(&old_node.payload, &new_node.payload),
+            "tail re-anchoring cloned NodePayload instead of sharing Arc"
+        );
+    }
     let fold_node = dag.get(&fold_node_id).ok_or("missing fold node")?;
-    let NodePayload::BranchFold { folded_count, .. } = fold_node.payload else {
+    let NodePayload::BranchFold { folded_count, .. } = *fold_node.payload else {
         return Err("expected BranchFold payload".into());
     };
-    Ok((new_head_id, folded_count, projected.len(), elapsed_us))
+    Ok((new_head_id, folded_count, projected.len(), elapsed_ns))
+}
+
+fn measure_dag_fold_branch(
+    initial_nodes: usize,
+    tag: &str,
+    budget: FoldBudget,
+) -> Result<(usize, u128), Box<dyn std::error::Error>> {
+    let thread_id = format!("t-fold-{initial_nodes}");
+    let mut dag = InMemoryDag::new();
+    let mut head = append_dag_turns(&mut dag, &thread_id, tag, None, 0..initial_nodes)?;
+    (head, _, _, _) = run_dag_fold_step(
+        &mut dag,
+        &thread_id,
+        &head,
+        budget,
+        i64::try_from(initial_nodes).unwrap_or(0),
+    )?;
+    let mut samples_ns = Vec::with_capacity(5);
+    let mut total_covered = 0_usize;
+    for step in 0..5_usize {
+        let start = initial_nodes + step * 64;
+        let next = append_dag_turns(&mut dag, &thread_id, tag, Some(head), start..(start + 64))?;
+        let (new_head, folded, proj_len, ns) = run_dag_fold_step(
+            &mut dag,
+            &thread_id,
+            &next,
+            budget,
+            i64::try_from(start + 64).unwrap_or(0),
+        )?;
+        head = new_head;
+        total_covered = usize::try_from(folded)
+            .unwrap_or(0)
+            .saturating_add(proj_len.saturating_sub(1));
+        samples_ns.push(ns);
+    }
+    samples_ns.sort_unstable();
+    let median_ns = samples_ns.get(2).copied().unwrap_or(1);
+    Ok((total_covered, median_ns))
 }
 
 #[test]
 #[ignore = "benchmark; run explicitly with --ignored"]
 fn bench_dag_fold_projection_scaling() -> TestResult {
     let budget = FoldBudget::with_recent(512, 160, 2);
-    let mut dag200 = InMemoryDag::new();
-    let mut dag1600 = InMemoryDag::new();
-    let mut head200 = append_dag_turns(&mut dag200, "t-fold-200", "a0200", None, 0..200)?;
-    let mut head1600 = append_dag_turns(&mut dag1600, "t-fold-1600", "b1600", None, 0..1_600)?;
+    let (total200, ns200) = measure_dag_fold_branch(200, "a0200", budget)?;
+    let (total400, ns400) = measure_dag_fold_branch(400, "b0400", budget)?;
+    let (total800, ns800) = measure_dag_fold_branch(800, "c0800", budget)?;
+    let (total1600, ns1600) = measure_dag_fold_branch(1_600, "d1600", budget)?;
 
-    (head200, _, _, _) = run_dag_fold_step(&mut dag200, "t-fold-200", &head200, budget, 200)?;
-    (head1600, _, _, _) = run_dag_fold_step(&mut dag1600, "t-fold-1600", &head1600, budget, 1_600)?;
-
-    let (mut s200_us, mut s1600_us) = (Vec::with_capacity(5), Vec::with_capacity(5));
-    let (mut total200, mut total1600) = (0_usize, 0_usize);
-    for step in 0..5_usize {
-        let start200 = 200 + step * 64;
-        let start1600 = 1_600 + step * 64;
-        let next200 = append_dag_turns(
-            &mut dag200,
-            "t-fold-200",
-            "a0200",
-            Some(head200),
-            start200..(start200 + 64),
-        )?;
-        let next1600 = append_dag_turns(
-            &mut dag1600,
-            "t-fold-1600",
-            "b1600",
-            Some(head1600),
-            start1600..(start1600 + 64),
-        )?;
-        let (h200, folded200, proj200_len, us200) = run_dag_fold_step(
-            &mut dag200,
-            "t-fold-200",
-            &next200,
-            budget,
-            i64::try_from(start200 + 64).unwrap_or(0),
-        )?;
-        let (h1600, folded1600, proj1600_len, us1600) = run_dag_fold_step(
-            &mut dag1600,
-            "t-fold-1600",
-            &next1600,
-            budget,
-            i64::try_from(start1600 + 64).unwrap_or(0),
-        )?;
-        head200 = h200;
-        head1600 = h1600;
-        total200 = usize::try_from(folded200)
-            .unwrap_or(0)
-            .saturating_add(proj200_len.saturating_sub(1));
-        total1600 = usize::try_from(folded1600)
-            .unwrap_or(0)
-            .saturating_add(proj1600_len.saturating_sub(1));
-        s200_us.push(us200);
-        s1600_us.push(us1600);
-    }
-
-    s200_us.sort_unstable();
-    s1600_us.sort_unstable();
-    let us200 = s200_us.get(2).copied().unwrap_or(1);
-    let us1600 = s1600_us.get(2).copied().unwrap_or(1);
-    let fold_ratio = f64::from(u32::try_from(us1600).unwrap_or(u32::MAX))
-        / f64::from(u32::try_from(us200).unwrap_or(u32::MAX));
+    let to_us = |ns: u128| (ns / 1_000).max(1);
+    let (us200, us400, us800, us1600) = (to_us(ns200), to_us(ns400), to_us(ns800), to_us(ns1600));
+    let ratio_1600_400 = f64::from(u32::try_from(ns1600).unwrap_or(u32::MAX))
+        / f64::from(u32::try_from(ns400).unwrap_or(u32::MAX));
+    let ratio_1600_200 = f64::from(u32::try_from(ns1600).unwrap_or(u32::MAX))
+        / f64::from(u32::try_from(ns200).unwrap_or(u32::MAX));
     emit_line(&format!(
-        "[PERF_BENCH] dag_fold_projection_scaling: 200={us200}us 1600={us1600}us ratio={fold_ratio:.2}x"
+        "[PERF_BENCH] dag_fold_projection_scaling: 200={us200}us ({ns200}ns) 400={us400}us ({ns400}ns) 800={us800}us ({ns800}ns) 1600={us1600}us ({ns1600}ns) ratio_1600_400={ratio_1600_400:.2}x ratio_1600_200={ratio_1600_200:.2}x"
     ));
     assert_eq!(total200, 200 + 5 * 64);
+    assert_eq!(total400, 400 + 5 * 64);
+    assert_eq!(total800, 800 + 5 * 64);
     assert_eq!(total1600, 1_600 + 5 * 64);
     assert!(
-        fold_ratio <= 1.25 || us1600 <= us200.saturating_add(150),
-        "fold_ratio={fold_ratio:.2}x (200={us200}us, 1600={us1600}us)"
+        ratio_1600_400 <= 1.25 || us1600 <= us400.saturating_add(150),
+        "N/2N/4N ratio_1600_400={ratio_1600_400:.2}x (400={us400}us, 800={us800}us, 1600={us1600}us)"
     );
     if !cfg!(debug_assertions) {
         assert!(
-            us1600 <= 10,
-            "release dag fold+projection median exceeded 10us budget: 1600={us1600}us (200={us200}us)"
+            ratio_1600_400 <= 1.25,
+            "release N/2N/4N scaling exceeded 1.25x: ratio={ratio_1600_400:.2}x (400={ns400}ns, 800={ns800}ns, 1600={ns1600}ns)"
+        );
+        assert!(
+            us1600 <= 6,
+            "release dag fold+projection median exceeded 6us budget: 1600={us1600}us (200={us200}us, 400={us400}us, 800={us800}us)"
         );
     }
     Ok(())

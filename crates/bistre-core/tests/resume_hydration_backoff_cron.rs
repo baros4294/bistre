@@ -614,3 +614,113 @@ async fn cron_run_survives_suspend_without_duplicate_launch_and_settles_on_resum
     engine.shutdown().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn hydrated_replay_tool_batch_enforces_worktree_sandbox_isolation() -> TestResult {
+    let data = tempfile::tempdir()?;
+    let live_ws = tempfile::tempdir()?;
+    let worktree = tempfile::tempdir()?;
+    atomic_write_bytes(&live_ws.path().join("target.txt"), b"original")?;
+    atomic_write_bytes(&worktree.path().join("target.txt"), b"original")?;
+    let transport = ScriptedTransport::new(vec![Ok(text_outcome("Sandbox edit complete."))]);
+    let clock = Arc::new(ManualClock::new(1_700_000_000_000));
+    let (engine, provider_id) = open_replay_engine(
+        data.path(),
+        Some(live_ws.path()),
+        Some(clock),
+        Arc::clone(&transport) as Arc<dyn ProviderStreamTransport>,
+        TrustPreset::GuidedCraft,
+    )
+    .await?;
+    let thread = engine.storage().create_thread(
+        None,
+        "Replay worktree sandbox",
+        ThreadMode::Act,
+        Some(&provider_id),
+        Some("test-chat-model"),
+    )?;
+    let call = StoredToolCall {
+        call_id: "call_edit_worktree".to_owned(),
+        name: "edit".to_owned(),
+        arguments_json: serde_json::json!({
+            "path": "target.txt",
+            "target": "original",
+            "replacement": "sandbox-replay-edit"
+        })
+        .to_string(),
+        thought_signature: None,
+    };
+    let user_node = engine.storage().append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "Update target.txt".to_owned(),
+        None,
+    )?;
+    let asst_meta = serde_json::json!({ "tool_calls": [&call] }).to_string();
+    let _asst_node = engine.storage().append_node(
+        thread.id.clone(),
+        Some(user_node.id.clone()),
+        NodeRole::Assistant,
+        String::new(),
+        Some(asst_meta),
+    )?;
+    let run = engine.storage().create_agent_run(CreateAgentRunParams {
+        thread_id: thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: Some(user_node.id),
+        mode: ThreadMode::Act,
+        max_steps: 8,
+        unattended_policy: UnattendedPolicy::SandboxWorktreeAuto,
+        worktree_path: Some(worktree.path().display().to_string()),
+    })?;
+    let _step = engine
+        .storage()
+        .commit_tool_pre_dispatch(AtomicToolPreDispatch {
+            run_id: run.id.clone(),
+            step_index: 1,
+            tool_call_id: call.call_id.clone(),
+            tool_name: call.name.clone(),
+            risk_tier: ToolRiskTier::Tier1ReversibleEdit,
+            idempotency_key: format!("{}:tool:{}", run.id, call.call_id),
+            arguments_json: call.arguments_json.clone(),
+            replay_safe: false,
+            now_ms: 1_700_000_000_000,
+        })?;
+    transition_agent_run(
+        &engine.storage(),
+        &run.id,
+        AgentRunUpdate {
+            status: Some(RunStatus::SleepPaused),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+
+    let halted = engine
+        .notify_power_event(SystemPowerEvent::DidResume)
+        .await?;
+    assert_eq!(halted, 1);
+    assert_eq!(
+        engine.storage().get_agent_run(&run.id)?.map(|r| r.status),
+        Some(RunStatus::IndeterminateHalt)
+    );
+
+    let mut rx = engine.subscribe_events();
+    let resolved = engine
+        .resolve_indeterminate_run(run.id.clone(), false)
+        .await?;
+    assert_eq!(resolved.status, RunStatus::Running);
+    let (cancelled, failed) = wait_for_run_finished(&mut rx, &thread.id).await?;
+    assert!(!cancelled && !failed);
+
+    assert_eq!(
+        std::fs::read_to_string(worktree.path().join("target.txt"))?,
+        "sandbox-replay-edit"
+    );
+    assert_eq!(
+        std::fs::read_to_string(live_ws.path().join("target.txt"))?,
+        "original"
+    );
+    engine.shutdown().await?;
+    Ok(())
+}

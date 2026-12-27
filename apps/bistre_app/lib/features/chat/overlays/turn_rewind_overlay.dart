@@ -4,10 +4,12 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -349,109 +351,146 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
       selected: true,
       semanticsLabel: joinSemanticsLabel(entry.summary, filesLabel),
       builder: (_, _, _) => ExcludeSemantics(
-        child: bistrePanel(
-          _t.bgSurface,
-          radius: BistreRadius.full,
-          border: _t.borderHairline,
-          padding: BistreSpacing.xy(10, 4),
-          child: bistreRow([
+        child: bistreRow([
+          bistreDot(_t.accentBrass, 6),
+          InkText.caption(
+            entry.summary,
+            color: _t.inkSecondary,
+            singleLine: true,
+          ).constrain(maxWidth: 280).flexible,
+          if (filesLabel != null) ...[
+            InkText.caption('\u00B7', color: _t.inkMuted),
             InkText.caption(
-              entry.summary,
-              color: _t.inkPrimary,
-              singleLine: true,
-            ).constrain(maxWidth: 240).flexible,
-            if (filesLabel != null) ...[
-              InkText.caption('\u00B7', color: _t.inkMuted),
-              InkText.caption(
-                filesLabel,
-                color: _t.accentBrass,
-                tabularFigures: true,
-              ),
-            ],
-          ], spacing: 6),
-        ),
+              filesLabel,
+              color: _t.accentBrass,
+              fontWeight: FontWeight.w600,
+              tabularFigures: true,
+            ),
+          ],
+        ], spacing: 6),
       ),
     );
+  }
+
+  KeyEventResult _handleTurnRailKey(
+    List<RewindTurnEntry> turns,
+    KeyEvent event,
+  ) {
+    if (_submitting || turns.isEmpty) return KeyEventResult.ignored;
+    final cur = turns.indexWhere((e) => e.turn.id == _selectedTurnId);
+    final next = BistreListboxStep.nextIndex(
+      event,
+      currentIndex: cur < 0 ? 0 : cur,
+      itemCount: turns.length,
+      allowHomeEnd: true,
+    );
+    if (next == null) return KeyEventResult.ignored;
+    final id = turns[next].turn.id;
+    setState(() => _selectedTurnId = id);
+    unawaited(_loadPreview(EngineRewindTarget.turn(id)));
+    return KeyEventResult.handled;
   }
 
   Widget _buildTurnList(
     List<RewindTurnEntry> turns,
     EngineRewindPreview? ready,
-  ) => bistreColumn([
-    BistreSpacing.steb(12, 8, 12, 4).pad(
-      InkText.caption(
-        _l.t(L10nKey.rewindTurnsHeading),
-        color: _t.inkMuted,
-        fontWeight: FontWeight.w600,
-        isHeader: true,
+  ) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: (_, event) => _handleTurnRailKey(turns, event),
+    child: bistreColumn([
+      BistreSpacing.steb(12, 10, 12, 4).pad(
+        InkText(
+          _l.t(L10nKey.rewindTurnsHeading),
+          role: InkTextRole.sectionEyebrow,
+          color: _t.inkMuted,
+          isHeader: true,
+        ),
       ),
-    ),
-    ScrollEdgeFade(
-      key: const ValueKey<String>('rewind_turn_rail'),
-      fadeColor: _t.bgSurface,
-      child: ListView.builder(
-        padding: BistreSpacing.xy(8, 2),
-        itemCount: turns.length,
-        itemBuilder: (_, idx) {
-          final e = turns[idx], id = e.turn.id;
-          final selected = _selectedTurnId == id;
-          final count = selected && ready != null
-              ? ready.files.length
-              : e.fileCount;
-          final filesLabel = count > 0
-              ? _l.t(L10nKey.rewindFilesCount, {'count': '$count'})
-              : null;
-          final accent = selected ? _t.accentBrass : _t.inkMuted;
-          return BistreInteractive(
-            onTap: _submitting
-                ? null
-                : () {
-                    setState(() => _selectedTurnId = id);
-                    unawaited(_loadPreview(EngineRewindTarget.turn(id)));
-                  },
-            semanticsLabel: joinSemanticsLabel(e.summary, filesLabel),
-            selected: selected,
-            builder: (_, hov, _) => DecoratedBox(
-              decoration: BoxDecoration(
-                color: selected
-                    ? _t.accentBrass.withValues(alpha: _t.isDark ? 0.16 : 0.10)
-                    : (hov ? _t.hoverTint : null),
-                borderRadius: BistreRadius.chip,
-              ),
-              child: BistreSpacing.xy(8, 6).pad(
-                bistreRow(
-                  [
-                    if (selected)
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: _t.accentBrass,
-                          borderRadius: BistreRadius.full,
+      ScrollEdgeFade(
+        key: const ValueKey<String>('rewind_turn_rail'),
+        fadeColor: _t.bgSurface,
+        child: ListView.builder(
+          padding: BistreSpacing.xy(8, 2),
+          itemCount: turns.length,
+          itemBuilder: (_, idx) {
+            final e = turns[idx], id = e.turn.id;
+            final selected = _selectedTurnId == id;
+            final count = selected && ready != null
+                ? ready.files.length
+                : e.fileCount;
+            final filesLabel = count > 0
+                ? _l.t(L10nKey.rewindFilesCount, {'count': '$count'})
+                : null;
+            final accent = selected ? _t.accentBrass : _t.inkMuted;
+            return BistreInteractive(
+              onTap: _submitting
+                  ? null
+                  : () {
+                      setState(() => _selectedTurnId = id);
+                      unawaited(_loadPreview(EngineRewindTarget.turn(id)));
+                    },
+              semanticsLabel: joinSemanticsLabel(e.summary, filesLabel),
+              selected: selected,
+              builder: (_, hov, _) => DecoratedBox(
+                decoration: BoxDecoration(
+                  color: selected
+                      ? BistreHsv.blendOver(
+                          _t.accentWax.withValues(
+                            alpha: _t.isDark ? 0.16 : 0.09,
+                          ),
+                          _t.bgSurface,
+                        )
+                      : (hov ? _t.hoverTint : null),
+                  borderRadius: BistreRadius.card,
+                  border: selected
+                      ? Border.all(
+                          color: _t.reducedEffects
+                              ? _t.accentBrass
+                              : _t.accentWax.withValues(
+                                  alpha: _t.isDark ? 0.28 : 0.20,
+                                ),
+                        )
+                      : null,
+                ),
+                child: BistreSpacing.xy(10, 7).pad(
+                  bistreRow(
+                    [
+                      if (selected)
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: _t.accentWax,
+                            borderRadius: BistreRadius.full,
+                          ),
+                          child: const SizedBox(
+                            width: kRubricMarkWidth,
+                            height: 14,
+                          ),
                         ),
-                        child: const SizedBox(width: 2.5, height: 14),
-                      ),
-                    InkText.compact(
-                      e.summary,
-                      color: selected ? _t.inkPrimary : _t.inkSecondary,
-                      fontWeight: selected ? FontWeight.w600 : null,
-                      singleLine: true,
-                    ).exp,
-                    if (filesLabel != null)
-                      InkText.caption(
-                        filesLabel,
-                        color: accent,
-                        tabularFigures: true,
-                      ),
-                  ],
-                  spacing: 6,
-                  max: true,
+                      InkText.compact(
+                        e.summary,
+                        color: selected ? _t.inkPrimary : _t.inkSecondary,
+                        fontWeight: selected ? FontWeight.w600 : null,
+                        singleLine: true,
+                      ).exp,
+                      if (filesLabel != null)
+                        InkText.caption(
+                          filesLabel,
+                          color: accent,
+                          tabularFigures: true,
+                        ),
+                    ],
+                    spacing: 6,
+                    max: true,
+                  ),
                 ),
               ),
-            ),
-          );
-        },
-      ),
-    ).exp,
-  ], max: true);
+            );
+          },
+        ),
+      ).exp,
+    ], max: true),
+  );
 
   Widget? _buildStageBanner(bool blocked, EngineRewindFilePreview? selected) {
     final showConflict = selected != null && selected.hasExternalConflict;

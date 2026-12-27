@@ -6,7 +6,6 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/layout/label_control_layout.dart';
-import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -25,9 +24,7 @@ import '../shell/settings_rows.dart';
 import '../shell/settings_search.dart' show SettingsDisclosureIds;
 import 'agent_sleep_section.dart';
 import 'mcp_add_dialog.dart';
-import 'mcp_import_dialog.dart';
-import 'mcp_registry_browser.dart';
-import 'mcp_server_row.dart';
+import 'mcp_directory_workspace.dart';
 import 'memory_skills_settings_view.dart';
 import 'shell_prefix_allowlist_card.dart';
 import 'web_search_settings_card.dart';
@@ -300,17 +297,28 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       buildPage: (page) => switch (page) {
         _AgentPage.workspace => _buildWorkspaceTab(),
         _AgentPage.mcp => _buildMcpTab(),
-        _AgentPage.background => [
-          buildAgentSleepSection(context, ctrl: widget.controller, l10n: _l),
-          ...buildAgentDeviceSection(
+        _AgentPage.background => () {
+          final sleepSec = buildAgentSleepSection(
+            context,
+            ctrl: widget.controller,
+            l10n: _l,
+          );
+          final deviceSecs = buildAgentDeviceSection(
             context,
             ctrl: widget.controller,
             l10n: _l,
             onTogglePhoneUse: (v) => unawaited(_togglePhoneUse(v)),
             onToggleTermux: (v) => unawaited(_toggleTermuxBridge(v)),
             onRequestTermuxGrant: () => unawaited(_requestTermuxGrant()),
-          ),
-        ],
+          );
+          if (deviceSecs.isEmpty) return <Widget>[sleepSec];
+          return <Widget>[
+            SettingsTwoColumnBand(
+              start: sleepSec,
+              end: bistreColumn(deviceSecs, spacing: 20),
+            ),
+          ];
+        }(),
         _AgentPage.memory => [
           MemorySkillsSettingsView(
             controller: widget.controller,
@@ -380,7 +388,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
 
   List<Widget> _buildWorkspaceTab() {
     final tr = _l.t, ctrl = widget.controller;
-    return [
+    final leftCol = bistreColumn([
       SchemaSettingsSheet(
         controller: ctrl,
         sectionIds: const ['agent.workspace'],
@@ -460,83 +468,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
         ],
       ),
-      LayoutBuilder(
-        builder: (context, constraints) {
-          final dir = Directionality.of(context);
-          final scaler = MediaQuery.textScalerOf(context);
-          const permPairs = [
-            ('ask', L10nKey.settingsAgentPermAsk),
-            ('allow', L10nKey.settingsAgentPermAllow),
-            ('off', L10nKey.settingsAgentPermOff),
-          ];
-          final mk = Object.hash(
-            ctrl.settings.locale,
-            dir,
-            scaler.scale(14),
-            _t.typography,
-          );
-          if (_permMeasureKey != mk) {
-            double mw(L10nKey k, TextStyle s) => measureSingleLineWidth(
-              tr(k),
-              s,
-              textDirection: dir,
-              textScaler: scaler,
-            );
-            final tp = _t.typography, ink = _t.inkPrimary;
-            _cachedSegWidth = permPairs.fold(
-              72.0,
-              (a, p) =>
-                  a + mw(p.$2, BistreTypography.captionMeta(ink, config: tp)),
-            );
-            final ls = BistreTypography.bodyCompact(ink, config: tp);
-            _cachedWidestLabel = _kPermissionTools
-                .map((p) => mw(p.$2, ls))
-                .reduce((a, b) => a > b ? a : b);
-            _permMeasureKey = mk;
-          }
-          final compact =
-              _cachedWidestLabel + 16 + _cachedSegWidth >
-              constraints.maxWidth - 34;
-          return BistreSettingsSection(
-            anchorKey: 'agent.permissions',
-            title: tr(L10nKey.settingsAgentPermissionsTitle),
-            children: [
-              for (final (tool, name) in _kPermissionTools)
-                BistreSettingRow(
-                  key: ValueKey('tool_perm_row_$tool'),
-                  label: tr(name),
-                  forceStacked: compact ? null : false,
-                  trailing: compact
-                      ? BistreDropdown<String>(
-                          key: ValueKey('tool_perm_dropdown_$tool'),
-                          semanticsLabel: tr(name),
-                          selected: ctrl.threadWorkspaceController
-                              .toolPermissionFor(tool),
-                          onSelected: (v) => unawaited(
-                            ctrl.threadWorkspaceController.setToolPermission(
-                              tool,
-                              v,
-                            ),
-                          ),
-                          options: settingsDropdownOptions(_l, permPairs),
-                        )
-                      : BistreSegmentedControl<String>(
-                          semanticsLabel: tr(name),
-                          selected: ctrl.threadWorkspaceController
-                              .toolPermissionFor(tool),
-                          onSelected: (v) => unawaited(
-                            ctrl.threadWorkspaceController.setToolPermission(
-                              tool,
-                              v,
-                            ),
-                          ),
-                          options: settingsSegmentedOptions(_l, permPairs),
-                        ),
-                ),
-            ],
-          );
-        },
-      ),
       ShellPrefixAllowlistCard(controller: ctrl),
       if (ctrl.threadWorkspaceController.workspaceHooks case final hooks?)
         buildWorkspaceHooksCard(
@@ -546,104 +477,103 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
               unawaited(ctrl.threadWorkspaceController.approveWorkspaceHooks()),
         ),
       WebSearchSettingsCard(controller: ctrl),
-    ];
-  }
-
-  List<Widget> _buildMcpTab() {
-    final tr = _l.t, ctrl = widget.controller, servers = ctrl.mcpServers;
-    return [
-      BistreSettingAnchor(
-        anchorKey: 'agent.mcp',
-        borderRadius: BistreRadius.surface,
-        child: bistreColumn([
-          BistreActionBar(
-            primary: EngravedButton(
-              key: const Key('mcp_add_open_btn'),
-              focusNode: _mcpAddBtnFocus,
-              label: tr(L10nKey.settingsAgentMcpAdd),
-              primary: true,
-              compact: true,
-              icon: BistreUiIcon.plus,
-              iconColor: _t.onAccentWax,
-              onPressed: () => unawaited(_openAddMcpDialog()),
-            ),
-            secondary: [
-              EngravedButton(
-                label: tr(L10nKey.settingsAgentMcpRegistryOpen),
-                compact: true,
-                expanded: _registryOpen,
-                trailing:
-                    (_registryOpen
-                            ? BistreUiIcon.chevronUp
-                            : BistreUiIcon.chevronDown)
-                        .glyph(
-                          11,
-                          _registryOpen ? _t.accentBrass : _t.inkSecondary,
+    ], spacing: 20);
+    final permissions = LayoutBuilder(
+      builder: (context, constraints) {
+        final dir = Directionality.of(context);
+        final scaler = MediaQuery.textScalerOf(context);
+        const permPairs = [
+          ('ask', L10nKey.settingsAgentPermAsk),
+          ('allow', L10nKey.settingsAgentPermAllow),
+          ('off', L10nKey.settingsAgentPermOff),
+        ];
+        final mk = Object.hash(
+          ctrl.settings.locale,
+          dir,
+          scaler.scale(14),
+          _t.typography,
+        );
+        if (_permMeasureKey != mk) {
+          double mw(L10nKey k, TextStyle s) => measureSingleLineWidth(
+            tr(k),
+            s,
+            textDirection: dir,
+            textScaler: scaler,
+          );
+          final tp = _t.typography, ink = _t.inkPrimary;
+          _cachedSegWidth = permPairs.fold(
+            72.0,
+            (a, p) =>
+                a + mw(p.$2, BistreTypography.captionMeta(ink, config: tp)),
+          );
+          final ls = BistreTypography.bodyCompact(ink, config: tp);
+          _cachedWidestLabel = _kPermissionTools
+              .map((p) => mw(p.$2, ls))
+              .reduce((a, b) => a > b ? a : b);
+          _permMeasureKey = mk;
+        }
+        final compact =
+            _cachedWidestLabel + 16 + _cachedSegWidth >
+            constraints.maxWidth - 34;
+        return BistreSettingsSection(
+          anchorKey: 'agent.permissions',
+          title: tr(L10nKey.settingsAgentPermissionsTitle),
+          children: [
+            for (final (tool, name) in _kPermissionTools)
+              BistreSettingRow(
+                key: ValueKey('tool_perm_row_$tool'),
+                label: tr(name),
+                forceStacked: compact ? null : false,
+                trailing: compact
+                    ? BistreDropdown<String>(
+                        key: ValueKey('tool_perm_dropdown_$tool'),
+                        semanticsLabel: tr(name),
+                        selected: ctrl.threadWorkspaceController
+                            .toolPermissionFor(tool),
+                        onSelected: (v) => unawaited(
+                          ctrl.threadWorkspaceController.setToolPermission(
+                            tool,
+                            v,
+                          ),
                         ),
-                onPressed: () => setState(() => _registryOpen = !_registryOpen),
+                        options: settingsDropdownOptions(_l, permPairs),
+                      )
+                    : BistreSegmentedControl<String>(
+                        semanticsLabel: tr(name),
+                        selected: ctrl.threadWorkspaceController
+                            .toolPermissionFor(tool),
+                        onSelected: (v) => unawaited(
+                          ctrl.threadWorkspaceController.setToolPermission(
+                            tool,
+                            v,
+                          ),
+                        ),
+                        options: settingsSegmentedOptions(_l, permPairs),
+                      ),
               ),
-              EngravedButton(
-                label: tr(L10nKey.settingsAgentImportMcpJson),
-                compact: true,
-                onPressed: () =>
-                    unawaited(showMcpImportDialog(context, controller: ctrl)),
-              ),
-            ],
-          ),
-          if (servers.isNotEmpty)
-            BistreSettingsSection(
-              children: [
-                for (final srv in servers)
-                  BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s8).pad(
-                    McpServerRow(
-                      controller: ctrl,
-                      server: srv,
-                      report: _mcpOutcomes[srv.id]?.report,
-                      failure: _mcpOutcomes[srv.id]?.failure,
-                      onDiscover: _discoveringIdBusy
-                          ? null
-                          : () => unawaited(_discoverServer(srv)),
-                    ),
-                  ),
-              ],
-            )
-          else if (!_registryOpen)
-            BistreSettingsSection(children: [_buildMcpEmptyState()]),
-          DisclosureReveal(
-            open: _registryOpen,
-            childBuilder: (_) => BistreSettingAnchor(
-              anchorKey: 'agent.mcp.registry',
-              borderRadius: BistreRadius.control,
-              child: McpRegistryBrowser(controller: ctrl),
-            ),
-          ),
-        ], spacing: BistreSpacing.s16),
+          ],
+        );
+      },
+    );
+    return [
+      SettingsTwoColumnBand(
+        start: leftCol,
+        end: permissions,
+        breakpoint: 1080.0,
       ),
     ];
   }
 
-  Widget _buildMcpEmptyState() =>
-      BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24).pad(
-        Center(
-          heightFactor: 1,
-          child: Column(
-            key: const Key('mcp_servers_empty_state'),
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              bistrePanel(
-                _t.bgSurface,
-                radius: BistreRadius.full,
-                border: _t.borderHairline,
-                padding: const EdgeInsetsDirectional.all(10),
-                child: const BistreIcon.accent(BistreUiIcon.mcpPlug, size: 18),
-              ),
-              const SizedBox(height: BistreSpacing.s12),
-              InkText.label(
-                _l.t(L10nKey.settingsAgentMcpEmptyTitle),
-                color: _t.inkPrimary,
-              ),
-            ],
-          ),
-        ),
-      );
+  List<Widget> _buildMcpTab() => [
+    McpDirectoryWorkspace(
+      controller: widget.controller,
+      outcomes: _mcpOutcomes,
+      discoveringBusy: _discoveringIdBusy,
+      registryOpen: _registryOpen,
+      addBtnFocus: _mcpAddBtnFocus,
+      onOpenAdd: () => unawaited(_openAddMcpDialog()),
+      onToggleRegistry: () => setState(() => _registryOpen = !_registryOpen),
+      onDiscoverServer: (srv) => unawaited(_discoverServer(srv)),
+    ),
+  ];
 }

@@ -1,9 +1,11 @@
 //! Live voice sessions over a TLS `WebSocket` with incremental streaming playback, barge-in,
-//! 16 kHz -> 24 kHz `OpenAI` Realtime resampling, GA event handling, task-abort teardown, and
+//! 16 kHz -> 24 kHz `OpenAI` Realtime resampling, GA event handling, RAII reader teardown, and
 //! Wallet Shield usage settlement (`D3-2`).
 
 use std::{
     collections::HashMap,
+    future::Future,
+    pin::Pin,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -12,22 +14,24 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, ProviderDialect, lock_or_recover,
 };
 use tokio::{
-    io::{AsyncRead, AsyncWrite},
-    net::TcpStream,
-    sync::{broadcast, mpsc},
-    task::JoinHandle,
+    sync::{broadcast, mpsc, watch},
+    task::{AbortHandle, JoinHandle},
 };
 use uuid::Uuid;
 
 #[cfg(not(test))]
 use super::live_voice_codec::LiveStreamState;
-#[cfg(windows)]
-use super::live_voice_codec::build_live_audio_payload;
+use super::live_voice_codec::{
+    InboundAction, build_live_audio_payload, build_live_setup_frame, process_inbound_ws_msg,
+};
 #[cfg(test)]
 pub(crate) use super::live_voice_codec::{LiveStreamState, STREAM_CHUNK_PCM_BYTES};
-use super::live_voice_codec::{build_live_setup_frame, process_inbound_ws_msg, send_live_outbound};
+use super::live_voice_ws::WsReaderMsg;
+#[cfg(any(not(windows), feature = "desktop-host"))]
+use super::live_voice_ws::{
+    LiveByteReader, LiveByteStream, LiveByteWriter, run_ws_reader, write_ws_frame, ws_handshake,
+};
 pub(crate) use super::live_voice_ws::{LiveOutbound, LiveVoiceSessionConfig};
-use super::live_voice_ws::{WsReaderMsg, run_ws_reader, write_ws_frame, ws_handshake};
 use super::media_gen_http::key_attempt_slots;
 use super::stt_billing::LiveVoiceBilling;
 use crate::voice::{
@@ -39,16 +43,76 @@ use crate::{credentials::is_key_failover_status, events::emit};
 const LIVE_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Idle deadline for a silent `WebSocket` so half-open sockets never leak tasks.
 const LIVE_IDLE_TIMEOUT: Duration = Duration::from_mins(3);
+/// Bounded graceful teardown window before falling back to aborting the driver task.
+const LIVE_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 /// Bounded reader-to-driver `WebSocket` frame queue capacity.
 const WS_INBOUND_QUEUE_CAP: usize = 64;
 
+/// Boxed future returned by [`LiveFrameTransport`] outbound frame operations.
+pub(crate) type TransportFut<'a> = Pin<Box<dyn Future<Output = BistreResult<()>> + Send + 'a>>;
+
+/// Unified WebSocket frame transport shared by RFC 6455 split streams and `WinHTTP`.
+pub(crate) trait LiveFrameTransport: Send {
+    fn spawn_reader(&mut self, tx: mpsc::Sender<WsReaderMsg>) -> Option<AbortHandle>;
+    fn send_text(&mut self, text: String) -> TransportFut<'_>;
+    fn send_pong(&mut self, payload: Vec<u8>) -> TransportFut<'_>;
+    fn send_close(&mut self) -> TransportFut<'_>;
+}
+
+/// Immutable protocol parameters for one connected live voice session.
+pub(crate) struct LiveSessionParams<'a> {
+    pub(crate) session_id: &'a str,
+    pub(crate) dialect: ProviderDialect,
+    pub(crate) model: &'a str,
+    pub(crate) voice: &'a str,
+    pub(crate) system_prompt: &'a str,
+}
+
+/// RAII drop guard that aborts the spawned WebSocket reader task on every exit path.
+struct AbortOnDrop(Option<AbortHandle>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        if let Some(handle) = self.0.take() {
+            handle.abort();
+        }
+    }
+}
+
+#[cfg(any(not(windows), feature = "desktop-host"))]
+struct Rfc6455Transport {
+    reader: Option<LiveByteReader>,
+    writer: LiveByteWriter,
+}
+
+#[cfg(any(not(windows), feature = "desktop-host"))]
+impl LiveFrameTransport for Rfc6455Transport {
+    fn spawn_reader(&mut self, tx: mpsc::Sender<WsReaderMsg>) -> Option<AbortHandle> {
+        let reader = self.reader.take()?;
+        Some(crate::task_spawn::spawn_erased(run_ws_reader(reader, tx)).abort_handle())
+    }
+
+    fn send_text(&mut self, text: String) -> TransportFut<'_> {
+        Box::pin(async move { write_ws_frame(&mut self.writer, 0x1, text.as_bytes()).await })
+    }
+
+    fn send_pong(&mut self, payload: Vec<u8>) -> TransportFut<'_> {
+        Box::pin(async move { write_ws_frame(&mut self.writer, 0xA, &payload).await })
+    }
+
+    fn send_close(&mut self) -> TransportFut<'_> {
+        Box::pin(async move { write_ws_frame(&mut self.writer, 0x8, &[]).await })
+    }
+}
+
 struct ActiveLiveSession {
     tx: mpsc::Sender<LiveOutbound>,
+    close_tx: watch::Sender<bool>,
     handle: JoinHandle<()>,
 }
 
 /// Manages active bidirectional Live Voice `WebSocket` sessions with bounded channels and
-/// deterministic task-abort cleanup on stop or drop.
+/// deterministic graceful-close + RAII teardown on stop or drop.
 #[derive(Default)]
 pub(crate) struct LiveVoiceManager {
     sessions: Mutex<HashMap<String, ActiveLiveSession>>,
@@ -89,19 +153,27 @@ impl LiveVoiceManager {
             billing.set_session_id(&session_id);
         }
         let (tx, rx) = mpsc::channel::<LiveOutbound>(LIVE_VOICE_CHANNEL_CAP);
+        let (close_tx, close_rx) = watch::channel(false);
         let mgr = Arc::clone(self);
         let sid = session_id.clone();
         let mut sessions = lock_or_recover(&self.sessions, "live_voice_sessions");
         let handle = crate::task_spawn::spawn_erased(async move {
             emit_live_state(&events_tx, &sid, "connecting", None);
-            let res = run_live_voice_ws(&sid, cfg, rx, &events_tx).await;
+            let res = run_live_voice_ws(&sid, cfg, rx, close_rx, &events_tx).await;
             lock_or_recover(&mgr.sessions, "live_voice_sessions").remove(&sid);
             match res {
                 Ok(()) => emit_live_state(&events_tx, &sid, "closed", None),
                 Err(err) => emit_live_state(&events_tx, &sid, "error", Some(err.to_string())),
             }
         });
-        sessions.insert(session_id.clone(), ActiveLiveSession { tx, handle });
+        sessions.insert(
+            session_id.clone(),
+            ActiveLiveSession {
+                tx,
+                close_tx,
+                handle,
+            },
+        );
         drop(sessions);
         Ok(session_id)
     }
@@ -120,29 +192,43 @@ impl LiveVoiceManager {
         Ok(())
     }
 
-    fn close_session(sid: &str, active: &ActiveLiveSession) {
-        if active.tx.try_send(LiveOutbound::Close).is_err() {
+    fn close_session(sid: &str, active: ActiveLiveSession) {
+        if active.close_tx.send(true).is_err() {
             tracing::debug!(session_id = %sid, "live voice session already closed");
         }
-        active.handle.abort();
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            active.handle.abort();
+            return;
+        };
+        let sid = sid.to_owned();
+        drop(crate::task_spawn::spawn_on_erased(&rt, async move {
+            let mut handle = active.handle;
+            if tokio::time::timeout(LIVE_CLOSE_TIMEOUT, &mut handle)
+                .await
+                .is_err()
+            {
+                tracing::debug!(session_id = %sid, "live voice close timed out; aborting task");
+                handle.abort();
+            }
+        }));
     }
 
-    /// Stops and aborts one live voice session immediately so its task never leaks.
+    /// Signals graceful close on one live voice session with a bounded abort fallback.
     pub(crate) fn stop_session(&self, session_id: &str) {
         if let Some(active) =
             lock_or_recover(&self.sessions, "live_voice_sessions").remove(session_id)
         {
-            Self::close_session(session_id, &active);
+            Self::close_session(session_id, active);
         }
     }
 
-    /// Stops and aborts all active live voice sessions cleanly.
+    /// Signals graceful close on all active live voice sessions with a bounded abort fallback.
     pub(crate) fn stop_all(&self) {
         let all: Vec<_> = lock_or_recover(&self.sessions, "live_voice_sessions")
             .drain()
             .collect();
         for (sid, active) in all {
-            Self::close_session(&sid, &active);
+            Self::close_session(&sid, active);
         }
     }
 }
@@ -159,6 +245,7 @@ pub(crate) async fn run_live_voice_ws(
     session_id: &str,
     mut cfg: LiveVoiceSessionConfig,
     mut rx: mpsc::Receiver<LiveOutbound>,
+    mut close_rx: watch::Receiver<bool>,
     events_tx: &broadcast::Sender<EngineEvent>,
 ) -> BistreResult<()> {
     let slots: Vec<Option<String>> = key_attempt_slots(&cfg.keys, &cfg.provider.base_url)?
@@ -178,8 +265,31 @@ pub(crate) async fn run_live_voice_ws(
             &cfg.extra_headers,
             cfg.allow_insecure_http,
         )?;
-        let res =
-            connect_and_drive(session_id, &target, &mut cfg, &voice, &mut rx, events_tx).await;
+        let res = tokio::select! {
+            biased;
+            () = wait_for_close(&mut close_rx) => return Ok(()),
+            connected = connect_transport(&target) => match connected {
+                Ok(transport) => {
+                    let params = LiveSessionParams {
+                        session_id,
+                        dialect: cfg.provider.dialect,
+                        model: &cfg.model,
+                        voice: &voice,
+                        system_prompt: &cfg.system_prompt,
+                    };
+                    drive_live_protocol(
+                        transport,
+                        &params,
+                        &mut rx,
+                        &mut close_rx,
+                        events_tx,
+                        cfg.billing.as_mut(),
+                    )
+                    .await
+                }
+                Err(err) => Err(err),
+            },
+        };
         match res {
             Ok(()) => return Ok(()),
             Err(err) if handshake_failover_status(&err) && idx + 1 < slots.len() => {
@@ -195,208 +305,60 @@ pub(crate) async fn run_live_voice_ws(
     Err(last_err)
 }
 
-async fn connect_and_drive(
-    session_id: &str,
-    target: &LiveTarget,
-    cfg: &mut LiveVoiceSessionConfig,
-    voice: &str,
-    rx: &mut mpsc::Receiver<LiveOutbound>,
-    events_tx: &broadcast::Sender<EngineEvent>,
-) -> BistreResult<()> {
-    let tcp = tokio::time::timeout(
-        LIVE_CONNECT_TIMEOUT,
-        TcpStream::connect((target.host.as_str(), target.port)),
-    )
-    .await
-    .map_err(|_| crate::tool_spill::err_provider("live_tcp_timeout"))?
-    .map_err(|_| crate::tool_spill::err_provider("live_tcp"))?;
-
-    macro_rules! drive {
-        ($stream:expr) => {
-            drive_ws_protocol(
-                $stream,
-                target,
-                session_id,
-                cfg.provider.dialect,
-                &cfg.model,
-                voice,
-                &cfg.system_prompt,
-                rx,
-                events_tx,
-                cfg.billing.as_mut(),
-            )
-            .await
-        };
-    }
-
+#[cfg(all(windows, not(feature = "desktop-host")))]
+async fn connect_transport(target: &LiveTarget) -> BistreResult<Box<dyn LiveFrameTransport>> {
     if target.is_tls {
+        let ws = crate::http_clients::connect_winhttp_ws(target, LIVE_CONNECT_TIMEOUT).await?;
+        return Ok(Box::new(ws));
+    }
+    Err(crate::tool_spill::err_invalid(
+        "live_insecure_ws_unsupported",
+    ))
+}
+
+#[cfg(any(not(windows), feature = "desktop-host"))]
+async fn connect_transport(target: &LiveTarget) -> BistreResult<Box<dyn LiveFrameTransport>> {
+    let mut stream: LiveByteStream = if target.is_tls {
         #[cfg(windows)]
         {
             let ws = crate::http_clients::connect_winhttp_ws(target, LIVE_CONNECT_TIMEOUT).await?;
-            drive_winhttp_ws_protocol(
-                ws,
-                session_id,
-                cfg.provider.dialect,
-                &cfg.model,
-                voice,
-                &cfg.system_prompt,
-                rx,
-                events_tx,
-                cfg.billing.as_mut(),
-            )
-            .await
+            return Ok(Box::new(ws));
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "android")]
         {
-            drop(tcp);
-            let stream = crate::http_clients::connect_tls_stream(
-                &target.host,
-                target.port,
-                LIVE_CONNECT_TIMEOUT,
+            crate::http_clients::connect_tls_stream(&target.host, target.port, LIVE_CONNECT_TIMEOUT)
+                .await?
+        }
+        #[cfg(all(not(windows), not(target_os = "android")))]
+        {
+            LiveByteStream::from_async_io(
+                crate::http_clients::connect_tls_stream(
+                    &target.host,
+                    target.port,
+                    LIVE_CONNECT_TIMEOUT,
+                )
+                .await?,
             )
-            .await?;
-            drive!(stream)
         }
     } else {
-        drive!(tcp)
-    }
-}
-
-#[cfg(windows)]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Matches drive_ws_protocol_erased explicit protocol parameters."
-)]
-async fn drive_winhttp_ws_protocol(
-    ws: crate::http_clients::WinHttpWsSession,
-    session_id: &str,
-    dialect: ProviderDialect,
-    model: &str,
-    voice: &str,
-    system_prompt: &str,
-    rx: &mut mpsc::Receiver<LiveOutbound>,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    mut billing: Option<&mut LiveVoiceBilling>,
-) -> BistreResult<()> {
-    let setup_frame = build_live_setup_frame(dialect, model, voice, system_prompt)?;
-    ws.send_text(setup_frame).await?;
-    if let Some(b) = billing.as_mut() {
-        b.mark_connected();
-    }
-    emit_live_state(events_tx, session_id, "listening", None);
-    let (inbound_tx, mut inbound_rx) = mpsc::channel::<WsReaderMsg>(WS_INBOUND_QUEUE_CAP);
-    let reader_task = ws.spawn_reader(inbound_tx);
-    let mut state = LiveStreamState::default();
-    let mut idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
-    let mut sink = tokio::io::sink();
-
-    let result = loop {
-        tokio::select! {
-            inbound = inbound_rx.recv() => {
-                idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
-                if let Some(done) = process_inbound_ws_msg(
-                    inbound,
-                    &mut sink,
-                    session_id,
-                    dialect,
-                    &mut state,
-                    events_tx,
-                    billing.as_deref_mut(),
-                ).await {
-                    break done;
-                }
-            }
-            outbound = rx.recv() => {
-                idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
-                match outbound.unwrap_or(LiveOutbound::Close) {
-                    LiveOutbound::PcmChunk(b64) => {
-                        let (payload, raw_len) = build_live_audio_payload(dialect, &b64)?;
-                        if let Some(b) = billing.as_deref_mut() {
-                            b.record_input_pcm(raw_len);
-                        }
-                        if let Err(err) = ws.send_text(payload).await {
-                            break Err(err);
-                        }
-                    }
-                    LiveOutbound::Close => {
-                        if let Err(err) = ws.send_close().await {
-                            tracing::debug!(error = ?err, "winhttp live voice close failed");
-                        }
-                        break Ok(());
-                    }
-                }
-            }
-            () = tokio::time::sleep_until(idle_deadline) => {
-                tracing::debug!(session_id, "live voice session idle timeout reached");
-                break Ok(());
-            }
-        }
-        if let Some(b) = billing.as_deref()
-            && let Err(err) = b.check_daily_ceiling()
+        #[cfg(feature = "desktop-host")]
         {
-            break Err(err);
+            let tcp = tokio::time::timeout(
+                LIVE_CONNECT_TIMEOUT,
+                tokio::net::TcpStream::connect((target.host.as_str(), target.port)),
+            )
+            .await
+            .map_err(|_| crate::tool_spill::err_provider("live_tcp_timeout"))?
+            .map_err(|_| crate::tool_spill::err_provider("live_tcp"))?;
+            LiveByteStream::from_async_io(tcp)
+        }
+        #[cfg(not(feature = "desktop-host"))]
+        {
+            return Err(crate::tool_spill::err_invalid(
+                "live_insecure_ws_unsupported",
+            ));
         }
     };
-    reader_task.abort();
-    if let Some(b) = billing {
-        b.settle_if_connected();
-    }
-    result
-}
-
-trait LiveTransport: AsyncRead + AsyncWrite + Unpin + Send {}
-impl<T: AsyncRead + AsyncWrite + Unpin + Send> LiveTransport for T {}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit protocol parameters avoid shared mutable session state."
-)]
-pub(crate) async fn drive_ws_protocol<S>(
-    stream: S,
-    target: &LiveTarget,
-    session_id: &str,
-    dialect: ProviderDialect,
-    model: &str,
-    voice: &str,
-    system_prompt: &str,
-    rx: &mut mpsc::Receiver<LiveOutbound>,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    billing: Option<&mut LiveVoiceBilling>,
-) -> BistreResult<()>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
-    drive_ws_protocol_erased(
-        Box::new(stream),
-        target,
-        session_id,
-        dialect,
-        model,
-        voice,
-        system_prompt,
-        rx,
-        events_tx,
-        billing,
-    )
-    .await
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Explicit protocol parameters avoid shared mutable session state."
-)]
-async fn drive_ws_protocol_erased(
-    mut stream: Box<dyn LiveTransport>,
-    target: &LiveTarget,
-    session_id: &str,
-    dialect: ProviderDialect,
-    model: &str,
-    voice: &str,
-    system_prompt: &str,
-    rx: &mut mpsc::Receiver<LiveOutbound>,
-    events_tx: &broadcast::Sender<EngineEvent>,
-    mut billing: Option<&mut LiveVoiceBilling>,
-) -> BistreResult<()> {
     tokio::time::timeout(
         LIVE_CONNECT_TIMEOUT,
         ws_handshake(
@@ -408,46 +370,123 @@ async fn drive_ws_protocol_erased(
     )
     .await
     .map_err(|_| crate::tool_spill::err_provider("ws_handshake_timeout"))??;
-    let setup_frame = build_live_setup_frame(dialect, model, voice, system_prompt)?;
-    write_ws_frame(&mut stream, 0x1, setup_frame.as_bytes()).await?;
+    let (reader, writer) = stream.into_split();
+    Ok(Box::new(Rfc6455Transport {
+        reader: Some(reader),
+        writer,
+    }))
+}
+
+async fn wait_for_close(close_rx: &mut watch::Receiver<bool>) {
+    if *close_rx.borrow() {
+        return;
+    }
+    if close_rx.wait_for(|&closed| closed).await.is_err() {
+        tracing::debug!("live voice close channel closed");
+    }
+}
+
+async fn send_close_gracefully(transport: &mut dyn LiveFrameTransport, session_id: &str) {
+    if let Err(err) = transport.send_close().await {
+        tracing::debug!(session_id, error = ?err, "live voice close frame failed");
+    }
+}
+
+async fn dispatch_inbound_action(
+    transport: &mut dyn LiveFrameTransport,
+    action: InboundAction,
+) -> Option<BistreResult<()>> {
+    match action {
+        InboundAction::Continue => None,
+        InboundAction::SendText(text) => transport.send_text(text).await.err().map(Err),
+        InboundAction::SendPong(payload) => transport.send_pong(payload).await.err().map(Err),
+        InboundAction::Finish(res) => Some(res),
+    }
+}
+
+async fn dispatch_outbound_msg(
+    transport: &mut dyn LiveFrameTransport,
+    dialect: ProviderDialect,
+    msg: LiveOutbound,
+    billing: Option<&mut LiveVoiceBilling>,
+) -> BistreResult<bool> {
+    match msg {
+        LiveOutbound::PcmChunk(b64) => {
+            let (payload, raw_len) = build_live_audio_payload(dialect, &b64)?;
+            if let Some(b) = billing {
+                b.record_input_pcm(raw_len);
+            }
+            transport.send_text(payload).await?;
+            Ok(true)
+        }
+        LiveOutbound::Close => {
+            send_close_gracefully(transport, "").await;
+            Ok(false)
+        }
+    }
+}
+
+/// Unified live voice protocol loop serving both RFC 6455 and `WinHTTP` transports.
+pub(crate) async fn drive_live_protocol(
+    mut transport: Box<dyn LiveFrameTransport>,
+    params: &LiveSessionParams<'_>,
+    rx: &mut mpsc::Receiver<LiveOutbound>,
+    close_rx: &mut watch::Receiver<bool>,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    mut billing: Option<&mut LiveVoiceBilling>,
+) -> BistreResult<()> {
+    let setup_frame = build_live_setup_frame(
+        params.dialect,
+        params.model,
+        params.voice,
+        params.system_prompt,
+    )?;
+    transport.send_text(setup_frame).await?;
     if let Some(b) = billing.as_mut() {
         b.mark_connected();
     }
-    emit_live_state(events_tx, session_id, "listening", None);
+    emit_live_state(events_tx, params.session_id, "listening", None);
 
-    let (reader, mut writer) = tokio::io::split(stream);
     let (inbound_tx, mut inbound_rx) = mpsc::channel::<WsReaderMsg>(WS_INBOUND_QUEUE_CAP);
-    let reader_task = crate::task_spawn::spawn_erased(run_ws_reader(reader, inbound_tx));
+    let reader_guard = AbortOnDrop(transport.spawn_reader(inbound_tx));
     let mut state = LiveStreamState::default();
     let mut idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
 
     let result = loop {
+        if *close_rx.borrow() {
+            send_close_gracefully(&mut *transport, params.session_id).await;
+            break Ok(());
+        }
         tokio::select! {
+            () = wait_for_close(close_rx) => {
+                send_close_gracefully(&mut *transport, params.session_id).await;
+                break Ok(());
+            }
             inbound = inbound_rx.recv() => {
                 idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
-                if let Some(done) = process_inbound_ws_msg(
+                let action = process_inbound_ws_msg(
                     inbound,
-                    &mut writer,
-                    session_id,
-                    dialect,
+                    params.session_id,
+                    params.dialect,
                     &mut state,
                     events_tx,
                     billing.as_deref_mut(),
-                ).await {
+                );
+                if let Some(done) = dispatch_inbound_action(&mut *transport, action).await {
                     break done;
                 }
             }
             outbound = rx.recv() => {
                 idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
                 let msg = outbound.unwrap_or(LiveOutbound::Close);
-                match send_live_outbound(&mut writer, dialect, msg, billing.as_deref_mut()).await {
+                match dispatch_outbound_msg(&mut *transport, params.dialect, msg, billing.as_deref_mut()).await {
                     Ok(true) => {}
                     Ok(false) => break Ok(()),
                     Err(err) => break Err(err),
                 }
             }
             () = tokio::time::sleep_until(idle_deadline) => {
-                tracing::debug!(session_id, "live voice session idle timeout reached");
+                tracing::debug!(session_id = params.session_id, "live voice session idle timeout reached");
                 break Ok(());
             }
         }
@@ -457,7 +496,8 @@ async fn drive_ws_protocol_erased(
             break Err(err);
         }
     };
-    reader_task.abort();
+    drop(reader_guard);
+    drop(transport);
     if let Some(b) = billing {
         b.settle_if_connected();
     }
@@ -479,3 +519,7 @@ pub(super) fn emit_live_state(
         },
     );
 }
+
+#[cfg(test)]
+#[path = "live_voice_tests.rs"]
+mod tests;

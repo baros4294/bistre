@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 
 import '../motion/bistre_motion_widgets.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
+
+export 'bistre_bottom_sheet.dart';
 
 /// Opaque-free modal route driving GPU-composited push and pop transitions in
 /// coordination with [FolioModalBackdrop] while honoring [BistreMotion.shouldReduceMotion].
@@ -56,20 +60,39 @@ class BistreModalRoute<T> extends PageRoute<T> {
   ) => child;
 }
 
-/// Pushes an opaque-free modal route backed by [BistreModalDialog].
+/// Pushes an opaque-free modal route backed by [BistreModalDialog] or
+/// [BistreBottomSheet], falling back to the root [Overlay] when no [Navigator]
+/// ancestor exists.
 Future<void> pushBistreModal(
   BuildContext context,
   Widget Function(VoidCallback onClose) buildModal, {
   bool reduceMotionOverride = false,
-}) => Navigator.of(context).push<void>(
-  BistreModalRoute<void>(
-    reduceMotion: BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: reduceMotionOverride,
-    ),
-    pageBuilder: (routeCtx) => buildModal(() => Navigator.of(routeCtx).pop()),
-  ),
-);
+}) {
+  final nav = Navigator.maybeOf(context);
+  if (nav != null) {
+    return nav.push<void>(
+      BistreModalRoute<void>(
+        reduceMotion: BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: reduceMotionOverride,
+        ),
+        pageBuilder: (routeCtx) =>
+            buildModal(() => Navigator.of(routeCtx).pop()),
+      ),
+    );
+  }
+  final overlay = Overlay.of(context, rootOverlay: true);
+  final done = Completer<void>();
+  late final OverlayEntry entry;
+  void close() {
+    if (entry.mounted) entry.remove();
+    if (!done.isCompleted) done.complete();
+  }
+
+  entry = OverlayEntry(builder: (_) => buildModal(close));
+  overlay.insert(entry);
+  return done.future;
+}
 
 /// Shows an explicit confirmation modal backed by [BistreModalDialog] and
 /// returns `true` only when the user clicks the confirm button.
@@ -167,6 +190,35 @@ class BistreModalDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
+    final header = BistrePanelHeader(
+      title: title,
+      role: InkTextRole.titleMedium,
+      singleLine: singleLineTitle,
+      subtitle: subtitle,
+      leading: icon == null ? null : BistreIcon.accent(icon!, size: 16),
+      badge: headerTrailing,
+      badgeGap: BistreSpacing.s8,
+      trailing: bistreCloseButton(
+        closeLabel,
+        onClose,
+        size: closeIconSize,
+        dimension: 34,
+      ),
+      trailingGap: BistreSpacing.s8,
+    );
+    if (isPhoneWidth(context)) {
+      return BistreBottomSheet(
+        onDismiss: onClose,
+        header: header,
+        footer: footer,
+        showDivider: showDivider,
+        maxHeight: maxHeight,
+        reduceMotionOverride: reduceMotionOverride,
+        debugLabel: debugLabel,
+        registerInPopoverRegistry: registerInPopoverRegistry,
+        child: child,
+      );
+    }
     return FolioModalBackdrop(
       debugLabel: debugLabel,
       registerInPopoverRegistry: registerInPopoverRegistry,
@@ -184,32 +236,7 @@ class BistreModalDialog extends StatelessWidget {
                 padding: padding,
                 boxShadow: theme.floatingShadow,
                 child: bistreColumn([
-                  BistrePanelHeader(
-                    title: title,
-                    role: InkTextRole.titleMedium,
-                    singleLine: singleLineTitle,
-                    subtitle: subtitle,
-                    leading: icon == null
-                        ? null
-                        : bistrePanel(
-                            theme.bgSurface,
-                            radius: BistreRadius.chip,
-                            border: theme.reducedEffects
-                                ? theme.borderControl
-                                : theme.borderHairline,
-                            padding: const EdgeInsetsDirectional.all(6),
-                            child: BistreIcon.accent(icon!, size: 14),
-                          ),
-                    badge: headerTrailing,
-                    badgeGap: BistreSpacing.s8,
-                    trailing: bistreCloseButton(
-                      closeLabel,
-                      onClose,
-                      size: closeIconSize,
-                      dimension: 34,
-                    ),
-                    trailingGap: BistreSpacing.s8,
-                  ),
+                  header,
                   if (showDivider) const FolioDivider(),
                   child.flexible,
                   if (footer != null) ...[

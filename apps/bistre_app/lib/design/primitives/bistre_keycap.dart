@@ -1,0 +1,227 @@
+import 'package:flutter/widgets.dart';
+
+import '../layout/fuzzy_search.dart';
+import '../theme/bistre_decorations.dart';
+import '../theme/bistre_theme.dart';
+import 'ink_text.dart';
+import 'ink_text_style.dart';
+
+/// Single engraved keyboard keycap rendered in crisp tabular Inter typography
+/// with a subtle architectural hairline bevel lip and optional GPU-composited live highlight.
+class BistreKeycap extends StatefulWidget {
+  const BistreKeycap({
+    super.key,
+    required this.label,
+    this.highlighted = false,
+    this.compact = true,
+    this.reduceMotionOverride = false,
+  });
+
+  final String label;
+  final bool highlighted;
+  final bool compact;
+  final bool reduceMotionOverride;
+
+  @override
+  State<BistreKeycap> createState() => _BistreKeycapState();
+}
+
+class _BistreKeycapState extends State<BistreKeycap>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: BistreMotion.micro,
+    value: widget.highlighted ? 1.0 : 0.0,
+  );
+  late final Animation<double> _scale = Tween<double>(
+    begin: 1.0,
+    end: 1.02,
+  ).animate(CurvedAnimation(parent: _controller, curve: BistreMotion.easeOut));
+
+  @override
+  void didUpdateWidget(covariant BistreKeycap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.highlighted == widget.highlighted) return;
+    final reduce = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    if (reduce) {
+      _controller
+        ..stop()
+        ..value = widget.highlighted ? 1.0 : 0.0;
+    } else if (widget.highlighted) {
+      _controller.forward().ignore();
+    } else {
+      _controller.reverse().ignore();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final hi = widget.highlighted;
+    final reduced = theme.reducedEffects;
+
+    final Color fill;
+    final Color border;
+    final Color ink;
+    if (reduced) {
+      fill = hi ? theme.accentWax : theme.bgElevated;
+      border = hi ? theme.accentWax : theme.borderControl;
+      ink = hi ? theme.onAccentWax : theme.inkPrimary;
+    } else if (hi) {
+      fill = BistreHsv.blendOver(
+        theme.accentWax.withValues(alpha: theme.isDark ? 0.22 : 0.12),
+        theme.bgElevated,
+      );
+      border = theme.accentWax.withValues(alpha: theme.isDark ? 0.65 : 0.45);
+      final ratio = BistreAccentOption.contrastRatio(theme.accentWax, fill);
+      ink = ratio >= 4.5 ? theme.accentWax : theme.inkPrimary;
+    } else {
+      fill = BistreHsv.blendOver(
+        theme.bgSurface.withValues(alpha: theme.isDark ? 0.58 : 0.62),
+        theme.bgElevated,
+      );
+      border = theme.borderHairline;
+      ink = theme.inkPrimary;
+    }
+
+    final pad = widget.compact
+        ? EdgeInsetsDirectional.fromSTEB(
+            6.5,
+            reduced ? 2.5 : 2.0,
+            6.5,
+            reduced ? 2.5 : 3.0,
+          )
+        : EdgeInsetsDirectional.fromSTEB(
+            8.0,
+            reduced ? 3.0 : 2.5,
+            8.0,
+            reduced ? 3.0 : 3.5,
+          );
+
+    final cap = ConstrainedBox(
+      constraints: BoxConstraints(minWidth: widget.compact ? 22 : 26),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BistreRadius.chip,
+          border: Border.all(color: border, width: reduced ? 1.5 : 1.0),
+          boxShadow: keycapBevelShadows(theme, highlighted: hi),
+        ),
+        child: Padding(
+          padding: pad,
+          child: Center(
+            widthFactor: 1.0,
+            heightFactor: 1.0,
+            child: InkText(
+              widget.label,
+              role: InkTextRole.kbdKey,
+              color: ink,
+              tabularFigures: true,
+              textDirection: TextDirection.ltr,
+              singleLine: true,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    )) {
+      return cap;
+    }
+    return RepaintBoundary(
+      child: ScaleTransition(scale: _scale, child: cap),
+    );
+  }
+}
+
+/// Renders a `+`-separated shortcut chord as engraved [BistreKeycap] glyphs.
+/// Highlights the entire chord when [highlighted] is true, or individual keycaps
+/// whose label matches tokens in [query] (diacritic- and alias-tolerant).
+class BistreKeycapGroup extends StatelessWidget {
+  const BistreKeycapGroup({
+    super.key,
+    required this.combo,
+    this.highlighted = false,
+    this.query = '',
+    this.compact = true,
+    this.wrap = false,
+    this.reduceMotionOverride = false,
+  });
+
+  final String combo;
+  final bool highlighted;
+  final String query;
+  final bool compact;
+  final bool wrap;
+  final bool reduceMotionOverride;
+
+  static const Map<String, List<String>> _kAliases = <String, List<String>>{
+    '↑': <String>['up', 'arrowup'],
+    '↓': <String>['down', 'arrowdown'],
+    'esc': <String>['escape'],
+    'enter': <String>['return'],
+    'ctrl': <String>['control', 'cmd', 'command'],
+  };
+
+  static bool tokenMatchesQuery(String token, String query) {
+    final trimmed = normalizeFuzzyText(query.trim());
+    if (trimmed.isEmpty) return false;
+    final key = normalizeFuzzyText(token.trim());
+    if (key.isEmpty) return false;
+    final aliases = _kAliases[key] ?? const <String>[];
+    for (final part in trimmed.split(RegExp(r'[\s+]+'))) {
+      if (part.isEmpty) continue;
+      if (key == part || (part.length >= 2 && key.contains(part))) {
+        return true;
+      }
+      for (final alias in aliases) {
+        if (alias == part || (part.length >= 2 && alias.contains(part))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = combo
+        .split('+')
+        .map((t) => t.trim())
+        .where((t) => t.isNotEmpty)
+        .toList(growable: false);
+    if (tokens.isEmpty) return const SizedBox.shrink();
+    final caps = <Widget>[
+      for (final token in tokens)
+        BistreKeycap(
+          label: token,
+          highlighted: highlighted || tokenMatchesQuery(token, query),
+          compact: compact,
+          reduceMotionOverride: reduceMotionOverride,
+        ),
+    ];
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: wrap
+          ? Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: caps,
+            )
+          : Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: caps),
+    );
+  }
+}

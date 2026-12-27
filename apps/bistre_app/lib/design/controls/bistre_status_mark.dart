@@ -37,6 +37,7 @@ Widget buildDiagnosticBannerSurface(
         label: l10n.t(L10nKey.chatFixCopyDetails),
         semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
         compact: true,
+        quiet: true,
         icon: BistreUiIcon.copy,
         onPressed: onCopyDetails,
       ),
@@ -44,12 +45,10 @@ Widget buildDiagnosticBannerSurface(
   final bg = theme.reducedEffects
       ? theme.bgElevated
       : BistreHsv.blendOver(
-          dotColor.withValues(alpha: theme.isDark ? 0.10 : 0.05),
-          theme.bgElevated,
+          dotColor.withValues(alpha: theme.isDark ? 0.07 : 0.038),
+          theme.bgCanvas,
         );
-  final border = theme.reducedEffects
-      ? dotColor
-      : dotColor.withValues(alpha: theme.isDark ? 0.35 : 0.25);
+  final hairline = theme.reducedEffects ? dotColor : theme.borderHairline;
   final leading = icon != null
       ? buildBannerIconBadge(theme, icon: icon, color: dotColor)
       : Builder(
@@ -62,90 +61,100 @@ Widget buildDiagnosticBannerSurface(
                 2,
           ).pad(bistreDot(dotColor, 6)),
         );
-  final panel = bistrePanel(
-    bg,
+  final content = bistreRow(
+    [
+      LabelControlLayout(
+        gap: BistreSpacing.s8,
+        stackGap: stackActions ? BistreSpacing.s8 : 6,
+        forceStacked: stackActions && allActions.isNotEmpty ? true : null,
+        label: bistreRow(
+          [
+            leading,
+            Semantics(
+              liveRegion: true,
+              child: bistreColumn([
+                InkText.compact(message, fontWeight: FontWeight.w500),
+                if (reason case final r? when r.isNotEmpty)
+                  InkText.caption(r, color: theme.inkSecondary),
+              ], start: true),
+            ).exp,
+          ],
+          spacing: BistreSpacing.s8,
+          crossAxisAlignment: icon != null
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.start,
+        ),
+        control: allActions.isEmpty
+            ? const SizedBox.shrink()
+            : bistreWrap(
+                allActions,
+                spacing: stackActions ? 8 : 6,
+                runSpacing: stackActions ? 6 : 4,
+                center: true,
+              ),
+      ).exp,
+      if (onDismiss case final dismiss?)
+        bistreCloseButton(
+          l10n.t(L10nKey.shellDismiss),
+          dismiss,
+          key: dismissKey,
+          dimension: 26,
+        ),
+    ],
+    spacing: BistreSpacing.s8,
+    max: true,
+    crossAxisAlignment: CrossAxisAlignment.start,
+  );
+  final panel = DecoratedBox(
     key: animate ? null : key,
-    radius: BistreRadius.surface,
-    border: border,
-    boxShadow: theme.cardShadow,
-    padding: icon != null
-        ? BistreSpacing.steb(BistreSpacing.s12, 10, 10, 10)
-        : BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
-    child: bistreRow(
-      [
-        LabelControlLayout(
-          gap: BistreSpacing.s8,
-          stackGap: stackActions ? BistreSpacing.s8 : 6,
-          forceStacked: stackActions && allActions.isNotEmpty ? true : null,
-          label: bistreRow(
-            [
-              leading,
-              Semantics(
-                liveRegion: true,
-                child: bistreColumn([
-                  InkText.compact(message, fontWeight: FontWeight.w500),
-                  if (reason case final r? when r.isNotEmpty)
-                    InkText.caption(r, color: theme.inkSecondary),
-                ], start: true),
-              ).exp,
-            ],
-            spacing: BistreSpacing.s8,
-            crossAxisAlignment: icon != null
-                ? CrossAxisAlignment.center
-                : CrossAxisAlignment.start,
+    decoration: BoxDecoration(
+      color: bg,
+      border: Border(
+        top: BorderSide(color: hairline),
+        bottom: BorderSide(color: hairline),
+      ),
+    ),
+    child: Stack(
+      children: [
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          bottom: 0,
+          width: 2,
+          child: ColoredBox(
+            key: const Key('diagnostic_banner_accent_bar'),
+            color: dotColor,
           ),
-          control: allActions.isEmpty
-              ? const SizedBox.shrink()
-              : bistreWrap(
-                  allActions,
-                  spacing: stackActions ? 8 : 6,
-                  runSpacing: stackActions ? 6 : 4,
-                  center: true,
-                ),
-        ).exp,
-        if (onDismiss case final dismiss?)
-          bistreCloseButton(
-            l10n.t(L10nKey.shellDismiss),
-            dismiss,
-            key: dismissKey,
-            dimension: 26,
-          ),
+        ),
+        (icon != null
+                ? BistreSpacing.steb(14, 10, 8, 10)
+                : BistreSpacing.steb(14, 8, 8, 8))
+            .pad(content),
       ],
-      spacing: BistreSpacing.s8,
-      max: true,
-      crossAxisAlignment: CrossAxisAlignment.start,
     ),
   );
   if (!animate) return panel;
   return FolioFadeSlide(
     key: key,
     beginOffset: beginOffset,
+    beginScale: 0.985,
     fade: fade,
     reduceMotionOverride: reduceMotionOverride,
     child: panel,
   );
 }
 
-/// Crisp semantic icon badge used by elevated composer banners (spending limit, retry backoff).
+/// Direct borderless semantic glyph used by architectural recovery notices.
 Widget buildBannerIconBadge(
   BistreThemeData theme, {
   required BistreUiIcon icon,
   required Color color,
 }) => Builder(
   builder: (context) {
-    final dim = (22.0 * iconScaleOf(context)).clamp(22.0, 32.0);
-    return bistrePanel(
-      theme.reducedEffects
-          ? theme.bgSurface
-          : color.withValues(alpha: theme.isDark ? 0.16 : 0.11),
-      radius: BistreRadius.chip,
-      border: theme.reducedEffects
-          ? color
-          : color.withValues(alpha: theme.isDark ? 0.36 : 0.26),
-      child: SizedBox.square(
-        dimension: dim,
-        child: icon.glyph(13, color).centered,
-      ),
+    final dim = (18.0 * iconScaleOf(context)).clamp(18.0, 26.0);
+    return SizedBox.square(
+      dimension: dim,
+      child: icon.glyph(15, color).centered,
     );
   },
 );
@@ -248,38 +257,39 @@ class BistreStatusMarkPainter extends CustomPainter {
     final fill = Paint()..color = color;
     switch (shape) {
       case BistreStatusShape.ring:
-        final w = (s * 0.22).clamp(1.4, 2.2);
+        final w = (s * 0.20).clamp(1.35, 2.1);
         canvas.drawCircle(c, (s - w) / 2, _stroke(color, w));
       case BistreStatusShape.triangle:
-        canvas.drawPath(
-          Path()
-            ..moveTo(c.dx, s * 0.08)
-            ..lineTo(s * 0.94, s * 0.90)
-            ..lineTo(s * 0.06, s * 0.90)
-            ..close(),
-          fill,
-        );
+        final strokeW = (s * 0.14).clamp(1.0, 1.8);
+        final tri = Path()
+          ..moveTo(c.dx, s * 0.16)
+          ..lineTo(s * 0.88, s * 0.84)
+          ..lineTo(s * 0.12, s * 0.84)
+          ..close();
+        canvas
+          ..drawPath(tri, fill)
+          ..drawPath(tri, _stroke(color, strokeW));
       case BistreStatusShape.dot:
-        canvas.drawCircle(c, s * 0.40, fill);
+        canvas.drawCircle(c, s * 0.39, fill);
       case BistreStatusShape.cross:
-        final inset = s * 0.18;
-        final p = _stroke(color, (s * 0.20).clamp(1.4, 2.2));
+        final inset = s * 0.20;
+        final p = _stroke(color, (s * 0.19).clamp(1.35, 2.1));
         canvas.drawLine(Offset(inset, inset), Offset(s - inset, s - inset), p);
         canvas.drawLine(Offset(s - inset, inset), Offset(inset, s - inset), p);
       case BistreStatusShape.filledCheck:
-        canvas.drawCircle(c, s * 0.48, fill);
+        canvas.drawCircle(c, s * 0.47, fill);
         canvas.drawPath(
           Path()
             ..moveTo(s * 0.28, s * 0.52)
-            ..lineTo(s * 0.44, s * 0.68)
-            ..lineTo(s * 0.74, s * 0.34),
-          _stroke(innerColor, (s * 0.16).clamp(1.2, 1.8)),
+            ..lineTo(s * 0.44, s * 0.67)
+            ..lineTo(s * 0.73, s * 0.35),
+          _stroke(innerColor, (s * 0.155).clamp(1.2, 1.8)),
         );
       case BistreStatusShape.dash:
         canvas.drawLine(
-          Offset(s * 0.14, c.dy),
-          Offset(s * 0.86, c.dy),
-          _stroke(color, (s * 0.22).clamp(1.5, 2.4)),
+          Offset(s * 0.16, c.dy),
+          Offset(s * 0.84, c.dy),
+          _stroke(color, (s * 0.20).clamp(1.4, 2.2)),
         );
     }
   }

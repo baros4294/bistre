@@ -505,7 +505,7 @@ void main() {
       if (shadows == null || shadows.length < 2) return false;
       final outer = shadows[shadows.length - 2];
       final inner = shadows[shadows.length - 1];
-      return outer.color == theme.accentBrass &&
+      return outer.color == focusRingColor(theme) &&
           outer.spreadRadius == kDualFocusInnerWidth + kDualFocusOuterWidth &&
           inner.color == dualFocusHaloColor(theme) &&
           inner.spreadRadius == kDualFocusInnerWidth;
@@ -584,21 +584,36 @@ void main() {
         await tester.pumpAndSettle();
         expect(hasDualRing(firstBox(tester, btn).boxShadow, theme), isFalse);
 
-        final offThumb = tester
-            .widgetList<DecoratedBox>(
-              find.descendant(
-                of: find.byKey(const ValueKey<String>('sw_off')),
-                matching: find.byType(DecoratedBox),
-              ),
-            )
-            .map((b) => b.decoration as BoxDecoration)
-            .firstWhere((d) => d.shape == BoxShape.circle);
-        expect(offThumb.color, theme.inkMuted);
+        final swOffPaint = tester.widget<CustomPaint>(
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('sw_off')),
+            matching: find.byType(CustomPaint),
+          ),
+        );
+        final offPainter = swOffPaint.painter! as ArchitecturalSwitchPainter;
+        expect(offPainter.progress, 0.0);
+        expect(offPainter.resolveThumbFills().$1.a, 1.0);
+        expect(
+          tester
+              .widgetList<DecoratedBox>(
+                find.descendant(
+                  of: find.byKey(const ValueKey<String>('sw_off')),
+                  matching: find.byType(DecoratedBox),
+                ),
+              )
+              .map((b) => b.decoration)
+              .whereType<BoxDecoration>()
+              .where((d) => d.shape == BoxShape.circle),
+          isEmpty,
+        );
 
         final swOn = find.byKey(const ValueKey<String>('sw_on'));
         await tester.tap(swOn);
         await tester.pumpAndSettle();
-        expect(hasDualRing(firstBox(tester, swOn).boxShadow, theme), isFalse);
+        expect(
+          find.descendant(of: swOn, matching: find.byType(DecoratedBox)),
+          findsNothing,
+        );
 
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pumpAndSettle();

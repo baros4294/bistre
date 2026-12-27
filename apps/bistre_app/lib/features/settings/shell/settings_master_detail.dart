@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
@@ -49,11 +51,7 @@ class SettingsDrilldownRow extends StatelessWidget {
                     theme.bgSurface,
                   ),
                   radius: BistreRadius.control,
-                  border: theme.reducedEffects
-                      ? theme.borderControl
-                      : theme.accentBrass.withValues(
-                          alpha: theme.isDark ? 0.24 : 0.18,
-                        ),
+                  border: theme.reducedEffects ? theme.borderControl : null,
                   child: lead.glyph(15, theme.accentBrass).centered,
                 ),
               ),
@@ -193,36 +191,44 @@ class SettingsEntityTile extends StatelessWidget {
     this.muted = false,
     this.trailing,
     this.cardRow = false,
+    this.suppressActiveChrome = false,
   });
 
   final String label, subtitle;
   final Widget leading;
   final Widget? trailing;
-  final bool selected, muted, cardRow;
+  final bool selected, muted, cardRow, suppressActiveChrome;
   final VoidCallback onTap;
 
   BoxDecoration _decoration(BistreThemeData theme, bool hovered) {
+    final showCardChrome = !cardRow && selected && !suppressActiveChrome;
     final fill = cardRow
         ? (hovered ? theme.hoverTint : null)
-        : (selected ? theme.bgElevated : (hovered ? theme.hoverTint : null));
-    final showCardChrome = !cardRow && selected;
+        : (showCardChrome
+              ? theme.bgElevated
+              : (!selected && hovered ? theme.hoverTint : null));
     return BoxDecoration(
       color: fill,
       borderRadius: cardRow ? BorderRadius.zero : BistreRadius.card,
-      border: showCardChrome
-          ? Border.all(
-              color: theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.borderHairline,
-            )
+      border: showCardChrome && theme.reducedEffects
+          ? Border.all(color: theme.borderControl)
           : null,
     );
   }
 
   Widget _buildRow(BistreThemeData theme) {
     final strong = selected || cardRow;
+    final showRubric = !cardRow && selected && !suppressActiveChrome;
     return bistreRow([
-      if (!cardRow && selected) const RubricMark.bar(height: 16),
+      if (showRubric) ...[
+        SizedBox(
+          width: 2.5,
+          height: 18,
+          child: bistrePanel(theme.accentBrass, radius: BistreRadius.tiny),
+        ),
+        const SizedBox(width: 8.5),
+      ] else if (!cardRow && selected)
+        const SizedBox(width: 11),
       leading,
       const SizedBox(width: 10),
       bistreColumn([
@@ -436,12 +442,19 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
           ),
         );
         if (wide) {
+          final railW = math.min(
+            textScaledWidth(
+              context,
+              (constraints.maxWidth * 0.25).clamp(
+                widget.desktopRailWidth,
+                312.0,
+              ),
+            ),
+            constraints.maxWidth * 0.36,
+          );
           return bistreRow(
             [
-              SizedBox(
-                width: textScaledWidth(context, widget.desktopRailWidth),
-                child: master,
-              ),
+              SizedBox(width: railW, child: master),
               const FolioDivider(vertical: true),
               detail.exp,
             ],
@@ -450,19 +463,23 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
           );
         }
         final animatedMaster = _transitionGen > 0 && !widget.showingDetail
-            ? FolioFadeSlide(
-                key: ValueKey<int>(_transitionGen),
-                beginOffset: const Offset(-0.04, 0),
-                fade: true,
-                child: master,
+            ? RepaintBoundary(
+                child: FolioFadeSlide(
+                  key: ValueKey<int>(_transitionGen),
+                  beginOffset: const Offset(-0.04, 0),
+                  fade: true,
+                  child: master,
+                ),
               )
             : master;
         final animatedDetail = _transitionGen > 0 && widget.showingDetail
-            ? FolioFadeSlide(
-                key: ValueKey<int>(_transitionGen),
-                beginOffset: const Offset(0.04, 0),
-                fade: true,
-                child: detail,
+            ? RepaintBoundary(
+                child: FolioFadeSlide(
+                  key: ValueKey<int>(_transitionGen),
+                  beginOffset: const Offset(0.04, 0),
+                  fade: true,
+                  child: detail,
+                ),
               )
             : detail;
         return Stack(

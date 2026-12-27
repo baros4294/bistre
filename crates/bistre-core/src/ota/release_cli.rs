@@ -5,6 +5,9 @@ use std::process::ExitCode;
 
 use super::ota_manifest::build_release_manifest;
 
+/// Maximum release notes markdown size (512 KiB) embedded in an OTA manifest.
+const MAX_RELEASE_NOTES_BYTES: usize = 512 * 1024;
+
 #[expect(
     clippy::print_stderr,
     reason = "release CLI reports the diagnostic key of a failure to the CI log"
@@ -34,7 +37,10 @@ pub fn run_ota_manifest_cli(args: &[String]) -> ExitCode {
     {
         ["build", dist, tag, repo, rest @ ..] => {
             let notes = match rest.first() {
-                Some(path) => match std::fs::read_to_string(path) {
+                Some(path) => match bistre_protocol::read_bounded_to_string(
+                    Path::new(path),
+                    MAX_RELEASE_NOTES_BYTES,
+                ) {
                     Ok(text) => text,
                     Err(err) => return fail("build", &err),
                 },
@@ -50,10 +56,11 @@ pub fn run_ota_manifest_cli(args: &[String]) -> ExitCode {
                 Ok(m) => m,
                 Err(err) => return fail("build", &err),
             };
-            let json = match serde_json::to_string_pretty(&manifest) {
-                Ok(j) => j,
+            let compact = match serde_json::to_vec(&manifest) {
+                Ok(b) => b,
                 Err(err) => return fail("build", &err),
             };
+            let json = bistre_protocol::indent_compact_json(&compact);
             if let Err(err) = bistre_protocol::atomic_write_bytes(
                 &Path::new(dist).join("manifest.json"),
                 (json + "\n").as_bytes(),

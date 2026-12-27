@@ -1458,13 +1458,6 @@
         }
       }
     },
-    "chat.context_estimate_hint": {
-      "message": "Được đếm trên thiết bị này, sau khi rút gọn.",
-      "context": "Footnote of the context breakdown popover",
-      "tone": "calm_editorial",
-      "max_chars": 96,
-      "placeholders": {}
-    },
     "chat.context_gauge.of_limit": {
       "message": "Đã dùng {used} trên {limit} token",
       "context": "Screen-reader label of the composer token gauge (conversation limit known)",
@@ -6136,6 +6129,20 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "settings.agent.mcp_search_servers": {
+      "message": "Tìm máy chủ MCP...",
+      "context": "Fuzzy search input for filtering configured MCP servers",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.agent.mcp_search_tools": {
+      "message": "Tìm công cụ...",
+      "context": "Fuzzy search input for filtering discovered MCP server tools",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
     "settings.agent.mcp_server_perm": {
       "message": "Quyền mặc định",
       "context": "Label for an MCP server's default permission dropdown in Settings",
@@ -6751,13 +6758,6 @@
       "context": "Accessible label for the custom accent hex color text input in Appearance settings",
       "tone": "concise_action",
       "max_chars": 36,
-      "placeholders": {}
-    },
-    "settings.appearance.custom_surfaces_hint": {
-      "message": "Tinh chỉnh màu nền, thanh bên và chữ.",
-      "context": "Subtitle on the Custom surface colors drill-down row in Appearance settings",
-      "tone": "calm_editorial",
-      "max_chars": 72,
       "placeholders": {}
     },
     "settings.appearance.customize_surfaces": {
@@ -9797,6 +9797,13 @@
         }
       }
     },
+    "shortcut.activate": {
+      "message": "Kích hoạt mục đang chọn",
+      "context": "Keyboard shortcuts overlay entry for Enter key activation",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "shortcut.escape": {
       "message": "Đóng hộp thoại hoặc dừng trả lời",
       "context": "Shortcut description for Escape",
@@ -9811,9 +9818,30 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "shortcut.focus_next": {
+      "message": "Chuyển sang mục tiếp theo",
+      "context": "Keyboard shortcuts overlay entry for Tab focus traversal",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "shortcut.focus_prev": {
+      "message": "Chuyển sang mục trước",
+      "context": "Keyboard shortcuts overlay entry for Shift+Tab reverse focus traversal",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
     "shortcut.jump_prompt": {
       "message": "Đi tới câu hỏi trước đó",
       "context": "Keyboard shortcut description for Ctrl+Alt+G",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "shortcut.list_navigate": {
+      "message": "Di chuyển lựa chọn",
+      "context": "Keyboard shortcuts overlay entry for Up and Down arrow list navigation",
       "tone": "calm_editorial",
       "max_chars": 36,
       "placeholders": {}
@@ -9881,6 +9909,13 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "shortcuts.customize": {
+      "message": "Tùy chỉnh",
+      "context": "Action in keyboard shortcuts overlay to open shortcut rebinding in Settings",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "shortcuts.escape_fixed": {
       "message": "Luôn là Esc, không thể đổi.",
       "context": "Settings > Shortcuts: why the close/back shortcut row cannot be recorded",
@@ -9900,6 +9935,13 @@
       "context": "Settings > Shortcuts, while recording: the pressed key alone (or with Shift) would stop typing its character, so it needs Ctrl or Alt",
       "tone": "calm_editorial",
       "max_chars": 48,
+      "placeholders": {}
+    },
+    "shortcuts.overlay_title": {
+      "message": "Phím tắt",
+      "context": "Heading of the keyboard shortcuts overlay",
+      "tone": "calm_editorial",
+      "max_chars": 36,
       "placeholders": {}
     },
     "shortcuts.record_hint": {
@@ -9923,6 +9965,48 @@
       "max_chars": 140,
       "placeholders": {}
     },
+    "shortcuts.search_placeholder": {
+      "message": "Tìm phím tắt...",
+      "context": "Fuzzy search input placeholder in the keyboard shortcuts overlay",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "shortcuts.section_all": {
+      "message": "Tất cả",
+      "context": "Section rail filter showing all keyboard shortcuts",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "shortcuts.section_chat": {
+      "message": "Trò chuyện",
+      "context": "Section rail filter for chat keyboard shortcuts",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "shortcuts.section_focus": {
+      "message": "Tiêu điểm",
+      "context": "Section rail filter for keyboard focus traversal shortcuts",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "shortcuts.section_navigation": {
+      "message": "Điều hướng",
+      "context": "Section rail filter for workspace navigation keyboard shortcuts",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "shortcuts.section_search": {
+      "message": "Tìm kiếm",
+      "context": "Section rail filter for search keyboard shortcuts",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "shortcuts.taken": {
       "message": "Đã dùng cho {action}.",
       "context": "Settings > Shortcuts, while recording: another action already uses the pressed shortcut; {action} is that action's name",
@@ -9934,6 +10018,13 @@
           "example": "New chat"
         }
       }
+    },
+    "sidebar.assistants_search_placeholder": {
+      "message": "Tìm trợ lý...",
+      "context": "Fuzzy search input inside the sidebar Assistant directory",
+      "tone": "calm_editorial",
+      "max_chars": 36,
+      "placeholders": {}
     },
     "sidebar.clear_all": {
       "message": "Xóa tất cả",
@@ -11824,6 +11915,39 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "viewer.index_search": {
+      "message": "Lọc tệp đính kèm…",
+      "context": "Search field placeholder inside the attachment viewer index drawer",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "viewer.index_toggle": {
+      "message": "Tệp đính kèm",
+      "context": "Toggles the vertical searchable attachment index inside the viewer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "viewer.more_attachments": {
+      "message": "+{count} tệp nữa",
+      "context": "Overflow counter button when a message or draft has more attachments than fit cleanly",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {
+        "count": {
+          "type": "int",
+          "example": "4"
+        }
+      }
+    },
+    "viewer.next_item": {
+      "message": "Tệp tiếp theo",
+      "context": "Navigates to the next attachment in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "viewer.no_preview": {
       "message": "Không thể hiện tệp này ở đây.",
       "context": "The file viewer cannot show this kind of file",
@@ -11852,6 +11976,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "viewer.prev_item": {
+      "message": "Tệp trước",
+      "context": "Navigates to the previous attachment in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "viewer.save_copy": {
       "message": "Lưu bản sao",
       "context": "Saves a copy of the file shown in the file viewer",
@@ -11877,6 +12008,27 @@
           "example": "256 KB"
         }
       }
+    },
+    "viewer.zoom_in": {
+      "message": "Phóng to",
+      "context": "Increases image magnification in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "viewer.zoom_out": {
+      "message": "Thu nhỏ",
+      "context": "Decreases image magnification in the lightbox viewer",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "viewer.zoom_reset": {
+      "message": "Vừa khung xem",
+      "context": "Resets image zoom and pan to fit the lightbox stage",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
     },
     "voice.dictate.cancelled": {
       "message": "Đã dừng đọc chính tả.",

@@ -7,7 +7,149 @@ use super::graph::{MAX_DAG_TRAVERSAL_NODES, NO_PARENT_IDX};
 use super::{DagNode, InMemoryDag, NodeId, NodeIdRefSet, NodePayload};
 
 const MAX_PREALLOC_PROJECTION: usize = 32;
-pub(super) const INLINE_ACTIVE_CAP: usize = 128;
+const INLINE_PROJECTED_CAP: usize = 32;
+pub(super) const INLINE_ACTIVE_CAP: usize = 96;
+
+/// Chronological (root-to-head) slot indices representing a projected active DAG context window.
+///
+/// Stores up to 32 slot indices inline without heap allocation so fused fold-and-project emits
+/// the active context directly without re-walking `projected_parent_idx` or allocating a `Vec`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectedSlots {
+    inline: [u32; INLINE_PROJECTED_CAP],
+    inline_len: usize,
+    overflow: Vec<u32>,
+}
+
+impl ProjectedSlots {
+    #[must_use]
+    #[inline]
+    pub(super) fn new() -> Self {
+        Self {
+            inline: [0_u32; INLINE_PROJECTED_CAP],
+            inline_len: 0,
+            overflow: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    #[inline]
+    pub(super) fn from_slice(slots: &[u32]) -> Self {
+        let mut out = Self::new();
+        out.extend_from_slice(slots);
+        out
+    }
+
+    #[inline]
+    pub(super) fn push(&mut self, slot: u32) {
+        if self.overflow.is_empty() {
+            if let Some(dst) = self.inline.get_mut(self.inline_len) {
+                *dst = slot;
+                self.inline_len += 1;
+                return;
+            }
+            let mut overflow = Vec::with_capacity(INLINE_PROJECTED_CAP.saturating_mul(2));
+            overflow.extend_from_slice(&self.inline);
+            overflow.push(slot);
+            self.inline_len = 0;
+            self.overflow = overflow;
+        } else {
+            self.overflow.push(slot);
+        }
+    }
+
+    #[inline]
+    pub(super) fn extend_from_slice(&mut self, slots: &[u32]) {
+        if self.overflow.is_empty()
+            && self.inline_len.saturating_add(slots.len()) <= INLINE_PROJECTED_CAP
+        {
+            if let Some(dst) = self
+                .inline
+                .get_mut(self.inline_len..self.inline_len + slots.len())
+            {
+                dst.copy_from_slice(slots);
+                self.inline_len += slots.len();
+            }
+            return;
+        }
+        if self.overflow.is_empty() {
+            let mut overflow = Vec::with_capacity(
+                self.inline_len
+                    .saturating_add(slots.len())
+                    .max(INLINE_PROJECTED_CAP),
+            );
+            if let Some(existing) = self.inline.get(..self.inline_len) {
+                overflow.extend_from_slice(existing);
+            }
+            self.inline_len = 0;
+            self.overflow = overflow;
+        }
+        self.overflow.extend_from_slice(slots);
+    }
+
+    /// Returns the projected slot indices in chronological (root-to-head) order.
+    #[must_use]
+    #[inline]
+    pub fn as_slots(&self) -> &[u32] {
+        if self.overflow.is_empty() {
+            self.inline.get(..self.inline_len).unwrap_or_default()
+        } else {
+            self.overflow.as_slice()
+        }
+    }
+
+    /// Number of projected active nodes.
+    #[must_use]
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.as_slots().len()
+    }
+
+    /// Returns `true` when the projected window is empty.
+    #[must_use]
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Resolves the node at chronological position `index` directly from `dag` in O(1).
+    #[must_use]
+    #[inline]
+    pub fn get<'a>(&self, dag: &'a InMemoryDag, index: usize) -> Option<&'a DagNode> {
+        let &slot = self.as_slots().get(index)?;
+        dag.get_node_by_index(slot)
+    }
+
+    /// Resolves the first projected active node directly from `dag` in O(1).
+    #[must_use]
+    #[inline]
+    pub fn first<'a>(&self, dag: &'a InMemoryDag) -> Option<&'a DagNode> {
+        self.get(dag, 0)
+    }
+
+    /// Resolves the last projected active node directly from `dag` in O(1).
+    #[must_use]
+    #[inline]
+    pub fn last<'a>(&self, dag: &'a InMemoryDag) -> Option<&'a DagNode> {
+        let &slot = self.as_slots().last()?;
+        dag.get_node_by_index(slot)
+    }
+
+    /// Resolves all projected active nodes into caller-provided scratch buffer `out` without
+    /// re-walking the graph.
+    #[inline]
+    pub fn project_into<'a>(&self, dag: &'a InMemoryDag, out: &mut Vec<&'a DagNode>) {
+        out.clear();
+        let slots = self.as_slots();
+        out.reserve(slots.len());
+        let nodes_slice = dag.nodes_slice();
+        for &slot in slots {
+            if let Some(node) = nodes_slice.get(slot as usize) {
+                out.push(node);
+            }
+        }
+    }
+}
 
 pub(super) struct ActiveWindow<'a> {
     inline_nodes: [&'a DagNode; INLINE_ACTIVE_CAP],
@@ -15,6 +157,7 @@ pub(super) struct ActiveWindow<'a> {
     inline_start: usize,
     overflow_nodes: Vec<&'a DagNode>,
     overflow_slots: Vec<u32>,
+    total_folded_weight: u32,
 }
 
 impl<'a> ActiveWindow<'a> {
@@ -39,6 +182,11 @@ impl<'a> ActiveWindow<'a> {
             self.overflow_slots.as_slice()
         }
     }
+
+    #[inline]
+    pub(super) const fn total_folded_weight(&self) -> u32 {
+        self.total_folded_weight
+    }
 }
 
 #[inline]
@@ -59,16 +207,18 @@ pub(super) fn project_folded_active_window<'a>(
     let mut slots_buf = [0_u32; INLINE_ACTIVE_CAP];
     let mut pos = INLINE_ACTIVE_CAP;
     let mut cursor = head_slot;
+    let mut total_folded_weight = 0_u32;
 
     while cursor != NO_PARENT_IDX {
         if pos == 0 {
-            let (overflow_nodes, overflow_slots) = project_folded_active_spill(
+            let (overflow_nodes, overflow_slots, total_weight) = project_folded_active_spill(
                 nodes_slice,
                 meta_slice,
                 &nodes_buf,
                 &slots_buf,
                 cursor,
                 max_nodes,
+                total_folded_weight,
             )?;
             return Ok(ActiveWindow {
                 inline_nodes: nodes_buf,
@@ -76,6 +226,7 @@ pub(super) fn project_folded_active_window<'a>(
                 inline_start: INLINE_ACTIVE_CAP,
                 overflow_nodes,
                 overflow_slots,
+                total_folded_weight: total_weight,
             });
         }
         let idx = cursor as usize;
@@ -92,6 +243,7 @@ pub(super) fn project_folded_active_window<'a>(
         if let Some(idx_ref) = slots_buf.get_mut(pos) {
             *idx_ref = cursor;
         }
+        total_folded_weight = total_folded_weight.saturating_add(meta.folded_weight);
         cursor = meta.projected_parent_idx;
     }
 
@@ -101,6 +253,7 @@ pub(super) fn project_folded_active_window<'a>(
         inline_start: pos,
         overflow_nodes: Vec::new(),
         overflow_slots: Vec::new(),
+        total_folded_weight,
     })
 }
 
@@ -111,7 +264,8 @@ fn project_folded_active_spill<'a>(
     inline_slots: &[u32; INLINE_ACTIVE_CAP],
     mut cursor: u32,
     max_nodes: usize,
-) -> BistreResult<(Vec<&'a DagNode>, Vec<u32>)> {
+    mut total_folded_weight: u32,
+) -> BistreResult<(Vec<&'a DagNode>, Vec<u32>, u32)> {
     let mut nodes = Vec::with_capacity(INLINE_ACTIVE_CAP.saturating_mul(2));
     let mut slots = Vec::with_capacity(INLINE_ACTIVE_CAP.saturating_mul(2));
     nodes.extend(inline_nodes.iter().rev().copied());
@@ -138,11 +292,12 @@ fn project_folded_active_spill<'a>(
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         nodes.push(node);
         slots.push(cursor);
+        total_folded_weight = total_folded_weight.saturating_add(meta.folded_weight);
         cursor = meta.projected_parent_idx;
     }
     nodes.reverse();
     slots.reverse();
-    Ok((nodes, slots))
+    Ok((nodes, slots, total_folded_weight))
 }
 
 /// Projects the active context window ending at `head` in chronological (root-to-head) order
@@ -242,7 +397,7 @@ pub fn unfold_branch_until<'a>(
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             if let NodePayload::BranchFold {
                 folded_branch_head, ..
-            } = &node.payload
+            } = node.payload.as_ref()
             {
                 let fold_stop = node.parents.first().filter(|p| *p != folded_branch_head);
                 if let Some(anc) = fold_stop
@@ -268,7 +423,7 @@ pub fn unfold_branch_until<'a>(
 #[must_use]
 pub fn dag_node_to_record(node: &DagNode, parent_id: Option<String>) -> Option<NodeRecord> {
     let node_id_hex = node.id.to_hex();
-    match &node.payload {
+    match node.payload.as_ref() {
         NodePayload::Message {
             role,
             content,
@@ -276,7 +431,7 @@ pub fn dag_node_to_record(node: &DagNode, parent_id: Option<String>) -> Option<N
             ..
         } => Some(NodeRecord {
             id: node_id_hex.as_str().to_owned(),
-            thread_id: node.thread_id.clone(),
+            thread_id: node.thread_id.as_ref().to_owned(),
             parent_id,
             role: *role,
             content: content.clone(),
@@ -294,7 +449,7 @@ pub fn dag_node_to_record(node: &DagNode, parent_id: Option<String>) -> Option<N
             );
             Some(NodeRecord {
                 id: node_id_hex.as_str().to_owned(),
-                thread_id: node.thread_id.clone(),
+                thread_id: node.thread_id.as_ref().to_owned(),
                 parent_id,
                 role: NodeRole::System,
                 content: summary.clone(),

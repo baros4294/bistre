@@ -2,8 +2,8 @@
 //! resolution (`PM-P1-11`, `3B-P0-3`, `D4-2`, `D4-4`).
 
 use bistre_protocol::dag::{
-    FoldBranchRequest, FoldBudget, FoldOutcome, NodeId, default_dag_node_tokens,
-    deterministic_fold_summary, fold_branch_in_dag, project_dag_nodes_to_records,
+    FoldBranchRequest, FoldBudget, FoldOutcome, FoldProjection, NodeId, default_dag_node_tokens,
+    deterministic_fold_summary, fold_and_project_branch_in_dag, project_dag_nodes_to_records,
     project_folded_context,
 };
 use bistre_protocol::{
@@ -75,16 +75,11 @@ pub(crate) fn is_human_user_turn(node: &NodeRecord) -> bool {
     else {
         return true;
     };
-    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) else {
-        return false;
-    };
-    if let Some(origin) = map
-        .get(crate::goal::TURN_ORIGIN_KEY)
-        .and_then(Value::as_str)
-    {
-        return origin == crate::goal::ORIGIN_HUMAN;
-    }
-    map.keys().all(|k| k == "attachments")
+    crate::context::parsed_history::json_is_human_user_turn_meta(
+        raw,
+        crate::goal::TURN_ORIGIN_KEY,
+        crate::goal::ORIGIN_HUMAN,
+    )
 }
 
 /// Loads everything one model turn needs: branch history (respecting context pin, masked tools,
@@ -337,11 +332,15 @@ fn fold_active_branch_with_budget(
         ref_name: None,
         created_at_ms: now_ms,
     };
-    let FoldOutcome::Folded {
-        fold_node_id,
-        reanchored_tail_ids,
-        ..
-    } = fold_branch_in_dag(
+    let FoldProjection {
+        outcome:
+            FoldOutcome::Folded {
+                fold_node_id,
+                reanchored_tail_ids,
+                ..
+            },
+        projected_slots,
+    } = fold_and_project_branch_in_dag(
         &mut dag,
         &req,
         deterministic_fold_summary,
@@ -350,13 +349,18 @@ fn fold_active_branch_with_budget(
     else {
         return Ok(None);
     };
-    let fold_node = dag
-        .get(&fold_node_id)
+    let fold_pos = projected_slots
+        .len()
+        .checked_sub(reanchored_tail_ids.len().saturating_add(1))
+        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+    let fold_node = projected_slots
+        .get(&dag, fold_pos)
+        .filter(|n| n.id == fold_node_id)
         .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
     let mut reanchored_tail = Vec::with_capacity(reanchored_tail_ids.len());
-    for &(_, new_id) in &reanchored_tail_ids {
-        let node = dag
-            .get(&new_id)
+    for offset in 0..reanchored_tail_ids.len() {
+        let node = projected_slots
+            .get(&dag, fold_pos + 1 + offset)
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         reanchored_tail.push(node.clone());
     }
@@ -402,16 +406,9 @@ pub(crate) fn is_trailing_turn_context(node: &NodeRecord) -> bool {
     if node.id == TRAILING_CONTEXT_NODE_ID {
         return true;
     }
-    let Some(raw) = node.provider_meta_json.as_deref() else {
-        return false;
-    };
-    match serde_json::from_str::<Value>(raw) {
-        Ok(v) => v
-            .get(TRAILING_CONTEXT_MARK)
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        Err(_) => false,
-    }
+    node.provider_meta_json.as_deref().is_some_and(|raw| {
+        crate::context::parsed_history::json_has_true_bool_flag(raw, TRAILING_CONTEXT_MARK)
+    })
 }
 
 /// Appends or refreshes a single ephemeral trailing `User` note outside `frozen_system_prompt`.

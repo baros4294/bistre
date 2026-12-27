@@ -1,15 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -19,6 +16,13 @@ import '../../shell/controller/folio_controller.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../feed/content_direction.dart';
 import '../feed/usage_details_pill.dart';
+
+export 'attachment_lightbox_viewer.dart'
+    show
+        AttachmentViewerModal,
+        LightboxZoomController,
+        kMaxPreviewDecodePx,
+        kMaxViewerTextBytes;
 
 /// Modal listing all pinned messages in the active conversation.
 class PinnedRepliesModal extends StatelessWidget {
@@ -45,37 +49,12 @@ class PinnedRepliesModal extends StatelessWidget {
       maxHeight: media.height * 0.76,
       reduceMotionOverride: controller.reduceMotionOverride,
       child: pinned.isEmpty
-          ? BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24).pad(
-              Center(
-                heightFactor: 1,
-                child: Column(
-                  key: const Key('pinned_replies_empty_state'),
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    bistrePanel(
-                      t.bgSurface,
-                      radius: BistreRadius.full,
-                      border: t.borderHairline,
-                      padding: const EdgeInsetsDirectional.all(10),
-                      child: const BistreIcon.accent(
-                        BistreUiIcon.pin,
-                        size: 18,
-                      ),
-                    ),
-                    const SizedBox(height: BistreSpacing.s12),
-                    InkText.label(
-                      l10n.t(L10nKey.chatPinnedEmpty),
-                      color: t.inkPrimary,
-                    ),
-                    const SizedBox(height: BistreSpacing.s4),
-                    InkText.caption(
-                      l10n.t(L10nKey.chatPinnedEmptyHint),
-                      color: t.inkMuted,
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ),
-              ),
+          ? FolioEmptyState(
+              key: const Key('pinned_replies_empty_state'),
+              icon: BistreUiIcon.pin,
+              title: l10n.t(L10nKey.chatPinnedEmpty),
+              cue: l10n.t(L10nKey.chatPinnedEmptyHint),
+              padding: BistreSpacing.xy(BistreSpacing.s16, 20),
             )
           : ScrollEdgeFade(
               fadeColor: t.bgElevated,
@@ -340,206 +319,3 @@ class _TurnDetailsModalState extends State<TurnDetailsModal> {
     ),
   ]);
 }
-
-/// The file viewer: pictures zoom and can be copied, text and code show as selectable text, a
-/// sound file plays where the host can play it, and every file can be saved, shown in its
-/// folder, or opened in its default app where the platform allows. Anything else names the file and offers those
-/// actions.
-class AttachmentViewerModal extends StatefulWidget {
-  const AttachmentViewerModal({
-    super.key,
-    required this.attachment,
-    required this.reduceMotionOverride,
-    required this.onClose,
-    this.onOpenFolder,
-    this.onOpenInApp,
-    this.onSaveCopy,
-    this.onCopyPicture,
-    this.onPlay,
-    this.onStop,
-    this.onCopied,
-  });
-
-  final ComposerAttachment attachment;
-  final bool reduceMotionOverride;
-  final VoidCallback onClose;
-
-  /// Each action is shown only when set (the platform and file allow it).
-  final VoidCallback? onOpenFolder, onOpenInApp, onSaveCopy, onCopyPicture;
-  final VoidCallback? onPlay, onStop, onCopied;
-
-  @override
-  State<AttachmentViewerModal> createState() => _AttachmentViewerModalState();
-}
-
-/// Most bytes of a text file the viewer reads and lays out.
-const int kMaxViewerTextBytes = 256 * 1024;
-
-class _AttachmentViewerModalState extends State<AttachmentViewerModal> {
-  late BistreThemeData _t;
-  late BistreLocalizationController _l;
-
-  /// The shown text and whether the file was longer; null while loading or not text.
-  Future<(String, bool)?>? _text;
-
-  bool get _isImage => widget.attachment.mimeType.startsWith('image/');
-
-  bool get _skipTextProbe {
-    final mime = widget.attachment.mimeType.toLowerCase();
-    return _isImage ||
-        mime.startsWith('audio/') ||
-        mime.startsWith('video/') ||
-        mime == 'application/pdf';
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    if (!_skipTextProbe && widget.attachment.path.isNotEmpty)
-      _text = _readTextIfUtf8(widget.attachment.path);
-  }
-
-  @override
-  void dispose() {
-    // Closing the viewer ends its playback, a video window too.
-    widget.onStop?.call();
-    super.dispose();
-  }
-
-  static Future<(String, bool)?> _readTextIfUtf8(String path) async {
-    final file = await File(path).open();
-    try {
-      final total = await file.length();
-      final bytes = await file.read(kMaxViewerTextBytes);
-      if (bytes.contains(0)) return null;
-      return (utf8.decode(bytes, allowMalformed: true), total > bytes.length);
-    } finally {
-      await file.close();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    _t = BistreTheme.of(context);
-    _l = BistreLocalizations.of(context);
-    final media = MediaQuery.sizeOf(context), att = widget.attachment;
-    final btns = <Widget>[
-      for (final (k, i, cb) in [
-        (L10nKey.viewerPlay, BistreUiIcon.volume, widget.onPlay),
-        (L10nKey.chatActionStop, BistreUiIcon.stop, widget.onStop),
-        (L10nKey.viewerCopyPicture, BistreUiIcon.copy, widget.onCopyPicture),
-        (L10nKey.viewerSaveCopy, BistreUiIcon.download, widget.onSaveCopy),
-        (L10nKey.viewerOpenApp, BistreUiIcon.exportIcon, widget.onOpenInApp),
-        (
-          L10nKey.settingsStorageOpenFolder,
-          BistreUiIcon.folder,
-          widget.onOpenFolder,
-        ),
-      ])
-        if (cb != null)
-          EngravedButton(label: _l.t(k), compact: true, icon: i, onPressed: cb),
-    ];
-
-    return BistreModalDialog(
-      icon: BistreUiIcon.paperclip,
-      title: att.name,
-      subtitle: _l.joinMeta([att.mimeType, _l.fileSize(att.sizeBytes)]),
-      closeLabel: _l.t(L10nKey.shellClose),
-      onClose: widget.onClose,
-      showDivider: true,
-      reduceMotionOverride: widget.reduceMotionOverride,
-      maxWidth: (media.width * 0.92).clamp(280.0, 720.0),
-      maxHeight: media.height * 0.82,
-      closeIconSize: 15,
-      footer: btns.isEmpty ? null : bistreWrap(btns, spacing: 8),
-      child: _body(),
-    );
-  }
-
-  Widget _body() {
-    final att = widget.attachment,
-        noPrev = _note(_l.t(L10nKey.viewerNoPreview));
-    if (_isImage && att.path.isNotEmpty) {
-      return ClipRRect(
-        borderRadius: BistreRadius.control,
-        // Decoded at most 2560 px on its long side (a 48 MP photo decoded in full is about
-        // 190 MB), with smooth pinch/wheel zoom.
-        child: InteractiveViewer(
-          minScale: 1.0,
-          maxScale: 4.0,
-          child: Image(
-            image: ResizeImage(
-              FileImage(File(att.path)),
-              width: kMaxPreviewDecodePx,
-              height: kMaxPreviewDecodePx,
-              policy: ResizeImagePolicy.fit,
-            ),
-            fit: BoxFit.contain,
-            semanticLabel: att.name.trim().isNotEmpty
-                ? att.name.trim()
-                : _l.t(L10nKey.viewerImageFallback),
-            errorBuilder: (_, _, _) => noPrev,
-          ),
-        ),
-      );
-    }
-    final text = _text;
-    if (text == null) {
-      return att.inlineReference.isNotEmpty
-          ? _textPanel(att.inlineReference, cut: false)
-          : noPrev;
-    }
-    return FutureBuilder<(String, bool)?>(
-      future: text,
-      builder: (context, snap) => snap.connectionState != ConnectionState.done
-          ? const SizedBox(height: 48)
-          : switch (snap.hasError ? null : snap.data) {
-              final data? => _textPanel(data.$1, cut: data.$2),
-              null => noPrev,
-            },
-    );
-  }
-
-  Widget _note(String message) =>
-      BistreSpacing.symV(16).pad(InkText.compact(message, color: _t.inkMuted));
-
-  Widget _textPanel(String text, {required bool cut}) => bistreColumn([
-    Stack(
-      children: [
-        ScrollEdgeFade.singleChild(
-          fadeColor: _t.bgElevated,
-          child: FolioSurface(
-            borderRadius: BistreRadius.r8,
-            child: BistreSelectableRegion(
-              child: InkText(text, role: InkTextRole.codeBlock),
-            ),
-          ),
-        ),
-        PositionedDirectional(
-          top: 4,
-          end: 4,
-          child: BistreIconButton(
-            icon: BistreUiIcon.copy,
-            size: 14,
-            semanticsLabel: _l.t(L10nKey.chatActionCopy),
-            onPressed: () => unawaited(
-              Clipboard.setData(ClipboardData(text: text))
-                  .then((_) => widget.onCopied?.call()),
-            ),
-          ),
-        ),
-      ],
-    ).flexible,
-    if (cut)
-      BistreSpacing.only(t: 8).pad(
-        InkText.caption(
-          _l.t(L10nKey.viewerTextCut, {
-            'size': _l.fileSize(kMaxViewerTextBytes),
-          }),
-        ),
-      ),
-  ]);
-}
-
-/// Longest side an attachment preview is decoded at.
-const int kMaxPreviewDecodePx = 2560;

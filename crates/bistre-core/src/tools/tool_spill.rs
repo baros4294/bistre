@@ -9,9 +9,8 @@ use std::{
     sync::LazyLock,
 };
 
+use bistre_crypto::fs_confinement::{ConfinedOpen, open_confined};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
-use cap_std::ambient_authority;
-use cap_std::fs::Dir;
 use uuid::Uuid;
 
 use crate::{
@@ -267,17 +266,17 @@ def_err!(
     err_io => StorageIoError,
     err_price_unknown => WalletPriceUnknown,
     err_export => ExportFailed,
-    err_stale_read => ToolStaleRead,
 );
 
 #[cfg(feature = "desktop-host")]
 def_err!(
     err_ota_check => OtaCheckFailed,
     err_ota_integrity => OtaIntegrityFailed,
+    err_stale_read => ToolStaleRead,
 );
 
 fn scan_blob_lines(
-    file: cap_std::fs::File,
+    file: std::fs::File,
     mut on_line: impl FnMut(usize, &str) -> std::ops::ControlFlow<()>,
 ) -> BistreResult<(usize, bool)> {
     let mut reader = BufReader::with_capacity(64 * 1024, file.take(MAX_BLOB_SCAN_BYTES));
@@ -305,7 +304,7 @@ fn scan_blob_lines(
 /// Streams a bounded line window from a spilled tool blob using a fixed 64 KiB `BufReader`
 /// without buffering the entire file in RAM.
 fn stream_blob_line_window(
-    file: cap_std::fs::File,
+    file: std::fs::File,
     from: usize,
     requested_to: usize,
 ) -> BistreResult<(String, usize, bool, Option<usize>)> {
@@ -351,7 +350,7 @@ fn open_thread_blob(
     thread_id: &str,
     raw_blob_id: &str,
     strip_blob_prefix: bool,
-) -> BistreResult<(String, cap_std::fs::File)> {
+) -> BistreResult<(String, std::fs::File)> {
     let trimmed = raw_blob_id.trim();
     let name = if strip_blob_prefix {
         trimmed.strip_prefix("blob:").unwrap_or(trimmed)
@@ -371,11 +370,12 @@ fn open_thread_blob(
     if !valid_name {
         return Err(err_path_denied("blob_access_denied"));
     }
-    let dir = Dir::open_ambient_dir(data_dir.join("tool_blobs"), ambient_authority())
-        .map_err(|_| err_not_found("blob_not_found"))?;
-    let file = dir
-        .open(name)
-        .map_err(|_| err_not_found("blob_not_found"))?;
+    let (file, _) = open_confined(
+        &data_dir.join("tool_blobs"),
+        Path::new(name),
+        ConfinedOpen::Read,
+    )
+    .map_err(|_| err_not_found("blob_not_found"))?;
     Ok((name.to_owned(), file))
 }
 
