@@ -6,6 +6,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_attachments_tray.dart';
+import 'package:bistre_app/features/chat/composer/composer_popover_anchor.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/chat/composer/context_budget_bar.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
@@ -302,6 +303,67 @@ void main() {
         find.byKey(const Key('context_breakdown_popover_surface')),
         findsNothing,
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Wave 64 mobile ContextGaugeRing popover fits ledger rows and attached-files footer without bottom clipping',
+    (tester) async {
+      final sheetKey = GlobalKey();
+      const fullBreakdown = EngineContextBreakdown(
+        totalSent: 4300,
+        limitTokens: 128000,
+        promptCacheHitPct: 82,
+        categories: [
+          EngineContextCategory(kind: 'system_prompt', tokens: 620),
+          EngineContextCategory(kind: 'skills_index', tokens: 340, count: 2),
+          EngineContextCategory(kind: 'loaded_skills', tokens: 580, count: 1),
+          EngineContextCategory(kind: 'saved_memory', tokens: 240, count: 3),
+          EngineContextCategory(kind: 'workspace_rules', tokens: 410),
+          EngineContextCategory(kind: 'messages', tokens: 2110, count: 0),
+        ],
+      );
+      await pumpThemed(
+        tester,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: ComposerPopoverAnchorScope(
+            sheetKey: sheetKey,
+            child: SizedBox(
+              key: sheetKey,
+              height: 360,
+              width: double.infinity,
+              child: const Align(
+                alignment: Alignment.bottomRight,
+                child: Padding(
+                  padding: EdgeInsets.only(right: 16, bottom: 56),
+                  child: ContextGaugeRing(
+                    usage: fullBreakdown,
+                    limitTokens: 128000,
+                    uploadedFilesCount: 8,
+                    showLabel: false,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        size: const Size(360, 780),
+        settle: true,
+      );
+
+      await tester.tap(find.byType(ContextGaugeRing));
+      await tester.pumpAndSettle();
+
+      final surfaceRect = tester.getRect(
+        find.byKey(const Key('context_breakdown_popover_surface')),
+      );
+      final freeRect = tester.getRect(find.text('Free space'));
+      final filesRect = tester.getRect(find.text('Attached files (8)'));
+      expect(freeRect.bottom, lessThanOrEqualTo(surfaceRect.bottom - 12));
+      expect(filesRect.bottom, lessThanOrEqualTo(surfaceRect.bottom - 12));
+      expect(surfaceRect.top, greaterThanOrEqualTo(48));
       expect(tester.takeException(), isNull);
     },
   );
