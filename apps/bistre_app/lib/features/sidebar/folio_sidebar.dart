@@ -668,12 +668,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
         decoration: bistreBox(
           color: _filterFocused || theme.reducedEffects
               ? theme.bgElevated
-              : BistreHsv.blendOver(
-                  theme.inkPrimary.withValues(
-                    alpha: theme.isDark ? 0.08 : 0.05,
-                  ),
-                  theme.bgSurface,
-                ),
+              : theme.recessedSurfaceOn(theme.bgSurface, lightDepth: 0.05),
           radius: BistreRadius.control,
           borderColor: _filterFocused
               ? theme.accentBrass

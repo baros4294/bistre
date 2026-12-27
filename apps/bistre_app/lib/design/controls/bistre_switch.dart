@@ -216,10 +216,7 @@ class ArchitecturalSwitchPainter extends CustomPainter {
   (Color offTrack, Color onTrack) resolveTrackFills() {
     final baseOff = theme.reducedEffects
         ? theme.bgSurface
-        : BistreHsv.blendOver(
-            theme.inkPrimary.withValues(alpha: theme.isDark ? 0.08 : 0.075),
-            theme.bgSurface,
-          );
+        : theme.recessedSurfaceOn(theme.bgSurface, lightDepth: 0.075);
     if (!enabled) {
       return (
         BistreHsv.blendOver(
@@ -283,7 +280,8 @@ class ArchitecturalSwitchPainter extends CustomPainter {
     // 1. Track fill + subtle engraved inner recess when OFF.
     canvas.drawRRect(trackRRect, Paint()..color = trackFill);
     if (!theme.reducedEffects && t < 0.99) {
-      final recessAlpha = (theme.isDark ? 0.16 : 0.07) * (1.0 - t);
+      final recessTint = theme.isDark ? theme.scrim : theme.inkPrimary;
+      final recessAlpha = (theme.isDark ? 0.36 : 0.07) * (1.0 - t);
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           trackRect.deflate(1.25),
@@ -292,7 +290,7 @@ class ArchitecturalSwitchPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.0
-          ..color = theme.inkPrimary.withValues(alpha: recessAlpha),
+          ..color = recessTint.withValues(alpha: recessAlpha),
       );
     }
 

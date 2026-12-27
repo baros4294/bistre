@@ -20,25 +20,25 @@ Bistre's visual identity is a bespoke editorial atelier sheet, not a generic Saa
 
 Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreThemePreset.presets` (`Warm Sepia`, `Deep Sepia`, `Warm Dark`, `Pure Black`). Surface separation uses 1px translucent hairline borders and stepped warm tonal layers (`bgCanvas` -> `bgSurface` -> `bgElevated`).
 
-- `bgCanvas`: Warm Sepia `#F6EFE2`, Warm Dark `#161514` - Primary reading sheet / app backdrop
-- `bgSurface`: Warm Sepia `#EFE3CF`, Warm Dark `#1E1D1B` - Sidebar, message container, code frame
-- `bgElevated`: Warm Sepia `#FFFDF8`, Warm Dark `#272522` - Composer sheet (`QuillInput`), popovers, overlays
-- `inkPrimary`: Warm Sepia `#24160E`, Warm Dark `#EFECE7` - Primary reading prose and headings
-- `inkSecondary`: Warm Sepia `#594030`, Warm Dark `#BDB6AC` - Secondary labels, speaker names, subtle prose
-- `inkMuted`: Warm Sepia `#674D3C`, Warm Dark `#9E968B` - Timestamps, token counts, hints
-- `accentWax`: Warm Sepia `#7C4300`, Warm Dark `#DE9151` - Default primary CTA and emphasis
-- `onAccentWax`: Warm Sepia `#FFFDF8`, Warm Dark `#161514` - High-contrast ink atop `accentWax` fills
-- `accentBrass`: Warm Sepia `#7E4B10`, Warm Dark `#E5AF65` - Focus rings, active tabs, interactive highlights
-- `statusOk`: Warm Sepia `#235739`, Warm Dark `#6EC291` - Verified status (paired with icon + text)
-- `statusWarn`: Warm Sepia `#7A4809`, Warm Dark `#E5A952` - Budget warning, degraded fallback
-- `statusErr`: Warm Sepia `#942316`, Warm Dark `#EC786A` - Hard block, signature failure, storage error
-- `borderHairline`: Warm Sepia `#6B4B32` @ 18%, Warm Dark `#EFECE7` @ 14% - 1px translucent ink dividers and outlines
-- `borderControl`: Warm Sepia `#836F5B`, Warm Dark `#837C73` - Interactive control outlines (>= 3.0:1)
-- `selectionFill`: Warm Sepia `#DA8F3D` @ 26%, Warm Dark `#E5AF65` @ 24% - Text selection highlight
-- `hoverTint`: Warm Sepia `#6B4B32` @ 8%, Warm Dark `#EFECE7` @ 8% - Subtle hover highlight on rows and buttons
-- `scrim`: Warm Sepia `#24160E` @ 32%, Warm Dark `#0A0908` @ 60% - Modal backdrop and mobile drawer scrim
+- `bgCanvas`: Warm Sepia `#FAF8F4`, Warm Dark `#161514` - Primary reading sheet / app backdrop
+- `bgSurface`: Warm Sepia `#F1EDE6`, Warm Dark `#1E1D1B` - Sidebar, message container, code frame
+- `bgElevated`: Warm Sepia `#FFFFFF`, Warm Dark `#272522` - Composer sheet (`QuillInput`), popovers, overlays
+- `inkPrimary`: Warm Sepia `#1C1917`, Warm Dark `#EFECE7` - Primary reading prose and headings
+- `inkSecondary`: Warm Sepia `#4D453E`, Warm Dark `#BDB6AC` - Secondary labels, speaker names, subtle prose
+- `inkMuted`: Warm Sepia `#63594F`, Warm Dark `#9E968B` - Timestamps, token counts, hints
+- `accentWax`: Warm Sepia `#842D14`, Warm Dark `#DE9151` - Default primary CTA and emphasis
+- `onAccentWax`: Warm Sepia `#FFFFFF`, Warm Dark `#161514` - High-contrast ink atop `accentWax` fills
+- `accentBrass`: Warm Sepia `#78450B`, Warm Dark `#E5AF65` - Focus rings, active tabs, interactive highlights
+- `statusOk`: Warm Sepia `#1E5938`, Warm Dark `#6EC291` - Verified status (paired with icon + text)
+- `statusWarn`: Warm Sepia `#784608`, Warm Dark `#E5A952` - Budget warning, degraded fallback
+- `statusErr`: Warm Sepia `#9B2216`, Warm Dark `#EC786A` - Hard block, signature failure, storage error
+- `borderHairline`: Warm Sepia `#1C1917` @ 14%, Warm Dark `#EFECE7` @ 14% - 1px translucent ink dividers and outlines
+- `borderControl`: Warm Sepia `#766D63`, Warm Dark `#837C73` - Interactive control outlines (>= 3.0:1)
+- `selectionFill`: Warm Sepia `#C98A36` @ 22%, Warm Dark `#E5AF65` @ 24% - Text selection highlight
+- `hoverTint`: Warm Sepia `#1C1917` @ 7%, Warm Dark `#EFECE7` @ 8% - Subtle hover highlight on rows and buttons
+- `scrim`: Warm Sepia `#1C1917` @ 30%, Warm Dark `#0A0908` @ 60% - Modal backdrop and mobile drawer scrim
 
-`readableInk` enforces `>= 4.5:1` WCAG AA contrast for muted, accent, and status inks across all four reading surfaces (`bgCanvas`, `bgSurface`, `bgElevated`, and `hoverTint`).
+`readableInk` enforces `>= 4.5:1` WCAG AA contrast for muted, accent, and status inks across all four reading surfaces (`bgCanvas`, `bgSurface`, `bgElevated`, and `hoverTint`). Day (`warmSepia`) follows a crisp gallery-grade archival paper luminance ladder (`bgElevated` `#FFFFFF` -> `bgCanvas` `#FAF8F4` -> `bgSurface` `#F1EDE6` -> `codeBg` `#EAE5DC`) with restrained neutral-warm stone steps and zero muddy yellow/brown cast. Recessed search wells, inactive switch tracks, and segmented tracks use `theme.recessedSurfaceOn(hostSurface)` (shading toward `inkPrimary` in Light themes and opaque `scrim` in Dark and Pure Black themes) rather than `inkPrimary.withValues(...)` so recessed troughs stay darker than their host surface across every preset.
 
 ## Typography and Vector Icons
 
