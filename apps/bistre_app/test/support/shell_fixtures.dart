@@ -77,11 +77,17 @@ RecordingStubGateway seedTitleGen({
 RecordingStubGateway seedFailingInitGateway() {
   var fail = 1;
   final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-  return gw..on<EngineHealth>(
-    'init',
+  return gw..on<EngineBootSnapshot>(
+    'initAndLoadBootSnapshot',
     (_) => fail-- > 0
         ? throw StateError('diag.storage.unavailable')
-        : testHealth(gw),
+        : EngineBootSnapshot(
+            health: testHealth(gw),
+            settings: gw.settings,
+            providers: List<EngineProvider>.unmodifiable(gw.providers),
+            assistants: List<EngineAssistant>.unmodifiable(gw.assistants),
+            threads: List<EngineThread>.unmodifiable(gw.threads),
+          ),
   );
 }
 

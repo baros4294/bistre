@@ -118,8 +118,10 @@ void registerModelPickerCatalogFavoritesTests() {
       await pumpThemed(t, _popoverHost(c), settle: true);
 
       expect(gw.callsTo('lookupModelCatalogInfo').length, beforeLookups);
-      expect(find.text('128k · \$2.50 / \$10'), findsOneWidget);
-      expect(find.text('1M · \$0.15 / \$0.60'), findsOneWidget);
+      expect(find.text('128k'), findsOneWidget);
+      expect(find.text('\$2.50 / \$10'), findsOneWidget);
+      expect(find.text('1M'), findsOneWidget);
+      expect(find.text('\$0.15 / \$0.60'), findsOneWidget);
       expect(find.text('Vision'), findsOneWidget);
       expect(find.text('PDF'), findsOneWidget);
       expect(find.text('Thinking'), findsOneWidget);

@@ -1,3 +1,6 @@
+import 'package:bistre_app/design/controls/focusable_horizontal_scroller.dart';
+import 'package:bistre_app/design/overlays/context_menu.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/anchored_feed_viewport.dart';
@@ -6,6 +9,7 @@ import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_streaming_body.dart';
+import 'package:bistre_app/features/chat/markdown/streaming_code_block_view.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -76,99 +80,15 @@ void main() {
   );
 
   testWidgets(
-    'open code fence re-shapes only the active line without rebuilding prior completed lines in the same chunk',
-    (tester) async {
-      final l10n = loadShellCatalogs();
-      final overrides = CodeWrapOverrides();
-      addTearDown(overrides.dispose);
-      final acc = ChunkedTextAccumulator()
-        ..append('let line_0 = 0;\nlet line_1 = 1;\nlet active');
-
-      Widget buildCard(LiveTextRope rope, {required bool isOpen}) =>
-          BistreLocalizations(
-            controller: l10n,
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: BistreTheme(
-                data: BistreThemeData.warmSepia,
-                child: CodeWrapScope(
-                  wrapByDefault: false,
-                  overrides: overrides,
-                  child: SingleChildScrollView(
-                    child: FencedCodeCard(
-                      language: 'rust',
-                      code: '',
-                      sourceRope: rope,
-                      codeEnd: rope.length,
-                      isOpen: isOpen,
-                      onCopyCode: (_) {},
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          );
-
-      await tester.pumpWidget(buildCard(acc.snapshot(), isOpen: true));
-      final scopeBefore = tester.widget<CodeBodyScope>(
-        find.byType(CodeBodyScope),
-      );
-      final richTexts = find.descendant(
-        of: find.byType(CodeChunkColumn),
-        matching: find.byType(RichText),
-      );
-      expect(richTexts, findsNWidgets(2));
-      final pendingWidgetBefore = tester.widget<RichText>(richTexts.first);
-      final pendingRenderBefore = tester.renderObject(richTexts.first);
-
-      // Stream tokens onto the active line with no newline: only activeLine updates.
-      acc.append(' = compute(42);');
-      await tester.pumpWidget(buildCard(acc.snapshot(), isOpen: true));
-      final scopeAfter = tester.widget<CodeBodyScope>(
-        find.byType(CodeBodyScope),
-      );
-      expect(scopeAfter.tailVersion, scopeBefore.tailVersion);
-      expect(
-        scopeAfter.activeLineVersion,
-        greaterThan(scopeBefore.activeLineVersion),
-      );
-      expect(
-        identical(
-          pendingWidgetBefore,
-          tester.widget<RichText>(richTexts.first),
-        ),
-        isTrue,
-      );
-      expect(
-        identical(pendingRenderBefore, tester.renderObject(richTexts.first)),
-        isTrue,
-      );
-      expect(
-        tester.widget<RichText>(richTexts.last).text.toPlainText(),
-        'let active = compute(42);',
-      );
-
-      // Close fence with 10 total lines -> exact ceil(10 / 8) == 2 chunks.
-      acc.append('\n');
-      for (var i = 3; i < 10; i++) {
-        acc.append('let line_$i = $i;\n');
-      }
-      await tester.pumpWidget(buildCard(acc.snapshot(), isOpen: false));
-      expect(richTexts, findsNWidgets((10 / kCodeChunkLines).ceil()));
-    },
-  );
-
-  testWidgets(
-    'MarkdownStreamingBody keeps FencedCodeCard State and RenderObject on close without GlobalKey and skips committed prefix layout',
+    'open code fence mounts StreamingCodeBlockView with zero chrome and zero layout on same-line appends',
     (tester) async {
       final l10n = loadShellCatalogs();
       final overrides = CodeWrapOverrides();
       addTearDown(overrides.dispose);
       final acc = ChunkedTextAccumulator()
         ..append(
-          'First committed paragraph.\n\nSecond committed paragraph.\n\n',
-        )
-        ..append('```rust\nlet a = 1;\n');
+          'Committed paragraph.\n\n```rust\nlet line_0 = 0;\nlet active',
+        );
       final version = ValueNotifier<int>(1);
       addTearDown(version.dispose);
 
@@ -188,7 +108,7 @@ void main() {
                     builder: (_, v, _) => MarkdownFolioView(
                       markdown: '',
                       streamRope: acc.snapshot(),
-                      streamId: 'unified-stack-test',
+                      streamId: 'live-surface-test',
                       streamVersion: v,
                       isStreaming: true,
                       onCopyCode: (_) {},
@@ -201,44 +121,115 @@ void main() {
         ),
       );
 
-      final cardFinder = find.byType(FencedCodeCard);
-      final stateBefore = tester.state(cardFinder);
-      final renderBefore = tester.renderObject(cardFinder);
-      final stackWidget = tester.widget<StreamingBlockStack>(
+      expect(find.byType(StreamingCodeBlockView), findsOneWidget);
+      expect(find.byType(FencedCodeCard), findsNothing);
+      expect(find.byType(ContextMenuRegion), findsNothing);
+      expect(find.byType(BistreIconButton), findsNothing);
+      expect(find.byType(FocusableHorizontalScroller), findsNothing);
+
+      final stackWidgetBefore = tester.widget<StreamingBlockStack>(
         find.byType(StreamingBlockStack),
       );
-      expect(stackWidget.children.any((w) => w.key is GlobalKey), isFalse);
-      final cardBoundary = find.ancestor(
-        of: cardFinder,
-        matching: find.byType(RepaintBoundary),
-      );
-      expect(
-        tester.widget<RepaintBoundary>(cardBoundary.first).key,
-        isA<ValueKey<String>>(),
-      );
-
-      // Stream tokens into the open code fence: committed prefix must not re-layout.
-      acc.append('let b = 2;\n');
-      version.value++;
-      await tester.pump();
       final stackRender = tester.renderObject<RenderStreamingBlockStack>(
         find.byType(StreamingBlockStack),
       );
+      final codeRender = tester.renderObject<RenderStreamingCodeBlock>(
+        find.byType(StreamingCodeBlockView),
+      );
+      final stackLayoutsBefore = stackRender.debugPerformLayoutCount;
+      final codeLayoutsBefore = codeRender.debugPerformLayoutCount;
+
+      // Same-line append: zero RenderStreamingBlockStack.performLayout, zero
+      // RenderStreamingCodeBlock.performLayout, and identical committed stack widget.
+      acc.append(' = compute(42);');
+      version.value++;
+      await tester.pump();
+
+      expect(stackRender.debugPerformLayoutCount, stackLayoutsBefore);
+      expect(codeRender.debugPerformLayoutCount, codeLayoutsBefore);
       expect(
-        stackRender.debugLastLaidOutChildCount,
-        lessThan(stackRender.childCount),
+        identical(
+          stackWidgetBefore,
+          tester.widget<StreamingBlockStack>(find.byType(StreamingBlockStack)),
+        ),
+        isTrue,
+      );
+      expect(codeRender.debugActiveLineText(), 'let active = compute(42);');
+    },
+  );
+
+  testWidgets(
+    'tapping or closing StreamingCodeBlockView promotes to FencedCodeCard with identical height and working actions',
+    (tester) async {
+      final l10n = loadShellCatalogs();
+      final overrides = CodeWrapOverrides();
+      addTearDown(overrides.dispose);
+      final acc = ChunkedTextAccumulator()
+        ..append('Intro paragraph.\n\n```rust\nlet a = 1;\nlet b = 2;\n');
+      final version = ValueNotifier<int>(1);
+      addTearDown(version.dispose);
+      String? copiedCode;
+      String? savedLang;
+
+      await tester.pumpWidget(
+        BistreLocalizations(
+          controller: l10n,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: BistreTheme(
+              data: BistreThemeData.warmSepia,
+              child: CodeWrapScope(
+                wrapByDefault: false,
+                overrides: overrides,
+                child: SingleChildScrollView(
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: version,
+                    builder: (_, v, _) => MarkdownFolioView(
+                      markdown: '',
+                      streamRope: acc.snapshot(),
+                      streamId: 'promote-parity-test',
+                      streamVersion: v,
+                      isStreaming: true,
+                      onCopyCode: (code) => copiedCode = code,
+                      onSaveCode: (_, lang) => savedLang = lang,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       );
 
-      // Close the fence and append a trailing paragraph: same State & RenderObject.
+      final openHeight = tester
+          .getSize(find.byType(StreamingCodeBlockView))
+          .height;
+
+      // Tapping promotes immediately to interactive FencedCodeCard with identical height.
+      await tester.tap(find.byType(StreamingCodeBlockView));
+      await tester.pump();
+      expect(find.byType(StreamingCodeBlockView), findsNothing);
+      expect(find.byType(FencedCodeCard), findsOneWidget);
+      expect(
+        tester.getSize(find.byType(FencedCodeCard)).height,
+        closeTo(openHeight, 0.01),
+      );
+
+      // Close fence and verify copy, wrap, fold, and save actions work.
       acc.append('```\n\nTrailing paragraph.');
       version.value++;
       await tester.pump();
-      expect(identical(stateBefore, tester.state(cardFinder)), isTrue);
-      expect(identical(renderBefore, tester.renderObject(cardFinder)), isTrue);
+      expect(find.byType(FencedCodeCard), findsOneWidget);
       expect(
-        stackRender.debugLastLaidOutChildCount,
-        lessThan(stackRender.childCount),
+        tester.getSize(find.byType(FencedCodeCard)).height,
+        closeTo(openHeight, 0.01),
       );
+      await tester.tap(find.bySemanticsLabel(l10n.t(L10nKey.chatCodeCopy)));
+      await tester.pump();
+      expect(copiedCode, 'let a = 1;\nlet b = 2;\n');
+      await tester.tap(find.bySemanticsLabel(l10n.t(L10nKey.chatCodeSave)));
+      await tester.pump();
+      expect(savedLang, 'rust');
     },
   );
 

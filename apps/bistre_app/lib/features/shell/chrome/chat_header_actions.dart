@@ -248,6 +248,31 @@ class ChatHeaderActions extends StatelessWidget {
     );
   }
 
+  void _openMobileActionSheet(BuildContext hostContext) {
+    final ctrl = controller;
+    unawaited(
+      pushBistreModal(
+        hostContext,
+        (onClose) => BistreBottomSheet(
+          key: const ValueKey<String>('chat_header_action_sheet'),
+          debugLabel: 'chat_header_action_sheet',
+          onDismiss: onClose,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 2, 12, 12),
+          child: ListenableBuilder(
+            listenable: ctrl,
+            builder: (c, _) => _buildMenuList(
+              hostContext,
+              c,
+              ({bool immediate = false}) => onClose(),
+            ),
+          ),
+        ),
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -257,18 +282,33 @@ class ChatHeaderActions extends StatelessWidget {
     final overflowLabel = deferredOta == null
         ? baseOverflowLabel
         : '$baseOverflowLabel, ${deferredOta.label}';
-    final overflowButton = BistreOverflowMenuButton(
-      key: const ValueKey<String>('chat_header_overflow'),
-      semanticsLabel: overflowLabel,
-      tooltip: overflowLabel,
-      dimension: 34,
-      preferredWidth: 268,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-      menuBuilder: (_, close) => ListenableBuilder(
-        listenable: ctrl,
-        builder: (c, _) => _buildMenuList(context, c, close),
-      ),
-    );
+    final scale = iconScaleOf(context);
+    final tightPhone =
+        !isWide &&
+        (MediaQuery.sizeOf(context).width <= 360 ||
+            textScaleOf(context) >= 1.5);
+    final overflowButton = isWide
+        ? BistreOverflowMenuButton(
+            key: const ValueKey<String>('chat_header_overflow'),
+            semanticsLabel: overflowLabel,
+            tooltip: overflowLabel,
+            dimension: 34,
+            preferredWidth: 268,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            menuBuilder: (_, close) => ListenableBuilder(
+              listenable: ctrl,
+              builder: (c, _) => _buildMenuList(context, c, close),
+            ),
+          )
+        : BistreIconButton(
+            key: const ValueKey<String>('chat_header_overflow'),
+            semanticsLabel: overflowLabel,
+            tooltip: overflowLabel,
+            dimension: 34,
+            onPressed: () => _openMobileActionSheet(context),
+            iconBuilder: (fg) =>
+                BistreOverflowDotsGlyph(color: fg, scale: scale),
+          );
     final items = <Widget>[
       if (!isWide || !sidebarOpen)
         _btn(
@@ -290,11 +330,20 @@ class ChatHeaderActions extends StatelessWidget {
           children: [
             overflowButton,
             PositionedDirectional(
-              top: (8.0 * iconScaleOf(context)).roundToDouble(),
-              end: (8.0 * iconScaleOf(context)).roundToDouble(),
+              top: (6.0 * scale).roundToDouble(),
+              end: (6.0 * scale).roundToDouble(),
               child: IgnorePointer(
                 key: const ValueKey<String>('chat_header_ota_dot'),
-                child: bistreDot(theme.accentBrass, 6),
+                child: SizedBox.square(
+                  dimension: 8,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: theme.accentBrass,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: theme.bgCanvas, width: 1.5),
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
@@ -311,7 +360,11 @@ class ChatHeaderActions extends StatelessWidget {
           'settings',
         ),
     ];
-    return Row(mainAxisSize: MainAxisSize.min, spacing: 2, children: items);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: tightPhone ? 0 : 2,
+      children: items,
+    );
   }
 
   Widget _buildStudioButton(BistreLocalizationController l10n) {

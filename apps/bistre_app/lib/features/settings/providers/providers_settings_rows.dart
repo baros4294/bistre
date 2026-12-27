@@ -4,14 +4,17 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/chrome/model_picker_metadata.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart';
@@ -60,16 +63,29 @@ class SelectableModelRow extends StatelessWidget {
     required this.onTap,
     required this.onConfigure,
     required this.onHide,
+    this.highlighted = false,
+    this.isLocal = false,
   });
 
   final EngineProviderModel model;
-  final bool selected;
+  final bool selected, highlighted, isLocal;
   final VoidCallback onTap, onConfigure, onHide;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
+    final indicators = buildModelCapabilityIndicators(
+      theme,
+      l10n,
+      model.catalog,
+    );
+    final ledger = buildModelLedgerColumns(
+      theme,
+      catalog: model.catalog,
+      isLocal: isLocal,
+      compact: true,
+    );
     Widget iconBtn(BistreUiIcon icon, L10nKey labelKey, VoidCallback onTap) =>
         BistreIconButton(
           icon: icon,
@@ -78,83 +94,80 @@ class SelectableModelRow extends StatelessWidget {
           semanticsLabel: l10n.t(labelKey, {'model': model.id}),
           onPressed: onTap,
         );
-    final ctx = model.catalog?.contextWindow;
-    final ctxLabel = ctx != null && ctx > 0
-        ? (ctx >= 1000000
-              ? '${(ctx / 1000000).toStringAsFixed(ctx % 1000000 == 0 ? 0 : 1)}M'
-              : ctx >= 1000
-              ? '${(ctx / 1000).round()}K'
-              : '$ctx')
-        : null;
     return BistreActionRow(
       selected: selected,
       repaintBoundary: true,
-      builder: (_, hovered, hasFocusWithin) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected
-              ? (theme.reducedEffects
-                    ? theme.hoverTint
-                    : Color.alphaBlend(
-                        theme.accentBrass.withValues(
-                          alpha: theme.isDark ? 0.12 : 0.08,
-                        ),
-                        theme.bgSurface,
-                      ))
-              : hovered
-              ? theme.hoverTint
-              : null,
-          border: hasFocusWithin
-              ? Border.all(color: theme.accentBrass, width: 1.5)
-              : BorderDirectional(
-                  start: BorderSide(
-                    color: selected
-                        ? theme.accentBrass
-                        : const Color(0x00000000),
-                    width: 2.5,
-                  ),
-                ),
+      builder: (context, hovered, hasFocusWithin) => EaseDecoration(
+        decoration: editorialActiveRailDecoration(
+          theme,
+          selected: selected,
+          hovered: hovered,
+          highlighted: highlighted || hasFocusWithin,
         ),
-        child: BistreSpacing.xy(10, 6).pad(
-          bistreRow(
-            [
-              BistreInteractive(
-                semanticsLabel: model.id,
-                selected: selected,
-                onTap: onTap,
-                builder: (_, _, _) => bistreRow(
-                  [
-                    InkText.caption(
-                      model.id,
-                      color: selected ? theme.inkPrimary : theme.inkSecondary,
-                      singleLine: true,
-                    ).exp,
-                    if (ctxLabel != null)
-                      InkText.caption(
-                        ctxLabel,
-                        color: theme.inkMuted,
-                        tabularFigures: true,
-                        singleLine: true,
-                      ),
-                    if (selected)
-                      const BistreIcon.accent(BistreUiIcon.check, size: 13),
-                  ],
-                  spacing: 6,
-                  max: true,
-                ),
-              ).exp,
-              iconBtn(
-                BistreUiIcon.settings,
-                L10nKey.providerModelSettingsNamed,
-                onConfigure,
-              ),
-              iconBtn(
-                BistreUiIcon.trash,
-                L10nKey.settingsProviderRemoveModel,
-                onHide,
-              ),
-            ],
-            spacing: 4,
-            max: true,
+        child: Padding(
+          padding: BistreSpacing.only(s: 10, e: 6, t: 6, b: 6),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final wideLedger =
+                  ledger != null &&
+                  constraints.maxWidth >= 320 &&
+                  textScaleOf(context) < 1.5;
+              final secondLine = <Widget>[
+                ...indicators,
+                if (!wideLedger && ledger != null) ledger,
+              ];
+              return bistreRow(
+                [
+                  BistreInteractive(
+                    semanticsLabel: model.id,
+                    selected: selected,
+                    onTap: onTap,
+                    builder: (_, _, _) => bistreRow(
+                      [
+                        bistreColumn([
+                          InkText.compact(
+                            model.id,
+                            color: selected
+                                ? theme.accentBrass
+                                : theme.inkPrimary,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            singleLine: true,
+                          ),
+                          if (secondLine.isNotEmpty)
+                            Padding(
+                              padding: BistreSpacing.only(t: 2),
+                              child: bistreWrap(
+                                secondLine,
+                                spacing: 8,
+                                runSpacing: 2,
+                              ),
+                            ),
+                        ]).exp,
+                        if (wideLedger) ledger,
+                        if (selected)
+                          const BistreIcon.accent(BistreUiIcon.check, size: 13),
+                      ],
+                      spacing: 8,
+                      max: true,
+                    ),
+                  ).exp,
+                  iconBtn(
+                    BistreUiIcon.settings,
+                    L10nKey.providerModelSettingsNamed,
+                    onConfigure,
+                  ),
+                  iconBtn(
+                    BistreUiIcon.trash,
+                    L10nKey.settingsProviderRemoveModel,
+                    onHide,
+                  ),
+                ],
+                spacing: 4,
+                max: true,
+              );
+            },
           ),
         ),
       ),

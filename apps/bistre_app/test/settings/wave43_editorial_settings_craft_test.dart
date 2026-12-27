@@ -148,10 +148,10 @@ void main() {
 
       expect(find.byType(FolioDivider), findsOneWidget);
       expect(find.text('1M'), findsOneWidget);
-      expect(find.text('128K'), findsOneWidget);
+      expect(find.text('128k'), findsOneWidget);
 
       final ctxText = tester.widget<InkText>(
-        find.ancestor(of: find.text('128K'), matching: find.byType(InkText)),
+        find.ancestor(of: find.text('128k'), matching: find.byType(InkText)),
       );
       expect(ctxText.tabularFigures, isTrue);
 

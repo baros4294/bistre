@@ -16,9 +16,17 @@ required-features = ["desktop-host"]
 
 [features]
 default = ["desktop-ipc", "desktop-host"]
-daemon-server = ["dep:bistre-ipc-client"]
+daemon-server = ["dep:bistre-ipc-client", "tokio/net", "tokio/io-util"]
 desktop-ipc = ["daemon-server"]
-desktop-host = ["tokio/process", "tokio/rt-multi-thread", "bistre-crypto/minisign"]
+desktop-host = [
+    "tokio/process",
+    "tokio/rt-multi-thread",
+    "tokio/net",
+    "tokio/io-util",
+    "bistre-crypto/minisign",
+    "bistre-crypto/cap-fs",
+    "dep:cap-std",
+]
 failpoints = ["bistre-storage/failpoints"]
 heavy-tests = []
 
@@ -54,13 +62,13 @@ bistre-storage.workspace = true
 base64.workspace = true
 blake3.workspace = true
 bytes.workspace = true
-cap-std.workspace = true
+cap-std = { workspace = true, optional = true }
 flate2.workspace = true
 http.workspace = true
 regex-lite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt", "macros", "sync", "time", "net", "io-util"] }
+tokio = { workspace = true, features = ["rt", "macros", "sync", "time"] }
 tracing.workspace = true
 uuid.workspace = true
 zeroize.workspace = true

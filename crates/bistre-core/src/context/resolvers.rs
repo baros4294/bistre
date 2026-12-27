@@ -4,7 +4,9 @@
 //! bounded git diff execution, SQLite memory/thread queries, and local-first MCP
 //! resource reads. Every untrusted resolved payload is wrapped with `wrap_untrusted`.
 
-use std::path::{Path, PathBuf};
+#[cfg(feature = "desktop-host")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use bistre_protocol::{
@@ -13,7 +15,10 @@ use bistre_protocol::{
 };
 use bistre_storage::StorageHandle;
 
-use crate::agent_context::{resolve_workspace_path, workspace_roots_for};
+#[cfg(feature = "desktop-host")]
+use crate::agent_context::resolve_workspace_path;
+use crate::agent_context::workspace_roots_for;
+#[cfg(feature = "desktop-host")]
 use crate::tools::secret_paths::{is_forbidden_secret_path, read_workspace_file_confined};
 use crate::tools::untrusted::wrap_untrusted;
 
@@ -79,6 +84,7 @@ fn resolve_sync_mention(
     }
 }
 
+#[cfg(feature = "desktop-host")]
 fn resolve_file(roots: &[PathBuf], target: &str) -> ResolvedContextItem {
     let rel = target.trim();
     if rel.is_empty() {
@@ -121,6 +127,16 @@ fn resolve_file(roots: &[PathBuf], target: &str) -> ResolvedContextItem {
     )
 }
 
+#[cfg(not(feature = "desktop-host"))]
+fn resolve_file(_roots: &[PathBuf], target: &str) -> ResolvedContextItem {
+    error_item(
+        ContextMentionKind::File,
+        target.trim(),
+        "workspace_tools_unsupported",
+    )
+}
+
+#[cfg(feature = "desktop-host")]
 fn read_file_as_item(
     root: &Path,
     rel_in_root: &str,

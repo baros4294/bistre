@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
@@ -14,6 +16,7 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/chrome/model_picker_metadata.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_rows.dart';
 import 'providers_settings_rows.dart';
@@ -109,8 +112,8 @@ Widget buildProviderSidebarList({
   ]);
 }
 
-/// Renders the filterable loaded-models section inside provider detail settings.
-class ProviderModelsList extends StatelessWidget {
+/// Renders the filterable loaded-models ledger inside provider detail settings.
+class ProviderModelsList extends StatefulWidget {
   const ProviderModelsList({
     super.key,
     required this.providerId,
@@ -122,6 +125,8 @@ class ProviderModelsList extends StatelessWidget {
     required this.onSelectModel,
     required this.onConfigureModel,
     required this.onHideModel,
+    this.totalCount,
+    this.isLocal = false,
   });
 
   final String providerId, selectedModelId;
@@ -130,47 +135,137 @@ class ProviderModelsList extends StatelessWidget {
   final FocusNode filterFocus;
   final ValueChanged<String> onFilterChanged, onSelectModel, onConfigureModel;
   final ValueChanged<String> onHideModel;
+  final int? totalCount;
+  final bool isLocal;
+
+  @override
+  State<ProviderModelsList> createState() => _ProviderModelsListState();
+}
+
+class _ProviderModelsListState extends State<ProviderModelsList> {
+  final ScrollController _scrollCtrl = ScrollController();
+  int _highlightedIndex = 0;
+  bool _keyboardFocus = false;
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _handleKey(FocusNode _, KeyEvent event) {
+    if (widget.models.isEmpty) return KeyEventResult.ignored;
+    final next = BistreListboxStep.nextIndex(
+      event,
+      currentIndex: _highlightedIndex,
+      itemCount: widget.models.length,
+      allowHomeEnd: widget.filterCtrl.text.isEmpty,
+      allowRepeat: true,
+      composingValue: widget.filterCtrl.value,
+    );
+    if (next != null) {
+      setState(() {
+        _highlightedIndex = next;
+        _keyboardFocus = true;
+      });
+      BistreListboxScroll.revealScrollIndex(
+        context,
+        _scrollCtrl,
+        index: next,
+        itemCount: widget.models.length,
+      );
+      return KeyEventResult.handled;
+    }
+    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.enter) {
+      final safe = _highlightedIndex.clamp(0, widget.models.length - 1);
+      widget.onSelectModel(widget.models[safe].id);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final rowH = 40.0 * textScaleOf(context);
-    final listH = math.min(168.0, math.max(rowH, models.length * rowH));
-    return bistreColumn([
-      const SizedBox(height: 10),
-      QuillInput(
-        controller: filterCtrl,
-        focusNode: filterFocus,
-        placeholder: l10n.t(L10nKey.settingsProviderFilterModels),
-        semanticsLabel: l10n.t(L10nKey.settingsProviderFilterModels),
-        maxLines: 1,
-        submitOnEnter: false,
-        onSubmitted: () {},
-        onChanged: onFilterChanged,
-      ),
-      const SizedBox(height: 8),
-      SizedBox(
-        height: listH,
-        child: ScrollEdgeFade(
-          fadeColor: theme.bgElevated,
-          child: ListView.separated(
-            itemCount: models.length,
-            separatorBuilder: (_, _) => const FolioDivider(),
-            itemBuilder: (_, index) {
-              final m = models[index];
-              return SelectableModelRow(
-                model: m,
-                selected: selectedModelId == m.id,
-                onTap: () => onSelectModel(m.id),
-                onConfigure: () => onConfigureModel(m.id),
-                onHide: () => onHideModel(m.id),
-              );
-            },
-          ),
+    final total = widget.totalCount ?? widget.models.length;
+    final filtered = widget.filterCtrl.text.trim().isNotEmpty;
+    final safeIdx = widget.models.isEmpty
+        ? 0
+        : _highlightedIndex.clamp(0, widget.models.length - 1);
+    final rowH = 44.0 * textScaleOf(context);
+    final listH = math.min(240.0, math.max(rowH, widget.models.length * rowH));
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _handleKey,
+      child: bistreColumn([
+        const SizedBox(height: 10),
+        QuillInput(
+          controller: widget.filterCtrl,
+          focusNode: widget.filterFocus,
+          placeholder: l10n.t(L10nKey.settingsProviderFilterModels),
+          semanticsLabel: l10n.t(L10nKey.settingsProviderFilterModels),
+          maxLines: 1,
+          compact: true,
+          submitOnEnter: false,
+          leading: BistreUiIcon.search.glyph(13, theme.inkMuted),
+          trailing: total > 0
+              ? Padding(
+                  padding: BistreSpacing.only(e: 4),
+                  child: buildMatchCountReadout(
+                    theme,
+                    matched: widget.models.length,
+                    total: total,
+                    filtered: filtered,
+                  ),
+                )
+              : null,
+          onSubmitted: () {
+            if (widget.models.isNotEmpty) {
+              widget.onSelectModel(widget.models[safeIdx].id);
+            }
+          },
+          onChanged: (q) {
+            setState(() => _highlightedIndex = 0);
+            widget.onFilterChanged(q);
+          },
         ),
-      ),
-    ]);
+        const SizedBox(height: 8),
+        if (widget.models.isEmpty)
+          BistreLiveStatus.text(
+            l10n.t(L10nKey.commonNoMatches),
+            color: theme.inkMuted,
+            padding: BistreSpacing.xy(8, 8),
+            debounce: BistreLiveStatus.defaultDebounce,
+          )
+        else
+          SizedBox(
+            height: listH,
+            child: ScrollEdgeFade(
+              fadeColor: theme.bgElevated,
+              child: ListView.separated(
+                controller: _scrollCtrl,
+                padding: EdgeInsetsDirectional.zero,
+                itemCount: widget.models.length,
+                separatorBuilder: (_, _) => const FolioDivider(),
+                itemBuilder: (_, index) {
+                  final m = widget.models[index];
+                  return SelectableModelRow(
+                    model: m,
+                    selected: widget.selectedModelId == m.id,
+                    highlighted: _keyboardFocus && index == safeIdx,
+                    isLocal: widget.isLocal,
+                    onTap: () => widget.onSelectModel(m.id),
+                    onConfigure: () => widget.onConfigureModel(m.id),
+                    onHide: () => widget.onHideModel(m.id),
+                  );
+                },
+              ),
+            ),
+          ),
+      ]),
+    );
   }
 }
 
@@ -235,6 +330,7 @@ Widget buildProviderModelConfigRow(
   required ValueChanged<String> onSelectModel,
   required ValueChanged<String> onConfigureModel,
   required ValueChanged<String> onHideModel,
+  bool isLocal = false,
 }) => BistreSettingRow(
   anchorKey: 'providers.model',
   label: l10n.t(L10nKey.providerFieldModel),
@@ -281,6 +377,8 @@ Widget buildProviderModelConfigRow(
         providerId: providerId,
         selectedModelId: modelCtrl.text.trim(),
         models: filteredModels,
+        totalCount: loadedModels.length,
+        isLocal: isLocal,
         filterCtrl: modelFilterCtrl,
         filterFocus: modelFilterFocus,
         onFilterChanged: onFilterChanged,

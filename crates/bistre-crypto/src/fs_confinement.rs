@@ -8,7 +8,9 @@ use std::fs::File;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+#[cfg(feature = "cap-fs")]
 use cap_std::ambient_authority;
+#[cfg(feature = "cap-fs")]
 use cap_std::fs::{Dir, OpenOptions as CapOpenOptions};
 
 /// Open mode for [`open_confined`].
@@ -204,6 +206,7 @@ pub fn resolve_confined_dir(parent_root: &Path, child: &Path) -> io::Result<Path
 
 /// Opens or creates `rel` strictly inside `root` without following any symlink or Windows
 /// junction/reparse point in any component, returning `(File, handle_verified_relative_path)`.
+#[cfg(feature = "cap-fs")]
 pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<(File, PathBuf)> {
     let parts = clean_relative_parts(rel)?;
     let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
@@ -247,17 +250,67 @@ pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<
     }
 
     let cap_file = dir.open_with(&clean_rel, &opts).map_err(map_cap_err)?;
-    let file = cap_file.into_std();
+    verify_opened_handle(&canon_root, cap_file.into_std())
+}
+
+/// Opens or creates `rel` strictly inside `root` without following any symlink or Windows
+/// junction/reparse point in any component, returning `(File, handle_verified_relative_path)`.
+#[cfg(not(feature = "cap-fs"))]
+pub fn open_confined(root: &Path, rel: &Path, mode: ConfinedOpen) -> io::Result<(File, PathBuf)> {
+    let parts = clean_relative_parts(rel)?;
+    let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
+    reject_reparse_segments(
+        &canon_root,
+        &parts,
+        matches!(mode, ConfinedOpen::CreateNew { .. }),
+    )?;
+    let target = join_parts(&canon_root, &parts);
+    let mut opts = std::fs::OpenOptions::new();
+    match mode {
+        ConfinedOpen::Read => {
+            opts.read(true);
+        }
+        ConfinedOpen::ReadWrite => {
+            opts.read(true).write(true);
+        }
+        #[cfg(unix)]
+        ConfinedOpen::CreateNew { private } => {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.write(true).create_new(true);
+            opts.mode(if private { 0o600 } else { 0o644 });
+        }
+        #[cfg(not(unix))]
+        ConfinedOpen::CreateNew { .. } => {
+            opts.write(true).create_new(true);
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = opts.open(&target).map_err(map_cap_err)?;
+    verify_opened_handle(&canon_root, file)
+}
+
+fn verify_opened_handle(canon_root: &Path, file: File) -> io::Result<(File, PathBuf)> {
     if is_handle_reparse_point(&file)? {
         return Err(denied("reparse_point_rejected"));
     }
     let final_path = final_path_for_file(&file)?;
-    let verified = strip_confined_prefix(&canon_root, &final_path)?;
+    let verified = strip_confined_prefix(canon_root, &final_path)?;
     Ok((file, verified))
 }
 
 /// Unlinks one regular non-symlink file strictly inside `root` without crossing any symlink or
 /// Windows junction directory component.
+#[cfg(feature = "cap-fs")]
 pub fn unlink_confined_file(root: &Path, rel: &Path) -> io::Result<()> {
     let parts = clean_relative_parts(rel)?;
     let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
@@ -271,6 +324,30 @@ pub fn unlink_confined_file(root: &Path, rel: &Path) -> io::Result<()> {
         return Err(invalid("not_a_regular_file"));
     }
     dir.remove_file(&clean_rel).map_err(map_cap_err)
+}
+
+/// Unlinks one regular non-symlink file strictly inside `root` without crossing any symlink or
+/// Windows junction directory component.
+#[cfg(not(feature = "cap-fs"))]
+pub fn unlink_confined_file(root: &Path, rel: &Path) -> io::Result<()> {
+    let parts = clean_relative_parts(rel)?;
+    let canon_root = normalize_windows_verbatim(std::fs::canonicalize(root)?);
+    reject_reparse_segments(&canon_root, &parts, false)?;
+    let target = join_parts(&canon_root, &parts);
+    if let Some(parent) = target.parent() {
+        let canon_parent = normalize_windows_verbatim(std::fs::canonicalize(parent)?);
+        if canon_parent != canon_root {
+            strip_confined_prefix(&canon_root, &canon_parent)?;
+        }
+    }
+    let meta = std::fs::symlink_metadata(&target)?;
+    if meta.file_type().is_symlink() || is_path_reparse_or_symlink(&target)? {
+        return Err(denied("symlink_rejected"));
+    }
+    if !meta.is_file() {
+        return Err(invalid("not_a_regular_file"));
+    }
+    std::fs::remove_file(&target)
 }
 
 /// Atomically renames `src` to `dst` without overwriting an existing `dst`.

@@ -409,7 +409,7 @@ pub(crate) fn write_staged_receipt_record(
     receipt: &StagedUpdateReceipt,
 ) -> BistreResult<()> {
     let receipt_bytes =
-        serde_json::to_vec_pretty(receipt).map_err(|_| err_internal("ota_staging_write"))?;
+        serde_json::to_vec(receipt).map_err(|_| err_internal("ota_staging_write"))?;
     let receipt_path = data_dir.join("ota_staging").join("staged.json");
     bistre_protocol::atomic_write_bytes_private(&receipt_path, &receipt_bytes)
         .map_err(|_| err_internal("ota_staging_write"))
