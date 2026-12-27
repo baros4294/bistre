@@ -1,35 +1,87 @@
-//! Markdown table projection and pre-formatted CSV / Markdown export strings.
+//! Markdown table accumulator and pre-formatted CSV / Markdown export strings.
 
-use crate::{MarkdownInline, MarkdownTableAlignment, MarkdownTableRow};
+use pulldown_cmark::{Alignment, Tag, TagEnd};
 
-use super::super::markdown_inline::flatten_inlines;
-use super::super::{DisplayBlockKind, DisplayTableCell, detect_text_dir};
+use super::super::markdown_inline::InlineAccumulator;
+use super::super::{DisplayBlockKind, DisplayTableCell, MarkdownTableAlignment, detect_text_dir};
 
-pub(super) fn project_table(
-    alignments: &[MarkdownTableAlignment],
-    header: &[Vec<MarkdownInline>],
-    rows: &[MarkdownTableRow],
-) -> DisplayBlockKind {
-    let header_cells: Vec<DisplayTableCell> = header.iter().map(|c| project_cell(c)).collect();
-    let body_rows: Vec<Vec<DisplayTableCell>> = rows
-        .iter()
-        .map(|r| r.cells.iter().map(|c| project_cell(c)).collect())
-        .collect();
-    let csv = format_table_csv(&header_cells, &body_rows);
-    let markdown = format_table_markdown(&header_cells, &body_rows);
-    DisplayBlockKind::Table {
-        alignments: alignments.to_vec(),
-        header: header_cells,
-        rows: body_rows,
-        csv,
-        markdown,
+pub(super) struct TableFrame {
+    alignments: Vec<MarkdownTableAlignment>,
+    header: Vec<DisplayTableCell>,
+    rows: Vec<Vec<DisplayTableCell>>,
+    in_head: bool,
+    current_row: Vec<DisplayTableCell>,
+    current_cell: InlineAccumulator,
+}
+
+impl TableFrame {
+    pub(super) fn new(aligns: Vec<Alignment>) -> Self {
+        Self {
+            alignments: aligns.into_iter().map(map_alignment).collect(),
+            header: Vec::new(),
+            rows: Vec::new(),
+            in_head: false,
+            current_row: Vec::new(),
+            current_cell: InlineAccumulator::new(),
+        }
+    }
+
+    pub(super) fn current_cell_mut(&mut self) -> &mut InlineAccumulator {
+        &mut self.current_cell
+    }
+
+    pub(super) fn start_part(&mut self, tag: &Tag<'_>) {
+        match tag {
+            Tag::TableHead => self.in_head = true,
+            Tag::TableRow => self.current_row.clear(),
+            Tag::TableCell => self.current_cell.clear(),
+            _ => {}
+        }
+    }
+
+    pub(super) fn end_part(&mut self, tag_end: TagEnd) {
+        match tag_end {
+            TagEnd::TableCell => {
+                let (runs, plain) = self.current_cell.finish();
+                let dir = detect_text_dir(&plain);
+                let cell = DisplayTableCell { runs, plain, dir };
+                if self.in_head {
+                    self.header.push(cell);
+                } else {
+                    self.current_row.push(cell);
+                }
+            }
+            TagEnd::TableHead => self.in_head = false,
+            TagEnd::TableRow => {
+                let cells = std::mem::take(&mut self.current_row);
+                if !cells.is_empty() {
+                    self.rows.push(cells);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn finish(self) -> DisplayBlockKind {
+        let csv = format_table_csv(&self.header, &self.rows);
+        let markdown = format_table_markdown(&self.header, &self.rows);
+        DisplayBlockKind::Table {
+            alignments: self.alignments,
+            header: self.header,
+            rows: self.rows,
+            csv,
+            markdown,
+        }
     }
 }
 
-fn project_cell(inlines: &[MarkdownInline]) -> DisplayTableCell {
-    let (runs, plain) = flatten_inlines(inlines);
-    let dir = detect_text_dir(&plain);
-    DisplayTableCell { runs, plain, dir }
+fn map_alignment(a: Alignment) -> MarkdownTableAlignment {
+    match a {
+        Alignment::None => MarkdownTableAlignment::None,
+        Alignment::Left => MarkdownTableAlignment::Left,
+        Alignment::Center => MarkdownTableAlignment::Center,
+        Alignment::Right => MarkdownTableAlignment::Right,
+    }
 }
 
 fn format_table_csv(header: &[DisplayTableCell], rows: &[Vec<DisplayTableCell>]) -> String {

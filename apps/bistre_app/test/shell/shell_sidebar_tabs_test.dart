@@ -863,6 +863,16 @@ void main() {
           t,
           find.byKey(const Key('assistant_editor_provider_dropdown')),
         );
+        await t.enterText(
+          find.descendant(
+            of: find.byKey(
+              const ValueKey<String>('bistre_dropdown_search_input'),
+            ),
+            matching: find.byType(EditableText),
+          ),
+          'alt',
+        );
+        await t.pumpAndSettle();
         await tapSettled(t, _txt('Alt Provider').last);
         final pickerAfterP2 = t.widget<ModelPickerField>(
           find.byType(ModelPickerField),

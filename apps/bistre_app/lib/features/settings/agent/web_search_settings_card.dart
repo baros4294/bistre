@@ -141,6 +141,7 @@ class _WebSearchSettingsCardState extends State<WebSearchSettingsCard> {
               control: BistreDropdown(
                 key: const ValueKey('web_search_provider_dropdown'),
                 semanticsLabel: l10n.t(L10nKey.settingsAgentWebSearch),
+                searchable: true,
                 selected: _selectedMode,
                 restoreFocusOnlyIfUnclaimed: true,
                 onSelected: _onModeSelected,

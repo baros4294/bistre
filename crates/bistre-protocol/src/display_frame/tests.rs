@@ -462,3 +462,156 @@ fn table_export_escaping_and_plain_text_flattening_preserve_semantics() {
     );
     assert_eq!(project_markdown_plain_text("   \n\t  "), "");
 }
+
+#[cfg(feature = "markdown")]
+#[test]
+fn projects_headings_mermaid_svg_latex_and_inline_math() {
+    let md = concat!(
+        "# Title\n\n",
+        "Inline $E=mc^2$ and **bold** and ~~strike~~.\n\n",
+        "```mermaid\ngraph TD;\nA-->B;\n```\n\n",
+        "```svg\n<svg></svg>\n```\n\n",
+        "$$\n\\int_0^1 x dx\n$$\n\n",
+        "```latex\na^2 + b^2 = c^2\n```\n"
+    );
+    let frame = project_markdown_display_frame(md, false);
+    assert_eq!(frame.schema_version, DISPLAY_FRAME_SCHEMA_VERSION);
+    assert!(matches!(
+        frame.blocks.first().map(|b| &b.kind),
+        Some(DisplayBlockKind::Heading { level: 1, plain, .. }) if plain == "Title"
+    ));
+    assert!(frame.blocks.iter().any(|b| matches!(
+        &b.kind,
+        DisplayBlockKind::Mermaid { source } if source.contains("graph TD;")
+    )));
+    assert!(frame.blocks.iter().any(|b| matches!(
+        &b.kind,
+        DisplayBlockKind::Svg { source } if source.contains("<svg>")
+    )));
+    let latex_blocks: Vec<&str> = frame
+        .blocks
+        .iter()
+        .filter_map(|b| match &b.kind {
+            DisplayBlockKind::Latex { expression } => Some(expression.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(latex_blocks.len(), 2);
+    assert!(latex_blocks.iter().any(|e| e.contains("\\int_0^1")));
+    assert!(latex_blocks.iter().any(|e| e.contains("a^2 + b^2")));
+    let has_inline_math = frame.blocks.iter().any(|b| match &b.kind {
+        DisplayBlockKind::Paragraph { runs, .. } => runs
+            .iter()
+            .any(|r| r.kind == DisplayRunKind::Latex && r.text == "E=mc^2"),
+        _ => false,
+    });
+    assert!(has_inline_math);
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn projects_tables_with_alignments_and_task_lists() {
+    let md = concat!(
+        "| None | Left | Center | Right |\n",
+        "| --- | :--- | :---: | ---: |\n",
+        "| 0 | 1 | 2 | 3 |\n\n",
+        "- [x] Done\n",
+        "- [ ] Todo\n",
+        "  - Nested item\n\n",
+        "3. Third\n",
+        "4. Fourth\n"
+    );
+    let frame = project_markdown_display_frame(md, false);
+    assert!(frame.blocks.iter().any(|b| matches!(
+        &b.kind,
+        DisplayBlockKind::Table { alignments, header, rows, .. }
+            if alignments == &[
+                MarkdownTableAlignment::None,
+                MarkdownTableAlignment::Left,
+                MarkdownTableAlignment::Center,
+                MarkdownTableAlignment::Right,
+            ] && header.len() == 4 && rows.len() == 1
+    )));
+    assert!(frame.blocks.iter().any(|b| matches!(
+        &b.kind,
+        DisplayBlockKind::List { ordered: false, items, .. }
+            if items.len() == 2
+                && items.first().and_then(|i| i.checked) == Some(true)
+                && items.get(1).and_then(|i| i.checked) == Some(false)
+                && items.get(1).is_some_and(|i| i.blocks.len() == 2)
+    )));
+    assert!(frame.blocks.iter().any(|b| matches!(
+        &b.kind,
+        DisplayBlockKind::List { ordered: true, start: 3, items } if items.len() == 2
+    )));
+    assert_eq!(project_markdown_display_frame(md, false), frame);
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn projects_callouts_details_and_nested_blockquotes() {
+    let md = concat!(
+        "> [!NOTE] Inline note **bold**\n\n",
+        "> [!TIP]\n>\n> Separate paragraph\n\n",
+        "> Outer\n> > Inner\n\n",
+        "<details><summary>Single line</summary>\n\nBody A\n\n</details>\n\n",
+        "<details>\n<summary>Unclosed</summary>\n\nBody B\n"
+    );
+    let frame = project_markdown_display_frame(md, true);
+    assert!(matches!(
+        frame.blocks.first().map(|b| &b.kind),
+        Some(DisplayBlockKind::BlockQuote { callout: Some(CalloutKind::Note), blocks })
+            if matches!(
+                blocks.first().map(|b| &b.kind),
+                Some(DisplayBlockKind::Paragraph { plain, .. }) if plain == "Inline note bold"
+            )
+    ));
+    assert!(matches!(
+        frame.blocks.get(1).map(|b| &b.kind),
+        Some(DisplayBlockKind::BlockQuote { callout: Some(CalloutKind::Tip), blocks })
+            if blocks.len() == 1
+                && blocks.first().is_some_and(|b| b.id.ends_with(":q:0"))
+    ));
+    assert!(matches!(
+        frame.blocks.get(2).map(|b| &b.kind),
+        Some(DisplayBlockKind::BlockQuote { callout: None, blocks })
+            if blocks.iter().any(|b| matches!(&b.kind, DisplayBlockKind::BlockQuote { .. }))
+    ));
+    assert!(matches!(
+        frame.blocks.get(3).map(|b| &b.kind),
+        Some(DisplayBlockKind::Details { summary, blocks })
+            if summary == "Single line" && blocks.len() == 1
+    ));
+    assert!(matches!(
+        frame.blocks.get(4).map(|b| &b.kind),
+        Some(DisplayBlockKind::Details { summary, blocks })
+            if summary == "Unclosed" && blocks.len() == 1
+    ));
+}
+
+#[cfg(feature = "markdown")]
+#[test]
+fn plain_text_flattens_nested_lists_images_links_and_math() {
+    let md = concat!(
+        "See [docs](https://example.com \"Title\") and ![logo](https://example.com/a.png) plus $x+1$.\n\n",
+        "- Outer\n  - Inner\n\n",
+        "$$y = 2$$\n"
+    );
+    let plain = project_markdown_plain_text(md);
+    assert_eq!(
+        plain,
+        "See docs and logo plus x+1.\n- Outer\n- Inner\ny = 2"
+    );
+}
+
+#[test]
+fn table_alignment_unknown_variant_round_trips_forward_compat()
+-> Result<(), Box<dyn std::error::Error>> {
+    let decoded: MarkdownTableAlignment = serde_json::from_str("\"future_align\"")?;
+    assert_eq!(decoded, MarkdownTableAlignment::Unknown);
+    assert_eq!(
+        serde_json::to_string(&MarkdownTableAlignment::Center)?,
+        "\"center\""
+    );
+    Ok(())
+}

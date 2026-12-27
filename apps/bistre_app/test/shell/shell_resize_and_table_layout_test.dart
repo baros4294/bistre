@@ -316,41 +316,42 @@ void main() {
             BistreUiIcon.chevronEnd,
           );
 
-          final customChip = find.byKey(
-            const ValueKey('quick_setup_chip_custom'),
+          final providerDropdown = find.byKey(
+            const Key('quick_setup_provider_dropdown'),
           );
-          expect(customChip, findsOneWidget);
-          final chipExpander = t.widget<TapTargetExpander>(
+          expect(providerDropdown, findsOneWidget);
+          final dropdownExpander = t.widget<TapTargetExpander>(
             find.descendant(
-              of: customChip,
+              of: providerDropdown,
               matching: find.byType(TapTargetExpander),
             ),
           );
-          expect(chipExpander.minSize, greaterThanOrEqualTo(44.0));
+          expect(dropdownExpander.minSize, greaterThanOrEqualTo(44.0));
 
-          final chipDec =
+          final dropdownDec =
               t
                       .widget<EaseDecoration>(
                         find.descendant(
-                          of: customChip,
+                          of: providerDropdown,
                           matching: find.byType(EaseDecoration),
                         ),
                       )
                       .decoration
                   as BoxDecoration;
-          final chipBg = chipDec.color!;
+          final dropdownBg = dropdownDec.color!;
           expect(
             BistreContrast.contrastRatio(
-              theme.inkSecondary.toARGB32(),
-              chipBg.toARGB32(),
+              theme.inkPrimary.toARGB32(),
+              dropdownBg.toARGB32(),
             ),
             greaterThanOrEqualTo(4.5),
           );
           if (theme.reducedEffects) {
-            expect(chipDec.boxShadow, isNull);
-            expect((chipDec.border! as Border).top.color, theme.borderControl);
-          } else {
-            expect(chipDec.boxShadow, isNotNull);
+            expect(dropdownDec.boxShadow, isNull);
+            expect(
+              (dropdownDec.border! as Border).top.color,
+              theme.borderControl,
+            );
           }
 
           await t.tap(openSettings);

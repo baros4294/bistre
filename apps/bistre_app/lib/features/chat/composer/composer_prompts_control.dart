@@ -5,9 +5,11 @@ import 'package:flutter/widgets.dart';
 
 import '../../../app/shell_notifiers.dart';
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/controls/bistre_two_press_confirm.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -205,12 +207,15 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     final tags = {for (final p in visible) ...p.tags}.toList()..sort();
     final activeTag = tags.contains(_selectedTag) ? _selectedTag : null;
     final query = _searchCtrl.text, draft = widget.currentDraftText().trim();
-    final filtered = [
+    final tagFiltered = [
       for (final p in visible)
-        if ((activeTag == null || p.tags.contains(activeTag)) &&
-            promptMatchesQuery(p, query))
-          p,
+        if (activeTag == null || p.tags.contains(activeTag)) p,
     ];
+    final filtered = fuzzyFilter<EnginePromptTemplate>(
+      tagFiltered,
+      query,
+      (p) => [p.title, ...p.tags, p.body],
+    );
     final safeIdx = filtered.isEmpty
         ? 0
         : _highlightedIndex.clamp(0, filtered.length - 1);
@@ -284,17 +289,25 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
     String? activeTag,
     bool hasHidden,
   ) => bistreWrap([
-    InkChip(
-      label: l10n.t(L10nKey.composerPromptsAllTags),
-      selected: activeTag == null,
-      onSelected: () => _setFilter(() => _selectedTag = null),
-    ),
-    for (final tag in tags)
-      InkChip(
-        label: tag,
-        selected: activeTag == tag,
-        onSelected: () =>
-            _setFilter(() => _selectedTag = activeTag == tag ? null : tag),
+    if (tags.isNotEmpty)
+      BistreDropdown<String?>(
+        key: const Key('composer_prompts_tag_dropdown'),
+        alignStart: true,
+        pill: true,
+        active: activeTag != null,
+        searchable: true,
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
+        semanticsLabel: l10n.t(L10nKey.composerPromptsAllTags),
+        selected: activeTag,
+        onSelected: (tag) => _setFilter(() => _selectedTag = tag),
+        options: [
+          BistreDropdownOption<String?>(
+            value: null,
+            label: l10n.t(L10nKey.composerPromptsAllTags),
+          ),
+          for (final tag in tags)
+            BistreDropdownOption<String?>(value: tag, label: tag),
+        ],
       ),
     if (hasHidden)
       InkChip(
@@ -302,7 +315,7 @@ class _ComposerPromptsControlState extends State<ComposerPromptsControl> {
         selected: _showHidden,
         onSelected: () => _setFilter(() => _showHidden = !_showHidden),
       ),
-  ], spacing: BistreSpacing.s4);
+  ], spacing: BistreSpacing.s8);
 
   Widget _buildFooter(BistreLocalizationController l10n, String draft) {
     final busy = _busy.contains(_kTransferKey);

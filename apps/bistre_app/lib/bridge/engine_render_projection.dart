@@ -3,17 +3,13 @@ import 'dart:typed_data' show Uint8List;
 import 'bin_reader.dart';
 import 'engine_records.dart';
 import 'engine_usage.dart';
+import 'history_bin.dart' show readProjectedNodes;
 
 part 'engine_render_projection_bin.dart';
 
 const int _kRenderBinVersion = 1;
 
 typedef _J = Map<String, Object?>;
-
-_J _map(Object? v) => (v as Map? ?? const {}).cast<String, Object?>();
-String _str(_J j, String k, [String d = '']) => j[k] as String? ?? d;
-int _int(_J j, String k, [int d = 0]) => (j[k] as num?)?.toInt() ?? d;
-bool _bool(_J j, String k) => j[k] as bool? ?? false;
 
 /// RPC request for `get_thread_render_projection`.
 class EngineRenderProjectionRequest {
@@ -60,16 +56,6 @@ class EngineRenderRowStyle {
 
   final bool isExcluded, isPinnedContextStart, isPinnedReply;
   final bool isIncomplete, isTruncated, showBottomDivider, canAct;
-
-  factory EngineRenderRowStyle.fromJson(_J j) => EngineRenderRowStyle(
-    isExcluded: _bool(j, 'is_excluded'),
-    isPinnedContextStart: _bool(j, 'is_pinned_context_start'),
-    isPinnedReply: _bool(j, 'is_pinned_reply'),
-    isIncomplete: _bool(j, 'is_incomplete'),
-    isTruncated: _bool(j, 'is_truncated'),
-    showBottomDivider: _bool(j, 'show_bottom_divider'),
-    canAct: _bool(j, 'can_act'),
-  );
 }
 
 /// One interleaved thinking or committed tool step projected by Rust.
@@ -97,26 +83,6 @@ class EngineRenderStep {
   final String? diffText, checkpointId;
   final bool hasSignature;
   final List<EngineNodeAttachment> attachments;
-
-  factory EngineRenderStep.fromJson(_J j) => EngineRenderStep(
-    id: _str(j, 'id'),
-    kind: _str(j, 'kind', 'tool_call'),
-    index: _int(j, 'index'),
-    toolName: _str(j, 'tool_name'),
-    summary: _str(j, 'summary'),
-    status: _str(j, 'status', 'completed'),
-    text: _str(j, 'text'),
-    argumentsJson: _str(j, 'arguments_json'),
-    riskTier: _str(j, 'risk_tier', 'tier0_read_only'),
-    diffText: j['diff_text'] as String?,
-    checkpointId: j['checkpoint_id'] as String?,
-    durationMs: _int(j, 'duration_ms'),
-    hasSignature: _bool(j, 'has_signature'),
-    attachments: [
-      for (final a in j['attachments'] as List? ?? const [])
-        EngineNodeAttachment.fromJson(_map(a)),
-    ],
-  );
 }
 
 /// Grouped assistant turn metadata projected by Rust.
@@ -135,42 +101,6 @@ class EngineRenderTurn {
   final TurnUsageSummary? turnUsage;
 
   bool get hasSteps => steps.isNotEmpty;
-
-  factory EngineRenderTurn.fromJson(_J j) {
-    final u = j['usage'] is Map ? _map(j['usage']) : null;
-    return EngineRenderTurn(
-      steps: [
-        for (final s in j['steps'] as List? ?? const [])
-          EngineRenderStep.fromJson(_map(s)),
-      ],
-      totalDurationMs: _int(j, 'total_duration_ms'),
-      toolCount: _int(j, 'tool_count'),
-      hasSignature: _bool(j, 'has_signature'),
-      turnUsage: u == null
-          ? null
-          : TurnUsageSummary(
-              requestCount: _int(u, 'request_count', 1),
-              totalInputTokens: _int(u, 'input_tokens'),
-              totalOutputTokens: _int(u, 'output_tokens'),
-              totalCachedInputTokens: _int(u, 'cached_input_tokens'),
-              totalCacheCreationInputTokens: _int(
-                u,
-                'cache_creation_input_tokens',
-              ),
-              totalReasoningTokens: _int(u, 'reasoning_tokens'),
-              totalCostMicros: _int(u, 'cost_micros'),
-              allCostsKnown: u['cost_known'] as bool? ?? true,
-              anyEstimated: _bool(u, 'usage_estimated'),
-              totalElapsedMs: 0,
-              totalDecodeMs: 0,
-              totalDecodeTokens: 0,
-              totalDecodeTokensNet: false,
-              totalOutputChunks: 0,
-              firstTokenMs: 0,
-              firstVisibleMs: 0,
-            ),
-    );
-  }
 }
 
 /// Folded-branch summary banner projected from Stage 2 DAG `BranchFold` nodes.
@@ -184,12 +114,6 @@ class EngineRenderBranchFold {
   final String? foldedBranchHead;
   final int foldedCount;
   final String summary;
-
-  factory EngineRenderBranchFold.fromJson(_J j) => EngineRenderBranchFold(
-    foldedBranchHead: j['folded_branch_head'] as String?,
-    foldedCount: _int(j, 'folded_count'),
-    summary: _str(j, 'summary'),
-  );
 }
 
 /// Sibling branch pager metadata projected by Rust for one transcript row.
@@ -204,16 +128,6 @@ class EngineRenderBranchPager {
   final String parentKey;
   final int index, total;
   final List<String> siblingIds;
-
-  factory EngineRenderBranchPager.fromJson(_J j) => EngineRenderBranchPager(
-    parentKey: _str(j, 'parent_key'),
-    index: _int(j, 'index'),
-    total: _int(j, 'total'),
-    siblingIds: [
-      for (final id in j['sibling_ids'] as List? ?? const [])
-        if (id is String) id,
-    ],
-  );
 }
 
 /// One flat, stable-keyed transcript row projected by Rust.
@@ -276,56 +190,6 @@ class EngineRenderRow {
 
   bool get isNavigableTurn =>
       kind != 'tool_activity_group' && kind != 'streaming_turn';
-
-  factory EngineRenderRow.fromJson(_J j) {
-    final ask = j['ask_user'] is Map ? _map(j['ask_user']) : null;
-    final plan = j['plan_approval'] is Map ? _map(j['plan_approval']) : null;
-    final fold = j['branch_fold'] is Map ? _map(j['branch_fold']) : null;
-    final pager = j['branch_pager'] is Map ? _map(j['branch_pager']) : null;
-    return EngineRenderRow(
-      key: _str(j, 'key'),
-      kind: _str(j, 'kind', 'unknown'),
-      nodeId: j['node_id'] as String?,
-      parentId: j['parent_id'] as String?,
-      nodeIndex: (j['node_index'] as num?)?.toInt(),
-      coveredNodeIds: [
-        for (final id in j['covered_node_ids'] as List? ?? const [])
-          if (id is String) id,
-      ],
-      role: _str(j, 'role', 'unknown'),
-      createdAtMs: _int(j, 'created_at_ms'),
-      title: j['title'] as String?,
-      body: _str(j, 'body'),
-      contextChips: [
-        for (final c in j['context_chips'] as List? ?? const [])
-          EngineContextChip.fromJson(_map(c)),
-      ],
-      attachments: [
-        for (final a in j['attachments'] as List? ?? const [])
-          EngineNodeAttachment.fromJson(_map(a)),
-      ],
-      providerMetaJson: j['provider_meta_json'] as String?,
-      actions: [
-        for (final a in j['actions'] as List? ?? const [])
-          if (a is String) a,
-      ],
-      style: EngineRenderRowStyle.fromJson(_map(j['style'])),
-      branchPager: pager == null
-          ? null
-          : EngineRenderBranchPager.fromJson(pager),
-      turn: j['turn'] is Map
-          ? EngineRenderTurn.fromJson(_map(j['turn']))
-          : null,
-      askQuestion: ask?['question'] as String?,
-      askOptions: [
-        for (final o in ask?['options'] as List? ?? const [])
-          if (o is String) o,
-      ],
-      planTitle: plan?['title'] as String?,
-      planSummary: plan?['summary'] as String?,
-      branchFold: fold == null ? null : EngineRenderBranchFold.fromJson(fold),
-    );
-  }
 }
 
 /// Complete flat transcript projection returned by Rust over FFI.
@@ -353,29 +217,6 @@ class EngineRenderProjection {
   final List<EngineRenderStep> trailingLiveSteps;
   final bool trailingHasSignature, hasEarlier;
   final String? oldestNodeId;
-
-  factory EngineRenderProjection.fromJson(_J j) => EngineRenderProjection(
-    schemaVersion: _int(j, 'schema_version', 1),
-    threadId: _str(j, 'thread_id'),
-    rows: [
-      for (final r in j['rows'] as List? ?? const [])
-        EngineRenderRow.fromJson(_map(r)),
-    ],
-    visibleNodeCount: _int(j, 'visible_node_count'),
-    navTurnCount: _int(j, 'nav_turn_count'),
-    committedToolCallIds: {
-      for (final id in j['committed_tool_call_ids'] as List? ?? const [])
-        if (id is String) id,
-    },
-    trailingLiveSteps: [
-      for (final s in j['trailing_live_steps'] as List? ?? const [])
-        EngineRenderStep.fromJson(_map(s)),
-    ],
-    trailingDurationMs: _int(j, 'trailing_duration_ms'),
-    trailingHasSignature: _bool(j, 'trailing_has_signature'),
-    hasEarlier: _bool(j, 'has_earlier'),
-    oldestNodeId: j['oldest_node_id'] as String?,
-  );
 
   /// Decodes a compact binary [RenderProjection] emitted by Rust `bistre_rpc_call_bin`.
   factory EngineRenderProjection.fromBin(Uint8List bytes) =>
@@ -420,17 +261,7 @@ class EngineUnfoldBranchResult {
   final List<EngineNode> nodes;
   final List<EngineRenderRow> rows;
 
-  factory EngineUnfoldBranchResult.fromJson(_J j) => EngineUnfoldBranchResult(
-    threadId: _str(j, 'thread_id'),
-    foldedBranchHead: _str(j, 'folded_branch_head'),
-    foldNodeId: j['fold_node_id'] as String?,
-    nodes: [
-      for (final n in j['nodes'] as List? ?? const [])
-        EngineNode.fromJson(_map(n)),
-    ],
-    rows: [
-      for (final r in j['rows'] as List? ?? const [])
-        EngineRenderRow.fromJson(_map(r)),
-    ],
-  );
+  /// Decodes a compact binary [UnfoldBranchResponse] emitted by Rust `bistre_rpc_call_bin`.
+  factory EngineUnfoldBranchResult.fromBin(Uint8List bytes) =>
+      _decodeUnfoldBranchBin(bytes);
 }

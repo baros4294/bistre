@@ -38,6 +38,7 @@ Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and
 ### 3.2 Visual Craft
 
 - One focal point, at most one primary CTA per screen/section, and one `rubricMark` per view. Keep every user setting clickable in the Settings UI (no manual config edits), and never bundle unrelated UI items, menus, or settings with `&` or `and`.
+- Unlimited-item scaling: reject horizontal item rows, wrap-chip bars, or segmented pills for any extensible or unbounded collection (providers, languages, presets, models, assistants, prompts, tags, themes, palettes, or schedule frequencies). Use vertical lists or compact vertical searchable dropdowns (`BistreDropdown(searchable: true)` / `ChoicePresentation::SearchableDropdown` / `VerticalFuzzyPicker`) backed by `FuzzySearchIndex` fuzzy matching. Reserve horizontal segmented controls strictly for fixed 2-3 item closed enums that will never grow.
 - Separate surfaces with tonal steps, whitespace, and 1px hairlines (`FolioDivider`); never nest bordered cards, gradients, card grids, or shadow stacks.
 - Keep repeated control rows aligned in one column with zero zig-zag, and keep paired form actions (`Reset`, `Save`) in one action row below their field.
 - Avoid template tells: pre-heading eyebrow kickers, all-caps micro-labels, decorative non-interactive badges, 01/02 numbering prefixes, redundant labels repeating their heading, `->` appended to buttons, `A · B · C` meta strings, emoji chrome, hover-only critical touch controls, or single-word heading accents.

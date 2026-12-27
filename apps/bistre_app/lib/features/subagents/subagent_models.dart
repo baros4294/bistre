@@ -247,22 +247,23 @@ L10nKey subagentStopReasonKey(String? raw) =>
 
 /// Maps a worktree conflict apply failure message to a localized [L10nKey].
 L10nKey subagentConflictApplyFailureKey(String raw) =>
-    L10nKey.byKey[raw.trim()] ??
+    L10nKey.tryFromKey(raw.trim()) ??
     _tryStopReasonKey(raw) ??
     L10nKey.subagentConflictApplyFailed;
 
 /// Resolves a conflict sheet check status string to localized copy.
 String localizeSubagentCheckStatus(BistreLocalizationController l, String raw) {
   final t = raw.trim();
-  if (_tryStopReasonKey(t) ?? L10nKey.byKey[t] case final k?) return l.t(k);
+  if (_tryStopReasonKey(t) ?? L10nKey.tryFromKey(t) case final k?)
+    return l.t(k);
   return (t.isEmpty || t.startsWith('diag.') || t.contains('_'))
       ? l.t(L10nKey.subagentStopReasonUnknown)
       : t;
 }
 
-/// Resolves a caught error's diagnostic key through [L10nKey.byKey].
+/// Resolves a caught error's diagnostic key through [L10nKey.tryFromKey].
 L10nKey subagentDiagKey(Object error) =>
-    L10nKey.byKey[FolioControllerBase.extractDiagKey(error).trim()] ??
+    L10nKey.tryFromKey(FolioControllerBase.extractDiagKey(error).trim()) ??
     L10nKey.diagInternalError;
 
 String formatSubagentElapsed(EngineAgentRun run, DateTime now) {

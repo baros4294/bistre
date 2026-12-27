@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -485,15 +486,11 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     final isActiveGlobal = ctrl.activeProvider?.id == p.id && p.isReady;
     final loadedModels = ctrl.modelsForProvider(p.id);
     final loadingModels = ctrl.loadingModelsProviderId == p.id;
-    final filteredModels = _modelFilter.isEmpty
-        ? loadedModels
-        : loadedModels
-              .where(
-                (m) =>
-                    m.id.toLowerCase().contains(_modelFilter) ||
-                    m.displayName.toLowerCase().contains(_modelFilter),
-              )
-              .toList(growable: false);
+    final filteredModels = fuzzyFilter<EngineProviderModel>(
+      loadedModels,
+      _modelFilter,
+      (m) => [m.displayName, m.id],
+    );
 
     return bistreColumn([
       if (_isConfigDirty(p))

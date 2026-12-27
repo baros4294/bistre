@@ -379,6 +379,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
           expand: true,
           alignStart: true,
           formField: true,
+          searchable: true,
           semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
           options: providerOptions,
           selected: _providerId,
@@ -597,7 +598,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
                 l10n,
                 dotColor: theme.statusErr,
                 message: l10n.t(
-                  L10nKey.byKey[widget.controller.lastDiagnosticKey] ??
+                  L10nKey.tryFromKey(widget.controller.lastDiagnosticKey) ??
                       L10nKey.diagInternalError,
                 ),
                 reduceMotionOverride: widget.controller.reduceMotionOverride,

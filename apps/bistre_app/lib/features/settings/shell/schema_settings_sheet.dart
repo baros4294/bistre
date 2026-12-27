@@ -91,7 +91,10 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
       unawaited(widget.controller.applySettingMutation(m, quiet: quiet));
 
   String _tr(BistreLocalizationController l10n, String key) =>
-      L10nKey.byKey[key] == null ? key : l10n.t(L10nKey.byKey[key]!);
+      switch (L10nKey.tryFromKey(key)) {
+        final k? => l10n.t(k),
+        null => key,
+      };
 
   String _choiceLabel(
     BistreLocalizationController l10n,
@@ -257,7 +260,9 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
             value: opt.value,
             label: _choiceLabel(l10n, opt),
             leading: _kIcons[opt.icon]?.glyph(14, theme.inkSecondary),
-            badge: isSearchable ? opt.value.toUpperCase() : null,
+            badge: isSearchable && row.id == 'locale'
+                ? opt.value.toUpperCase()
+                : null,
             searchTerms: opt.searchTerms,
           ),
       ],

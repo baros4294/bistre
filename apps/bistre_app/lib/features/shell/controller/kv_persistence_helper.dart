@@ -129,7 +129,7 @@ void failControllerWithToast(
   ctrl.fail(error, threadId: threadId);
   if (!ctrl.prefs.settingsOpen || (threadId != null && threadId.isNotEmpty)) {
     ctrl.showToast(
-      L10nKey.byKey[FolioControllerBase.extractDiagKey(error)] ?? fallback,
+      L10nKey.tryFromKey(FolioControllerBase.extractDiagKey(error)) ?? fallback,
       tone: ToastTone.error,
     );
   }

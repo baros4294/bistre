@@ -1,4 +1,5 @@
 import '../bridge/history_bin_test.dart' as s19;
+import '../bridge/render_projection_bin_test.dart' as s26;
 import '../bridge/snapshot_bin_test.dart' as s20;
 import '../chat/chat_actions_compaction_test.dart' as s02;
 import '../chat/chat_composer_options_test.dart' as s05;
@@ -27,6 +28,7 @@ import 'shard_harness.dart';
 /// Balanced Flutter test shard 1 (20 suites, lightweight warmup first).
 const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('bridge/history_bin_test.dart', s19.main),
+  ShardSuite('bridge/render_projection_bin_test.dart', s26.main),
   ShardSuite('bridge/snapshot_bin_test.dart', s20.main),
   ShardSuite('design/design_theme_motion_test.dart', s01.main),
   ShardSuite('chat/chat_actions_compaction_test.dart', s02.main),

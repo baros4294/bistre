@@ -1,6 +1,7 @@
 //! Unit tests for `attachments.rs`.
 
 use super::*;
+use bistre_protocol::{AttachmentInput, DiagnosticKey};
 use serde_json::json;
 use std::io::Write as _;
 
@@ -681,6 +682,59 @@ async fn preupload_runs_concurrently_deduplicates_and_preserves_ephemeral_order(
     assert_eq!(
         names,
         vec!["files/doc_0", "files/doc_1", "files/doc_2", "files/doc_3"]
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn current_thread_remote_cache_read_write_and_evict_offload_without_starving_worker()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    let dir = tempfile::tempdir()?;
+    let key = remote_file_cache_key(
+        ProviderDialect::GoogleGemini,
+        "https://example.test",
+        "key-offload",
+        "hash-offload",
+    );
+    let done = Arc::new(AtomicBool::new(false));
+    let ticks = Arc::new(AtomicUsize::new(0));
+    let t_done = Arc::clone(&done);
+    let t_ticks = Arc::clone(&ticks);
+    let ticker = tokio::spawn(async move {
+        while !t_done.load(Ordering::Relaxed) {
+            tokio::task::yield_now().await;
+            t_ticks.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+
+    store_remote_cache_async(
+        dir.path(),
+        key.clone(),
+        "https://files/offload".to_owned(),
+        60_000,
+    )
+    .await;
+    let found = lookup_remote_cache_async(dir.path(), &key).await;
+    evict_remote_file_cache_async(
+        Some(dir.path()),
+        ProviderDialect::GoogleGemini,
+        "https://example.test",
+        "key-offload",
+    )
+    .await;
+    let after_evict = lookup_remote_cache_async(dir.path(), &key).await;
+
+    done.store(true, Ordering::Relaxed);
+    ticker.await?;
+
+    assert_eq!(found.as_deref(), Some("https://files/offload"));
+    assert_eq!(after_evict, None);
+    assert!(
+        ticks.load(Ordering::Relaxed) >= 1,
+        "concurrent async task must make progress during offloaded remote cache I/O"
     );
     Ok(())
 }
