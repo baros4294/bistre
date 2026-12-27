@@ -50,6 +50,27 @@ pub(crate) fn collect_doc_files(repo_root: &Path) -> Vec<String> {
     files
 }
 
+/// Returns the sorted list of `.github/workflows/*.yml` and `*.yaml` relative paths.
+pub(crate) fn collect_workflow_files(repo_root: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(repo_root.join(".github/workflows")) else {
+        return Vec::new();
+    };
+    let mut workflows: Vec<String> = entries
+        .flatten()
+        .filter(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("yml") || x.eq_ignore_ascii_case("yaml"))
+        })
+        .filter_map(|e| match e.file_name().into_string() {
+            Ok(n) => Some(format!(".github/workflows/{n}")),
+            Err(_) => None,
+        })
+        .collect();
+    workflows.sort();
+    workflows
+}
+
 fn validate_doc_target(
     rel: &str,
     line_no: usize,

@@ -65,6 +65,8 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
   /// The text when the list opened: an unchanged field lists every model.
   String _openedWith = '';
   bool _suppressNextFocusOpen = false;
+  List<EngineProviderModel>? _cachedModels;
+  FuzzySearchIndex<EngineProviderModel>? _cachedIndex;
 
   bool get _hasFocusWithin =>
       widget.focusNode.hasFocus || _overlayScope.hasFocus;
@@ -82,6 +84,11 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     if (oldWidget.focusNode != widget.focusNode) {
       oldWidget.focusNode.removeListener(_onInputFocusChanged);
       widget.focusNode.addListener(_onInputFocusChanged);
+    }
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.providerId != widget.providerId) {
+      _cachedModels = null;
+      _cachedIndex = null;
     }
   }
 
@@ -184,13 +191,21 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
   List<EngineProviderModel> _matches() {
     final ctrl = widget.controller;
     final pid = _effectiveProviderId();
+    final models = ctrl.modelsForProvider(pid);
+    if (_cachedIndex == null || !identical(_cachedModels, models)) {
+      _cachedModels = models;
+      _cachedIndex = FuzzySearchIndex<EngineProviderModel>(
+        models,
+        fieldsOf: (m) => <String>[
+          m.displayName,
+          m.id,
+          ...capabilitySearchTokens(m.catalog),
+        ],
+      );
+    }
     final typed = widget.textController.text.trim().toLowerCase();
     final query = widget.textController.text == _openedWith ? '' : typed;
-    return modelPickerMatches(
-      ctrl.modelsForProvider(pid),
-      const <String>{},
-      query,
-    );
+    return _cachedIndex!.search(query);
   }
 
   void _commit(String id) {
@@ -284,15 +299,17 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
               inset: !widget.formField,
               textDirection: TextDirection.ltr,
               onSubmitted: _submit,
-              trailing: BistreIconButton(
-                icon: _portal.isShowing
-                    ? BistreUiIcon.chevronUp
-                    : BistreUiIcon.chevronDown,
-                size: 13,
-                dimension: widget.formField ? 24 : 28,
-                expanded: _portal.isShowing,
-                semanticsLabel: widget.semanticsLabel ?? widget.placeholder,
-                onPressed: _toggleFromChevron,
+              trailing: AdaptiveTapTarget(
+                child: BistreIconButton(
+                  icon: _portal.isShowing
+                      ? BistreUiIcon.chevronUp
+                      : BistreUiIcon.chevronDown,
+                  size: 13,
+                  dimension: widget.formField ? 24 : 28,
+                  expanded: _portal.isShowing,
+                  semanticsLabel: widget.semanticsLabel ?? widget.placeholder,
+                  onPressed: _toggleFromChevron,
+                ),
               ),
               onChanged: (_) {
                 if (!_portal.isShowing) _open();
@@ -343,7 +360,8 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
         final isLocal =
             ctrl.providers.where((p) => p.id == pid).firstOrNull?.isLocal ??
             false;
-        final estRowH = 42.0 * textScaleOf(context);
+        final touchList = isTouchPlatform || isTouchViewport(context);
+        final estRowH = (touchList ? 50.0 : 42.0) * textScaleOf(context);
         final listH = math.min(
           maxListH,
           math.max(estRowH, matches.length * estRowH),
@@ -498,39 +516,52 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
       semanticsLabel: model.id,
       selected: selected,
       onTap: () => _commit(model.id),
-      builder: (context, hovered, focused) => EaseDecoration(
-        decoration: editorialActiveRailDecoration(
-          theme,
-          selected: selected,
-          hovered: hovered,
-          highlighted: highlighted || focused,
-        ),
-        child: Padding(
-          padding: BistreSpacing.only(s: 10, e: 8, t: 6, b: 6),
-          child: bistreRow(
-            [
-              bistreColumn([
-                InkText.compact(
-                  model.id,
-                  color: selected ? theme.accentBrass : theme.inkPrimary,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  singleLine: true,
-                ),
-                if (indicators.isNotEmpty)
-                  Padding(
-                    padding: BistreSpacing.only(t: 2),
-                    child: bistreWrap(indicators, spacing: 6, runSpacing: 2),
-                  ),
-              ]).exp,
-              if (ledger != null && textScaleOf(context) < 1.5) ledger,
-              if (selected)
-                const BistreIcon.accent(BistreUiIcon.check, size: 13),
-            ],
-            spacing: 8,
-            max: true,
+      builder: (context, hovered, focused) {
+        final compactLedger = textScaleOf(context) >= 1.5;
+        final touchRow = isTouchPlatform || isTouchViewport(context);
+        final subItems = <Widget>[
+          ...indicators,
+          if (compactLedger && ledger != null) ledger,
+        ];
+        return EaseDecoration(
+          decoration: editorialActiveRailDecoration(
+            theme,
+            selected: selected,
+            hovered: hovered,
+            highlighted: highlighted || focused,
           ),
-        ),
-      ),
+          child: Padding(
+            padding: BistreSpacing.only(
+              s: 10,
+              e: 8,
+              t: touchRow ? 10 : 6,
+              b: touchRow ? 10 : 6,
+            ),
+            child: bistreRow(
+              [
+                bistreColumn([
+                  InkText.compact(
+                    model.id,
+                    color: selected ? theme.accentBrass : theme.inkPrimary,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    singleLine: true,
+                  ),
+                  if (subItems.isNotEmpty)
+                    Padding(
+                      padding: BistreSpacing.only(t: 2),
+                      child: bistreWrap(subItems, spacing: 6, runSpacing: 2),
+                    ),
+                ]).exp,
+                if (!compactLedger && ledger != null) ledger,
+                if (selected)
+                  const BistreIcon.accent(BistreUiIcon.check, size: 13),
+              ],
+              spacing: 8,
+              max: true,
+            ),
+          ).constrain(minHeight: touchRow ? 48.0 : 0.0),
+        );
+      },
     );
   }
 }

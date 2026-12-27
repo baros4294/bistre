@@ -376,6 +376,82 @@ pub(crate) async fn wait_until_writer_lock_free(data_dir: &Path, limit: Duration
     wait_until(limit, || writer_lock_is_free(data_dir), true).await
 }
 
+/// Exponential backoff schedule for bounded async polling loops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PollBackoff {
+    pub initial: Duration,
+    pub max: Duration,
+}
+
+impl PollBackoff {
+    /// Fast local readiness and lock polling schedule (5 ms doubling to 50 ms).
+    pub const FAST: Self = Self::new(Duration::from_millis(5), Duration::from_millis(50));
+    /// Graceful daemon shutdown polling schedule (25 ms doubling to 250 ms).
+    pub const SHUTDOWN: Self = Self::new(Duration::from_millis(25), Duration::from_millis(250));
+
+    /// Creates a backoff schedule whose cap is at least `initial`.
+    #[must_use]
+    pub const fn new(initial: Duration, max: Duration) -> Self {
+        let max = if max.as_nanos() < initial.as_nanos() {
+            initial
+        } else {
+            max
+        };
+        Self { initial, max }
+    }
+}
+
+/// Polls `probe` with exponential backoff until it returns `Some(value)` or `limit` elapses.
+///
+/// Clamps the final sleep to remaining time so callers neither oversleep past `limit` nor skip
+/// a final probe at the deadline.
+pub async fn poll_until_some<T, F, Fut>(
+    backoff: PollBackoff,
+    limit: Duration,
+    mut probe: F,
+) -> Option<T>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Option<T>>,
+{
+    let deadline = tokio::time::Instant::now() + limit;
+    let min_step = Duration::from_nanos(1);
+    let max = backoff.max.max(backoff.initial).max(min_step);
+    let mut pause = backoff.initial.max(min_step).min(max);
+    loop {
+        if let Some(value) = probe().await {
+            return Some(value);
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return None;
+        }
+        tokio::time::sleep(pause.min(remaining)).await;
+        pause = pause.saturating_mul(2).min(max);
+    }
+}
+
+/// Polls with `backoff` until the daemon at `endpoint` stops answering and, when `data_dir` is
+/// provided, releases `daemon.lock`.
+pub async fn wait_for_daemon_stop(
+    endpoint: &str,
+    data_dir: Option<&Path>,
+    backoff: PollBackoff,
+    limit: Duration,
+) -> bool {
+    poll_until_some(backoff, limit, || async {
+        if probe_daemon_alive(endpoint).await {
+            return None;
+        }
+        match data_dir {
+            Some(dir) => writer_lock_is_free(dir).await.then_some(()),
+            None => Some(()),
+        }
+    })
+    .await
+    .is_some()
+}
+
 pub(crate) async fn stop_outdated_daemon(
     endpoint: &str,
     data_dir: Option<&Path>,
@@ -386,21 +462,7 @@ pub(crate) async fn stop_outdated_daemon(
             "outdated daemon shutdown RPC failed"
         );
     }
-    let stopped = wait_until(
-        DAEMON_START_WAIT,
-        || async {
-            if probe_daemon_alive(endpoint).await {
-                return false;
-            }
-            match data_dir {
-                Some(dir) => writer_lock_is_free(dir).await,
-                None => true,
-            }
-        },
-        true,
-    )
-    .await;
-    if stopped {
+    if wait_for_daemon_stop(endpoint, data_dir, PollBackoff::FAST, DAEMON_START_WAIT).await {
         return Ok(());
     }
     Err(BistreError::with_detail(
@@ -412,26 +474,19 @@ pub(crate) async fn stop_outdated_daemon(
 /// Polls (5 ms -> 10 ms -> 20 ms -> 40 ms -> 50 ms cap) until a newly spawned daemon answers a
 /// compatible versioned handshake, returning its initial [`AppHealthSnapshot`].
 pub async fn wait_until_daemon_ready(endpoint: &str, limit: Duration) -> Option<AppHealthSnapshot> {
-    let deadline = tokio::time::Instant::now() + limit;
-    let mut pause = Duration::from_millis(5);
-    loop {
-        if let Ok(handshake) = probe_handshake(endpoint).await
-            && compare_daemon_version(
-                handshake.protocol_version,
-                &handshake.core_version,
-                IPC_PROTOCOL_VERSION,
-                CORE_VERSION,
-            ) == DaemonVersionRelation::Compatible
-            && let Some(health) = handshake.health
-        {
-            return Some(health);
-        }
-        if tokio::time::Instant::now() + pause > deadline {
+    poll_until_some(PollBackoff::FAST, limit, || async {
+        let Ok(handshake) = probe_handshake(endpoint).await else {
             return None;
-        }
-        tokio::time::sleep(pause).await;
-        pause = (pause * 2).min(Duration::from_millis(50));
-    }
+        };
+        let compatible = compare_daemon_version(
+            handshake.protocol_version,
+            &handshake.core_version,
+            IPC_PROTOCOL_VERSION,
+            CORE_VERSION,
+        ) == DaemonVersionRelation::Compatible;
+        compatible.then_some(handshake.health).flatten()
+    })
+    .await
 }
 
 /// Waits (backoff 5 ms doubling to 50 ms) until `check` returns `want`, at most `limit`.
@@ -440,63 +495,14 @@ where
     F: FnMut() -> Fut,
     Fut: Future<Output = bool>,
 {
-    let deadline = tokio::time::Instant::now() + limit;
-    let mut pause = Duration::from_millis(5);
-    loop {
-        if check().await == want {
-            return true;
-        }
-        if tokio::time::Instant::now() + pause > deadline {
-            return false;
-        }
-        tokio::time::sleep(pause).await;
-        pause = (pause * 2).min(Duration::from_millis(50));
-    }
+    poll_until_some(PollBackoff::FAST, limit, || {
+        let fut = check();
+        async move { (fut.await == want).then_some(()) }
+    })
+    .await
+    .is_some()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::client::{daemon_ipc_endpoint, data_dir_instance_key};
-
-    #[test]
-    fn single_instance_lock_isolates_dirs() -> Result<(), Box<dyn std::error::Error>> {
-        let dir_a = tempfile::tempdir()?;
-        let dir_b = tempfile::tempdir()?;
-        assert_ne!(
-            data_dir_instance_key(dir_a.path()),
-            data_dir_instance_key(dir_b.path())
-        );
-        assert_ne!(
-            daemon_ipc_endpoint(dir_a.path()),
-            daemon_ipc_endpoint(dir_b.path())
-        );
-
-        let lock_a = WriterLock::try_acquire(dir_a.path())?;
-        assert!(lock_a.is_some(), "first acquisition on dir_a succeeds");
-        let lock_b = WriterLock::try_acquire(dir_b.path())?;
-        assert!(
-            lock_b.is_some(),
-            "distinct dir_b coexists without colliding"
-        );
-
-        let sub = dir_a.path().join("sub");
-        std::fs::create_dir_all(&sub)?;
-        let alias_a = sub.join("..");
-        assert_eq!(
-            data_dir_instance_key(&alias_a),
-            data_dir_instance_key(dir_a.path())
-        );
-        assert!(
-            WriterLock::try_acquire(&alias_a)?.is_none(),
-            "duplicate lock via non-canonical alias of dir_a must be blocked"
-        );
-        drop(lock_a);
-        drop(lock_b);
-        assert!(
-            WriterLock::try_acquire(dir_a.path())?.is_some(),
-            "releasing lock_a allows re-acquisition"
-        );
-        Ok(())
-    }
-}
+#[path = "locks_tests.rs"]
+mod tests;

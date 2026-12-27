@@ -13,6 +13,8 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../chat/model_picker/model_picker_metadata.dart'
+    show editorialActiveRailDecoration;
 import '../controller/folio_controller.dart';
 import 'chat_header_actions.dart' show ChatExportFormat;
 
@@ -169,45 +171,71 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
       widget.controller.activeThread?.title,
       _format.name,
     );
+    final scopeLabel = l10n.t(
+      _branchScope == 'all_branches'
+          ? L10nKey.chatExportScopeAll
+          : L10nKey.chatExportScopeActive,
+    );
     final meta = l10n.joinMeta(<String>[
+      scopeLabel,
       l10n.t(L10nKey.chatContextCatMessages, {'count': stats.messages}),
       l10n.t(L10nKey.chatStatusWordCount, {'count': stats.words}),
       l10n.isolate(l10n.formatIsoDateTime(stats.timestamp)),
     ]);
     return KeyedSubtree(
       key: const ValueKey<String>('export_metadata_summary'),
-      child: bistreColumn([
-        bistreRow(
-          [
-            BistreIcon(_format.icon, size: 14, color: t.accentBrass),
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: InkText.compact(
-                filename,
-                color: t.inkPrimary,
-                singleLine: true,
-                textDirection: TextDirection.ltr,
+      child: ColoredBox(
+        color: t.recessedSurfaceOn(
+          t.bgElevated,
+          lightDepth: 0.028,
+          darkDepth: 0.12,
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: BorderDirectional(
+              start: BorderSide(
+                color: t.reducedEffects ? t.borderControl : t.accentBrass,
+                width: 2,
               ),
-            ).exp,
-          ],
-          spacing: BistreSpacing.s8,
-          max: true,
+            ),
+          ),
+          child: BistreSpacing.steb(12, 9, 12, 9).pad(
+            bistreColumn([
+              bistreRow(
+                [
+                  BistreIcon(_format.icon, size: 14, color: t.accentBrass),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: InkText.compact(
+                      filename,
+                      color: t.inkPrimary,
+                      fontWeight: FontWeight.w600,
+                      singleLine: true,
+                      textDirection: TextDirection.ltr,
+                    ),
+                  ).exp,
+                ],
+                spacing: BistreSpacing.s8,
+                max: true,
+              ),
+              InkText.caption(
+                meta,
+                color: t.inkMuted,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                tabularFigures: true,
+              ),
+              BistreSavedHairlinePulse(
+                key: const ValueKey<String>('export_copied_pulse'),
+                active: _copied,
+                color: t.statusOk,
+                width: double.infinity,
+                reduceMotionOverride: widget.controller.reduceMotionOverride,
+              ),
+            ], spacing: 4),
+          ),
         ),
-        InkText.caption(
-          meta,
-          color: t.inkMuted,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          tabularFigures: true,
-        ),
-        BistreSavedHairlinePulse(
-          key: const ValueKey<String>('export_copied_pulse'),
-          active: _copied,
-          color: t.statusOk,
-          width: double.infinity,
-          reduceMotionOverride: widget.controller.reduceMotionOverride,
-        ),
-      ], spacing: 4),
+      ),
     );
   }
 
@@ -220,11 +248,17 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
   ) {
     final sel = _format == fmt;
     final touchRow = isTouchPlatform || isTouchViewport(context);
-    final fill = sel
-        ? (t.reducedEffects
-              ? t.hoverTint
-              : t.accentBrass.withValues(alpha: t.isDark ? 0.14 : 0.08))
-        : t.hoverTint.withValues(alpha: 0);
+    final stackHint = MediaQuery.textScalerOf(context).scale(1.0) >= 1.5;
+    final activeColor = t.reducedEffects ? t.inkPrimary : t.accentBrass;
+    final hintWidget = Directionality(
+      textDirection: TextDirection.ltr,
+      child: InkText.caption(
+        hint,
+        color: sel ? t.inkSecondary : t.inkMuted,
+        singleLine: true,
+        tabularFigures: true,
+      ),
+    );
     return BistreInteractive(
       key: ValueKey('export_format_${fmt.name}'),
       focusNode: _formatFocusNodes[fmt.index],
@@ -233,56 +267,45 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
       selected: sel,
       inMutuallyExclusiveGroup: true,
       semanticsLabel: '$title, $hint',
-      focusBorderRadius: BistreRadius.r6,
-      builder: (_, hov, _) => EaseDecoration(
-        decoration: BoxDecoration(
-          color: sel ? fill : (hov ? t.hoverTint : fill),
-          border: Border.all(
-            color: sel && t.reducedEffects
-                ? t.borderControl
-                : const Color(0x00000000),
-          ),
-          borderRadius: BistreRadius.chip,
+      focusBorderRadius: 0,
+      builder: (_, hov, focused) => EaseDecoration(
+        decoration: editorialActiveRailDecoration(
+          t,
+          selected: sel,
+          hovered: hov,
+          highlighted: focused,
         ),
-        child: BistreSpacing.xy(8, touchRow ? 12 : 9)
+        child: BistreSpacing.steb(12, touchRow ? 12 : 9, 10, touchRow ? 12 : 9)
             .pad(
               bistreRow(
                 [
-                  SizedBox(
-                    width: 3,
-                    height: 18,
-                    child: EaseDecoration(
-                      decoration: BoxDecoration(
-                        color: sel
-                            ? t.accentWax
-                            : t.accentWax.withValues(alpha: 0),
-                        borderRadius: const BorderRadius.all(
-                          Radius.circular(1.5),
-                        ),
-                      ),
-                      child: const SizedBox.shrink(),
-                    ),
-                  ),
                   BistreIcon(
                     fmt.icon,
                     size: 15,
-                    color: sel ? t.accentWax : t.inkMuted,
+                    color: sel ? activeColor : t.inkMuted,
                   ),
-                  InkText.label(
-                    title,
-                    color: t.inkPrimary,
-                    singleLine: true,
-                  ).exp,
-                  InkText.caption(
-                    hint,
-                    color: sel ? t.inkSecondary : t.inkMuted,
-                    singleLine: true,
-                    tabularFigures: true,
-                  ),
+                  if (stackHint)
+                    bistreColumn([
+                      InkText.compact(
+                        title,
+                        color: sel ? activeColor : t.inkPrimary,
+                        fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
+                      ),
+                      hintWidget,
+                    ], spacing: 2).exp
+                  else ...[
+                    InkText.compact(
+                      title,
+                      color: sel ? activeColor : t.inkPrimary,
+                      fontWeight: sel ? FontWeight.w600 : FontWeight.w500,
+                      singleLine: true,
+                    ).exp,
+                    Flexible(flex: 0, child: hintWidget),
+                  ],
                   SizedBox(
                     width: 14,
                     child: sel
-                        ? BistreUiIcon.check.glyph(14, t.accentWax)
+                        ? BistreUiIcon.check.glyph(14, activeColor)
                         : const SizedBox.shrink(),
                   ),
                 ],
@@ -341,7 +364,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
 
   Widget _sec(String title, List<Widget> kids, [double gap = 6]) =>
       bistreColumn([
-        InkText.caption(title, isHeader: true),
+        InkText(title, role: InkTextRole.sectionEyebrow, isHeader: true),
         ...kids,
       ], spacing: gap);
 
@@ -422,6 +445,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
       closeLabel: l10n.t(L10nKey.shellClose),
       onClose: widget.onClose,
       showDivider: true,
+      recessedHeader: true,
       maxWidth: 440,
       maxHeight: (MediaQuery.sizeOf(context).height - 48).clamp(280.0, 620.0),
       reduceMotionOverride: widget.controller.reduceMotionOverride,

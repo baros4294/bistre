@@ -22,8 +22,15 @@ sealed class ModelPickerListItem {
 }
 
 final class ModelPickerSectionItem extends ModelPickerListItem {
-  const ModelPickerSectionItem(this.title, this.sectionKey);
+  const ModelPickerSectionItem(
+    this.title,
+    this.sectionKey, {
+    this.provider,
+    this.count,
+  });
   final String title, sectionKey;
+  final EngineProvider? provider;
+  final int? count;
 }
 
 final class ModelPickerOptionItem extends ModelPickerListItem {
@@ -208,7 +215,8 @@ Widget buildMatchCountReadout(
   ),
 );
 
-/// Editorial 2.5 px start-edge active rail + quiet tonal wash for virtualized list rows.
+/// Editorial 2 px start-edge active rail (`accentBrass`, `borderControl` in HC)
+/// + quiet tonal wash for virtualized list rows.
 BoxDecoration editorialActiveRailDecoration(
   BistreThemeData theme, {
   required bool selected,
@@ -227,7 +235,7 @@ BoxDecoration editorialActiveRailDecoration(
       ? accent
       : highlighted
       ? accent.withValues(alpha: theme.isDark ? 0.55 : 0.45)
-      : const Color(0x00000000);
+      : theme.borderHairline.withValues(alpha: 0);
   return BoxDecoration(
     color: fill,
     border: BorderDirectional(start: BorderSide(color: railColor, width: 2.5)),
@@ -284,7 +292,7 @@ List<ModelPickerListItem> buildGroupedModelPickerItems({
       (L10nKey.chatModelSectionAll, 'all', orderedRest),
     ])
       if (items.isNotEmpty) ...[
-        ModelPickerSectionItem(l10n.t(key), id),
+        ModelPickerSectionItem(l10n.t(key), id, count: items.length),
         for (final o in items) ModelPickerOptionItem(o),
       ],
   ];

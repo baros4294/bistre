@@ -391,7 +391,8 @@ pub(crate) fn grep_thread_blob(
     if pattern.is_empty() || pattern.len() > 256 {
         return Err(err_invalid("invalid_regex"));
     }
-    let regex = regex_lite::Regex::new(pattern).map_err(|_| err_invalid("invalid_regex"))?;
+    let regex = crate::tools::mini_regex::MiniRegex::new(pattern)
+        .map_err(|()| err_invalid("invalid_regex"))?;
     let (name, file) = open_thread_blob(data_dir, thread_id, raw_blob_id, true)?;
 
     let limit = max_matches
@@ -400,8 +401,9 @@ pub(crate) fn grep_thread_blob(
     let mut out = format!("# blob_grep blob:{name} /{pattern}/\n");
     let mut matched = 0_usize;
     let mut truncated = false;
+    let mut scratch = crate::tools::mini_regex::MiniRegexScratch::new();
     scan_blob_lines(file, |line_no, line_text| {
-        if !regex.is_match(line_text) {
+        if !regex.is_match_with(line_text, &mut scratch) {
             return std::ops::ControlFlow::Continue(());
         }
         let formatted = format!("{line_no}: {line_text}\n");

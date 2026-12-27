@@ -8,6 +8,7 @@ pub(crate) mod engine_ops;
 pub(crate) mod fs_tools;
 #[cfg(feature = "desktop-host")]
 pub(crate) mod glob;
+pub(crate) mod mini_regex;
 pub(crate) mod paid_tools;
 #[cfg(feature = "desktop-host")]
 mod read_edit;
