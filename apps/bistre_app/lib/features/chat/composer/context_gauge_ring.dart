@@ -289,6 +289,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
     return anchoredPopoverTrigger(
       controller: _popover,
       link: _link,
+      reduceMotionOverride: theme.reducedEffects,
       overlayBuilder: _buildPopover,
       builder: (_, isOpen) => TapTargetExpander(
         minSize: minTapTarget,
@@ -345,12 +346,15 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
   }
 
   Widget _buildPopover(BuildContext context) {
+    final theme = BistreTheme.of(context);
     final scale = textScaleOf(context);
     return BistreAnchoredPopover(
+      surfaceKey: const Key('context_breakdown_popover_surface'),
       anchorContext: this.context,
       verticalAnchorContext: ComposerPopoverAnchorScope.maybeOf(this.context),
       link: _link,
       onDismiss: _hidePopover,
+      reduceMotionOverride: theme.reducedEffects,
       preferredWidth: 360,
       minWidth: 300,
       preferredMaxHeight: 440 * scale.clamp(1.0, 1.45),
