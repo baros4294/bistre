@@ -1,16 +1,19 @@
 //! Off-worker attachment metadata preparation and wire request construction for streaming turns.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use bistre_protocol::{BistreResult, NodeRecord, NodeRole, ProviderDialect};
+use bistre_protocol::{BistreResult, GenerationParams, NodeRecord, NodeRole, ProviderDialect};
 use serde_json::Value;
 
 use super::stream::{PreparedStream, StreamCompletionRequest};
 use crate::privacy_policy::{StreamRequestOptions, WireRequest};
 use crate::registry::ModalitySet;
 use crate::replay_policy::ReplayContext;
-use crate::request_body::build_stream_request_full;
+use crate::request_body::{
+    StreamFallbackInput, build_stream_fallback_request_full, build_stream_request_full,
+    has_legacy_fallback,
+};
 
 struct OwnedWireOptions {
     base: StreamRequestOptions<'static>,
@@ -129,36 +132,102 @@ pub(super) async fn prepare_attachment_metadata(
     .await
 }
 
-/// Builds the full dialect-specific [`WireRequest`] on Tokio's blocking pool (preventing inline
+struct OwnedWireInputs {
+    dialect: ProviderDialect,
+    base: String,
+    clean_model: String,
+    system_prompt: String,
+    history: Vec<NodeRecord>,
+    gen_params: GenerationParams,
+    store_server_state: bool,
+    data_dir: Option<PathBuf>,
+    refs: HashMap<String, String>,
+    owned_opts: OwnedWireOptions,
+}
+
+impl OwnedWireInputs {
+    fn from_stream(
+        req: &StreamCompletionRequest<'_, '_>,
+        prepared: &PreparedStream<'_>,
+        effective_opts: &StreamRequestOptions<'_>,
+    ) -> Self {
+        Self {
+            dialect: req.provider.dialect,
+            base: prepared.base.to_owned(),
+            clean_model: prepared.clean_model.to_owned(),
+            system_prompt: req.system_prompt.to_owned(),
+            history: req.history.to_vec(),
+            gen_params: req.gen_params.clone(),
+            store_server_state: prepared.store_server_state,
+            data_dir: req.data_dir.map(Path::to_path_buf),
+            refs: prepared.uploaded.refs.clone(),
+            owned_opts: OwnedWireOptions::from_borrowed(effective_opts),
+        }
+    }
+}
+
+/// Zero-allocation handle that constructs a dialect downgrade [`WireRequest`] on Tokio's blocking
+/// pool only if HTTP error handling actually triggers [`crate::error_policy::should_fallback_wire`].
+pub(super) struct LazyFallbackBuilder<'a, 'o> {
+    req: &'a StreamCompletionRequest<'a, 'o>,
+    prepared: &'a PreparedStream<'a>,
+    effective_opts: &'a StreamRequestOptions<'o>,
+}
+
+impl<'a, 'o> LazyFallbackBuilder<'a, 'o> {
+    pub(super) fn new(
+        req: &'a StreamCompletionRequest<'a, 'o>,
+        prepared: &'a PreparedStream<'a>,
+        effective_opts: &'a StreamRequestOptions<'o>,
+    ) -> Option<Self> {
+        has_legacy_fallback(req.provider.dialect, prepared.base, effective_opts).then_some(Self {
+            req,
+            prepared,
+            effective_opts,
+        })
+    }
+
+    pub(super) async fn build(&self) -> BistreResult<Option<WireRequest>> {
+        let inputs = OwnedWireInputs::from_stream(self.req, self.prepared, self.effective_opts);
+        crate::off_worker::blocking(move || {
+            let opts = inputs.owned_opts.as_options();
+            Ok(build_stream_fallback_request_full(&StreamFallbackInput {
+                dialect: inputs.dialect,
+                base: &inputs.base,
+                model: &inputs.clean_model,
+                system_prompt: &inputs.system_prompt,
+                history: &inputs.history,
+                gen_params: &inputs.gen_params,
+                data_dir: inputs.data_dir.as_deref(),
+                gemini_uris: &inputs.refs,
+                options: &opts,
+            }))
+        })
+        .await
+    }
+}
+
+/// Builds the primary dialect-specific [`WireRequest`] on Tokio's blocking pool (preventing inline
 /// attachment reads/base64 encoding from stalling async workers) and records raw exchanges.
 pub(super) async fn build_and_record_wire(
     req: &StreamCompletionRequest<'_, '_>,
     prepared: &PreparedStream<'_>,
     effective_opts: &StreamRequestOptions<'_>,
 ) -> BistreResult<WireRequest> {
-    let dialect = req.provider.dialect;
-    let base = prepared.base.to_owned();
-    let clean_model = prepared.clean_model.to_owned();
-    let system_prompt = req.system_prompt.to_owned();
-    let history = req.history.to_vec();
-    let gen_params = req.gen_params.clone();
-    let store_server_state = prepared.store_server_state;
-    let data_dir = req.data_dir.map(Path::to_path_buf);
-    let refs = prepared.uploaded.refs.clone();
-    let owned_opts = OwnedWireOptions::from_borrowed(effective_opts);
+    let inputs = OwnedWireInputs::from_stream(req, prepared, effective_opts);
 
     let wire = crate::off_worker::blocking(move || {
-        let opts = owned_opts.as_options();
+        let opts = inputs.owned_opts.as_options();
         Ok(build_stream_request_full(
-            dialect,
-            &base,
-            &clean_model,
-            &system_prompt,
-            &history,
-            gen_params,
-            store_server_state,
-            data_dir.as_deref(),
-            &refs,
+            inputs.dialect,
+            &inputs.base,
+            &inputs.clean_model,
+            &inputs.system_prompt,
+            &inputs.history,
+            inputs.gen_params,
+            inputs.store_server_state,
+            inputs.data_dir.as_deref(),
+            &inputs.refs,
             &opts,
         ))
     })

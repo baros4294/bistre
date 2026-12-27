@@ -1,7 +1,8 @@
-//! Unit tests for `request_body` (split out to keep `request_body.rs` <= 1,000 lines).
+//! Unit tests for `request_body` (split out from `request_body/`).
 
 use super::*;
-use bistre_protocol::ServiceTier;
+use crate::registry::Modality;
+use bistre_protocol::{ReasoningEffort, ServiceTier};
 
 fn at<'a>(v: &'a Value, ptr: &str) -> &'a Value {
     v.pointer(ptr).unwrap_or(&Value::Null)
@@ -129,19 +130,21 @@ fn anthropic_off_omits_thinking_and_active_thinking_omits_sampling() {
 #[test]
 fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
     let history = crate::test_support::user_turn("hi");
-    let req = build_stream_request(
+    let xhigh_params = GenerationParams {
+        reasoning_effort: ReasoningEffort::ExtraHigh,
+        ..GenerationParams::default()
+    };
+    let gc = build_stream_fallback_request(
         ProviderDialect::GoogleGemini,
         "https://generativelanguage.googleapis.com",
         "m",
         "",
         &history,
-        GenerationParams {
-            reasoning_effort: ReasoningEffort::ExtraHigh,
-            ..GenerationParams::default()
-        },
+        &xhigh_params,
         false,
-    );
-    let gc = req.fallback.and_then(|f| f.body).unwrap_or(Value::Null);
+    )
+    .and_then(|f| f.body)
+    .unwrap_or(Value::Null);
     assert_eq!(
         at(&gc, "/generationConfig/thinkingConfig/thinkingLevel"),
         "XHIGH"
@@ -177,7 +180,7 @@ fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
         "m",
         "",
         &history,
-        budget_params,
+        budget_params.clone(),
         false,
     );
     let gem_primary = gem_budget.body.unwrap_or(Value::Null);
@@ -190,10 +193,17 @@ fn gemini_and_anthropic_support_custom_thinking_levels_and_numeric_budgets() {
             .pointer("/generation_config/thinking_level")
             .is_none()
     );
-    let gem_gc = gem_budget
-        .fallback
-        .and_then(|f| f.body)
-        .unwrap_or(Value::Null);
+    let gem_gc = build_stream_fallback_request(
+        ProviderDialect::GoogleGemini,
+        "https://generativelanguage.googleapis.com",
+        "m",
+        "",
+        &history,
+        &budget_params,
+        false,
+    )
+    .and_then(|f| f.body)
+    .unwrap_or(Value::Null);
     assert_eq!(
         at(&gem_gc, "/generationConfig/thinkingConfig/thinkingBudget"),
         20_000
@@ -463,16 +473,17 @@ fn reasoning_effort_reaches_each_dialect_in_its_own_wire_field() {
     assert_eq!(at(&anthropic, "/thinking/type"), "adaptive");
     assert_eq!(at(&anthropic, "/output_config/effort"), "xhigh");
 
+    let max_params = GenerationParams {
+        reasoning_effort: ReasoningEffort::Max,
+        ..GenerationParams::default()
+    };
     let gemini = build_stream_request(
         ProviderDialect::GoogleGemini,
         "https://x",
         "m",
         "",
         &history,
-        GenerationParams {
-            reasoning_effort: ReasoningEffort::Max,
-            ..GenerationParams::default()
-        },
+        max_params.clone(),
         false,
     );
     let primary = gemini.body.clone().unwrap_or(Value::Null);
@@ -481,7 +492,17 @@ fn reasoning_effort_reaches_each_dialect_in_its_own_wire_field() {
         at(&primary, "/generation_config/thinking_summaries"),
         "auto"
     );
-    let fallback = gemini.fallback.and_then(|f| f.body).unwrap_or(Value::Null);
+    let fallback = build_stream_fallback_request(
+        ProviderDialect::GoogleGemini,
+        "https://x",
+        "m",
+        "",
+        &history,
+        &max_params,
+        false,
+    )
+    .and_then(|f| f.body)
+    .unwrap_or(Value::Null);
     assert_eq!(
         at(&fallback, "/generationConfig/thinkingConfig/thinkingLevel"),
         "MAX"
@@ -602,23 +623,37 @@ fn prompt_caching_openrouter_sticky_session_utility_optout_and_gemini_headers() 
         service_tier: ServiceTier::Priority,
         ..StreamRequestOptions::default()
     };
+    let gem_empty = HashMap::<String, String>::new();
+    let gem_params = GenerationParams::default();
     let gem = build_stream_request_full(
         ProviderDialect::GoogleGemini,
         "https://generativelanguage.googleapis.com",
         "m",
         "sys",
         &history,
-        GenerationParams::default(),
+        gem_params.clone(),
         false,
         None,
-        &HashMap::<String, String>::new(),
+        &gem_empty,
         &gem_opts,
     );
     assert_eq!(
         header_str(&gem.headers, "Api-Revision"),
         resolved_gemini_api_revision()
     );
-    let gc_body = gem.fallback.and_then(|f| f.body).unwrap_or(Value::Null);
+    let gc_body = build_stream_fallback_request_full(&StreamFallbackInput {
+        dialect: ProviderDialect::GoogleGemini,
+        base: "https://generativelanguage.googleapis.com",
+        model: "m",
+        system_prompt: "sys",
+        history: &history,
+        gen_params: &gem_params,
+        data_dir: None,
+        gemini_uris: &gem_empty,
+        options: &gem_opts,
+    })
+    .and_then(|f| f.body)
+    .unwrap_or(Value::Null);
     assert_eq!(gc_body.get("serviceTier"), Some(&json!("priority")));
     assert!(gc_body.get("service_tier").is_none());
 }
@@ -755,4 +790,84 @@ fn gemini_step_start_openai_cache_write_usage_and_break_even_math() {
     assert_eq!(usage.cached_input_tokens, 4_000);
     assert_eq!(usage.cache_creation_input_tokens, 7_000);
     assert_eq!(usage.cache_creation_1h_input_tokens, 4_000);
+}
+
+#[test]
+fn lazy_fallback_eligibility_matches_dialect_base_and_options() {
+    let history = crate::test_support::user_turn("hi");
+    let params = GenerationParams::default();
+    let empty = HashMap::<String, String>::new();
+    let default_opts = StreamRequestOptions::default();
+    let disabled_opts = StreamRequestOptions {
+        disable_legacy_fallback: true,
+        ..StreamRequestOptions::default()
+    };
+    let cached_opts = StreamRequestOptions {
+        gemini_cached_content: Some("cachedContents/abc"),
+        ..StreamRequestOptions::default()
+    };
+
+    assert!(has_legacy_fallback(
+        ProviderDialect::GoogleGemini,
+        "https://generativelanguage.googleapis.com",
+        &default_opts,
+    ));
+    assert!(!has_legacy_fallback(
+        ProviderDialect::GoogleGemini,
+        "https://generativelanguage.googleapis.com",
+        &disabled_opts,
+    ));
+    assert!(!has_legacy_fallback(
+        ProviderDialect::GoogleGemini,
+        "https://generativelanguage.googleapis.com",
+        &cached_opts,
+    ));
+    assert!(has_legacy_fallback(
+        ProviderDialect::OpenAi,
+        "https://gateway.example/v1",
+        &default_opts,
+    ));
+    assert!(!has_legacy_fallback(
+        ProviderDialect::OpenAi,
+        "https://api.openai.com/v1",
+        &default_opts,
+    ));
+    assert!(!has_legacy_fallback(
+        ProviderDialect::Anthropic,
+        "https://api.anthropic.com/v1",
+        &default_opts,
+    ));
+    assert!(!has_legacy_fallback(
+        ProviderDialect::CustomOpenAi,
+        "https://gateway.example/v1",
+        &default_opts,
+    ));
+
+    let oai_fb = build_stream_fallback_request_full(&StreamFallbackInput {
+        dialect: ProviderDialect::OpenAi,
+        base: "https://gateway.example/v1",
+        model: "m",
+        system_prompt: "",
+        history: &history,
+        gen_params: &params,
+        data_dir: None,
+        gemini_uris: &empty,
+        options: &default_opts,
+    });
+    assert!(oai_fb.as_ref().is_some_and(|w| {
+        w.dialect == ProviderDialect::CustomOpenAi
+            && w.url == "https://gateway.example/v1/chat/completions"
+    }));
+    let official_fb = build_stream_fallback_request_full(&StreamFallbackInput {
+        dialect: ProviderDialect::OpenAi,
+        base: "https://api.openai.com/v1",
+        model: "m",
+        system_prompt: "",
+        history: &history,
+        gen_params: &params,
+        data_dir: None,
+        gemini_uris: &empty,
+        options: &default_opts,
+    });
+    assert!(official_fb.is_none());
 }

@@ -14,7 +14,7 @@ use bistre_protocol::{
 use super::dispatch::{DispatchContext, DispatchFailure, dispatch_with_context};
 use super::lifecycle::{AtomicStopSignal, until_cancelled};
 use super::transport::{StreamCallbacks, read_sse_stream};
-use super::wire_prep::{build_and_record_wire, prepare_attachment_metadata};
+use super::wire_prep::{LazyFallbackBuilder, build_and_record_wire, prepare_attachment_metadata};
 use crate::attachment_upload::{DurablePreuploadCtx, UploadedAttachmentRefs};
 use crate::credentials::KeyRing;
 use crate::http_clients::{HttpClient, HttpResponse};
@@ -281,6 +281,9 @@ async fn dispatch_stream_with_chain_fallback(
     let mut wire_to_send = build_and_record_wire(req, prepared, effective_opts).await?;
     let mut allow_heal = !is_chained;
     let dispatched = loop {
+        let fallback_builder = allow_heal
+            .then(|| LazyFallbackBuilder::new(req, prepared, effective_opts))
+            .flatten();
         let mut ctx = DispatchContext {
             client: req.client,
             keys: request_keys,
@@ -290,6 +293,7 @@ async fn dispatch_stream_with_chain_fallback(
             allow_heal_and_fallback: allow_heal,
             extracted_files: &prepared.extracted_files,
             started_at_out: &mut state.started_at,
+            fallback_builder,
         };
         let attempt = tokio::select! {
             biased;

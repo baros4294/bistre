@@ -374,17 +374,26 @@ fn replay_never_carries_reasoning_signatures_or_provider_metadata() {
         ProviderDialect::Anthropic,
         ProviderDialect::CustomOpenAi,
     ] {
+        let params = GenerationParams::default();
         let wire = build_stream_request(
             dialect,
             "https://example.invalid/v1",
             "m",
             "",
             &history,
-            GenerationParams::default(),
+            params.clone(),
             false,
         );
         let mut bodies = vec![wire.body.map_or_else(String::new, |b| b.to_string())];
-        if let Some(fallback) = wire.fallback {
+        if let Some(fallback) = build_stream_fallback_request(
+            dialect,
+            "https://example.invalid/v1",
+            "m",
+            "",
+            &history,
+            &params,
+            false,
+        ) {
             bodies.push(fallback.body.map_or_else(String::new, |b| b.to_string()));
         }
         for body in bodies {
@@ -612,23 +621,36 @@ fn gemini_base_with_version_never_doubles_the_path() {
         "https://generativelanguage.googleapis.com/v1beta",
         "https://generativelanguage.googleapis.com/v1beta/",
     ] {
+        let empty = HashMap::<String, String>::new();
+        let params = GenerationParams::default();
         let wire = build_stream_request_full(
             ProviderDialect::GoogleGemini,
             base,
             "gemini-x",
             "",
             &history,
-            GenerationParams::default(),
+            params.clone(),
             false,
             None,
-            &HashMap::<String, String>::new(),
+            &empty,
             &opts,
         );
         assert_eq!(
             wire.url, "https://generativelanguage.googleapis.com/v1beta/interactions",
             "{base}"
         );
-        let fallback = wire.fallback.map_or_else(String::new, |f| f.url);
+        let fallback = build_stream_fallback_request_full(&StreamFallbackInput {
+            dialect: ProviderDialect::GoogleGemini,
+            base,
+            model: "gemini-x",
+            system_prompt: "",
+            history: &history,
+            gen_params: &params,
+            data_dir: None,
+            gemini_uris: &empty,
+            options: &opts,
+        })
+        .map_or_else(String::new, |f| f.url);
         assert_eq!(
             fallback,
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-x:streamGenerateContent?alt=sse",

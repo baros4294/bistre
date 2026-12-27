@@ -31,9 +31,12 @@ use crate::http_clients::HttpClient;
 use crate::registry::ModelRates;
 
 pub(crate) use crate::privacy_policy::{AuthMode, StreamRequestOptions, WireRequest};
-#[cfg(test)]
-pub(crate) use crate::request_body::build_stream_request;
 pub(crate) use crate::request_body::build_stream_request_full;
+#[cfg(test)]
+pub(crate) use crate::request_body::{
+    StreamFallbackInput, build_stream_fallback_request, build_stream_fallback_request_full,
+    build_stream_request,
+};
 pub(crate) use crate::tps_metrics::insert_stream_usage_meta;
 #[cfg(test)]
 pub(crate) use crate::wire_parse::parse_models_payload;
