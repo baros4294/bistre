@@ -54,8 +54,8 @@ class TestPruneCaches(unittest.TestCase):
 
     def test_key_prefix_strips_lock_hashes(self) -> None:
         self.assertEqual(
-            prune_caches.key_prefix("v0-rust-rust-fortress-v4-ubuntu-24.04-deadbeef-12345678"),
-            "v0-rust-rust-fortress-v4-ubuntu-24.04",
+            prune_caches.key_prefix("v0-rust-rust-fortress-v5-ubuntu-24.04-deadbeef-12345678"),
+            "v0-rust-rust-fortress-v5-ubuntu-24.04",
         )
         self.assertEqual(
             prune_caches.key_prefix(
@@ -74,13 +74,13 @@ class TestPruneCaches(unittest.TestCase):
         caches = [
             make_cache(
                 10,
-                "v0-rust-rust-fortress-v4-ubuntu-24.04-11111111-22222222",
+                "v0-rust-rust-fortress-v5-ubuntu-24.04-11111111-22222222",
                 900 * MIB,
                 created_at="2026-12-23T00:00:00Z",
             ),
             make_cache(
                 11,
-                "v0-rust-rust-fortress-v4-ubuntu-24.04-33333333-44444444",
+                "v0-rust-rust-fortress-v5-ubuntu-24.04-33333333-44444444",
                 920 * MIB,
                 created_at="2026-12-25T00:00:00Z",
             ),
@@ -136,7 +136,7 @@ class TestPruneCaches(unittest.TestCase):
             ),
             make_cache(
                 6,
-                "v0-rust-rust-fortress-v4-ubuntu-24.04-cccccccc-dddddddd",
+                "v0-rust-rust-fortress-v5-ubuntu-24.04-cccccccc-dddddddd",
                 2000 * MIB,
                 last_accessed_at="2026-12-25T00:00:00Z",
             ),
@@ -205,13 +205,13 @@ class TestPruneCaches(unittest.TestCase):
             [
                 make_cache(
                     21,
-                    "v0-rust-rust-fortress-v4-ubuntu-24.04-11111111-22222222",
+                    "v0-rust-rust-fortress-v5-ubuntu-24.04-11111111-22222222",
                     100 * MIB,
                     created_at="2026-12-24T00:00:00Z",
                 ),
                 make_cache(
                     22,
-                    "v0-rust-rust-fortress-v4-ubuntu-24.04-33333333-44444444",
+                    "v0-rust-rust-fortress-v5-ubuntu-24.04-33333333-44444444",
                     100 * MIB,
                     created_at="2026-12-25T00:00:00Z",
                 ),
@@ -243,7 +243,7 @@ class TestPruneCaches(unittest.TestCase):
     def test_load_active_prefixes_derives_workflow_allowlist(self) -> None:
         prefixes = prune_caches.load_active_prefixes()
         for expected in (
-            "v0-rust-rust-fortress-v4-",
+            "v0-rust-rust-fortress-v5-",
             "v0-rust-rust-lint-linux-v1-ubuntu-24.04",
             "v0-rust-rust-lint-win-cross-v1-ubuntu-24.04",
             "v0-rust-rust-lint-android-v1-ubuntu-24.04",
@@ -313,6 +313,11 @@ class TestPruneCaches(unittest.TestCase):
         )
         self.assertFalse(
             prune_caches.is_active_key(
+                "v0-rust-rust-fortress-v4-ubuntu-24.04-aaaaaaaa-bbbbbbbb", prefixes
+            )
+        )
+        self.assertFalse(
+            prune_caches.is_active_key(
                 "v0-rust-flutter-desktop-v5-windows-2025-cccccccc-dddddddd", prefixes
             )
         )
@@ -321,7 +326,7 @@ class TestPruneCaches(unittest.TestCase):
         caches = [
             make_cache(
                 101,
-                "v0-rust-rust-fortress-v4-windows-2025-11111111-22222222",
+                "v0-rust-rust-fortress-v5-windows-2025-11111111-22222222",
                 800 * MIB,
                 created_at="2026-12-20T00:00:00Z",
             ),
@@ -359,13 +364,13 @@ class TestPruneCaches(unittest.TestCase):
         caches = [
             make_cache(
                 201,
-                "v0-rust-rust-fortress-v4-ubuntu-24.04-11111111-22222222",
+                "v0-rust-rust-fortress-v5-ubuntu-24.04-11111111-22222222",
                 700 * MIB,
                 ref="refs/heads/main",
             ),
             make_cache(
                 202,
-                "v0-rust-rust-fortress-v4-ubuntu-24.04-33333333-44444444",
+                "v0-rust-rust-fortress-v5-ubuntu-24.04-33333333-44444444",
                 30 * MIB,
                 ref="refs/pull/442/merge",
             ),
@@ -404,7 +409,7 @@ class TestPruneCaches(unittest.TestCase):
             ),
             make_cache(
                 304,
-                "v0-rust-rust-fortress-v4-windows-2025-33333333-44444444",
+                "v0-rust-rust-fortress-v5-windows-2025-33333333-44444444",
                 1900 * MIB,
                 last_accessed_at="2026-12-25T00:00:00Z",
             ),
