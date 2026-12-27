@@ -254,6 +254,9 @@ class FolioController extends FolioControllerBase
   int? get activeChatSpendLimitMicros => threadStore.activeChatSpendLimitMicros;
   Map<String, String> get toolPermissions => threadStore.toolPermissions;
   ComposerAttachment? get previewingAttachment => media.previewingAttachment;
+  List<ComposerAttachment> get previewingAttachments =>
+      media.previewingAttachments;
+  int get previewingAttachmentIndex => media.previewingAttachmentIndex;
   EngineNode? get inspectingTurnNode => media.inspectingTurnNode;
   String? get highlightedSettingKey => prefs.highlightedSettingKey;
   bool get sidebarOpen => prefs.sidebarOpen;

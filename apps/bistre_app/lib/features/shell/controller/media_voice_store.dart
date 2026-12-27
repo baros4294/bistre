@@ -38,6 +38,8 @@ class MediaVoiceStore extends ChangeNotifier {
       <String, List<ComposerAttachment>>{};
   int attachmentSeq = 0;
   ComposerAttachment? playingAttachment, previewingAttachment;
+  List<ComposerAttachment> previewingAttachments = const [];
+  int previewingAttachmentIndex = 0;
   EngineNode? inspectingTurnNode;
 
   static String _keyOf(String? threadId) =>

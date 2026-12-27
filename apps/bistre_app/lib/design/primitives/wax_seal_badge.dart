@@ -67,43 +67,49 @@ class _SealGlyphPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (!size.width.isFinite || !size.height.isFinite) return;
-    final paint = Paint()
+    if (!size.isFinite || size.isEmpty) return;
+    final s = size.shortestSide;
+    final fill = Paint()
       ..color = color
       ..style = PaintingStyle.fill;
+    final roundStroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = (s * 0.14).clamp(1.0, 1.8)
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
     final center = Offset(size.width / 2, size.height / 2);
     switch (status) {
       case WaxSealStatus.ok:
-        canvas.drawCircle(center, size.width * 0.42, paint);
+        canvas.drawCircle(center, s * 0.40, fill);
       case WaxSealStatus.warn:
-        canvas.drawPath(
-          Path()
-            ..moveTo(size.width / 2, 0)
-            ..lineTo(size.width, size.height)
-            ..lineTo(0, size.height)
-            ..close(),
-          paint,
-        );
+        final tri = Path()
+          ..moveTo(center.dx, s * 0.14)
+          ..lineTo(s * 0.88, s * 0.85)
+          ..lineTo(s * 0.12, s * 0.85)
+          ..close();
+        canvas
+          ..drawPath(tri, fill)
+          ..drawPath(tri, roundStroke);
       case WaxSealStatus.error:
-        canvas.drawRect(
-          Rect.fromCenter(
-            center: center,
-            width: size.width * 0.78,
-            height: size.height * 0.78,
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(center: center, width: s * 0.72, height: s * 0.72),
+            Radius.circular(s * 0.18),
           ),
-          paint,
+          fill,
         );
       case WaxSealStatus.neutral:
-        final r = size.width * 0.38;
-        canvas.drawPath(
-          Path()
-            ..moveTo(center.dx, center.dy - r)
-            ..lineTo(center.dx + r, center.dy)
-            ..lineTo(center.dx, center.dy + r)
-            ..lineTo(center.dx - r, center.dy)
-            ..close(),
-          paint,
-        );
+        final r = s * 0.36;
+        final diamond = Path()
+          ..moveTo(center.dx, center.dy - r)
+          ..lineTo(center.dx + r, center.dy)
+          ..lineTo(center.dx, center.dy + r)
+          ..lineTo(center.dx - r, center.dy)
+          ..close();
+        canvas
+          ..drawPath(diamond, fill)
+          ..drawPath(diamond, roundStroke);
     }
   }
 
