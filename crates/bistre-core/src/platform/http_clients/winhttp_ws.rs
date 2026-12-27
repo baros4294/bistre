@@ -13,7 +13,7 @@ use super::winhttp_ffi::{
     WINHTTP_WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE, WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE,
     WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE, WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE,
     WINHTTP_WS_UTF8_MESSAGE, WinHttpHandle, add_request_headers, complete_ws_upgrade, connect,
-    open_request, open_session, prepare_ws_upgrade, query_status_code, send_and_receive,
+    open_request, open_sync_session, prepare_ws_upgrade, query_status_code, send_and_receive_sync,
     ws_close_normal, ws_receive, ws_send_utf8,
 };
 
@@ -80,7 +80,7 @@ fn connect_winhttp_ws_blocking(
     headers: &[(String, String)],
     timeout: Duration,
 ) -> BistreResult<WinHttpWsSession> {
-    let session = open_session(super::USER_AGENT)
+    let session = open_sync_session(super::USER_AGENT)
         .map_err(|_| crate::tool_spill::err_internal("live_tls_config"))?;
     let conn =
         connect(&session, host, port).map_err(|_| crate::tool_spill::err_provider("live_tcp"))?;
@@ -109,8 +109,7 @@ fn upgrade_ws_request(
         hdrs.push_str("\r\n");
     }
     add_request_headers(request, &hdrs).map_err(|_| crate::tool_spill::err_provider("live_tls"))?;
-    send_and_receive(request, &[], false)
-        .map_err(|_| crate::tool_spill::err_provider("live_tls"))?;
+    send_and_receive_sync(request).map_err(|_| crate::tool_spill::err_provider("live_tls"))?;
     let status =
         query_status_code(request).map_err(|_| crate::tool_spill::err_provider("live_tls"))?;
     if status != 101 {

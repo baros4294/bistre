@@ -1,21 +1,19 @@
 //! Audited Windows `WinHTTP` FFI shim providing safe RAII handles and validated C API wrappers.
 
 use std::ffi::c_void;
-use std::net::IpAddr;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::Networking::WinHttp::{
     WINHTTP_ACCESS_TYPE_NAMED_PROXY, WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_ADDREQ_FLAG_ADD,
-    WINHTTP_CALLBACK_STATUS_CONNECTED_TO_SERVER, WINHTTP_DISABLE_REDIRECTS, WINHTTP_FLAG_SECURE,
+    WINHTTP_DISABLE_REDIRECTS, WINHTTP_FLAG_ASYNC, WINHTTP_FLAG_SECURE,
     WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_OPTION_PROXY, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET,
     WINHTTP_PROXY_INFO, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_RAW_HEADERS_CRLF,
     WINHTTP_QUERY_STATUS_CODE, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
     WinHttpAddRequestHeaders, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest,
-    WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
-    WinHttpSetOption, WinHttpSetStatusCallback, WinHttpSetTimeouts, WinHttpWebSocketClose,
-    WinHttpWebSocketCompleteUpgrade, WinHttpWebSocketReceive, WinHttpWebSocketSend,
+    WinHttpQueryHeaders, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption,
+    WinHttpSetTimeouts, WinHttpWebSocketClose, WinHttpWebSocketCompleteUpgrade,
+    WinHttpWebSocketReceive, WinHttpWebSocketSend,
 };
 pub(super) use windows_sys::Win32::Networking::WinHttp::{
     WINHTTP_WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE, WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE,
@@ -55,6 +53,10 @@ impl WinHttpHandle {
         }
         Ok(Self(raw))
     }
+
+    pub(super) fn into_raw(mut self) -> *mut c_void {
+        std::mem::replace(&mut self.0, ptr::null_mut())
+    }
 }
 
 impl Drop for WinHttpHandle {
@@ -73,17 +75,20 @@ impl Drop for WinHttpHandle {
     }
 }
 
+pub(super) fn error_from_win32(context: &str, code: u32) -> HttpError {
+    if code == ERROR_WINHTTP_TIMEOUT {
+        return HttpError::timeout("winhttp_timeout");
+    }
+    HttpError::msg(format!("{context}:{code}"))
+}
+
 #[expect(
     unsafe_code,
     reason = "GetLastError reads the thread-local Win32 error code."
 )]
 pub(super) fn winhttp_last_error(context: &str) -> HttpError {
     // SAFETY: `GetLastError` has no preconditions.
-    let code = unsafe { GetLastError() };
-    if code == ERROR_WINHTTP_TIMEOUT {
-        return HttpError::timeout("winhttp_timeout");
-    }
-    HttpError::msg(format!("{context}:{code}"))
+    error_from_win32(context, unsafe { GetLastError() })
 }
 
 #[expect(
@@ -94,7 +99,7 @@ pub(super) fn winhttp_last_error(context: &str) -> HttpError {
     unsafe_code,
     reason = "WinHttpOpen creates the OS-native WinHTTP session handle."
 )]
-pub(super) fn open_session(user_agent: &str) -> Result<WinHttpHandle, HttpError> {
+fn open_session_with_flags(user_agent: &str, flags: u32) -> Result<WinHttpHandle, HttpError> {
     let ua = to_wide(user_agent);
     // SAFETY: `ua` is NUL-terminated UTF-16; null proxy strings are valid with NO_PROXY.
     let raw = unsafe {
@@ -103,10 +108,18 @@ pub(super) fn open_session(user_agent: &str) -> Result<WinHttpHandle, HttpError>
             WINHTTP_ACCESS_TYPE_NO_PROXY,
             ptr::null(),
             ptr::null(),
-            0,
+            flags,
         )
     };
     WinHttpHandle::from_raw(raw)
+}
+
+pub(super) fn open_sync_session(user_agent: &str) -> Result<WinHttpHandle, HttpError> {
+    open_session_with_flags(user_agent, 0)
+}
+
+pub(super) fn open_async_session(user_agent: &str) -> Result<WinHttpHandle, HttpError> {
+    open_session_with_flags(user_agent, WINHTTP_FLAG_ASYNC)
 }
 
 #[expect(
@@ -216,140 +229,17 @@ pub(super) fn add_request_headers(
     Ok(())
 }
 
-struct SsrfCallbackCtx {
-    require_public_ip: bool,
-    blocked: AtomicBool,
-}
-
-#[expect(
-    unsafe_code,
-    reason = "WinHTTP status callback inspects connected peer IP before transmitting request bytes."
-)]
-unsafe extern "system" fn ssrf_status_callback(
-    handle: *mut c_void,
-    dw_context: usize,
-    dw_internet_status: u32,
-    lpv_status_information: *mut c_void,
-    dw_status_information_length: u32,
-) {
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        if dw_internet_status != WINHTTP_CALLBACK_STATUS_CONNECTED_TO_SERVER || dw_context == 0 {
-            return;
-        }
-        // SAFETY: `dw_context` points to `SsrfCallbackCtx` alive for the request lifetime.
-        let ctx = unsafe { &*(dw_context as *const SsrfCallbackCtx) };
-        if !ctx.require_public_ip {
-            return;
-        }
-        let ip_ok = if lpv_status_information.is_null() || dw_status_information_length == 0 {
-            false
-        } else {
-            let len = usize::try_from(dw_status_information_length).unwrap_or(0);
-            // SAFETY: WinHTTP passes a UTF-16 IP string of `dw_status_information_length` units.
-            let wide =
-                unsafe { std::slice::from_raw_parts(lpv_status_information.cast::<u16>(), len) };
-            let trimmed = wide.split(|&c| c == 0).next().unwrap_or(&[]);
-            let ip_str = String::from_utf16_lossy(trimmed);
-            ip_str
-                .trim()
-                .trim_matches(['[', ']'])
-                .parse::<IpAddr>()
-                .is_ok_and(crate::ssrf::is_public_ip)
-        };
-        if !ip_ok {
-            ctx.blocked.store(true, Ordering::SeqCst);
-            // SAFETY: Closing the handle fail-closed aborts transmission before request bytes are sent.
-            unsafe {
-                WinHttpCloseHandle(handle);
-            }
-        }
-    }));
-    if outcome.is_err() {
-        tracing::error!("panic in WinHTTP SSRF status callback");
-    }
-}
-
-#[expect(
-    unsafe_code,
-    reason = "Executes WinHttpSendRequest and WinHttpReceiveResponse with SSRF status callback."
-)]
-pub(super) fn send_and_receive(
-    request: &WinHttpHandle,
-    body: &[u8],
-    require_public_ip: bool,
-) -> Result<(), HttpError> {
-    let ssrf_ctx = Box::new(SsrfCallbackCtx {
-        require_public_ip,
-        blocked: AtomicBool::new(false),
-    });
-    if require_public_ip {
-        // SAFETY: `ssrf_ctx` stays alive until callback is cleared below.
-        unsafe {
-            WinHttpSetStatusCallback(
-                request.0,
-                Some(ssrf_status_callback),
-                WINHTTP_CALLBACK_STATUS_CONNECTED_TO_SERVER,
-                0,
-            );
-        }
-    }
-    let body_ptr = if body.is_empty() {
-        ptr::null()
-    } else {
-        body.as_ptr().cast::<c_void>()
-    };
-    let body_len = u32::try_from(body.len()).map_err(|_| HttpError::msg("body_too_large"))?;
-    let ctx_addr = if require_public_ip {
-        (&raw const *ssrf_ctx) as usize
-    } else {
-        0
-    };
-    // SAFETY: `request.0` and `body_ptr` (for `body_len` bytes) are valid for the synchronous call.
-    let sent = unsafe {
-        WinHttpSendRequest(
-            request.0,
-            ptr::null(),
-            0,
-            body_ptr.cast_mut(),
-            body_len,
-            body_len,
-            ctx_addr,
-        )
-    };
-    if ssrf_ctx.blocked.load(Ordering::SeqCst) {
-        return Err(HttpError::msg("ssrf_non_public_peer_blocked"));
-    }
-    if sent == 0 {
-        return Err(winhttp_last_error("winhttp_send_failed"));
-    }
-    // SAFETY: `request.0` completed `WinHttpSendRequest`.
-    let recv_ok = unsafe { WinHttpReceiveResponse(request.0, ptr::null_mut()) };
-    if require_public_ip {
-        // SAFETY: Clear callback before `ssrf_ctx` drops.
-        unsafe {
-            WinHttpSetStatusCallback(request.0, None, 0, 0);
-        }
-    }
-    if ssrf_ctx.blocked.load(Ordering::SeqCst) {
-        return Err(HttpError::msg("ssrf_non_public_peer_blocked"));
-    }
-    if recv_ok == 0 {
-        return Err(winhttp_last_error("winhttp_receive_failed"));
-    }
-    Ok(())
-}
-
 #[expect(
     unsafe_code,
     reason = "Queries the numeric HTTP status code from a received WinHTTP response."
 )]
-pub(super) fn query_status_code(request: &WinHttpHandle) -> Result<u16, HttpError> {
+pub(super) fn query_status_code_raw(raw_handle: *mut c_void) -> Result<u16, HttpError> {
     let mut code: u32 = 0;
     let mut size: u32 = u32::try_from(size_of::<u32>()).unwrap_or(4);
     // SAFETY: `code` is a valid u32 buffer matching `size`.
     let ok = unsafe {
         WinHttpQueryHeaders(
-            request.0,
+            raw_handle,
             WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
             ptr::null(),
             (&raw mut code).cast(),
@@ -363,16 +253,20 @@ pub(super) fn query_status_code(request: &WinHttpHandle) -> Result<u16, HttpErro
     u16::try_from(code).map_err(|_| HttpError::msg("invalid_status_code"))
 }
 
+pub(super) fn query_status_code(request: &WinHttpHandle) -> Result<u16, HttpError> {
+    query_status_code_raw(request.0)
+}
+
 #[expect(
     unsafe_code,
     reason = "Queries raw CRLF response headers from a received WinHTTP response."
 )]
-pub(super) fn query_raw_headers(request: &WinHttpHandle) -> Result<String, HttpError> {
+pub(super) fn query_raw_headers_raw(raw_handle: *mut c_void) -> Result<String, HttpError> {
     let mut byte_len: u32 = 0;
     // SAFETY: First call with null buffer queries required byte length.
     unsafe {
         WinHttpQueryHeaders(
-            request.0,
+            raw_handle,
             WINHTTP_QUERY_RAW_HEADERS_CRLF,
             ptr::null(),
             ptr::null_mut(),
@@ -384,7 +278,7 @@ pub(super) fn query_raw_headers(request: &WinHttpHandle) -> Result<String, HttpE
     // SAFETY: `buf` has space for `byte_len` bytes.
     let ok = unsafe {
         WinHttpQueryHeaders(
-            request.0,
+            raw_handle,
             WINHTTP_QUERY_RAW_HEADERS_CRLF,
             ptr::null(),
             buf.as_mut_ptr().cast(),
@@ -401,17 +295,20 @@ pub(super) fn query_raw_headers(request: &WinHttpHandle) -> Result<String, HttpE
 
 #[expect(
     unsafe_code,
-    reason = "Reads response body chunks via WinHttpReadData into a bounded buffer."
+    reason = "Synchronous WinHttpSendRequest and WinHttpReceiveResponse for WebSocket upgrade."
 )]
-pub(super) fn read_data(request: &WinHttpHandle, buf: &mut [u8]) -> Result<usize, HttpError> {
-    let mut read: u32 = 0;
-    let cap = u32::try_from(buf.len()).unwrap_or(16_384);
-    // SAFETY: `buf` is writable for `cap` bytes and `request.0` is valid.
-    let ok = unsafe { WinHttpReadData(request.0, buf.as_mut_ptr().cast(), cap, &raw mut read) };
-    if ok == 0 {
-        return Err(winhttp_last_error("winhttp_read_failed"));
+pub(super) fn send_and_receive_sync(request: &WinHttpHandle) -> Result<(), HttpError> {
+    // SAFETY: `request.0` is a valid synchronous WinHTTP request handle.
+    let sent = unsafe { WinHttpSendRequest(request.0, ptr::null(), 0, ptr::null_mut(), 0, 0, 0) };
+    if sent == 0 {
+        return Err(winhttp_last_error("winhttp_send_failed"));
     }
-    Ok(usize::try_from(read).unwrap_or(0).min(buf.len()))
+    // SAFETY: `request.0` completed `WinHttpSendRequest`.
+    let recv_ok = unsafe { WinHttpReceiveResponse(request.0, ptr::null_mut()) };
+    if recv_ok == 0 {
+        return Err(winhttp_last_error("winhttp_receive_failed"));
+    }
+    Ok(())
 }
 
 #[expect(

@@ -86,6 +86,38 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("rust-linux", main_plan["selected_jobs"])
         self.assertIn("rust-windows", main_plan["selected_jobs"])
 
+    def test_plan_single_pr_windows_rust_files_run_rust_windows(self) -> None:
+        win_paths = (
+            "crates/bistre-core/src/platform/http_clients/transport_windows.rs",
+            "crates/bistre-core/src/platform/http_clients/winhttp_ffi.rs",
+            "crates/bistre-core/src/platform/http_clients/winhttp_ws.rs",
+            "crates/bistre-core/src/platform/process_win32.rs",
+            "crates/bistre-crypto/src/windows_child_win32.rs",
+            "crates/bistre-core/src/platform/windows/mod.rs",
+        )
+        for path in win_paths:
+            pr_plan = ci_planner.plan_single_pr([path], NO_FLAGS)
+            self.assertIn("rust-windows", pr_plan["selected_jobs"], f"Expected rust-windows for {path}")
+            self.assertIn("rust-linux", pr_plan["selected_jobs"])
+            outputs = ci_planner.format_outputs(pr_plan)
+            self.assertEqual(outputs["rust_windows"], "true")
+            matrix = json.loads(outputs["rust_test_matrix"])
+            win_shards = [entry["shard"] for entry in matrix if entry["os"] == "windows-2025"]
+            self.assertEqual(win_shards, [1, 2, 3, 4], f"Expected 4 Windows shards for {path}")
+
+        for non_win_path in (
+            "crates/bistre-core/src/tools/rewind.rs",
+            "crates/bistre-core/src/platform/http_clients/transport_linux.rs",
+            "crates/bistre-protocol/src/lib.rs",
+        ):
+            pr_plan = ci_planner.plan_single_pr([non_win_path], NO_FLAGS)
+            self.assertNotIn(
+                "rust-windows",
+                pr_plan["selected_jobs"],
+                f"Did not expect PR rust-windows for {non_win_path}",
+            )
+            self.assertEqual(ci_planner.format_outputs(pr_plan)["rust_windows"], "false")
+
     def test_plan_single_pr_dart_and_android_kotlin(self) -> None:
         dart_plan = ci_planner.plan_single_pr(["apps/bistre_app/lib/main.dart"], NO_FLAGS)
         self.assertEqual(dart_plan["selected_jobs"], ["guard-and-lint", "flutter-test-linux"])
