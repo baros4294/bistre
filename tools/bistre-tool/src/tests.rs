@@ -4732,6 +4732,34 @@ pub fn parse_dom(raw: &str) {
 }
 
 #[test]
+fn catches_hot_path_json_dom_in_cache_media_steering_and_search_modules() {
+    let bad = r"
+use serde_json::Value;
+
+pub fn parse_dom(raw: &str, bytes: &[u8]) {
+    let _a = serde_json::from_str::<Value>(raw);
+    let _b = serde_json::from_slice::<serde_json::Value>(bytes);
+    let _c: Value = serde_json::from_str(raw).unwrap_or_default();
+}
+";
+    for path in [
+        "crates/bistre-core/src/providers/capability_cache.rs",
+        "crates/bistre-core/src/media/attachment_cache.rs",
+        "crates/bistre-core/src/media/attachment_multipart.rs",
+        "crates/bistre-core/src/media/stt_billing/resolution.rs",
+        "crates/bistre-core/src/steering.rs",
+        "crates/bistre-core/src/tools/web_search.rs",
+    ] {
+        let findings = lint_one(path, bad);
+        let hits: Vec<&Finding> = findings
+            .iter()
+            .filter(|f| f.rule == "no-hot-path-json-dom")
+            .collect();
+        assert_eq!(hits.len(), 3, "{path}: expected 3 hits, got: {hits:?}");
+    }
+}
+
+#[test]
 fn strip_inline_cfg_test_preserves_early_decls_and_slices_inline_mod_blocks() {
     let src = concat!(
         "#[cfg(test)]\nmod tests;\n",
