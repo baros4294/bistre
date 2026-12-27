@@ -205,16 +205,102 @@ Widget _buildSteeringItemRow(
   ], spacing: 4);
 }
 
+Widget _composerAccentRailBanner(
+  BistreThemeData theme, {
+  required Key bannerKey,
+  required Key railKey,
+  bool topRounded = true,
+  required Widget child,
+}) {
+  final hairline = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
+  final bg = theme.reducedEffects
+      ? theme.bgElevated
+      : BistreHsv.blendOver(
+          theme.accentBrass.withValues(alpha: theme.isDark ? 0.08 : 0.045),
+          theme.bgElevated,
+        );
+  final content = DecoratedBox(
+    key: bannerKey,
+    decoration: BoxDecoration(
+      color: bg,
+      border: Border(bottom: BorderSide(color: hairline)),
+    ),
+    child: Stack(
+      children: [
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          bottom: 0,
+          width: 2.0,
+          child: IgnorePointer(
+            child: ColoredBox(key: railKey, color: theme.accentBrass),
+          ),
+        ),
+        BistreSpacing.steb(BistreSpacing.s12, 6, 8, 6).pad(child),
+      ],
+    ),
+  );
+  return Padding(
+    padding: EdgeInsetsDirectional.fromSTEB(1, topRounded ? 1 : 0, 1, 0),
+    child: topRounded
+        ? ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
+            child: content,
+          )
+        : content,
+  );
+}
+
+/// Editorial draft-recovery banner shown when a thread restores an unsent draft.
+Widget buildComposerDraftRecoveryBanner(
+  BuildContext context, {
+  required VoidCallback onDiscard,
+}) {
+  final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
+  return _composerAccentRailBanner(
+    t,
+    bannerKey: const Key('composer_draft_recovery_banner'),
+    railKey: const Key('composer_draft_recovery_rail'),
+    child: bistreRow(
+      [
+        const BistreIcon.accent(BistreUiIcon.edit, size: 13),
+        InkText.caption(
+          l.t(L10nKey.composerDraftResumed),
+          color: t.inkPrimary,
+          fontWeight: FontWeight.w500,
+          singleLine: true,
+        ).exp,
+        EngravedButton(
+          key: const Key('composer_draft_discard'),
+          label: l.t(L10nKey.composerDraftDiscard),
+          compact: true,
+          borderless: true,
+          quiet: true,
+          onPressed: onDiscard,
+        ),
+      ],
+      spacing: BistreSpacing.s8,
+      max: true,
+    ),
+  );
+}
+
 Widget buildComposerQuoteBanner(
   BuildContext context, {
   required String quote,
   required VoidCallback onClear,
+  bool topRounded = true,
 }) {
   final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
   final preview = quote.replaceAll(RegExp(r'\s+'), ' ').trim();
-  return _composerBanner(
-    t.bgSurface.withValues(alpha: 0.55),
-    bistreRow(
+  return _composerAccentRailBanner(
+    t,
+    bannerKey: const Key('composer_quote_banner'),
+    railKey: const Key('composer_quote_rail'),
+    topRounded: topRounded,
+    child: bistreRow(
       [
         const BistreIcon.accent(BistreUiIcon.reply, size: 13),
         InkText.caption(

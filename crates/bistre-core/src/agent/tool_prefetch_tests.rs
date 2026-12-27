@@ -213,14 +213,14 @@ async fn prefetch_checks_effective_hook_roots_and_executes_partial_ready() -> Te
     assert!(partial.get(&0).is_some_and(|hit| hit.outcome.is_ok()));
 
     assert_eq!(
-        classify_tool_risk("fs_list", &serde_json::json!({})),
+        classify_tool_risk("glob", &serde_json::json!({})),
         ToolRiskTier::Tier0ReadOnly
     );
     assert_eq!(
-        classify_tool_risk("fs_multi_edit", &serde_json::json!({ "path": "a.txt" })),
+        classify_tool_risk("write", &serde_json::json!({ "path": "a.txt" })),
         ToolRiskTier::Tier1ReversibleEdit
     );
-    assert!(crate::tools::works_in_workspace("fs_multi_edit"));
+    assert!(crate::tools::works_in_workspace("write"));
     Ok(())
 }
 

@@ -166,8 +166,7 @@ impl ActiveToolCatalog {
 /// settings, so turning one off covers every tool that does the same thing.
 pub(crate) fn permission_key(tool_name: &str) -> &str {
     match tool_name {
-        "fs_list" => "glob",
-        "write" | "fs_write" | "fs_multi_edit" | "fs_move" | "fs_delete" => "edit",
+        "write" | "fs_move" | "fs_delete" => "edit",
         "mcp_call" => "mcp",
         other => other,
     }
@@ -235,15 +234,7 @@ pub(crate) fn always_asks(tool_name: &str, parsed_args: &Value) -> bool {
 }
 
 fn insert_tool_permission(out: &mut HashMap<String, ToolPermission>, key: &str, raw: &str) {
-    let perm = ToolPermission::parse(raw);
-    out.insert(key.to_owned(), perm);
-    let canonical = match key {
-        "read_file" => "read",
-        "edit_file" => "edit",
-        "run_shell" => "shell",
-        _ => return,
-    };
-    out.insert(canonical.to_owned(), perm);
+    out.insert(key.to_owned(), ToolPermission::parse(raw));
 }
 
 /// Loads the per-tool permission map. A storage error or a value that is not a JSON object is

@@ -214,19 +214,12 @@ fn glob_and_fs_list_frame_newline_filenames_and_preserve_rule_extraction() -> Te
     let storage = StorageHandle::open_test_ephemeral(tmp.path().join("fs.sqlite"))?;
     let thread = storage.create_thread(None, "fs", ThreadMode::Act, None, None)?;
     let ledger = ReadLedger::default();
-    let roots = vec![ws];
-    let list_out = fs_tools::run(
-        &storage,
-        &ledger,
-        &roots,
-        (&thread.id, None, None),
-        "fs_list",
-        &json!({}),
-    )?;
+    let roots = vec![ws.clone()];
+    let list_out = fs_tools::list_dir_at(&ws, "")?;
     let list_envs = extract_balanced_envelopes(&list_out.output_text)?;
     assert_eq!(list_envs.len(), 1);
-    let (_, list_src, list_body) = list_envs.first().ok_or("missing fs_list envelope")?;
-    assert_eq!(list_src, "fs_list:.");
+    let (_, list_src, list_body) = list_envs.first().ok_or("missing dir list envelope")?;
+    assert_eq!(list_src, "read:.");
     assert!(list_body.contains("pkg"), "list_body={list_body:?}");
     #[cfg(unix)]
     assert!(

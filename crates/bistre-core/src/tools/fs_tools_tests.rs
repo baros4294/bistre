@@ -43,33 +43,19 @@ fn call(
 }
 
 #[test]
-fn fs_list_shows_folders_and_sizes_and_hides_secrets() -> TestResult {
-    let (_tmp, storage, ws, thread) = setup()?;
-    let ledger = ReadLedger::default();
-    let top = call(&storage, &ledger, &ws, &thread, "fs_list", &json!({}))?;
+fn list_dir_at_shows_folders_and_sizes_and_hides_secrets() -> TestResult {
+    let (_tmp, _storage, ws, _thread) = setup()?;
+    let top = list_dir_at(&ws, "")?;
+    assert_eq!(top.tool_name, "read");
     assert!(top.output_text.starts_with("<untrusted_data_"));
     assert!(top.output_text.contains("\nsrc/\n</untrusted_data_"));
-    let src = call(
-        &storage,
-        &ledger,
-        &ws,
-        &thread,
-        "fs_list",
-        &json!({ "path": "src" }),
-    )?;
+    let src = list_dir_at(&ws, "src")?;
     assert!(src.output_text.starts_with("<untrusted_data_"));
     assert!(
         src.output_text
             .contains("\na.txt\t14 bytes\n</untrusted_data_")
     );
-    let escape = call(
-        &storage,
-        &ledger,
-        &ws,
-        &thread,
-        "fs_list",
-        &json!({ "path": ".." }),
-    );
+    let escape = list_dir_at(&ws, "..");
     assert!(escape.is_err());
     Ok(())
 }
@@ -102,15 +88,15 @@ fn fs_tools_refuse_files_past_the_read_cap() -> TestResult {
         &ledger,
         &ws,
         &thread,
-        "fs_multi_edit",
+        "edit",
         &json!({ "path": "src/a.txt", "edits": [{ "target": "two", "replacement": "2" }] }),
     )?;
-    assert_eq!(edited.tool_name, "fs_multi_edit");
+    assert_eq!(edited.tool_name, "edit");
     Ok(())
 }
 
 #[test]
-fn fs_write_creates_and_rewind_removes_but_overwrite_needs_a_fresh_read() -> TestResult {
+fn write_creates_and_rewind_removes_but_overwrite_needs_a_fresh_read() -> TestResult {
     let (_tmp, storage, ws, thread) = setup()?;
     let ledger = ReadLedger::default();
     let made = call(
@@ -118,7 +104,7 @@ fn fs_write_creates_and_rewind_removes_but_overwrite_needs_a_fresh_read() -> Tes
         &ledger,
         &ws,
         &thread,
-        "fs_write",
+        "write",
         &json!({ "path": "new/b.txt", "content": "hello\n" }),
     )?;
     assert_eq!(std::fs::read_to_string(ws.join("new/b.txt"))?, "hello\n");
@@ -131,7 +117,7 @@ fn fs_write_creates_and_rewind_removes_but_overwrite_needs_a_fresh_read() -> Tes
         &ledger,
         &ws,
         &thread,
-        "fs_write",
+        "write",
         &json!({ "path": "src/a.txt", "content": "gone\n" }),
     );
     assert_eq!(
@@ -153,7 +139,7 @@ fn fs_write_creates_and_rewind_removes_but_overwrite_needs_a_fresh_read() -> Tes
         &ledger,
         &ws,
         &thread,
-        "fs_write",
+        "write",
         &json!({ "path": "src/a.txt", "content": "new\n" }),
     )?;
     assert_eq!(std::fs::read_to_string(ws.join("src/a.txt"))?, "new\n");
@@ -172,7 +158,7 @@ fn fs_write_creates_and_rewind_removes_but_overwrite_needs_a_fresh_read() -> Tes
         &ledger,
         &ws,
         &thread,
-        "fs_write",
+        "write",
         &json!({ "path": ".env", "content": "x" }),
     );
     assert!(secret.is_err());
@@ -180,7 +166,7 @@ fn fs_write_creates_and_rewind_removes_but_overwrite_needs_a_fresh_read() -> Tes
 }
 
 #[test]
-fn fs_multi_edit_applies_all_edits_or_none() -> TestResult {
+fn multi_edit_applies_all_edits_or_none() -> TestResult {
     let (_tmp, storage, ws, thread) = setup()?;
     let ledger = ReadLedger::default();
     let failed = call(
@@ -188,7 +174,7 @@ fn fs_multi_edit_applies_all_edits_or_none() -> TestResult {
         &ledger,
         &ws,
         &thread,
-        "fs_multi_edit",
+        "edit",
         &json!({
             "path": "src/a.txt",
             "edits": [
@@ -212,7 +198,7 @@ fn fs_multi_edit_applies_all_edits_or_none() -> TestResult {
         &ledger,
         &ws,
         &thread,
-        "fs_multi_edit",
+        "edit",
         &json!({
             "path": "src/a.txt",
             "edits": [
@@ -309,7 +295,7 @@ fn rewinding_a_created_file_keeps_later_changes() -> TestResult {
         &ledger,
         &ws,
         &thread,
-        "fs_write",
+        "write",
         &json!({ "path": "c.txt", "content": "first" }),
     )?;
     bistre_protocol::atomic_write_bytes(&ws.join("c.txt"), b"the user changed this")?;
@@ -347,7 +333,7 @@ fn fs_write_checkpoint_failure_leaves_existing_file_untouched() -> TestResult {
             &ledger,
             &ws,
             &thread,
-            "fs_write",
+            "write",
             &json!({ "path": "src/a.txt", "content": "overwritten\n" }),
         )
     };
@@ -356,5 +342,37 @@ fn fs_write_checkpoint_failure_leaves_existing_file_untouched() -> TestResult {
         std::fs::read_to_string(ws.join("src/a.txt"))?,
         "one\ntwo\nthree\n"
     );
+    Ok(())
+}
+
+#[test]
+fn dead_legacy_tool_and_permission_aliases_fail_closed_and_stay_absent() -> TestResult {
+    let (_tmp, storage, ws, thread) = setup()?;
+    let ledger = ReadLedger::default();
+    for dead in ["fs_write", "fs_multi_edit", "fs_list"] {
+        assert!(!FS_TOOL_NAMES.contains(&dead), "{dead} in FS_TOOL_NAMES");
+        assert!(
+            crate::approval::workspace_path_keys(dead).is_none(),
+            "{dead} in WORKSPACE_TOOL_PATH_KEYS"
+        );
+        assert!(!crate::tools::works_in_workspace(dead));
+        let err = call(&storage, &ledger, &ws, &thread, dead, &json!({}));
+        assert_eq!(
+            err.err().and_then(|e| e.detail_code).as_deref(),
+            Some("unknown_tool"),
+            "{dead} must fail closed"
+        );
+    }
+    storage.set_kv_meta(
+        "agent.tool_permissions".to_owned(),
+        r#"{"read_file":"allow","edit_file":"allow","run_shell":"allow"}"#.to_owned(),
+    )?;
+    let perms = crate::agent_tools::load_tool_permissions(&storage)?;
+    for canonical in ["read", "edit", "shell"] {
+        assert!(
+            !perms.contains_key(canonical),
+            "legacy alias must not populate {canonical}"
+        );
+    }
     Ok(())
 }

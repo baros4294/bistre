@@ -373,15 +373,16 @@ fn select_async_tool_future<'a>(
             args,
             cancel,
         )),
-        "read" | "edit" | "write" | "grep" | "glob" | "shell" | "fs_list" | "fs_write"
-        | "fs_multi_edit" | "fs_move" | "fs_delete" => Box::pin(dispatch_workspace_builtin(
-            storage,
-            services,
-            &claims.workspace_roots,
-            (thread_id, Some(run_id), node_id),
-            (tool_name, args),
-            progress,
-        )),
+        "read" | "edit" | "write" | "grep" | "glob" | "shell" | "fs_move" | "fs_delete" => {
+            Box::pin(dispatch_workspace_builtin(
+                storage,
+                services,
+                &claims.workspace_roots,
+                (thread_id, Some(run_id), node_id),
+                (tool_name, args),
+                progress,
+            ))
+        }
         _ => return Err(err_invalid("unknown_tool")),
     };
     Ok(fut)

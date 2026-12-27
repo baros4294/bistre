@@ -187,7 +187,7 @@ fn bounded_searchable_text(node: &NodeRecord) -> (Option<String>, String) {
                 tracing::trace!(error = %err, "ignoring malformed tool_result metadata");
             })
         && let Some(name) = meta.tool_result.and_then(|tr| tr.name)
-        && matches!(name.as_ref(), "write" | "edit" | "write_file" | "edit_file")
+        && matches!(name.as_ref(), "write" | "edit")
     {
         let first_line = plain
             .lines()
