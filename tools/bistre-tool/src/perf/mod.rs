@@ -87,7 +87,7 @@ impl Default for PerfOptions {
     }
 }
 
-/// Runs desktop release and/or profile performance probes and enforces Spec 11 budgets.
+/// Runs desktop release and/or profile performance probes and enforces committed budgets.
 pub fn run_perf(repo_root: &Path, opts: &PerfOptions) -> Result<PerfReport, String> {
     let platform = TargetPlatform::current();
     let mut metrics = Vec::new();

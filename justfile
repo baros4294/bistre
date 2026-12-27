@@ -53,10 +53,11 @@ test-rust:
 test-flutter:
     cd apps/bistre_app && flutter test --no-pub --exclude-tags ffi test/shards/
 
-# Run developer tooling unit tests (bistre-tool + bistre_lints + Python tools).
+# Run developer tooling unit tests (bistre-tool + bistre_lints + Python CI/tool scripts).
 test-tools:
     cargo test -p bistre-tool
     dart test tools/bistre_lints
+    python3 -B -m unittest discover -s .github/scripts -p "test_*.py" -v
     python3 -B -m unittest discover -s tools -p "test_*.py" -v
 
 # Run Flutter UI gallery golden tests.

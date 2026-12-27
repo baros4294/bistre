@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify Spec 11 hard-fail budgets, zipalign, 16 KB ELF alignment, and permissions for an Android APK.
+# Verify Android APK hard-fail budgets, zipalign, 16 KB ELF alignment, and permissions.
 # Usage: verify-android-apk.sh <apk-path>
 set -euo pipefail
 

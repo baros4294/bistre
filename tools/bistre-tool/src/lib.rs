@@ -69,8 +69,19 @@ impl Finding {
 
 pub use async_blocking::AUDITED_BLOCK_IN_PLACE_FILES;
 
-/// Exact generated Rust files exempted from hand-written AST rules.
-pub const EXACT_GENERATED_RUST_FILES: &[&str] = &[];
+/// Live `bistre-tool` CLI subcommands handled by `tools/bistre-tool/src/main.rs`.
+pub const CLI_SUBCOMMANDS: &[&str] = &[
+    "check",
+    "i18n-check",
+    "i18n-gen",
+    "verify-elf",
+    "version",
+    "release-prepare",
+    "ffi-isolation",
+    "perf",
+    "size-check",
+    "help",
+];
 
 /// Audited Rust files permitted to use an audited `unsafe_code` expect attribute.
 pub const AUDITED_UNSAFE_FILES: &[&str] = &[
@@ -90,7 +101,6 @@ pub const AUDITED_UNSAFE_FILES: &[&str] = &[
     "crates/bistre-storage/src/durability/mod.rs",
     // Isolated integration-test counting #[global_allocator] for office text heap-cap tests.
     "crates/bistre-core/tests/office_text_alloc.rs",
-    "crates/bistre-daemon/src/main.rs",
     "crates/bistre-daemon/src/power_win32.rs",
     "crates/bistre-ffi/src/c_abi/linux_host.rs",
     "crates/bistre-ffi/src/c_abi/mod.rs",
@@ -107,7 +117,7 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
     if staged {
         for (rel, text) in list_staged_blobs(repo_root)? {
             text_checks::scan_text_file(&rel, &text, &mut findings);
-            if is_rust_crate_file(&rel) && !EXACT_GENERATED_RUST_FILES.contains(&rel.as_str()) {
+            if is_rust_crate_file(&rel) {
                 rust_sources.insert(rel, text);
             }
         }
@@ -117,7 +127,7 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
                 continue;
             };
             text_checks::scan_text_file(&rel, &text, &mut findings);
-            if is_rust_crate_file(&rel) && !EXACT_GENERATED_RUST_FILES.contains(&rel.as_str()) {
+            if is_rust_crate_file(&rel) {
                 rust_sources.insert(rel, text);
             }
         }
@@ -130,6 +140,7 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
     if !staged {
         text_checks::check_version_sync(repo_root, &mut findings);
         text_checks::check_rust_toolchain_sync(repo_root, &mut findings);
+        version_surfaces::check_readme_toolchain_parity(repo_root, &mut findings);
         text_checks::check_analysis_options_excludes(repo_root, &mut findings);
         doc_checks::check_doc_links(repo_root, &mut findings);
         doc_checks::check_doc_refs(repo_root, &mut findings);
@@ -207,9 +218,6 @@ pub fn lint_source_map(sources: &BTreeMap<String, String>) -> Vec<Finding> {
     let mut findings: Vec<Finding> = Vec::new();
 
     for (rel, src) in sources {
-        if EXACT_GENERATED_RUST_FILES.contains(&rel.as_str()) {
-            continue;
-        }
         match syn::parse_file(src) {
             Ok(ast) => {
                 parsed.insert(rel.clone(), ast);
@@ -246,7 +254,6 @@ pub fn lint_repo_files(repo_root: &Path, rel_paths: &[String]) -> Result<Vec<Fin
         if !Path::new(rel)
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
-            || EXACT_GENERATED_RUST_FILES.contains(&rel.as_str())
         {
             continue;
         }
