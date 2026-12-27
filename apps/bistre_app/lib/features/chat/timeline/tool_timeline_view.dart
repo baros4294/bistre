@@ -11,12 +11,14 @@ import '../../../bridge/display_frame.dart'
         ProjectedSplitDiffRow,
         projectDiffFrameOrNull;
 import '../../../design/controls/focusable_horizontal_scroller.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'tool_diff_blocks.dart';
 
 /// Immutable representation of a workspace or MCP tool activity row inside a run.
 class ToolActivityEntry {
@@ -254,29 +256,24 @@ List<SplitDiffRow> memoizedSplitDiffRows(String callId, String diffText) =>
   return (added: frame.added, removed: frame.removed);
 }
 
-/// Compact `+N -M` line-count pill shared by diff headers.
+/// Borderless tabular `+N -M` diff stat readout shared by diff headers and file rails.
 Widget buildDiffLineCountsBadge(
   BistreThemeData theme,
   BistreLocalizationController l10n,
   ({int added, int removed}) counts,
-) => bistrePanel(
-  theme.bgElevated,
-  radius: BistreRadius.full,
-  border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
-  padding: BistreSpacing.xy(7, 1.5),
-  child: bistreRow([
-    for (final (n, k, col) in [
-      (counts.added, L10nKey.toolDiffAdded, theme.statusOk),
-      (counts.removed, L10nKey.toolDiffRemoved, theme.statusErr),
-    ])
-      if (n > 0)
-        InkText.caption(
-          l10n.t(k, {'count': n}),
-          color: col,
-          tabularFigures: true,
-        ),
-  ], spacing: 5),
-);
+) => bistreRow([
+  for (final (n, k, col) in [
+    (counts.added, L10nKey.toolDiffAdded, theme.statusOk),
+    (counts.removed, L10nKey.toolDiffRemoved, theme.statusErr),
+  ])
+    if (n > 0)
+      InkText.caption(
+        l10n.t(k, {'count': n}),
+        color: col,
+        fontWeight: FontWeight.w600,
+        tabularFigures: true,
+      ),
+], spacing: 6);
 
 class ToolDiffViewer extends StatefulWidget {
   const ToolDiffViewer({
@@ -292,6 +289,9 @@ class ToolDiffViewer extends StatefulWidget {
     this.frameless = false,
     this.showLineCounts = true,
     this.showHeader = true,
+    this.enableContextFolds = false,
+    this.focusedHunkIndex,
+    this.reduceMotionOverride = false,
   });
 
   final String diffText, callId;
@@ -302,16 +302,15 @@ class ToolDiffViewer extends StatefulWidget {
       showModeToggle,
       frameless,
       showLineCounts,
-      showHeader;
+      showHeader,
+      enableContextFolds,
+      reduceMotionOverride;
   final bool? splitMode;
+  final int? focusedHunkIndex;
 
   @override
   State<ToolDiffViewer> createState() => _ToolDiffViewerState();
 }
-
-final RegExp _kHunkHeaderRe = RegExp(
-  r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@',
-);
 
 String? _extractDiffFilePath(List<ProjectedDiffLine> lines) {
   for (final l in lines) {
@@ -334,31 +333,45 @@ bool _isRedundantFileHeader(String text, String kind) =>
         text.startsWith('diff ') ||
         text.startsWith('index '));
 
-List<int?> _computeUnifiedLineNumbers(List<ProjectedDiffLine> lines) {
-  final out = List<int?>.filled(lines.length, null);
-  var oldLine = 1, newLine = 1;
-  for (var i = 0; i < lines.length; i++) {
-    final l = lines[i];
-    if (l.kind == 'hunk') {
-      final m = _kHunkHeaderRe.firstMatch(l.text);
-      if (m != null) {
-        oldLine = int.tryParse(m.group(1)!) ?? oldLine;
-        newLine = int.tryParse(m.group(2)!) ?? newLine;
-      }
-    } else if (l.kind == 'removed') {
-      out[i] = oldLine++;
-    } else if (l.kind == 'added') {
-      out[i] = newLine++;
-    } else if (l.kind == 'context') {
-      out[i] = newLine++;
-      oldLine++;
-    }
-  }
-  return out;
-}
-
 class _ToolDiffViewerState extends State<ToolDiffViewer> {
   bool _split = false;
+  final Set<String> _expandedFolds = <String>{};
+  final Map<int, GlobalKey> _hunkKeys = <int, GlobalKey>{};
+
+  @override
+  void didUpdateWidget(covariant ToolDiffViewer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.callId != widget.callId ||
+        oldWidget.diffText != widget.diffText) {
+      _expandedFolds.clear();
+      _hunkKeys.clear();
+    }
+    if (oldWidget.focusedHunkIndex != widget.focusedHunkIndex &&
+        widget.focusedHunkIndex != null) {
+      final targetIdx = widget.focusedHunkIndex!;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final ctx = _hunkKeys[targetIdx]?.currentContext;
+        if (ctx == null) return;
+        final reduce = BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.reduceMotionOverride,
+        );
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.12,
+          duration: reduce ? Duration.zero : BistreMotion.micro,
+          curve: BistreMotion.easeOut,
+        ).ignore();
+      });
+    }
+  }
+
+  void _toggleFold(String foldId) => setState(() {
+    if (!_expandedFolds.remove(foldId)) _expandedFolds.add(foldId);
+  });
+
+  GlobalKey _keyForHunk(int idx) => _hunkKeys.putIfAbsent(idx, GlobalKey.new);
 
   Widget _buildCardHeader(
     BistreThemeData theme,
@@ -439,7 +452,7 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
         (showHeader || !widget.showHeader) &&
         effectivePath != null &&
         effectivePath.isNotEmpty;
-    final splitRows = split
+    final rawSplitRows = split
         ? (hideFileHeaders
               ? frame.splitRows
                     .where(
@@ -450,19 +463,30 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
                     .toList(growable: false)
               : frame.splitRows)
         : const <ProjectedSplitDiffRow>[];
-    final unifiedLines = split
+    final rawUnifiedLines = split
         ? const <ProjectedDiffLine>[]
         : (hideFileHeaders
               ? frame.lines
                     .where((l) => !_isRedundantFileHeader(l.text, l.kind))
                     .toList(growable: false)
               : frame.lines);
-    final lineNos = split
-        ? const <int?>[]
-        : _computeUnifiedLineNumbers(unifiedLines);
-    final itemCount = split ? splitRows.length : unifiedLines.length;
+    final plan = split
+        ? buildSplitDiffBlocks(
+            rawSplitRows,
+            enableContextFolds: widget.enableContextFolds,
+          )
+        : buildUnifiedDiffBlocks(
+            rawUnifiedLines,
+            enableContextFolds: widget.enableContextFolds,
+          );
+    final blocks = plan.blocks;
+    final itemCount = blocks.length;
     final hPad = widget.frameless ? 0.0 : 6.0;
     final minLineWidth = math.max(0.0, viewportWidth - hPad * 2);
+    final reduce = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
     final listBody = !split && widget.horizontalScroll
         ? SingleChildScrollView(
             padding: widget.frameless ? BistreSpacing.symV(4) : EdgeInsets.zero,
@@ -476,13 +500,13 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
                 constraints: BoxConstraints(minWidth: minLineWidth),
                 child: IntrinsicWidth(
                   child: bistreColumn([
-                    for (var i = 0; i < unifiedLines.length; i++)
-                      _diffLine(
-                        unifiedLines[i].text,
-                        unifiedLines[i].kind,
+                    for (final b in blocks)
+                      _buildBlock(
+                        b,
                         theme,
-                        lineNumber: lineNos[i],
+                        rowExtent: rowExtent,
                         unwrapped: true,
+                        reduce: reduce,
                       ),
                   ], max: true),
                 ),
@@ -491,25 +515,17 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
           )
         : ListView.builder(
             padding: BistreSpacing.symV(4),
-            itemExtent: rowExtent,
+            itemExtent: widget.enableContextFolds ? null : rowExtent,
             addAutomaticKeepAlives: false,
             addRepaintBoundaries: false,
             itemCount: itemCount,
-            itemBuilder: (_, index) {
-              if (!split) {
-                final line = unifiedLines[index];
-                return _diffLine(
-                  line.text,
-                  line.kind,
-                  theme,
-                  lineNumber: lineNos[index],
-                );
-              }
-              final row = splitRows[index];
-              return row.isHeader
-                  ? _diffLine(row.left ?? '', row.leftKind, theme)
-                  : _splitDiffRowView(row, theme);
-            },
+            itemBuilder: (_, index) => _buildBlock(
+              blocks[index],
+              theme,
+              rowExtent: rowExtent,
+              unwrapped: false,
+              reduce: reduce,
+            ),
           );
     final inner = Directionality(
       textDirection: TextDirection.ltr,
@@ -560,6 +576,102 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
       border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
       child: ClipRRect(borderRadius: BistreRadius.control, child: body),
     );
+  }
+
+  Widget _buildBlock(
+    DiffDisplayBlock block,
+    BistreThemeData theme, {
+    required double rowExtent,
+    required bool unwrapped,
+    required bool reduce,
+  }) => switch (block) {
+    DiffUnifiedLineBlock() => _buildUnifiedLine(
+      block,
+      theme,
+      unwrapped: unwrapped,
+      reduce: reduce,
+    ),
+    DiffSplitRowBlock() => _buildSplitRow(
+      block,
+      theme,
+      rowExtent: rowExtent,
+      reduce: reduce,
+    ),
+    DiffContextFoldBlock() => DiffContextFoldSection(
+      foldId: block.id,
+      lineCount: block.lineCount,
+      expanded: _expandedFolds.contains(block.id),
+      reduceMotionOverride: widget.reduceMotionOverride,
+      onToggle: () => _toggleFold(block.id),
+      bodyBuilder: (_) => bistreColumn([
+        for (final u in block.unifiedLines)
+          _diffLine(
+            u.line.text,
+            u.line.kind,
+            theme,
+            lineNumber: u.lineNumber,
+            unwrapped: unwrapped,
+          ),
+        for (final s in block.splitRows)
+          _splitDiffRowView(
+            s.row,
+            theme,
+            rowExtent: rowExtent,
+            oldLine: s.oldLine,
+            newLine: s.newLine,
+          ),
+      ], max: true),
+    ),
+  };
+
+  Widget _buildUnifiedLine(
+    DiffUnifiedLineBlock block,
+    BistreThemeData theme, {
+    required bool unwrapped,
+    required bool reduce,
+  }) {
+    final hunkIdx = block.hunkIndex;
+    final focused = hunkIdx != null && hunkIdx == widget.focusedHunkIndex;
+    final line = _diffLine(
+      block.line.text,
+      block.line.kind,
+      theme,
+      lineNumber: block.lineNumber,
+      unwrapped: unwrapped,
+      focusedHunk: focused,
+      reduceMotion: reduce,
+    );
+    return hunkIdx == null
+        ? line
+        : KeyedSubtree(key: _keyForHunk(hunkIdx), child: line);
+  }
+
+  Widget _buildSplitRow(
+    DiffSplitRowBlock block,
+    BistreThemeData theme, {
+    required double rowExtent,
+    required bool reduce,
+  }) {
+    final hunkIdx = block.hunkIndex;
+    final focused = hunkIdx != null && hunkIdx == widget.focusedHunkIndex;
+    final rowWidget = block.row.isHeader
+        ? _diffLine(
+            block.row.left ?? '',
+            block.row.leftKind,
+            theme,
+            focusedHunk: focused,
+            reduceMotion: reduce,
+          )
+        : _splitDiffRowView(
+            block.row,
+            theme,
+            rowExtent: rowExtent,
+            oldLine: block.oldLine,
+            newLine: block.newLine,
+          );
+    return hunkIdx == null
+        ? rowWidget
+        : KeyedSubtree(key: _keyForHunk(hunkIdx), child: rowWidget);
   }
 
   @override
@@ -616,18 +728,29 @@ Widget _splitDiffColumnHeader(
   );
 }
 
-Widget _splitDiffRowView(ProjectedSplitDiffRow row, BistreThemeData theme) {
-  Widget cell(String? line, String kind) =>
-      (line == null ? const SizedBox.shrink() : _diffLine(line, kind, theme))
+Widget _splitDiffRowView(
+  ProjectedSplitDiffRow row,
+  BistreThemeData theme, {
+  required double rowExtent,
+  int? oldLine,
+  int? newLine,
+}) {
+  Widget cell(String? line, String kind, int? lineNumber) =>
+      (line == null
+              ? const SizedBox.shrink()
+              : _diffLine(line, kind, theme, lineNumber: lineNumber))
           .exp;
-  return bistreRow(
-    [
-      cell(row.left, row.leftKind),
-      SizedBox(width: 1, child: ColoredBox(color: theme.borderHairline)),
-      cell(row.right, row.rightKind),
-    ],
-    max: true,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
+  return SizedBox(
+    height: rowExtent,
+    child: bistreRow(
+      [
+        cell(row.left, row.leftKind, oldLine),
+        SizedBox(width: 1, child: ColoredBox(color: theme.borderHairline)),
+        cell(row.right, row.rightKind, newLine),
+      ],
+      max: true,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+    ),
   );
 }
 
@@ -637,31 +760,39 @@ Widget _diffLine(
   BistreThemeData theme, {
   int? lineNumber,
   bool unwrapped = false,
+  bool focusedHunk = false,
+  bool reduceMotion = false,
 }) {
-  final (bg, signColor, codeColor, stripe) = switch (kind) {
+  final (bg, signColor, codeColor, stripe, stripeW) = switch (kind) {
     'added' => (
       theme.statusOk.withValues(alpha: theme.isDark ? 0.16 : 0.10),
       theme.statusOk,
       theme.inkPrimary,
       theme.statusOk,
+      2.5,
     ),
     'removed' => (
       theme.statusErr.withValues(alpha: theme.isDark ? 0.16 : 0.10),
       theme.statusErr,
       theme.inkPrimary,
       theme.statusErr,
+      2.5,
     ),
     'hunk' => (
-      theme.accentBrass.withValues(alpha: theme.isDark ? 0.12 : 0.07),
-      theme.accentBrass,
-      theme.accentBrass,
-      theme.accentBrass.withValues(alpha: 0.50),
+      focusedHunk
+          ? theme.accentWax.withValues(alpha: theme.isDark ? 0.20 : 0.12)
+          : theme.accentBrass.withValues(alpha: theme.isDark ? 0.10 : 0.06),
+      focusedHunk ? theme.accentWax : theme.accentBrass,
+      focusedHunk ? theme.accentWax : theme.accentBrass,
+      focusedHunk ? theme.accentWax : theme.accentBrass.withValues(alpha: 0.45),
+      focusedHunk ? 3.0 : 2.0,
     ),
     _ => (
       theme.bgCanvas.withValues(alpha: 0),
       theme.inkMuted,
       theme.inkSecondary,
       null,
+      0.0,
     ),
   };
   final codeStyle = BistreTypography.codeBlock(
@@ -683,7 +814,12 @@ Widget _diffLine(
               TextSpan(text: line.substring(1), style: codeStyle),
             ],
           )
-        : TextSpan(text: line, style: codeStyle),
+        : TextSpan(
+            text: line,
+            style: focusedHunk
+                ? codeStyle.copyWith(fontWeight: FontWeight.w600)
+                : codeStyle,
+          ),
     maxLines: unwrapped ? null : 1,
     overflow: unwrapped ? TextOverflow.visible : TextOverflow.ellipsis,
     softWrap: !unwrapped,
@@ -695,46 +831,48 @@ Widget _diffLine(
     10,
     2,
   ).pad(textWidget);
-  return DecoratedBox(
-    decoration: BoxDecoration(
-      color: bg,
-      border: stripe != null
-          ? BorderDirectional(start: BorderSide(color: stripe, width: 2.5))
-          : null,
-    ),
-    child: bistreRow([
-      if (lineNumber != null)
-        DecoratedBox(
-          decoration: BoxDecoration(
-            border: BorderDirectional(
-              end: BorderSide(
-                color: theme.reducedEffects
-                    ? theme.borderControl
-                    : theme.borderHairline,
-              ),
-            ),
-          ),
-          child: SizedBox(
-            width: 30,
-            child: BistreSpacing.only(e: 6).pad(
-              Text(
-                '$lineNumber',
-                textAlign: TextAlign.end,
-                maxLines: 1,
-                style: codeStyle.copyWith(
-                  color: theme.inkMuted,
-                  fontSize: (codeStyle.fontSize ?? 13) - 1,
-                  fontFeatures: const <FontFeature>[
-                    FontFeature.tabularFigures(),
-                  ],
-                ),
-              ).align(AlignmentDirectional.centerEnd),
+  final rowChild = bistreRow([
+    if (lineNumber != null)
+      DecoratedBox(
+        decoration: BoxDecoration(
+          border: BorderDirectional(
+            end: BorderSide(
+              color: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline,
             ),
           ),
         ),
-      unwrapped ? codeCell : codeCell.exp,
-    ], max: !unwrapped),
+        child: SizedBox(
+          width: 34,
+          child: BistreSpacing.only(e: 6).pad(
+            Text(
+              '$lineNumber',
+              textAlign: TextAlign.end,
+              maxLines: 1,
+              style: codeStyle.copyWith(
+                color: theme.inkMuted,
+                fontSize: (codeStyle.fontSize ?? 13) - 1,
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+              ),
+            ).align(AlignmentDirectional.centerEnd),
+          ),
+        ),
+      ),
+    unwrapped ? codeCell : codeCell.exp,
+  ], max: !unwrapped);
+  final decoration = BoxDecoration(
+    color: bg,
+    border: stripe != null
+        ? BorderDirectional(
+            start: BorderSide(color: stripe, width: stripeW),
+          )
+        : null,
   );
+  if (kind == 'hunk' && !reduceMotion) {
+    return EaseDecoration(decoration: decoration, child: rowChild);
+  }
+  return DecoratedBox(decoration: decoration, child: rowChild);
 }
 
 /// Each tool's own icon, so a row says what kind of work it was at a glance.
