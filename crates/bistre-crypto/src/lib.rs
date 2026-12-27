@@ -301,21 +301,23 @@ pub fn purge_os_allocator() {
     {
         const M_DECAY_TIME: core::ffi::c_int = -100;
         const M_PURGE: core::ffi::c_int = -101;
+        const M_PURGE_ALL: core::ffi::c_int = -104;
         #[expect(
             unsafe_code,
-            reason = "Standard Android Bionic libc mallopt(M_DECAY_TIME/M_PURGE) returns freed native heap pages to the OS."
+            reason = "Standard Android Bionic libc mallopt(M_DECAY_TIME/M_PURGE/M_PURGE_ALL) returns freed native heap pages to the OS."
         )]
         unsafe extern "C" {
             fn mallopt(param: core::ffi::c_int, value: core::ffi::c_int) -> core::ffi::c_int;
         }
         #[expect(
             unsafe_code,
-            reason = "mallopt with documented Android Bionic M_DECAY_TIME and M_PURGE constants is thread-safe."
+            reason = "mallopt with documented Android Bionic M_DECAY_TIME, M_PURGE, and M_PURGE_ALL constants is thread-safe."
         )]
         // SAFETY: `mallopt` is a thread-safe Bionic libc function taking integer option codes.
         unsafe {
             let _decay_rc = mallopt(M_DECAY_TIME, 1);
             let _purge_rc = mallopt(M_PURGE, 0);
+            let _purge_all_rc = mallopt(M_PURGE_ALL, 0);
         }
     }
     #[cfg(all(target_os = "linux", target_env = "gnu"))]

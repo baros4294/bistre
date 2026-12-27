@@ -680,6 +680,51 @@ class MainActivityTest {
         assertEquals(true, immediate)
     }
 
+    @Test
+    fun waitForDeferredMaintenanceAndTrimHostMemoryCoordinateAfterProfileInstall() {
+        val profileLatch = CountDownLatch(1)
+        val profileStarted = CountDownLatch(1)
+        MainActivity.profileInstallHook = {
+            profileStarted.countDown()
+            profileLatch.await(3, TimeUnit.SECONDS)
+        }
+        try {
+            val (activity, messenger) = createActivityWithChannels()
+            val pending = messenger.invokeDeferred(
+                AndroidHostContract.DESKTOP_HOST_CHANNEL,
+                AndroidHostContract.METHOD_WAIT_FOR_DEFERRED_MAINTENANCE,
+            )
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertNull(pending.get())
+
+            activity.onFlutterUiDisplayed()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(profileStarted.await(3, TimeUnit.SECONDS))
+            assertNull(
+                "waitForDeferredMaintenance must stay pending until ProfileInstaller finishes",
+                pending.get(),
+            )
+
+            profileLatch.countDown()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (pending.get() == null && System.nanoTime() < deadline) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            assertEquals(ChannelOutcome.Success(true), pending.get())
+
+            val trimmed = messenger.invokeAsync(
+                AndroidHostContract.DESKTOP_HOST_CHANNEL,
+                AndroidHostContract.METHOD_TRIM_HOST_MEMORY,
+            )
+            assertEquals(ChannelOutcome.Success(true), trimmed)
+            assertEquals(1, activity.hostMemoryTrimCountForTest.get())
+        } finally {
+            profileLatch.countDown()
+            MainActivity.profileInstallHook = null
+        }
+    }
+
     private sealed interface ChannelOutcome {
         data class Success(val value: Any?) : ChannelOutcome
         data class Error(val code: String, val message: String?, val details: Any?) : ChannelOutcome
