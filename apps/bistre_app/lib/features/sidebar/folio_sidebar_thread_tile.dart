@@ -218,12 +218,15 @@ class _ThreadListTileState extends State<ThreadListTile> {
                   (isTouchPlatform && widget.isSelected);
               final activeFill = theme.reducedEffects
                   ? theme.bgElevated
-                  : BistreHsv.blendOver(
-                      theme.accentBrass.withValues(
-                        alpha: theme.isDark ? 0.10 : 0.09,
-                      ),
-                      theme.bgSurface,
-                    );
+                  : (theme.isDark
+                        ? BistreHsv.blendOver(
+                            theme.accentBrass.withValues(alpha: 0.05),
+                            theme.bgElevated,
+                          )
+                        : BistreHsv.blendOver(
+                            theme.accentBrass.withValues(alpha: 0.09),
+                            theme.bgSurface,
+                          ));
               return BistreFocusWithinRing(
                 hasFocusWithin: hasFocusWithin,
                 borderRadius: BistreRadius.control,
