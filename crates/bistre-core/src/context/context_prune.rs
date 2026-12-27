@@ -6,12 +6,14 @@
 //! - `fold`: commits a reversible `NodeRole::CompactionSummary` node with the model's own
 //!   subtask summary plus engine-enforced provenance pointers (0 extra LLM calls, 1-tap undo).
 
-use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 
 use bistre_protocol::{BistreResult, NodeRecord, NodeRole, ThreadMode, ToolRiskTier, TrustPreset};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
@@ -88,17 +90,38 @@ pub fn apply_masked_tools(
                     format!("[tool output masked; node {}]", node.id)
                 };
                 if let Some(raw_meta) = node.provider_meta_json.as_deref()
-                    && let Ok(mut meta) = serde_json::from_str::<Value>(raw_meta)
-                    && let Some(tr) = meta.get_mut("tool_result").and_then(Value::as_object_mut)
+                    && let Some(stripped) = strip_tool_result_media_attachments(raw_meta)
                 {
-                    // Preserve `call_id`, `name`, and `is_error`; drop bulky inline media only.
-                    tr.remove("media_attachments");
-                    node.provider_meta_json = Some(meta.to_string());
+                    node.provider_meta_json = Some(stripped);
                 }
             }
             node
         })
         .collect()
+}
+
+/// Removes `tool_result.media_attachments` without constructing a `serde_json::Value` DOM,
+/// returning `None` when absent or malformed so callers leave `provider_meta_json` untouched.
+fn strip_tool_result_media_attachments(raw_meta: &str) -> Option<String> {
+    if !raw_meta.contains("media_attachments") && !raw_meta.contains('\\') {
+        return None;
+    }
+    let Ok(mut top) = serde_json::from_str::<BTreeMap<Cow<'_, str>, &RawValue>>(raw_meta) else {
+        return None;
+    };
+    let tr_raw = *top.get("tool_result")?;
+    let Ok(mut tr) = serde_json::from_str::<BTreeMap<Cow<'_, str>, &RawValue>>(tr_raw.get()) else {
+        return None;
+    };
+    tr.remove("media_attachments")?;
+    let Ok(tr_reencoded) = serde_json::value::to_raw_value(&tr) else {
+        return None;
+    };
+    top.insert(Cow::Borrowed("tool_result"), tr_reencoded.as_ref());
+    match serde_json::to_string(&top) {
+        Ok(encoded) => Some(encoded),
+        Err(_) => None,
+    }
 }
 
 /// Adds `context_prune` in alphabetical order when tools are active outside Write mode and
