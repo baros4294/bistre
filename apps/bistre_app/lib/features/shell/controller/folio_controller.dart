@@ -265,6 +265,7 @@ class FolioController extends FolioControllerBase
   bool get settingsOpenedExplicitly => prefs.settingsOpenedExplicitly;
   SettingsTab get settingsTab => prefs.settingsTab;
   bool get commandPaletteOpen => prefs.commandPaletteOpen;
+  bool get shortcutsOverlayOpen => prefs.shortcutsOverlayOpen;
   L10nKey? get toastKey => prefs.toast.value?.key;
   String get restoredDraft => threadStore.restoredDraft;
   int get draftEpoch => threadStore.draftEpoch;

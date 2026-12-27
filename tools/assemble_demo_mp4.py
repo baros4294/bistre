@@ -92,6 +92,8 @@ MOBILE_PRESET = DemoPreset(
 PRESETS: dict[str, DemoPreset] = {
     DESKTOP_PRESET.name: DESKTOP_PRESET,
     MOBILE_PRESET.name: MOBILE_PRESET,
+    "desktop-1080p": DESKTOP_PRESET,
+    "mobile-1080x2340": MOBILE_PRESET,
 }
 
 

@@ -1,6 +1,5 @@
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/bistre_interactive.dart';
-import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -267,7 +266,7 @@ void main() {
   );
 
   testWidgets(
-    'BistreInteractive mounts EaseDecoration lazily only after receiving keyboard focus',
+    'BistreInteractive mounts BistreFocusRing transitions lazily only after receiving keyboard focus',
     (t) async {
       FocusManager.instance.highlightStrategy =
           FocusHighlightStrategy.alwaysTraditional;
@@ -293,11 +292,11 @@ void main() {
           ),
         ),
       );
-      expect(find.byType(EaseDecoration), findsNothing);
+      expect(find.byType(FadeTransition), findsNothing);
 
       focusNode.requestFocus();
       await t.pump();
-      expect(find.byType(EaseDecoration), findsOneWidget);
+      expect(find.byType(FadeTransition), findsOneWidget);
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
     },

@@ -59,12 +59,12 @@ void main() {
     l10n.setLocale('en');
 
     final pointer = DemoPointerController(
-      mode: DemoPointerMode.desktopCursor,
       initialPosition: const Offset(760, 460),
     );
     final recorder = _DemoRecorder(
       tester: tester,
       boundaryKey: GlobalKey(),
+      pointer: pointer,
       outDir: Directory('build/demo_frames'),
       devicePixelRatio: _kDesktopDevicePixelRatio,
       writeDisk: Platform.environment['BISTRE_CAPTURE_DEMO'] == '1',
@@ -74,13 +74,10 @@ void main() {
     await tester.pumpWidget(
       RepaintBoundary(
         key: recorder.boundaryKey,
-        child: Stack(
-          textDirection: TextDirection.ltr,
-          fit: StackFit.expand,
-          children: <Widget>[
-            BistreApp(l10nController: l10n, folioController: ctrl),
-            DemoPointerOverlay(controller: pointer),
-          ],
+        child: DemoPointerOverlay(
+          controller: pointer,
+          devicePixelRatio: _kDesktopDevicePixelRatio,
+          child: BistreApp(l10nController: l10n, folioController: ctrl),
         ),
       ),
     );
@@ -113,12 +110,12 @@ void main() {
     l10n.setLocale('en');
 
     final pointer = DemoPointerController(
-      mode: DemoPointerMode.mobileTouch,
       initialPosition: const Offset(180, 560),
     );
     final recorder = _DemoRecorder(
       tester: tester,
       boundaryKey: GlobalKey(),
+      pointer: pointer,
       outDir: Directory('build/demo_frames_mobile'),
       devicePixelRatio: _kMobileDevicePixelRatio,
       writeDisk: Platform.environment['BISTRE_CAPTURE_DEMO'] == '1',
@@ -128,13 +125,10 @@ void main() {
     await tester.pumpWidget(
       RepaintBoundary(
         key: recorder.boundaryKey,
-        child: Stack(
-          textDirection: TextDirection.ltr,
-          fit: StackFit.expand,
-          children: <Widget>[
-            BistreApp(l10nController: l10n, folioController: ctrl),
-            DemoPointerOverlay(controller: pointer),
-          ],
+        child: DemoTouchOverlay(
+          controller: pointer,
+          devicePixelRatio: _kMobileDevicePixelRatio,
+          child: BistreApp(l10nController: l10n, folioController: ctrl),
         ),
       ),
     );
@@ -381,7 +375,7 @@ Future<void> _recordDesktopShowcase(
   final settingsBtn = find.text(l10n.t(L10nKey.settingsTitle));
   if (settingsBtn.evaluate().isNotEmpty) {
     final target = tester.getCenter(settingsBtn.first);
-    final dist = (target - ptr.value.position).distance;
+    final dist = (target - ptr.position).distance;
     await _glidePointer(
       rec,
       ptr,
@@ -418,11 +412,9 @@ Future<void> _recordDesktopShowcase(
     );
     await _clickEffect(rec, ptr, () async {
       await _switchThemeCleanly(tester, ctrl, 'night');
-      ptr.setDark(true);
     });
   } else {
     await _switchThemeCleanly(tester, ctrl, 'night');
-    ptr.setDark(true);
   }
   await rec.hold(84);
 
@@ -438,7 +430,6 @@ Future<void> _recordDesktopShowcase(
 
   // Beat 8: Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
   await _switchThemeCleanly(tester, ctrl, 'day');
-  ptr.setDark(false);
   final newChatRow = find.text('New chat');
   if (newChatRow.evaluate().isNotEmpty) {
     await _glideAndTap(tester, rec, ptr, newChatRow);
@@ -544,14 +535,7 @@ Future<void> _recordMobileShowcase(
   final settingsBtn = find.text(l10n.t(L10nKey.settingsTitle));
   if (settingsBtn.evaluate().isNotEmpty) {
     final target = tester.getCenter(settingsBtn.first);
-    final dist = (target - ptr.value.position).distance;
-    await _glidePointer(
-      rec,
-      ptr,
-      target,
-      steps: (dist / 58.0).round().clamp(5, 8),
-    );
-    await _clickEffect(rec, ptr, () async {
+    await _touchEffect(rec, ptr, target, () async {
       await tester.tap(settingsBtn.first);
       // Skip initial opacity=0 frame of FolioFadeSlide so zero blank frames appear.
       await tester.pump(_kFrameStep);
@@ -578,19 +562,16 @@ Future<void> _recordMobileShowcase(
     l10n.t(L10nKey.settingsAppearancePresetWarmSepia),
   );
   if (themeTrigger.evaluate().isNotEmpty) {
-    await _glidePointer(
+    await _touchEffect(
       rec,
       ptr,
       tester.getCenter(themeTrigger.first),
-      steps: 7,
+      () async {
+        await _switchThemeCleanly(tester, ctrl, 'night');
+      },
     );
-    await _clickEffect(rec, ptr, () async {
-      await _switchThemeCleanly(tester, ctrl, 'night');
-      ptr.setDark(true);
-    });
   } else {
     await _switchThemeCleanly(tester, ctrl, 'night');
-    ptr.setDark(true);
   }
   await rec.hold(72);
 
@@ -613,7 +594,6 @@ Future<void> _recordMobileShowcase(
 
   // Beat 7: Seamless pixel-identical loop back to Warm Sepia Editorial Welcome.
   await _switchThemeCleanly(tester, ctrl, 'day');
-  ptr.setDark(false);
   final welcomeThread = ctrl.threads
       .where((t) => t.title == 'New chat')
       .firstOrNull;
@@ -635,14 +615,14 @@ Future<void> _glideAndTap(
   bool fadeIn = false,
 }) async {
   final target = tester.getCenter(finder.first);
-  final dist = (target - ptr.value.position).distance;
-  final steps = (dist / 72.0).round().clamp(8, 12);
+  final dist = (target - ptr.position).distance;
+  final steps = (dist / 85.0).round().clamp(6, 9);
   await _glidePointer(rec, ptr, target, steps: steps, fadeIn: fadeIn);
   await _clickEffect(rec, ptr, () => tester.tap(finder.first));
 }
 
-/// Moves the mobile touch indicator cleanly to [finder], renders press compression
-/// and a clean hairline tap release ripple, and taps the widget.
+/// Renders tactile mobile touch-down compression and hairline micro-pulse
+/// release at [finder], and taps the widget.
 Future<void> _touchTap(
   WidgetTester tester,
   _DemoRecorder rec,
@@ -651,10 +631,7 @@ Future<void> _touchTap(
   bool fadeIn = false,
 }) async {
   final target = tester.getCenter(finder.first);
-  final dist = (target - ptr.value.position).distance;
-  final steps = (dist / 52.0).round().clamp(6, 10);
-  await _glidePointer(rec, ptr, target, steps: steps, fadeIn: fadeIn);
-  await _clickEffect(rec, ptr, () => tester.tap(finder.first));
+  await _touchEffect(rec, ptr, target, () => tester.tap(finder.first));
 }
 
 Future<void> _glidePointer(
@@ -663,42 +640,18 @@ Future<void> _glidePointer(
   Offset target, {
   required int steps,
   bool fadeIn = false,
-  bool withTrail = false,
 }) async {
-  final start = ptr.value.position;
-  final delta = target - start;
-  final dist = delta.distance;
-  // Subtle perpendicular arc so trajectories feel hand-guided rather than mechanical.
-  final arcMag = math.min(dist * 0.06, 18.0);
-  final perp = dist > 1.0
-      ? Offset(-delta.dy / dist, delta.dx / dist) * arcMag
-      : Offset.zero;
-  final startOpacity = fadeIn ? 0.0 : ptr.value.opacity;
-  final trail = <Offset>[];
-  for (var i = 1; i <= steps; i++) {
-    final t = i / steps;
-    final eased = t < 0.5
-        ? 4.0 * t * t * t
-        : 1.0 - math.pow(-2.0 * t + 2.0, 3).toDouble() / 2.0;
-    final arc = math.sin(eased * math.pi);
-    final pos = Offset.lerp(start, target, eased)! + perp * arc;
-    if (withTrail) {
-      trail.add(pos);
-      if (trail.length > 7) trail.removeAt(0);
-    }
-    final opacity = fadeIn
-        ? (startOpacity + (1.0 - startOpacity) * math.min(1.0, t * 2.0))
-        : 1.0;
-    ptr.update(
-      position: pos,
-      opacity: opacity,
-      press: 0.0,
-      ringProgress: 0.0,
-      clearRingCenter: true,
-      trail: withTrail ? List<Offset>.unmodifiable(trail) : const <Offset>[],
-    );
-    await rec.captureFrame();
+  if (fadeIn && !ptr.visible) {
+    ptr.showAt(ptr.position);
   }
+  final dist = (target - ptr.position).distance;
+  final arcMag = math.min(dist * 0.06, 18.0);
+  await ptr.moveTo(
+    target,
+    frames: steps,
+    arcHeight: arcMag,
+    onFrame: rec.captureFrame,
+  );
 }
 
 Future<void> _clickEffect(
@@ -706,41 +659,24 @@ Future<void> _clickEffect(
   DemoPointerController ptr,
   Future<void> Function() action,
 ) async {
-  final center = ptr.value.position;
-  // Tactile press compression (2 frames down).
-  for (final press in const <double>[0.55, 1.0]) {
-    ptr.update(
-      opacity: 1.0,
-      press: press,
-      ringProgress: 0.0,
-      ringCenter: center,
-      trail: const <Offset>[],
-    );
-    await rec.captureFrame();
-  }
-
+  ptr.pressDown(emitClickRing: true);
+  await rec.animate(3);
   await action();
+  ptr.release();
+  await rec.animate(6);
+}
 
-  // Release + restrained expanding hairline ring (5 frames).
-  const releaseSteps = 5;
-  for (var i = 1; i <= releaseSteps; i++) {
-    final t = i / releaseSteps;
-    final press = math.max(0.0, 1.0 - t * 2.2);
-    ptr.update(
-      opacity: 1.0,
-      press: press,
-      ringProgress: t,
-      ringCenter: center,
-      trail: const <Offset>[],
-    );
-    await rec.captureFrame();
-  }
-  ptr.update(
-    press: 0.0,
-    ringProgress: 0.0,
-    clearRingCenter: true,
-    trail: const <Offset>[],
-  );
+Future<void> _touchEffect(
+  _DemoRecorder rec,
+  DemoPointerController ptr,
+  Offset target,
+  Future<void> Function() action,
+) async {
+  ptr.pressDown(at: target);
+  await rec.animate(3);
+  await action();
+  ptr.release();
+  await rec.animate(8);
 }
 
 Future<void> _fadeOutPointer(
@@ -748,19 +684,8 @@ Future<void> _fadeOutPointer(
   DemoPointerController ptr, {
   required int steps,
 }) async {
-  final startOpacity = ptr.value.opacity;
-  if (startOpacity <= 0.001) return;
-  for (var i = 1; i <= steps; i++) {
-    final t = i / steps;
-    ptr.update(
-      opacity: startOpacity * (1.0 - t),
-      press: 0.0,
-      ringProgress: 0.0,
-      clearRingCenter: true,
-      trail: const <Offset>[],
-    );
-    await rec.captureFrame();
-  }
+  ptr.hide();
+  await rec.animate(steps);
 }
 
 /// Applies a theme change and settles `EaseDecoration` / `AnimatedContainer` tweens
@@ -951,47 +876,22 @@ Future<void> _scrollFeedWithTouch(
   final endScroll = pos.maxScrollExtent * targetFraction;
 
   // Engage thumb contact at startPoint.
-  ptr.update(
-    position: startPoint,
-    opacity: 0.75,
-    press: 0.5,
-    ringProgress: 0.0,
-    clearRingCenter: true,
-    trail: <Offset>[startPoint],
-  );
+  ptr.pressDown(at: startPoint);
   await rec.captureFrame();
 
-  final trail = <Offset>[startPoint];
   for (var i = 1; i <= steps; i++) {
     final t = i / steps;
     final eased = t * t * (3 - 2 * t);
     pos.jumpTo(startScroll + (endScroll - startScroll) * eased);
 
     final finger = Offset.lerp(startPoint, endPoint, eased)!;
-    trail.add(finger);
-    if (trail.length > 8) trail.removeAt(0);
-    // Keep contact compressed during drag, easing off gently in the final 15%.
-    final lift = t > 0.85 ? ((t - 0.85) / 0.15) : 0.0;
-    ptr.update(
-      position: finger,
-      opacity: 1.0 - 0.25 * lift,
-      press: 0.9 * (1.0 - lift),
-      ringProgress: 0.0,
-      clearRingCenter: true,
-      trail: List<Offset>.unmodifiable(trail),
-    );
+    ptr.setPosition(finger);
     await rec.captureFrame();
   }
 
-  // Clear trail cleanly on finger lift.
-  ptr.update(
-    opacity: 0.85,
-    press: 0.0,
-    ringProgress: 0.0,
-    clearRingCenter: true,
-    trail: const <Offset>[],
-  );
-  await rec.captureFrame();
+  // Release cleanly on finger lift.
+  ptr.release();
+  await rec.animate(8);
 }
 
 class _DemoRecorder {
@@ -1001,6 +901,7 @@ class _DemoRecorder {
     required this.outDir,
     required this.devicePixelRatio,
     required this.writeDisk,
+    this.pointer,
   });
 
   final WidgetTester tester;
@@ -1008,6 +909,7 @@ class _DemoRecorder {
   final Directory outDir;
   final double devicePixelRatio;
   final bool writeDisk;
+  final DemoPointerController? pointer;
 
   int frameCount = 0;
 
@@ -1033,12 +935,14 @@ class _DemoRecorder {
     final firstBytes = await captureFrame();
     if (!writeDisk || firstBytes == null) {
       for (var i = 1; i < frames; i++) {
+        pointer?.advanceFrame();
         await tester.pump(_kFrameStep);
         frameCount++;
       }
       return;
     }
     for (var i = 1; i < frames; i++) {
+      pointer?.advanceFrame();
       await tester.pump(_kFrameStep);
       final idx = frameCount++;
       final name = 'frame_${idx.toString().padLeft(4, '0')}.png';
@@ -1047,6 +951,7 @@ class _DemoRecorder {
   }
 
   Future<Uint8List?> captureFrame() async {
+    pointer?.advanceFrame();
     await tester.pump(_kFrameStep);
     final idx = frameCount++;
     if (!writeDisk) return null;

@@ -7,7 +7,7 @@ name: Release Train
 # tags and dispatches release.yml with zero manual gates.
 on:
   schedule:
-    - cron: "0 6 * * *"
+    - cron: "0 6 * * 1" # Weekly on Mondays at 06:00 UTC
   workflow_dispatch:
     inputs:
       dry_run:
@@ -20,10 +20,6 @@ on:
         required: false
         type: string
         default: "1"
-  workflow_run: # zizmor: ignore[dangerous-triggers] -- checks out refs/heads/main only after verified main CI success; never checks out PR code
-    workflows: ["CI"]
-    types: [completed]
-    branches: ["main"]
 
 permissions: {}
 
@@ -34,16 +30,6 @@ concurrency:
 jobs:
   prepare:
     name: Prepare Release Train PR
-    if: >-
-      github.event_name == 'schedule' ||
-      github.event_name == 'workflow_dispatch' ||
-      (
-        github.event_name == 'workflow_run' &&
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.head_branch == 'main' &&
-        github.event.workflow_run.head_repository.full_name == github.repository &&
-        (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
-      )
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -109,7 +95,6 @@ jobs:
           GITHUB_FALLBACK_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
-          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_MIN_COMMITS: ${{ inputs.min_commits }}
         run: |
@@ -162,14 +147,6 @@ jobs:
             done
           }
 
-          if [ "$EVENT_NAME" = "workflow_run" ]; then
-            head_sha="$(git rev-parse HEAD)"
-            if [ -n "$WORKFLOW_RUN_SHA" ] && [ "$head_sha" != "$WORKFLOW_RUN_SHA" ]; then
-              echo "main moved past ${WORKFLOW_RUN_SHA} (HEAD is ${head_sha}); skipping stale workflow_run."
-              exit 0
-            fi
-          fi
-
           chmod 0755 target/release/bistre-tool
           dry_json="$(./target/release/bistre-tool release-prepare --dry-run --json)"
           needs_release="$(jq -r '.needs_release' <<<"$dry_json")"
@@ -185,9 +162,7 @@ jobs:
             exit 0
           fi
 
-          if [ "$EVENT_NAME" = "workflow_run" ]; then
-            min_commits=10
-          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "${INPUT_MIN_COMMITS:-}" ]; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "${INPUT_MIN_COMMITS:-}" ]; then
             if ! [[ "$INPUT_MIN_COMMITS" =~ ^[0-9]+$ ]] || [ "$INPUT_MIN_COMMITS" -lt 1 ]; then
               echo "ERROR: min_commits must be a positive integer (got '${INPUT_MIN_COMMITS}')" >&2
               exit 1

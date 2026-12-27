@@ -505,7 +505,7 @@ void main() {
       if (shadows == null || shadows.length < 2) return false;
       final outer = shadows[shadows.length - 2];
       final inner = shadows[shadows.length - 1];
-      return outer.color == theme.accentBrass &&
+      return outer.color == focusRingColor(theme) &&
           outer.spreadRadius == kDualFocusInnerWidth + kDualFocusOuterWidth &&
           inner.color == dualFocusHaloColor(theme) &&
           inner.spreadRadius == kDualFocusInnerWidth;
