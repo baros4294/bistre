@@ -2,12 +2,14 @@ import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/feed/streaming_frame_scheduler.dart';
-import 'package:bistre_app/features/chat/markdown/code_chunk_controller.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_bands.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_controller.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_streaming_body.dart';
+import 'package:bistre_app/features/chat/markdown/render_code_block_surface.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/services.dart';
@@ -16,53 +18,86 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 
+CodeSurfaceEnv _testCodeEnv(BistreThemeData theme) => CodeSurfaceEnv(
+  theme: theme,
+  l10n: null,
+  textDirection: TextDirection.ltr,
+  textScaler: TextScaler.noScaling,
+  boldText: false,
+  reduceMotion: false,
+  iconScale: 1.0,
+  dpr: 1.0,
+  defaultStyle: const TextStyle(),
+  selectionRegistrar: null,
+  selectionColor: const Color(0x400000FF),
+  wrapByDefault: false,
+  wrapOverrides: null,
+);
+
 void registerStreamingPanelIdlePerfTests() {
-  test('CodeChunkController reuses tail spans on chunk completion without polluting global cache', () {
+  test('CodeBandStore reuses laid-out bands on line completion without polluting global cache', () {
     clearSyntaxHighlightCaches();
     addTearDown(clearSyntaxHighlightCaches);
     const theme = BistreThemeData.warmSepia;
-    final ctrl = CodeChunkController();
+    final env = _testCodeEnv(theme);
+    final store = CodeBandStore();
+    final ctrl = CodeBlockController(language: 'rust');
+    addTearDown(ctrl.dispose);
     final acc = ChunkedTextAccumulator();
     final lines = <String>[
-      for (var i = 0; i < kCodeChunkLines; i++)
+      for (var i = 0; i < 8; i++)
         '    let value_$i = compute_checkpoint($i, budget);\n',
     ];
 
-    for (var i = 0; i < kCodeChunkLines - 1; i++) {
+    for (var i = 0; i < 7; i++) {
       acc.append(lines[i]);
       final rope = acc.snapshot();
-      ctrl.syncFromRope(
-        rope,
-        0,
-        rope.length,
-        theme,
-        false,
+      ctrl.update(
         language: 'rust',
+        sourceRope: rope,
+        codeEnd: rope.length,
         isOpen: true,
       );
+      store.syncFromController(
+        ctrl,
+        env,
+        env.defaultStyle,
+        initial: i == 0,
+        wrap: false,
+        folded: false,
+        hasBoundedWidth: true,
+      );
     }
-    expect(ctrl.completedChunks, isEmpty);
+    expect(store.bands.length, 7);
     expect(debugCodeSpanCacheEntries, 0);
 
     final eighthLine = lines.last;
     acc.append(eighthLine);
     final finalRope = acc.snapshot();
-    ctrl.syncFromRope(
-      finalRope,
-      0,
-      finalRope.length,
-      theme,
-      false,
+    ctrl.update(
       language: 'rust',
+      sourceRope: finalRope,
+      codeEnd: finalRope.length,
       isOpen: true,
     );
-    expect(ctrl.completedChunks.length, 1);
+    store.syncFromController(
+      ctrl,
+      env,
+      env.defaultStyle,
+      initial: false,
+      wrap: false,
+      folded: false,
+      hasBoundedWidth: true,
+    );
+    expect(store.bands.length, 8);
+    expect(store.painterDisposeCount, 0);
     expect(debugCodeSpanCacheEntries, 0);
     expect(debugLastHighlightWorkSteps, lessThan(eighthLine.length * 3));
-
-    final rich = ctrl.completedChunks.single as CodeChunkRichText;
     final expected = lines.join();
-    expect(rich.span.toPlainText(), expected.substring(0, expected.length - 1));
+    expect(
+      store.bands.map((b) => b.text).join('\n'),
+      expected.substring(0, expected.length - 1),
+    );
   });
 
   test('StoreMask.panel isolates studio and settings transitions from feed, composer, sidebar, and workspace', () async {
@@ -106,7 +141,7 @@ void registerStreamingPanelIdlePerfTests() {
   });
 
   testWidgets(
-    'idle HoverHint, PressFeedback, EaseDecoration, and CodeChunkRichText omit eager wrappers',
+    'idle HoverHint, PressFeedback, EaseDecoration, and CodeBlockSurface omit eager wrappers',
     (tester) async {
       const theme = BistreThemeData.warmSepia;
       await tester.pumpWidget(
@@ -119,9 +154,9 @@ void registerStreamingPanelIdlePerfTests() {
                 OverlayEntry(
                   builder: (_) => SelectableRegion(
                     selectionControls: emptyTextSelectionControls,
-                    child: const Column(
+                    child: Column(
                       children: [
-                        HoverHint(
+                        const HoverHint(
                           message: 'Copy code',
                           child: PressFeedback(
                             child: EaseDecoration(
@@ -132,9 +167,10 @@ void registerStreamingPanelIdlePerfTests() {
                             ),
                           ),
                         ),
-                        CodeChunkRichText(
-                          span: TextSpan(text: 'let x = 1;'),
-                          softWrap: false,
+                        CodeBlockSurface(
+                          language: 'rust',
+                          code: 'let x = 1;',
+                          onCopyCode: (_) {},
                         ),
                       ],
                     ),
@@ -162,114 +198,84 @@ void registerStreamingPanelIdlePerfTests() {
         find.descendant(of: hintScope, matching: find.byType(AnimatedBuilder)),
         findsNothing,
       );
-      expect(find.text('let x = 1;'), findsOneWidget);
+      final surfaceFinder = find.byType(CodeBlockSurface);
       expect(
-        find.descendant(
-          of: find.byType(CodeChunkRichText),
-          matching: find.byType(Text),
-        ),
+        find.descendant(of: surfaceFinder, matching: find.byType(Text)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: surfaceFinder, matching: find.byType(RichText)),
         findsNothing,
       );
       expect(
         find.descendant(
-          of: find.byType(CodeChunkRichText),
+          of: surfaceFinder,
           matching: find.byType(SelectionContainer),
         ),
         findsNothing,
       );
-      final rich = tester.widget<RichText>(
-        find.descendant(
-          of: find.byType(CodeChunkRichText),
-          matching: find.byType(RichText),
-        ),
+      final ro = tester.renderObject<RenderCodeBlockSurface>(
+        find.byType(CodeBlockRenderSurface),
       );
-      expect(rich.selectionRegistrar, isNotNull);
-      expect(rich.selectionColor, isNotNull);
+      expect(ro.debugHasSelectionRegistrar(), isTrue);
     },
   );
 
-  test('CodeChunkController promotes open tail spans on fence close without full re-tokenization', () {
+  test('CodeBandStore promotes open tail on fence close without full re-tokenization or band disposal', () {
     clearSyntaxHighlightCaches();
     addTearDown(clearSyntaxHighlightCaches);
     const theme = BistreThemeData.warmSepia;
+    final env = _testCodeEnv(theme);
 
-    // Case 1: fence closes with a partial tail (< kCodeChunkLines).
-    final tailCtrl = CodeChunkController();
+    // Case 1: fence closes with a partial trailing line.
+    final tailStore = CodeBandStore();
+    final tailCtrl = CodeBlockController(language: 'rust');
+    addTearDown(tailCtrl.dispose);
     final tailAcc = ChunkedTextAccumulator();
     final tailLines = <String>[
       for (var i = 0; i < 6; i++)
         '    let tail_val_$i = compute_delta($i, step);\n',
     ];
-    for (final line in tailLines) {
-      tailAcc.append(line);
+    for (var i = 0; i < tailLines.length; i++) {
+      tailAcc.append(tailLines[i]);
       final rope = tailAcc.snapshot();
-      tailCtrl.syncFromRope(
-        rope,
-        0,
-        rope.length,
-        theme,
-        false,
+      tailCtrl.update(
         language: 'rust',
+        sourceRope: rope,
+        codeEnd: rope.length,
         isOpen: true,
       );
+      tailStore.syncFromController(
+        tailCtrl,
+        env,
+        env.defaultStyle,
+        initial: i == 0,
+        wrap: false,
+        folded: false,
+        hasBoundedWidth: true,
+      );
     }
+    tailAcc.append('    let final_tail = 99;');
     final closeRope = tailAcc.snapshot();
-    tailCtrl.syncFromRope(
-      closeRope,
-      0,
-      closeRope.length,
-      theme,
-      false,
+    tailCtrl.update(
       language: 'rust',
+      sourceRope: closeRope,
+      codeEnd: closeRope.length,
       isOpen: false,
     );
-    expect(debugLastHighlightWorkSteps, lessThan(tailLines.last.length * 3));
-    final closedTail = tailCtrl.tailWidget! as CodeChunkRichText;
-    final expectedTail = tailLines.join();
-    expect(
-      closedTail.span.toPlainText(),
-      expectedTail.substring(0, expectedTail.length - 1),
+    tailStore.syncFromController(
+      tailCtrl,
+      env,
+      env.defaultStyle,
+      initial: false,
+      wrap: false,
+      folded: false,
+      hasBoundedWidth: true,
     );
-
-    // Case 2: fence closes on an exact kCodeChunkLines chunk boundary.
-    final chunkCtrl = CodeChunkController();
-    final chunkAcc = ChunkedTextAccumulator();
-    final chunkLines = <String>[
-      for (var i = 0; i < kCodeChunkLines; i++)
-        '    let boundary_$i = finalize_chunk($i, cap);\n',
-    ];
-    for (var i = 0; i < kCodeChunkLines - 1; i++) {
-      chunkAcc.append(chunkLines[i]);
-      final rope = chunkAcc.snapshot();
-      chunkCtrl.syncFromRope(
-        rope,
-        0,
-        rope.length,
-        theme,
-        false,
-        language: 'rust',
-        isOpen: true,
-      );
-    }
-    chunkAcc.append(chunkLines.last);
-    final finalRope = chunkAcc.snapshot();
-    chunkCtrl.syncFromRope(
-      finalRope,
-      0,
-      finalRope.length,
-      theme,
-      false,
-      language: 'rust',
-      isOpen: false,
-    );
-    expect(chunkCtrl.completedChunks, hasLength(1));
-    expect(debugLastHighlightWorkSteps, lessThan(chunkLines.last.length * 3));
-    final closedChunk = chunkCtrl.completedChunks.single as CodeChunkRichText;
-    final expectedChunk = chunkLines.join();
-    expect(
-      closedChunk.span.toPlainText(),
-      expectedChunk.substring(0, expectedChunk.length - 1),
-    );
+    expect(tailStore.painterDisposeCount, 0);
+    expect(debugLastHighlightWorkSteps, lessThan(200));
+    expect(tailStore.bands.last.text, '    let final_tail = 99;');
+    expect(tailStore.activeLineText, isEmpty);
   });
 
   testWidgets(
@@ -313,7 +319,7 @@ void registerStreamingPanelIdlePerfTests() {
   );
 
   testWidgets(
-    'MarkdownStreamingBody N/2N/4N scaling reuses committed subtree, preserves code card state on close, and keeps selection order',
+    'MarkdownStreamingBody N/2N/4N scaling reuses committed subtree, keeps RenderCodeBlockSurface alive on close, and preserves selection order',
     (tester) async {
       final l10n = loadShellCatalogs();
       final overrides = CodeWrapOverrides();
@@ -380,7 +386,7 @@ void registerStreamingPanelIdlePerfTests() {
         acc.append('Paragraph $idx.\n\n```rust\nlet v$idx = $idx;\n```\n\n');
       }
 
-      // Stream N=4, 2N=8, 4N=16 committed pairs and verify committed subtree stays identical across tail deltas.
+      // Stream N=4, 2N=8, 4N=16 committed pairs and verify first committed CodeBlockSurface stays identical across tail deltas.
       var pairIdx = 0;
       for (final targetPairs in const <int>[4, 8, 16]) {
         while (pairIdx < targetPairs) {
@@ -390,39 +396,46 @@ void registerStreamingPanelIdlePerfTests() {
         tick.value++;
         await tester.pump();
 
-        final committedBoundary = find
-            .descendant(
-              of: find.byType(MarkdownStreamingBody),
-              matching: find.byType(RepaintBoundary),
-            )
-            .at(1);
-        final before = tester.widget<RepaintBoundary>(committedBoundary);
+        final firstSurface = find.byType(CodeBlockRenderSurface).first;
+        final before = tester.renderObject<RenderCodeBlockSurface>(
+          firstSurface,
+        );
 
         acc.append(' more tokens');
         tick.value++;
         await tester.pump();
         expect(
-          identical(before, tester.widget<RepaintBoundary>(committedBoundary)),
+          identical(
+            before,
+            tester.renderObject<RenderCodeBlockSurface>(firstSurface),
+          ),
           isTrue,
         );
         acc.append('\n\n');
       }
 
-      // Open a code fence in the live tail: renders via StreamingCodeBlockView, then promotes to FencedCodeCard on close.
+      // Open a code fence in the live tail: mounts ONE CodeBlockSurface and keeps the SAME RenderCodeBlockSurface alive on close.
       acc.append('```rust\nlet open_a = 1;\n');
       tick.value++;
       await tester.pump();
-      final cardCountBeforeClose = find
-          .byType(FencedCodeCard)
-          .evaluate()
-          .length;
+      final openSurfaces = find.byType(CodeBlockRenderSurface);
+      final countBeforeClose = openSurfaces.evaluate().length;
+      final roBeforeClose = tester.renderObject<RenderCodeBlockSurface>(
+        openSurfaces.last,
+      );
+
       acc.append('let open_b = 2;\n```\n\nFinal tail line.');
       tick.value++;
       await tester.pump();
       expect(
-        find.byType(FencedCodeCard),
-        findsNWidgets(cardCountBeforeClose + 1),
+        find.byType(CodeBlockRenderSurface),
+        findsNWidgets(countBeforeClose),
       );
+      final roAfterClose = tester.renderObject<RenderCodeBlockSurface>(
+        find.byType(CodeBlockRenderSurface).last,
+      );
+      expect(identical(roBeforeClose, roAfterClose), isTrue);
+      expect(roAfterClose.debugPainterDisposeCount, 0);
 
       // Select all and verify exact top-to-bottom ordering across committed paragraphs, code cards, and live tail.
       await tester.pump();

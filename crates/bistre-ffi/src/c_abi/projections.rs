@@ -68,24 +68,75 @@ pub extern "C" fn bistre_stream_projector_create() -> u64 {
     catch_unwind(api::stream_projector_create).unwrap_or(0)
 }
 
-/// Pushes a UTF-8 delta chunk into a streaming projector and returns a compact binary
-/// `DisplayFrameDelta` payload.
+/// Pushes a UTF-8 delta chunk into a streaming projector and writes the compact binary
+/// `DisplayFrameDelta` into caller-provided `out_ptr[..out_cap]`.
+///
+/// Returns `0` on success (`*out_written` holds bytes written), `1` when `out_cap` is too small
+/// (`*out_written` holds required capacity for [`bistre_stream_projector_read_last_out`]), or `-1`
+/// on error.
 ///
 /// # Safety
-/// `delta_ptr` must be valid for `delta_len` bytes for the duration of the call.
+/// `delta_ptr` must be valid for `delta_len` bytes, `out_ptr` valid for `out_cap` writable bytes,
+/// and `out_written` a valid writable pointer for the duration of the call.
 #[expect(unsafe_code, reason = "Audited C-ABI export.")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bistre_stream_projector_push_bin(
+pub unsafe extern "C" fn bistre_stream_projector_push_into(
     handle: u64,
     delta_ptr: *const u8,
     delta_len: usize,
-) -> BistreBuf {
+    out_ptr: *mut u8,
+    out_cap: usize,
+    out_written: *mut usize,
+) -> i32 {
+    if out_written.is_null() {
+        return -1;
+    }
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: Caller upholds valid slice bounds for the call duration.
         let delta = unsafe { borrow_utf8_lossy(delta_ptr, delta_len) };
-        into_raw_buf(api::stream_projector_push_bin(handle, &delta))
+        let out_slice = if out_ptr.is_null() || out_cap == 0 {
+            &mut []
+        } else {
+            // SAFETY: Caller upholds writable `out_ptr` for `out_cap` bytes.
+            unsafe { core::slice::from_raw_parts_mut(out_ptr, out_cap) }
+        };
+        match api::stream_projector_push_into(handle, &delta, out_slice) {
+            Ok(written) => {
+                // SAFETY: `out_written` is non-null and writable per contract.
+                unsafe { *out_written = written };
+                0
+            }
+            Err(required) => {
+                // SAFETY: `out_written` is non-null and writable per contract.
+                unsafe { *out_written = required };
+                1
+            }
+        }
     }))
-    .unwrap_or_else(|_| into_raw_buf(Vec::new()))
+    .unwrap_or(-1)
+}
+
+/// Copies the cached encoded delta payload from the previous `bistre_stream_projector_push_into`
+/// call into `out_ptr[..out_cap]`, returning the number of bytes written.
+///
+/// # Safety
+/// `out_ptr` must be valid for `out_cap` writable bytes for the duration of the call.
+#[expect(unsafe_code, reason = "Audited C-ABI export.")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bistre_stream_projector_read_last_out(
+    handle: u64,
+    out_ptr: *mut u8,
+    out_cap: usize,
+) -> usize {
+    if out_ptr.is_null() || out_cap == 0 {
+        return 0;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: Caller upholds writable `out_ptr` for `out_cap` bytes.
+        let out_slice = unsafe { core::slice::from_raw_parts_mut(out_ptr, out_cap) };
+        api::stream_projector_read_last_out(handle, out_slice)
+    }))
+    .unwrap_or(0)
 }
 
 /// Resets an existing streaming projector handle.

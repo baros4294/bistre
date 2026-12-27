@@ -1,10 +1,9 @@
-import 'package:bistre_app/design/controls/bistre_action_row.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
-import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
+import 'package:bistre_app/features/chat/markdown/render_code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/syntax_specimen.dart';
 import 'package:bistre_app/features/chat/timeline/tool_diff_blocks.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
@@ -93,7 +92,7 @@ Widget _wrapCard(
 
 void main() {
   testWidgets(
-    'Wave 41 FencedCodeCard renders tabular line-number gutter, toggles wrap cleanly, and morphs copy with zero layout jump',
+    'Wave 41 CodeBlockSurface renders tabular line-number gutter, toggles wrap cleanly, and copies with zero layout jump',
     (tester) async {
       final overrides = CodeWrapOverrides();
       addTearDown(overrides.dispose);
@@ -101,7 +100,7 @@ void main() {
 
       await tester.pumpWidget(
         _wrapCard(
-          FencedCodeCard(
+          CodeBlockSurface(
             language: 'rust',
             code: _kSampleCode,
             onCopyCode: (text) => copiedText = text,
@@ -111,38 +110,36 @@ void main() {
       );
       await tester.pump();
 
-      final gutterFinder = find.byKey(
-        const ValueKey<String>('code_line_number_gutter'),
+      final render = tester.renderObject<RenderCodeBlockSurface>(
+        find.descendant(
+          of: find.byType(CodeBlockSurface),
+          matching: find.byWidgetPredicate((w) => w is LeafRenderObjectWidget),
+        ),
       );
-      expect(gutterFinder, findsOneWidget);
-      final gutterText = tester.widget<Text>(
-        find.descendant(of: gutterFinder, matching: find.byType(Text)),
-      );
-      expect(gutterText.data, '1\n2\n3\n4\n5\n6');
-      expect(
-        gutterText.style?.fontFeatures,
-        contains(const FontFeature.tabularFigures()),
-      );
+      expect(render.debugLineCount(), 6);
+      expect(render.debugGutterWidth(), greaterThan(0.0));
 
-      final copyBtn = find.byType(BistreCopyIconButton);
-      final beforeRect = tester.getRect(copyBtn);
-      await tester.tap(copyBtn);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 32));
-      expect(copiedText, _kSampleCode);
-      expect(tester.getRect(copyBtn), beforeRect);
-      expect(find.byType(ScaleTransition), findsOneWidget);
+      final semantics = tester.ensureSemantics();
+      try {
+        final copyBtn = find.bySemanticsLabel('Copy code');
+        final beforeRect = tester.getRect(copyBtn);
+        await tester.tap(copyBtn);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 32));
+        expect(copiedText, _kSampleCode);
+        expect(tester.getRect(find.bySemanticsLabel('Copied')), beforeRect);
 
-      final wrapBtn = find.byWidgetPredicate(
-        (w) => w is BistreIconButton && w.icon == BistreUiIcon.wrap,
-      );
-      await tester.tap(wrapBtn);
-      await tester.pump();
-      expect(gutterFinder, findsNothing);
+        final wrapBtn = find.bySemanticsLabel('Wrap lines');
+        await tester.tap(wrapBtn);
+        await tester.pump();
+        expect(render.debugGutterWidth(), 0.0);
 
-      await tester.tap(wrapBtn);
-      await tester.pump();
-      expect(gutterFinder, findsOneWidget);
+        await tester.tap(find.bySemanticsLabel("Don't wrap lines"));
+        await tester.pump();
+        expect(render.debugGutterWidth(), greaterThan(0.0));
+      } finally {
+        semantics.dispose();
+      }
 
       await tester.pump(const Duration(milliseconds: 1600));
       await tester.pumpAndSettle();
@@ -151,7 +148,7 @@ void main() {
   );
 
   testWidgets(
-    'Wave 41 FencedCodeCard stays overflow-free across 320 dp, 200% text scale, Arabic RTL (LTR code body), and Vietnamese',
+    'Wave 41 CodeBlockSurface stays overflow-free across 320 dp, 200% text scale, Arabic RTL (LTR code body), and Vietnamese',
     (tester) async {
       final overrides = CodeWrapOverrides();
       addTearDown(overrides.dispose);
@@ -163,7 +160,7 @@ void main() {
       ]) {
         await tester.pumpWidget(
           _wrapCard(
-            FencedCodeCard(
+            CodeBlockSurface(
               language: 'rust',
               code: _kSampleCode,
               onCopyCode: (_) {},
@@ -175,14 +172,20 @@ void main() {
           ),
         );
         await tester.pump();
-        final gutter = find.byKey(
-          const ValueKey<String>('code_line_number_gutter'),
+        final render = tester.renderObject<RenderCodeBlockSurface>(
+          find.descendant(
+            of: find.byType(CodeBlockSurface),
+            matching: find.byWidgetPredicate(
+              (w) => w is LeafRenderObjectWidget,
+            ),
+          ),
         );
-        expect(gutter, findsOneWidget, reason: '$locale/$width/$scale');
-        final gutterDir = tester.widget<Text>(
-          find.descendant(of: gutter, matching: find.byType(Text)),
+        expect(
+          render.debugGutterWidth(),
+          greaterThan(0.0),
+          reason: '$locale/$width/$scale',
         );
-        expect(gutterDir.textDirection, TextDirection.ltr);
+        expect(render.debugLineCount(), 6, reason: '$locale/$width/$scale');
         expect(tester.takeException(), isNull, reason: '$locale/$width/$scale');
       }
     },

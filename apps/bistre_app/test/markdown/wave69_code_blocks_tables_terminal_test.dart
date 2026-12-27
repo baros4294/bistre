@@ -2,11 +2,10 @@ import 'dart:io';
 import 'dart:ui' show FontFeature, PointerDeviceKind;
 
 import 'package:bistre_app/bridge/display_frame.dart';
-import 'package:bistre_app/design/controls/bistre_action_row.dart';
 import 'package:bistre_app/design/controls/focusable_horizontal_scroller.dart';
 import 'package:bistre_app/design/primitives/tap_target_expander.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_fenced_special_bodies.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_table_card.dart';
 import 'package:bistre_app/features/chat/markdown/syntax_specimen.dart';
@@ -151,13 +150,13 @@ void main() {
   );
 
   testWidgets(
-    'Wave 69 FencedCodeCard supports quiet desktop hover actions, copy feedback, fold, and mobile tap targets',
+    'Wave 69 CodeBlockSurface supports quiet desktop hover actions, copy feedback, fold, and mobile tap targets',
     (tester) async {
       String? copied;
       await pumpThemed(
         tester,
         SingleChildScrollView(
-          child: FencedCodeCard(
+          child: CodeBlockSurface(
             language: 'rust',
             code: _kRustSample,
             onCopyCode: (v) => copied = v,
@@ -170,28 +169,24 @@ void main() {
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       addTearDown(mouse.removePointer);
       await mouse.addPointer(location: Offset.zero);
-      await mouse.moveTo(tester.getCenter(find.byType(FencedCodeCard)));
+      await mouse.moveTo(tester.getCenter(find.byType(CodeBlockSurface)));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byType(BistreCopyIconButton));
+      await tester.tap(find.bySemanticsLabel('Copy code'));
       await tester.pump();
       expect(copied, _kRustSample);
       await tester.pump(const Duration(seconds: 2));
 
-      final foldFinder = find.descendant(
-        of: find.byType(FencedCodeCard),
-        matching: find.byType(AnimatedRotation),
-      );
-      await tester.tap(foldFinder);
+      await tester.tap(find.bySemanticsLabel('Fold code'));
       await tester.pumpAndSettle();
-      await tester.tap(foldFinder);
+      await tester.tap(find.bySemanticsLabel('Show code'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
       await pumpThemed(
         tester,
         SingleChildScrollView(
-          child: FencedCodeCard(
+          child: CodeBlockSurface(
             language: 'rust',
             code: _kRustSample,
             onCopyCode: (_) {},
@@ -203,7 +198,7 @@ void main() {
       final targets = tester
           .widgetList<AdaptiveTapTarget>(
             find.descendant(
-              of: find.byType(FencedCodeCard),
+              of: find.byType(CodeBlockSurface),
               matching: find.byType(AdaptiveTapTarget),
             ),
           )
@@ -252,7 +247,7 @@ void main() {
       await pumpThemed(
         tester,
         SingleChildScrollView(
-          child: FencedCodeCard(
+          child: CodeBlockSurface(
             language: 'diff',
             code: _kDiffSample,
             onCopyCode: (_) {},
@@ -292,7 +287,7 @@ void main() {
       await pumpThemed(
         tester,
         SingleChildScrollView(
-          child: FencedCodeCard(
+          child: CodeBlockSurface(
             language: 'console',
             code: _kTerminalSample,
             onCopyCode: (_) {},

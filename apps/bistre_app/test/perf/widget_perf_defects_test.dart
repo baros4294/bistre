@@ -4,7 +4,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -548,7 +548,7 @@ void main() {
 
       await pumpFresh(
         tester,
-        FencedCodeCard(
+        CodeBlockSurface(
           language: 'dart',
           code: 'void main() {}',
           onCopyCode: (_) {},
@@ -558,7 +558,7 @@ void main() {
       final shadowed = tester
           .widgetList<DecoratedBox>(
             find.descendant(
-              of: find.byType(FencedCodeCard),
+              of: find.byType(CodeBlockSurface),
               matching: find.byType(DecoratedBox),
             ),
           )
