@@ -3,6 +3,7 @@
 //! prompt-cache-stable tool ordering.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bistre_crypto::LocalSecretVault;
@@ -364,12 +365,12 @@ pub async fn discover_mcp_server(
 pub(crate) async fn discover_mcp_server_with_vault(
     transport: &McpHttpTransport,
     server: &McpServerConfig,
-    vault: &LocalSecretVault,
+    vault: &Arc<LocalSecretVault>,
 ) -> BistreResult<McpDiscoveryReport> {
     if server.transport.eq_ignore_ascii_case("stdio") {
         #[cfg(feature = "desktop-host")]
         {
-            let env = super::mcp_vault::resolve_stdio_env(server, Some(vault));
+            let env = super::mcp_vault::resolve_stdio_env_off_worker(server, vault).await?;
             return crate::mcp_stdio::discover_stdio_mcp_server_with_env(server, &env).await;
         }
         #[cfg(not(feature = "desktop-host"))]
@@ -512,13 +513,13 @@ pub(crate) async fn call_mcp_tool_rich(
 pub(crate) async fn call_mcp_tool_rich_with_vault(
     transport: &McpHttpTransport,
     server: &McpServerConfig,
-    vault: &LocalSecretVault,
+    vault: &Arc<LocalSecretVault>,
     req: &McpCallRequest<'_>,
 ) -> BistreResult<crate::mcp::McpToolCallOutput> {
     if server.transport.eq_ignore_ascii_case("stdio") {
         #[cfg(feature = "desktop-host")]
         {
-            let env = super::mcp_vault::resolve_stdio_env(server, Some(vault));
+            let env = super::mcp_vault::resolve_stdio_env_off_worker(server, vault).await?;
             return crate::mcp_stdio::call_stdio_mcp_tool_with_env(
                 server,
                 &env,

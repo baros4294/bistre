@@ -716,3 +716,136 @@ async fn sse_resume_200_application_json_decodes_and_validates_req_id() -> TestR
     drop(srv_bad.finish().await);
     Ok(())
 }
+
+#[test]
+fn vault_bearer_resolution_offloads_off_worker() -> TestResult {
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::sync::{Arc, mpsc};
+    use std::task::{Context, Poll, Waker};
+
+    use bistre_crypto::{LocalSecretVault, VaultKey};
+
+    use super::{McpAuth, McpSession};
+    use crate::mcp::bearer_vault_key;
+    use crate::mcp::mcp_support::CancellationToken;
+
+    let dir = tempdir()?;
+    let vault = Arc::new(LocalSecretVault::open(
+        dir.path(),
+        Some(VaultKey::generate()?),
+    )?);
+    let transport = McpHttpTransport::new();
+    let cfg = http_cfg("vault-offload-srv", "http://127.0.0.1:1");
+    vault.put(&bearer_vault_key(&cfg.id), b"tok-v1")?;
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()?;
+    let resolved = rt.block_on(async {
+        let (started_tx, started_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let blocker = tokio::task::spawn_blocking(move || {
+            assert!(started_tx.send(()).is_ok());
+            assert!(release_rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        });
+        started_rx.recv_timeout(Duration::from_secs(5))?;
+
+        let session = McpSession::new(
+            &transport,
+            &cfg.id,
+            http_era_key(&cfg),
+            &cfg.url,
+            McpAuth::Vault {
+                vault: &vault,
+                server: &cfg,
+            },
+            CancellationToken::new(),
+        );
+        let mut fut = Box::pin(session.resolve_bearer());
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+        let first_poll = Pin::as_mut(&mut fut).poll(&mut cx);
+        release_tx.send(())?;
+        blocker.await?;
+        assert!(
+            matches!(first_poll, Poll::Pending),
+            "vault bearer resolution completed inline on the async worker"
+        );
+        Ok::<Option<String>, Box<dyn std::error::Error>>(fut.await)
+    })?;
+    assert_eq!(resolved.as_deref(), Some("tok-v1"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn vault_bearer_rotation_and_revocation_apply_per_request() -> TestResult {
+    use std::sync::Arc;
+
+    use bistre_crypto::{LocalSecretVault, VaultKey};
+
+    use crate::mcp::bearer_vault_key;
+    use crate::mcp::client::call_mcp_tool_rich_with_vault;
+    use crate::mcp::mcp_support::CancellationToken;
+
+    let dir = tempdir()?;
+    let vault = Arc::new(LocalSecretVault::open(
+        dir.path(),
+        Some(VaultKey::generate()?),
+    )?);
+    let transport = McpHttpTransport::new();
+    let ok_call =
+        json!({"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"ok"}]}});
+    let srv = MockServer::start(vec![
+        modern_discover_resp(),
+        Scripted::json(200, &ok_call),
+        Scripted::json(200, &ok_call),
+        Scripted::json(200, &ok_call),
+    ])
+    .await?;
+    let cfg = http_cfg("vault-rot-srv", srv.base());
+    let key = bearer_vault_key(&cfg.id);
+    let empty = json!({});
+    let make_req = || McpCallRequest {
+        tool_name: "ping",
+        arguments: &empty,
+        data_dir: None,
+        cancel: CancellationToken::new(),
+    };
+
+    vault.put(&key, b"tok-v1")?;
+    assert_eq!(
+        call_mcp_tool_rich_with_vault(&transport, &cfg, &vault, &make_req())
+            .await?
+            .text,
+        "ok"
+    );
+    vault.put(&key, b"tok-v2")?;
+    assert_eq!(
+        call_mcp_tool_rich_with_vault(&transport, &cfg, &vault, &make_req())
+            .await?
+            .text,
+        "ok"
+    );
+    vault.delete(&key)?;
+    assert_eq!(
+        call_mcp_tool_rich_with_vault(&transport, &cfg, &vault, &make_req())
+            .await?
+            .text,
+        "ok"
+    );
+
+    let seen = srv.finish().await;
+    let auths: Vec<Option<&str>> = seen.iter().map(|r| r.header("authorization")).collect();
+    assert_eq!(
+        auths,
+        vec![
+            Some("Bearer tok-v1"),
+            Some("Bearer tok-v1"),
+            Some("Bearer tok-v2"),
+            None,
+        ]
+    );
+    Ok(())
+}
