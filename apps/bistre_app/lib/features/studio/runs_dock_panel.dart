@@ -28,9 +28,10 @@ export 'studio_run_card.dart' show buildGroundingSourceRow;
 /// Switches between `Work` (background tasks, runs, tool/MCP calls, sources, prompt inspector)
 /// and `Files` (grouped changesets and chat files).
 class RunsDockPanel extends StatefulWidget {
-  const RunsDockPanel({super.key, required this.controller});
+  const RunsDockPanel({super.key, required this.controller, this.width});
 
   final FolioController controller;
+  final double? width;
 
   @override
   State<RunsDockPanel> createState() => _RunsDockPanelState();
@@ -306,10 +307,10 @@ class _RunsDockPanelState extends State<RunsDockPanel>
       },
     );
 
-    return ColoredBox(
+    final panel = ColoredBox(
       color: theme.bgSurface,
       child: bistreColumn([
-        BistreSpacing.steb(14, 12, 8, 8).pad(
+        BistreSpacing.steb(14, 11, 8, 9).pad(
           BistrePanelHeader(
             title: l10n.t(L10nKey.studioTitle),
             titleColor: theme.inkPrimary,
@@ -347,7 +348,11 @@ class _RunsDockPanelState extends State<RunsDockPanel>
           _keepAwakeFooter(theme, l10n, isAwake, needsBatteryAction, ctrl),
         ],
       ], max: true),
-    ).constrain(
+    );
+    if (widget.width case final explicitWidth?) {
+      return SizedBox(width: explicitWidth, child: panel);
+    }
+    return panel.constrain(
       maxWidth: (MediaQuery.sizeOf(context).width - 32.0).clamp(240.0, 320.0),
     );
   }

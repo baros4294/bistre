@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/sidebar_drawer_host.dart';
 import '../../../design/overlays/hover_hint.dart';
@@ -71,16 +72,19 @@ class HeaderPressable extends StatelessWidget {
         cursor: onPressed != null ? cursor : MouseCursor.defer,
         focusBorderRadius: BistreRadius.r6,
         onTap: onPressed,
-        builder: (_, hovered, _) => bistrePanel(
-          hovered && onPressed != null ? theme.hoverTint : null,
-          radius: BistreRadius.chip,
-          padding: BistreSpacing.xy(tightPhone ? 2 : 6, 3),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            widthFactor: 1,
-            heightFactor: 1,
-            child: child,
-          ).constrain(minHeight: 24),
+        builder: (_, hovered, _) => EaseDecoration(
+          decoration: bistreBox(
+            color: hovered && onPressed != null ? theme.hoverTint : null,
+            radius: BistreRadius.chip,
+          ),
+          child: BistreSpacing.xy(tightPhone ? 2 : 6, 3).pad(
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: 1,
+              heightFactor: 1,
+              child: child,
+            ).constrain(minHeight: 24),
+          ),
         ),
       ),
     );
@@ -206,6 +210,7 @@ Widget _buildUpdateTopBanner(
           ? null
           : () => ctrl.otaStorageController.dismissUpdateBanner(),
       progress: barProgress,
+      topGap: 6.0,
       bottomGap: 10.0,
       reduceMotionOverride: ctrl.settings.reduceMotionOverride,
     );
@@ -465,6 +470,7 @@ Widget buildFolioShellBanners(
       actionLabel: l10n.t(L10nKey.shellSafeModeExit),
       actionPrimary: true,
       onAction: ctrl.lifecycleController.exitSafeMode,
+      topGap: 6.0,
       bottomGap: 10.0,
       reduceMotionOverride: ctrl.reduceMotionOverride,
     ),
@@ -476,6 +482,7 @@ Widget buildFolioShellBanners(
       onAction: () => unawaited(ctrl.copyCrashReport()),
       dismissLabel: l10n.t(L10nKey.shellDismiss),
       onDismiss: ctrl.dismissCrashReport,
+      topGap: 6.0,
       bottomGap: 10.0,
     ),
     _buildUpdateTopBanner(l10n, ctrl, suppressed: hasCrash || inSafeMode),

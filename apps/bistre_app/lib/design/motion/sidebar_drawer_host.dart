@@ -201,9 +201,16 @@ class _RenderSidebarDock extends RenderBox
     }
 
     const kDockedPanelMaxWidth = 600.0;
+    final availableForPanel = math.max(
+      220.0,
+      size.width - _minDockedContentWidth,
+    );
     final panelMaxWidth = narrowOverlay
         ? size.width
-        : math.min(size.width, kDockedPanelMaxWidth);
+        : math.min(
+            size.width,
+            math.min(kDockedPanelMaxWidth, availableForPanel),
+          );
     panel.layout(
       BoxConstraints(
         maxWidth: panelMaxWidth,
@@ -303,7 +310,8 @@ class _RenderSidebarDock extends RenderBox
       return _hitTestBox(result, position, _childFor(_SidebarDockSlot.content));
     }
     if (!_lastOverlay) {
-      return defaultHitTestChildren(result, position: position);
+      return _hitTestBox(result, position, _childFor(_SidebarDockSlot.panel)) ||
+          _hitTestBox(result, position, _childFor(_SidebarDockSlot.content));
     }
     return _hitTestBox(result, position, _childFor(_SidebarDockSlot.panel)) ||
         _hitTestBox(result, position, _childFor(_SidebarDockSlot.scrim)) ||
