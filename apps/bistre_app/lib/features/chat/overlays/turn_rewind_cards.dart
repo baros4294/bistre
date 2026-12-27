@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_segmented_control.dart';
 import '../../../design/controls/bistre_status_mark.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -13,6 +14,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/folio_controller_base.dart';
 import '../../shell/controller/kv_persistence_helper.dart'
     show copyRedactedDiagnostic;
+import 'diff_review_workbench.dart';
 
 /// Tracks Esc presses on an empty composer to cancel streaming or open rewind on double-Esc.
 final class EmptyComposerEscapeTracker {
@@ -154,6 +156,7 @@ Widget buildRewindBlastRadiusFooter(
   required bool hasFiles,
   required bool canAct,
   required VoidCallback onConfirm,
+  bool reduceMotionOverride = false,
 }) {
   final effectiveTurns = selectedMode == EngineRewindMode.codeOnly
       ? 0
@@ -166,27 +169,6 @@ Widget buildRewindBlastRadiusFooter(
     EngineRewindMode.codeOnly => L10nKey.rewindRestoreCode,
     EngineRewindMode.codeAndConversation => L10nKey.rewindRestoreBoth,
   };
-  final chips = <(EngineRewindMode, String, L10nKey, bool)>[
-    (
-      EngineRewindMode.conversationOnly,
-      'rewind_scope_conversation',
-      L10nKey.rewindRestoreConversation,
-      true,
-    ),
-    (
-      EngineRewindMode.codeOnly,
-      'rewind_scope_code',
-      L10nKey.rewindRestoreCode,
-      hasFiles,
-    ),
-    (
-      EngineRewindMode.codeAndConversation,
-      'rewind_scope_both',
-      L10nKey.rewindRestoreBoth,
-      true,
-    ),
-  ];
-
   final radiusParts = <String>[
     if (effectiveTurns > 0)
       l.t(L10nKey.chatBranchCompareTurns, {'count': '$effectiveTurns'}),
@@ -197,64 +179,57 @@ Widget buildRewindBlastRadiusFooter(
       ? '$overwriteCount/$conflictCount ${l.t(L10nKey.rewindConflictOverwrite).toLowerCase()}'
       : null;
 
-  Widget buildScopeToggle(
-    EngineRewindMode mode,
-    String key,
-    L10nKey lbl,
-    bool enabled,
-  ) {
-    final active = selectedMode == mode;
-    return EngravedButton(
-      key: ValueKey<String>(key),
-      label: l.t(lbl),
-      compact: true,
-      quiet: !active,
-      tonal: active,
-      selected: active,
-      inMutuallyExclusiveGroup: true,
-      onPressed: enabled ? () => onSelectMode(mode) : null,
-    );
-  }
-
-  return bistreWrap(
-    [
-      bistreWrap(
-        [
-          bistreWrap(
-            [
-              for (final (mode, key, lbl, enabled) in chips)
-                buildScopeToggle(mode, key, lbl, enabled),
-            ],
-            spacing: 4,
-            runSpacing: 4,
-            center: true,
-          ),
-          if (radiusParts.isNotEmpty)
-            bistreRow([
-              bistreDot(overwriteCount > 0 ? t.statusErr : t.accentBrass, 6),
-              InkText.caption(
-                l.joinMeta([...radiusParts, ?conflictNote]),
-                color: t.inkSecondary,
-                singleLine: true,
-                tabularFigures: true,
-              ).flexible,
-            ], spacing: 6),
-        ],
-        spacing: 10,
-        runSpacing: 6,
-        center: true,
+  final scopeControl = BistreSegmentedControl<EngineRewindMode>(
+    key: const ValueKey<String>('rewind_scope_segmented'),
+    selected: selectedMode,
+    onSelected: onSelectMode,
+    reduceMotionOverride: reduceMotionOverride,
+    semanticsLabel: l.t(L10nKey.rewindScopeLabel),
+    options: <BistreSegmentedOption<EngineRewindMode>>[
+      BistreSegmentedOption<EngineRewindMode>(
+        key: const ValueKey<String>('rewind_scope_conversation'),
+        value: EngineRewindMode.conversationOnly,
+        label: l.t(L10nKey.rewindScopeConversation),
       ),
-      EngravedButton(
-        key: const ValueKey<String>('rewind_confirm_action'),
-        label: l.t(confirmLabelKey),
-        compact: true,
-        primary: true,
-        onPressed: canAct ? onConfirm : null,
+      BistreSegmentedOption<EngineRewindMode>(
+        key: const ValueKey<String>('rewind_scope_code'),
+        value: EngineRewindMode.codeOnly,
+        label: l.t(L10nKey.rewindScopeCode),
+        enabled: hasFiles,
+      ),
+      BistreSegmentedOption<EngineRewindMode>(
+        key: const ValueKey<String>('rewind_scope_both'),
+        value: EngineRewindMode.codeAndConversation,
+        label: l.t(L10nKey.rewindScopeBoth),
       ),
     ],
-    spacing: 12,
-    runSpacing: 8,
-    alignment: WrapAlignment.spaceBetween,
-    center: true,
+  );
+
+  return DiffReviewWorkbenchFooter(
+    leading: bistreWrap(
+      [
+        scopeControl,
+        if (radiusParts.isNotEmpty)
+          bistreRow([
+            bistreDot(overwriteCount > 0 ? t.statusErr : t.accentBrass, 6),
+            InkText.caption(
+              l.joinMeta([...radiusParts, ?conflictNote]),
+              color: t.inkSecondary,
+              singleLine: true,
+              tabularFigures: true,
+            ).flexible,
+          ], spacing: 6),
+      ],
+      spacing: 10,
+      runSpacing: 6,
+      center: true,
+    ),
+    trailing: EngravedButton(
+      key: const ValueKey<String>('rewind_confirm_action'),
+      label: l.t(confirmLabelKey),
+      compact: true,
+      primary: true,
+      onPressed: canAct ? onConfirm : null,
+    ),
   );
 }

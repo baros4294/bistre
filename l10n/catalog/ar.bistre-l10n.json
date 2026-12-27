@@ -5696,6 +5696,34 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "rewind.scope_both": {
+      "message": "كلاهما",
+      "context": "Noun-only segmented scope option for rewinding both conversation and code",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "rewind.scope_code": {
+      "message": "الكود",
+      "context": "Noun-only segmented scope option for rewinding workspace code files only",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {}
+    },
+    "rewind.scope_conversation": {
+      "message": "المحادثة",
+      "context": "Noun-only segmented scope option for rewinding chat conversation only",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "rewind.scope_label": {
+      "message": "نطاق التراجع",
+      "context": "Accessibility group label for the rewind scope segmented control",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "rewind.submitting": {
       "message": "جارٍ تطبيق التراجع…",
       "context": "Progress status shown in the rewind action bar while executing a restore",

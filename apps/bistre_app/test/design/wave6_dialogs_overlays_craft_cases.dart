@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/controls/press_feedback.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -225,10 +226,11 @@ void registerWave6DialogsOverlaysCraftCases() {
         find.text(l10n.t(L10nKey.rewindFilesCount, {'count': '1'})),
         findsNothing,
       );
-      final codeOnlyBtn = tester.widget<EngravedButton>(
+      final codeOnlySegment = tester.widget<BistreInteractive>(
         find.byKey(const ValueKey('rewind_scope_code')),
       );
-      expect(codeOnlyBtn.onPressed, isNull);
+      expect(codeOnlySegment.enabled, isFalse);
+      expect(codeOnlySegment.onTap, isNull);
       expect(tester.takeException(), isNull);
     },
   );

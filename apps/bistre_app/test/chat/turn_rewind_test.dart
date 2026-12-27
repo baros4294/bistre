@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_interactive.dart';
+import 'package:bistre_app/design/controls/bistre_segmented_control.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
@@ -253,7 +255,7 @@ void main() {
           isNull,
         );
         expect(
-          t.widget<EngravedButton>(_key('rewind_scope_code')).onPressed,
+          t.widget<BistreInteractive>(_key('rewind_scope_code')).onTap,
           isNull,
         );
 
@@ -468,6 +470,83 @@ void main() {
         expect(find.text(s.t(L10nKey.toolDiffOriginal)), findsOneWidget);
         expect(find.text(s.t(L10nKey.toolDiffModified)), findsOneWidget);
         expect(t.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'single-turn header metadata is non-interactive and footer uses noun-only segmented scopes',
+    (t) async {
+      final gw = seedTripGateway()
+        ..on<EngineRewindPreview>('previewRewind', (_) => _samplePreview());
+      await withShell(t, gw: gw, (s) async {
+        await s.controller.selectThread(gw.threads.first.id);
+        await pumpFrames(t, 6);
+        s.controller.openRewindMenu();
+        await _settle(t);
+
+        final pill = _key('rewind_collapsed_turn_pill');
+        expect(pill, findsOneWidget);
+        expect(t.widget(pill), isA<Semantics>());
+        expect(
+          find.ancestor(of: pill, matching: find.byType(BistreInteractive)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: pill, matching: find.byType(BistreInteractive)),
+          findsNothing,
+        );
+        final sem = t.getSemantics(pill);
+        expect(sem.flagsCollection.isButton, isFalse);
+        expect(
+          find.descendant(
+            of: _key('workbench_header_meta'),
+            matching: find.text('\u00B7'),
+          ),
+          findsOneWidget,
+        );
+
+        final seg = _key('rewind_scope_segmented');
+        expect(seg, findsOneWidget);
+        expect(
+          find.byType(BistreSegmentedControl<EngineRewindMode>),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: seg,
+            matching: find.text(s.t(L10nKey.rewindScopeConversation)),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: seg,
+            matching: find.text(s.t(L10nKey.rewindScopeCode)),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: seg,
+            matching: find.text(s.t(L10nKey.rewindScopeBoth)),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: seg,
+            matching: find.text(s.t(L10nKey.rewindRestoreBoth)),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: _key('rewind_confirm_action'),
+            matching: find.text(s.t(L10nKey.rewindRestoreBoth)),
+          ),
+          findsOneWidget,
+        );
       });
     },
   );
