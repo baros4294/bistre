@@ -30,6 +30,7 @@ import 'surface_craft_guards_cases.dart';
 import 'typography_tabular_scaling_cases.dart';
 import 'wave6_dialogs_overlays_craft_cases.dart';
 import 'wave7_popover_onboarding_craft_cases.dart';
+import 'wave8_settings_conflict_toast_craft_cases.dart';
 
 void main() {
   test('dark theme code surface and localized duration formatting', () {
@@ -697,4 +698,5 @@ void main() {
   registerTypographyTabularScalingTests();
   registerWave6DialogsOverlaysCraftCases();
   registerWave7PopoverOnboardingCraftCases();
+  registerWave8SettingsConflictToastCraftCases();
 }

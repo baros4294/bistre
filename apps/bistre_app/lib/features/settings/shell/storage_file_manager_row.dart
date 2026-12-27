@@ -265,15 +265,32 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
     final theme = BistreTheme.of(context),
         tr = BistreLocalizations.of(context).t;
     final ctrl = widget.controller;
-    EngravedButton btn(L10nKey k, VoidCallback? onTap, [Key? key]) =>
-        EngravedButton(key: key, label: tr(k), compact: true, onPressed: onTap);
+    EngravedButton btn(
+      L10nKey k,
+      VoidCallback? onTap, {
+      Key? key,
+      BistreUiIcon? icon,
+      Color? iconColor,
+    }) => EngravedButton(
+      key: key,
+      label: tr(k),
+      compact: true,
+      icon: icon,
+      iconColor: iconColor,
+      onPressed: onTap,
+    );
     return ListenableBuilder(
       listenable: ctrl.session,
       builder: (context, _) {
         final blocked = _busy || ctrl.hasAnyActiveRun;
         final bar = BistreActionBar(
           secondary: [
-            btn(L10nKey.settingsStorageBackupDb, widget.onBackup),
+            btn(
+              L10nKey.settingsStorageBackupDb,
+              widget.onBackup,
+              icon: BistreUiIcon.download,
+              iconColor: theme.accentBrass,
+            ),
             if (_pendingRestorePath case final restorePath?) ...[
               EngravedButton(
                 key: const Key('storage.restore.confirm'),
@@ -293,13 +310,14 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
               btn(
                 L10nKey.settingsStorageRestoreDbCancel,
                 () => setState(() => _pendingRestorePath = null),
-                const Key('storage.restore.cancel'),
+                key: const Key('storage.restore.cancel'),
               ),
             ] else
               btn(
                 L10nKey.settingsStorageRestoreDb,
                 blocked ? null : () => unawaited(_pickRestoreFile()),
-                const Key('storage.restore'),
+                key: const Key('storage.restore'),
+                icon: BistreUiIcon.refresh,
               ),
             btn(
               L10nKey.settingsStorageCleanUnused,
@@ -308,7 +326,8 @@ class _StorageDatabaseActionsState extends State<StorageDatabaseActions> {
                   : () => unawaited(
                       ctrl.otaStorageController.cleanUnusedStorageFiles(),
                     ),
-              const Key('storage.cleanUnused'),
+              key: const Key('storage.cleanUnused'),
+              icon: BistreUiIcon.trash,
             ),
           ],
         );

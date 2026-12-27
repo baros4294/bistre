@@ -278,47 +278,130 @@ Widget buildFolioToastOverlay(
   BistreThemeData theme,
   BistreLocalizationController l10n,
   FolioController controller,
-) => ListenableSelector<(Object?, bool)>(
-  listenable: Listenable.merge([
-    controller.toast,
-    controller.stores.modal,
-    controller.prefs,
-  ]),
-  selector: () => (
-    controller.toast.value,
-    !controller.settingsOpen && !hasFolioModalOverlayOpen(controller),
-  ),
-  builder: (context, s, _) {
-    final toast = controller.toast.value;
-    if (toast == null) return const SizedBox.shrink();
-    String? opt(bool on, L10nKey k) => on ? l10n.t(k) : null;
-    return FolioToastBanner(
-      key: ValueKey<int>(toast.id),
-      clearHeader: s.$2,
-      message: l10n.t(toast.key, resolveToastArgs(toast.args, l10n)),
-      dotColor: switch (toast.tone) {
-        ToastTone.ok => theme.statusOk,
-        ToastTone.error => theme.statusErr,
-        ToastTone.info => theme.accentBrass,
+) => _FolioToastOverlayHost(theme: theme, l10n: l10n, controller: controller);
+
+class _FolioToastOverlayHost extends StatefulWidget {
+  const _FolioToastOverlayHost({
+    required this.theme,
+    required this.l10n,
+    required this.controller,
+  });
+
+  final BistreThemeData theme;
+  final BistreLocalizationController l10n;
+  final FolioController controller;
+
+  @override
+  State<_FolioToastOverlayHost> createState() => _FolioToastOverlayHostState();
+}
+
+class _FolioToastOverlayHostState extends State<_FolioToastOverlayHost> {
+  ToastMessage? _retained;
+  bool _exiting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _retained = widget.controller.toast.value;
+    widget.controller.toast.addListener(_onToastChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _FolioToastOverlayHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller.toast, widget.controller.toast)) {
+      oldWidget.controller.toast.removeListener(_onToastChanged);
+      widget.controller.toast.addListener(_onToastChanged);
+      _retained = widget.controller.toast.value;
+      _exiting = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.toast.removeListener(_onToastChanged);
+    super.dispose();
+  }
+
+  void _onToastChanged() {
+    final current = widget.controller.toast.value;
+    if (current != null) {
+      setState(() {
+        _retained = current;
+        _exiting = false;
+      });
+      return;
+    }
+    if (_retained == null) return;
+    final reduced =
+        mounted &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+        );
+    setState(() {
+      if (reduced) {
+        _retained = null;
+        _exiting = false;
+      } else {
+        _exiting = true;
+      }
+    });
+  }
+
+  void _handleExitComplete(int toastId) {
+    if (!mounted || !_exiting || _retained?.id != toastId) return;
+    setState(() {
+      _retained = null;
+      _exiting = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctrl = widget.controller;
+    final l10n = widget.l10n;
+    final theme = widget.theme;
+    return ListenableSelector<bool>(
+      listenable: Listenable.merge([ctrl.stores.modal, ctrl.prefs]),
+      selector: () => !ctrl.settingsOpen && !hasFolioModalOverlayOpen(ctrl),
+      builder: (context, clearComposer, _) {
+        final toast = _retained;
+        if (toast == null) return const SizedBox.shrink();
+        String? opt(bool on, L10nKey k) => on ? l10n.t(k) : null;
+        return FolioToastBanner(
+          key: ValueKey<int>(toast.id),
+          visible: !_exiting,
+          onExitComplete: () => _handleExitComplete(toast.id),
+          clearHeader: clearComposer,
+          message: l10n.t(toast.key, resolveToastArgs(toast.args, l10n)),
+          dotColor: switch (toast.tone) {
+            ToastTone.ok => theme.statusOk,
+            ToastTone.error => theme.statusErr,
+            ToastTone.info => theme.accentBrass,
+          },
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          actionLabel: toast.actionKey == null
+              ? null
+              : l10n.t(toast.actionKey!),
+          onAction: toast.onAction,
+          extendLabel: opt(toast.canExtend, L10nKey.toastExtendTime),
+          extendSemanticsLabel: opt(
+            toast.canExtend,
+            L10nKey.toastExtendTimeSemantics,
+          ),
+          onExtend: toast.canExtend ? ctrl.toast.extend : null,
+          dismissLabel: l10n.t(L10nKey.shellDismiss),
+          onDismiss: () => ctrl.dismissToast(triggerExpire: true),
+          onPauseChanged: ctrl.toast.setPaused,
+          pauseForAccessibleNavigation: toast.extendable,
+          expiryWarning: toast.expiryWarning,
+          expiryWarningLabel: opt(toast.extendable, L10nKey.toastExpiryWarning),
+        );
       },
-      reduceMotionOverride: controller.reduceMotionOverride,
-      actionLabel: toast.actionKey == null ? null : l10n.t(toast.actionKey!),
-      onAction: toast.onAction,
-      extendLabel: opt(toast.canExtend, L10nKey.toastExtendTime),
-      extendSemanticsLabel: opt(
-        toast.canExtend,
-        L10nKey.toastExtendTimeSemantics,
-      ),
-      onExtend: toast.canExtend ? controller.toast.extend : null,
-      dismissLabel: l10n.t(L10nKey.shellDismiss),
-      onDismiss: () => controller.dismissToast(triggerExpire: true),
-      onPauseChanged: controller.toast.setPaused,
-      pauseForAccessibleNavigation: toast.extendable,
-      expiryWarning: toast.expiryWarning,
-      expiryWarningLabel: opt(toast.extendable, L10nKey.toastExpiryWarning),
     );
-  },
-);
+  }
+}
 
 /// Attaches shell listeners for the main shell, returning a single disposer callback.
 VoidCallback attachShellHostListeners(

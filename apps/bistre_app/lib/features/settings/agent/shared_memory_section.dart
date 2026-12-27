@@ -84,6 +84,50 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     await widget.controller.memoryCronController.updateMemoryEntry(mem, next);
   }
 
+  Widget _buildCountHeader(BistreThemeData t, BistreLocalizationController l) =>
+      BistreSpacing.steb(
+        BistreSpacing.s16,
+        BistreSpacing.s12,
+        BistreSpacing.s16,
+        BistreSpacing.s4,
+      ).pad(
+        InkText.caption(
+          l.t(L10nKey.memorySavedCount, {'count': widget.entries.length}),
+          key: const Key('memory_saved_count'),
+          color: t.inkMuted,
+          fontWeight: FontWeight.w600,
+          tabularFigures: true,
+        ),
+      );
+
+  Widget _buildEmptyState(BistreThemeData t, BistreLocalizationController l) =>
+      BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24).pad(
+        Center(
+          heightFactor: 1,
+          child: Column(
+            key: const Key('memory_empty_state'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              bistrePanel(
+                t.bgSurface,
+                radius: BistreRadius.full,
+                border: t.borderHairline,
+                padding: const EdgeInsetsDirectional.all(10),
+                child: const BistreIcon.accent(BistreUiIcon.memory, size: 18),
+              ),
+              const SizedBox(height: BistreSpacing.s12),
+              InkText.label(widget.emptyMessage, color: t.inkPrimary),
+              const SizedBox(height: BistreSpacing.s4),
+              InkText.caption(
+                l.t(L10nKey.memoryEmptyHint),
+                color: t.inkMuted,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
@@ -103,14 +147,14 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
       ),
       if (widget.divideInput) const FolioDivider(),
       if (widget.entries.isEmpty)
-        widget.rowPadding.pad(
-          InkText.compact(widget.emptyMessage, color: t.inkMuted),
-        )
-      else
+        _buildEmptyState(t, l)
+      else ...[
+        _buildCountHeader(t, l),
         for (var i = 0; i < widget.entries.length; i++) ...[
           if (widget.withDividers && i > 0) const FolioDivider(),
           _buildRow(t, l, widget.entries[i]),
         ],
+      ],
     ]);
   }
 
@@ -151,9 +195,46 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
         ], spacing: BistreSpacing.s8),
       );
     }
-    return widget.rowPadding.pad(
+    final pinnedTint = mem.pinned && !t.reducedEffects
+        ? BistreHsv.blendOver(
+            t.accentBrass.withValues(alpha: t.isDark ? 0.08 : 0.045),
+            t.bgElevated,
+          )
+        : null;
+    final rowContent = widget.rowPadding.pad(
       bistreRow([
-        InkText.compact(mem.content, color: t.inkPrimary).exp,
+        if (mem.pinned) ...[
+          SizedBox(
+            width: 3,
+            height: 22,
+            child: DecoratedBox(
+              decoration: bistreBox(
+                color: t.accentBrass,
+                radius: BistreRadius.full,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+        ],
+        bistreColumn(
+          [
+            InkText.compact(mem.content, color: t.inkPrimary),
+            if (mem.pinned)
+              bistrePanel(
+                t.bgSurface,
+                radius: BistreRadius.full,
+                border: t.borderHairline,
+                padding: BistreSpacing.xy(7, 2),
+                child: InkText.caption(
+                  l.t(L10nKey.memoryPinnedBadge),
+                  color: t.accentBrass,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+          ],
+          spacing: 4,
+          start: true,
+        ).exp,
         const SizedBox(width: 6),
         BistreIconButton(
           icon: mem.pinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
@@ -187,5 +268,12 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
         ),
       ], max: true),
     );
+    return pinnedTint == null
+        ? rowContent
+        : ColoredBox(
+            key: ValueKey<String>('memory_pinned_row_${mem.id}'),
+            color: pinnedTint,
+            child: rowContent,
+          );
   }
 }

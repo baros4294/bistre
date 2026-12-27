@@ -731,6 +731,11 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
                   compact: true,
                   onPressed: () => unawaited(_addMcpServer()),
                 ).align(AlignmentDirectional.centerEnd),
+                if (servers.isEmpty && !_registryOpen) ...[
+                  const SizedBox(height: 14),
+                  const FolioDivider(),
+                  _buildMcpEmptyState(),
+                ],
                 DisclosureReveal(
                   open: _registryOpen,
                   childBuilder: (_) =>
@@ -749,4 +754,35 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       ),
     ];
   }
+
+  Widget _buildMcpEmptyState() =>
+      BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24).pad(
+        Center(
+          heightFactor: 1,
+          child: Column(
+            key: const Key('mcp_servers_empty_state'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              bistrePanel(
+                _t.bgSurface,
+                radius: BistreRadius.full,
+                border: _t.borderHairline,
+                padding: const EdgeInsetsDirectional.all(10),
+                child: const BistreIcon.accent(BistreUiIcon.mcpPlug, size: 18),
+              ),
+              const SizedBox(height: BistreSpacing.s12),
+              InkText.label(
+                _l.t(L10nKey.settingsAgentMcpEmptyTitle),
+                color: _t.inkPrimary,
+              ),
+              const SizedBox(height: BistreSpacing.s4),
+              InkText.caption(
+                _l.t(L10nKey.settingsAgentMcpEmptyHint),
+                color: _t.inkMuted,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      );
 }

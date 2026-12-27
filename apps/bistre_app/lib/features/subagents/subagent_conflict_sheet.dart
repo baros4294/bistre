@@ -131,7 +131,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
         BistreLiveStatus.beside(announcement: err, child: const FolioDivider()),
         ScrollEdgeFade.singleChild(
           fadeColor: t.bgElevated,
-          padding: const EdgeInsetsDirectional.symmetric(vertical: 4),
+          padding: const EdgeInsetsDirectional.only(top: 4, bottom: 12),
           child: bistreColumn([
             _metaBlock(t, l, files),
             if (diff.isNotEmpty)
@@ -232,6 +232,8 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
             : WaxSealStatus.warn,
     };
     return FolioSurface(
+      key: const Key('subagent_conflict_summary_card'),
+      tone: FolioTone.elevated,
       child: bistreColumn(
         [
           bistreWrap(
@@ -265,7 +267,7 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
                 for (final f in files)
                   subagentSurfaceBox(
                     t,
-                    color: t.bgElevated,
+                    color: t.bgSurface,
                     borderColor: t.reducedEffects
                         ? t.borderControl
                         : t.borderHairline,

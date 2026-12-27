@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -58,10 +59,6 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
     _errors[1] = prompt;
   });
 
-  void _clearErr(int i) {
-    if (_errors[i] != null) setState(() => _errors[i] = null);
-  }
-
   Future<void> _addSchedule() async {
     final expr = _fields.ctrls[1].text.trim();
     final prompt = _fields.ctrls[2].text.trim();
@@ -100,7 +97,65 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
     }
   }
 
+  static const _kPresets = <(L10nKey, String, List<String>)>[
+    (L10nKey.automationsPresetHourly, 'every 1h', <String>['hour', 'interval']),
+    (L10nKey.automationsPresetDaily, '0 9 * * *', <String>['day', 'morning']),
+    (
+      L10nKey.automationsPresetWeekdays,
+      '0 9 * * 1-5',
+      <String>['workdays', 'mon-fri'],
+    ),
+    (L10nKey.automationsPresetWeekly, '0 9 * * 1', <String>['week', 'monday']),
+  ];
+
+  void _applyPreset(String expr) {
+    if (expr.isEmpty) {
+      _fields.focus[1].requestFocus();
+      return;
+    }
+    _fields.ctrls[1].text = expr;
+    _fields.ctrls[1].selection = TextSelection.collapsed(offset: expr.length);
+    _errors[0] = null;
+    setState(() {});
+  }
+
+  Widget _buildPresetPicker(BistreThemeData t, BistreLocalizationController l) {
+    final current = _fields.ctrls[1].text.trim();
+    final selected = _kPresets.any((p) => p.$2 == current) ? current : '';
+    final options = <BistreDropdownOption<String>>[
+      BistreDropdownOption<String>(
+        value: '',
+        label: l.t(L10nKey.automationsPresetCustom),
+      ),
+      for (final (labelKey, expr, terms) in _kPresets)
+        BistreDropdownOption<String>(
+          value: expr,
+          label: l.t(labelKey),
+          searchTerms: <String>[expr, ...terms],
+        ),
+    ];
+    return bistreColumn([
+      InkText.caption(l.t(L10nKey.automationsPresetLabel), color: t.inkMuted),
+      BistreDropdown<String>(
+        key: const Key('schedule_preset_dropdown'),
+        options: options,
+        selected: selected,
+        onSelected: _applyPreset,
+        semanticsLabel: l.t(L10nKey.automationsPresetLabel),
+        formField: true,
+        expand: true,
+        alignStart: true,
+        searchable: true,
+        searchPlaceholder: l.t(L10nKey.automationsPresetSearchPlaceholder),
+        searchFieldKey: const Key('schedule_preset_search_input'),
+        minMenuWidth: 224,
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
+      ),
+    ], spacing: 4);
+  }
+
   Widget _buildForm(BistreLocalizationController l) {
+    final t = BistreTheme.of(context);
     void submit() => unawaited(_addSchedule());
     SettingsLabeledInput field(
       int i,
@@ -109,6 +164,7 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
       int? errIdx,
       int maxLines = 1,
       bool technical = false,
+      bool refreshOnEdit = false,
     }) => SettingsLabeledInput(
       label: l.t(label),
       controller: _fields.ctrls[i],
@@ -119,7 +175,12 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
       errorText: errIdx != null && _errors[errIdx] != null
           ? l.t(_errors[errIdx]!)
           : null,
-      onChanged: errIdx != null ? (_) => _clearErr(errIdx) : null,
+      onChanged: errIdx != null || refreshOnEdit
+          ? (_) {
+              if (errIdx != null) _errors[errIdx] = null;
+              if (refreshOnEdit || errIdx != null) setState(() {});
+            }
+          : null,
       onSubmitted: submit,
     );
     final nameField = field(
@@ -133,36 +194,52 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
       L10nKey.automationsSchedulePlaceholder,
       errIdx: 0,
       technical: true,
+      refreshOnEdit: true,
     );
+    final presetPicker = _buildPresetPicker(t, l);
     return widget.formPadding.pad(
       LayoutBuilder(
-        builder: (_, box) => bistreColumn([
-          if (box.maxWidth < BistreBreakpoints.compactPane) ...[
-            nameField,
-            schedField,
-          ] else
-            bistreRow(
-              [nameField.exp, schedField.exp],
-              spacing: BistreSpacing.s12,
-              max: true,
-              crossAxisAlignment: CrossAxisAlignment.start,
+        builder: (_, box) {
+          final scale = MediaQuery.textScalerOf(context)
+              .scale(1.0)
+              .clamp(1.0, 2.0);
+          final narrow = box.maxWidth / scale < BistreBreakpoints.compactPane;
+          return bistreColumn([
+            if (narrow) ...[
+              nameField,
+              schedField,
+              presetPicker,
+            ] else
+              bistreRow(
+                [
+                  Expanded(flex: 4, child: nameField),
+                  Expanded(flex: 4, child: schedField),
+                  Expanded(flex: 3, child: presetPicker),
+                ],
+                spacing: BistreSpacing.s12,
+                max: true,
+                crossAxisAlignment: CrossAxisAlignment.start,
+              ),
+            InkText.caption(
+              l.t(L10nKey.automationsScheduleHint),
+              color: t.inkMuted,
             ),
-          field(
-            2,
-            L10nKey.automationsPromptLabel,
-            L10nKey.automationsPromptPlaceholder,
-            errIdx: 1,
-            maxLines: 3,
-          ),
-          BistreActionBar(
-            primary: EngravedButton(
+            field(
+              2,
+              L10nKey.automationsPromptLabel,
+              L10nKey.automationsPromptPlaceholder,
+              errIdx: 1,
+              maxLines: 3,
+            ),
+            EngravedButton(
+              key: const Key('schedule_add_btn'),
               label: l.t(L10nKey.automationsAddAction),
               primary: true,
               compact: true,
               onPressed: submit,
-            ),
-          ),
-        ], spacing: BistreSpacing.s12),
+            ).align(AlignmentDirectional.centerEnd),
+          ], spacing: BistreSpacing.s12);
+        },
       ),
     );
   }
