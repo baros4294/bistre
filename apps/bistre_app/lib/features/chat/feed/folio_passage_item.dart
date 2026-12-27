@@ -71,6 +71,7 @@ class PassageItem extends StatefulWidget {
     this.onContinue,
     required this.onDelete,
     required this.onBranchDelta,
+    this.onBranchSelectIndex,
     this.isComparingBranch = false,
     this.onToggleBranchCompare,
     this.isPinnedReply = false,
@@ -118,6 +119,7 @@ class PassageItem extends StatefulWidget {
   final List<EngineGroundingSource> sources;
   final EngineRenderTurn? renderTurn;
   final ValueChanged<int>? onBranchDelta;
+  final ValueChanged<int>? onBranchSelectIndex;
   final VoidCallback? onToggleBranchCompare;
 
   @override
@@ -142,7 +144,13 @@ class _PassageItemState extends State<PassageItem>
   /// Settings > Confirm before regenerating: the first press arms Regenerate.
   bool _regenerateArmed = false;
   bool _pickerMounted = false;
-  PickerAnchorSlot? _headerPicker, _phonePicker;
+  PickerAnchorSlot? _headerPicker, _phonePicker, _branchNavSlot;
+
+  PickerAnchorSlot _branchSlot() => _branchNavSlot ??= (
+    ctrl: FolioOverlayController(),
+    link: LayerLink(),
+    key: GlobalKey(),
+  );
 
   bool get _canRegenerateWithModel =>
       widget.controller != null && widget.onRegenerateWithModel != null;
@@ -733,15 +741,26 @@ class _PassageItemState extends State<PassageItem>
         widget.showActionsAtRest;
 
     final branchPager = branch != null && widget.onBranchDelta != null
-        ? buildPassageBranchPager(
-            theme,
-            l10n,
-            index: branch.index,
-            total: branch.total,
-            onDelta: widget.onBranchDelta!,
-            comparing: widget.isComparingBranch,
-            onToggleCompare: widget.onToggleBranchCompare,
-          )
+        ? (widget.controller != null && widget.onBranchSelectIndex != null
+              ? buildPassageBranchNavigatorPager(
+                  controller: widget.controller!,
+                  slot: _branchSlot(),
+                  branch: branch,
+                  onDelta: widget.onBranchDelta!,
+                  onSelectIndex: widget.onBranchSelectIndex!,
+                  comparing: widget.isComparingBranch,
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                  onToggleCompare: widget.onToggleBranchCompare,
+                )
+              : buildPassageBranchPager(
+                  theme,
+                  l10n,
+                  index: branch.index,
+                  total: branch.total,
+                  onDelta: widget.onBranchDelta!,
+                  comparing: widget.isComparingBranch,
+                  onToggleCompare: widget.onToggleBranchCompare,
+                ))
         : null;
 
     // A hidden action never takes a pointer tap (Regenerate is a paid call);
