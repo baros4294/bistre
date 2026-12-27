@@ -159,6 +159,24 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("android-arm64-16kb", main_kt["selected_jobs"])
         self.assertIn("flutter-test-linux", main_kt["selected_jobs"])
 
+    def test_plan_single_pr_android_scripts_select_android_arm64_16kb(self) -> None:
+        for script_path in (
+            ".github/scripts/verify-android-apk.sh",
+            ".github/scripts/build-android-ffi.sh",
+            ".github/scripts/provision-android-sdk.sh",
+        ):
+            pr_plan = ci_planner.plan_single_pr([script_path], NO_FLAGS)
+            self.assertIn(
+                "android-arm64-16kb",
+                pr_plan["selected_jobs"],
+                f"Expected android-arm64-16kb for {script_path}",
+            )
+            self.assertEqual(
+                ci_planner.format_outputs(pr_plan)["android"],
+                "true",
+                f"Expected android=true output for {script_path}",
+            )
+
     def test_ci_workflow_gates_android_apk_verify_on_pull_requests(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         apk_job = ci_text.split("  android-apk-verify:\n", 1)[1].split("  android-emulator-perf:\n", 1)[0]

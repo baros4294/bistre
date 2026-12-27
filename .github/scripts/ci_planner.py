@@ -896,6 +896,9 @@ def plan_single_pr(
                     ".github/scripts/gradle-maven-mirror.init.gradle.kts",
                     ".github/scripts/run-android-emulator-perf.sh",
                     ".github/scripts/android_meminfo_parser.py",
+                    ".github/scripts/verify-android-apk.sh",
+                    ".github/scripts/build-android-ffi.sh",
+                    ".github/scripts/provision-android-sdk.sh",
                 ):
                     has_direct_android_edit = True
                 if len(script_jobs) == len(ALL_JOBS):
