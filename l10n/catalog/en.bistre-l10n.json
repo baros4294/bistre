@@ -5864,6 +5864,13 @@
       "max_chars": 120,
       "placeholders": {}
     },
+    "settings.agent.filter_folders": {
+      "message": "Filter folders...",
+      "context": "Placeholder for the workspace folder filter box inside Agent settings",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "settings.agent.hooks_allow": {
       "message": "Allow these hooks",
       "context": "Button that allows the listed workspace hooks to run",

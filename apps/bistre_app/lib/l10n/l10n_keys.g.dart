@@ -736,6 +736,7 @@ enum L10nKey {
   settingsAgentChooseFolder,
   settingsAgentComputerUse,
   settingsAgentComputerUseHint,
+  settingsAgentFilterFolders,
   settingsAgentHooksAllow,
   settingsAgentHooksAllowed,
   settingsAgentHooksBody,

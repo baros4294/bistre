@@ -184,14 +184,15 @@ void main() {
           findsNothing,
         );
         expect(find.byType(SettingsRubricRow), findsWidgets);
+        final folderSearchFinder = find.byKey(
+          const Key('workspace_folder_search_input'),
+        );
+        expect(folderSearchFinder, findsOneWidget);
         expect(
-          find.byKey(const Key('workspace_folder_search_input')),
-          findsOneWidget,
+          tester.widget<QuillInput>(folderSearchFinder).placeholder,
+          'Filter folders...',
         );
-        await tester.enterText(
-          find.byKey(const Key('workspace_folder_search_input')),
-          'project_4',
-        );
+        await tester.enterText(folderSearchFinder, 'project_4');
         await tester.pumpAndSettle();
         expect(find.text('/workspaces/project_4'), findsOneWidget);
 
