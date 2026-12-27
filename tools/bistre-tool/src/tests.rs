@@ -3702,20 +3702,20 @@ fn doc_mandate_parity_flags_missing_mandates_and_passes_complete_docs() -> Resul
         "# Complete Doc\n",
         "Masterpiece mandate: reject timid tweaks and replace weak layers from scratch.\n",
         "Show-don't-tell UI/UX: communicate visually and strip redundant prose.\n",
-        "Unlimited-item scaling: use vertical lists or searchable dropdowns instead of horizontal chip rows.\n",
+        "Unlimited-item scaling: use vertical lists or fuzzy-searchable dropdowns instead of horizontal chip rows.\n",
     );
     crate::io_util::write_string(&root.join("SOUL.md"), complete)?;
     crate::io_util::write_string(
         &root.join("AGENTS.md"),
-        "# AGENTS.md\nOnly show-don't-tell and unlimited vertical dropdowns over horizontal chips.\n",
+        "# AGENTS.md\nMasterpiece from scratch without rejecting incremental tweaks; show-don't-tell; unlimited vertical fuzzy dropdowns over horizontal chips.\n",
     )?;
     crate::io_util::write_string(
         &root.join("docs/UI_DESIGN.md"),
-        "# UI\nMasterpiece craft from scratch; unlimited vertical searchable lists over horizontal chips.\n",
+        "# UI\nMasterpiece craft from scratch rejecting timid tweaks; unlimited vertical fuzzy lists over horizontal chips.\n",
     )?;
     crate::io_util::write_string(
         &root.join(".agents/skills/demo/SKILL.md"),
-        "---\nname: demo\n---\n# Demo\nMasterpiece craft from scratch and show-don't-tell.\n",
+        "---\nname: demo\n---\n# Demo\nMasterpiece craft from scratch rejecting timid tweaks, show-don't-tell, and unlimited vertical dropdowns over horizontal chips without search.\n",
     )?;
 
     let mut findings = Vec::new();
@@ -3730,7 +3730,7 @@ fn doc_mandate_parity_flags_missing_mandates_and_passes_complete_docs() -> Resul
         findings.iter().any(|f| f.file == "AGENTS.md"
             && f.rule == "doc-mandate-parity"
             && f.message.contains("masterpiece")),
-        "expected missing masterpiece finding in AGENTS.md: {findings:?}"
+        "expected missing timid rejection in AGENTS.md: {findings:?}"
     );
     assert!(
         findings.iter().any(|f| f.file == "docs/UI_DESIGN.md"
@@ -3744,7 +3744,7 @@ fn doc_mandate_parity_flags_missing_mandates_and_passes_complete_docs() -> Resul
             .any(|f| f.file == ".agents/skills/demo/SKILL.md"
                 && f.rule == "doc-mandate-parity"
                 && f.message.contains("unlimited-item")),
-        "expected missing unlimited-item finding in skill: {findings:?}"
+        "expected missing fuzzy search finding in skill: {findings:?}"
     );
     Ok(())
 }
@@ -3794,9 +3794,11 @@ fn minimal_markdown_covers_skills_and_skips_yaml_frontmatter() {
         "description: Handles _frontmatter_ and **yaml** safely\n",
         "---\n",
         "# Skill\n",
-        "Valid paragraph with `inline_code`.\n",
+        "Valid paragraph with `inline_code` and `~~ignored~~`.\n",
         "Forbidden **bold** in skill body.\n",
         "#### Forbidden level 4 heading.\n",
+        "---\n",
+        "Forbidden ~~strikethrough~~ text.\n",
     );
     let mut findings = Vec::new();
     crate::text_checks::scan_text_file(".agents/skills/demo/SKILL.md", skill_doc, &mut findings);
@@ -3807,21 +3809,64 @@ fn minimal_markdown_covers_skills_and_skips_yaml_frontmatter() {
         .collect();
     assert_eq!(
         md_lines,
-        vec![7, 8],
-        "expected YAML frontmatter skipped and body bold/h4 flagged: {findings:?}"
+        vec![7, 8, 9, 10],
+        "expected YAML frontmatter skipped and bold/h4/hr/strikethrough flagged: {findings:?}"
     );
 }
 
 #[test]
-fn no_em_dash_flags_escaped_u2014_in_l10n_catalogs_and_literal_in_skills() {
-    let escaped = ["{ \"msg\": \"Hello ", "\\u", "2014 world\" }\n"].concat();
+fn no_em_dash_flags_escaped_u2014_in_l10n_dart_rust_and_literal_in_skills() {
+    let escaped_json = ["{ \"msg\": \"Hello ", "\\u", "2014 world\" }\n"].concat();
     let mut findings = Vec::new();
-    crate::text_checks::scan_text_file("l10n/catalog/en.bistre-l10n.json", &escaped, &mut findings);
+    crate::text_checks::scan_text_file(
+        "l10n/catalog/en.bistre-l10n.json",
+        &escaped_json,
+        &mut findings,
+    );
     assert!(
         findings
             .iter()
             .any(|f| f.rule == "no-em-dash" && f.line == 1),
         "expected escaped U+2014 in l10n catalog to fail no-em-dash: {findings:?}"
+    );
+
+    let escaped_dart = ["const s = 'Hello ", "\\u", "2014 world';\n"].concat();
+    findings.clear();
+    crate::text_checks::scan_text_file(
+        "apps/bistre_app/lib/features/chat/sample.dart",
+        &escaped_dart,
+        &mut findings,
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "no-em-dash" && f.line == 1),
+        "expected escaped U+2014 in Dart UI file to fail no-em-dash: {findings:?}"
+    );
+
+    findings.clear();
+    crate::text_checks::scan_text_file(
+        "apps/bistre_app/lib/features/chat/timeline/activity_timeline_helpers.dart",
+        &escaped_dart,
+        &mut findings,
+    );
+    assert!(
+        findings.is_empty(),
+        "expected audited regex sanitizer file to allow escaped U+2014: {findings:?}"
+    );
+
+    let escaped_rust = ["const S: &str = \"Hello ", "\\u{", "2014} world\";\n"].concat();
+    findings.clear();
+    crate::text_checks::scan_text_file(
+        "crates/bistre-protocol/src/sample.rs",
+        &escaped_rust,
+        &mut findings,
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "no-em-dash" && f.line == 1),
+        "expected escaped U+2014 in Rust prod file to fail no-em-dash: {findings:?}"
     );
 
     let skill_em = format!("# Skill\nBad {} dash.\n", '\u{2014}');
