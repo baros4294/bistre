@@ -101,6 +101,7 @@ void main() {
         t,
         const FolioFadeSlide(
           beginOffset: Offset(0, 0.08),
+          fade: true,
           delay: Duration(milliseconds: 60),
           child: SizedBox(width: 40, height: 40),
         ),
@@ -113,6 +114,7 @@ void main() {
         t,
         const FolioFadeSlide(
           beginOffset: Offset(0, 0.08),
+          fade: true,
           delay: Duration(milliseconds: 60),
           reduceMotionOverride: true,
           child: SizedBox(width: 40, height: 40),

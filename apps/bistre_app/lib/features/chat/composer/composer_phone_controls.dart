@@ -22,42 +22,22 @@ Widget bistreComposerSheet(
   required bool focused,
   required Widget child,
 }) {
-  final topHighlight = theme.reducedEffects
-      ? null
-      : (theme.isDark
-            ? theme.inkPrimary.withValues(alpha: 0.08)
-            : theme.onAccentWax.withValues(alpha: 0.85));
+  const outerRadius = BistreRadius.sheet;
+  final idleBorder = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
   return EaseDecoration(
     key: key,
     decoration: BoxDecoration(
       color: theme.bgElevated,
-      borderRadius: BistreRadius.sheet,
+      borderRadius: outerRadius,
       border: Border.all(
-        color: focused
-            ? theme.accentBrass
-            : (theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.borderHairline),
+        color: focused ? theme.accentBrass : idleBorder,
         width: focused ? (theme.reducedEffects ? 2.0 : 1.5) : 1.0,
       ),
       boxShadow: folioFloatingShadows(theme, focused: focused),
     ),
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(15),
-      child: Stack(
-        children: [
-          child,
-          if (topHighlight != null)
-            PositionedDirectional(
-              start: 16,
-              end: 16,
-              top: 0,
-              height: 1,
-              child: IgnorePointer(child: ColoredBox(color: topHighlight)),
-            ),
-        ],
-      ),
-    ),
+    child: child,
   );
 }
 
@@ -243,36 +223,55 @@ class ComposerGhostChip extends StatelessWidget {
         pressScale: 0.96,
         hoverScale: 1.012,
         showDefaultFocusRing: false,
-        builder: (_, hovered, focused) => EaseDecoration(
-          decoration: BoxDecoration(
-            color: active || hovered
-                ? theme.hoverTint
-                : tonal
-                ? theme.bgElevated
-                : null,
-            borderRadius: BistreRadius.control,
-            border: focused
-                ? Border.all(color: theme.accentBrass, width: 2)
-                : active
-                ? Border.all(color: theme.accentBrass)
-                : tonal
-                ? Border.all(color: theme.borderControl)
-                : null,
-          ),
-          child: BistreSpacing.xy(hasText ? (tonal ? 8 : 9) : 8, tonal ? 4 : 5)
-              .pad(
-                bistreRow([
-                  leading,
-                  if (hasText)
-                    InkText.label(
-                      label,
-                      softWrap: false,
-                      color: active ? theme.inkPrimary : theme.inkSecondary,
-                      singleLine: true,
-                    ).flexible,
-                ], spacing: 6),
+        builder: (_, hovered, focused) {
+          final restingFill = tonal
+              ? theme.bgElevated
+              : theme.reducedEffects
+              ? theme.bgSurface
+              : theme.bgSurface.withValues(alpha: theme.isDark ? 0.62 : 0.72);
+          final activeFill = theme.reducedEffects
+              ? theme.hoverTint
+              : BistreHsv.blendOver(
+                  theme.accentBrass.withValues(
+                    alpha: theme.isDark ? 0.18 : 0.11,
+                  ),
+                  theme.bgElevated,
+                );
+          return EaseDecoration(
+            decoration: BoxDecoration(
+              color: active
+                  ? activeFill
+                  : hovered
+                  ? BistreHsv.blendOver(theme.hoverTint, restingFill)
+                  : restingFill,
+              borderRadius: const BorderRadius.all(Radius.circular(10)),
+              border: Border.all(
+                color: focused
+                    ? theme.accentBrass
+                    : active
+                    ? theme.accentBrass
+                    : (tonal || theme.reducedEffects)
+                    ? theme.borderControl
+                    : theme.borderHairline.withValues(
+                        alpha: theme.borderHairline.a * 0.85,
+                      ),
+                width: focused ? 2 : 1,
               ),
-        ).constrain(minHeight: tonal ? 30 : 32),
+            ),
+            child: BistreSpacing.xy(hasText ? (tonal ? 8 : 9) : 8, 4).pad(
+              bistreRow([
+                leading,
+                if (hasText)
+                  InkText.label(
+                    label,
+                    softWrap: false,
+                    color: active ? theme.inkPrimary : theme.inkSecondary,
+                    singleLine: true,
+                  ).flexible,
+              ], spacing: 5),
+            ),
+          ).constrain(minHeight: tonal ? 30 : 30);
+        },
       ),
     );
   }

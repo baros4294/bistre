@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../theme/bistre_theme.dart';
 
 enum InkTextRole {
+  displayHero,
   titleLarge,
   titleMedium,
   bodyProse,
@@ -29,21 +30,59 @@ TextStyle resolveInkTextStyle(
         InkTextRole.labelStrong => theme.inkSecondary,
         _ => theme.inkPrimary,
       };
-  final styleBuilder = switch (role) {
-    InkTextRole.titleLarge => BistreTypography.titleLarge,
-    InkTextRole.titleMedium => BistreTypography.titleMedium,
-    InkTextRole.bodyProse => BistreTypography.bodyProse,
-    InkTextRole.bodyCompact => BistreTypography.bodyCompact,
-    InkTextRole.labelStrong => BistreTypography.labelStrong,
-    InkTextRole.captionMeta => BistreTypography.captionMeta,
-    InkTextRole.codeBlock => BistreTypography.codeBlock,
-    InkTextRole.kbdKey => BistreTypography.kbdKey,
+  final style = switch (role) {
+    InkTextRole.displayHero =>
+      BistreTypography.titleLarge(
+        baseColor,
+        config: theme.typography,
+        tabularFigures: tabularFigures,
+      ).copyWith(
+        fontSize: (theme.typography.baseFontSizePx * 1.9).clamp(22.0, 34.0),
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.6,
+        height: 1.18,
+      ),
+    InkTextRole.titleLarge => BistreTypography.titleLarge(
+      baseColor,
+      config: theme.typography,
+      tabularFigures: tabularFigures,
+    ),
+    InkTextRole.titleMedium => BistreTypography.titleMedium(
+      baseColor,
+      config: theme.typography,
+      tabularFigures: tabularFigures,
+    ),
+    InkTextRole.bodyProse => BistreTypography.bodyProse(
+      baseColor,
+      config: theme.typography,
+      tabularFigures: tabularFigures,
+    ),
+    InkTextRole.bodyCompact => BistreTypography.bodyCompact(
+      baseColor,
+      config: theme.typography,
+      tabularFigures: tabularFigures,
+    ),
+    InkTextRole.labelStrong => BistreTypography.labelStrong(
+      baseColor,
+      config: theme.typography,
+      tabularFigures: tabularFigures,
+    ),
+    InkTextRole.captionMeta => BistreTypography.captionMeta(
+      baseColor,
+      config: theme.typography,
+      tabularFigures: tabularFigures,
+    ),
+    InkTextRole.codeBlock => BistreTypography.codeBlock(
+      baseColor,
+      config: theme.typography,
+      tabularFigures: tabularFigures,
+    ),
+    InkTextRole.kbdKey => BistreTypography.kbdKey(
+      baseColor,
+      config: theme.typography,
+      tabularFigures: tabularFigures,
+    ),
   };
-  final style = styleBuilder(
-    baseColor,
-    config: theme.typography,
-    tabularFigures: tabularFigures,
-  );
   final baseWeight = fontWeight ?? style.fontWeight;
   final effectiveWeight = boldText
       ? switch (baseWeight) {

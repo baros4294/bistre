@@ -68,12 +68,21 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
         active: active || isOpen,
         expanded: isOpen,
         leading: bistreRow([
+          if (isPlan)
+            Container(
+              width: 3,
+              height: 12,
+              decoration: BoxDecoration(
+                color: theme.accentBrass,
+                borderRadius: BistreRadius.full,
+              ),
+            ),
           BistreUiIcon.terminal.glyph(
             15,
             active || isOpen ? theme.accentBrass : theme.inkSecondary,
           ),
-          if (active) bistreDot(theme.accentBrass, 5.5),
-        ], spacing: 4),
+          if (active && !isPlan) bistreDot(theme.accentBrass, 6),
+        ], spacing: 5),
         onPressed: _popover.toggle,
       ),
     );

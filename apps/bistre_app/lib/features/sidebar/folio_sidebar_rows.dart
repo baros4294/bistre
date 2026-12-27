@@ -110,17 +110,18 @@ Widget _sidebarRowFrame(
         color: isSelected
             ? theme.bgElevated
             : (hovered ? theme.hoverTint : null),
-        radius: BistreRadius.card,
+        radius: const BorderRadius.all(Radius.circular(11)),
         borderColor: hasFocusWithin
             ? theme.accentBrass
             : (isSelected
                   ? (theme.reducedEffects
                         ? theme.borderControl
                         : theme.borderHairline.withValues(
-                            alpha: theme.borderHairline.a * 0.7,
+                            alpha: theme.borderHairline.a * 0.85,
                           ))
                   : null),
         borderWidth: hasFocusWithin ? 2 : 1,
+        boxShadow: isSelected ? folioCardShadows(theme) : null,
       ),
       child: padding.pad(
         bistreRow([

@@ -173,49 +173,67 @@ class _FolioWelcomeCanvas extends StatelessWidget {
           fade: true,
           duration: BistreMotion.arriving,
           reduceMotionOverride: reduce,
-          child: bistreWrap(
-            [
-              bistreRow([
-                bistrePanel(
-                  theme.accentWax.withValues(alpha: theme.isDark ? 0.16 : 0.10),
-                  radius: BistreRadius.full,
-                  border: theme.reducedEffects
-                      ? theme.borderControl
-                      : theme.accentWax.withValues(
-                          alpha: theme.isDark ? 0.28 : 0.18,
-                        ),
-                  padding: const EdgeInsetsDirectional.all(8),
-                  child: BistreUiIcon.assistant.glyph(16, theme.accentWax),
-                ),
-                InkText.label(
-                  assistantName,
-                  color: theme.inkSecondary,
-                  singleLine: true,
-                ).flexible,
-              ], spacing: BistreSpacing.s8),
-              if (workspace.isNotEmpty)
-                bistrePanel(
-                  theme.bgSurface,
-                  radius: BistreRadius.full,
-                  border: theme.borderHairline,
-                  padding: BistreSpacing.xy(10, 4),
-                  child: bistreRow([
-                    BistreUiIcon.folder.glyph(12, theme.inkMuted),
-                    InkText.caption(
-                      workspace,
-                      color: theme.inkSecondary,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              bistrePanel(
+                theme.bgElevated,
+                radius: const BorderRadius.all(Radius.circular(14)),
+                border: theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.accentWax.withValues(
+                        alpha: theme.isDark ? 0.34 : 0.22,
+                      ),
+                boxShadow: folioCardShadows(theme),
+                padding: const EdgeInsetsDirectional.all(11),
+                child: BistreUiIcon.assistant.glyph(22, theme.accentWax),
+              ),
+              const SizedBox(height: 12),
+              bistreWrap(
+                [
+                  bistrePanel(
+                    theme.reducedEffects
+                        ? theme.bgSurface
+                        : theme.bgSurface.withValues(
+                            alpha: theme.isDark ? 0.65 : 0.8,
+                          ),
+                    radius: BistreRadius.full,
+                    border: theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.borderHairline,
+                    padding: BistreSpacing.xy(11, 4),
+                    child: InkText.caption(
+                      assistantName,
+                      color: theme.inkPrimary,
+                      fontWeight: FontWeight.w600,
                       singleLine: true,
-                      textDirection: Platform.isWindows
-                          ? TextDirection.ltr
-                          : null,
-                    ).flexible,
-                  ], spacing: 6),
-                ),
+                    ),
+                  ),
+                  if (workspace.isNotEmpty)
+                    bistrePanel(
+                      theme.bgSurface,
+                      radius: BistreRadius.full,
+                      border: theme.borderHairline,
+                      padding: BistreSpacing.xy(10, 4),
+                      child: bistreRow([
+                        BistreUiIcon.folder.glyph(12, theme.inkMuted),
+                        InkText.caption(
+                          workspace,
+                          color: theme.inkSecondary,
+                          singleLine: true,
+                          textDirection: Platform.isWindows
+                              ? TextDirection.ltr
+                              : null,
+                        ).flexible,
+                      ], spacing: 6),
+                    ),
+                ],
+                spacing: BistreSpacing.s8,
+                runSpacing: BistreSpacing.s8,
+                alignment: WrapAlignment.center,
+                center: true,
+              ),
             ],
-            spacing: BistreSpacing.s8,
-            runSpacing: BistreSpacing.s8,
-            alignment: WrapAlignment.center,
-            center: true,
           ),
         ),
         const SizedBox(height: BistreSpacing.s16),
@@ -227,7 +245,7 @@ class _FolioWelcomeCanvas extends StatelessWidget {
           reduceMotionOverride: reduce,
           child: InkText(
             l10n.t(L10nKey.chatEmptyIntro),
-            role: InkTextRole.titleLarge,
+            role: compact ? InkTextRole.titleLarge : InkTextRole.displayHero,
             textAlign: TextAlign.center,
           ),
         ),
@@ -310,21 +328,30 @@ class _WelcomeStarterCard extends StatelessWidget {
         return EaseDecoration(
           decoration: bistreBox(
             color: fill,
-            radius: BistreRadius.card,
+            radius: const BorderRadius.all(Radius.circular(14)),
             borderColor: border,
             borderWidth: focused ? 2 : 1,
-            boxShadow: hovered ? theme.cardShadow : null,
+            boxShadow: hovered
+                ? folioFloatingShadows(theme)
+                : folioCardShadows(theme),
           ),
-          child: BistreSpacing.xy(12, 10).pad(
+          child: BistreSpacing.xy(14, 12).pad(
             bistreRow(
               [
                 bistrePanel(
-                  theme.bgSurface,
-                  radius: BistreRadius.control,
-                  padding: const EdgeInsetsDirectional.all(6),
+                  theme.reducedEffects
+                      ? theme.bgSurface
+                      : BistreHsv.blendOver(
+                          theme.accentWax.withValues(
+                            alpha: hovered ? 0.16 : 0.09,
+                          ),
+                          theme.bgSurface,
+                        ),
+                  radius: const BorderRadius.all(Radius.circular(9)),
+                  padding: const EdgeInsetsDirectional.all(7),
                   child: icon.glyph(
-                    14,
-                    hovered ? theme.accentWax : theme.inkSecondary,
+                    15,
+                    hovered ? theme.accentWax : theme.accentBrass,
                   ),
                 ),
                 InkText.compact(
@@ -333,7 +360,7 @@ class _WelcomeStarterCard extends StatelessWidget {
                   fontWeight: FontWeight.w500,
                 ).exp,
               ],
-              spacing: 10,
+              spacing: 12,
               max: true,
             ),
           ),

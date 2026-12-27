@@ -49,12 +49,7 @@ class FolioTopBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final accent = accentColor ?? theme.accentBrass;
-    final stripFill = theme.reducedEffects
-        ? theme.bgSurface
-        : BistreHsv.blendOver(
-            accent.withValues(alpha: theme.isDark ? 0.065 : 0.038),
-            theme.bgCanvas,
-          );
+    final stripFill = theme.reducedEffects ? theme.bgSurface : theme.bgElevated;
     final hasAction =
         actionLabel != null && (onAction != null || !actionEnabled);
     final compactLargeAction =
@@ -63,8 +58,8 @@ class FolioTopBanner extends StatelessWidget {
         textScaleOf(context) >= kHeaderStackTextScale;
     final msg = InkText.caption(
       message,
-      color: theme.inkSecondary,
-      fontWeight: FontWeight.w400,
+      color: theme.inkPrimary,
+      fontWeight: FontWeight.w500,
       maxLines: compactLargeAction ? 1 : 2,
       overflow: TextOverflow.ellipsis,
     );
@@ -77,21 +72,25 @@ class FolioTopBanner extends StatelessWidget {
           Center(
             heightFactor: 1.0,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: BistreSpacing.readingWidthDefault,
-              ),
+              constraints: const BoxConstraints(maxWidth: 500),
               child: ClipRRect(
-                borderRadius: BistreRadius.card,
+                borderRadius: BistreRadius.full,
                 child: bistrePanel(
                   stripFill,
-                  radius: BistreRadius.card,
+                  radius: BistreRadius.full,
                   border: theme.reducedEffects
                       ? theme.borderControl
                       : theme.borderHairline,
+                  boxShadow: folioCardShadows(theme),
                   child: bistreColumn([
-                    BistreSpacing.steb(12, 3, 8, 3).pad(
+                    BistreSpacing.steb(8, 2, 6, 2).pad(
                       bistreRow([
-                        BistreIcon(icon, size: 12, color: accent),
+                        bistrePanel(
+                          accent.withValues(alpha: theme.isDark ? 0.22 : 0.12),
+                          radius: BistreRadius.full,
+                          padding: const EdgeInsetsDirectional.all(4),
+                          child: BistreIcon(icon, size: 11, color: accent),
+                        ),
                         const SizedBox(width: 8),
                         (hasAction
                                 ? LabelControlLayout(

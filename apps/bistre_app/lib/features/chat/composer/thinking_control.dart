@@ -297,7 +297,7 @@ class _ThinkingDepthBarsState extends State<_ThinkingDepthBars>
     final scale = iconScaleOf(context);
     final lit = _thinkingLitCount(widget.value);
     return CustomPaint(
-      size: Size(15 * scale, 12 * scale),
+      size: Size(18 * scale, 13 * scale),
       painter: _ThinkingDepthBarsPainter(
         animation: _anim,
         from: _from,
