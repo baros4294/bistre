@@ -252,16 +252,11 @@ class _EngravedButtonState extends State<EngravedButton> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         enabled = widget.onPressed != null,
-        minH = widget.pill ? 26.0 : (widget.compact ? 34.0 : 38.0),
-        tapSize = widget.pill
-            ? (isPhoneWidth(context)
-                  ? 48.0
-                  : (minTapTarget > 44.0 ? minTapTarget : 44.0))
-            : minTapTarget;
+        minH = widget.pill ? 26.0 : (widget.compact ? 34.0 : 38.0);
 
     // Compact controls still take taps across the minimum target (DESIGN.md §7).
-    return TapTargetExpander(
-      minSize: tapSize,
+    return AdaptiveTapTarget(
+      compact: widget.compact || widget.pill,
       child: HoverHint(
         message: widget.semanticsLabel ?? '',
         child: BistreInteractive(

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 
 import '../layout/bistre_safe_area.dart';
@@ -307,6 +308,8 @@ class FolioModalBackdrop extends StatefulWidget {
     this.debugLabel = 'modal',
     this.registerInPopoverRegistry = false,
     this.safeAreaBottom = true,
+    this.safeAreaHorizontal = true,
+    this.dragDismissProgress,
   });
 
   final VoidCallback? onDismiss, onExitComplete;
@@ -314,11 +317,13 @@ class FolioModalBackdrop extends StatefulWidget {
   final bool reduceMotionOverride,
       registerInPopoverRegistry,
       visible,
-      safeAreaBottom;
+      safeAreaBottom,
+      safeAreaHorizontal;
   final AlignmentGeometry alignment, scaleAlignment;
   final Duration? duration;
   final Offset? slideBeginOffset;
   final String debugLabel;
+  final ValueListenable<double>? dragDismissProgress;
 
   @override
   State<FolioModalBackdrop> createState() => _FolioModalBackdropState();
@@ -499,17 +504,32 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
                 context,
                 onDismiss: widget.visible ? widget.onDismiss : null,
                 child: AnimatedBuilder(
-                  animation: progress,
-                  builder: (context, _) => ColoredBox(
-                    color: theme.scrim.withValues(
-                      alpha: theme.scrim.a * progress.value,
-                    ),
-                  ),
+                  animation: widget.dragDismissProgress == null
+                      ? progress
+                      : Listenable.merge([
+                          progress,
+                          widget.dragDismissProgress,
+                        ]),
+                  builder: (context, _) {
+                    final dragFade = widget.dragDismissProgress == null
+                        ? 1.0
+                        : (1.0 - widget.dragDismissProgress!.value).clamp(
+                            0.0,
+                            1.0,
+                          );
+                    return ColoredBox(
+                      color: theme.scrim.withValues(
+                        alpha: theme.scrim.a * progress.value * dragFade,
+                      ),
+                    );
+                  },
                 ),
               ),
               HoverHint.overlayScope(
                 depth: _overlayDepth,
                 child: BistreSafeArea(
+                  start: widget.safeAreaHorizontal,
+                  end: widget.safeAreaHorizontal,
                   bottom: widget.safeAreaBottom,
                   includeKeyboard: widget.safeAreaBottom,
                   child: RepaintBoundary(child: motionChild)

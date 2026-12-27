@@ -7,10 +7,12 @@ import '../layout/bistre_safe_area.dart';
 import '../motion/bistre_motion_widgets.dart';
 import '../motion/disclosure_reveal.dart' show CriticallyDampedSpringSimulation;
 import '../primitives/ink_primitives.dart';
+import '../primitives/tap_target_expander.dart';
 import '../theme/bistre_theme.dart';
 
-/// Architectural editorial bottom sheet with top grab-handle rubric, 1 px top hairline,
-/// safe-area insets, keyboard lift, and critically damped 60/120 Hz drag-to-dismiss detents.
+/// Architectural editorial bottom sheet with optically centered grab-handle rubric,
+/// 1 px top hairline, tablet max-width framing, safe-area + keyboard avoidance,
+/// scroll-to-drag handoff, and critically damped 60/120 Hz spring detents.
 class BistreBottomSheet extends StatefulWidget {
   const BistreBottomSheet({
     super.key,
@@ -20,6 +22,8 @@ class BistreBottomSheet extends StatefulWidget {
     this.footer,
     this.showDivider = false,
     this.maxHeight,
+    this.detents,
+    this.initialDetentIndex = 0,
     this.padding = const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 16),
     this.reduceMotionOverride = false,
     this.debugLabel = 'bottom_sheet',
@@ -31,6 +35,8 @@ class BistreBottomSheet extends StatefulWidget {
   final Widget? header, footer;
   final bool showDivider, reduceMotionOverride, registerInPopoverRegistry;
   final double? maxHeight;
+  final List<double>? detents;
+  final int initialDetentIndex;
   final EdgeInsetsGeometry padding;
   final String debugLabel;
 
@@ -43,6 +49,12 @@ class BistreBottomSheet extends StatefulWidget {
   /// Maximum logical px drag distance required to commit dismissal on tall sheets.
   static const double maxDismissThresholdPx = 120.0;
 
+  /// Maximum upward rubber-band overscroll distance (logical px) at the top detent.
+  static const double maxUpwardOverscrollPx = 14.0;
+
+  /// Maximum editorial sheet width on tablet viewports (>= 600 dp).
+  static const double tabletMaxWidth = 560.0;
+
   @override
   State<BistreBottomSheet> createState() => _BistreBottomSheetState();
 }
@@ -52,13 +64,37 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
   late final AnimationController _dragOffset = AnimationController.unbounded(
     vsync: this,
   );
+  final ValueNotifier<double> _dragDismissProgress = ValueNotifier<double>(0.0);
   final GlobalKey _sheetKey = GlobalKey(debugLabel: 'bistre_bottom_sheet_box');
   bool _dragging = false, _dismissing = false;
+  late int _detentIndex = _clampDetentIndex(widget.initialDetentIndex);
+
+  int _clampDetentIndex(int idx) {
+    final detents = widget.detents;
+    if (detents == null || detents.isEmpty) return 0;
+    return idx.clamp(0, detents.length - 1);
+  }
 
   bool get _reduced => BistreMotion.shouldReduceMotion(
     context,
     reduceMotionOverride: widget.reduceMotionOverride,
   );
+
+  @override
+  void initState() {
+    super.initState();
+    _dragOffset.addListener(_syncDismissProgress);
+  }
+
+  void _syncDismissProgress() {
+    final sheetH = _measuredSheetHeight();
+    final next = sheetH > 0
+        ? (_dragOffset.value / sheetH).clamp(0.0, 1.0)
+        : 0.0;
+    if ((next - _dragDismissProgress.value).abs() > 0.001) {
+      _dragDismissProgress.value = next;
+    }
+  }
 
   double _measuredSheetHeight() {
     final box = _sheetKey.currentContext?.findRenderObject();
@@ -93,16 +129,49 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
     );
   }
 
-  void _handleDragUpdate(DragUpdateDetails details) {
+  void _applyDragDelta(double delta) {
     if (_dismissing || widget.onDismiss == null) return;
-    final delta = details.primaryDelta ?? 0.0;
     if (!_dragging) {
-      if (_dragOffset.value <= 0.0 && delta <= 0.0) return;
       _dragging = true;
       _dragOffset.stop();
     }
     final maxDrag = _measuredSheetHeight();
-    _dragOffset.value = (_dragOffset.value + delta).clamp(0.0, maxDrag);
+    final current = _dragOffset.value;
+    if (current + delta < 0.0) {
+      final overscroll = -(current + delta);
+      final damped = current + delta * (1.0 / (1.0 + overscroll / 18.0));
+      _dragOffset.value = damped.clamp(
+        -BistreBottomSheet.maxUpwardOverscrollPx,
+        maxDrag,
+      );
+      return;
+    }
+    _dragOffset.value = (current + delta).clamp(0.0, maxDrag);
+  }
+
+  void _handleDragUpdate(DragUpdateDetails details) =>
+      _applyDragDelta(details.primaryDelta ?? 0.0);
+
+  bool _stepDetent(double vy) {
+    final detents = widget.detents;
+    if (detents == null || detents.length < 2) return false;
+    final pullingUp =
+        vy < -BistreBottomSheet.flingDismissVelocityPxPerSec ||
+        _dragOffset.value <= -BistreBottomSheet.maxUpwardOverscrollPx * 0.55;
+    if (pullingUp && _detentIndex < detents.length - 1) {
+      setState(() => _detentIndex++);
+      _springTo(0.0);
+      return true;
+    }
+    final pullingDown =
+        vy > BistreBottomSheet.flingDismissVelocityPxPerSec ||
+        _dragOffset.value >= 56.0;
+    if (pullingDown && _detentIndex > 0) {
+      setState(() => _detentIndex--);
+      _springTo(0.0);
+      return true;
+    }
+    return false;
   }
 
   void _handleDragEnd(DragEndDetails details) {
@@ -110,6 +179,7 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
     _dragging = false;
     final sheetH = _measuredSheetHeight();
     final vy = details.velocity.pixelsPerSecond.dy;
+    if (_stepDetent(vy)) return;
     final threshold = math.min(
       BistreBottomSheet.maxDismissThresholdPx,
       sheetH * BistreBottomSheet.dismissHeightFraction,
@@ -133,6 +203,29 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
     _springTo(0.0);
   }
 
+  bool _handleScrollNotification(ScrollNotification notification) {
+    if (_dismissing || widget.onDismiss == null) return false;
+    if (notification is OverscrollNotification &&
+        notification.metrics.axis == Axis.vertical &&
+        notification.overscroll < 0 &&
+        notification.metrics.pixels <= 0.5) {
+      _applyDragDelta(-notification.overscroll);
+      return false;
+    }
+    if (notification is ScrollUpdateNotification &&
+        notification.metrics.axis == Axis.vertical &&
+        notification.dragDetails != null &&
+        notification.metrics.pixels < 0) {
+      final dy = notification.dragDetails?.primaryDelta ?? 0.0;
+      if (dy > 0) _applyDragDelta(dy);
+      return false;
+    }
+    if (notification is ScrollEndNotification && _dragging) {
+      _handleDragEnd(DragEndDetails());
+    }
+    return false;
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -146,57 +239,77 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
 
   @override
   void dispose() {
-    _dragOffset.dispose();
+    _dragOffset
+      ..removeListener(_syncDismissProgress)
+      ..dispose();
+    _dragDismissProgress.dispose();
     super.dispose();
   }
 
   Widget _buildGrabHandle(BistreThemeData theme) => ExcludeSemantics(
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onVerticalDragUpdate: _handleDragUpdate,
-      onVerticalDragEnd: _handleDragEnd,
-      onVerticalDragCancel: _handleDragCancel,
-      child: SizedBox(
-        width: double.infinity,
-        height: 22,
-        child: Center(
-          child: AnimatedBuilder(
-            animation: _dragOffset,
-            builder: (_, _) {
-              final drag = _dragOffset.value;
-              final detent = math.min(
-                BistreBottomSheet.maxDismissThresholdPx,
-                _measuredSheetHeight() *
-                    BistreBottomSheet.dismissHeightFraction,
-              );
-              final t = detent > 0 ? (drag / detent).clamp(0.0, 1.0) : 0.0;
-              final active = _dragging || drag > 0.5;
-              final restColor = theme.reducedEffects
-                  ? theme.inkSecondary
-                  : theme.inkMuted.withValues(alpha: 0.42);
-              final activeColor = t >= 1.0
-                  ? theme.accentWax
-                  : theme.inkSecondary;
-              final bar = DecoratedBox(
-                key: const Key('bistre_sheet_grab_handle'),
-                decoration: BoxDecoration(
-                  color: active ? activeColor : restColor,
-                  borderRadius: const BorderRadius.all(Radius.circular(1.5)),
-                ),
-                child: const SizedBox(width: 36, height: 3),
-              );
-              if (_reduced || !active) return bar;
-              return Transform.scale(
-                scaleX: 1.0 + 0.14 * t,
-                scaleY: 1.0,
-                child: bar,
-              );
-            },
+    child: TapTargetExpander(
+      minSize: 48.0,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragUpdate: _handleDragUpdate,
+        onVerticalDragEnd: _handleDragEnd,
+        onVerticalDragCancel: _handleDragCancel,
+        child: SizedBox(
+          width: double.infinity,
+          height: 26,
+          child: Center(
+            child: AnimatedBuilder(
+              animation: _dragOffset,
+              builder: (_, _) {
+                final drag = _dragOffset.value.abs();
+                final detent = math.min(
+                  BistreBottomSheet.maxDismissThresholdPx,
+                  _measuredSheetHeight() *
+                      BistreBottomSheet.dismissHeightFraction,
+                );
+                final t = detent > 0 ? (drag / detent).clamp(0.0, 1.0) : 0.0;
+                final active = _dragging || drag > 0.5;
+                final restColor = theme.reducedEffects
+                    ? theme.inkSecondary
+                    : theme.inkMuted.withValues(alpha: 0.44);
+                final activeColor = _dragOffset.value >= detent && detent > 0
+                    ? theme.accentWax
+                    : theme.inkSecondary;
+                final bar = DecoratedBox(
+                  key: const Key('bistre_sheet_grab_handle'),
+                  decoration: BoxDecoration(
+                    color: active ? activeColor : restColor,
+                    borderRadius: const BorderRadius.all(Radius.circular(1.5)),
+                  ),
+                  child: const SizedBox(width: 36, height: 3),
+                );
+                if (_reduced || !active) return bar;
+                return Transform.scale(
+                  scaleX: 1.0 + 0.14 * t,
+                  scaleY: 1.0,
+                  child: bar,
+                );
+              },
+            ),
           ),
         ),
       ),
     ),
   );
+
+  double _resolveMaxHeight(double availableH) {
+    final detents = widget.detents;
+    if (detents != null && detents.isNotEmpty) {
+      final frac = detents[_clampDetentIndex(_detentIndex)].clamp(0.25, 0.94);
+      final target = availableH * frac;
+      return widget.maxHeight == null
+          ? target
+          : math.min(widget.maxHeight!, target);
+    }
+    return widget.maxHeight == null
+        ? availableH * 0.88
+        : math.min(widget.maxHeight!, availableH * 0.92);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -207,12 +320,12 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
       180.0,
       media.size.height - media.padding.top - keyboardBottom - 24.0,
     );
-    final capH = widget.maxHeight == null
-        ? availableH * 0.88
-        : math.min(widget.maxHeight!, availableH * 0.92);
+    final capH = _resolveMaxHeight(availableH);
+    final constrainedTablet = media.size.width >= BistreBreakpoints.tablet;
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
+    final borderSide = BorderSide(color: hairline);
     const topRadius = BorderRadius.vertical(
       top: Radius.circular(BistreRadius.r16),
     );
@@ -239,33 +352,46 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
               decoration: BoxDecoration(
                 color: theme.bgElevated,
                 borderRadius: topRadius,
-                border: Border(top: BorderSide(color: hairline)),
+                border: constrainedTablet
+                    ? BorderDirectional(
+                        top: borderSide,
+                        start: borderSide,
+                        end: borderSide,
+                      )
+                    : Border(top: borderSide),
               ),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
-                  minWidth: double.infinity,
+                  minWidth: constrainedTablet ? 0.0 : double.infinity,
+                  maxWidth: constrainedTablet
+                      ? BistreBottomSheet.tabletMaxWidth
+                      : double.infinity,
                   maxHeight: capH,
                 ),
                 child: BistreSafeArea(
                   top: false,
-                  start: false,
-                  end: false,
-                  child: bistreColumn([
-                    _buildGrabHandle(theme),
-                    Padding(
-                      padding: widget.padding,
-                      child: bistreColumn([
-                        if (widget.header != null) widget.header!,
-                        if (widget.showDivider && widget.header != null)
-                          const FolioDivider(),
-                        widget.child.flexible,
-                        if (widget.footer != null) ...[
-                          if (widget.showDivider) const FolioDivider(),
-                          widget.footer!,
-                        ],
-                      ], spacing: BistreSpacing.s12),
-                    ).flexible,
-                  ]),
+                  bottom: keyboardBottom == 0,
+                  start: !constrainedTablet,
+                  end: !constrainedTablet,
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: _handleScrollNotification,
+                    child: bistreColumn([
+                      _buildGrabHandle(theme),
+                      Padding(
+                        padding: widget.padding,
+                        child: bistreColumn([
+                          if (widget.header != null) widget.header!,
+                          if (widget.showDivider && widget.header != null)
+                            const FolioDivider(),
+                          widget.child.flexible,
+                          if (widget.footer != null) ...[
+                            if (widget.showDivider) const FolioDivider(),
+                            widget.footer!,
+                          ],
+                        ], spacing: BistreSpacing.s12),
+                      ).flexible,
+                    ]),
+                  ),
                 ),
               ),
             ),
@@ -282,6 +408,8 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
       alignment: AlignmentDirectional.bottomCenter,
       slideBeginOffset: const Offset(0, 1.0),
       safeAreaBottom: false,
+      safeAreaHorizontal: false,
+      dragDismissProgress: _dragDismissProgress,
       child: keyboardBottom > 0
           ? Padding(
               padding: EdgeInsetsDirectional.only(bottom: keyboardBottom),
