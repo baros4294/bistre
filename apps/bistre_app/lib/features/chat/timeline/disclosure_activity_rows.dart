@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/sliding_rubric_rail.dart'
+    show VSyncDisclosureChevron;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -22,6 +24,7 @@ class CollapsibleThoughtRow extends StatefulWidget {
     this.initiallyOpen = false,
     required this.renderMath,
     required this.foldCodeBlocks,
+    this.reduceMotionOverride = false,
     required this.onCopyCode,
     this.onQuote,
     this.onOpenLink,
@@ -29,7 +32,7 @@ class CollapsibleThoughtRow extends StatefulWidget {
 
   final String text;
   final int durationMs;
-  final bool initiallyOpen, renderMath, foldCodeBlocks;
+  final bool initiallyOpen, renderMath, foldCodeBlocks, reduceMotionOverride;
   final ValueChanged<String> onCopyCode;
   final ValueChanged<String>? onQuote, onOpenLink;
 
@@ -59,6 +62,7 @@ class CollapsibleThoughtRowState extends State<CollapsibleThoughtRow> {
       open: _open,
       onToggle: () => setState(() => _open = !_open),
       color: theme.inkMuted,
+      reduceMotionOverride: widget.reduceMotionOverride,
       child: bistreColumn([
         MarkdownFolioView(
           markdown: widget.text,
@@ -137,15 +141,13 @@ Widget _disclosureActivityRow(
   required Color color,
   required Widget child,
   BistreUiIcon? leadingIcon,
+  bool reduceMotionOverride = false,
 }) {
-  final isRtl = Directionality.of(context) == TextDirection.rtl;
-  final chevron = RepaintBoundary(
-    child: AnimatedRotation(
-      turns: open ? (isRtl ? -0.25 : 0.25) : 0.0,
-      curve: BistreMotion.easeOut,
-      duration: BistreMotion.overlayDuration(context),
-      child: BistreUiIcon.chevronEnd.glyph(11, theme.inkMuted),
-    ),
+  final chevron = VSyncDisclosureChevron(
+    open: open,
+    size: 11,
+    color: open ? theme.inkSecondary : theme.inkMuted,
+    reduceMotionOverride: reduceMotionOverride,
   );
   return bistreColumn([
     ActivityRowTap(
@@ -156,7 +158,12 @@ Widget _disclosureActivityRow(
         bistreRow(
           [
             leadingIcon?.glyph(12, theme.inkMuted) ?? chevron,
-            InkText.caption(label, color: color, singleLine: true).exp,
+            InkText.caption(
+              label,
+              color: color,
+              singleLine: true,
+              tabularFigures: true,
+            ).exp,
             if (leadingIcon != null) chevron,
           ],
           spacing: 6,
@@ -166,6 +173,7 @@ Widget _disclosureActivityRow(
     ),
     DisclosureReveal(
       open: open,
+      reduceMotionOverride: reduceMotionOverride,
       child: BistreSpacing.only(s: 16, t: 4).pad(child),
     ),
   ]);

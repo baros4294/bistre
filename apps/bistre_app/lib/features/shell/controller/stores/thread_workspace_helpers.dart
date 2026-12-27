@@ -169,7 +169,7 @@ Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) =>
       if (decodeKvJson(mcp) case final List<Object?> s) {
         ctrl.catalog.mcpServers = [
           for (final x in s.whereType<Map<String, Object?>>())
-            EngineMcpServerConfig.fromJson(x),
+            EngineMcpServerConfig.fromWireMap(x),
         ];
         ctrl.catalog.mcpCachedTools = await loadCachedMcpToolsForServers(
           ctrl,

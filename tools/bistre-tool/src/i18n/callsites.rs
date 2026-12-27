@@ -9,9 +9,9 @@ use crate::io_util::read_string_opt;
 use super::codegen::key_to_dart_ident;
 use super::collect_dart_lib_files;
 use super::dart_lexer::{
-    ParsedMapLiteral, find_matching_delim, is_ident_byte, line_number_at, parse_map_literal_at,
-    scan_ident_end, skip_comment_or_string, skip_ws_and_comments, split_top_level_commas,
-    split_top_level_ternary, strip_outer_parens,
+    ParsedMapLiteral, extract_key_expr_idents, find_matching_delim, is_ident_byte,
+    is_show_toast_call, line_number_at, match_direct_t_call, parse_map_literal_at, scan_ident_end,
+    skip_comment_or_string, skip_ws_and_comments, split_top_level_commas, strip_named_args_prefix,
 };
 
 type IdentPlaceholderMap<'a> = BTreeMap<String, (&'a str, &'a BTreeSet<String>)>;
@@ -49,6 +49,93 @@ fn scan_dart_callsites(
     let mut checked_key_spans: Vec<(usize, usize)> = Vec::new();
     scan_direct_t_calls(rel, src, by_ident, &mut checked_key_spans, findings);
     scan_helper_map_calls(rel, src, by_ident, &checked_key_spans, findings);
+    scan_forbidden_l10n_key_name(rel, src, findings);
+}
+
+fn has_dot_name(bytes: &[u8], pos: usize) -> bool {
+    bytes.get(pos..pos + 5) == Some(b".name")
+        && !bytes.get(pos + 5).is_some_and(|&c| is_ident_byte(c))
+}
+
+fn scan_forbidden_l10n_key_name(rel: &str, src: &str, findings: &mut Vec<Finding>) {
+    let bytes = src.as_bytes();
+    let l10n_vars = collect_l10n_key_vars(src);
+    let mut i = 0;
+    while i < bytes.len() {
+        let next = skip_comment_or_string(bytes, i);
+        if next > i {
+            i = next;
+            continue;
+        }
+        let prev = i.checked_sub(1).and_then(|p| bytes.get(p).copied());
+        let prev_is_ident = prev.is_some_and(is_ident_byte);
+        if bytes.get(i..i + 8) == Some(b"L10nKey.") && !prev_is_ident {
+            let end = scan_ident_end(bytes, i + 8);
+            if has_dot_name(bytes, end) {
+                findings.push(Finding::error(
+                    rel,
+                    line_number_at(src, i),
+                    "i18n-no-enum-name",
+                    "Accessing `.name` on `L10nKey` prevents Dart AOT enum name tree-shaking.",
+                    "Use a static fallback string or numeric `key.index` instead of `.name`.",
+                ));
+            }
+            i = end.max(i + 1);
+            continue;
+        }
+        if bytes.get(i).is_some_and(|&c| is_ident_byte(c)) && !prev_is_ident && prev != Some(b'.') {
+            let end = scan_ident_end(bytes, i);
+            if let Some(ident) = src.get(i..end)
+                && l10n_vars.contains(ident)
+                && has_dot_name(bytes, end)
+            {
+                findings.push(Finding::error(
+                    rel,
+                    line_number_at(src, i),
+                    "i18n-no-enum-name",
+                    format!("Accessing `.name` on `L10nKey` variable `{ident}` prevents Dart AOT enum name tree-shaking."),
+                    "Use a static fallback string or numeric `key.index` instead of `.name`.",
+                ));
+            }
+            i = end;
+            continue;
+        }
+        i += 1;
+    }
+}
+
+fn collect_l10n_key_vars(src: &str) -> BTreeSet<&str> {
+    let bytes = src.as_bytes();
+    let mut vars = BTreeSet::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let next = skip_comment_or_string(bytes, i);
+        if next > i {
+            i = next;
+            continue;
+        }
+        let prev_ok = i
+            .checked_sub(1)
+            .and_then(|p| bytes.get(p).copied())
+            .is_none_or(|c| !is_ident_byte(c));
+        let next_ok = !bytes
+            .get(i + 7)
+            .is_some_and(|&c| is_ident_byte(c) || c == b'.');
+        if prev_ok && next_ok && bytes.get(i..i + 7) == Some(b"L10nKey") {
+            let mut pos = i + 7 + usize::from(bytes.get(i + 7) == Some(&b'?'));
+            pos = skip_ws_and_comments(bytes, pos);
+            let var_end = scan_ident_end(bytes, pos);
+            if let Some(var) = (var_end > pos).then(|| src.get(pos..var_end)).flatten()
+                && !matches!(var, "values" | "tryFromKey")
+            {
+                vars.insert(var);
+            }
+            i = var_end.max(i + 7);
+            continue;
+        }
+        i += 1;
+    }
+    vars
 }
 
 fn scan_direct_t_calls(
@@ -326,64 +413,4 @@ fn find_unexpected_placeholders<'a>(
             .map(String::as_str)
             .collect()
     })
-}
-
-fn match_direct_t_call(bytes: &[u8], i: usize) -> Option<usize> {
-    let b = *bytes.get(i)?;
-    if b != b't' {
-        return None;
-    }
-    let prev = i.checked_sub(1).and_then(|p| bytes.get(p).copied());
-    let name_end = if prev == Some(b'.') {
-        i + 1
-    } else if prev.is_some_and(is_ident_byte) {
-        return None;
-    } else if bytes.get(i + 1) == Some(&b'r') {
-        i + 2
-    } else {
-        i + 1
-    };
-    if bytes.get(name_end).is_some_and(|&c| is_ident_byte(c)) {
-        return None;
-    }
-    let after = skip_ws_and_comments(bytes, name_end);
-    (bytes.get(after) == Some(&b'(')).then_some(after)
-}
-
-fn strip_named_args_prefix(bytes: &[u8], i: usize) -> Option<usize> {
-    if bytes.get(i..i + 4) != Some(b"args") {
-        return None;
-    }
-    if bytes.get(i + 4).is_some_and(|&c| is_ident_byte(c)) {
-        return None;
-    }
-    let after = skip_ws_and_comments(bytes, i + 4);
-    (bytes.get(after) == Some(&b':')).then_some(after + 1)
-}
-
-fn is_show_toast_call(src: &str, key_pos: usize) -> bool {
-    let start = key_pos.saturating_sub(64);
-    src.get(start..key_pos)
-        .is_some_and(|prefix| prefix.contains("showToast("))
-}
-
-fn extract_key_expr_idents(expr: &str) -> Option<Vec<String>> {
-    let mut out = Vec::new();
-    collect_key_expr_idents(expr, &mut out).then_some(out)
-}
-
-fn collect_key_expr_idents(expr: &str, out: &mut Vec<String>) -> bool {
-    let trimmed = strip_outer_parens(expr.trim());
-    if let Some(ident) = trimmed.strip_prefix("L10nKey.")
-        && !ident.is_empty()
-        && !matches!(ident, "tryFromKey" | "values")
-        && ident.bytes().all(is_ident_byte)
-    {
-        out.push(ident.to_owned());
-        return true;
-    }
-    let Some((_cond, then_branch, else_branch)) = split_top_level_ternary(trimmed) else {
-        return false;
-    };
-    collect_key_expr_idents(then_branch, out) && collect_key_expr_idents(else_branch, out)
 }

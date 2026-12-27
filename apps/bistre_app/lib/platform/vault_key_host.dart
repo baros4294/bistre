@@ -1,7 +1,7 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+import 'target_platform.dart';
 
 /// Typed outcome of requesting the Android Keystore-wrapped vault data key.
 sealed class AndroidVaultKeyResult {
@@ -39,6 +39,7 @@ AndroidVaultKeyResult? _prewarmedAndroidVaultKey;
 
 /// Stores a one-shot Android vault key delivered by `MainActivity.onFlutterUiDisplayed`.
 void primePrewarmedAndroidVaultKey(AndroidVaultKeyResult? result) {
+  if (kExcludeAndroidHost) return;
   final prev = _prewarmedAndroidVaultKey;
   if (prev is AndroidVaultKeyReady && !identical(prev, result)) {
     wipeVaultKeyBytes(prev.bytes);
@@ -48,6 +49,7 @@ void primePrewarmedAndroidVaultKey(AndroidVaultKeyResult? result) {
 
 /// Consumes and clears any pre-warmed Android vault key handed off during bootstrap.
 AndroidVaultKeyResult? takePrewarmedAndroidVaultKey() {
+  if (kExcludeAndroidHost) return null;
   final result = _prewarmedAndroidVaultKey;
   _prewarmedAndroidVaultKey = null;
   return result;
@@ -58,7 +60,7 @@ Future<AndroidVaultKeyResult> obtainAndroidVaultKey({
   @visibleForTesting bool? isAndroidOverride,
   @visibleForTesting MethodChannel? channelOverride,
 }) async {
-  if (!(isAndroidOverride ?? Platform.isAndroid)) {
+  if (kExcludeAndroidHost || !(isAndroidOverride ?? kTargetIsAndroid)) {
     return const AndroidVaultKeyNotApplicable();
   }
   final channel =
@@ -119,7 +121,7 @@ Future<void> ensureAndroidTlsVerifierInitialized({
   @visibleForTesting bool? isAndroidOverride,
   @visibleForTesting MethodChannel? channelOverride,
 }) {
-  if (!(isAndroidOverride ?? Platform.isAndroid)) {
+  if (kExcludeAndroidHost || !(isAndroidOverride ?? kTargetIsAndroid)) {
     return Future<void>.value();
   }
   if (_androidTlsVerifierReady) {

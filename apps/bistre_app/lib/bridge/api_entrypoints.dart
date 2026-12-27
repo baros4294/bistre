@@ -91,16 +91,16 @@ Future<void> unsubscribeEvents() =>
 Stream<EventFrame> subscribeEvents() =>
     BistreNativeBridge.ensureInitialized().subscribeEvents();
 
-String providerDialectDescriptorsJson() =>
-    BistreNativeBridge.ensureInitialized().providerDialectDescriptorsJson();
+Uint8List providerDialectDescriptorsBin() =>
+    BistreNativeBridge.ensureInitialized().providerDialectDescriptorsBin();
 
-String providerPresetsJson() =>
-    BistreNativeBridge.ensureInitialized().providerPresetsJson();
+Uint8List providerPresetsBin() =>
+    BistreNativeBridge.ensureInitialized().providerPresetsBin();
 
-String resolveProviderEndpointJson({
+Uint8List resolveProviderEndpointBin({
   required String dialect,
   required String baseUrl,
-}) => BistreNativeBridge.ensureInitialized().resolveProviderEndpointJson(
+}) => BistreNativeBridge.ensureInitialized().resolveProviderEndpointBin(
   dialect: dialect,
   baseUrl: baseUrl,
 );

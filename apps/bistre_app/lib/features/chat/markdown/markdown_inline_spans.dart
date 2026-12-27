@@ -369,16 +369,16 @@ class _EditorialCitationChipState extends State<_EditorialCitationChip> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final active = _hovered || _focused;
-    final chipFontSize = (widget.baseFontSize * 0.74).clamp(10.0, 18.0);
+    final chipFontSize = (widget.baseFontSize * 0.72).clamp(10.0, 17.0);
     final fill = theme.reducedEffects
         ? (active ? theme.bgElevated : theme.bgSurface)
         : theme.accentBrass.withValues(
             alpha: active
-                ? (theme.isDark ? 0.28 : 0.20)
-                : (theme.isDark ? 0.16 : 0.11),
+                ? (theme.isDark ? 0.24 : 0.16)
+                : (theme.isDark ? 0.12 : 0.08),
           );
     return Transform.translate(
-      offset: Offset(0, -widget.baseFontSize * 0.22),
+      offset: Offset(0, -widget.baseFontSize * 0.24),
       child: Padding(
         padding: const EdgeInsetsDirectional.symmetric(horizontal: 1.5),
         child: MouseRegion(
@@ -404,14 +404,18 @@ class _EditorialCitationChipState extends State<_EditorialCitationChip> {
                 decoration: BoxDecoration(
                   color: fill,
                   borderRadius: BistreRadius.tiny,
+                  border: theme.reducedEffects
+                      ? Border(bottom: BorderSide(color: theme.borderControl))
+                      : null,
                 ),
                 child: Padding(
                   padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 4.5,
-                    vertical: 1.0,
+                    horizontal: 4.0,
+                    vertical: 0.5,
                   ),
                   child: Text(
                     widget.numberLabel,
+                    textDirection: TextDirection.ltr,
                     style:
                         BistreTypography.bodyCompact(
                           active ? theme.accentWax : theme.accentBrass,

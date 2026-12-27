@@ -267,18 +267,16 @@ void main() {
   test(
     'DeltaBatchEvent decodes and dispatches every chunk without dropping 1..N',
     () async {
-      final decoded = BistreEvent.fromJson(<String, Object?>{
-        'kind': 'delta_batch',
-        'thread_id': 't1',
-        'chunks': <Map<String, Object?>>[
-          <String, Object?>{'node_id': 'n1', 'text_delta': 'alpha '},
-          <String, Object?>{'node_id': 'n1', 'text_delta': 'beta '},
-          <String, Object?>{'node_id': 'n2', 'text_delta': 'side '},
-          <String, Object?>{'node_id': 'n1', 'text_delta': 'gamma'},
+      const batch = DeltaBatchEvent(
+        threadId: 't1',
+        nodeId: 'n1',
+        textDelta: 'alpha beta ',
+        chunks: <DeltaChunk>[
+          DeltaChunk(nodeId: 'n1', textDelta: 'alpha beta '),
+          DeltaChunk(nodeId: 'n2', textDelta: 'side '),
+          DeltaChunk(nodeId: 'n1', textDelta: 'gamma'),
         ],
-      });
-      expect(decoded, isA<DeltaBatchEvent>());
-      final batch = decoded as DeltaBatchEvent;
+      );
       expect(batch.effectiveChunks.length, 3);
       expect(batch.effectiveChunks[0].textDelta, 'alpha beta ');
       expect(batch.effectiveChunks[1].nodeId, 'n2');

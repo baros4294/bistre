@@ -173,7 +173,7 @@ void main() {
       final servers = _manyServers(40);
       await gw.setKvMeta(
         'agent.mcp_servers',
-        jsonEncode([for (final srv in servers) srv.toJson()]),
+        jsonEncode([for (final srv in servers) srv.toWireMap()]),
       );
       final toolsJson = jsonEncode([
         for (var i = 0; i < 60; i++)
@@ -250,7 +250,7 @@ void main() {
       final servers = _manyServers(8);
       await gw.setKvMeta(
         'agent.mcp_servers',
-        jsonEncode([for (final srv in servers) srv.toJson()]),
+        jsonEncode([for (final srv in servers) srv.toWireMap()]),
       );
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
       addTearDown(ctrl.dispose);
