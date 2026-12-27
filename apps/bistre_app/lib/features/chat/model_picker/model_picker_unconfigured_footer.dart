@@ -5,6 +5,7 @@ import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -77,6 +78,7 @@ Widget buildModelPickerUnconfiguredFooter(
   required bool open,
   required VoidCallback onToggle,
   required ValueChanged<EngineProvider> onSelectProvider,
+  bool reduceMotionOverride = false,
 }) {
   final label = l10n.t(L10nKey.chatModelUnconfiguredDisclosure, {
     'count': providers.length,
@@ -88,9 +90,11 @@ Widget buildModelPickerUnconfiguredFooter(
       onToggle,
       bistreRow([
         InkText.caption(label, color: theme.inkMuted, singleLine: true).exp,
-        (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown).glyph(
-          11,
-          theme.inkMuted,
+        VSyncDisclosureChevron(
+          open: open,
+          vertical: true,
+          color: theme.inkMuted,
+          reduceMotionOverride: reduceMotionOverride,
         ),
       ], max: true),
       key: const Key('model_picker_unconfigured_toggle'),
@@ -99,6 +103,7 @@ Widget buildModelPickerUnconfiguredFooter(
     ),
     DisclosureReveal(
       open: open,
+      reduceMotionOverride: reduceMotionOverride,
       child: Padding(
         padding: BistreSpacing.only(t: 4),
         child: ScrollEdgeFade(
@@ -138,19 +143,45 @@ Widget buildModelPickerUnconfiguredFooter(
   ]);
 }
 
-/// Compact section header (`Favorites`, `Recent`, `All models`) inside [ModelPickerPopover].
+/// Editorial section header (`Favorites`, `Recent`, provider groups, `All models`) inside [ModelPickerPopover].
 Widget buildModelPickerSectionHeader(
   BistreThemeData theme,
   String title, {
   Key? key,
-}) => Padding(
+  EngineProvider? provider,
+  int? count,
+}) => ColoredBox(
   key: key,
-  padding: BistreSpacing.only(s: 10, e: 8, t: 8, b: 4),
-  child: InkText.caption(
-    title,
-    color: theme.inkMuted,
-    fontWeight: FontWeight.w600,
-    singleLine: true,
+  color: theme.recessedSurfaceOn(
+    theme.bgElevated,
+    lightDepth: 0.03,
+    darkDepth: 0.14,
+  ),
+  child: Padding(
+    padding: BistreSpacing.only(s: 10, e: 10, t: 6, b: 6),
+    child: bistreRow(
+      [
+        if (provider != null) providerLabIcon(provider, size: 12),
+        InkText(
+          title,
+          role: InkTextRole.sectionEyebrow,
+          color: theme.inkSecondary,
+          singleLine: true,
+        ).exp,
+        if (count != null)
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: InkText.caption(
+              '$count',
+              color: theme.inkMuted,
+              tabularFigures: true,
+              singleLine: true,
+            ),
+          ),
+      ],
+      spacing: 6,
+      max: true,
+    ),
   ),
 );
 
@@ -269,17 +300,19 @@ Widget buildModelPickerOptionRow(
             if (wideLedger) ledger,
             if (selected) const BistreIcon.accent(BistreUiIcon.check, size: 13),
             if (onToggleFavorite != null)
-              BistreIconButton(
-                key: ValueKey('model_picker_pin_${provider.id}_$modelId'),
-                icon: isFavorite ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-                size: 13,
-                dimension: 26,
-                color: isFavorite ? theme.accentBrass : theme.inkMuted,
-                semanticsLabel: l10n.t(
-                  isFavorite ? L10nKey.chatModelUnpin : L10nKey.chatModelPin,
-                  {'model': l10n.isolate(modelId)},
+              AdaptiveTapTarget(
+                child: BistreIconButton(
+                  key: ValueKey('model_picker_pin_${provider.id}_$modelId'),
+                  icon: isFavorite ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+                  size: 13,
+                  dimension: 26,
+                  color: isFavorite ? theme.accentBrass : theme.inkMuted,
+                  semanticsLabel: l10n.t(
+                    isFavorite ? L10nKey.chatModelUnpin : L10nKey.chatModelPin,
+                    {'model': l10n.isolate(modelId)},
+                  ),
+                  onPressed: onToggleFavorite,
                 ),
-                onPressed: onToggleFavorite,
               ),
           ],
           spacing: 8,

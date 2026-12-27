@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/layout/vertical_fuzzy_picker.dart';
 import '../../../design/motion/disclosure_reveal.dart'
     show CriticallyDampedSpringSimulation;
@@ -358,7 +359,8 @@ String languageHintForAttachment(String name) {
   return _kExtToLang[lower.substring(dot)] ?? '';
 }
 
-/// Full-bleed editorial text and code inspector stage (zero nested rounded boxes).
+/// Full-bleed editorial text and code inspector stage (zero nested rounded boxes),
+/// with LTR-isolated [FocusableHorizontalScroller] for long code/JSON lines.
 class LightboxTextStage extends StatelessWidget {
   const LightboxTextStage({
     super.key,
@@ -376,10 +378,10 @@ class LightboxTextStage extends StatelessWidget {
     final theme = BistreTheme.of(context);
     final lang = languageHintForAttachment(fileName);
     final Widget textWidget = lang.isEmpty
-        ? InkText(text, role: InkTextRole.codeBlock)
+        ? InkText(text, role: InkTextRole.codeBlock, softWrap: false)
         : Text.rich(
             highlightCodeSpans(text, theme, language: lang),
-            softWrap: true,
+            softWrap: false,
           );
     return ColoredBox(
       color: theme.codeCardSurface,
@@ -389,9 +391,17 @@ class LightboxTextStage extends StatelessWidget {
           Expanded(
             child: ScrollEdgeFade.singleChild(
               fadeColor: theme.codeCardSurface,
-              child: Padding(
-                padding: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s16),
-                child: BistreSelectableRegion(child: textWidget),
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: FocusableHorizontalScroller(
+                  key: const Key('lightbox_text_scroller'),
+                  fadeColor: theme.codeCardSurface,
+                  padding: BistreSpacing.xy(
+                    BistreSpacing.s16,
+                    BistreSpacing.s16,
+                  ),
+                  child: BistreSelectableRegion(child: textWidget),
+                ),
               ),
             ),
           ),

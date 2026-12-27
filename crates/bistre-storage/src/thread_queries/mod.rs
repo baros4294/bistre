@@ -24,7 +24,10 @@ use crate::thread_repo::map_node_row;
 use crate::{StorageHandle, map_thread_row};
 
 #[cfg(test)]
-pub(crate) use branch::LIST_BRANCH_NODE_IDS_SQL;
+pub(crate) use branch::{
+    LIST_BRANCH_NODE_IDS_SQL, LIST_UNFOLDED_RECORDS_SQL, WALK_UNFOLDED_EDGES_SQL,
+    WALK_UNFOLDED_NODES_SQL, walk_unfolded_branch_with_limit,
+};
 pub(crate) use branch::{
     list_branch_node_ids_on, list_branch_node_ids_ordered_on, list_branch_on,
     list_unfolded_branch_records_on, walk_unfolded_branch_on,

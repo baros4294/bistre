@@ -1260,3 +1260,125 @@ fn delete_node_multi_hop_collision_preserves_chain_and_fts() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn fast_decode_message_payload_matches_serde_with_provider_meta() -> TestResult {
+    let rich_meta = "{\"usage\":{\"in\":12,\"out\":34},\"note\":\"line1\\n\\\"quoted\\\"\\\\slash\\t\\u0001日本語\"}";
+    let rich_content = "Hello \"world\"\\path\n\r\t\x08\x0c\x01,\"kind\":\"message\",日本語";
+    let cases = [
+        NodePayload::Message {
+            role: NodeRole::User,
+            content: "plain body".to_owned(),
+            provider_meta_json: None,
+            sub_run_id: None,
+            legacy_node_id: None,
+        },
+        NodePayload::Message {
+            role: NodeRole::Assistant,
+            content: rich_content.to_owned(),
+            provider_meta_json: Some(rich_meta.to_owned()),
+            sub_run_id: None,
+            legacy_node_id: None,
+        },
+        NodePayload::Message {
+            role: NodeRole::Tool,
+            content: String::new(),
+            provider_meta_json: Some(String::new()),
+            sub_run_id: None,
+            legacy_node_id: Some("legacy-42".to_owned()),
+        },
+        NodePayload::Message {
+            role: NodeRole::System,
+            content: "only legacy".to_owned(),
+            provider_meta_json: None,
+            sub_run_id: None,
+            legacy_node_id: Some("legacy-99".to_owned()),
+        },
+    ];
+
+    for payload in &cases {
+        let (_, json) =
+            DagNode::new_with_payload_json("t-fast".to_owned(), vec![], payload.clone(), 1)?;
+        let NodePayload::Message {
+            role,
+            content,
+            provider_meta_json,
+            ..
+        } = payload
+        else {
+            return Err("expected message payload".into());
+        };
+        let fast = crate::dag::try_fast_decode_message_payload(
+            role.as_str(),
+            content,
+            provider_meta_json.as_deref(),
+            &json,
+        )
+        .ok_or("expected fast-path decode hit")?;
+        let via_serde: NodePayload = serde_json::from_str(&json)?;
+        assert_eq!(fast, via_serde);
+    }
+
+    // Sub-run ID, non-canonical escaping, and whitespace must fall back cleanly (`None`).
+    let with_sub_run = NodePayload::Message {
+        role: NodeRole::Assistant,
+        content: "sub".to_owned(),
+        provider_meta_json: Some(rich_meta.to_owned()),
+        sub_run_id: Some("sub-run-1".to_owned()),
+        legacy_node_id: None,
+    };
+    let (_, sub_json) =
+        DagNode::new_with_payload_json("t-fast".to_owned(), vec![], with_sub_run.clone(), 1)?;
+    assert!(
+        crate::dag::try_fast_decode_message_payload("assistant", "sub", Some(rich_meta), &sub_json)
+            .is_none()
+    );
+    assert!(
+        crate::dag::try_fast_decode_message_payload(
+            "assistant",
+            "hi",
+            Some("a\"b"),
+            r#"{"content":"hi","kind":"message","provider_meta_json":"a\u0022b","role":"assistant"}"#,
+        )
+        .is_none()
+    );
+    assert!(
+        crate::dag::try_fast_decode_message_payload(
+            "assistant",
+            "hi",
+            Some("{}"),
+            r#"{"content": "hi","kind":"message","provider_meta_json":"{}","role":"assistant"}"#,
+        )
+        .is_none()
+    );
+
+    // End-to-end SQLite round-trip via load_thread_dag and list_dag_nodes.
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("fast_decode.sqlite"))?;
+    let thread = storage.create_thread(None, "FastDecode", ThreadMode::Act, None, None)?;
+    let rich_case = cases.get(1).ok_or("missing rich case")?;
+    let n1 = DagNode::new(
+        thread.id.clone(),
+        vec![],
+        rich_case.clone(),
+        1_700_000_000_001,
+    )?;
+    let n2 = DagNode::new(
+        thread.id.clone(),
+        vec![n1.id],
+        with_sub_run.clone(),
+        1_700_000_000_002,
+    )?;
+    storage.put_dag_node(n1.clone())?;
+    storage.put_dag_node(n2.clone())?;
+
+    let dag = storage.load_thread_dag(&thread.id)?;
+    assert_eq!(dag.get(&n1.id).map(|n| n.payload.as_ref()), Some(rich_case));
+    assert_eq!(
+        dag.get(&n2.id).map(|n| n.payload.as_ref()),
+        Some(&with_sub_run)
+    );
+    let listed = storage.list_dag_nodes(&thread.id, Some(NodeKind::Message))?;
+    assert_eq!(listed.len(), 2);
+    Ok(())
+}

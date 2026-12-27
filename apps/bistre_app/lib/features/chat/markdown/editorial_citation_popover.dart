@@ -189,11 +189,13 @@ class _EditorialCitationBadgeState extends State<EditorialCitationBadge> {
       ),
       builder: (ctx, isOpen) {
         final active = _hovered || _focused || isOpen;
-        final inkColor = BistreAccentOption.readableInk(
-          active ? theme.accentWax : theme.accentBrass,
-          [theme.bgCanvas],
-          theme.inkPrimary,
-        );
+        final inkColor = theme.reducedEffects
+            ? theme.inkPrimary
+            : BistreAccentOption.readableInk(
+                active ? theme.accentWax : theme.accentBrass,
+                [theme.bgCanvas],
+                theme.inkPrimary,
+              );
         final underlineColor = active
             ? inkColor
             : (theme.reducedEffects

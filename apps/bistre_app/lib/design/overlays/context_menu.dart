@@ -290,13 +290,14 @@ class ContextMenuRow extends StatelessWidget {
     this.active = false,
     this.destructive = false,
     this.autofocus = false,
+    this.ledger = false,
   });
 
   final BistreUiIcon icon;
   final String label, shortcut;
   final Widget? trailing;
   final VoidCallback? onSelected;
-  final bool active, destructive, autofocus;
+  final bool active, destructive, autofocus, ledger;
 
   static const Map<ShortcutActivator, Intent> _shortcuts = {
     SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -309,51 +310,86 @@ class ContextMenuRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final enabled = onSelected != null;
-    final base = destructive
+    final rawBase = destructive
         ? theme.statusErr
         : active
         ? theme.accentBrass
         : theme.inkPrimary;
+    final base = destructive || active
+        ? BistreAccentOption.readableInk(rawBase, <Color>[
+            theme.bgElevated,
+          ], theme.inkPrimary)
+        : rawBase;
     final color = enabled ? base : base.withValues(alpha: base.a * 0.40);
-    final compactTouch = isTouchPlatform || isTouchViewport(context);
-    final showShortcut = shortcut.isNotEmpty && !isPhoneWidth(context);
+    final compactTouch = ledger || isTouchPlatform || isTouchViewport(context);
+    final showShortcut =
+        !ledger && shortcut.isNotEmpty && !isPhoneWidth(context);
+    final rowPadding = ledger
+        ? BistreSpacing.xy(16, 12)
+        : BistreSpacing.xy(10, compactTouch ? 10 : 4);
     return BistreInteractive(
       onTap: onSelected,
       enabled: enabled,
       autofocus: autofocus,
       semanticsLabel: label,
       shortcuts: _shortcuts,
-      focusBorderRadius: 6,
+      focusBorderRadius: ledger ? 0 : 6,
       insetFocusRing: true,
-      builder: (_, hovered, focused) => EaseDecoration(
-        decoration: BoxDecoration(
-          color: enabled && (hovered || focused)
-              ? theme.hoverTint
-              : theme.hoverTint.withValues(alpha: 0),
-          borderRadius: BistreRadius.chip,
-        ),
-        child: BistreSpacing.xy(10, compactTouch ? 10 : 4)
-            .pad(
-              bistreRow([
-                BistreIcon(icon, size: 14, color: color),
-                const SizedBox(width: 10),
-                InkText.compact(
-                  label,
-                  color: color,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                ).exp,
-                if (trailing != null) ...[const SizedBox(width: 8), trailing!],
-                if (showShortcut) ...[
-                  const SizedBox(width: 8),
-                  BistreKeycapGroup(combo: shortcut),
-                ],
-              ], max: true),
-            )
-            .constrain(
-              minHeight: compactTouch ? math.max(minTapTarget, 48.0) : 32.0,
+      builder: (_, hovered, focused) {
+        final highlight = enabled && (hovered || focused);
+        final activeWash = ledger && active && !theme.reducedEffects
+            ? theme.hoverTint.withValues(alpha: theme.hoverTint.a * 0.55)
+            : theme.hoverTint.withValues(alpha: 0);
+        final row = EaseDecoration(
+          decoration: BoxDecoration(
+            color: highlight ? theme.hoverTint : activeWash,
+            borderRadius: ledger ? BorderRadius.zero : BistreRadius.chip,
+          ),
+          child: rowPadding
+              .pad(
+                bistreRow([
+                  BistreIcon(icon, size: ledger ? 15 : 14, color: color),
+                  SizedBox(width: ledger ? 12 : 10),
+                  InkText.compact(
+                    label,
+                    color: color,
+                    fontWeight: ledger && active ? FontWeight.w600 : null,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ).exp,
+                  if (trailing != null) ...[
+                    const SizedBox(width: 8),
+                    trailing!,
+                  ],
+                  if (showShortcut) ...[
+                    const SizedBox(width: 8),
+                    BistreKeycapGroup(combo: shortcut),
+                  ],
+                ], max: true),
+              )
+              .constrain(
+                minHeight: compactTouch ? math.max(minTapTarget, 48.0) : 32.0,
+              ),
+        );
+        if (!ledger || !active) return row;
+        return Stack(
+          children: [
+            row,
+            PositionedDirectional(
+              start: 0,
+              top: 0,
+              bottom: 0,
+              width: 2.5,
+              child: ColoredBox(
+                key: const Key('context_menu_row_active_rail'),
+                color: theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.accentBrass,
+              ),
             ),
-      ),
+          ],
+        );
+      },
     );
   }
 }

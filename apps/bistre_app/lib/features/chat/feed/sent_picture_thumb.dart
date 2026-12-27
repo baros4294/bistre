@@ -17,19 +17,19 @@ import '../audio/audio_playback_card.dart';
 import '../composer/composer_attachments_tray.dart' show attachmentTypeBadgeFor;
 import 'folio_message_cards.dart' show attachmentIconFor, middleEllipsis;
 
-/// Side of a sent picture's thumbnail, in logical pixels.
+/// Side of a sent picture's standalone thumbnail, in logical pixels.
 const double kSentThumbSide = 96;
 
 /// Longest side a thumbnail is decoded at, in pixels (three times its side, for 3x screens),
-/// so a large photo never decodes in full for a 96 dp tile.
+/// so a large photo never decodes in full for a tile.
 const int kSentThumbDecodePx = 288;
 
 /// Maximum inline attachments rendered directly in a message before collapsing
 /// the remainder into a tabular overflow trigger.
 const int kMaxInlineMessageAttachments = 4;
 
-/// A picture sent with a message, shown as an editorial hairline-framed plate that
-/// opens its lightbox; a file that cannot be read shows its type icon instead.
+/// A picture sent with a message, shown as an editorial 1 px hairline-framed
+/// recessed plate that opens its lightbox; an unreadable file shows its fallback glyph.
 class SentPictureThumb extends StatefulWidget {
   const SentPictureThumb({
     super.key,
@@ -37,11 +37,13 @@ class SentPictureThumb extends StatefulWidget {
     required this.name,
     required this.onOpen,
     this.reduceMotionOverride = false,
+    this.expand = false,
   });
 
   final String path, name;
   final VoidCallback onOpen;
   final bool reduceMotionOverride;
+  final bool expand;
 
   @override
   State<SentPictureThumb> createState() => _SentPictureThumbState();
@@ -82,6 +84,9 @@ class _SentPictureThumbState extends State<SentPictureThumb> {
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
     );
+    final plateFill = theme.reducedEffects
+        ? theme.bgSurface
+        : theme.recessedSurfaceOn(theme.bgCanvas, lightDepth: 0.04);
     Widget loading() => BistreUiIcon.eye.glyph(20, theme.inkMuted).centered;
     Widget fallback() => BistreUiIcon.eyeOff.glyph(20, theme.inkMuted).centered;
     final Widget body = switch (_exists) {
@@ -114,46 +119,26 @@ class _SentPictureThumbState extends State<SentPictureThumb> {
         final scaledBody = reduce
             ? body
             : AnimatedScale(
-                scale: hovered && _exists == true ? 1.03 : 1.0,
+                scale: hovered && _exists == true ? 1.02 : 1.0,
                 duration: BistreMotion.micro,
                 curve: BistreMotion.easeOut,
                 child: body,
               );
+        final content = ColoredBox(
+          color: plateFill,
+          child: SizedBox.expand(child: scaledBody),
+        );
         return bistrePanel(
-          theme.bgElevated,
+          plateFill,
           radius: BistreRadius.card,
           border: border,
           child: ClipRRect(
             borderRadius: const BorderRadius.all(
               Radius.circular(BistreRadius.r10 - 1),
             ),
-            child: SizedBox.square(
-              dimension: kSentThumbSide,
-              child: ColoredBox(
-                color: theme.bgElevated,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    scaledBody,
-                    if (hovered && _exists == true)
-                      PositionedDirectional(
-                        end: 6,
-                        bottom: 6,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: theme.bgElevated.withValues(alpha: 0.88),
-                            borderRadius: BistreRadius.control,
-                          ),
-                          child: const Padding(
-                            padding: EdgeInsetsDirectional.all(4),
-                            child: BistreIcon(BistreUiIcon.eye, size: 12),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
+            child: widget.expand
+                ? content
+                : SizedBox.square(dimension: kSentThumbSide, child: content),
           ),
         );
       },
@@ -288,9 +273,10 @@ class SentAttachmentCard extends StatelessWidget {
   }
 }
 
-/// Editorial multi-attachment ledger for sent messages. Separates image plates
-/// and audio cards from a hairline-ruled vertical document ledger that scales
-/// cleanly to unlimited attachments without horizontal chip overflow.
+/// Editorial multi-attachment ledger for sent messages. Composes 1, 2, 3, and 4+
+/// image plates with disciplined aspect-ratio rhythm on recessed hairline frames,
+/// separates audio players from a hairline-ruled vertical document ledger that
+/// scales cleanly to unlimited attachments without horizontal chip overflow.
 class SentAttachmentStrip extends StatelessWidget {
   const SentAttachmentStrip({
     super.key,
@@ -312,6 +298,126 @@ class SentAttachmentStrip extends StatelessWidget {
 
   bool _isAudio(EngineNodeAttachment a) =>
       a.mimeType.toLowerCase().startsWith('audio/');
+
+  Widget _photoPlate(EngineNodeAttachment a, {bool expand = true}) =>
+      SentPictureThumb(
+        path: attachmentPath!(a),
+        name: a.name,
+        reduceMotionOverride: reduceMotionOverride,
+        expand: expand,
+        onOpen: () => onOpenAttachment(a),
+      );
+
+  Widget _buildPhotoGallery(
+    BuildContext context,
+    List<EngineNodeAttachment> photos, {
+    bool hasDocumentLedger = false,
+  }) {
+    final compact = MediaQuery.sizeOf(context).width < 420;
+    const gap = BistreSpacing.s8;
+    if (photos.length == 1) {
+      return ConstrainedBox(
+        key: const Key('sent_photo_gallery_1'),
+        constraints: BoxConstraints(maxWidth: hasDocumentLedger ? 256 : 360),
+        child: AspectRatio(aspectRatio: 16 / 10, child: _photoPlate(photos[0])),
+      );
+    }
+    if (photos.length == 2) {
+      return ConstrainedBox(
+        key: const Key('sent_photo_gallery_2'),
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Row(
+          children: [
+            Expanded(
+              child: AspectRatio(
+                aspectRatio: 4 / 3,
+                child: _photoPlate(photos[0]),
+              ),
+            ),
+            const SizedBox(width: gap),
+            Expanded(
+              child: AspectRatio(
+                aspectRatio: 4 / 3,
+                child: _photoPlate(photos[1]),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    if (photos.length == 3) {
+      final h = compact ? 168.0 : 212.0;
+      return ConstrainedBox(
+        key: const Key('sent_photo_gallery_3'),
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SizedBox(
+          height: h,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(flex: 3, child: _photoPlate(photos[0])),
+              const SizedBox(width: gap),
+              Expanded(
+                flex: 2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: _photoPlate(photos[1])),
+                    const SizedBox(height: gap),
+                    Expanded(child: _photoPlate(photos[2])),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return ConstrainedBox(
+      key: const Key('sent_photo_gallery_grid'),
+      constraints: const BoxConstraints(maxWidth: 420),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: AspectRatio(
+                  aspectRatio: 4 / 3,
+                  child: _photoPlate(photos[0]),
+                ),
+              ),
+              const SizedBox(width: gap),
+              Expanded(
+                child: AspectRatio(
+                  aspectRatio: 4 / 3,
+                  child: _photoPlate(photos[1]),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: gap),
+          Row(
+            children: [
+              Expanded(
+                child: AspectRatio(
+                  aspectRatio: 4 / 3,
+                  child: _photoPlate(photos[2]),
+                ),
+              ),
+              const SizedBox(width: gap),
+              Expanded(
+                child: AspectRatio(
+                  aspectRatio: 4 / 3,
+                  child: _photoPlate(photos[3]),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -343,18 +449,10 @@ class SentAttachmentStrip extends StatelessWidget {
     return bistreColumn(
       [
         if (photos.isNotEmpty)
-          bistreWrap(
-            [
-              for (final a in photos)
-                SentPictureThumb(
-                  path: attachmentPath!(a),
-                  name: a.name,
-                  reduceMotionOverride: reduceMotionOverride,
-                  onOpen: () => onOpenAttachment(a),
-                ),
-            ],
-            spacing: BistreSpacing.s8,
-            runSpacing: BistreSpacing.s8,
+          _buildPhotoGallery(
+            context,
+            photos,
+            hasDocumentLedger: files.isNotEmpty || overflow > 0,
           ),
         if (audios.isNotEmpty)
           for (final a in audios)

@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_action_row.dart'
+    show BistreCopyIconButton;
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -14,7 +16,9 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller_models.dart';
 import '../audio/audio_playback_card.dart';
-import '../feed/folio_message_cards.dart' show attachmentIconFor;
+import '../composer/composer_attachments_tray.dart' show attachmentTypeBadgeFor;
+import '../feed/folio_message_cards.dart'
+    show attachmentIconFor, middleEllipsis;
 import 'attachment_lightbox_stage.dart';
 
 export 'attachment_lightbox_stage.dart'
@@ -60,7 +64,7 @@ class AttachmentViewerModal extends StatefulWidget {
 
 class _AttachmentViewerModalState extends State<AttachmentViewerModal>
     with SingleTickerProviderStateMixin {
-  static const double _kQuietBarRestOpacity = 0.72;
+  static const double _kQuietBarRestOpacity = 0.58;
 
   final FocusNode _focusNode = FocusNode(debugLabel: 'attachment_lightbox');
   final LightboxZoomController _zoom = LightboxZoomController();
@@ -76,6 +80,7 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal>
   (int, int)? _imageDims;
   Future<(String, bool)?>? _textFuture;
   String? _loadedText;
+  bool _loadedTruncated = false;
 
   List<ComposerAttachment> get _items => widget.attachments.isNotEmpty
       ? widget.attachments
@@ -170,13 +175,17 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal>
   void _loadCurrentText() {
     final att = _current;
     _loadedText = null;
+    _loadedTruncated = false;
     if (!_skipTextProbe(att) && att.path.isNotEmpty) {
       final fut = _readTextIfUtf8(att.path);
       _textFuture = fut;
       unawaited(
         fut.then((res) {
           if (mounted && identical(_textFuture, fut)) {
-            setState(() => _loadedText = res?.$1);
+            setState(() {
+              _loadedText = res?.$1;
+              _loadedTruncated = res?.$2 ?? false;
+            });
           }
         }),
       );
@@ -264,13 +273,21 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal>
     return KeyEventResult.ignored;
   }
 
+  int _loadedLineCount() {
+    final text = _loadedText;
+    if (text == null || text.isEmpty) return 0;
+    return '\n'.allMatches(text).length + 1;
+  }
+
   String _metadataLine(BistreLocalizationController l10n) {
     final att = _current;
+    final lineCount = _loadedLineCount();
     final parts = <String>[
+      attachmentTypeBadgeFor(att.mimeType, att.name),
       if (_isImage && _imageDims != null)
         '${_imageDims!.$1} × ${_imageDims!.$2}',
-      if (att.mimeType.isNotEmpty) att.mimeType,
       if (att.sizeBytes > 0) l10n.fileSize(att.sizeBytes),
+      if (lineCount > 0) '$lineCount L',
     ];
     return l10n.joinMeta(parts);
   }
@@ -382,6 +399,9 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal>
     final hasCopyText = _loadedText != null && _loadedText!.isNotEmpty;
     final btnTarget = isCompact ? 48.0 : minTapTarget;
     final btnDim = isCompact ? 40.0 : 34.0;
+    final accentColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.accentBrass;
 
     return Padding(
       padding: BistreSpacing.steb(
@@ -392,44 +412,73 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal>
       ),
       child: bistreRow(
         [
-          icon.glyph(15, theme.accentBrass),
+          icon.glyph(15, accentColor),
           Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 1,
+              spacing: 2,
               children: [
-                InkText(
-                  att.name,
-                  role: InkTextRole.titleMedium,
-                  color: theme.inkPrimary,
-                  singleLine: true,
-                  isHeader: true,
-                ),
-                if (meta.isNotEmpty)
-                  Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: InkText.caption(
-                      meta,
-                      key: const Key('lightbox_metadata'),
-                      color: theme.inkMuted,
-                      singleLine: true,
-                      tabularFigures: true,
-                    ),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Row(
+                    key: const Key('lightbox_eyebrow'),
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_hasGallery) ...[
+                        InkText(
+                          '${_activeIndex + 1} / ${_items.length}',
+                          key: const Key('lightbox_counter'),
+                          role: InkTextRole.sectionEyebrow,
+                          color: accentColor,
+                          singleLine: true,
+                          tabularFigures: true,
+                        ),
+                        if (meta.isNotEmpty)
+                          InkText(
+                            ' \u00b7 ',
+                            role: InkTextRole.sectionEyebrow,
+                            color: theme.inkMuted,
+                            singleLine: true,
+                          ),
+                      ],
+                      if (meta.isNotEmpty)
+                        Flexible(
+                          child: InkText(
+                            meta,
+                            key: const Key('lightbox_metadata'),
+                            role: InkTextRole.sectionEyebrow,
+                            color: theme.inkMuted,
+                            singleLine: true,
+                            tabularFigures: true,
+                          ),
+                        ),
+                    ],
                   ),
+                ),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: InkText(
+                    middleEllipsis(att.name, max: 56),
+                    key: const Key('lightbox_filename'),
+                    role: InkTextRole.titleMedium,
+                    color: theme.inkPrimary,
+                    singleLine: true,
+                    isHeader: true,
+                  ),
+                ),
               ],
             ),
           ),
           if (hasCopyText)
             TapTargetExpander(
               minSize: btnTarget,
-              child: BistreIconButton(
+              child: BistreCopyIconButton(
                 key: const Key('lightbox_copy_text'),
-                icon: BistreUiIcon.copy,
                 size: 14,
                 dimension: btnDim,
                 semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-                onPressed: _copyLoadedText,
+                onCopy: _copyLoadedText,
               ),
             ),
           if (_hasGallery)
@@ -508,8 +557,12 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal>
     final att = _current;
     final noPrev = _buildUnsupportedPlate(theme, l10n);
     if (_isImage && att.path.isNotEmpty) {
+      final stageFill = theme.reducedEffects
+          ? theme.bgSurface
+          : theme.recessedSurfaceOn(theme.bgCanvas, lightDepth: 0.04);
       return ColoredBox(
-        color: theme.bgCanvas,
+        key: const Key('lightbox_image_plate'),
+        color: stageFill,
         child: LightboxImageStage(
           key: ValueKey<String>('lightbox_img_${att.id}_${att.path}'),
           path: att.path,
@@ -548,17 +601,18 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal>
         ),
       );
     }
-    final textFuture = _textFuture;
-    if (textFuture == null) {
-      return att.inlineReference.isNotEmpty
-          ? LightboxTextStage(
-              text: att.inlineReference,
-              fileName: att.name,
-              truncated: false,
-              truncatedNote: '',
-            )
-          : noPrev;
+    if (_loadedText case final loaded?) {
+      return LightboxTextStage(
+        text: loaded,
+        fileName: att.name,
+        truncated: _loadedTruncated,
+        truncatedNote: l10n.t(L10nKey.viewerTextCut, {
+          'size': l10n.fileSize(kMaxViewerTextBytes),
+        }),
+      );
     }
+    final textFuture = _textFuture;
+    if (textFuture == null) return noPrev;
     return FutureBuilder<(String, bool)?>(
       future: textFuture,
       builder: (context, snap) => snap.connectionState != ConnectionState.done
@@ -679,7 +733,8 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal>
         ),
       ),
     );
-    final Widget utilityBar = (_isImage && !isCompact && !reduceMotion)
+    final Widget utilityBar =
+        (!isCompact && !reduceMotion && !theme.reducedEffects)
         ? FadeTransition(
             opacity: _chromeCtrl,
             alwaysIncludeSemantics: true,
@@ -706,17 +761,6 @@ class _AttachmentViewerModalState extends State<AttachmentViewerModal>
           dimension: dim,
           semanticsLabel: l10n.t(L10nKey.viewerPrevItem),
           onPressed: _activeIndex > 0 ? () => _stepItem(-1) : null,
-        ),
-      ),
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: InkText.caption(
-          '${_activeIndex + 1} / ${_items.length}',
-          key: const Key('lightbox_counter'),
-          color: theme.inkSecondary,
-          fontWeight: FontWeight.w500,
-          singleLine: true,
-          tabularFigures: true,
         ),
       ),
       TapTargetExpander(

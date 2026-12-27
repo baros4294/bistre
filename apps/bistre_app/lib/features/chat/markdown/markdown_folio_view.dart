@@ -309,6 +309,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     MermaidDisplayBlock(:final source) => MermaidCanvasView(
       source: source,
       onCopySource: widget.onCopyCode,
+      reduceMotionOverride: widget.reduceMotionOverride,
     ),
     SvgDisplayBlock(:final source) => CodeBlockSurface(
       language: 'svg',
@@ -318,7 +319,11 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     ),
     LatexDisplayBlock(:final expression) =>
       widget.renderMath
-          ? MathFolioView(latex: expression, onCopyLatex: widget.onCopyCode)
+          ? MathFolioView(
+              latex: expression,
+              onCopyLatex: widget.onCopyCode,
+              reduceMotionOverride: widget.reduceMotionOverride,
+            )
           : CodeBlockSurface(
               language: 'tex',
               code: expression,

@@ -4766,6 +4766,12 @@ pub fn parse_dom(raw: &str, bytes: &[u8]) {
         "crates/bistre-core/src/media/stt_billing/resolution.rs",
         "crates/bistre-core/src/steering.rs",
         "crates/bistre-core/src/tools/web_search.rs",
+        "crates/bistre-core/src/ota/ota_manifest.rs",
+        "crates/bistre-core/src/agent/agent_context/mod.rs",
+        "crates/bistre-protocol/src/run_machine/stream_stitch.rs",
+        "crates/bistre-protocol/src/export_format/mod.rs",
+        "crates/bistre-protocol/src/export.rs",
+        "crates/bistre-protocol/src/settings_ui/mutation_extra.rs",
     ] {
         let findings = lint_one(path, bad);
         let hits: Vec<&Finding> = findings
@@ -4934,6 +4940,143 @@ fn icon_refs_scans_after_early_cfg_test_and_skips_inline_test_mod() -> Result<()
             .first()
             .is_some_and(|m| m.contains("BistreUiIcon.testOnly")),
         "expected only testOnly to be unused, got: {unused:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn doc_checks_flag_retired_workflows_and_removed_max_bytes_in_docs_and_workflows()
+-> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_doc_retired_wf_cli_test")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
+    crate::io_util::write_string(
+        &root.join("AGENTS.md"),
+        "# AGENTS.md\nUse `-crf 1` with no 10 MiB cap.\nStale flag: `--max-bytes 0`.\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("docs/CI_AND_RELEASE.md"),
+        "# CI\nShared with `release.yml`.\nRetired: `mutants.yml` and `nightly-fuzz.yml`.\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/ci.yml"),
+        concat!(
+            "name: CI\n",
+            "  cache-key: v4 # shared with release.yml\n",
+            "  stale-key: v4 # shared with mutants.yml, nightly-fuzz.yml, and release.yml\n",
+            "  run: python3 tools/assemble_demo_mp4.py --max-bytes 0\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    let stale: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "doc-stale-ref")
+        .collect();
+    assert_eq!(stale.len(), 6, "expected 6 stale findings, got: {stale:?}");
+    assert!(
+        stale
+            .iter()
+            .any(|f| { f.file == "AGENTS.md" && f.line == 3 && f.message.contains("--max-bytes") })
+    );
+    assert!(stale.iter().any(|f| {
+        f.file == "docs/CI_AND_RELEASE.md" && f.line == 3 && f.message.contains("mutants.yml")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.file == "docs/CI_AND_RELEASE.md" && f.line == 3 && f.message.contains("nightly-fuzz.yml")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.file == ".github/workflows/ci.yml" && f.line == 3 && f.message.contains("mutants.yml")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.file == ".github/workflows/ci.yml"
+            && f.line == 3
+            && f.message.contains("nightly-fuzz.yml")
+    }));
+    assert!(stale.iter().any(|f| {
+        f.file == ".github/workflows/ci.yml" && f.line == 4 && f.message.contains("--max-bytes")
+    }));
+    assert!(
+        !stale
+            .iter()
+            .any(|f| f.file == ".github/workflows/ci.yml" && f.line == 2),
+        "clean workflow line must not trigger doc-stale-ref: {stale:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn doc_checks_validate_assemble_demo_mp4_cli_flags() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_doc_demo_mp4_cli_flags_test")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("tools")).map_err(|e| e.to_string())?;
+    crate::io_util::write_string(&root.join("justfile"), "check:\n    echo ok\n")?;
+    crate::io_util::write_string(
+        &root.join("tools/assemble_demo_mp4.py"),
+        concat!(
+            "def parse_args():\n",
+            "    parser.add_argument('--all', action='store_true')\n",
+            "    parser.add_argument(\n",
+            "        \"--preset\",\n",
+            "        help=\"Run preset (ignores --fake-in-help).\",\n",
+            "    )\n",
+            "    parser.add_argument('--audit-only', type=str)\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("AGENTS.md"),
+        concat!(
+            "# AGENTS.md\n",
+            "Run `tools/assemble_demo_mp4.py --all` or `tools/assemble_demo_mp4.py` (`--preset desktop`).\n",
+            "Bad inline: `tools/assemble_demo_mp4.py --bogus-flag 1`.\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("docs/CI_AND_RELEASE.md"),
+        concat!(
+            "# CI\n",
+            "Build via `cargo build --locked` then `tools/assemble_demo_mp4.py --all` and `tools/assemble_demo_mp4.py` (supporting `--preset desktop`, `--audit-only <file.mp4>`).\n",
+            "Bad paren: `tools/assemble_demo_mp4.py` (`--ghost-opt 1` / `--fake-in-help`).\n",
+            "```sh\n",
+            "python3 tools/assemble_demo_mp4.py --preset desktop --bad-fence-flag\n",
+            "```\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_refs(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    let cli_findings: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "doc-cli-flag")
+        .collect();
+    assert_eq!(
+        cli_findings.len(),
+        4,
+        "expected 4 doc-cli-flag findings, got: {cli_findings:?}"
+    );
+    assert!(
+        cli_findings.iter().any(|f| {
+            f.file == "AGENTS.md" && f.line == 3 && f.message.contains("--bogus-flag")
+        })
+    );
+    assert!(cli_findings.iter().any(|f| {
+        f.file == "docs/CI_AND_RELEASE.md" && f.line == 3 && f.message.contains("--ghost-opt")
+    }));
+    assert!(cli_findings.iter().any(|f| {
+        f.file == "docs/CI_AND_RELEASE.md" && f.line == 3 && f.message.contains("--fake-in-help")
+    }));
+    assert!(cli_findings.iter().any(|f| {
+        f.file == "docs/CI_AND_RELEASE.md" && f.line == 5 && f.message.contains("--bad-fence-flag")
+    }));
+    assert!(
+        !cli_findings.iter().any(|f| f.line == 2),
+        "valid flags and unrelated cargo --locked must not trigger doc-cli-flag: {cli_findings:?}"
     );
     Ok(())
 }

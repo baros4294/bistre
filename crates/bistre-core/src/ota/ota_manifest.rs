@@ -3,13 +3,14 @@
 //! drift. Unknown fields are refused, every digest is 64 hex characters, every size is
 //! non-zero, and each platform names exactly the file it can install.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::path::Path;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use serde::Serialize;
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 /// The only manifest format this build reads and writes.
 pub(crate) const MANIFEST_FORMAT: u32 = 2;
@@ -187,88 +188,142 @@ pub(crate) struct OtaManifestV2 {
     pub(crate) targets: BTreeMap<OtaTarget, OtaAsset>,
 }
 
+#[derive(Serialize)]
+struct SerializedOtaAsset<'a> {
+    url: &'a str,
+    sha256: &'a str,
+    size_bytes: u64,
+}
+
+#[derive(Serialize)]
+struct SerializedOtaManifest<'a> {
+    format: u32,
+    semver: &'a str,
+    track: &'a str,
+    release_notes: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expires_at_unix_ms: Option<i64>,
+    targets: BTreeMap<&'static str, SerializedOtaAsset<'a>>,
+}
+
 impl Serialize for OtaManifestV2 {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut targets = Map::new();
-        for (target, asset) in &self.targets {
-            targets.insert(
-                target.name().to_owned(),
-                json!({
-                    "url": asset.url,
-                    "sha256": asset.sha256.as_str(),
-                    "size_bytes": asset.size_bytes.get(),
-                }),
-            );
+        let targets = self
+            .targets
+            .iter()
+            .map(|(target, asset)| {
+                (
+                    target.name(),
+                    SerializedOtaAsset {
+                        url: &asset.url,
+                        sha256: asset.sha256.as_str(),
+                        size_bytes: asset.size_bytes.get(),
+                    },
+                )
+            })
+            .collect();
+        SerializedOtaManifest {
+            format: self.format,
+            semver: &self.semver,
+            track: &self.track,
+            release_notes: &self.release_notes,
+            expires_at_unix_ms: self.expires_at_unix_ms,
+            targets,
         }
-        let mut obj = Map::new();
-        obj.insert("format".to_owned(), json!(self.format));
-        obj.insert("semver".to_owned(), json!(self.semver));
-        obj.insert("track".to_owned(), json!(self.track));
-        obj.insert("release_notes".to_owned(), json!(self.release_notes));
-        if let Some(exp) = self.expires_at_unix_ms {
-            obj.insert("expires_at_unix_ms".to_owned(), json!(exp));
-        }
-        obj.insert("targets".to_owned(), Value::Object(targets));
-        Value::Object(obj).serialize(serializer)
+        .serialize(serializer)
     }
 }
 
-fn parse_optional_expiry_ms(map: &Map<String, Value>) -> Result<Option<i64>, ()> {
-    let val = match (map.get("expires_at_unix_ms"), map.get("expires_at")) {
+fn deserialize_some_raw<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<&'de RawValue>, D::Error> {
+    <&'de RawValue>::deserialize(deserializer).map(Some)
+}
+
+#[derive(Deserialize)]
+struct FormatProbe<'a> {
+    #[serde(default, borrow, deserialize_with = "deserialize_some_raw")]
+    format: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ExpiryValue<'a> {
+    Int(i64),
+    Str(#[serde(borrow)] Cow<'a, str>),
+}
+
+#[derive(Deserialize)]
+struct RawOtaAsset {
+    url: String,
+    sha256: String,
+    size_bytes: NonZeroU64,
+}
+
+#[derive(Deserialize)]
+struct RawManifestV2<'a> {
+    semver: String,
+    track: String,
+    #[serde(default)]
+    release_notes: String,
+    #[serde(default, borrow, deserialize_with = "deserialize_some_raw")]
+    expires_at_unix_ms: Option<&'a RawValue>,
+    #[serde(default, borrow, deserialize_with = "deserialize_some_raw")]
+    expires_at: Option<&'a RawValue>,
+    targets: BTreeMap<String, RawOtaAsset>,
+}
+
+fn parse_optional_expiry_ms(
+    unix_ms: Option<&RawValue>,
+    rfc3339: Option<&RawValue>,
+) -> Result<Option<i64>, ()> {
+    let raw = match (unix_ms, rfc3339) {
         (Some(_), Some(_)) => return Err(()),
         (Some(v), None) | (None, Some(v)) => v,
         (None, None) => return Ok(None),
     };
-    match val {
-        Value::Null => Ok(None),
-        Value::Number(n) => n.as_i64().map(Some).ok_or(()),
-        Value::String(s) => super::semver_util::parse_rfc3339_utc_ms(s)
+    let s = raw.get().trim();
+    if s == "null" {
+        return Ok(None);
+    }
+    match serde_json::from_str::<ExpiryValue<'_>>(s) {
+        Ok(ExpiryValue::Int(n)) => Ok(Some(n)),
+        Ok(ExpiryValue::Str(ts)) => super::semver_util::parse_rfc3339_utc_ms(&ts)
             .map(Some)
             .ok_or(()),
-        _ => Err(()),
+        Err(_) => Err(()),
     }
 }
 
-fn parse_ota_asset(val: &Value) -> Option<OtaAsset> {
-    let obj = val.as_object()?;
-    let url = obj.get("url")?.as_str()?.to_owned();
-    let sha_raw = obj.get("sha256")?.as_str()?.to_owned();
-    let Ok(sha256) = Sha256Hex::try_from(sha_raw) else {
+fn parse_manifest_fields(raw_json: &str) -> Option<OtaManifestV2> {
+    let Ok(raw) = serde_json::from_str::<RawManifestV2<'_>>(raw_json) else {
         return None;
     };
-    let size_bytes = NonZeroU64::new(obj.get("size_bytes")?.as_u64()?)?;
-    Some(OtaAsset {
-        url,
-        sha256,
-        size_bytes,
-    })
-}
-
-fn parse_manifest_fields(probe: &Value) -> Option<OtaManifestV2> {
-    let obj = probe.as_object()?;
-    let semver = obj.get("semver")?.as_str()?.to_owned();
-    let track = obj.get("track")?.as_str()?.to_owned();
-    let release_notes = match obj.get("release_notes") {
-        None => String::new(),
-        Some(Value::String(s)) => s.clone(),
-        Some(_) => return None,
-    };
-    let Ok(expires_at_unix_ms) = parse_optional_expiry_ms(obj) else {
+    let Ok(expires_at_unix_ms) = parse_optional_expiry_ms(raw.expires_at_unix_ms, raw.expires_at)
+    else {
         return None;
     };
-    let raw_targets = obj.get("targets")?.as_object()?;
     let mut targets = BTreeMap::new();
-    for (name, val) in raw_targets {
-        let asset = parse_ota_asset(val)?;
-        if let Some(target) = OtaTarget::from_name(name) {
-            targets.insert(target, asset);
+    for (name, asset) in raw.targets {
+        let Ok(sha256) = Sha256Hex::try_from(asset.sha256) else {
+            return None;
+        };
+        if let Some(target) = OtaTarget::from_name(&name) {
+            targets.insert(
+                target,
+                OtaAsset {
+                    url: asset.url,
+                    sha256,
+                    size_bytes: asset.size_bytes,
+                },
+            );
         }
     }
     Some(OtaManifestV2 {
         format: MANIFEST_FORMAT,
-        semver,
-        track,
-        release_notes,
+        semver: raw.semver,
+        track: raw.track,
+        release_notes: raw.release_notes,
         expires_at_unix_ms,
         targets,
     })
@@ -281,17 +336,30 @@ impl OtaManifestV2 {
         let text = std::str::from_utf8(bytes).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "manifest_json")
         })?;
-        let probe: Value = serde_json::from_str(text).map_err(|_| {
+        let root = serde_json::from_str::<&RawValue>(text).map_err(|_| {
             BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "manifest_json")
         })?;
-        let format = probe.get("format").and_then(Value::as_u64);
+        let trimmed = root.get().trim();
+        let format = if trimmed.starts_with('{') {
+            match serde_json::from_str::<FormatProbe<'_>>(trimmed) {
+                Ok(probe) => probe.format.and_then(|raw_fmt| {
+                    match serde_json::from_str::<u64>(raw_fmt.get().trim()) {
+                        Ok(n) => Some(n),
+                        Err(_) => None,
+                    }
+                }),
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
         if format != Some(u64::from(MANIFEST_FORMAT)) {
             return Err(BistreError::with_detail(
                 DiagnosticKey::OtaManifestUnsupported,
                 format.map_or_else(|| "format_missing".to_owned(), |f| format!("format_{f}")),
             ));
         }
-        let manifest = parse_manifest_fields(&probe).ok_or_else(|| {
+        let manifest = parse_manifest_fields(trimmed).ok_or_else(|| {
             BistreError::with_detail(DiagnosticKey::OtaCheckFailed, "manifest_fields")
         })?;
         if crate::ota::semver_util::parse_semver_strict(&manifest.semver).is_none() {

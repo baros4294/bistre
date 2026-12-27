@@ -93,23 +93,9 @@ pub(crate) use providers::{
 };
 
 pub(crate) use events::ok_opt;
-pub(crate) use tool_spill::{err_internal as internal_err, err_invalid as invalid_input};
-
-/// Compiles a static regex inside a `LazyLock` initializer, warning once on error instead of panicking.
-macro_rules! compile_static_regex {
-    ($pat:expr, $context:expr) => {
-        match ::regex_lite::Regex::new($pat) {
-            Ok(re) => Some(re),
-            Err(err) => {
-                ::tracing::warn!(%err, context = $context, "static regex failed to compile");
-                None
-            }
-        }
-    };
-}
-pub(crate) use compile_static_regex;
 #[cfg(test)]
 pub(crate) use tests::{egress_tests, test_support, wallet_flow_tests};
+pub(crate) use tool_spill::{err_internal as internal_err, err_invalid as invalid_input};
 pub(crate) use tools::{
     assistant_tools, computer_use, paid_tools, tool_call_ids, tool_spill, web_search, web_tools,
 };

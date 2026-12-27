@@ -1,10 +1,13 @@
 //! Pure portable metadata sanitization and v2 portable JSON thread export formatting.
 
-use serde::Serialize;
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 use crate::export::{
-    ThreadExportOptions, filter_export_nodes, filter_portable_meta_json, format_thread_html,
-    format_thread_markdown,
+    ThreadExportOptions, filter_export_nodes, format_thread_html, format_thread_markdown,
 };
 use crate::{
     BistreError, BistreResult, DiagnosticKey, HtmlExportLocale, NodeRecord, NodeRole, ThreadMode,
@@ -25,32 +28,140 @@ const VOLATILE_PORTABLE_META_KEYS: [&str; 10] = [
     "provider_response_id",
 ];
 
-fn scrub_volatile_meta_object(obj: &mut serde_json::Map<String, serde_json::Value>, depth: u8) {
-    for volatile in VOLATILE_PORTABLE_META_KEYS {
-        obj.remove(volatile);
-    }
-    if let Some(serde_json::Value::Array(calls)) = obj.get_mut("tool_calls") {
-        for call in calls
-            .iter_mut()
-            .filter_map(serde_json::Value::as_object_mut)
-        {
-            call.remove("thought_signature");
-            call.remove("signature");
-            call.remove("encrypted_content");
+#[derive(Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(transparent)]
+struct BorrowedKey<'a>(#[serde(borrow)] Cow<'a, str>);
+
+enum ScrubbedValue<'a> {
+    Raw(&'a RawValue),
+    Object(BTreeMap<BorrowedKey<'a>, ScrubbedValue<'a>>),
+    Array(Vec<ScrubbedValue<'a>>),
+}
+
+impl Serialize for ScrubbedValue<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Raw(raw) => raw.serialize(serializer),
+            Self::Object(map) => map.serialize(serializer),
+            Self::Array(items) => items.serialize(serializer),
         }
     }
-    if depth < 4
-        && let Some(serde_json::Value::Array(segments)) = obj.get_mut("continuation_segments")
-    {
-        segments.retain_mut(|seg| {
-            let Some(seg_obj) = seg.as_object_mut() else {
-                return false;
-            };
-            scrub_volatile_meta_object(seg_obj, depth.saturating_add(1));
-            !seg_obj.is_empty()
-        });
-        if segments.is_empty() {
-            obj.remove("continuation_segments");
+}
+
+#[derive(Clone, Copy)]
+struct MetaScrubFlags {
+    strip_volatile: bool,
+    include_thinking: bool,
+    include_tools: bool,
+}
+
+fn scrub_tool_calls_array<'a>(raw: &'a RawValue) -> ScrubbedValue<'a> {
+    let s = raw.get().trim();
+    if !s.starts_with('[') {
+        return ScrubbedValue::Raw(raw);
+    }
+    let Ok(items) = serde_json::from_str::<Vec<&'a RawValue>>(s) else {
+        return ScrubbedValue::Raw(raw);
+    };
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let item_s = item.get().trim();
+        if item_s.starts_with('{')
+            && let Ok(call_map) =
+                serde_json::from_str::<BTreeMap<BorrowedKey<'a>, &'a RawValue>>(item_s)
+        {
+            let mut cleaned = BTreeMap::new();
+            for (k, v) in call_map {
+                if !matches!(
+                    k.0.as_ref(),
+                    "thought_signature" | "signature" | "encrypted_content"
+                ) {
+                    cleaned.insert(k, ScrubbedValue::Raw(v));
+                }
+            }
+            out.push(ScrubbedValue::Object(cleaned));
+        } else {
+            out.push(ScrubbedValue::Raw(item));
+        }
+    }
+    ScrubbedValue::Array(out)
+}
+
+fn scrub_meta_object<'a>(
+    raw: &'a RawValue,
+    flags: MetaScrubFlags,
+    depth: u8,
+) -> Option<BTreeMap<BorrowedKey<'a>, ScrubbedValue<'a>>> {
+    let Ok(map) = serde_json::from_str::<BTreeMap<BorrowedKey<'a>, &'a RawValue>>(raw.get().trim())
+    else {
+        return None;
+    };
+    let mut out = BTreeMap::new();
+    for (k, v) in map {
+        let key = k.0.as_ref();
+        if flags.strip_volatile && VOLATILE_PORTABLE_META_KEYS.contains(&key) {
+            continue;
+        }
+        if !flags.include_thinking && key == "thinking_text" {
+            continue;
+        }
+        if !flags.include_tools && key == "tool_calls" {
+            continue;
+        }
+        if key == "tool_calls" && flags.strip_volatile {
+            out.insert(k, scrub_tool_calls_array(v));
+            continue;
+        }
+        if key == "continuation_segments"
+            && depth < 4
+            && v.get().trim().starts_with('[')
+            && let Ok(segments) = serde_json::from_str::<Vec<&'a RawValue>>(v.get().trim())
+        {
+            let kept: Vec<ScrubbedValue<'a>> = segments
+                .into_iter()
+                .filter_map(|seg| {
+                    seg.get()
+                        .trim()
+                        .starts_with('{')
+                        .then(|| scrub_meta_object(seg, flags, depth.saturating_add(1)))
+                        .flatten()
+                        .map(ScrubbedValue::Object)
+                })
+                .collect();
+            if !kept.is_empty() {
+                out.insert(k, ScrubbedValue::Array(kept));
+            }
+            continue;
+        }
+        out.insert(k, ScrubbedValue::Raw(v));
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+pub(crate) fn scrub_portable_meta_json(
+    raw: Option<&str>,
+    strip_volatile: bool,
+    options: ThreadExportOptions,
+) -> Option<String> {
+    let text = raw?;
+    let Ok(root) = serde_json::from_str::<&RawValue>(text) else {
+        return None;
+    };
+    let flags = MetaScrubFlags {
+        strip_volatile,
+        include_thinking: options.include_thinking,
+        include_tools: options.include_tools,
+    };
+    let scrubbed = if root.get().trim().starts_with('{') {
+        ScrubbedValue::Object(scrub_meta_object(root, flags, 0)?)
+    } else {
+        ScrubbedValue::Raw(root)
+    };
+    match serde_json::to_string(&scrubbed) {
+        Ok(s) => Some(s),
+        Err(err) => {
+            tracing::debug!(error = %err, "portable metadata serialization failed");
+            None
         }
     }
 }
@@ -60,23 +171,7 @@ fn scrub_volatile_meta_object(obj: &mut serde_json::Map<String, serde_json::Valu
 /// `continuation_segments` fields.
 #[must_use]
 pub fn sanitize_portable_meta(raw: Option<&str>) -> Option<String> {
-    let text = raw?;
-    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(text) else {
-        return None;
-    };
-    if let Some(obj) = val.as_object_mut() {
-        scrub_volatile_meta_object(obj, 0);
-        if obj.is_empty() {
-            return None;
-        }
-    }
-    match serde_json::to_string(&val) {
-        Ok(s) => Some(s),
-        Err(err) => {
-            tracing::debug!(error = %err, "portable metadata serialization failed");
-            None
-        }
-    }
+    scrub_portable_meta_json(raw, true, ThreadExportOptions::default())
 }
 
 #[derive(Serialize)]
@@ -107,11 +202,10 @@ struct ExportedNode {
     provider_meta_json: Option<String>,
 }
 
-/// Formats a single thread and its nodes as the unified v2 portable JSON chat archive
-/// so `export_thread(..., "json")` round-trips cleanly through `import_threads_json`.
-pub fn format_exported_thread_json(
+fn format_exported_thread_json_with_options(
     thread: ThreadSummary,
     nodes: Vec<NodeRecord>,
+    options: ThreadExportOptions,
     exported_at_ms: i64,
 ) -> BistreResult<String> {
     let exported_nodes: Vec<ExportedNode> = nodes
@@ -121,7 +215,11 @@ pub fn format_exported_thread_json(
             parent_id: node.parent_id,
             role: node.role,
             content: node.content,
-            provider_meta_json: sanitize_portable_meta(node.provider_meta_json.as_deref()),
+            provider_meta_json: scrub_portable_meta_json(
+                node.provider_meta_json.as_deref(),
+                true,
+                options,
+            ),
         })
         .collect();
     let payload = ExportedArchive {
@@ -141,6 +239,21 @@ pub fn format_exported_thread_json(
     Ok(crate::indent_compact_json(&compact))
 }
 
+/// Formats a single thread and its nodes as the unified v2 portable JSON chat archive
+/// so `export_thread(..., "json")` round-trips cleanly through `import_threads_json`.
+pub fn format_exported_thread_json(
+    thread: ThreadSummary,
+    nodes: Vec<NodeRecord>,
+    exported_at_ms: i64,
+) -> BistreResult<String> {
+    format_exported_thread_json_with_options(
+        thread,
+        nodes,
+        ThreadExportOptions::default(),
+        exported_at_ms,
+    )
+}
+
 /// Dispatches thread export formatting for JSON, HTML, and Markdown with `ThreadExportOptions`.
 pub fn format_thread_export(
     thread: ThreadSummary,
@@ -151,17 +264,8 @@ pub fn format_thread_export(
     exported_at_ms: i64,
 ) -> BistreResult<String> {
     if format.eq_ignore_ascii_case("json") {
-        let filtered = filter_export_nodes(nodes, options)
-            .into_iter()
-            .map(|mut node| {
-                if !options.include_thinking || !options.include_tools {
-                    let clean = sanitize_portable_meta(node.provider_meta_json.as_deref());
-                    node.provider_meta_json = filter_portable_meta_json(clean, options);
-                }
-                node
-            })
-            .collect();
-        return format_exported_thread_json(thread, filtered, exported_at_ms);
+        let filtered = filter_export_nodes(nodes, options);
+        return format_exported_thread_json_with_options(thread, filtered, options, exported_at_ms);
     }
     if format.eq_ignore_ascii_case("html") {
         let fallback = HtmlExportLocale::from_locale("en");
@@ -275,6 +379,88 @@ mod tests {
             .pointer("/threads/0")
             .ok_or("missing thread")?;
         assert!(thread_no_head.get("active_head_node_id").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn sanitize_and_filter_meta_handles_nested_segments_tool_calls_escaped_keys_and_non_objects()
+    -> TestResult {
+        use super::{sanitize_portable_meta, scrub_portable_meta_json};
+        use crate::export::{ThreadExportOptions, filter_portable_meta_json};
+
+        let raw = r#"{
+            "\u0073ignature": "drop-escaped",
+            "thinking_text": "reason",
+            "tool_calls": [
+                {"name": "read", "thought_signature": "drop", "signature": "drop2", "encrypted_content": "drop3"},
+                "non-object-kept"
+            ],
+            "continuation_segments": [
+                {"thinking_text": "nested-think", "tool_calls": [{"name": "grep", "signature": "x"}], "model_id": "m1"},
+                {"signature": "only-volatile"},
+                42
+            ]
+        }"#;
+        let sanitized = sanitize_portable_meta(Some(raw)).ok_or("expected sanitized meta")?;
+        let parsed: serde_json::Value = serde_json::from_str(&sanitized)?;
+        assert!(parsed.get("signature").is_none());
+        assert_eq!(
+            parsed.pointer("/tool_calls/0/name"),
+            Some(&serde_json::json!("read"))
+        );
+        assert!(parsed.pointer("/tool_calls/0/thought_signature").is_none());
+        assert_eq!(
+            parsed.pointer("/tool_calls/1"),
+            Some(&serde_json::json!("non-object-kept"))
+        );
+        assert_eq!(
+            parsed.pointer("/continuation_segments/0/model_id"),
+            Some(&serde_json::json!("m1"))
+        );
+        assert_eq!(
+            parsed
+                .pointer("/continuation_segments")
+                .and_then(serde_json::Value::as_array)
+                .map(Vec::len),
+            Some(1)
+        );
+
+        let no_think_tools = ThreadExportOptions {
+            branch_scope: None,
+            include_thinking: false,
+            include_tools: false,
+        };
+        let filtered = filter_portable_meta_json(Some(sanitized), no_think_tools)
+            .ok_or("expected filtered meta")?;
+        let direct = scrub_portable_meta_json(Some(raw), true, no_think_tools)
+            .ok_or("expected direct filtered meta")?;
+        assert_eq!(filtered, direct);
+        let parsed_f: serde_json::Value = serde_json::from_str(&filtered)?;
+        assert!(parsed_f.get("thinking_text").is_none());
+        assert!(parsed_f.get("tool_calls").is_none());
+        assert!(
+            parsed_f
+                .pointer("/continuation_segments/0/thinking_text")
+                .is_none()
+        );
+        assert!(
+            parsed_f
+                .pointer("/continuation_segments/0/tool_calls")
+                .is_none()
+        );
+
+        assert_eq!(sanitize_portable_meta(Some("not-json")), None);
+        assert_eq!(
+            sanitize_portable_meta(Some("[1,2]")).as_deref(),
+            Some("[1,2]")
+        );
+        assert_eq!(
+            filter_portable_meta_json(
+                Some(r#"{"thinking_text":"only"}"#.to_owned()),
+                no_think_tools
+            ),
+            None
+        );
         Ok(())
     }
 }
