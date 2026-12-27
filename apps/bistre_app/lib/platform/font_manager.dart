@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
+import 'target_platform.dart';
+
 /// Descriptor for a locally installed or user-selected font file.
 class LocalFontEntry {
   const LocalFontEntry({
@@ -94,11 +96,11 @@ class BistreFontManager {
 
     final env = Platform.environment;
     final dirs = <Directory>[
-      if (Platform.isWindows) ...[
+      if (kTargetIsWindows) ...[
         Directory('${env['WINDIR'] ?? r'C:\Windows'}\\Fonts'),
         if ((env['LOCALAPPDATA'] ?? '').isNotEmpty)
           Directory('${env['LOCALAPPDATA']}\\Microsoft\\Windows\\Fonts'),
-      ] else if (Platform.isLinux) ...[
+      ] else if (kTargetIsLinux) ...[
         Directory('/usr/share/fonts'),
         if ((env['HOME'] ?? '').isNotEmpty)
           Directory('${env['HOME']}/.local/share/fonts'),

@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../controls/bistre_focus_ring.dart';
 import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 import 'hover_hint_surface.dart';
@@ -348,8 +349,9 @@ class _HoverHintState extends State<HoverHint>
         _suppressFocusFromPointer = false;
         return;
       }
-      if (FocusManager.instance.highlightMode !=
-          FocusHighlightMode.traditional) {
+      if (BistreFocusModality.isSuppressed ||
+          FocusManager.instance.highlightMode !=
+              FocusHighlightMode.traditional) {
         return;
       }
       _stop(show: false);
@@ -470,20 +472,26 @@ class _HoverHintState extends State<HoverHint>
 
   Widget _buildHint(BuildContext _) {
     final theme = BistreTheme.of(context);
-    final shortcut = widget.shortcut?.trim();
-    final hasShortcut = shortcut != null && shortcut.isNotEmpty;
-    final content = hasShortcut
+    final explicitShortcut = widget.shortcut?.trim() ?? '';
+    final resolved = explicitShortcut.isNotEmpty
+        ? (label: widget.message, shortcut: explicitShortcut)
+        : splitShortcutHint(widget.message);
+    final showShortcut =
+        resolved.shortcut.isNotEmpty && !_touchOpened && !isPhoneWidth(context);
+    final labelWidget = InkText.caption(
+      resolved.label,
+      color: theme.inkPrimary,
+    );
+    final content = showShortcut
         ? Row(
             mainAxisSize: MainAxisSize.min,
-            spacing: 6,
+            spacing: 8,
             children: [
-              Flexible(
-                child: InkText.caption(widget.message, color: theme.inkPrimary),
-              ),
-              BistreKeycapGroup(combo: shortcut),
+              Flexible(child: labelWidget),
+              BistreKeycapGroup(combo: resolved.shortcut),
             ],
           )
-        : InkText.caption(widget.message, color: theme.inkPrimary);
+        : labelWidget;
     return CustomSingleChildLayout(
       delegate: HoverHintPositionDelegate(
         targetRect: _targetRect,

@@ -376,7 +376,7 @@ class ProviderCatalogController {
       _folio.runNonFatal('load_provider_adv', () async {
         final raw = await _gw.getKvMeta('provider.adv:$providerId');
         return switch (decodeKvJsonMap(raw)) {
-          final m? => ProviderAdvancedConfig.fromJson(m),
+          final m? => ProviderAdvancedConfig.fromWireMap(m),
           null => const ProviderAdvancedConfig(),
         };
       }, const ProviderAdvancedConfig());
@@ -388,7 +388,7 @@ class ProviderCatalogController {
     final ok = await persistControllerKv(
       _folio,
       'provider.adv:$providerId',
-      jsonEncode(cfg.toJson()),
+      jsonEncode(cfg.toWireMap()),
     );
     if (ok && !_ses.disposed) {
       _cat.contextLimitModel = '';
@@ -397,20 +397,41 @@ class ProviderCatalogController {
     return ok;
   }
 
+  ProviderConnectionProbe? probeForProvider(String providerId) =>
+      _cat.providerProbes[providerId];
+
   Future<void> testProviderConnection(String providerId) async {
+    final prior = _cat.providerProbes[providerId];
+    _cat.providerProbes[providerId] = ProviderConnectionProbe(
+      probing: true,
+      ok: prior?.ok,
+      latencyMs: prior?.latencyMs,
+      modelCount: prior?.modelCount,
+      probedAtMs: prior?.probedAtMs,
+    );
+    _folio.notify(StoreMask.providerSettings);
     final sw = Stopwatch()..start();
     final count = await fetchModelsForProvider(
       providerId,
       showErrorToast: true,
     );
     sw.stop();
+    if (_ses.disposed) return;
+    final probedAtMs = _folio.clock().millisecondsSinceEpoch;
+    final elapsedMs = sw.elapsedMilliseconds;
+    _cat.providerProbes[providerId] = ProviderConnectionProbe(
+      ok: count != null,
+      latencyMs: elapsedMs,
+      modelCount: count,
+      diagnosticKey: count == null ? _ses.lastDiagnosticKey : null,
+      diagnosticDetail: count == null ? _ses.diagnosticFor(null)?.detail : null,
+      probedAtMs: probedAtMs,
+    );
+    _folio.notify(StoreMask.providerSettings);
     if (count != null) {
       _folio.showToast(
         L10nKey.toastProviderConnectionOk,
-        args: <String, Object?>{
-          'durationMs': sw.elapsedMilliseconds,
-          'count': count,
-        },
+        args: <String, Object?>{'durationMs': elapsedMs, 'count': count},
         tone: ToastTone.ok,
       );
     }

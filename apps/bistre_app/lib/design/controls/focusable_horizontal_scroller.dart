@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../motion/scroll_edge_fade.dart';
 import '../theme/bistre_theme.dart';
+import 'bistre_focus_ring.dart';
 import 'bistre_scrollbar.dart';
 
 final class _HScrollIntent extends Intent {
@@ -192,7 +193,6 @@ class _FocusableHorizontalScrollerState
           ? Semantics(label: widget.semanticsLabel, child: scrollView)
           : scrollView;
     }
-    final theme = BistreTheme.of(context);
     return Semantics(
       label: widget.semanticsLabel,
       focusable: true,
@@ -203,15 +203,9 @@ class _FocusableHorizontalScrollerState
         },
         shortcuts: _shortcuts,
         actions: _ensureActions(),
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: _focused
-              ? bistreBox(
-                  radius: widget.borderRadius,
-                  borderColor: theme.accentBrass,
-                  borderWidth: 2,
-                )
-              : const BoxDecoration(),
+        child: BistreFocusWithinRing(
+          hasFocusWithin: _focused,
+          borderRadius: widget.borderRadius ?? BistreRadius.chip,
           child: scrollView,
         ),
       ),

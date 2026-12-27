@@ -377,7 +377,7 @@ void main() {
         ..addAll(List<EngineAssistant>.generate(12, _stubAssistant));
       for (var i = 0; i < 12; i++) {
         gw.kvMeta['${AssistantToolConfig.kvPrefix}asst-$i'] =
-            const AssistantToolConfig(trustPreset: 'strict').toJsonString();
+            const AssistantToolConfig(trustPreset: 'strict').encodeWire();
       }
       final tracker = _DelayedRpcTracker();
       addTearDown(tracker.releaseAll);

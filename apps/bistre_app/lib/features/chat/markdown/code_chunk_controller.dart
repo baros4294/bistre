@@ -166,7 +166,9 @@ final class CodeLangLabelCache {
       'language': langToken,
       'count': lineCount,
     });
-    if (!isRtlLocale) return _label = header;
+    if (!isRtlLocale || langToken.length >= header.length) {
+      return _label = header;
+    }
     final open = header.indexOf('(', langToken.length);
     final close = header.lastIndexOf(')');
     if (open < 0 || close <= open + 1) return _label = header;

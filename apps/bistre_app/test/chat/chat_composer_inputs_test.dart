@@ -405,7 +405,7 @@ void main() {
   testWidgets('Enter-sends off uses Ctrl+Enter; legacy text prefs ignored', (
     t,
   ) async {
-    final parsed = UiDisplayPrefs.fromJson(const {
+    final parsed = UiDisplayPrefs.fromWireMap(const {
       'textSizePercent': 130,
       'codeTextPercent': 115,
       'followWhileStreaming': false,
@@ -779,7 +779,7 @@ void main() {
           threadId: c.named['threadId']! as String,
           content: c.named['content']! as String,
           attachmentsJson: jsonEncode({
-            'context_attachments': [for (final i in ctx) i.toJson()],
+            'context_attachments': [for (final i in ctx) i.toWireMap()],
           }),
           status: 'pending',
           lane: c.named['lane'] as String? ?? 'steer',

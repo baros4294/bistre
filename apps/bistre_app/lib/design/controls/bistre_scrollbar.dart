@@ -62,6 +62,8 @@ class BistreScrollbar extends StatelessWidget {
       ? Duration.zero
       : BistreMotion.arriving;
 
+  static const ScrollBehavior _noScrollbarBehavior = _NoScrollbarBehavior();
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -80,12 +82,20 @@ class BistreScrollbar extends StatelessWidget {
       minThumbLength: 32.0,
       fadeDuration: reduced ? Duration.zero : BistreMotion.arriving,
       timeToFade: const Duration(milliseconds: 800),
-      child: ScrollConfiguration(
-        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-        child: child,
-      ),
+      child: ScrollConfiguration(behavior: _noScrollbarBehavior, child: child),
     );
   }
+}
+
+final class _NoScrollbarBehavior extends ScrollBehavior {
+  const _NoScrollbarBehavior();
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => child;
 }
 
 /// Application-wide [ScrollBehavior] applying [BistreScrollbar] on desktop viewports.
@@ -107,7 +117,8 @@ class BistreScrollBehavior extends ScrollBehavior {
     Widget child,
     ScrollableDetails details,
   ) {
-    if (!_isDesktop(defaultTargetPlatform) ||
+    if (axisDirectionToAxis(details.direction) == Axis.horizontal ||
+        !_isDesktop(defaultTargetPlatform) ||
         BistreTheme.maybeOf(context) == null) {
       return child;
     }

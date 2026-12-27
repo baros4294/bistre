@@ -243,7 +243,9 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
             expanded: _open,
             pressScale: 0.96,
             hoverScale: 1.012,
-            showDefaultFocusRing: false,
+            focusBorderRadius: widget.pill
+                ? 999
+                : (widget.formField ? BistreRadius.r10 : BistreRadius.r8),
             shortcuts: const <ShortcutActivator, Intent>{
               SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
               SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
@@ -291,10 +293,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                 decoration: bistreBox(
                   color: fill,
                   radius: radius,
-                  borderColor: focused
-                      ? focusRingColor(theme)
-                      : (_open ? theme.accentBrass : restBorder),
-                  boxShadow: focused ? dualFocusRingShadows(theme) : null,
+                  borderColor: _open ? theme.accentBrass : restBorder,
                 ),
                 child:
                     (isForm
@@ -458,7 +457,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                         : null),
               border: Border.all(
                 color: showFocusBorder
-                    ? theme.accentBrass
+                    ? focusRingColor(theme)
                     : const Color(0x00000000),
                 width: 2,
               ),

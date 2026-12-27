@@ -310,6 +310,7 @@ Widget buildGroundingSourceRow(
                       color: theme.accentBrass,
                       fontWeight: FontWeight.w500,
                       tabularFigures: true,
+                      textDirection: TextDirection.ltr,
                     )
                   : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
             ),

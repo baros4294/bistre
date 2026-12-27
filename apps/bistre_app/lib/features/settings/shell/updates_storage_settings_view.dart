@@ -18,8 +18,10 @@ import 'diagnostic_log_card.dart';
 import 'schema_settings_sheet.dart';
 import 'settings_editorial_surface.dart';
 import 'settings_helpers.dart';
+import 'settings_ledger_widgets.dart';
 import 'settings_rows.dart';
 import 'storage_file_manager_row.dart';
+import 'storage_footprint_ledger.dart';
 
 enum _DataPage { storage, updates }
 
@@ -220,14 +222,14 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     return bistreColumn(
       [
         if (dataDir.isNotEmpty)
-          bistrePanel(
-            theme.bgSurface,
+          SettingsRubricRow(
             key: const Key('storage_data_dir_pill'),
-            radius: BistreRadius.control,
-            border: theme.reducedEffects
-                ? theme.borderControl
+            rubricKey: const Key('storage_data_dir_rubric'),
+            rubricColor: ctrl.isDevEnvironment
+                ? theme.statusWarn
                 : theme.borderHairline,
-            padding: BistreSpacing.steb(10, 4, 4, 4),
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 4),
+            rubricInset: 4,
             child: bistreRow([
               OwnDirection(
                 text: dataDir,
@@ -559,27 +561,33 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                     }),
               trailing: stats == null
                   ? null
-                  : InkText.label(
+                  : SettingsLtrMetricText(
                       l10n.fileSize(stats.dbSizeBytes),
                       color: theme.inkSecondary,
-                      tabularFigures: true,
+                      role: InkTextRole.labelStrong,
                     ),
-              bottom: StorageDatabaseActions(
-                controller: ctrl,
-                onBackup: () => unawaited(
-                  _saveFile(
-                    L10nKey.settingsStorageBackupDb,
-                    'bistre-backup.sqlite3',
-                    L10nKey.fileFilterDatabase,
-                    '*.sqlite3',
-                    (p) => ctrl.threadTransferController.backupDatabaseTo(
-                      p,
-                      notifySuccess: false,
+              bottom: bistreColumn([
+                StorageFootprintLedger(
+                  stats: stats,
+                  files: ctrl.otaStorageController.storageFiles,
+                ),
+                StorageDatabaseActions(
+                  controller: ctrl,
+                  onBackup: () => unawaited(
+                    _saveFile(
+                      L10nKey.settingsStorageBackupDb,
+                      'bistre-backup.sqlite3',
+                      L10nKey.fileFilterDatabase,
+                      '*.sqlite3',
+                      (p) => ctrl.threadTransferController.backupDatabaseTo(
+                        p,
+                        notifySuccess: false,
+                      ),
+                      L10nKey.toastBackupSaved,
                     ),
-                    L10nKey.toastBackupSaved,
                   ),
                 ),
-              ),
+              ], spacing: 10),
             ),
             if (ctrl.threads.isNotEmpty)
               BistreSettingRow(

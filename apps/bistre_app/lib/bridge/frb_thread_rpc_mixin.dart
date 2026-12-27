@@ -4,8 +4,6 @@ import 'engine_records.dart';
 import 'history_bin.dart';
 import 'record_bin.dart';
 
-typedef _J = Map<String, Object?>;
-
 /// Mixin implementing thread, node, messaging, history, grounding, and context RPCs
 /// on [FrbBistreEngineGateway].
 mixin FrbThreadRpcMixin {
@@ -116,7 +114,7 @@ mixin FrbThreadRpcMixin {
     threadId,
     parentId,
     userContent,
-    [for (final a in attachments) a.toJson()],
+    [for (final a in attachments) a.toWireMap()],
   ]);
 
   Future<EngineNode> sendAndStreamReplyWithContext({
@@ -129,8 +127,8 @@ mixin FrbThreadRpcMixin {
     threadId,
     parentId,
     userContent,
-    [for (final a in attachments) a.toJson()],
-    [for (final c in contextItems) c.toJson()],
+    [for (final a in attachments) a.toWireMap()],
+    [for (final c in contextItems) c.toWireMap()],
   ]);
 
   Future<String> exportThread({
@@ -222,10 +220,10 @@ mixin FrbThreadRpcMixin {
   }) => frbRpcBin('set_thread_goal', decodeOptGoalBin, [threadId, objective]);
 
   Future<EngineRawExchange?> rawExchange(String requestId) =>
-      frbRpcOpt('raw_exchange', EngineRawExchange.fromJson, [requestId]);
+      frbRpcBin('raw_exchange', decodeOptRawExchangeBin, [requestId]);
 
   Future<List<EngineChatFile>> listChatFiles(String threadId) =>
-      frbRpcList('list_chat_files', EngineChatFile.fromJson, [threadId]);
+      frbRpcBin('list_chat_files', decodeChatFilesBin, [threadId]);
 
   Future<String> draftNextMessage({
     required String threadId,
@@ -235,14 +233,14 @@ mixin FrbThreadRpcMixin {
   Future<List<EngineNode>> listNodes(String id) => _nodes('list_nodes', [id]);
   Future<void> saveDraft(String id, String text) =>
       frbRpcJson('save_draft', [id, text]);
-  Future<String?> loadDraft(String id) async =>
-      ((await frbRpcJson('load_draft', [id])) as Map?)?['text'] as String?;
+  Future<String?> loadDraft(String id) =>
+      frbRpcBin('load_draft', decodeOptDraftTextBin, [id]);
 
   Future<EngineContextBreakdown> contextBreakdown(
     String threadId,
     String leafNodeId, {
     String draft = '',
-  }) => frbRpcObj('context_breakdown', EngineContextBreakdown.fromJson, [
+  }) => frbRpcBin('context_breakdown', decodeContextBreakdownBin, [
     threadId,
     leafNodeId,
     draft,
@@ -252,27 +250,17 @@ mixin FrbThreadRpcMixin {
     required String threadId,
     int keepRecentTurns = 4,
     int? targetTokens,
-  }) => frbRpcObj(
-    'prune_thread_context',
-    EnginePruneThreadContextResult.fromJson,
-    [threadId, keepRecentTurns, targetTokens],
-  );
+  }) => frbRpcBin('prune_thread_context', decodePruneResultBin, [
+    threadId,
+    keepRecentTurns,
+    targetTokens,
+  ]);
 
   Future<void> allowUnpricedOnce(String threadId) =>
       frbRpcJson('allow_unpriced_once', [threadId]);
 
-  Future<List<EngineGroundingSource>> listThreadGrounding(String tid) async => [
-    for (final r
-        in ((await frbRpcJson('list_thread_grounding', [tid]))! as List)
-            .whereType<_J>())
-      for (final s in (r['sources'] as List? ?? const []).whereType<_J>())
-        EngineGroundingSource(
-          nodeId: r['node_id'] as String? ?? '',
-          url: s['url'] as String? ?? '',
-          title: s['title'] as String? ?? '',
-          citedText: s['cited_text'] as String?,
-        ),
-  ];
+  Future<List<EngineGroundingSource>> listThreadGrounding(String tid) =>
+      frbRpcBin('list_thread_grounding', decodeThreadGroundingBin, [tid]);
 
   Future<String?> setContextStartPin({
     required String threadId,
@@ -294,7 +282,7 @@ mixin FrbThreadRpcMixin {
   Future<EngineInspectedRequest> inspectNextRequest({
     required String threadId,
     required String draft,
-  }) => frbRpcObj('inspect_next_request', EngineInspectedRequest.fromJson, [
+  }) => frbRpcBin('inspect_next_request', decodeInspectedRequestBin, [
     threadId,
     draft,
   ]);
@@ -327,7 +315,7 @@ mixin FrbThreadRpcMixin {
       frbRpcBin('list_tree_outline', decodeTreeOutlineBin, [id]);
 
   Future<List<EngineUnreadDoneEntry>> listUnreadDoneSummary() =>
-      frbRpcList('list_unread_done_summary', EngineUnreadDoneEntry.fromJson);
+      frbRpcBin('list_unread_done_summary', decodeUnreadDoneEntriesBin);
 
   Future<int> getThreadSpendMicros(String id) =>
       frbRpcInt('thread_spend_micros', [id]);
@@ -338,14 +326,10 @@ mixin FrbThreadRpcMixin {
   Future<EngineResolveContextResponse> resolveContextMentions(
     String threadId,
     List<EngineContextMentionRequest> mentions,
-  ) => frbRpcObj(
-    'resolve_context_mentions',
-    EngineResolveContextResponse.fromJson,
-    [
-      threadId,
-      [for (final m in mentions) m.toJson()],
-    ],
-  );
+  ) => frbRpcBin('resolve_context_mentions', decodeResolveContextResponseBin, [
+    threadId,
+    [for (final m in mentions) m.toWireMap()],
+  ]);
 
   Future<List<EngineTodoItemRecord>> listTodosForBranch(
     String threadId, {
