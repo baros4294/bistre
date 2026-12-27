@@ -1,8 +1,8 @@
 /// Static Linux gallery golden suite (`just test-goldens`).
 ///
 /// UI/UX, layout, and motion changes must also regenerate and audit the full 60 fps H.264
-/// MP4 walkthroughs (`docs/assets/bistre-demo-60fps.mp4` and
-/// `docs/assets/bistre-demo-mobile-60fps.mp4`, captured at `16 ms` VSYNC steps via
+/// MP4 walkthroughs (`demos/bistre-demo-60fps.mp4` and
+/// `demos/bistre-demo-mobile-60fps.mp4` on the orphan `assets` branch, captured at `16 ms` VSYNC steps via
 /// `cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub test/demo_capture.dart`
 /// from `apps/bistre_app/test/demo_capture.dart` and assembled via
 /// `python3 tools/assemble_demo_mp4.py --all`) alongside these static screenshots and Linux gallery
