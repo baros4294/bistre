@@ -373,7 +373,7 @@ class AudioWaveformScrubberPainter extends CustomPainter {
     canvas.drawLine(Offset(0, midY), Offset(size.width, midY), axisPaint);
 
     final targetCount = (size.width / 5.2).floor().clamp(16, bars.length);
-    final barW = (size.width / (targetCount * 2.1 - 1)).clamp(1.8, 2.6);
+    final barW = (size.width / (targetCount * 2.1 - 1)).clamp(1.6, 2.0);
     final gap = targetCount > 1
         ? (size.width - barW * targetCount) / (targetCount - 1)
         : 0.0;
@@ -425,8 +425,8 @@ class AudioWaveformScrubberPainter extends CustomPainter {
       );
     }
 
-    // Crisp VSYNC playhead needle with tactile scrub-rail cap emphasis.
-    final needleW = 1.8 + 0.7 * emphasis;
+    // Crisp VSYNC playhead needle (1.6..2.0 px) with tactile scrub-rail emphasis.
+    final needleW = 1.6 + 0.4 * emphasis;
     final needlePaint = Paint()
       ..color = playheadColor
       ..style = PaintingStyle.fill;
