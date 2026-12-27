@@ -7,6 +7,7 @@ use bistre_protocol::{NodeRecord, NodeRole};
 use serde_json::Value;
 
 use crate::context::parsed_history::ParsedHistory;
+use crate::replay_policy::ParsedTurnWireMeta;
 use crate::tokenizer::{count_node_tokens_for_model, count_tokens_for_model};
 
 #[cfg(test)]
@@ -101,40 +102,28 @@ pub(crate) fn format_cross_provider_reasoning_handoff(raw: &str) -> String {
     }
 }
 
-fn node_attachment_array(role: NodeRole, meta: &Value) -> Option<&[Value]> {
-    let atts = if role == NodeRole::Tool {
-        meta.get("tool_result")?.get("media_attachments")?
-    } else {
-        meta.get("attachments")?
-    };
-    atts.as_array().map(Vec::as_slice)
-}
-
 #[must_use]
 pub(crate) fn plan_image_retention(
     nodes: &[NodeRecord],
+    metas: &[ParsedTurnWireMeta],
     max_retained_images: usize,
 ) -> HashSet<String> {
     let mut retained = HashSet::new();
     if max_retained_images == 0 {
         return retained;
     }
-    for node in nodes.iter().rev() {
+    for (node, meta) in nodes.iter().zip(metas).rev() {
         if retained.len() >= max_retained_images {
             break;
         }
-        let Some(meta) = parse_meta_json(node.provider_meta_json.as_deref()) else {
-            continue;
+        let atts = if node.role == NodeRole::Tool {
+            meta.tool_result
+                .as_ref()
+                .map_or(&[][..], |res| res.media_attachments.as_slice())
+        } else {
+            meta.attachments.as_slice()
         };
-        let Some(atts) = node_attachment_array(node.role, &meta) else {
-            continue;
-        };
-        let has_image = atts.iter().any(|att| {
-            att.get("mime_type")
-                .and_then(Value::as_str)
-                .is_some_and(|m| m.starts_with("image/"))
-        });
-        if has_image {
+        if atts.iter().any(|att| att.mime_type.starts_with("image/")) {
             retained.insert(node.id.clone());
         }
     }

@@ -7,7 +7,9 @@ mod parsed_history_tests;
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use bistre_protocol::{NodeRecord, NodeRole, ProviderDialect};
+use bistre_protocol::{
+    NodeRecord, NodeRole, ProviderDialect, ResolvedContextItem, StoredAttachment,
+};
 use serde::Deserialize;
 use serde::de::{DeserializeOwned, Deserializer};
 use serde_json::value::RawValue;
@@ -84,6 +86,10 @@ struct RawTurnWireMeta {
     continuation_segments: Vec<ContinuationSegment>,
     #[serde(default, deserialize_with = "lenient_or_default")]
     replay_reasoning_content: bool,
+    #[serde(default, deserialize_with = "lenient_or_default")]
+    attachments: Vec<StoredAttachment>,
+    #[serde(default, deserialize_with = "lenient_or_default")]
+    context_attachments: Vec<ResolvedContextItem>,
 }
 
 impl From<RawTurnWireMeta> for ParsedTurnWireMeta {
@@ -97,6 +103,8 @@ impl From<RawTurnWireMeta> for ParsedTurnWireMeta {
             thinking_text: raw.thinking_text,
             continuation_segments: raw.continuation_segments,
             replay_reasoning_content: raw.replay_reasoning_content,
+            attachments: raw.attachments,
+            context_attachments: raw.context_attachments,
         }
     }
 }
@@ -316,6 +324,7 @@ impl<'a> WireHistoryPrep<'a> {
             last_asst: latest_assistant_index(slice),
             retained_images: crate::compaction::plan_image_retention(
                 slice,
+                &metas,
                 MAX_REPLAYED_IMAGE_TURNS,
             ),
             history: history_cow,

@@ -397,3 +397,203 @@ fn bench_hundred_node_branch_projection_and_wire_serialization() {
     assert!(projected_len > 0);
     assert!(wire_total > 0);
 }
+
+#[test]
+fn streaming_meta_parser_extracts_attachments_and_context_attachments_leniently() {
+    let valid = json!({
+        "attachments": [{
+            "id": "att-1",
+            "name": "photo.png",
+            "mime_type": "image/png",
+            "size_bytes": 128,
+            "blake3_hex": "deadbeef",
+            "blob_rel_path": "blobs/photo.png"
+        }],
+        "context_attachments": [
+            {
+                "kind": "file",
+                "target": "src/lib.rs",
+                "label": "lib.rs",
+                "content": "pub fn ok() {}",
+                "truncated": false,
+                "ok": true
+            },
+            {
+                "kind": "file",
+                "target": "missing.rs",
+                "label": "missing.rs",
+                "content": "",
+                "truncated": false,
+                "ok": false,
+                "error_detail": "not found"
+            }
+        ]
+    })
+    .to_string();
+    let parsed = parse_turn_wire_meta(Some(&valid));
+    assert_eq!(parsed.attachments.len(), 1);
+    assert_eq!(
+        parsed.attachments.first().map(|a| a.name.as_str()),
+        Some("photo.png")
+    );
+    assert_eq!(parsed.context_attachments.len(), 2);
+    assert_eq!(
+        parsed
+            .context_attachments
+            .first()
+            .map(|c| c.target.as_str()),
+        Some("src/lib.rs")
+    );
+
+    let malformed = json!({
+        "attachments": "not-an-array",
+        "context_attachments": { "bad": true },
+        "tool_calls": [{ "call_id": "c1", "name": "read", "arguments_json": "{}" }]
+    })
+    .to_string();
+    let lenient = parse_turn_wire_meta(Some(&malformed));
+    assert_eq!(lenient.attachments.len(), 0);
+    assert_eq!(lenient.context_attachments.len(), 0);
+    assert_eq!(lenient.tool_calls.len(), 1);
+}
+
+fn build_multimodal_context_branch(
+    dir: &std::path::Path,
+) -> Result<Vec<NodeRecord>, Box<dyn std::error::Error>> {
+    let tiny_png = [
+        0x89_u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+        0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00,
+        0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63,
+        0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00,
+        0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    let mut nodes = Vec::new();
+    for i in 0..10_usize {
+        let att = crate::attachments::store_attachment_bytes(
+            dir,
+            format!("img_{i}.png"),
+            "image/png".to_owned(),
+            &tiny_png,
+        )?;
+        let meta = if i == 9 {
+            json!({
+                "attachments": [att],
+                "context_attachments": [{
+                    "kind": "file",
+                    "target": "src/lib.rs",
+                    "label": "lib.rs",
+                    "content": "pub const OK: bool = true;",
+                    "truncated": false,
+                    "ok": true
+                }]
+            })
+        } else {
+            json!({ "attachments": [att] })
+        };
+        nodes.push(NodeRecord {
+            id: format!("u-{i}"),
+            thread_id: "thread-mm".to_owned(),
+            parent_id: None,
+            role: NodeRole::User,
+            content: format!("Inspect image {i}"),
+            provider_meta_json: Some(meta.to_string()),
+            created_at_ms: i64::try_from(i).unwrap_or(0) * 1000,
+        });
+    }
+    Ok(nodes)
+}
+
+#[test]
+fn single_pass_wire_builders_preserve_attachments_context_prefix_and_image_retention()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let branch = build_multimodal_context_branch(dir.path())?;
+    let empty_refs: HashMap<String, String> = HashMap::new();
+    let replay_ctx = bench_replay_ctx();
+    let opts = StreamRequestOptions {
+        replay_ctx: Some(&replay_ctx),
+        ..Default::default()
+    };
+
+    let cases: [(&str, Vec<serde_json::Value>); 5] = [
+        ("openai_responses", {
+            reset_parse_turn_wire_meta_count();
+            let out = build_openai_responses_input_with_opts(
+                &branch,
+                Some(dir.path()),
+                &empty_refs,
+                Some(&replay_ctx),
+                0,
+                None,
+                true,
+            );
+            assert_eq!(parse_turn_wire_meta_count(), branch.len());
+            out
+        }),
+        ("anthropic", {
+            reset_parse_turn_wire_meta_count();
+            let out = build_anthropic_messages_with_opts(
+                &branch,
+                Some(dir.path()),
+                &empty_refs,
+                Some(&replay_ctx),
+                None,
+                true,
+            );
+            assert_eq!(parse_turn_wire_meta_count(), branch.len());
+            out
+        }),
+        ("openai_compat", {
+            reset_parse_turn_wire_meta_count();
+            let out = build_openai_compat_messages_with_opts(
+                &branch,
+                Some(dir.path()),
+                Some(&replay_ctx),
+                false,
+                None,
+                true,
+            );
+            assert_eq!(parse_turn_wire_meta_count(), branch.len());
+            out
+        }),
+        ("gemini_interactions", {
+            reset_parse_turn_wire_meta_count();
+            let out = build_gemini_interactions_input_with_opts(
+                &branch,
+                Some(dir.path()),
+                &empty_refs,
+                0,
+                true,
+                &opts,
+            );
+            assert_eq!(parse_turn_wire_meta_count(), branch.len());
+            out
+        }),
+        ("gemini_generate_content", {
+            reset_parse_turn_wire_meta_count();
+            let out = build_gemini_generate_contents_with_opts(
+                &branch,
+                Some(dir.path()),
+                &empty_refs,
+                Some(&replay_ctx),
+                None,
+                true,
+            );
+            assert_eq!(parse_turn_wire_meta_count(), branch.len());
+            out
+        }),
+    ];
+
+    for (name, wire) in cases {
+        let serialized = serde_json::Value::Array(wire).to_string();
+        assert!(
+            serialized.contains("[Earlier image omitted: img_0.png]")
+                && serialized.contains("[Earlier image omitted: img_1.png]")
+                && !serialized.contains("[Earlier image omitted: img_9.png]")
+                && serialized.contains("pub const OK: bool = true;")
+                && serialized.contains("src/lib.rs"),
+            "{name} failed single-pass parity check"
+        );
+    }
+    Ok(())
+}
