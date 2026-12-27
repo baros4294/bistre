@@ -4512,3 +4512,31 @@ mod tests {
         "expected unguarded path to be skipped, got: {unguarded:?}"
     );
 }
+
+#[test]
+fn catches_hot_path_json_dom_in_wire_decoders_and_mcp_transports() {
+    let bad = r"
+use serde_json::{Map, Value};
+
+pub fn parse_dom(raw: &str) {
+    let _a = serde_json::from_str::<Value>(raw);
+    let _b = serde_json::from_str::<Map<String, Value>>(raw);
+    let _c: Value = serde_json::from_str(raw).unwrap_or_default();
+}
+";
+    for path in [
+        "crates/bistre-core/src/providers/wire_decode_gemini/partial_args.rs",
+        "crates/bistre-core/src/providers/wire_decode_gemini/classic.rs",
+        "crates/bistre-core/src/providers/wire_decode_anthropic.rs",
+        "crates/bistre-core/src/mcp/mcp_listen.rs",
+        "crates/bistre-core/src/mcp/http_transport.rs",
+        "crates/bistre-core/src/mcp/stdio_io.rs",
+    ] {
+        let findings = lint_one(path, bad);
+        let hits: Vec<&Finding> = findings
+            .iter()
+            .filter(|f| f.rule == "no-hot-path-json-dom")
+            .collect();
+        assert_eq!(hits.len(), 3, "{path}: expected 3 hits, got: {hits:?}");
+    }
+}

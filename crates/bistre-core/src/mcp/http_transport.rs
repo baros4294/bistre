@@ -3,16 +3,21 @@
 //! builds fail-closed headers, streams incremental `text/event-stream` replies, and enforces
 //! bounded post-decompression reads (`D2-4`).
 
+use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use bistre_protocol::finish::OptStr;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use http::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
 use http::{Method, StatusCode};
+use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::Value;
+use serde_json::value::RawValue;
 
 use crate::http_clients::{HttpClient, HttpResponse};
-use crate::mcp::client::{MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, json_rpc_result};
+use crate::mcp::client::{MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT};
 use crate::mcp::mcp_support::{CancellationToken, mcp_err};
 use crate::ssrf::{PublicBody, PublicWebTransport};
 use crate::tool_spill::{err_blocked, err_internal, err_invalid};
@@ -222,17 +227,42 @@ pub(super) fn text_signals_expired_session(text: &str) -> bool {
             || lower.contains("missing"))
 }
 
+#[derive(Deserialize)]
+#[serde(bound(deserialize = "'de: 'a"))]
+struct HttpJsonRpcErrorBody<'a> {
+    code: i64,
+    #[serde(default)]
+    message: OptStr<'a>,
+}
+
+#[derive(Deserialize)]
+#[serde(bound(deserialize = "'de: 'a"))]
+struct HttpJsonRpcErrorEnvelope<'a> {
+    #[serde(rename = "jsonrpc")]
+    _jsonrpc: IgnoredAny,
+    error: HttpJsonRpcErrorBody<'a>,
+}
+
 pub(super) fn handle_http_error(
     status: StatusCode,
     _headers: &HeaderMap,
     bytes: &[u8],
 ) -> BistreResult<Value> {
     if let Ok(text) = std::str::from_utf8(bytes)
-        && let Ok(val) = serde_json::from_str::<Value>(text)
-        && val.get("jsonrpc").is_some()
-        && val.pointer("/error/code").is_some_and(Value::is_i64)
+        && let Ok(env) = serde_json::from_str::<HttpJsonRpcErrorEnvelope<'_>>(text)
     {
-        return json_rpc_result(val);
+        let mut detail = format!("mcp_rpc_error_{}", env.error.code);
+        if let Some(msg) = env
+            .error
+            .message
+            .as_deref()
+            .map(crate::finish::sanitize_reason)
+            .filter(|m| !m.is_empty())
+        {
+            detail.push_str(";reason=");
+            detail.push_str(&msg);
+        }
+        return Err(mcp_err(detail));
     }
     Err(mcp_err(format!("mcp_http_{}", status.as_u16())))
 }
@@ -343,20 +373,37 @@ pub(super) async fn stream_mcp_sse_response(
     Err(mcp_err("mcp_sse_empty"))
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct McpSseEnvelope<'a> {
+    #[serde(borrow)]
+    method: Option<&'a RawValue>,
+    #[serde(borrow)]
+    id: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct MatchedSseResponse(Value);
+
 fn inspect_sse_event(payload: &str, expected_id: Option<u64>, server_id: &str) -> Option<Value> {
-    let Ok(val) = serde_json::from_str::<Value>(payload) else {
+    let Ok(env) = serde_json::from_str::<McpSseEnvelope<'_>>(payload) else {
         return None;
     };
-    if val.get("method").and_then(Value::as_str) == Some("notifications/tools/list_changed") {
-        crate::mcp_refresh::note_list_changed(server_id);
+    if let Some(method_raw) = env.method {
+        if crate::ok_opt(serde_json::from_str::<Cow<'_, str>>(method_raw.get())).as_deref()
+            == Some("notifications/tools/list_changed")
+        {
+            crate::mcp_refresh::note_list_changed(server_id);
+        }
         return None;
     }
-    if val.get("method").is_some() {
+    let id = env
+        .id
+        .and_then(|raw| crate::ok_opt(raw.get().trim().parse::<u64>()))?;
+    if expected_id != Some(id) {
         return None;
     }
-    expected_id
-        .filter(|&eid| matches_expected_id(&val, eid))
-        .map(|_| val)
+    crate::ok_opt(serde_json::from_str::<MatchedSseResponse>(payload)).map(|r| r.0)
 }
 
 /// Validates an MCP HTTP URL: rejects embedded credentials, scoped zones, and private

@@ -5,12 +5,16 @@
 //! plus JSON-RPC request-ID demuxing so caller cancellation never corrupts `BufReader` framing
 //! and concurrent calls never head-of-line block.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{BistreResult, lock_or_recover};
+use serde::Deserialize;
+use serde::de::IgnoredAny;
+use serde_json::value::RawValue;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Notify, mpsc, oneshot};
@@ -379,29 +383,49 @@ async fn run_reader_task(
     }
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct StdioEnvelope<'a> {
+    #[serde(borrow)]
+    method: Option<&'a RawValue>,
+    #[serde(borrow)]
+    id: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct MatchedStdioResponse(Value);
+
 async fn handle_stdout_line(
     trimmed: &str,
     writer_tx: &mpsc::Sender<WriterCmd>,
     shared: &SharedTransport,
 ) -> bool {
-    match serde_json::from_str::<Value>(trimmed) {
-        Ok(val) if val.get("method").is_some() => {
-            let method = val.get("method").and_then(Value::as_str);
-            if method == Some("notifications/tools/list_changed") {
+    if !trimmed.starts_with('{') {
+        if serde_json::from_str::<IgnoredAny>(trimmed).is_err() {
+            let mut q = lock_or_recover(&shared.quarantined_stdout, "mcp_stdio_quarantine");
+            if q.len() < MAX_QUARANTINED_STDOUT_LINES {
+                q.push(trimmed.to_owned());
+            }
+        }
+        return true;
+    }
+    match serde_json::from_str::<StdioEnvelope<'_>>(trimmed) {
+        Ok(env) if env.method.is_some() => {
+            let method = env
+                .method
+                .and_then(|raw| crate::ok_opt(serde_json::from_str::<Cow<'_, str>>(raw.get())));
+            if method.as_deref() == Some("notifications/tools/list_changed") {
                 crate::mcp_refresh::note_list_changed(&shared.server_id);
             }
-            if let (Some(req_id), Some(m)) = (val.get("id"), method) {
-                let reply = if m == "ping" {
-                    json!({ "jsonrpc": "2.0", "id": req_id, "result": {} })
+            if let (Some(req_id), Some(m)) = (env.id, method.as_deref()) {
+                let raw_id = req_id.get();
+                let line = if m == "ping" {
+                    format!("{{\"jsonrpc\":\"2.0\",\"id\":{raw_id},\"result\":{{}}}}\n")
                 } else {
-                    json!({
-                        "jsonrpc": "2.0",
-                        "id": req_id,
-                        "error": { "code": -32601, "message": "Method not found" }
-                    })
+                    format!(
+                        "{{\"jsonrpc\":\"2.0\",\"id\":{raw_id},\"error\":{{\"code\":-32601,\"message\":\"Method not found\"}}}}\n"
+                    )
                 };
-                let mut line = reply.to_string();
-                line.push('\n');
                 return tokio::time::timeout(
                     STDIO_WRITE_TIMEOUT,
                     writer_tx.send(WriterCmd::Line(line)),
@@ -411,11 +435,14 @@ async fn handle_stdout_line(
             }
             true
         }
-        Ok(val) => {
-            if let Some(id) = val.get("id").and_then(Value::as_u64)
+        Ok(env) => {
+            if let Some(id) = env
+                .id
+                .and_then(|raw| crate::ok_opt(raw.get().trim().parse::<u64>()))
                 && let Some(tx) = lock_or_recover(&shared.pending, "mcp_stdio_pending").remove(&id)
+                && let Ok(resp) = serde_json::from_str::<MatchedStdioResponse>(trimmed)
             {
-                drop(tx.send(crate::mcp::json_rpc_result(val)));
+                drop(tx.send(crate::mcp::json_rpc_result(resp.0)));
             }
             true
         }
