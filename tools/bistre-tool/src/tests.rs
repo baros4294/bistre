@@ -3100,7 +3100,7 @@ fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), 
             "# CI\n\n",
             "## CI Tiers\n\n",
             "1. **Pull requests (fast Linux gates)**: `guard-and-lint`, `workflow-security`, `packaging-validate`, `flutter-desktop`, CodeQL, and Mutation Testing.\n",
-            "2. **Push to `main`**: adds `packaging-validate` and CodeQL.\n",
+            "2. **Push to `main`**: `ci.yml` adds `packaging-validate` and `codeql.yml` runs CodeQL.\n",
             "3. **Nightly schedule**: adds `flutter-desktop` and Mutation Testing.\n",
         ),
     )?;
@@ -3138,7 +3138,7 @@ fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), 
             "# CI\n\n",
             "## CI Tiers\n\n",
             "1. **Pull requests (fast Linux gates)**: `guard-and-lint` and `workflow-security`.\n",
-            "2. **Push to `main`**: adds `packaging-validate` and CodeQL.\n",
+            "2. **Push to `main`**: `ci.yml` adds `packaging-validate` and `codeql.yml` runs CodeQL.\n",
             "3. **Nightly schedule**: adds `flutter-desktop` and Mutation Testing.\n",
         ),
     )?;
@@ -3165,6 +3165,52 @@ fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), 
     assert!(crate::workflow_checks::expr_allows_pull_request(
         "${{ github.event_name == 'pull_request' || github.event_name == 'push' }}"
     ));
+    Ok(())
+}
+
+#[test]
+fn workflow_doc_sync_flags_undocumented_workflows() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_workflow_doc_sync_missing_test")?;
+    std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+
+    crate::io_util::write_string(
+        &root.join(".github/workflows/ci.yml"),
+        "name: CI\non:\n  pull_request:\njobs:\n  lint:\n    name: Lint\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join(".github/workflows/publish-demo-assets.yml"),
+        "name: Publish Demo Assets\non:\n  workflow_dispatch:\njobs:\n  publish:\n    name: Publish Demo Assets\n",
+    )?;
+
+    // Negative case: publish-demo-assets.yml missing and my-ci.yml must not satisfy ci.yml.
+    crate::io_util::write_string(
+        &root.join("docs/CI_AND_RELEASE.md"),
+        "# CI\n\n## CI Tiers\n\n1. Automation: `my-ci.yml` only.\n",
+    )?;
+    let mut bad_findings = Vec::new();
+    crate::workflow_checks::check_workflow_doc_sync(&root, &mut bad_findings);
+    assert_eq!(bad_findings.len(), 2, "got: {bad_findings:?}");
+    assert!(bad_findings.iter().all(|f| f.rule == "workflow-doc-sync"));
+    assert!(bad_findings.iter().any(|f| f.message.contains("ci.yml")));
+    assert!(
+        bad_findings
+            .iter()
+            .any(|f| f.message.contains("publish-demo-assets.yml"))
+    );
+
+    // Positive case: both workflows documented in docs/CI_AND_RELEASE.md.
+    crate::io_util::write_string(
+        &root.join("docs/CI_AND_RELEASE.md"),
+        "# CI\n\n## CI Tiers\n\n1. Automation: `.github/workflows/ci.yml` and `publish-demo-assets.yml`.\n",
+    )?;
+    let mut ok_findings = Vec::new();
+    crate::workflow_checks::check_workflow_doc_sync(&root, &mut ok_findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+    assert!(
+        ok_findings.is_empty(),
+        "expected documented workflows to pass, got: {ok_findings:?}"
+    );
     Ok(())
 }
 

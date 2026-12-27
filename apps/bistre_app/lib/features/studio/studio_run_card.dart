@@ -9,12 +9,14 @@ import '../../design/controls/bistre_status_mark.dart';
 import '../../design/layout/formatters.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
-import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/feed/content_direction.dart';
 import '../shell/controller/folio_controller.dart';
+import 'studio_telemetry_widgets.dart';
+
+export 'studio_telemetry_widgets.dart' show formatStudioDurationMs;
 
 /// Maps an agent run's mode string to its localized label key, or null for unknown modes.
 L10nKey? runModeKey(String mode) => switch (mode) {
@@ -22,17 +24,6 @@ L10nKey? runModeKey(String mode) => switch (mode) {
   'plan' => L10nKey.modePlan,
   _ => null,
 };
-
-/// Formats a non-negative duration in milliseconds into compact tabular telemetry.
-String formatStudioDurationMs(int ms) {
-  if (ms <= 0) return '';
-  if (ms < 1000) return '$ms ms';
-  final secs = ms / 1000.0;
-  if (secs < 60.0) return '${secs.toStringAsFixed(1)}s';
-  final mins = ms ~/ 60000;
-  final remSecs = (ms % 60000) ~/ 1000;
-  return remSecs > 0 ? '${mins}m ${remSecs}s' : '${mins}m';
-}
 
 /// Localized status label, geometric mark shape, and semantic color for an agent run status.
 (L10nKey, BistreStatusShape, Color) runStatusPresentation(
@@ -88,8 +79,9 @@ String formatStudioDurationMs(int ms) {
 
 /// Flat editorial row representing one agent run inside `RunsDockPanel`.
 ///
-/// Aligns every run's status mark and text column on a single vertical axis while reserving
-/// the leading rubric slot for [SlidingRubricSelectionRail].
+/// Aligns every run's status mark, directional `2.5 px` semantic rubric rail, and
+/// LTR tabular telemetry on a crisp editorial axis while reserving the leading slot
+/// for [SlidingRubricSelectionRail].
 Widget buildStudioRunCard(
   BistreThemeData theme,
   BistreLocalizationController l10n,
@@ -97,6 +89,7 @@ Widget buildStudioRunCard(
   FolioController controller, {
   Key? itemKey,
   bool railGliding = false,
+  VoidCallback? onCompare,
 }) {
   final (statusKey, statusShape, statusColor) = runStatusPresentation(
     theme,
@@ -113,12 +106,7 @@ Widget buildStudioRunCard(
   final elapsed = run.updatedAtMs > run.createdAtMs && run.createdAtMs > 0
       ? formatStudioDurationMs(run.updatedAtMs - run.createdAtMs)
       : '';
-  final meta = l10n.joinMeta(<String>[
-    if (modeKey != null) l10n.t(modeKey),
-    l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
-    if (elapsed.isNotEmpty) elapsed,
-    formatLocalizedUsd(l10n, run.costMicros),
-  ]);
+  final costText = formatLocalizedUsd(l10n, run.costMicros);
   final isActiveThread =
       run.threadId.isNotEmpty && controller.activeThread?.id == run.threadId;
   final showStaticSelection = isActiveThread && !railGliding;
@@ -128,24 +116,37 @@ Widget buildStudioRunCard(
           theme.accentWax.withValues(alpha: theme.isDark ? 0.14 : 0.08),
           theme.bgSurface,
         );
+  final rubricColor = showStaticSelection
+      ? theme.accentWax
+      : statusColor.withValues(alpha: theme.reducedEffects ? 0.90 : 0.68);
 
-  Widget buildRowBody({bool hovered = false}) => bistrePanel(
-    showStaticSelection ? activeFill : (hovered ? theme.hoverTint : null),
-    radius: BistreRadius.control,
-    border: showStaticSelection && theme.reducedEffects
-        ? theme.borderControl
-        : null,
-    padding: BistreSpacing.steb(8, 9, 8, 9),
-    child: bistreRow(
-      [
-        SizedBox(
-          width: kRubricMarkWidth,
-          height: 16,
-          child: showStaticSelection
-              ? bistrePanel(theme.accentWax, radius: BistreRadius.tiny)
-              : null,
-        ),
-        bistreColumn(
+  Widget buildRowBody(
+    BuildContext context, {
+    bool hovered = false,
+    bool hasFocusWithin = false,
+  }) {
+    final clockText = formatStudioClockTime(context, l10n, run.updatedAtMs);
+    final isDesktop = isStudioDesktopWidth(context);
+    final showActions = !isDesktop || hovered || hasFocusWithin;
+    final stepLabel = l10n.joinMeta(<String>[
+      if (modeKey != null) l10n.t(modeKey),
+      l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
+    ]);
+
+    return bistrePanel(
+      showStaticSelection ? activeFill : (hovered ? theme.hoverTint : null),
+      radius: BistreRadius.control,
+      border: showStaticSelection && theme.reducedEffects
+          ? theme.borderControl
+          : (hasFocusWithin ? theme.accentBrass : null),
+      padding: BistreSpacing.steb(8, 8, 6, 8),
+      child: StudioRubricRow(
+        rubricKey: ValueKey<String>('studio_run_rubric_${run.id}'),
+        rubricColor: rubricColor,
+        rubricVisible: !railGliding || !isActiveThread,
+        rubricInset: 3.0,
+        padding: const EdgeInsetsDirectional.fromSTEB(10, 1, 2, 1),
+        child: bistreColumn(
           [
             bistreRow(
               [
@@ -167,7 +168,7 @@ Widget buildStudioRunCard(
                   ),
                 ).exp,
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 110),
+                  constraints: const BoxConstraints(maxWidth: 100),
                   child: InkText.caption(
                     statusText,
                     color: statusColor,
@@ -180,31 +181,88 @@ Widget buildStudioRunCard(
               max: true,
             ),
             BistreSpacing.only(s: 17).pad(
-              InkText.caption(
-                meta,
-                color: theme.inkMuted,
-                tabularFigures: true,
-                singleLine: true,
+              bistreRow(
+                [
+                  bistreWrap(
+                    [
+                      InkText.caption(
+                        stepLabel,
+                        color: theme.inkMuted,
+                        tabularFigures: true,
+                        singleLine: true,
+                      ),
+                      if (elapsed.isNotEmpty)
+                        StudioLtrMetricText(
+                          elapsed,
+                          color: theme.inkSecondary,
+                          textAlign: TextAlign.end,
+                        ),
+                      StudioLtrMetricText(
+                        costText,
+                        color: theme.inkMuted,
+                        textAlign: TextAlign.end,
+                      ),
+                      if (clockText.isNotEmpty)
+                        StudioLtrMetricText(
+                          clockText,
+                          color: theme.inkMuted,
+                          textAlign: TextAlign.end,
+                        ),
+                    ],
+                    spacing: 8,
+                    runSpacing: 2,
+                    center: true,
+                  ).exp,
+                  if (onCompare != null)
+                    RestAccessibleActions(
+                      visible: showActions,
+                      collapseWhenHidden: false,
+                      reduceMotionOverride: controller.reduceMotionOverride,
+                      child: BistreIconButton(
+                        key: ValueKey<String>('studio_run_compare_${run.id}'),
+                        icon: BistreUiIcon.branchTree,
+                        size: 12,
+                        dimension: isDesktop ? 24 : 32,
+                        semanticsLabel: l10n.t(L10nKey.studioCompareRuns),
+                        tooltip: l10n.t(L10nKey.studioCompareRuns),
+                        onPressed: onCompare,
+                      ),
+                    ),
+                ],
+                spacing: 6,
+                max: true,
               ),
             ),
+            if (run.status == 'running')
+              BistreSpacing.only(s: 17, t: 3).pad(
+                StudioLiveHairlineRule(
+                  color: theme.accentBrass,
+                  reduceMotionOverride: controller.reduceMotionOverride,
+                ),
+              ),
           ],
           spacing: 3,
           start: true,
-        ).exp,
-      ],
-      spacing: 8,
-      max: true,
-    ),
-  );
+        ),
+      ),
+    );
+  }
 
   final interactiveRow = run.threadId.isEmpty
-      ? buildRowBody()
-      : BistreInteractive(
-          key: ValueKey<String>('studio_run_card_${run.id}'),
-          semanticsLabel: '$runTitle, $statusText',
+      ? Builder(builder: buildRowBody)
+      : BistreActionRow(
           selected: isActiveThread,
-          onTap: () => unawaited(controller.selectThread(run.threadId)),
-          builder: (_, hovered, _) => buildRowBody(hovered: hovered),
+          builder: (ctx, hovered, hasFocusWithin) => BistreInteractive(
+            key: ValueKey<String>('studio_run_card_${run.id}'),
+            semanticsLabel: '$runTitle, $statusText',
+            selected: isActiveThread,
+            onTap: () => unawaited(controller.selectThread(run.threadId)),
+            builder: (innerCtx, innerHover, _) => buildRowBody(
+              innerCtx,
+              hovered: hovered || innerHover,
+              hasFocusWithin: hasFocusWithin,
+            ),
+          ),
         );
 
   final keyedRow = itemKey == null
@@ -242,9 +300,9 @@ Widget _buildIndeterminateHaltStrip(
         border: BorderDirectional(
           start: BorderSide(
             color: theme.statusErr.withValues(
-              alpha: theme.reducedEffects ? 0.85 : 0.50,
+              alpha: theme.reducedEffects ? 0.85 : 0.65,
             ),
-            width: 2,
+            width: kStudioRubricWidth,
           ),
         ),
       ),
@@ -282,6 +340,8 @@ Widget buildGroundingSourceRow(
   required VoidCallback onOpenLink,
   required VoidCallback onCopyLink,
   int? turnNumber,
+  bool quietDesktopActions = false,
+  bool reduceMotionOverride = false,
 }) {
   final cited = source.citedText;
   final title = source.title.isEmpty ? source.url : source.title;
@@ -294,99 +354,106 @@ Widget buildGroundingSourceRow(
         onPressed: fn,
       );
   return BistreActionRow(
-    builder: (_, hovered, hasFocusWithin) => bistrePanel(
-      hovered ? theme.hoverTint : null,
-      radius: BistreRadius.control,
-      border: hasFocusWithin ? theme.accentBrass : null,
-      padding: BistreSpacing.steb(4, 9, 2, 9),
-      child: bistreRow(
-        [
-          ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 22),
-            child: BistreSpacing.only(t: 1).pad(
-              citationIndex != null
-                  ? InkText.caption(
-                      '[$citationIndex]',
-                      color: theme.accentBrass,
-                      fontWeight: FontWeight.w500,
-                      tabularFigures: true,
-                      textDirection: TextDirection.ltr,
-                    )
-                  : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
+    builder: (ctx, hovered, hasFocusWithin) {
+      final actions = bistreRow([
+        actionBtn(BistreUiIcon.globe, L10nKey.chatSourceOpen, onOpenLink),
+        actionBtn(BistreUiIcon.copy, L10nKey.chatSourcesCopyUrl, onCopyLink),
+      ]);
+      final showQuiet =
+          !quietDesktopActions ||
+          !isStudioDesktopWidth(ctx) ||
+          hovered ||
+          hasFocusWithin;
+      return bistrePanel(
+        hovered ? theme.hoverTint : null,
+        radius: BistreRadius.control,
+        border: hasFocusWithin ? theme.accentBrass : null,
+        padding: BistreSpacing.steb(4, 9, 2, 9),
+        child: bistreRow(
+          [
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 22),
+              child: BistreSpacing.only(t: 1).pad(
+                citationIndex != null
+                    ? StudioLtrMetricText(
+                        '[$citationIndex]',
+                        color: theme.accentBrass,
+                        fontWeight: FontWeight.w500,
+                      )
+                    : const BistreIcon.accent(BistreUiIcon.globe, size: 13),
+              ),
             ),
-          ),
-          const SizedBox(width: 6),
-          bistreColumn(
-            [
-              OwnDirection(
-                text: title,
-                child: InkText.label(
-                  title,
-                  color: theme.inkPrimary,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+            const SizedBox(width: 6),
+            bistreColumn(
+              [
+                OwnDirection(
+                  text: title,
+                  child: InkText.label(
+                    title,
+                    color: theme.inkPrimary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-              bistreRow(
-                [
-                  InkText.caption(
-                    source.host,
-                    color: theme.inkMuted,
-                    singleLine: true,
-                    textDirection: TextDirection.ltr,
-                  ).flexible,
-                  if (turnNumber != null)
+                bistreRow(
+                  [
                     InkText.caption(
-                      l10n.t(L10nKey.chatSourcesTurnLabel, {
-                        'turn': turnNumber,
-                      }),
+                      source.host,
                       color: theme.inkMuted,
-                      tabularFigures: true,
                       singleLine: true,
-                    ),
-                ],
-                spacing: 6,
-                max: true,
-              ),
-              if (cited != null && cited.isNotEmpty)
-                BistreSpacing.only(t: 5).pad(
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: BorderDirectional(
-                        start: BorderSide(
-                          color: theme.reducedEffects
-                              ? theme.borderControl
-                              : theme.borderHairline,
-                          width: 1.5,
+                      textDirection: TextDirection.ltr,
+                    ).flexible,
+                    if (turnNumber != null)
+                      StudioLtrMetricText(
+                        l10n.t(L10nKey.chatSourcesTurnLabel, {
+                          'turn': turnNumber,
+                        }),
+                        color: theme.inkMuted,
+                      ),
+                  ],
+                  spacing: 6,
+                  max: true,
+                ),
+                if (cited != null && cited.isNotEmpty)
+                  BistreSpacing.only(t: 5).pad(
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: BorderDirectional(
+                          start: BorderSide(
+                            color: theme.reducedEffects
+                                ? theme.borderControl
+                                : theme.borderHairline,
+                            width: kStudioRubricWidth,
+                          ),
+                        ),
+                      ),
+                      child: BistreSpacing.only(s: 8).pad(
+                        InkText.compact(
+                          cited,
+                          color: theme.inkSecondary,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ),
-                    child: BistreSpacing.only(s: 8).pad(
-                      InkText.compact(
-                        cited,
-                        color: theme.inkSecondary,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
                   ),
-                ),
-            ],
-            spacing: 2,
-            start: true,
-          ).exp,
-          bistreRow([
-            actionBtn(BistreUiIcon.globe, L10nKey.chatSourceOpen, onOpenLink),
-            actionBtn(
-              BistreUiIcon.copy,
-              L10nKey.chatSourcesCopyUrl,
-              onCopyLink,
-            ),
-          ]),
-        ],
-        max: true,
-        crossAxisAlignment: CrossAxisAlignment.start,
-      ),
-    ),
+              ],
+              spacing: 2,
+              start: true,
+            ).exp,
+            quietDesktopActions
+                ? RestAccessibleActions(
+                    visible: showQuiet,
+                    collapseWhenHidden: false,
+                    reduceMotionOverride: reduceMotionOverride,
+                    child: actions,
+                  )
+                : actions,
+          ],
+          max: true,
+          crossAxisAlignment: CrossAxisAlignment.start,
+        ),
+      );
+    },
   );
 }

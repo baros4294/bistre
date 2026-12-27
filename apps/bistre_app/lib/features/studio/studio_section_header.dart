@@ -5,6 +5,7 @@ import '../../design/motion/disclosure_reveal.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
+import 'studio_telemetry_widgets.dart';
 
 /// Editorial section heading with trailing tabular-figures count for Studio overview groups.
 Widget studioSectionHeader(
@@ -22,19 +23,8 @@ Widget studioSectionHeader(
       singleLine: true,
     ).exp,
     if (trailingMeta != null && trailingMeta.isNotEmpty)
-      InkText.caption(
-        trailingMeta,
-        color: theme.inkMuted,
-        tabularFigures: true,
-        singleLine: true,
-      ),
-    if (count > 0)
-      InkText.caption(
-        '$count',
-        color: theme.inkMuted,
-        tabularFigures: true,
-        singleLine: true,
-      ),
+      StudioLtrMetricText(trailingMeta, color: theme.inkMuted),
+    if (count > 0) StudioLtrMetricText('$count', color: theme.inkMuted),
   ],
   spacing: 8,
   max: true,
@@ -46,24 +36,28 @@ Widget buildCollapsibleStudioSection(
   required String title,
   int? count,
   String? trailingMeta,
+  Widget? trailingAction,
   required bool open,
   required VoidCallback onToggle,
   required Widget child,
   bool reduceMotionOverride = false,
 }) => bistreColumn([
-  PressableArea(
-    expanded: open,
-    borderRadius: BorderRadius.zero,
-    onPressed: onToggle,
-    child: _StudioCollapsibleHeader(
-      theme: theme,
-      title: title,
-      count: count,
-      trailingMeta: trailingMeta,
-      open: open,
-      reduceMotionOverride: reduceMotionOverride,
-    ),
-  ),
+  bistreRow([
+    PressableArea(
+      expanded: open,
+      borderRadius: BorderRadius.zero,
+      onPressed: onToggle,
+      child: _StudioCollapsibleHeader(
+        theme: theme,
+        title: title,
+        count: count,
+        trailingMeta: trailingMeta,
+        open: open,
+        reduceMotionOverride: reduceMotionOverride,
+      ),
+    ).exp,
+    if (trailingAction != null) BistreSpacing.only(e: 10).pad(trailingAction),
+  ], max: true),
   DisclosureReveal(
     open: open,
     reduceMotionOverride: reduceMotionOverride,
@@ -126,18 +120,11 @@ class _StudioCollapsibleHeaderState extends State<_StudioCollapsibleHeader> {
                 singleLine: true,
               ).exp,
               if (meta != null && meta.isNotEmpty)
-                InkText.caption(
-                  meta,
-                  color: theme.inkMuted,
-                  tabularFigures: true,
-                  singleLine: true,
-                ),
+                StudioLtrMetricText(meta, color: theme.inkMuted),
               if (count != null && count > 0)
-                InkText.caption(
+                StudioLtrMetricText(
                   '$count',
                   color: widget.open ? theme.inkSecondary : theme.inkMuted,
-                  tabularFigures: true,
-                  singleLine: true,
                 ),
             ],
             spacing: 8,

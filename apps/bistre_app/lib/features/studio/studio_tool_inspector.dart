@@ -14,7 +14,7 @@ import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../chat/timeline/tool_timeline_view.dart';
-import 'studio_run_card.dart' show formatStudioDurationMs;
+import 'studio_telemetry_widgets.dart';
 
 /// Hairline-separated Tool & MCP Call inspector for the Studio Workbench.
 ///
@@ -120,21 +120,19 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
             if (isMcp)
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 56),
-                child: InkText.caption(
+                child: StudioLtrMetricText(
                   'MCP',
                   color: theme.accentBrass,
                   fontWeight: FontWeight.w500,
-                  singleLine: true,
                 ),
               ),
             if (duration.isNotEmpty)
               ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 72),
-                child: InkText.caption(
+                constraints: const BoxConstraints(minWidth: 44, maxWidth: 72),
+                child: StudioLtrMetricText(
                   duration,
                   color: theme.inkMuted,
-                  tabularFigures: true,
-                  singleLine: true,
+                  textAlign: TextAlign.end,
                 ),
               ),
             if (hasPayload)
@@ -162,6 +160,15 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
       start: true,
     );
 
+    final rubricWrapped = StudioRubricRow(
+      rubricColor: statusColor.withValues(
+        alpha: theme.reducedEffects ? 0.90 : 0.68,
+      ),
+      rubricInset: 6.0,
+      padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
+      child: rowContent,
+    );
+
     final header = hasPayload
         ? BistreInteractive(
             key: ValueKey<String>('studio_tool_call_${entry.id}'),
@@ -172,11 +179,10 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
             builder: (_, hovered, _) => bistrePanel(
               hovered ? theme.hoverTint : null,
               radius: BistreRadius.control,
-              padding: BistreSpacing.xy(4, 8),
-              child: rowContent,
+              child: rubricWrapped,
             ),
           )
-        : BistreSpacing.xy(4, 8).pad(rowContent);
+        : rubricWrapped;
 
     if (!hasPayload) return header;
     return bistreColumn([
@@ -263,8 +269,8 @@ Widget _architecturalCodeSlab(
         start: BorderSide(
           color: theme.reducedEffects
               ? theme.borderControl
-              : ruleColor.withValues(alpha: 0.55),
-          width: 2,
+              : ruleColor.withValues(alpha: 0.65),
+          width: kStudioRubricWidth,
         ),
         top: BorderSide(color: hairline),
         bottom: BorderSide(color: hairline),

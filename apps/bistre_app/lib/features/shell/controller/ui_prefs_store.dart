@@ -44,6 +44,7 @@ class UiPrefsStore extends ChangeNotifier {
   String studioFilesFilter = 'all';
   int studioFilesRevealVersion = 0;
   SidebarTab sidebarTab = SidebarTab.chat;
+  SidebarThreadScope sidebarThreadScope = SidebarThreadScope.active;
   final ValueNotifier<String> sidebarFilterQuery = ValueNotifier<String>('');
 
   bool searchPanelOpen = false, globalSearchOpen = false, settingsOpen = false;

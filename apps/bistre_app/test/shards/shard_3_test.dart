@@ -33,9 +33,10 @@ import '../shell/shell_mobile_nav_test.dart' as s09;
 import '../shell/shell_settings_chat_nav_test.dart' as s15;
 import '../studio/studio_subagents_editorial_test.dart' as s20;
 import '../studio/wave33_studio_workbench_test.dart' as s24;
+import '../studio/wave58_studio_comparison_telemetry_test.dart' as s36;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (35 suites, lightweight warmup first).
+/// Balanced Flutter test shard 3 (36 suites, lightweight warmup first).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_selection_copy_test.dart', s01.main),
   ShardSuite('markdown/markdown_parser_scaling_test.dart', s02.main),
@@ -75,6 +76,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ),
   ShardSuite('design/wave51_errors_offline_empty_skeleton_test.dart', s34.main),
   ShardSuite('design/wave55_presets_hc_bidi_audit_test.dart', s35.main),
+  ShardSuite('studio/wave58_studio_comparison_telemetry_test.dart', s36.main),
 ];
 
 void main() => runShard(shard3Suites);
