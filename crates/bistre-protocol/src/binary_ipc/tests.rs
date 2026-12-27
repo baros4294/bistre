@@ -86,8 +86,11 @@ fn rpc_request_and_response_variants_roundtrip() -> Result<(), Box<dyn std::erro
         .collect();
     assert_eq!(roundtripped, sample_nodes);
     assert_eq!(
-        decoded_nodes.into_payload_json()?,
-        serde_json::to_string(&super::decode_projected_nodes(&nodes_bytes)?)?
+        decoded_nodes
+            .into_payload_json()
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("rpc_bin_required".to_owned())
     );
 
     let mut threads_bytes = Vec::new();
@@ -111,14 +114,18 @@ fn rpc_request_and_response_variants_roundtrip() -> Result<(), Box<dyn std::erro
     }];
     encode_thread_summaries(&sample_threads, &mut threads_bytes)?;
     let bin_threads =
-        DaemonRpcResponse::ok_binary(44, BinaryRpcPayload::ThreadsBytes(threads_bytes));
+        DaemonRpcResponse::ok_binary(44, BinaryRpcPayload::ThreadsBytes(threads_bytes.clone()));
     wire.clear();
     bin_threads.encode_binary(&mut wire)?;
     let decoded_threads = DaemonRpcResponse::decode_binary(&wire)?;
     assert_eq!(decoded_threads, bin_threads);
+    assert_eq!(decode_thread_summaries(&threads_bytes)?, sample_threads);
     assert_eq!(
-        decoded_threads.into_payload_json()?,
-        serde_json::to_string(&sample_threads)?
+        decoded_threads
+            .into_payload_json()
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("rpc_bin_required".to_owned())
     );
 
     let mut outline_bytes = Vec::new();
@@ -130,15 +137,21 @@ fn rpc_request_and_response_variants_roundtrip() -> Result<(), Box<dyn std::erro
         created_at_ms: 10,
     }];
     encode_tree_outline(&sample_outline, &mut outline_bytes)?;
-    let bin_outline =
-        DaemonRpcResponse::ok_binary(45, BinaryRpcPayload::TreeOutlineBytes(outline_bytes));
+    let bin_outline = DaemonRpcResponse::ok_binary(
+        45,
+        BinaryRpcPayload::TreeOutlineBytes(outline_bytes.clone()),
+    );
     wire.clear();
     bin_outline.encode_binary(&mut wire)?;
     let decoded_outline = DaemonRpcResponse::decode_binary(&wire)?;
     assert_eq!(decoded_outline, bin_outline);
+    assert_eq!(decode_tree_outline(&outline_bytes)?, sample_outline);
     assert_eq!(
-        decoded_outline.into_payload_json()?,
-        serde_json::to_string(&sample_outline)?
+        decoded_outline
+            .into_payload_json()
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("rpc_bin_required".to_owned())
     );
     Ok(())
 }
@@ -392,19 +405,19 @@ fn projection_binary_rpc_payloads_roundtrip_and_convert_to_json()
 
     let cases = [
         (
-            BinaryRpcPayload::RenderProjectionBytes(render_bytes),
+            BinaryRpcPayload::RenderProjectionBytes(render_bytes.clone()),
             expected_render_json,
         ),
         (
-            BinaryRpcPayload::UnfoldBranchBytes(unfold_bytes),
+            BinaryRpcPayload::UnfoldBranchBytes(unfold_bytes.clone()),
             expected_unfold_json,
         ),
         (
-            BinaryRpcPayload::SettingsProjectionBytes(settings_bytes),
+            BinaryRpcPayload::SettingsProjectionBytes(settings_bytes.clone()),
             serde_json::to_string(&settings_proj)?,
         ),
         (
-            BinaryRpcPayload::SettingMutationResultBytes(mutation_bytes),
+            BinaryRpcPayload::SettingMutationResultBytes(mutation_bytes.clone()),
             serde_json::to_string(&mutation_res)?,
         ),
     ];
@@ -416,7 +429,30 @@ fn projection_binary_rpc_payloads_roundtrip_and_convert_to_json()
         resp.encode_binary(&mut wire)?;
         let decoded = DaemonRpcResponse::decode_binary(&wire)?;
         assert_eq!(decoded, resp);
-        assert_eq!(decoded.into_payload_json()?, expected_json);
+        assert_eq!(
+            decoded
+                .clone()
+                .into_payload_json()
+                .err()
+                .and_then(|e| e.detail_code),
+            Some("rpc_bin_required".to_owned())
+        );
+        let decoded_json = match decoded.binary_payload {
+            Some(BinaryRpcPayload::RenderProjectionBytes(b)) => {
+                serde_json::to_string(&crate::decode_render_projection(&b)?)?
+            }
+            Some(BinaryRpcPayload::UnfoldBranchBytes(b)) => {
+                serde_json::to_string(&crate::decode_unfold_branch_response(&b)?)?
+            }
+            Some(BinaryRpcPayload::SettingsProjectionBytes(b)) => {
+                serde_json::to_string(&crate::decode_settings_projection(&b)?)?
+            }
+            Some(BinaryRpcPayload::SettingMutationResultBytes(b)) => {
+                serde_json::to_string(&crate::decode_setting_mutation_result(&b)?)?
+            }
+            _ => return Err("unexpected binary payload variant".into()),
+        };
+        assert_eq!(decoded_json, expected_json);
 
         let mut trailing = wire.clone();
         trailing.push(0xFF);

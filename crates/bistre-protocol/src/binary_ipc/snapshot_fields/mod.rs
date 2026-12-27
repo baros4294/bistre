@@ -2,6 +2,7 @@
 //! `boot_snapshot` and `load_thread_snapshot`, split into primitives/enum tags,
 //! workspace records, and thread records.
 
+mod agent_run;
 mod thread_records;
 mod workspace_records;
 
@@ -12,6 +13,14 @@ use crate::{
 
 use super::{BinReader, BinWriter, decode_err};
 
+pub use agent_run::{
+    AGENT_RUN_PARTIAL_TEXT_MAX_CHARS, AGENT_RUN_PARTIAL_THINKING_MAX_CHARS, clip_chars,
+    truncate_chars_in_place,
+};
+pub(crate) use agent_run::{
+    read_projected_agent_run, read_projected_agent_runs, write_projected_agent_run,
+    write_projected_agent_runs,
+};
 pub use thread_records::write_background_task;
 pub use workspace_records::ProjectedProviderProfile;
 pub(crate) use workspace_records::{

@@ -268,19 +268,27 @@ fn any_mains_online<S: AsRef<str>>(mains_online: impl IntoIterator<Item = S>) ->
 }
 
 #[cfg(target_os = "linux")]
+const MAX_SYSFS_ATTR_BYTES: usize = 256;
+
+#[cfg(target_os = "linux")]
 fn probe_sysfs_ac_power() -> bool {
     let Ok(entries) = std::fs::read_dir("/sys/class/power_supply") else {
         return true;
     };
     any_mains_online(entries.flatten().filter_map(|e| {
         let p = e.path();
-        std::fs::read_to_string(p.join("type"))
+        bistre_protocol::read_bounded_to_string(&p.join("type"), MAX_SYSFS_ATTR_BYTES)
             .is_ok_and(|k| k.trim().eq_ignore_ascii_case("Mains"))
-            .then(|| match std::fs::read_to_string(p.join("online")) {
-                Ok(v) => v,
-                Err(err) => {
-                    tracing::trace!(error = %err, "sysfs online unreadable");
-                    String::new()
+            .then(|| {
+                match bistre_protocol::read_bounded_to_string(
+                    &p.join("online"),
+                    MAX_SYSFS_ATTR_BYTES,
+                ) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        tracing::trace!(error = %err, "sysfs online unreadable");
+                        String::new()
+                    }
                 }
             })
     }))

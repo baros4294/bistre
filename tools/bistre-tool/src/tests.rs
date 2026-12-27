@@ -4315,3 +4315,49 @@ fn slop_checks_catches_narration_comments_parrot_docstrings_and_compat_shims() {
     );
     assert!(good.is_empty(), "unexpected findings: {good:?}");
 }
+
+#[test]
+fn catches_unbounded_fs_reads_in_prod_and_allows_bounded_or_tests() {
+    let bad = r"
+use std::fs::{read as raw_read, read_to_string};
+
+pub fn load_files(p: &std::path::Path) {
+    let _a = std::fs::read(p);
+    let _b = std::fs::read_to_string(p);
+    let _c = fs::read(p);
+    let _d = fs::read_to_string(p);
+    let _e = tokio::fs::read(p);
+    let _f = raw_read(p);
+}
+";
+    let findings = lint_one("crates/bistre-core/src/loader.rs", bad);
+    let hits: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "no-unbounded-fs-read")
+        .collect();
+    assert_eq!(hits.len(), 7, "expected 2 use + 5 call hits, got: {hits:?}");
+
+    let good = r#"
+use std::io::Read as _;
+
+pub fn load_bounded(p: &std::path::Path) -> std::io::Result<String> {
+    let _raw = bistre_protocol::read_bounded_bytes(p, 1024)?;
+    let _file = std::fs::File::open(p)?.take(64);
+    bistre_protocol::read_bounded_to_string(p, 1024)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn test_reads_are_allowed() {
+        let _a = std::fs::read("fixture.bin");
+        let _b = std::fs::read_to_string("fixture.txt");
+    }
+}
+"#;
+    let ok = lint_one("crates/bistre-core/src/bounded.rs", good);
+    assert!(
+        !ok.iter().any(|f| f.rule == "no-unbounded-fs-read"),
+        "unexpected no-unbounded-fs-read findings: {ok:?}"
+    );
+}

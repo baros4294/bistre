@@ -59,7 +59,7 @@ mixin FrbHarnessRpcMixin {
     String? threadId,
     bool onlyActive = false,
     int limit = 50,
-  }) => frbRpcList('list_agent_runs', EngineAgentRun.fromJson, [
+  }) => frbRpcBin('list_agent_runs', decodeAgentRunsBin, [
     threadId,
     onlyActive,
     limit,
@@ -84,7 +84,7 @@ mixin FrbHarnessRpcMixin {
   Future<EngineAgentRun> resolveIndeterminateRun({
     required String runId,
     required bool confirmCompleted,
-  }) => frbRpcObj('resolve_indeterminate_run', EngineAgentRun.fromJson, [
+  }) => frbRpcBin('resolve_indeterminate_run', decodeAgentRunBin, [
     runId,
     confirmCompleted,
   ]);
