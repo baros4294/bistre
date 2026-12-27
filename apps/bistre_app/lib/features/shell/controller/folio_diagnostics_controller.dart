@@ -22,7 +22,6 @@ class FolioDiagnosticsController {
   void setPendingCrashReport(String? report) {
     final clean = report?.trim();
     _ses.pendingCrashReport = clean == null || clean.isEmpty ? null : clean;
-    _folio.shellState.setCrashReport(_ses.pendingCrashReport);
     _folio.notify(StoreMask.session);
   }
 
@@ -114,26 +113,9 @@ class FolioDiagnosticsController {
         );
     fetch('model_info', _gw.lookupModelCatalogInfo(pid, model), (v) {
       _cat.modelInfo = v;
-      _folio.shellState.setModelCapabilities(
-        providerId: pid,
-        modelId: model,
-        contextLimit: _cat.contextLimit,
-        supportsVision: v?.readsImages ?? false,
-        supportsTools: v?.writesText ?? true,
-        supportsThinking: v?.reasoning ?? false,
-      );
     });
     fetch('context_limit', _gw.modelContextTokens(pid, model), (v) {
       _cat.contextLimit = v;
-      final info = _cat.modelInfo;
-      _folio.shellState.setModelCapabilities(
-        providerId: pid,
-        modelId: model,
-        contextLimit: v,
-        supportsVision: info?.readsImages ?? false,
-        supportsTools: info?.writesText ?? true,
-        supportsThinking: info?.reasoning ?? false,
-      );
     });
   }
 
@@ -205,10 +187,6 @@ mixin FolioDiagnosticsFacade on FolioControllerBase {
   List<EngineProject> get projects => catalog.projects;
 
   int get backgroundStreamingCount {
-    if (isNativeShellHydrated) {
-      ensureShellStateSynced();
-      return shellState.current.banner.backgroundStreamingCount;
-    }
     final activeId = activeThread?.id;
     final ids = <String>{
       for (final r in session.agentRuns)
@@ -222,19 +200,9 @@ mixin FolioDiagnosticsFacade on FolioControllerBase {
     return ids.length;
   }
 
-  bool get hasAnyActiveRun {
-    if (isNativeShellHydrated) {
-      ensureShellStateSynced();
-      return shellState.current.banner.hasAnyActiveRun;
-    }
-    return activeRunCount > 0;
-  }
+  bool get hasAnyActiveRun => activeRunCount > 0;
 
   int get activeRunCount {
-    if (isNativeShellHydrated) {
-      ensureShellStateSynced();
-      return shellState.current.banner.activeRunCount;
-    }
     var count = 0;
     for (final r in session.agentRuns) {
       if (r.isActive) count++;

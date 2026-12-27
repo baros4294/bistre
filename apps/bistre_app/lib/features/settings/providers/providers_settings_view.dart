@@ -12,6 +12,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
+import '../../shell/chrome/model_picker_metadata.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_editorial_surface.dart';
 import '../shell/settings_helpers.dart';
@@ -507,7 +508,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     final filteredModels = fuzzyFilter<EngineProviderModel>(
       loadedModels,
       _modelFilter,
-      (m) => [m.displayName, m.id],
+      (m) => [m.displayName, m.id, ...capabilitySearchTokens(m.catalog)],
     );
 
     return bistreColumn([
@@ -733,6 +734,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
           buildProviderModelConfigRow(
             l10n,
             providerId: p.id,
+            isLocal: p.isLocal,
             loadingModels: loadingModels,
             loadedModels: loadedModels,
             filteredModels: filteredModels,

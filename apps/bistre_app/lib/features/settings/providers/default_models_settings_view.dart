@@ -228,7 +228,6 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           stackedGap: BistreSpacing.s24,
           start: BistreSettingsSection(
             title: t(L10nKey.settingsDefaultModelsGlobalHeading),
-            subtitle: t(L10nKey.settingsDefaultModelsGlobalHint),
             children: [
               BistreSettingRow(
                 anchorKey: 'providers.default_provider',
@@ -271,7 +270,6 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
               BistreSettingRow(
                 anchorKey: 'providers.disabled_thinking_levels',
                 label: t(L10nKey.settingsDefaultModelsThinkingLevelsHeading),
-                description: t(L10nKey.settingsDefaultModelsThinkingLevelsHint),
                 bottom: ThinkingLevelsChecklist(controller: ctrl),
               ),
             ],
@@ -395,7 +393,6 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
           end: optionalSlotSection(
             anchorKey: 'providers.stt',
             titleKey: L10nKey.settingsDefaultModelsSttHeading,
-            subtitleKey: L10nKey.settingsDefaultModelsSttHint,
             dropdownId: 'default_models_stt_provider_dropdown',
             providerId: dm.sttProviderId,
             slot: _DmSlot.sttModel,

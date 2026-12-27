@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 
 use serde_json::Value;
 
+#[cfg(feature = "desktop-host")]
 const READONLY_SCHEMA_JSON: [&str; 5] = [
     r#"{"name":"glob","description":"Find workspace files matching a glob pattern.","parameters":{"type":"object","properties":{"pattern":{"type":"string"}},"required":["pattern"]}}"#,
     r#"{"name":"grep","description":"Search workspace text files with regex.","parameters":{"type":"object","properties":{"pattern":{"type":"string"},"subpath":{"type":"string"}},"required":["pattern"]}}"#,
@@ -12,8 +13,20 @@ const READONLY_SCHEMA_JSON: [&str; 5] = [
     r#"{"name":"web_search","description":"Search the public web and return ranked results.","parameters":{"type":"object","properties":{"query":{"type":"string"},"max_results":{"type":"integer"}},"required":["query"]}}"#,
 ];
 
+#[cfg(not(feature = "desktop-host"))]
+const READONLY_SCHEMA_JSON: [&str; 2] = [
+    r#"{"name":"web_fetch","description":"Fetch a public HTTP/HTTPS URL as clean Markdown or text.","parameters":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}}"#,
+    r#"{"name":"web_search","description":"Search the public web and return ranked results.","parameters":{"type":"object","properties":{"query":{"type":"string"},"max_results":{"type":"integer"}},"required":["query"]}}"#,
+];
+
+#[cfg(feature = "desktop-host")]
 const WRITE_SCHEMA_JSON: [&str; 2] = [
     r#"{"name":"edit","description":"Replace text in a workspace file (single or batch `edits`) with automatic rewind checkpoint.","parameters":{"type":"object","properties":{"path":{"type":"string"},"target":{"type":"string"},"replacement":{"type":"string"},"replace_all":{"type":"boolean"},"edits":{"type":"array","items":{"type":"object","properties":{"target":{"type":"string"},"replacement":{"type":"string"}},"required":["target","replacement"]}}},"required":["path"]}}"#,
+    r#"{"name":"shell","description":"Run a shell command in the workspace. Pass `timeout_secs` (1-3600) to wait synchronously, or `background: true` for async wakeup.","parameters":{"type":"object","properties":{"command":{"type":"string"},"timeout_secs":{"type":"integer"},"background":{"type":"boolean"},"is_daemon":{"type":"boolean"}},"required":["command"]}}"#,
+];
+
+#[cfg(not(feature = "desktop-host"))]
+const WRITE_SCHEMA_JSON: [&str; 1] = [
     r#"{"name":"shell","description":"Run a shell command in the workspace. Pass `timeout_secs` (1-3600) to wait synchronously, or `background: true` for async wakeup.","parameters":{"type":"object","properties":{"command":{"type":"string"},"timeout_secs":{"type":"integer"},"background":{"type":"boolean"},"is_daemon":{"type":"boolean"}},"required":["command"]}}"#,
 ];
 
@@ -34,6 +47,7 @@ fn build_builtin_schemas(include_write_tools: bool) -> Vec<Value> {
     if include_write_tools {
         tools.extend(WRITE_SCHEMA_JSON.into_iter().map(parse_schema));
     }
+    #[cfg(feature = "desktop-host")]
     tools.extend(crate::fs_tools::schemas(include_write_tools));
     bistre_protocol::sort_by_thin(&mut tools, &mut |a, b| {
         let an = a.get("name").and_then(Value::as_str).unwrap_or("");

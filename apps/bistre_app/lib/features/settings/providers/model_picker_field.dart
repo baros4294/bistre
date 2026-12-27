@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -17,8 +19,8 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../shell/chrome/model_picker_metadata.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_rows.dart';
 
 /// The model field: one combobox. Focusing or clicking it opens the provider's models
 /// anchored via [PopoverPlacement] (flipping upward above the keyboard or bottom edge)
@@ -332,10 +334,16 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     return ListenableBuilder(
       listenable: Listenable.merge(<Listenable>[ctrl, widget.textController]),
       builder: (context, _) {
+        final totalCount = ctrl.modelsForProvider(pid).length;
         final matches = _matches();
         final loading = ctrl.loadingModelsProviderId == pid;
         final current = widget.textController.text.trim();
-        final estRowH = 34.0 * textScaleOf(context);
+        final filtered =
+            widget.textController.text != _openedWith && current.isNotEmpty;
+        final isLocal =
+            ctrl.providers.where((p) => p.id == pid).firstOrNull?.isLocal ??
+            false;
+        final estRowH = 42.0 * textScaleOf(context);
         final listH = math.min(
           maxListH,
           math.max(estRowH, matches.length * estRowH),
@@ -380,32 +388,43 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                         boxShadow: theme.floatingShadow,
                         child: bistreColumn([
                           BistreListboxLiveAnnouncement(announcement: activeId),
-                          bistreRow([
-                            InkText.caption(
-                              l10n.t(
-                                loading
-                                    ? L10nKey.providerActionLoadingModels
-                                    : L10nKey.providerFieldModel,
+                          bistreRow(
+                            [
+                              InkText.caption(
+                                l10n.t(
+                                  loading
+                                      ? L10nKey.providerActionLoadingModels
+                                      : L10nKey.providerFieldModel,
+                                ),
+                                color: theme.inkMuted,
+                              ).exp,
+                              if (totalCount > 0)
+                                buildMatchCountReadout(
+                                  theme,
+                                  matched: matches.length,
+                                  total: totalCount,
+                                  filtered: filtered,
+                                ),
+                              EngravedButton(
+                                label: l10n.t(L10nKey.providerActionLoadModels),
+                                compact: true,
+                                onPressed: (loading || pid.isEmpty)
+                                    ? null
+                                    : () => unawaited(
+                                        ctrl.fetchModelsForProvider(pid),
+                                      ),
                               ),
-                              color: theme.inkMuted,
-                            ).exp,
-                            EngravedButton(
-                              label: l10n.t(L10nKey.providerActionLoadModels),
-                              compact: true,
-                              onPressed: (loading || pid.isEmpty)
-                                  ? null
-                                  : () => unawaited(
-                                      ctrl.fetchModelsForProvider(pid),
-                                    ),
-                            ),
-                            const SizedBox(width: 4),
-                            bistreCloseButton(
-                              l10n.t(L10nKey.shellClose),
-                              () => _close(restoreFocus: true),
-                              size: 12,
-                            ),
-                          ], max: true),
+                              bistreCloseButton(
+                                l10n.t(L10nKey.shellClose),
+                                () => _close(restoreFocus: true),
+                                size: 12,
+                              ),
+                            ],
+                            spacing: 6,
+                            max: true,
+                          ),
                           const SizedBox(height: 6),
+                          const FolioDivider(),
                           if (matches.isEmpty)
                             BistreLiveStatus.text(
                               l10n.t(
@@ -423,19 +442,20 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
                               child: ExcludeFocus(
                                 child: ScrollEdgeFade(
                                   fadeColor: theme.bgElevated,
-                                  child: ListView.builder(
+                                  child: ListView.separated(
                                     controller: _listScroll,
+                                    padding: EdgeInsetsDirectional.zero,
                                     itemCount: matches.length,
-                                    itemBuilder: (ctx, i) =>
-                                        buildSettingsOptionTile(
-                                          ctx,
-                                          label: matches[i].id,
-                                          selected: current == matches[i].id,
-                                          highlighted: i == _highlight,
-                                          compact: true,
-                                          minHeight: 28,
-                                          onTap: () => _commit(matches[i].id),
-                                        ),
+                                    separatorBuilder: (_, _) =>
+                                        const FolioDivider(),
+                                    itemBuilder: (ctx, i) => _buildModelRow(
+                                      theme,
+                                      l10n,
+                                      matches[i],
+                                      selected: current == matches[i].id,
+                                      highlighted: i == _highlight,
+                                      isLocal: isLocal,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -454,11 +474,70 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
       },
     );
   }
+
+  Widget _buildModelRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    EngineProviderModel model, {
+    required bool selected,
+    required bool highlighted,
+    required bool isLocal,
+  }) {
+    final indicators = buildModelCapabilityIndicators(
+      theme,
+      l10n,
+      model.catalog,
+    );
+    final ledger = buildModelLedgerColumns(
+      theme,
+      catalog: model.catalog,
+      isLocal: isLocal,
+      compact: true,
+    );
+    return BistreInteractive(
+      semanticsLabel: model.id,
+      selected: selected,
+      onTap: () => _commit(model.id),
+      builder: (context, hovered, focused) => EaseDecoration(
+        decoration: editorialActiveRailDecoration(
+          theme,
+          selected: selected,
+          hovered: hovered,
+          highlighted: highlighted || focused,
+        ),
+        child: Padding(
+          padding: BistreSpacing.only(s: 10, e: 8, t: 6, b: 6),
+          child: bistreRow(
+            [
+              bistreColumn([
+                InkText.compact(
+                  model.id,
+                  color: selected ? theme.accentBrass : theme.inkPrimary,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  singleLine: true,
+                ),
+                if (indicators.isNotEmpty)
+                  Padding(
+                    padding: BistreSpacing.only(t: 2),
+                    child: bistreWrap(indicators, spacing: 6, runSpacing: 2),
+                  ),
+              ]).exp,
+              if (ledger != null && textScaleOf(context) < 1.5) ledger,
+              if (selected)
+                const BistreIcon.accent(BistreUiIcon.check, size: 13),
+            ],
+            spacing: 8,
+            max: true,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
-/// The models the picker lists: every visible model, or those matching [query] by id
-/// or name. No cap: the list is built lazily, so a provider with hundreds of models shows
-/// them all.
+/// The models the picker lists: every visible model, or those matching [query] by id,
+/// name, or capability tokens. No cap: the list is built lazily, so a provider with
+/// hundreds of models shows them all.
 List<EngineProviderModel> modelPickerMatches(
   List<EngineProviderModel> models,
   Set<String> hidden,
@@ -471,6 +550,6 @@ List<EngineProviderModel> modelPickerMatches(
   return fuzzyFilter<EngineProviderModel>(
     visible,
     query,
-    (m) => [m.displayName, m.id],
+    (m) => <String>[m.displayName, m.id, ...capabilitySearchTokens(m.catalog)],
   );
 }

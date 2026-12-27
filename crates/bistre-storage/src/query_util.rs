@@ -56,12 +56,36 @@ pub(crate) fn clean_opt_string(opt: Option<String>) -> Option<String> {
     opt.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static CAPTURED_SQL: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn record_sql_for_test(sql: &str) {
+    CAPTURED_SQL.with(|cell| {
+        if let Some(log) = cell.borrow_mut().as_mut() {
+            log.push(sql.to_owned());
+        }
+    });
+}
+
+#[cfg(test)]
+pub(crate) fn capture_sql_queries<R>(f: impl FnOnce() -> R) -> (R, Vec<String>) {
+    CAPTURED_SQL.with(|cell| *cell.borrow_mut() = Some(Vec::new()));
+    let result = f();
+    let captured = CAPTURED_SQL.with(|cell| cell.borrow_mut().take().unwrap_or_default());
+    (result, captured)
+}
+
 pub(crate) fn query_all<T, P: rusqlite::Params>(
     conn: &Connection,
     sql: &str,
     p: P,
     f: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
 ) -> BistreResult<Vec<T>> {
+    #[cfg(test)]
+    record_sql_for_test(sql);
     conn.prepare_cached(sql)
         .map_err(map_sqlite_err)?
         .query_map(p, f)
@@ -80,6 +104,8 @@ pub(crate) fn query_opt<
     p: P,
     f: F,
 ) -> BistreResult<Option<T>> {
+    #[cfg(test)]
+    record_sql_for_test(sql);
     conn.prepare_cached(sql)
         .map_err(map_sqlite_err)?
         .query_row(p, f)
@@ -97,6 +123,8 @@ pub(crate) fn query_one<
     p: P,
     f: F,
 ) -> BistreResult<T> {
+    #[cfg(test)]
+    record_sql_for_test(sql);
     conn.prepare_cached(sql)
         .map_err(map_sqlite_err)?
         .query_row(p, f)

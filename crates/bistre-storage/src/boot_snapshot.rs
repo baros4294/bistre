@@ -11,7 +11,6 @@ use bistre_protocol::{
 };
 use rusqlite::Connection;
 
-use crate::bg_tasks::list_background_tasks_on;
 use crate::catalog_repo::{list_assistants_on, list_providers_on};
 use crate::durability::{
     consume_clean_shutdown_sentinel, enable_fts5_secure_delete, harden_sqlite_sidecars,
@@ -19,19 +18,12 @@ use crate::durability::{
 };
 use crate::node_lookup::{SnapshotConn, align_turn_boundary_on, load_active_branch_folds_on};
 use crate::schema::{ensure_default_assistant_if_empty, seed_builtin_providers_once};
-use crate::steering_repo::pending_steering_on;
-use crate::thread_queries::{
-    list_checkpoints_metadata_on, list_nodes_window_on, list_pinned_nodes_by_ids_on,
-    list_threads_page_on,
-};
+use crate::thread_queries::{list_nodes_window_on, list_threads_page_on};
 use crate::thread_repo::thread_history_rev_on;
 use crate::thread_snapshot::load_thread_kv_extras_on;
-use crate::todo_repo::list_todos_for_branch_on;
 use crate::wallet_repo::thread_spend_micros_on;
 use crate::{KV_APP_SETTINGS_KEY, StorageHandle, StorageHealth};
 
-const DEFAULT_BOOT_CHECKPOINT_LIMIT: u32 = 50;
-const DEFAULT_BOOT_BG_TASK_LIMIT: usize = 50;
 const KV_DEFAULT_MODELS_KEY: &str = "settings.default_models";
 
 pub(crate) fn boot_card_flags_from_ui_prefs(ui_prefs: &UiPrefsRecord) -> (bool, bool) {
@@ -65,9 +57,6 @@ fn hydrate_boot_active_thread(
         snap.active_thread_spend_micros = Some(thread_spend_micros_on(&conn, tid)?.as_micros());
     }
     snap.active_history_rev = thread_history_rev_on(&conn, tid)?;
-    snap.active_pending_steering = pending_steering_on(&conn, tid, None)?;
-    snap.active_checkpoints =
-        list_checkpoints_metadata_on(&conn, tid, DEFAULT_BOOT_CHECKPOINT_LIMIT)?;
     snap.active_draft = load_draft_on(&conn, tid)?.map(|d| d.text);
     let kv = load_thread_kv_extras_on(&conn, tid)?;
     let excluded = decode_boot_excluded_ids(kv.excluded_json.as_deref());
@@ -99,12 +88,7 @@ fn hydrate_boot_active_thread(
         has_earlier,
     };
     snap.active_render_projection = Some(project_thread_render_rows(&input));
-    let branch_head = nodes.last().map(|n| n.id.as_str());
-    snap.active_pinned_nodes = list_pinned_nodes_by_ids_on(&conn, tid, &kv.pinned_node_ids)?;
-    snap.active_todos = list_todos_for_branch_on(&conn, tid, branch_head)?;
     drop(nodes);
-    snap.active_background_tasks =
-        list_background_tasks_on(&conn, Some(tid), DEFAULT_BOOT_BG_TASK_LIMIT)?;
     snap.active_context_start_pin = kv.context_start_pin;
     snap.active_pinned_node_ids = kv.pinned_node_ids;
     snap.active_reply_prefill = kv.reply_prefill;
@@ -158,20 +142,23 @@ fn load_boot_kv_meta_on(
     ))
 }
 
-fn load_boot_snapshot_in_tx(
+pub(crate) fn load_boot_snapshot_in_tx(
     conn: SnapshotConn<'_>,
     node_window_limit: usize,
 ) -> BistreResult<BootSnapshot> {
-    let (sh, latest_cursor) = health_and_cursor_on(&conn)?;
-    let threads = list_threads_page_on(&conn, None, BOOT_THREADS_PAGE_SIZE, 0)?;
+    let (sh, latest_cursor) = boot_health_and_cursor_on(&conn)?;
+    let mut threads = list_threads_page_on(&conn, None, BOOT_THREADS_PAGE_SIZE + 1, 0)?;
+    let has_more_threads = threads.len() > BOOT_THREADS_PAGE_SIZE;
+    threads.truncate(BOOT_THREADS_PAGE_SIZE);
+    let boot_thread_count = u64::try_from(threads.len()).unwrap_or(0) + u64::from(has_more_threads);
     let (ui_prefs, default_models, settings) = load_boot_kv_meta_on(&conn)?;
     let mut snap = BootSnapshot {
         health: AppHealthSnapshot {
             core_version: String::new(),
             schema_version: sh.schema_version,
             wal_mode_active: sh.wal_mode_active,
-            thread_count: sh.thread_count,
-            node_count: sh.node_count,
+            thread_count: boot_thread_count,
+            node_count: 0,
             active_runs: 0,
             status_key: DiagnosticKey::Ok,
             vault_state: bistre_protocol::VaultState::Unlocked,
@@ -208,6 +195,26 @@ fn load_boot_snapshot_in_tx(
         hydrate_boot_active_thread(conn, &mut snap, &tid, node_window_limit)?;
     }
     Ok(snap)
+}
+
+pub(crate) fn boot_health_and_cursor_on(conn: &Connection) -> BistreResult<(StorageHealth, u64)> {
+    const SQL: &str = "SELECT \
+        (SELECT user_version FROM pragma_user_version), \
+        (SELECT journal_mode FROM pragma_journal_mode), \
+        COALESCE((SELECT MAX(cursor) FROM engine_events_log), 0)";
+    let (schema_version, journal_mode, latest_cursor): (u32, String, i64) =
+        crate::query_one(conn, SQL, [], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
+    Ok((
+        StorageHealth {
+            schema_version,
+            wal_mode_active: journal_mode.eq_ignore_ascii_case("wal"),
+            thread_count: 0,
+            node_count: 0,
+        },
+        u64::try_from(latest_cursor).unwrap_or(0),
+    ))
 }
 
 pub(crate) fn health_and_cursor_on(conn: &Connection) -> BistreResult<(StorageHealth, u64)> {

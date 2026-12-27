@@ -178,7 +178,7 @@ fn build_inspected_request(
         || "{}".to_owned(),
         |b| {
             let v = b.to_value();
-            serde_json::to_string_pretty(&v).unwrap_or_else(|_| v.to_string())
+            serde_json::to_string(&v).unwrap_or_else(|_| v.to_string())
         },
     );
     Ok(InspectedRequest {

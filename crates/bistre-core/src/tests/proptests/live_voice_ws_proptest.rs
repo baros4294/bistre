@@ -1,15 +1,14 @@
 //! Deterministic `proptest` suites for RFC 6455 SHA-1 accept calculation, handshake header
 //! validation & size limits, masking, fragmentation, and malformed frame handling.
 
-use std::io::Cursor;
-
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use super::{
-    MAX_WS_HANDSHAKE_HEADER_BYTES, WsFrameDecoder, compute_ws_accept, encode_masked_ws_frame,
-    sha1_digest, validate_ws_handshake_response, ws_handshake,
+    LiveByteReader, LiveByteStream, MAX_WS_HANDSHAKE_HEADER_BYTES, WsFrameDecoder,
+    compute_ws_accept, encode_masked_ws_frame, sha1_digest, validate_ws_handshake_response,
+    ws_handshake,
 };
 
 fn build_raw_frame(fin: bool, opcode: u8, mask: Option<[u8; 4]>, payload: &[u8]) -> Vec<u8> {
@@ -74,7 +73,8 @@ fn sha1_and_rfc6455_vectors_match_specifications() {
 
 #[tokio::test]
 async fn ws_handshake_enforces_header_size_limit_and_eof() {
-    let (mut client, mut server) = tokio::io::duplex(MAX_WS_HANDSHAKE_HEADER_BYTES + 1024);
+    let (client, mut server) = tokio::io::duplex(MAX_WS_HANDSHAKE_HEADER_BYTES + 1024);
+    let mut client = LiveByteStream::from_async_io(client);
     let srv_oversized = crate::task_spawn::spawn_erased(async move {
         let mut req_buf = [0_u8; 512];
         let _n = server.read(&mut req_buf).await;
@@ -90,7 +90,8 @@ async fn ws_handshake_enforces_header_size_limit_and_eof() {
         Some("ws_hdr_too_large")
     );
 
-    let (mut client2, mut server2) = tokio::io::duplex(512);
+    let (client2, mut server2) = tokio::io::duplex(512);
+    let mut client2 = LiveByteStream::from_async_io(client2);
     let srv_eof = crate::task_spawn::spawn_erased(async move {
         let mut req_buf = [0_u8; 512];
         let _n = server2.read(&mut req_buf).await;
@@ -110,7 +111,10 @@ async fn ws_handshake_enforces_header_size_limit_and_eof() {
 async fn decoder_rejects_unexpected_continuation_interleaved_data_and_oversized_frames() {
     let mut dec = WsFrameDecoder::default();
     let cont_frame = build_raw_frame(true, 0x0, None, b"orphan");
-    let err = dec.next_message(&mut Cursor::new(cont_frame)).await.err();
+    let err = dec
+        .next_message(&mut LiveByteReader::from_bytes(cont_frame))
+        .await
+        .err();
     assert_eq!(
         err.and_then(|e| e.detail_code).as_deref(),
         Some("ws_unexpected_continuation")
@@ -119,7 +123,10 @@ async fn decoder_rejects_unexpected_continuation_interleaved_data_and_oversized_
     let mut dec2 = WsFrameDecoder::default();
     let mut interleaved = build_raw_frame(false, 0x1, None, b"part1");
     interleaved.extend_from_slice(&build_raw_frame(true, 0x2, None, b"illegal"));
-    let err2 = dec2.next_message(&mut Cursor::new(interleaved)).await.err();
+    let err2 = dec2
+        .next_message(&mut LiveByteReader::from_bytes(interleaved))
+        .await
+        .err();
     assert_eq!(
         err2.and_then(|e| e.detail_code).as_deref(),
         Some("ws_interleaved_data_frame")
@@ -130,7 +137,10 @@ async fn decoder_rejects_unexpected_continuation_interleaved_data_and_oversized_
     huge_hdr.extend_from_slice(
         &(u64::try_from(crate::voice::MAX_WS_FRAME_BYTES + 1).unwrap_or(u64::MAX)).to_be_bytes(),
     );
-    let err3 = dec3.next_message(&mut Cursor::new(huge_hdr)).await.err();
+    let err3 = dec3
+        .next_message(&mut LiveByteReader::from_bytes(huge_hdr))
+        .await
+        .err();
     assert_eq!(
         err3.and_then(|e| e.detail_code).as_deref(),
         Some("ws_frame_too_large")
@@ -208,7 +218,7 @@ proptest! {
 
         let decoded = rt.block_on(async {
             let mut dec = WsFrameDecoder::default();
-            dec.next_message(&mut Cursor::new(encoded)).await
+            dec.next_message(&mut LiveByteReader::from_bytes(encoded)).await
         }).map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
         prop_assert_eq!(decoded, Some((opcode, full.clone())));
 
@@ -225,9 +235,9 @@ proptest! {
         }
         let messages = rt.block_on(async {
             let mut dec = WsFrameDecoder::default();
-            let mut cursor = Cursor::new(wire);
+            let mut reader = LiveByteReader::from_bytes(wire);
             let mut out = Vec::new();
-            while let Some(msg) = dec.next_message(&mut cursor).await? {
+            while let Some(msg) = dec.next_message(&mut reader).await? {
                 out.push(msg);
             }
             Ok::<_, bistre_protocol::BistreError>(out)
@@ -247,11 +257,11 @@ proptest! {
             .map_err(|e| TestCaseError::fail(e.to_string()))?;
         let outcome = rt.block_on(async {
             let mut dec = WsFrameDecoder::default();
-            let mut cursor = Cursor::new(raw);
+            let mut reader = LiveByteReader::from_bytes(raw);
             let mut steps = 0_usize;
             while steps < 32 {
                 steps += 1;
-                match dec.next_message(&mut cursor).await {
+                match dec.next_message(&mut reader).await {
                     Ok(Some(_)) => {}
                     Ok(None) | Err(_) => break,
                 }

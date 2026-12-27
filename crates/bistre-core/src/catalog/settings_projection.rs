@@ -11,8 +11,8 @@ use crate::{BoxFuture, InProcessEngine};
 macro_rules! with_settings_rpc_table {
     ($callback:ident) => {
         $callback! {
-            Reply Idempotent fn get_settings_projection() -> bistre_protocol::SettingsProjection;
-            Reply Mutating fn apply_setting_mutation(mutation: bistre_protocol::SettingMutation) -> bistre_protocol::SettingMutationResult;
+            Reply Idempotent Bin fn get_settings_projection() -> bistre_protocol::SettingsProjection;
+            Reply Mutating Bin fn apply_setting_mutation(mutation: bistre_protocol::SettingMutation) -> bistre_protocol::SettingMutationResult;
         }
     };
 }
