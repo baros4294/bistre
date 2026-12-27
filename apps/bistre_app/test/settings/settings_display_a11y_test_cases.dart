@@ -49,6 +49,19 @@ void registerSettingsDisplayA11yTests() {
           findsOneWidget,
         );
         await openSettingsTab(t, c, SettingsTab.appearance);
+        final accentDd = find.byKey(
+          const ValueKey('appearance_accent_dropdown'),
+        );
+        await scrollSettingsTo(t, accentDd);
+        await t.tap(accentDd);
+        await t.pumpAndSettle();
+        final customOpt = find.descendant(
+          of: find.byKey(const ValueKey('bistre_dropdown_menu')),
+          matching: find.text(s.t(L10nKey.settingsAppearanceCustomAccentHex)),
+        );
+        await t.ensureVisible(customOpt);
+        await t.tap(customOpt);
+        await t.pumpAndSettle();
 
         final hexInput = _quillWithLabel(
           s.t(L10nKey.settingsAppearanceCustomAccentHex),
@@ -159,6 +172,10 @@ void registerSettingsDisplayA11yTests() {
           const EngineSettingMutation.textValue('theme', 'night'),
           quiet: true,
         );
+        await s.controller.applySettingMutation(
+          const EngineSettingMutation.textValue('accent_preset', 'custom'),
+          quiet: true,
+        );
         await openSettingsTab(t, s.controller, SettingsTab.appearance);
         await t.pumpAndSettle();
 
@@ -187,7 +204,7 @@ void registerSettingsDisplayA11yTests() {
         expect(
           BistreAccentOption.contrastRatio(
             borderColor,
-            BistreThemeData.warmDark.bgElevated,
+            BistreThemeData.warmDark.bgCanvas,
           ),
           greaterThanOrEqualTo(3.0),
         );

@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -323,10 +324,13 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
     }
   }
 
+  int _transitionGen = 0;
+
   @override
   void didUpdateWidget(covariant SettingsMasterDetailPane oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_lastWide || oldWidget.showingDetail == widget.showingDetail) return;
+    _transitionGen++;
     if (widget.showingDetail) {
       _masterReturnFocus = FocusManager.instance.primaryFocus;
       restoreFocusNextFrame(_detailPaneFocus);
@@ -440,11 +444,33 @@ class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
           );
         }
+        final animatedMaster = _transitionGen > 0 && !widget.showingDetail
+            ? FolioFadeSlide(
+                key: ValueKey<int>(_transitionGen),
+                beginOffset: const Offset(-0.04, 0),
+                fade: true,
+                child: master,
+              )
+            : master;
+        final animatedDetail = _transitionGen > 0 && widget.showingDetail
+            ? FolioFadeSlide(
+                key: ValueKey<int>(_transitionGen),
+                beginOffset: const Offset(0.04, 0),
+                fade: true,
+                child: detail,
+              )
+            : detail;
         return Stack(
           fit: StackFit.expand,
           children: [
-            _mutedOffstage(offstage: widget.showingDetail, child: master),
-            _mutedOffstage(offstage: !widget.showingDetail, child: detail),
+            _mutedOffstage(
+              offstage: widget.showingDetail,
+              child: animatedMaster,
+            ),
+            _mutedOffstage(
+              offstage: !widget.showingDetail,
+              child: animatedDetail,
+            ),
           ],
         );
       },

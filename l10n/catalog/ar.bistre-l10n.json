@@ -5867,13 +5867,6 @@
       "max_chars": 120,
       "placeholders": {}
     },
-    "settings.agent.device_hub_hint": {
-      "message": "التحكم بالحاسوب، الهاتف، Termux",
-      "context": "Subtitle on the Device Control hub row in Agent settings",
-      "tone": "calm_editorial",
-      "max_chars": 48,
-      "placeholders": {}
-    },
     "settings.agent.hooks_allow": {
       "message": "السماح بهذه الخطافات",
       "context": "Button that allows the listed workspace hooks to run",
@@ -7077,6 +7070,13 @@
           "example": "760"
         }
       }
+    },
+    "settings.appearance.px_unit": {
+      "message": "بكسل",
+      "context": "Settings > Appearance: plain pixel unit suffix beside numeric slider input",
+      "tone": "concise_action",
+      "max_chars": 12,
+      "placeholders": {}
     },
     "settings.appearance.preset_deep_sepia": {
       "message": "بني عميق",

@@ -6,7 +6,6 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/settings/agent/agent_tools_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
-import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/settings/agent/schedule_words.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
 import 'package:bistre_app/features/settings/shell/android_setup_modals.dart';
@@ -420,13 +419,13 @@ void main() {
             SettingsTab.agent,
             sectionKey: 'mcp',
           );
+          await tapScrolled(t, find.byKey(const Key('mcp_add_open_btn')));
           final transportLabel = s.t(L10nKey.settingsAgentMcpTransport);
           final transportSeg = find.byWidgetPredicate(
             (w) =>
                 w is BistreSegmentedControl<String> &&
                 w.semanticsLabel == transportLabel,
           );
-          await scrollSettingsTo(t, transportSeg);
           expect(transportSeg, findsOneWidget);
           expect(t.getSemantics(transportSeg).label, transportLabel);
         });
@@ -474,8 +473,9 @@ void main() {
       await withShell(t, (s) async {
         final c = s.controller, view = find.byType(AgentToolsSettingsView);
         await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
-        final addBtn = _in(view, _btn(s.t(L10nKey.settingsAgentMcpAdd)));
-        await scrollSettingsTo(t, addBtn);
+        final openBtn = find.byKey(const Key('mcp_add_open_btn'));
+        await tapScrolled(t, openBtn);
+        final addBtn = find.byKey(const Key('mcp_add_submit_btn'));
         await tapSettled(t, addBtn);
         final nameIn = _q(s.t(L10nKey.settingsAgentMcpNameLabel));
         final urlIn = _q(s.t(L10nKey.settingsAgentMcpUrlLabel));
@@ -493,18 +493,21 @@ void main() {
         await tapSettled(t, addBtn);
         expect(c.mcpServers.length, 1);
 
-        await tapSettled(t, addBtn);
+        await tapScrolled(t, openBtn);
         await tapSettled(
           t,
-          _in(view, find.text(s.t(L10nKey.settingsAgentTransportStdio))),
+          find.text(s.t(L10nKey.settingsAgentTransportStdio)),
         );
-        expect(err(nameIn), isNull);
+        final nameIn2 = _q(s.t(L10nKey.settingsAgentMcpNameLabel));
+        expect(err(nameIn2), isNull);
         final cmdIn = _q(s.t(L10nKey.settingsAgentMcpCmdLabel));
-        await _type(t, nameIn, 'Local');
+        await _type(t, nameIn2, 'Local');
         await _type(t, cmdIn, 'npx "unclosed');
         await tapSettled(t, addBtn);
         expect(err(cmdIn), s.t(L10nKey.settingsAgentMcpInvalidCmd));
         expect(foc(cmdIn), isTrue);
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
 
         final impBtn = _in(view, _btn(s.t(L10nKey.settingsAgentImportMcpJson)));
         await scrollSettingsTo(t, impBtn);
@@ -540,9 +543,8 @@ void main() {
           SettingsTab.agent,
           sectionKey: 'schedules',
         );
-        final mv = find.byType(MemorySkillsSettingsView);
-        final add = _in(mv, _btn(s.t(L10nKey.automationsAddAction)));
-        await scrollSettingsTo(t, add);
+        await tapScrolled(t, find.byKey(const Key('schedule_add_open_btn')));
+        final add = find.byKey(const Key('schedule_add_btn'));
         await tapSettled(t, add);
         final schIn = _q(s.t(L10nKey.automationsScheduleLabel));
         final prmIn = _q(s.t(L10nKey.automationsPromptLabel));

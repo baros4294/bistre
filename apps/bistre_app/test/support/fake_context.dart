@@ -149,7 +149,7 @@ const EngineUpdateCheck kDefaultUpdateCheck = EngineUpdateCheck(
   ownershipMode: 'self_managed',
   signatureVerified: true,
   activeRunsBlocking: false,
-  releaseNotes: 'Silent Track-B update ready.',
+  releaseNotes: 'Bug fixes and performance improvements.',
   downloadUrl: 'https://example.invalid/bistre-$kTestNextVersion.zip',
   sha256Hex: '0000',
   downloadSizeBytes: 12400000,

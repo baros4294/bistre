@@ -48,14 +48,14 @@ void registerWave8SettingsConflictToastCraftCases() {
           findsOneWidget,
         );
 
-        final cardRect = tester.getRect(find.byType(FolioSurface).first);
+        final viewRect = tester.getRect(find.byType(AgentToolsSettingsView));
         final addRect = tester.getRect(
-          find.text(shell.t(L10nKey.settingsAgentMcpAdd)),
+          find.byKey(const Key('mcp_add_open_btn')),
         );
         if (locale == 'en') {
-          expect(addRect.center.dx, greaterThan(cardRect.center.dx));
+          expect(addRect.center.dx, lessThan(viewRect.center.dx));
         } else {
-          expect(addRect.center.dx, lessThan(cardRect.center.dx));
+          expect(addRect.center.dx, greaterThan(viewRect.center.dx));
         }
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -76,6 +76,9 @@ void registerWave8SettingsConflictToastCraftCases() {
         await tester.pumpAndSettle();
 
         expect(find.byType(SharedScheduleList), findsOneWidget);
+        expect(find.byKey(const Key('schedule_preset_dropdown')), findsNothing);
+        await tester.tap(find.byKey(const Key('schedule_add_open_btn')));
+        await tester.pumpAndSettle();
         expect(
           find.text(shell.t(L10nKey.automationsScheduleHint)),
           findsOneWidget,

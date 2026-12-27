@@ -756,7 +756,7 @@ void main() {
   );
 
   testWidgets(
-    'Agent hub exposes seven single-job subpages and routes search anchors cleanly',
+    'Agent hub exposes six single-job subpages and routes device anchors to Background',
     (t) async {
       await withShell(t, (s) async {
         final c = s.controller;
@@ -778,9 +778,9 @@ void main() {
           const <String, String?>{
             'agent.mcp': 'mcp',
             'agent.keep_awake': 'sleep',
-            'agent.computer_use': 'device',
-            'agent.phone_use': 'device',
-            'agent.termux': 'device',
+            'agent.computer_use': 'sleep',
+            'agent.phone_use': 'sleep',
+            'agent.termux': 'sleep',
             'agent.memory': 'memory',
             'agent.automations': 'schedules',
             'agent.skills': 'skills',
@@ -792,13 +792,16 @@ void main() {
           L10nKey.settingsSubtabAgentWorkspaceTools,
           L10nKey.settingsSubtabAgentMcp,
           L10nKey.settingsSubtabAgentBackground,
-          L10nKey.settingsSubtabAgentDevice,
           L10nKey.settingsSubtabAgentMemory,
           L10nKey.settingsSubtabAgentSchedules,
           L10nKey.skillsHubTitle,
         ]) {
           expect(find.text(s.t(key)), findsOneWidget);
         }
+        expect(
+          find.byKey(const ValueKey<String>('agent_hub_device')),
+          findsNothing,
+        );
 
         // Verify each anchor routes to its dedicated isolated subpage.
         Future<void> checkRoute(
@@ -813,15 +816,11 @@ void main() {
         }
 
         await checkRoute('agent.mcp', 'agent.mcp', 'agent.keep_awake');
-        await checkRoute(
-          'agent.keep_awake',
-          'agent.keep_awake',
-          'agent.computer_use',
-        );
+        await checkRoute('agent.keep_awake', 'agent.keep_awake', 'agent.mcp');
         await checkRoute(
           'agent.computer_use',
           'agent.computer_use',
-          'agent.keep_awake',
+          'agent.mcp',
         );
         await checkRoute('agent.memory', 'agent.memory', 'agent.automations');
         await checkRoute(

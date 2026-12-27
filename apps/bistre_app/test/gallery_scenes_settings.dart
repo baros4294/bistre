@@ -72,10 +72,6 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
     prepare: (s) => _openSubTab(s, SettingsTab.agent, 'sleep'),
   );
   await g.shoot(
-    'settings-agent-device',
-    prepare: (s) => _openSubTab(s, SettingsTab.agent, 'device'),
-  );
-  await g.shoot(
     'settings-agent-memory',
     fixtures: seedContextAndSkills,
     prepare: (s) async {
