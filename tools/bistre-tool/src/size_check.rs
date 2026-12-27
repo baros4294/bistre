@@ -10,7 +10,7 @@ use crate::io_util::{dir_file_sizes, file_size_bytes};
 /// Maximum number of largest files reported when a directory is over budget or fails.
 pub const TOP_FILES_LIMIT: usize = 15;
 
-/// Committed Spec 11 desktop artifact budgets (bytes).
+/// Committed desktop artifact budgets (bytes).
 pub const DESKTOP_DAEMON_BUDGET_BYTES: u64 = 5_280 * 1024; // 5.16 MiB
 pub const DESKTOP_DAEMON_HARD_FAIL_BYTES: u64 = 5_480 * 1024; // 5.35 MiB
 pub const DESKTOP_FFI_BUDGET_BYTES: u64 = 1_843 * 1024; // 1.80 MiB
