@@ -77,9 +77,17 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     let pk_begin = "-----BEGIN ";
     let pk_end = "PRIVATE KEY-----";
 
+    let is_l10n_catalog = rel.starts_with("l10n/catalog/")
+        && Path::new(rel)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
+    let escaped_em_dash = ["\\u", "2014"].concat();
+
     for (idx, line) in text.lines().enumerate() {
         let line_no = idx + 1;
-        if line.contains('\u{2014}') {
+        if line.contains('\u{2014}')
+            || (is_l10n_catalog && line.to_ascii_lowercase().contains(&escaped_em_dash))
+        {
             findings.push(Finding::error(
                 rel,
                 line_no,

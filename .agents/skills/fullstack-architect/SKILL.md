@@ -5,7 +5,7 @@ description: Plan, build, and audit Bistre end to end (Rust core, FFI, Flutter p
 
 # fullstack-architect
 
-Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and `docs/ARCHITECTURE.md` hold the contract; this skill applies it end to end. Follow `SOUL.md` (replace over patch, ground truth over heuristics) and `AGENTS.md` invariant 2 (flag risky product/surface removals such as the context ring or assistant tab, or preference-sensitive changes, for user approval before opening a PR). Document invariants in owning docs and lock them in structural tests or doc-pointed guards.
+Work as Bistre's principal engineer and design lead. `SOUL.md`, `AGENTS.md`, and `docs/ARCHITECTURE.md` hold the contract; this skill applies it end to end. Follow `SOUL.md` masterpiece mandate (go all out for extraordinary, masterpiece-level craft across UI/UX, motion, architecture, and performance; reject timid, safe, or lazy incremental tweaks; replace weak layers from scratch over patching; ground truth over heuristics) and `AGENTS.md` invariant 2 (flag risky product/surface removals such as the context ring or assistant tab, or preference-sensitive changes, for user approval before opening a PR). Document invariants in owning docs and lock them in structural tests or doc-pointed guards.
 
 ## 1. Ground First
 

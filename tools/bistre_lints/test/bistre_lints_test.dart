@@ -5,6 +5,7 @@ import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
 import 'package:bistre_lints/src/forbid_feature_sync_io.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
+import 'package:bistre_lints/src/forbid_horizontal_extensible_chips.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
 import 'package:bistre_lints/src/forbid_perf_slop_widgets.dart';
@@ -30,6 +31,7 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> staticFadeTransitions = <AstNode>[];
   final List<AstNode> rawOverlayEntries = <AstNode>[];
   final List<AstNode> hardcodedUiStrings = <AstNode>[];
+  final List<AstNode> horizontalExtensibleChips = <AstNode>[];
 
   void _checkCall(AstNode node, ArgumentList args) {
     final prefixes = collectImportPrefixes(node);
@@ -93,6 +95,13 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
         importPrefixes: prefixes,
       ),
     );
+    if (ForbidHorizontalExtensibleChipsRule.isViolation(
+      node,
+      args,
+      importPrefixes: prefixes,
+    )) {
+      horizontalExtensibleChips.add(node);
+    }
   }
 
   void _checkMember(AstNode node) {
@@ -505,5 +514,75 @@ Future<void> checkStrings(dynamic ctx, dynamic l10n, String name, int done, int 
 }
 ''');
     expect(collector.hardcodedUiStrings, hasLength(3));
+  });
+
+  test('forbids horizontal extensible chip/wrap rows and oversized segmented controls while allowing fixed 2-3 item enums', () {
+    final collector = _analyze('''
+Widget buildBad(List<String> items, bool useDropdown) {
+  return Column(
+    children: [
+      Wrap(
+        children: [
+          for (final item in items) InkChip(label: item),
+        ],
+      ),
+      bistreWrap([
+        ...items.map((e) => InkChip(label: e)),
+      ]),
+      Row(
+        children: [
+          InkChip(label: 'A'),
+          InkChip(label: 'B'),
+          InkChip(label: 'C'),
+          InkChip(label: 'D'),
+        ],
+      ),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [InkChip(label: 'A')]),
+      ),
+      BistreSegmentedControl<String>(
+        options: [
+          BistreSegmentedOption(value: 'a', label: 'A'),
+          BistreSegmentedOption(value: 'b', label: 'B'),
+          BistreSegmentedOption(value: 'c', label: 'C'),
+          BistreSegmentedOption(value: 'd', label: 'D'),
+        ],
+      ),
+      BistreSegmentedControl<String>(
+        options: settingsSegmentedOptions(l10n, const [
+          ('a', k1),
+          ('b', k2),
+          ('c', k3),
+          ('d', k4),
+        ]),
+      ),
+      // Allowed: fixed 2-item chip pair (including static conditional spread)
+      bistreWrap([
+        if (useDropdown) ...[
+          InkChip(label: 'Bearer'),
+          InkChip(label: 'OAuth'),
+        ],
+      ]),
+      // Allowed: fixed 3-item segmented control
+      BistreSegmentedControl<String>(
+        options: [
+          BistreSegmentedOption(value: 'a', label: 'A'),
+          BistreSegmentedOption(value: 'b', label: 'B'),
+          BistreSegmentedOption(value: 'c', label: 'C'),
+        ],
+      ),
+      // Allowed: bounded dropdown fallback branch
+      if (useDropdown)
+        BistreDropdown<String>(searchable: true, options: [])
+      else
+        bistreWrap([
+          for (final item in items) InkChip(label: item),
+        ]),
+    ],
+  );
+}
+''');
+    expect(collector.horizontalExtensibleChips, hasLength(6));
   });
 }
