@@ -1,4 +1,5 @@
-import 'dart:ui' show Color;
+import 'package:flutter/widgets.dart'
+    show BuildContext, Color, MediaQuery, TextDirection;
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -274,6 +275,35 @@ String formatSubagentElapsed(EngineAgentRun run, DateTime now) {
   if (secs < 60) return '${secs}s';
   final rem = secs % 60;
   return rem == 0 ? '${secs ~/ 60}m' : '${secs ~/ 60}m ${rem}s';
+}
+
+/// Formats an epoch millisecond timestamp using universal 24-hour (`HH:mm`) by
+/// default and ISO date (`YYYY-MM-DD`) when [epochMs] is on a different day
+/// than [now], respecting `MediaQuery.maybeAlwaysUse24HourFormatOf(context)`.
+String formatSubagentClockTimestamp(
+  BuildContext context,
+  BistreLocalizationController l10n,
+  int epochMs, {
+  DateTime? now,
+  bool? use24Hour,
+}) {
+  if (epochMs <= 0) return '';
+  final dt = DateTime.fromMillisecondsSinceEpoch(epochMs);
+  final ref = now ?? DateTime.now();
+  final resolved24h =
+      use24Hour ?? MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true;
+  final clock = l10n.formatClockTime(dt, use24Hour: resolved24h);
+  final sameDay =
+      dt.year == ref.year && dt.month == ref.month && dt.day == ref.day;
+  if (sameDay) return clock;
+  final isoDate =
+      '${dt.year.toString().padLeft(4, '0')}-'
+      '${dt.month.toString().padLeft(2, '0')}-'
+      '${dt.day.toString().padLeft(2, '0')}';
+  final formatted = '$isoDate $clock';
+  return l10n.textDirection == TextDirection.rtl
+      ? l10n.isolateLtr(formatted)
+      : formatted;
 }
 
 /// Extracts unique changed file paths from a unified diff string.
