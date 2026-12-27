@@ -537,8 +537,9 @@ async fn settings_import_origin_change_deletes_stale_mcp_bearer_token() -> TestR
         )
         .await?;
     let token_key = crate::mcp::bearer_vault_key("s1");
-    engine.vault.put(&token_key, b"bearer-secret-for-a")?;
-    assert!(engine.vault.contains(&token_key)?);
+    let vault = engine.vault();
+    vault.put(&token_key, b"bearer-secret-for-a")?;
+    assert!(vault.contains(&token_key)?);
 
     let exported = engine.export_settings_json().await?;
     let mut bundle: serde_json::Value = serde_json::from_str(&exported)?;
@@ -553,7 +554,7 @@ async fn settings_import_origin_change_deletes_stale_mcp_bearer_token() -> TestR
         .import_settings_json(serde_json::to_string(&bundle)?, true)
         .await?;
     assert!(
-        !engine.vault.contains(&token_key)?,
+        !vault.contains(&token_key)?,
         "changing MCP server origin on import must delete stale vault bearer token"
     );
     Ok(())

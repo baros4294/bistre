@@ -44,7 +44,11 @@ pub(crate) fn quote_windows_arg(arg: &OsStr, out: &mut Vec<u16>) {
     out.push(u16::from(b'"'));
 }
 
-pub(crate) fn build_windows_cmdline(exe: &Path, data_dir: &Path) -> std::io::Result<Vec<u16>> {
+pub(crate) fn build_windows_cmdline(
+    exe: &Path,
+    data_dir: &Path,
+    ready_event: Option<&str>,
+) -> std::io::Result<Vec<u16>> {
     let mut cmdline = Vec::new();
     for (idx, arg) in [
         exe.as_os_str(),
@@ -59,6 +63,12 @@ pub(crate) fn build_windows_cmdline(exe: &Path, data_dir: &Path) -> std::io::Res
             cmdline.push(u16::from(b' '));
         }
         quote_windows_arg(arg, &mut cmdline);
+    }
+    if let Some(event_name) = ready_event {
+        cmdline.push(u16::from(b' '));
+        quote_windows_arg(OsStr::new("--ready-event"), &mut cmdline);
+        cmdline.push(u16::from(b' '));
+        quote_windows_arg(OsStr::new(event_name), &mut cmdline);
     }
     if cmdline.contains(&0) {
         return Err(std::io::Error::new(
@@ -173,6 +183,7 @@ pub(crate) fn build_command_spawn_inputs(
 pub(crate) fn build_windows_daemon_inputs(
     exe: &Path,
     data_dir: &Path,
+    ready_event: Option<&str>,
 ) -> std::io::Result<(Vec<u16>, Vec<u16>, Vec<u16>)> {
     let mut app_wide: Vec<u16> = exe.as_os_str().encode_wide().collect();
     if app_wide.contains(&0) {
@@ -184,7 +195,7 @@ pub(crate) fn build_windows_daemon_inputs(
     app_wide.push(0);
     Ok((
         app_wide,
-        build_windows_cmdline(exe, data_dir)?,
+        build_windows_cmdline(exe, data_dir, ready_event)?,
         build_windows_env_block(),
     ))
 }

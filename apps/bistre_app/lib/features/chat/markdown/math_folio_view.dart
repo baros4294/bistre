@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/theme/bistre_theme.dart';
-import '../../../design/theme/math_font_gate.dart';
+import '../../../design/theme/lazy_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'math_fraction_layout.dart';
@@ -52,15 +52,17 @@ class MathFolioView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    unawaited(MathFontGate.ensureLoaded());
+    unawaited(LazyFontGate.math.ensureLoaded());
     return ListenableBuilder(
-      listenable: MathFontGate.ready,
+      listenable: LazyFontGate.math.ready,
       builder: (context, _) {
         final theme = BistreTheme.of(context);
         final l10n = BistreLocalizations.of(context);
         final baseSize = theme.typography.baseFontSizePx;
         final mathStyle = TextStyle(
-          fontFamily: MathFontGate.family,
+          fontFamily: LazyFontGate.math.isLoaded
+              ? LazyFontGate.math.family
+              : null,
           fontSize: displayMode ? baseSize * 1.18 : baseSize * 1.02,
           height: 1.35,
           color: theme.inkPrimary,

@@ -29,7 +29,7 @@ impl InProcessEngine {
     )> {
         let (storage, vault, pid) = (
             Arc::clone(&self.storage),
-            Arc::clone(&self.vault),
+            self.vault(),
             provider_id.to_owned(),
         );
         let (hydrated, adv, keys) = blocking(move || {
@@ -156,7 +156,7 @@ impl InProcessEngine {
         }
         let (storage, vault, snap) = (
             Arc::clone(&self.storage),
-            Arc::clone(&self.vault),
+            self.vault(),
             self.pricing().snapshot(),
         );
         let (chosen, model, keys) = blocking(move || {

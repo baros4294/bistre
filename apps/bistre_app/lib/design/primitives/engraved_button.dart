@@ -29,6 +29,8 @@ class EngravedButton extends StatefulWidget {
     this.compact = false,
     this.pill = false,
     this.semanticsLabel,
+    this.tooltip,
+    this.shortcut,
     this.expanded,
     this.selected,
     this.inMutuallyExclusiveGroup,
@@ -36,7 +38,7 @@ class EngravedButton extends StatefulWidget {
   });
 
   final String label;
-  final String? semanticsLabel;
+  final String? semanticsLabel, tooltip, shortcut;
   final Widget? leading, trailing;
   final VoidCallback? onPressed;
   final bool primary,
@@ -111,6 +113,9 @@ class _EngravedButtonState extends State<EngravedButton> {
       ),
       theme.bgElevated,
     );
+    final pressTint = theme.hoverTint.withValues(
+      alpha: (theme.hoverTint.a * (_pressed ? 1.45 : 1.0)).clamp(0.0, 1.0),
+    );
     final bg = !enabled
         ? (widget.borderless
               ? const Color(0x00000000)
@@ -118,7 +123,7 @@ class _EngravedButtonState extends State<EngravedButton> {
               ? disabledPrimaryBg
               : disabledSecondaryBg)
         : widget.borderless
-        ? (hovered || _pressed ? theme.hoverTint : const Color(0x00000000))
+        ? (hovered || _pressed ? pressTint : const Color(0x00000000))
         : widget.primary
         ? (_pressed || hovered
               ? opaqueStateFill(
@@ -133,20 +138,18 @@ class _EngravedButtonState extends State<EngravedButton> {
         : widget.dangerHint
         ? dangerHintBg
         : widget.quiet
-        ? (hovered || _pressed
-              ? theme.hoverTint.withValues(
-                  alpha: theme.hoverTint.a * (_pressed ? 1.45 : 1.0),
-                )
-              : const Color(0x00000000))
+        ? (hovered || _pressed ? pressTint : const Color(0x00000000))
         : widget.tonal
-        ? (hovered || _pressed
+        ? (_pressed
+              ? BistreHsv.blendOver(pressTint, theme.bgElevated)
+              : hovered
               ? theme.bgElevated
               : BistreHsv.blendOver(
                   theme.bgCanvas.withValues(alpha: theme.isDark ? 0.55 : 0.65),
                   theme.bgSurface,
                 ))
         : (hovered || _pressed
-              ? BistreHsv.blendOver(theme.hoverTint, theme.bgElevated)
+              ? BistreHsv.blendOver(pressTint, theme.bgElevated)
               : theme.bgElevated);
     final destructiveFg = BistreAccentOption.readableInk(
       theme.statusErr,
@@ -268,11 +271,18 @@ class _EngravedButtonState extends State<EngravedButton> {
         enabled = widget.onPressed != null,
         minH = widget.pill ? 26.0 : (widget.compact ? 34.0 : 38.0);
 
+    final hintMessage =
+        widget.tooltip ??
+        (widget.semanticsLabel != null && widget.semanticsLabel != widget.label
+            ? widget.semanticsLabel!
+            : '');
+
     // Compact controls still take taps across the minimum target (DESIGN.md §7).
     return AdaptiveTapTarget(
       compact: widget.compact || widget.pill,
       child: HoverHint(
-        message: widget.semanticsLabel ?? '',
+        message: hintMessage,
+        shortcut: widget.shortcut,
         child: BistreInteractive(
           enabled: enabled,
           focusNode: widget.focusNode,

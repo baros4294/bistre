@@ -180,7 +180,7 @@ impl InProcessEngine {
         UtilityPreStream,
     )> {
         let storage = Arc::clone(&self.storage);
-        let vault = Arc::clone(&self.vault);
+        let vault = self.vault();
         let tid = thread_id.map(str::to_owned);
         let target =
             blocking(move || prepare_utility_target(&storage, &vault, slot, tid.as_deref()))

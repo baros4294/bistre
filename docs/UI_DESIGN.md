@@ -12,7 +12,7 @@ Bistre's visual identity is a bespoke editorial atelier sheet, not a generic Saa
 
 - Eliminate nested rounded boxes: never stack bordered rounded cards inside bordered rounded containers, double-bordered icon medallions, or bordered pill badges for plain counts and status labels.
 - Separate with architectural hairlines and tonal shifts: use full-bleed 1 px horizontal hairlines (`FolioDivider`), delicate 1 px vertical hairlines (`|`), borderless tonal tags, razor-crisp hairline progress rules, and directional 2.5 px accent rails (`accentBrass`) to establish hierarchy without visual clutter.
-- Borderless resting secondary actions: keep inline secondary controls (`Inspect`, `Stop`, attachment tiles, starter index rows, context chips) calm and borderless at rest, revealing quiet `hoverTint` washes on interaction while preserving crisp `borderControl` outlines in High Contrast (`reducedEffects`) mode.
+- Borderless resting secondary actions: keep inline secondary controls (`Inspect`, `Stop`, attachment tiles, starter index rows, context chips) calm and borderless at rest, revealing quiet `hoverTint` washes on interaction while preserving crisp `borderControl` outlines in High Contrast (`reducedEffects`) mode. Secondary controls (`EngravedButton`, `BistreIconButton`, `InkChip`, `BistreDropdown`) apply GPU-composited VSYNC press-down ink shifts and `PressFeedback` springs (`BistreMotion` curves, `0 ms` instant snap under `reducedEffects` or `MediaQuery.disableAnimations`), zero-jump constant-width borders with `dualFocusRingShadows`, consistent `SystemMouseCursors.click`/`basic` cursors, and VSYNC `VSyncDisclosureChevron` rotation. Desktop tooltips (`HoverHint`) render as shadow-free `bgElevated` editorial surfaces with 1 px `borderHairline` (`borderControl` in High Contrast), optional tabular `BistreKeycapGroup` shortcut hints, GPU-composited VSYNC fade + 2 px directional slide-in/out, smart viewport edge clamping in LTR and Arabic RTL, and zero redundant label-repeating prose. Editorial hairline scrollbars (`BistreScrollbar` / `BistreScrollBehavior`) fade smoothly at 60/120 Hz (`0 ms` under reduced motion) using WCAG 2.2 AA ink/brass tones (`>= 3.0:1` across all 4 presets, `>= 3.5:1` in High Contrast) hugging outer viewport edges without obscuring action buttons, while `FolioDivider` promotes to `borderControl` in High Contrast.
 - Architectural toggle switches (`BistreSwitch` in `bistre_switch.dart`): replace generic pill-and-dot toggles with a `44 x 24` recessed hairline track (`5.5 px` radius, `borderHairline` at rest, `borderControl` on hover/High Contrast), subtle internal `|` / `[]` polarity detents without text clutter, and a precision `18 x 18` etched tile thumb (`3.5 px` radius, dual vertical grip hairlines, `1 px` bottom bevel lip) gliding on critically damped VSYNC spring physics with tactile press compression, full RTL mirroring, keyboard-only `BistreFocusRing`, `>= 44x44` hit targets, and `0 ms` reduced-motion snapping (zero `saveLayer`).
 - Permanent automated UI/UX guards: `apps/bistre_app/test/design/anti_slop_ui_guard_test.dart` (registered in non-FFI `shard_3_test.dart`) permanently audits mounted widget trees across `SharedTodoLedgerBar`, `ChatInlineHelperStrip`, `SubagentLiveDrawer`, `FloatingVoicePill`, composer attachments and asides, welcome and quick-setup flows, and full-shell gallery scenes for zero nested 4-sided bordered card-in-card chrome, zero `WaxSealBadge` or outlined pill-capsule soup inside cards, zero decorative gradients or glowing blur shadows, zero hype filler copy or decorative emoji, architectural hairline separation vs High Contrast `borderControl` borders, WCAG 2.2 AA contrast across all 4 presets and High Contrast, and zero overflow at 320 dp phone, 200% text scale, and Arabic RTL.
 
@@ -20,23 +20,23 @@ Bistre's visual identity is a bespoke editorial atelier sheet, not a generic Saa
 
 Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreThemePreset.presets` (`Warm Sepia`, `Deep Sepia`, `Warm Dark`, `Pure Black`). Surface separation uses 1px translucent hairline borders and stepped warm tonal layers (`bgCanvas` -> `bgSurface` -> `bgElevated`).
 
-- `bgCanvas`: Warm Sepia `#F6EFE2`, Warm Dark `#161514` - Primary reading sheet / app backdrop
-- `bgSurface`: Warm Sepia `#EFE3CF`, Warm Dark `#1E1D1B` - Sidebar, message container, code frame
-- `bgElevated`: Warm Sepia `#FFFDF8`, Warm Dark `#272522` - Composer sheet (`QuillInput`), popovers, overlays
-- `inkPrimary`: Warm Sepia `#24160E`, Warm Dark `#EFECE7` - Primary reading prose and headings
-- `inkSecondary`: Warm Sepia `#594030`, Warm Dark `#BDB6AC` - Secondary labels, speaker names, subtle prose
-- `inkMuted`: Warm Sepia `#674D3C`, Warm Dark `#9E968B` - Timestamps, token counts, hints
-- `accentWax`: Warm Sepia `#7C4300`, Warm Dark `#DE9151` - Default primary CTA and emphasis
+- `bgCanvas`: Warm Sepia `#F6EFE2`, Warm Dark `#1E1D1B` - Primary reading sheet / app backdrop
+- `bgSurface`: Warm Sepia `#EFE3CF`, Warm Dark `#262523` - Sidebar, message container, code frame
+- `bgElevated`: Warm Sepia `#FFFDF8`, Warm Dark `#31302D` - Composer sheet (`QuillInput`), popovers, overlays
+- `inkPrimary`: Warm Sepia `#24160E`, Warm Dark `#F4F1EC` - Primary reading prose and headings
+- `inkSecondary`: Warm Sepia `#594030`, Warm Dark `#C8C3BA` - Secondary labels, speaker names, subtle prose
+- `inkMuted`: Warm Sepia `#674D3C`, Warm Dark `#A6A096` - Timestamps, token counts, hints
+- `accentWax`: Warm Sepia `#7C4300`, Warm Dark `#E5965A` - Default primary CTA and emphasis
 - `onAccentWax`: Warm Sepia `#FFFDF8`, Warm Dark `#161514` - High-contrast ink atop `accentWax` fills
-- `accentBrass`: Warm Sepia `#7E4B10`, Warm Dark `#E5AF65` - Focus rings, active tabs, interactive highlights
-- `statusOk`: Warm Sepia `#235739`, Warm Dark `#6EC291` - Verified status (paired with icon + text)
-- `statusWarn`: Warm Sepia `#7A4809`, Warm Dark `#E5A952` - Budget warning, degraded fallback
-- `statusErr`: Warm Sepia `#942316`, Warm Dark `#EC786A` - Hard block, signature failure, storage error
-- `borderHairline`: Warm Sepia `#6B4B32` @ 18%, Warm Dark `#EFECE7` @ 14% - 1px translucent ink dividers and outlines
-- `borderControl`: Warm Sepia `#836F5B`, Warm Dark `#837C73` - Interactive control outlines (>= 3.0:1)
-- `selectionFill`: Warm Sepia `#DA8F3D` @ 26%, Warm Dark `#E5AF65` @ 24% - Text selection highlight
-- `hoverTint`: Warm Sepia `#6B4B32` @ 8%, Warm Dark `#EFECE7` @ 8% - Subtle hover highlight on rows and buttons
-- `scrim`: Warm Sepia `#24160E` @ 32%, Warm Dark `#0A0908` @ 60% - Modal backdrop and mobile drawer scrim
+- `accentBrass`: Warm Sepia `#7E4B10`, Warm Dark `#ECB86E` - Focus rings, active tabs, interactive highlights
+- `statusOk`: Warm Sepia `#235739`, Warm Dark `#75CC98` - Verified status (paired with icon + text)
+- `statusWarn`: Warm Sepia `#7A4809`, Warm Dark `#EDB25B` - Budget warning, degraded fallback
+- `statusErr`: Warm Sepia `#942316`, Warm Dark `#F28274` - Hard block, signature failure, storage error
+- `borderHairline`: Warm Sepia `#6B4B32` @ 18%, Warm Dark `#F4F1EC` @ 14% - 1px translucent ink dividers and outlines
+- `borderControl`: Warm Sepia `#836F5B`, Warm Dark `#938D84` - Interactive control outlines (>= 3.0:1)
+- `selectionFill`: Warm Sepia `#DA8F3D` @ 26%, Warm Dark `#ECB86E` @ 24% - Text selection highlight
+- `hoverTint`: Warm Sepia `#6B4B32` @ 8%, Warm Dark `#F4F1EC` @ 8% - Subtle hover highlight on rows and buttons
+- `scrim`: Warm Sepia `#24160E` @ 32%, Warm Dark `#0B0A09` @ 65% - Modal backdrop and mobile drawer scrim
 
 `readableInk` enforces `>= 4.5:1` WCAG AA contrast for muted, accent, and status inks across all four reading surfaces (`bgCanvas`, `bgSurface`, `bgElevated`, and `hoverTint`).
 

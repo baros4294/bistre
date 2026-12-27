@@ -248,23 +248,71 @@ impl StorageHandle {
     }
 
     /// Reclaims idle SQLite memory without triggering deferred writer pragmas or WAL writes:
-    /// drains idle pooled readers and runs `PRAGMA shrink_memory` on the writer connection.
+    /// drains idle pooled readers, closes the writer connection and exits the writer thread back
+    /// to [`WriterLifecycle::Pending`], and releases process-wide SQLite cached pages.
     pub fn reclaim_idle_memory(&self) -> BistreResult<()> {
         self.read_pool.drain_idle();
-        if !self.shared.writer_poisoned.load(Ordering::Acquire)
-            && !self.is_shutting_down()
-            && let Some(writer_tx) = self.running_writer_tx()
-        {
-            let (reply_tx, reply_rx) = mpsc::sync_channel(1);
-            if writer_tx
-                .send(WriterMessage::ShrinkMemory { reply: reply_tx })
-                .is_ok()
-                && let Ok(res) = reply_rx.recv()
-            {
-                res?;
+        let mut result = Ok(());
+        if !self.shared.writer_poisoned.load(Ordering::Acquire) && !self.is_shutting_down() {
+            let mut guard = lock_or_recover(&self.writer, "writer");
+            match std::mem::replace(&mut *guard, WriterLifecycle::Stopped) {
+                WriterLifecycle::Running { tx, handle } => {
+                    let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+                    let (boot_state, baseline_meta) = if tx
+                        .send(WriterMessage::EvictAndExit { reply: reply_tx })
+                        .is_ok()
+                        && let Ok((outcome, has_written, meta)) = reply_rx.recv()
+                    {
+                        result = outcome;
+                        let next_state = if has_written {
+                            boot_snapshot::WriterBootState::DirtyReady
+                        } else {
+                            boot_snapshot::WriterBootState::CleanDeferred
+                        };
+                        (next_state, meta)
+                    } else {
+                        (
+                            boot_snapshot::WriterBootState::DirtyReady,
+                            (
+                                self.shared.latest_cursor.load(Ordering::Acquire),
+                                self.shared.fts_stale.load(Ordering::Acquire),
+                            ),
+                        )
+                    };
+                    writer::join_writer(handle);
+                    *guard = WriterLifecycle::Pending {
+                        conn: None,
+                        boot_state,
+                        baseline_meta,
+                    };
+                }
+                WriterLifecycle::Pending {
+                    mut conn,
+                    boot_state,
+                    baseline_meta,
+                } => {
+                    if conn.is_some() {
+                        let mut deferred_open = false;
+                        let mut deferred_pragmas =
+                            boot_state == boot_snapshot::WriterBootState::CleanDeferred;
+                        result = writer::shrink_and_evict_writer(
+                            &mut conn,
+                            &self.db_path,
+                            &mut deferred_open,
+                            &mut deferred_pragmas,
+                        );
+                    }
+                    *guard = WriterLifecycle::Pending {
+                        conn: None,
+                        boot_state,
+                        baseline_meta,
+                    };
+                }
+                WriterLifecycle::Stopped => {}
             }
         }
-        Ok(())
+        durability::release_sqlite_memory();
+        result
     }
 
     /// Runs full integrity verification on an interruptible pooled read-only connection,
