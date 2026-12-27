@@ -315,7 +315,7 @@ class ContextMenuRow extends StatelessWidget {
         ? theme.accentBrass
         : theme.inkPrimary;
     final color = enabled ? base : base.withValues(alpha: base.a * 0.40);
-    final compactTouch = isTouchPlatform || isPhoneWidth(context);
+    final compactTouch = isTouchPlatform || isTouchViewport(context);
     final showShortcut = shortcut.isNotEmpty && !isPhoneWidth(context);
     return BistreInteractive(
       onTap: onSelected,

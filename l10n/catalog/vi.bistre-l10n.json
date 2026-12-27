@@ -162,6 +162,99 @@
       "max_chars": 28,
       "placeholders": {}
     },
+    "audio.pause": {
+      "message": "Tạm dừng",
+      "context": "Action button to pause audio playback",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "audio.play": {
+      "message": "Phát",
+      "context": "Action button to start audio playback",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "audio.scrubber_label": {
+      "message": "Dòng thời gian âm thanh",
+      "context": "Accessible slider label for the audio waveform scrubber",
+      "tone": "concise_action",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "audio.seek_announcement": {
+      "message": "{position} trên {duration}",
+      "context": "Screen reader live announcement after seeking audio playback",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {
+        "position": {
+          "type": "string",
+          "example": "00:30"
+        },
+        "duration": {
+          "type": "string",
+          "example": "01:45"
+        }
+      }
+    },
+    "audio.speed_label": {
+      "message": "Tốc độ phát",
+      "context": "Accessible label for the vertical playback speed selector",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "audio.state_error": {
+      "message": "Lỗi phát âm thanh",
+      "context": "Compact audio player state label when audio cannot play",
+      "tone": "diagnostic",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "audio.state_paused": {
+      "message": "Đã tạm dừng",
+      "context": "Compact audio player state label while paused",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "audio.state_playing": {
+      "message": "Đang phát",
+      "context": "Compact audio player state label while playing",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "audio.state_transcribing": {
+      "message": "Đang chép lời",
+      "context": "Compact audio player state label while transcribing speech",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "audio.transcript_copied": {
+      "message": "Đã sao chép bản chép lời",
+      "context": "Confirmation label and live announcement after copying audio transcript",
+      "tone": "calm_editorial",
+      "max_chars": 44,
+      "placeholders": {}
+    },
+    "audio.transcript_copy": {
+      "message": "Sao chép bản chép lời",
+      "context": "Action button to copy audio or live voice transcript to clipboard",
+      "tone": "concise_action",
+      "max_chars": 36,
+      "placeholders": {}
+    },
+    "audio.transcript_toggle": {
+      "message": "Bản chép lời",
+      "context": "Disclosure toggle label for expanding or collapsing an audio transcript",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "automations.add_action": {
       "message": "Thêm lịch chạy",
       "context": "Button to create a scheduled task",

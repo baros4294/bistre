@@ -63,6 +63,7 @@ class _EngravedButtonState extends State<EngravedButton> {
   bool _pressed = false;
 
   void _setPressed(bool v) {
+    if (!mounted) return;
     if (_pressed != v) setState(() => _pressed = v);
   }
 
@@ -147,18 +148,31 @@ class _EngravedButtonState extends State<EngravedButton> {
         : (hovered || _pressed
               ? BistreHsv.blendOver(theme.hoverTint, theme.bgElevated)
               : theme.bgElevated);
+    final destructiveFg = BistreAccentOption.readableInk(
+      theme.statusErr,
+      <Color>[destructiveTint],
+      theme.inkPrimary,
+    );
     final baseFg = !enabled
         ? (widget.primary
               ? (theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary)
               : theme.inkMuted)
         : widget.primary
         ? theme.onAccentWax
-        : widget.destructive || (widget.dangerHint && (hovered || _pressed))
-        ? theme.statusErr
+        : widget.destructive
+        ? destructiveFg
+        : widget.dangerHint && (hovered || _pressed)
+        ? BistreAccentOption.readableInk(theme.statusErr, <Color>[
+            dangerHintBg,
+          ], theme.inkPrimary)
         : widget.quiet && !hovered && !_pressed
         ? theme.inkSecondary
         : theme.inkPrimary;
-    final fg = !enabled || widget.primary || (!_pressed && !hovered)
+    final fg =
+        !enabled ||
+            widget.primary ||
+            widget.destructive ||
+            (!_pressed && !hovered)
         ? baseFg
         : baseFg.withValues(alpha: baseFg.a * (_pressed ? 0.84 : 0.93));
     final outline = widget.borderless && !theme.reducedEffects
@@ -252,16 +266,11 @@ class _EngravedButtonState extends State<EngravedButton> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         enabled = widget.onPressed != null,
-        minH = widget.pill ? 26.0 : (widget.compact ? 34.0 : 38.0),
-        tapSize = widget.pill
-            ? (isPhoneWidth(context)
-                  ? 48.0
-                  : (minTapTarget > 44.0 ? minTapTarget : 44.0))
-            : minTapTarget;
+        minH = widget.pill ? 26.0 : (widget.compact ? 34.0 : 38.0);
 
     // Compact controls still take taps across the minimum target (DESIGN.md §7).
-    return TapTargetExpander(
-      minSize: tapSize,
+    return AdaptiveTapTarget(
+      compact: widget.compact || widget.pill,
       child: HoverHint(
         message: widget.semanticsLabel ?? '',
         child: BistreInteractive(
