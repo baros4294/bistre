@@ -6,7 +6,6 @@ import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -236,11 +235,20 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
           if (settingsTabMatches(l10n, ctrl.settingsProjection, t, q)) t,
       ];
       body = visible.isEmpty
-          ? BistreLiveStatus.text(
-              l10n.t(L10nKey.settingsSearchEmpty),
-              color: theme.inkMuted,
+          ? FolioEmptyState(
+              icon: BistreUiIcon.search,
+              title: l10n.t(L10nKey.settingsSearchEmpty),
+              actionLabel: q.isNotEmpty
+                  ? l10n.t(L10nKey.settingsClearSearch)
+                  : null,
+              onAction: q.isNotEmpty
+                  ? () {
+                      _mobileQuery.clear();
+                      setState(_expandedMobileSearchTabs.clear);
+                    }
+                  : null,
               padding: listPad,
-              debounce: BistreLiveStatus.defaultDebounce,
+              announce: true,
             )
           : ScrollEdgeFade(
               fadeColor: theme.bgCanvas,

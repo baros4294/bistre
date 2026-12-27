@@ -216,26 +216,31 @@ class BranchCompareHeader extends StatelessWidget {
       label: diffSummary,
       child: KeyedSubtree(
         key: const ValueKey<String>('branch_compare_diff_badge'),
-        child: BistreSpacing.sym(4).pad(
-          bistreRow([
-            InkText.caption(
-              '+${frame.addedLines}',
-              color: frame.addedLines > 0 ? theme.statusOk : theme.inkMuted,
-              fontWeight: FontWeight.w600,
-              tabularFigures: true,
-              singleLine: true,
-              textDirection: TextDirection.ltr,
-            ),
-            InkText.caption('/', color: theme.inkMuted, singleLine: true),
-            InkText.caption(
-              '-${frame.removedLines}',
-              color: frame.removedLines > 0 ? theme.statusErr : theme.inkMuted,
-              fontWeight: FontWeight.w600,
-              tabularFigures: true,
-              singleLine: true,
-              textDirection: TextDirection.ltr,
-            ),
-          ], spacing: 4),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: BistreSpacing.sym(4).pad(
+            bistreRow([
+              InkText.caption(
+                '+${frame.addedLines}',
+                color: frame.addedLines > 0 ? theme.statusOk : theme.inkMuted,
+                fontWeight: FontWeight.w600,
+                tabularFigures: true,
+                singleLine: true,
+                textDirection: TextDirection.ltr,
+              ),
+              InkText.caption('/', color: theme.inkMuted, singleLine: true),
+              InkText.caption(
+                '-${frame.removedLines}',
+                color: frame.removedLines > 0
+                    ? theme.statusErr
+                    : theme.inkMuted,
+                fontWeight: FontWeight.w600,
+                tabularFigures: true,
+                singleLine: true,
+                textDirection: TextDirection.ltr,
+              ),
+            ], spacing: 4),
+          ),
         ),
       ),
     );

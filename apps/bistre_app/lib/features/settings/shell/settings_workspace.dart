@@ -14,7 +14,6 @@ import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -521,12 +520,22 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
                 ],
               ]),
             ),
-          BistreLiveStatus.text(
-            visible.isEmpty ? l10n.t(L10nKey.settingsSearchEmpty) : '',
-            color: theme.inkMuted,
-            padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
-            debounce: BistreLiveStatus.defaultDebounce,
-          ),
+          if (visible.isEmpty)
+            FolioEmptyState.compact(
+              icon: BistreUiIcon.search,
+              title: l10n.t(L10nKey.settingsSearchEmpty),
+              actionLabel: q.isNotEmpty
+                  ? l10n.t(L10nKey.settingsClearSearch)
+                  : null,
+              onAction: q.isNotEmpty
+                  ? () {
+                      _query.clear();
+                      setState(_expandedTabs.clear);
+                    }
+                  : null,
+              padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
+              announce: true,
+            ),
         ],
       ),
     );
