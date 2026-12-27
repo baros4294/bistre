@@ -65,7 +65,7 @@ pub(crate) use response::{HttpResponse, read_body_capped};
 #[cfg(target_os = "android")]
 pub use transport_android::register_android_jvm;
 #[cfg(windows)]
-pub(crate) use winhttp_ws::{WinHttpWsSession, connect_winhttp_ws};
+pub(crate) use winhttp_ws::connect_winhttp_ws;
 
 use client::{ClientBuildSpec, ClientPolicy, RedirectPolicy, build_http_client};
 #[cfg(test)]
