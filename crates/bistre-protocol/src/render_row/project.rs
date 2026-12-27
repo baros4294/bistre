@@ -275,6 +275,7 @@ fn build_branch_fold_banner(dag_node: &DagNode) -> Option<RenderRow> {
             folded_count: *folded_count,
             summary: summary.clone(),
         }),
+        display_frame_bin: None,
     })
 }
 
@@ -354,6 +355,7 @@ fn build_standalone_row(
             ask_user: Some(asked),
             plan_approval: None,
             branch_fold: None,
+            display_frame_bin: None,
         };
     }
     if let Some(plan) = plan_approval_of(&ctx.branch.nodes, ctx.metas, idx) {
@@ -390,6 +392,7 @@ fn build_standalone_row(
             ask_user: None,
             plan_approval: Some(plan),
             branch_fold: None,
+            display_frame_bin: None,
         };
     }
     build_basic_node_row(ctx, idx, node, meta, can_act)
@@ -455,5 +458,6 @@ fn build_basic_node_row(
         ask_user: None,
         plan_approval: None,
         branch_fold: None,
+        display_frame_bin: None,
     }
 }

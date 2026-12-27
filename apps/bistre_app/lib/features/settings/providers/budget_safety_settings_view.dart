@@ -21,6 +21,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../shared/schema_settings_sheet.dart';
 import '../shared/settings_editorial_surface.dart';
 import '../shared/settings_helpers.dart';
+import '../shared/settings_ledger_widgets.dart';
 import '../shared/settings_rows.dart';
 
 /// Safety Studio:
@@ -125,11 +126,14 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
           onSubmitted: _applyCustomAmount,
         ),
       ),
-      EngravedButton(
-        label: l10n.t(L10nKey.settingsBudgetApplyAmount),
-        primary: true,
-        compact: true,
-        onPressed: _applyCustomAmount,
+      TapTargetExpander(
+        minSize: minTapTarget,
+        child: EngravedButton(
+          label: l10n.t(L10nKey.settingsBudgetApplyAmount),
+          primary: true,
+          compact: true,
+          onPressed: _applyCustomAmount,
+        ),
       ),
     ],
     spacing: 8,
@@ -169,6 +173,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
         ? (dailySpend / capMicros).clamp(0.0, 1.0)
         : 0.0;
     final spendBadgeLabel = isUnlimited ? spentStr : '$spentStr / $capStr';
+    final percentLabel = isUnlimited ? null : '${(ratio * 100).round()}%';
 
     final body = ScrollEdgeFade(
       fadeColor: theme.bgCanvas,
@@ -178,6 +183,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
         child: bistreColumn([
           BudgetTodaySpendCard(
             spendBadgeLabel: spendBadgeLabel,
+            percentLabel: percentLabel,
             isUnlimited: isUnlimited,
             ratio: ratio,
             reduceMotionOverride: ctrl.reduceMotionOverride,
@@ -189,6 +195,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
               excludeRowIds: isUnlimited
                   ? const {'wallet_daily_ceiling_micros'}
                   : const <String>{},
+              suppressDescriptionRowIds: const {'pricing_auto_refresh'},
               customRowBuilders: {
                 'wallet_unlimited': (_) => settingsToggleRow(
                   anchorKey: 'trust.unlimited',
@@ -264,16 +271,22 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                 },
               },
               rowBottomBuilders: {
-                'pricing_auto_refresh': (_) => EngravedButton(
+                'pricing_auto_refresh': (_) => SettingsQuietActionButton(
+                  key: const Key('safety_refresh_prices_btn'),
                   label: l10n.t(L10nKey.settingsPricesRefreshNow),
-                  compact: true,
-                  onPressed: () => unawaited(ctrl.refreshPrices()),
+                  icon: BistreUiIcon.refresh,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  onPressed: ctrl.refreshPrices,
                 ).align(AlignmentDirectional.centerStart),
               },
             ),
             end: SchemaSettingsSheet(
               controller: ctrl,
               sectionIds: const ['trust.privacy', 'trust.preset'],
+              suppressDescriptionRowIds: const {
+                'provider_stateless_default',
+                'mask_window_title',
+              },
             ),
           ),
         ], spacing: BistreSpacing.s24),
@@ -290,9 +303,11 @@ class BudgetTodaySpendCard extends StatelessWidget {
     required this.isUnlimited,
     required this.ratio,
     required this.reduceMotionOverride,
+    this.percentLabel,
   });
 
   final String spendBadgeLabel;
+  final String? percentLabel;
   final bool isUnlimited, reduceMotionOverride;
   final double ratio;
 
@@ -300,48 +315,134 @@ class BudgetTodaySpendCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
-    final warn = ratio >= 0.9;
+    final critical = !isUnlimited && ratio >= 0.95;
+    final approaching = !isUnlimited && !critical && ratio >= 0.75;
+    final barColor = critical
+        ? theme.statusErr
+        : approaching
+        ? theme.statusWarn
+        : theme.accentBrass;
+    final rubricColor = isUnlimited ? theme.statusOk : barColor;
+    final statusTone = isUnlimited
+        ? SettingsStatusTone.ok
+        : critical
+        ? SettingsStatusTone.error
+        : approaching
+        ? SettingsStatusTone.warn
+        : SettingsStatusTone.ok;
     final ruleColor = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: BorderDirectional(bottom: BorderSide(color: ruleColor)),
-      ),
-      child: BistreSpacing.only(b: 16).pad(
-        bistreColumn([
-          bistreWrap(
-            [
-              bistreRow([
-                const BistreIcon.accent(BistreUiIcon.shield),
-                SettingsPageHeader(
-                  title: l10n.t(L10nKey.settingsBudgetTodaySpend),
-                  role: InkTextRole.titleMedium,
-                  fontWeight: FontWeight.w600,
-                ).flexible,
-              ], spacing: 8),
-              SettingsStatusIndicator(
-                label: spendBadgeLabel,
-                tone: isUnlimited || !warn
-                    ? SettingsStatusTone.ok
-                    : SettingsStatusTone.error,
-                tabularFigures: true,
-              ),
-            ],
-            spacing: 8,
-            runSpacing: 6,
-            alignment: WrapAlignment.spaceBetween,
-            center: true,
-          ),
-          if (!isUnlimited)
-            FolioProgressBar(
-              progress: ratio,
-              height: 6,
-              color: warn ? theme.statusErr : theme.accentBrass,
-              reduceMotionOverride: reduceMotionOverride,
+    return RepaintBoundary(
+      child: bistreColumn([
+        const FolioDivider(),
+        SettingsRubricRow(
+          rubricKey: const Key('budget_spend_rubric'),
+          rubricColor: rubricColor,
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 0, 14),
+          rubricInset: 10,
+          child: bistreColumn([
+            bistreWrap(
+              [
+                bistreRow([
+                  BistreIcon(BistreUiIcon.shield, size: 15, color: rubricColor),
+                  SettingsPageHeader(
+                    title: l10n.t(L10nKey.settingsBudgetTodaySpend),
+                    role: InkTextRole.titleMedium,
+                    fontWeight: FontWeight.w600,
+                  ).flexible,
+                ], spacing: 8),
+                bistreRow([
+                  SettingsStatusIndicator(
+                    label: spendBadgeLabel,
+                    tone: statusTone,
+                    tabularFigures: true,
+                  ),
+                  if (percentLabel case final pct?)
+                    SettingsLtrMetricText(
+                      pct,
+                      key: const Key('budget_spend_percent'),
+                      color: critical || approaching
+                          ? barColor
+                          : theme.inkMuted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                ], spacing: 10),
+              ],
+              spacing: 10,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              center: true,
             ),
-        ], spacing: 12),
-      ),
+            if (!isUnlimited)
+              _CalibratedSpendBar(
+                key: const ValueKey<String>('budget_calibrated_progress_bar'),
+                ratio: ratio,
+                barColor: barColor,
+                ruleColor: ruleColor,
+                reduceMotionOverride:
+                    reduceMotionOverride || theme.reducedEffects,
+              ),
+          ], spacing: 10),
+        ),
+        const FolioDivider(),
+      ]),
+    );
+  }
+}
+
+class _CalibratedSpendBar extends StatelessWidget {
+  const _CalibratedSpendBar({
+    super.key,
+    required this.ratio,
+    required this.barColor,
+    required this.ruleColor,
+    required this.reduceMotionOverride,
+  });
+
+  final double ratio;
+  final Color barColor, ruleColor;
+  final bool reduceMotionOverride;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final w = constraints.maxWidth.isFinite ? constraints.maxWidth : 0.0;
+        return Stack(
+          alignment: AlignmentDirectional.centerStart,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.bgSurface,
+                border: Border.all(color: ruleColor),
+              ),
+              child: FolioProgressBar(
+                progress: ratio,
+                height: 5,
+                borderless: true,
+                color: barColor,
+                reduceMotionOverride: reduceMotionOverride,
+              ),
+            ),
+            if (w >= 120)
+              for (final mark in const <double>[0.75, 0.90])
+                PositionedDirectional(
+                  start: w * mark,
+                  top: 0,
+                  bottom: 0,
+                  width: 1,
+                  child: ColoredBox(
+                    key: ValueKey<String>(
+                      'budget_threshold_tick_${(mark * 100).round()}',
+                    ),
+                    color: theme.bgCanvas,
+                  ),
+                ),
+          ],
+        );
+      },
     );
   }
 }

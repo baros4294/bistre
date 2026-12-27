@@ -74,17 +74,46 @@ pub(super) fn render_l10n_keys_dart(en: &CatalogFile, dynamic_keys: &BTreeSet<St
     out
 }
 
-pub(super) fn render_l10n_catalogs_dart(catalogs: &BTreeMap<String, CatalogFile>) -> String {
-    let mut out = String::with_capacity(catalogs.len() * 16 + 256);
+fn write_dart_string_literal(out: &mut String, value: &str) {
+    out.push('\'');
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("\\'"),
+            '$' => out.push_str("\\$"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('\'');
+}
+
+pub(super) fn render_l10n_catalogs_dart(
+    catalogs: &BTreeMap<String, CatalogFile>,
+    en: &CatalogFile,
+) -> String {
+    let mut out = String::with_capacity(en.entries.len() * 48 + catalogs.len() * 16 + 512);
     out.push_str("// GENERATED CODE. DO NOT MODIFY BY HAND.\n");
     out.push_str("// Source: l10n/catalog/*.bistre-l10n.json\n");
     out.push_str("// Run: just i18n-gen\n");
     out.push_str("// dart format off\n\n");
     out.push_str(
-        "/// Locale codes packaged as gzip-compressed binary assets under `assets/l10n/`.\n",
+        "/// Uncompressed English message table embedded synchronously for zero-I/O boot.\n",
+    );
+    out.push_str("const List<String> kEnglishMessages = <String>[\n");
+    for entry in en.entries.values() {
+        out.push_str("  ");
+        write_dart_string_literal(&mut out, &entry.message);
+        out.push_str(",\n");
+    }
+    out.push_str("];\n\n");
+    out.push_str(
+        "/// Non-English locale codes packaged as gzip-compressed binary assets under `assets/l10n/`.\n",
     );
     out.push_str("const Set<String> kLazyLocaleAssets = <String>{\n");
-    for locale in catalogs.keys() {
+    for locale in catalogs.keys().filter(|l| l.as_str() != "en") {
         let _ = writeln!(out, "  '{locale}',");
     }
     out.push_str("};\n");
@@ -157,7 +186,7 @@ pub(super) fn check_generated_artifacts(
         ));
     }
 
-    let expected_catalogs = render_l10n_catalogs_dart(catalogs);
+    let expected_catalogs = render_l10n_catalogs_dart(catalogs, en);
     let actual_catalogs =
         read_string_opt(&repo_root.join(GENERATED_CATALOGS_DART)).unwrap_or_default();
     if normalize_eol(&actual_catalogs) != normalize_eol(&expected_catalogs) {
@@ -172,6 +201,9 @@ pub(super) fn check_generated_artifacts(
 
     let mut expected_assets = BTreeSet::new();
     for (locale, cat) in catalogs {
+        if locale == "en" {
+            continue;
+        }
         let rel = locale_asset_rel_path(locale);
         expected_assets.insert(format!("{locale}.bin.gz"));
         match encode_locale_bin_gz(cat, en) {

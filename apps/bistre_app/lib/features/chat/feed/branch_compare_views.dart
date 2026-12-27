@@ -13,7 +13,6 @@ import 'content_direction.dart';
 
 /// Formats a branch summary's timestamp and descendant turn count for metadata rows.
 String formatBranchMeta(
-  BuildContext context,
   BistreLocalizationController l10n,
   BranchSiblingSummary summary, {
   bool includeModel = true,
@@ -21,7 +20,6 @@ String formatBranchMeta(
   final timeLabel = summary.createdAtMs > 0
       ? l10n.formatClockTime(
           DateTime.fromMillisecondsSinceEpoch(summary.createdAtMs),
-          use24Hour: MediaQuery.maybeAlwaysUse24HourFormatOf(context) ?? true,
         )
       : '';
   return l10n.joinMeta(<String>[
@@ -438,7 +436,7 @@ class BranchPaneHeader extends StatelessWidget {
     final title = l10n.t(L10nKey.chatBranchCompareSibling, {
       'index': summary.index + 1,
     });
-    final meta = formatBranchMeta(context, l10n, summary);
+    final meta = formatBranchMeta(l10n, summary);
 
     final borderColor = theme.reducedEffects
         ? theme.borderControl

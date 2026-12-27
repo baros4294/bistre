@@ -111,6 +111,7 @@ Widget settingsDropdownRow<T>({
   bool searchable = false,
   String? searchPlaceholder,
   Key? searchFieldKey,
+  bool reduceMotionOverride = false,
 }) => BistreSettingRow(
   key: key,
   label: label,
@@ -126,6 +127,7 @@ Widget settingsDropdownRow<T>({
     searchable: searchable,
     searchPlaceholder: searchPlaceholder,
     searchFieldKey: searchFieldKey,
+    reduceMotionOverride: reduceMotionOverride,
   ),
 );
 

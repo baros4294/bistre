@@ -25,7 +25,8 @@ pub use self::projections::{
     bistre_project_diff_frame_bin, bistre_project_display_frame_bin,
     bistre_project_markdown_plain_text, bistre_query_action_stream_bin,
     bistre_stream_projector_create, bistre_stream_projector_destroy,
-    bistre_stream_projector_push_bin, bistre_stream_projector_reset,
+    bistre_stream_projector_push_into, bistre_stream_projector_read_last_out,
+    bistre_stream_projector_reset,
 };
 pub use self::runtime::{
     bistre_default_title_prompt, bistre_get_checkpoint_blob, bistre_init_and_boot_snapshot_bin,

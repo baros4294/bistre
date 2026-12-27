@@ -6,6 +6,7 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/lazy_font_gate.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
@@ -65,7 +66,7 @@ void main() {
   );
 
   testWidgets(
-    'FencedCodeCard uses language glyphs, rotating fold chevron, and zero box shadows',
+    'CodeBlockSurface uses language glyphs, fold action, and zero box shadows',
     (tester) async {
       final longCode = List<String>.generate(
         18,
@@ -76,9 +77,13 @@ void main() {
         SingleChildScrollView(
           child: Column(
             children: [
-              FencedCodeCard(language: 'bash', code: longCode, onCopy: () {}),
-              FencedCodeCard(language: 'sql', code: 'SELECT 1;', onCopy: () {}),
-              FencedCodeCard(
+              CodeBlockSurface(language: 'bash', code: longCode, onCopy: () {}),
+              CodeBlockSurface(
+                language: 'sql',
+                code: 'SELECT 1;',
+                onCopy: () {},
+              ),
+              CodeBlockSurface(
                 language: 'json',
                 code: '{"ok": true}',
                 onCopy: () {},
@@ -90,14 +95,14 @@ void main() {
         settle: true,
       );
 
-      expect(_iconGlyph(BistreUiIcon.terminal), findsOneWidget);
-      expect(_iconGlyph(BistreUiIcon.tableGrid), findsOneWidget);
-      expect(_iconGlyph(BistreUiIcon.document), findsOneWidget);
-      expect(find.byType(AnimatedRotation), findsNWidgets(3));
+      expect(codeLanguageIcon('bash'), BistreUiIcon.terminal);
+      expect(codeLanguageIcon('sql'), BistreUiIcon.tableGrid);
+      expect(codeLanguageIcon('json'), BistreUiIcon.document);
+      expect(find.byType(CodeBlockSurface), findsNWidgets(3));
 
       for (final container in tester.widgetList<Container>(
         find.descendant(
-          of: find.byType(FencedCodeCard),
+          of: find.byType(CodeBlockSurface),
           matching: find.byType(Container),
         ),
       )) {
@@ -107,8 +112,20 @@ void main() {
         }
       }
 
-      await tester.tap(find.byType(AnimatedRotation).first);
-      await tester.pumpAndSettle();
+      final semantics = tester.ensureSemantics();
+      try {
+        final firstHeight = tester
+            .getSize(find.byType(CodeBlockSurface).first)
+            .height;
+        await tester.tap(find.bySemanticsLabel('Fold code').first);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(find.byType(CodeBlockSurface).first).height,
+          lessThan(firstHeight),
+        );
+      } finally {
+        semantics.dispose();
+      }
       expect(tester.takeException(), isNull);
     },
   );

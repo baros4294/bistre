@@ -14,7 +14,7 @@ import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/media_options_control.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
-import 'package:bistre_app/features/chat/markdown/markdown_code_card.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/shared/settings_master_detail.dart';
@@ -160,7 +160,7 @@ void main() {
             tester,
             Column(
               children: [
-                FencedCodeCard(
+                CodeBlockSurface(
                   language: 'dart',
                   code: 'void main() {}\n',
                   onCopy: () {},
@@ -175,16 +175,26 @@ void main() {
             ),
           );
 
-          final foldBtn = iconButtonByLabel(l10n.t(L10nKey.chatCodeFold));
+          final foldBtn = find.bySemanticsLabel(l10n.t(L10nKey.chatCodeFold));
           expect(
-            _buttonDataOf(tester, foldBtn).flagsCollection.isExpanded,
+            tester
+                .getSemantics(foldBtn)
+                .getSemanticsData()
+                .flagsCollection
+                .isExpanded,
             Tristate.isTrue,
           );
           await tester.tap(foldBtn);
           await tester.pumpAndSettle();
-          final unfoldBtn = iconButtonByLabel(l10n.t(L10nKey.chatCodeUnfold));
+          final unfoldBtn = find.bySemanticsLabel(
+            l10n.t(L10nKey.chatCodeUnfold),
+          );
           expect(
-            _buttonDataOf(tester, unfoldBtn).flagsCollection.isExpanded,
+            tester
+                .getSemantics(unfoldBtn)
+                .getSemanticsData()
+                .flagsCollection
+                .isExpanded,
             Tristate.isFalse,
           );
 

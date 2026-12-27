@@ -8,12 +8,14 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/lazy_font_gate.dart';
+import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_fraction_layout.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_diagram_model.dart';
+import 'package:bistre_app/features/chat/markdown/render_code_block_surface.dart';
 import 'package:bistre_app/features/chat/markdown/svg_preview_painter.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -592,8 +594,8 @@ flowchart LR
         );
 
         final scrollers = find.byType(FocusableHorizontalScroller);
-        expect(scrollers, findsNWidgets(4));
-        for (var i = 0; i < 4; i++) {
+        expect(scrollers, findsNWidgets(3));
+        for (var i = 0; i < 3; i++) {
           final scroller = scrollers.at(i);
           final focusNode = tester
               .widget<FocusableActionDetector>(
@@ -616,6 +618,25 @@ flowchart LR
           );
           expect(scrollView.controller!.offset, greaterThan(0));
         }
+        final codeSurface = find.byType(CodeBlockSurface);
+        expect(codeSurface, findsOneWidget);
+        final codeFocusNode = tester
+            .widget<FocusableActionDetector>(
+              find.descendant(
+                of: codeSurface,
+                matching: find.byType(FocusableActionDetector),
+              ),
+            )
+            .focusNode!;
+        expect(codeFocusNode.canRequestFocus, isTrue);
+        codeFocusNode.requestFocus();
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.end);
+        await tester.pumpAndSettle();
+        final codeRo = tester.renderObject<RenderCodeBlockSurface>(
+          find.byType(CodeBlockRenderSurface),
+        );
+        expect(codeRo.debugScrollOffsetX(), greaterThan(0));
       },
     );
   });

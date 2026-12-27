@@ -14,8 +14,8 @@ import '../../../platform/host_bridge.dart';
 import '../../shell/controller/live_turn_notifier.dart' show LiveTurn;
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import '../timeline/tool_timeline_view.dart' show ToolDiffViewer;
+import 'code_block_surface.dart';
 import 'editorial_citation_popover.dart';
-import 'markdown_code_card.dart';
 import 'markdown_container_blocks.dart';
 import 'markdown_frame_cache.dart';
 import 'markdown_inline_spans.dart';
@@ -283,7 +283,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
               onOpenLink: _openLink,
               dir: dir,
             ),
-    CodeDisplayBlock() when block.isRopeBacked => buildMarkdownRopeCodeCard(
+    CodeDisplayBlock() when block.isRopeBacked => buildMarkdownRopeCodeSurface(
       block,
       streamRope: widget.streamRope,
       markdown: widget.markdown,
@@ -293,7 +293,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     ),
     CodeDisplayBlock(:final language, :final code, :final isOpen) =>
       RepaintBoundary(
-        child: FencedCodeCard(
+        child: CodeBlockSurface(
           language: language,
           code: code,
           onCopyCode: widget.onCopyCode,
@@ -310,7 +310,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       source: source,
       onCopySource: widget.onCopyCode,
     ),
-    SvgDisplayBlock(:final source) => FencedCodeCard(
+    SvgDisplayBlock(:final source) => CodeBlockSurface(
       language: 'svg',
       code: source,
       onCopyCode: widget.onCopyCode,
@@ -319,7 +319,7 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     LatexDisplayBlock(:final expression) =>
       widget.renderMath
           ? MathFolioView(latex: expression, onCopyLatex: widget.onCopyCode)
-          : FencedCodeCard(
+          : CodeBlockSurface(
               language: 'tex',
               code: expression,
               onCopyCode: widget.onCopyCode,

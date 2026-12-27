@@ -175,15 +175,6 @@ Future<void> runBistreBootstrap({
   VoidCallback? onAfterBootstrap,
 }) async {
   unawaited(configureGpuResourceCacheCap(lowMemory: false));
-  unawaited(
-    l10nController.ensureDesiredLocaleLoaded().then((_) {
-      if (l10nController.hasL10nKey(L10nKey.sidebarNewFolio)) {
-        folioController.defaultThreadTitle = l10nController.t(
-          L10nKey.sidebarNewFolio,
-        );
-      }
-    }),
-  );
   final (dataDir, isDevEnv) = await resolveBistreDataDir(
     prewarmedAndroidDir: prewarmedAndroidDir,
   );

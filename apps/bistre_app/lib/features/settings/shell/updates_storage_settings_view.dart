@@ -7,6 +7,7 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -22,6 +23,7 @@ import '../shared/settings_rows.dart';
 import 'diagnostic_log_card.dart';
 import 'storage_file_manager_row.dart';
 import 'storage_footprint_ledger.dart';
+import 'storage_reset_ledger.dart';
 
 enum _DataPage { storage, updates }
 
@@ -194,22 +196,6 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     icon: icon,
     iconColor: iconColor,
     onPressed: onPressed,
-  );
-
-  Widget _confirmBtn(
-    L10nKey labelKey,
-    L10nKey confirmKey,
-    BistreUiIcon icon,
-    Future<void> Function() action, {
-    Map<String, Object?> confirmArgs = const {},
-    bool dangerHint = false,
-  }) => BistreTwoPressConfirmButton.labeled(
-    label: BistreLocalizations.of(context).t(labelKey),
-    confirmLabel: BistreLocalizations.of(context).t(confirmKey, confirmArgs),
-    icon: icon,
-    iconSize: 13,
-    dangerHint: dangerHint,
-    onConfirmed: () => unawaited(action()),
   );
 
   Widget? _buildDataDirBottom(
@@ -528,20 +514,24 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     FolioController ctrl,
   ) {
     final tr = l10n.t, health = ctrl.health, stats = ctrl.storageStats;
+    final colGap = isPhoneWidth(context) || textScaleOf(context) >= 1.5
+        ? 14.0
+        : 20.0;
     return [
       SettingsTwoColumnBand(
-        start: StorageExportImportSection(controller: ctrl),
-        end: BistreSettingsSection(
+        start: BistreSettingsSection(
           title: tr(L10nKey.settingsStorageSectionTitle),
           children: [
             BistreSettingRow(
               anchorKey: 'updates.data_dir',
               label: tr(L10nKey.settingsStorageDataDir),
-              trailing: _compactBtn(
-                L10nKey.settingsStorageOpenFolder,
-                () => unawaited(ctrl.threadTransferController.openDataFolder()),
+              trailing: SettingsQuietActionButton(
+                key: const Key('storage_open_folder_btn'),
+                label: tr(L10nKey.settingsStorageOpenFolder),
                 icon: BistreUiIcon.folder,
                 iconColor: theme.accentBrass,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                onPressed: ctrl.threadTransferController.openDataFolder,
               ),
               bottom: _buildDataDirBottom(
                 theme,
@@ -589,55 +579,14 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                 ),
               ], spacing: 10),
             ),
-            if (ctrl.threads.isNotEmpty)
-              BistreSettingRow(
-                label: tr(L10nKey.settingsStorageDeleteAllChats),
-                trailing: _confirmBtn(
-                  L10nKey.sidebarClearAll,
-                  L10nKey.sidebarClearAllConfirm,
-                  BistreUiIcon.trash,
-                  ctrl.threadController.clearAllThreads,
-                  confirmArgs: {'count': ctrl.threads.length},
-                  dangerHint: true,
-                ),
-              ),
-            BistreSettingRow(
-              anchorKey: 'updates.reset_settings',
-              label: tr(L10nKey.settingsStorageResetSettings),
-              description: tr(L10nKey.settingsStorageResetSettingsHint),
-              trailing: _confirmBtn(
-                L10nKey.settingsStorageResetSettingsAction,
-                L10nKey.settingsStorageResetSettingsConfirm,
-                BistreUiIcon.refresh,
-                ctrl.resetUserSettings,
-                dangerHint: true,
-              ),
-            ),
-            BistreSettingRow(
-              anchorKey: 'updates.erase_all',
-              label: tr(L10nKey.settingsStorageEraseAll),
-              description: tr(
-                ctrl.libraryController.dataWipePending
-                    ? L10nKey.settingsStorageErasePending
-                    : L10nKey.settingsStorageEraseHint,
-              ),
-              trailing: ctrl.libraryController.dataWipePending
-                  ? _compactBtn(
-                      L10nKey.settingsStorageEraseCancel,
-                      () => unawaited(ctrl.libraryController.cancelDataWipe()),
-                    )
-                  : _confirmBtn(
-                      L10nKey.settingsStorageEraseAction,
-                      L10nKey.settingsStorageEraseConfirm,
-                      BistreUiIcon.trash,
-                      ctrl.libraryController.requestDataWipe,
-                      dangerHint: true,
-                    ),
-            ),
             DiagnosticLogCard(controller: ctrl),
             StorageFileManagerRow(controller: ctrl),
           ],
         ),
+        end: bistreColumn([
+          StorageExportImportSection(controller: ctrl),
+          StorageResetLedger(controller: ctrl),
+        ], spacing: colGap),
       ),
     ];
   }
