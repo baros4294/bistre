@@ -1,8 +1,9 @@
 import 'dart:convert';
 
-import 'engine_settings_record.dart';
+import 'engine_catalog_rpc.dart' show frbRpcBin;
 import 'engine_todo_context_records.dart';
 import 'engine_usage.dart';
+import 'record_bin.dart' show decodeSearchHitsBin;
 
 class EngineThread {
   const EngineThread({
@@ -138,32 +139,17 @@ class EngineNodeAttachment {
 
   final String name, mimeType, blobRelPath;
   final int sizeBytes;
-
-  EngineNodeAttachment.fromJson(Map<String, Object?> m)
-    : name = jsonStr(m, 'name'),
-      mimeType = jsonStr(m, 'mime_type'),
-      sizeBytes = jsonInt(m, 'size_bytes'),
-      blobRelPath = jsonStr(m, 'blob_rel_path');
 }
+
+EngineNodeAttachment _attachmentFromMap(Map<String, Object?> m) =>
+    EngineNodeAttachment(
+      name: m['name'] as String? ?? '',
+      mimeType: m['mime_type'] as String? ?? '',
+      sizeBytes: (m['size_bytes'] as num?)?.toInt() ?? 0,
+      blobRelPath: m['blob_rel_path'] as String? ?? '',
+    );
 
 typedef EngineSearchHighlightRange = ({int start, int end});
-
-List<EngineSearchHighlightRange> _parseHighlightRanges(Object? raw) {
-  if (raw is! List<Object?> || raw.isEmpty) {
-    return const <EngineSearchHighlightRange>[];
-  }
-  final out = <EngineSearchHighlightRange>[];
-  for (final item in raw) {
-    if (item is Map<Object?, Object?>) {
-      final start = item['start'];
-      final end = item['end'];
-      if (start is num && end is num) {
-        out.add((start: start.toInt(), end: end.toInt()));
-      }
-    }
-  }
-  return out;
-}
 
 class EngineSearchHit {
   const EngineSearchHit({
@@ -180,16 +166,6 @@ class EngineSearchHit {
   final String nodeId, threadId, threadTitle, workspaceId, role, snippet;
   final List<EngineSearchHighlightRange> highlightRanges;
   final int createdAtMs;
-
-  EngineSearchHit.fromJson(Map<String, Object?> m)
-    : nodeId = jsonStr(m, 'node_id'),
-      threadId = jsonStr(m, 'thread_id'),
-      threadTitle = jsonStr(m, 'thread_title'),
-      workspaceId = jsonStr(m, 'workspace_id'),
-      role = jsonStr(m, 'role', 'user'),
-      snippet = jsonStr(m, 'snippet'),
-      highlightRanges = _parseHighlightRanges(m['highlight_ranges']),
-      createdAtMs = jsonInt(m, 'created_at_ms');
 }
 
 class EngineAgentRun {
@@ -237,32 +213,6 @@ class EngineAgentRun {
   bool get isReviewPending => status == 'review_pending';
   bool get isConflictPreserved => status == 'conflict_preserved';
   bool get hasPendingWorktreeReview => isReviewPending || isConflictPreserved;
-
-  static EngineAgentRun fromJson(Map<String, Object?> m) => EngineAgentRun(
-    id: jsonStr(m, 'id'),
-    threadId: jsonStr(m, 'thread_id'),
-    parentRunId: m['parent_run_id'] as String?,
-    rootNodeId: m['root_node_id'] as String?,
-    mode: jsonStr(m, 'mode', 'act'),
-    status: jsonStr(m, 'status', 'failed'),
-    stepIndex: jsonInt(m, 'step_index'),
-    maxSteps: jsonInt(m, 'max_steps'),
-    unattendedPolicy: jsonStr(m, 'unattended_policy', 'pause_and_notify'),
-    worktreePath: m['worktree_path'] as String?,
-    retryAfterMs: jsonOptInt(m, 'retry_after_ms'),
-    lastHeartbeatMs: jsonInt(m, 'last_heartbeat_ms'),
-    costMicros: jsonInt(m, 'cost_micros'),
-    errorKey: m['error_key'] as String?,
-    partialTextBuffer: jsonStr(m, 'partial_text_buffer'),
-    partialThinkingBuffer: jsonStr(m, 'partial_thinking_buffer'),
-    spawnDepth: jsonInt(m, 'spawn_depth'),
-    subRunId: m['sub_run_id'] as String?,
-    worktreeOwner: m['worktree_owner'] as String?,
-    heldBy: m['held_by'] as String?,
-    stopReason: m['stop_reason'] as String?,
-    createdAtMs: jsonInt(m, 'created_at_ms'),
-    updatedAtMs: jsonInt(m, 'updated_at_ms'),
-  );
 }
 
 class EngineSteeringMessage {
@@ -294,7 +244,7 @@ class EngineSteeringMessage {
         return (
           [
             for (final e in decoded)
-              if (e is Map<String, Object?>) EngineNodeAttachment.fromJson(e),
+              if (e is Map<String, Object?>) _attachmentFromMap(e),
           ],
           0,
         );
@@ -305,8 +255,7 @@ class EngineSteeringMessage {
         final atts = rawAtts is List<Object?>
             ? [
                 for (final e in rawAtts)
-                  if (e is Map<String, Object?>)
-                    EngineNodeAttachment.fromJson(e),
+                  if (e is Map<String, Object?>) _attachmentFromMap(e),
               ]
             : const <EngineNodeAttachment>[];
         final ctxCount = rawCtx is List<Object?> ? rawCtx.length : 0;
@@ -339,30 +288,7 @@ class EnginePowerGuardStatus {
   final bool keepAwakeActive, batteryOverrideActive, daemonConnected;
   final bool onAcPower, androidFgsActive, androidBatteryUnrestricted;
   final int activeRunCount;
-
-  static EnginePowerGuardStatus fromJson(Map<String, Object?> m) =>
-      EnginePowerGuardStatus(
-        platform: jsonStr(m, 'platform', 'windows'),
-        keepAwakeActive: jsonBool(m, 'keep_awake_active'),
-        batteryOverrideActive: jsonBool(m, 'battery_override_active'),
-        daemonConnected: jsonBool(m, 'daemon_connected'),
-        onAcPower: jsonBool(m, 'on_ac_power', true),
-        sleepPreventedReason: jsonStr(m, 'sleep_prevented_reason'),
-        androidFgsActive: jsonBool(m, 'android_fgs_active'),
-        androidBatteryUnrestricted: jsonBool(m, 'android_battery_unrestricted'),
-        activeRunCount: jsonInt(m, 'active_run_count'),
-      );
 }
-
-/// Shared optional typed-object JSON-RPC call helper for FFI gateway mixins.
-Future<T?> frbRpcOpt<T>(
-  String method,
-  T Function(Map<String, Object?>) parse, [
-  List<Object?> params = const [],
-]) async => switch (await frbRpcJson(method, params)) {
-  final Map<String, Object?> v => parse(v),
-  _ => null,
-};
 
 /// Mixin implementing filtered full-text search RPC on [FrbBistreEngineGateway].
 mixin FrbSearchRpcMixin {
@@ -392,9 +318,9 @@ mixin FrbSearchRpcMixin {
           'created_before_ms': createdBeforeMs,
         },
     ];
-    return frbRpcList(
+    return frbRpcBin(
       filtered ? 'search_nodes_filtered' : 'search_nodes',
-      EngineSearchHit.fromJson,
+      decodeSearchHitsBin,
       params,
     );
   }

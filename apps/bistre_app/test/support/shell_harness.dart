@@ -207,10 +207,9 @@ Uint8List readLocaleAssetBytesForTest(String assetPath) {
   return File('apps/bistre_app/$assetPath').readAsBytesSync();
 }
 
-/// Returns a localization controller with `en` plus pre-decoded lazy binary catalogs.
+/// Returns a localization controller with pre-decoded binary catalogs (`ar`, `en`, `vi`).
 BistreLocalizationController loadShellCatalogs() {
   final catalogs = _cachedShellCatalogs ??= <String, BistreLocaleCatalog>{
-    'en': kEnglishLocaleCatalog,
     for (final code in kLazyLocaleAssets)
       code: decodeLocaleCatalogBinGz(
         code,

@@ -53,7 +53,7 @@ class AssistantToolConfig {
     );
   }
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toWireMap() => {
     if (trustPreset != null) 'trust_preset': trustPreset,
     if (webSearchEndpoint != null) 'web_search_endpoint': webSearchEndpoint,
     if (toolPermissions.isNotEmpty) 'tool_permissions': toolPermissions,
@@ -61,9 +61,9 @@ class AssistantToolConfig {
       'workspace_root': workspaceRoot!.trim(),
   };
 
-  String toJsonString() => jsonEncode(toJson());
+  String encodeWire() => jsonEncode(toWireMap());
 
-  static AssistantToolConfig fromJsonString(String? raw) {
+  static AssistantToolConfig decodeWire(String? raw) {
     if (raw == null || raw.trim().isEmpty) return empty;
     final decoded = jsonDecode(raw);
     if (decoded is! Map<String, Object?>) return empty;

@@ -25,6 +25,7 @@ pub enum RpcMutabilityKind {
 /// Fails closed to `(RpcWaitKind::Reply, RpcMutabilityKind::Mutating)` for any unknown method.
 #[must_use]
 pub fn classify_rpc_method(method: &str) -> (RpcWaitKind, RpcMutabilityKind) {
+    let method = method.strip_prefix("bin:").unwrap_or(method);
     let wait = if is_work_rpc(method) {
         RpcWaitKind::Work
     } else {
@@ -215,6 +216,14 @@ mod tests {
         assert_eq!(
             classify_rpc_method("resolve_context_mentions"),
             (RpcWaitKind::Work, RpcMutabilityKind::Idempotent)
+        );
+        assert_eq!(
+            classify_rpc_method("bin:restore_database"),
+            classify_rpc_method("restore_database")
+        );
+        assert_eq!(
+            classify_rpc_method("bin:list_cron_jobs"),
+            classify_rpc_method("list_cron_jobs")
         );
         assert_eq!(
             crate::RunStatus::parse(crate::RunStatus::ReviewPending.as_str()),

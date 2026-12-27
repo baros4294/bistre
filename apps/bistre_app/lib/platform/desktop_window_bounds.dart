@@ -33,7 +33,7 @@ class DesktopWindowBounds {
     'maximized': maximized,
   };
 
-  String toJsonString() => jsonEncode(toHostMap());
+  String encodeWire() => jsonEncode(toHostMap());
 
   static DesktopWindowBounds? tryParseMap(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
