@@ -220,7 +220,7 @@ async fn create_git_cron_worktree(source_root: &Path, target_dir: &Path) -> Bist
 /// Creates a fail-closed isolated cron worktree under `<data_dir>/scheduled_worktrees/cron-worktrees/bistre-cron-<uuid>`
 /// and registers it in SQLite `kv_meta["cron.worktrees"]` (`3B D4-6`).
 pub async fn create_isolated_cron_worktree(
-    storage: &StorageHandle,
+    storage: &Arc<StorageHandle>,
     data_dir: &Path,
     source_root: &Path,
     job_id: &str,
@@ -259,7 +259,9 @@ pub async fn create_isolated_cron_worktree(
         used_git_worktree,
         created_at_ms: crate::turn_context::utc_now_unix_ms(),
     };
-    if let Err(err) = register_cron_worktree(storage, entry) {
+    if let Err(err) =
+        crate::off_worker::off_worker(storage, move |s| register_cron_worktree(s, entry)).await
+    {
         crate::events::note_write(
             "rollback_cron_worktree",
             cleanup_subagent_worktree(source_root, &target_dir).await,
