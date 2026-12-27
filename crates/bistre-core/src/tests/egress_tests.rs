@@ -548,7 +548,7 @@ async fn a_run_stopped_by_the_step_limit_says_so() -> TestResult {
     let services = engine.stream_services(&wake)?;
     let cancel = std::sync::Arc::new(crate::providers::AtomicStopSignal::new());
     let keys = crate::credentials::KeyRing::from_vault_text("k");
-    let (_, cancelled, _) = Box::pin(crate::engine_runs::execute_durable_stream_loop(
+    let exit = Box::pin(crate::engine_runs::execute_durable_stream_loop(
         &engine.storage,
         &services,
         &engine.events_tx,
@@ -567,7 +567,7 @@ async fn a_run_stopped_by_the_step_limit_says_so() -> TestResult {
         crate::engine::run_machine::interpreter::RunMachineHydration::default(),
     ))
     .await;
-    assert!(!cancelled);
+    assert!(!exit.cancelled);
     let mut diags = Vec::new();
     while let Ok(ev) = rx.try_recv() {
         if let EngineEvent::DiagnosticRaised { key, detail_code } = ev {

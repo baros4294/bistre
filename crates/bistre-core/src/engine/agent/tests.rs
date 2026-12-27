@@ -237,7 +237,21 @@ async fn active_run_guard_finish_cleans_up() -> Result<(), Box<dyn std::error::E
         InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
     let mut events_rx = engine.subscribe_events();
     let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-finish", "node-fin")?;
-    (*guard).finish(("node-final".to_owned(), false, false));
+    crate::run_machine::transitions::transition_agent_run(
+        &engine.storage,
+        &run_id,
+        crate::AgentRunUpdate {
+            status: Some(bistre_protocol::RunStatus::Completed),
+            ..crate::AgentRunUpdate::default()
+        },
+    )?;
+    (*guard)
+        .finish(crate::engine_runs::RunExitOutcome::new(
+            "node-final".to_owned(),
+            false,
+            false,
+        ))
+        .await;
 
     assert_eq!(
         engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
@@ -255,7 +269,118 @@ async fn active_run_guard_finish_cleans_up() -> Result<(), Box<dyn std::error::E
         .storage
         .get_agent_run(&run_id)?
         .ok_or("missing agent_run row")?;
-    assert_eq!(stored.status, bistre_protocol::RunStatus::Running);
+    assert_eq!(stored.status, bistre_protocol::RunStatus::Completed);
+    Ok(())
+}
+
+#[tokio::test]
+async fn active_run_guard_finish_reconciles_running_error_to_failed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let mut events_rx = engine.subscribe_events();
+    let (thread_id, run_id, guard) = setup_guard_test_run(&engine, "guard-err", "node-err")?;
+
+    // Simulates load_run_startup_state / run_effect_loop returning an error without
+    // transitioning agent_runs out of Running before ActiveRunGuard::finish runs.
+    (*guard)
+        .finish(crate::engine_runs::RunExitOutcome::failed_with_key(
+            "node-err".to_owned(),
+            bistre_protocol::DiagnosticKey::ProviderStreamInterrupted,
+        ))
+        .await;
+
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    assert!(engine.run_registry.is_empty());
+    assert!(has_run_finished_event(
+        &mut events_rx,
+        &thread_id,
+        "node-err",
+        false,
+        true
+    ));
+    let stored = engine
+        .storage
+        .get_agent_run(&run_id)?
+        .ok_or("missing agent_run row")?;
+    assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
+    assert_eq!(
+        stored.error_key.as_deref(),
+        Some(bistre_protocol::DiagnosticKey::ProviderStreamInterrupted.as_key())
+    );
+
+    // Finishing while still Running without an explicit error_key falls back to RunInterrupted.
+    let (tid2, rid2, guard2) = setup_guard_test_run(&engine, "guard-fallback", "node-fb")?;
+    (*guard2)
+        .finish(crate::engine_runs::RunExitOutcome::new(
+            "node-fb".to_owned(),
+            false,
+            false,
+        ))
+        .await;
+    let stored2 = engine
+        .storage
+        .get_agent_run(&rid2)?
+        .ok_or("missing fallback agent_run row")?;
+    assert_eq!(stored2.status, bistre_protocol::RunStatus::Failed);
+    assert_eq!(
+        stored2.error_key.as_deref(),
+        Some(bistre_protocol::DiagnosticKey::RunInterrupted.as_key())
+    );
+    assert!(has_run_finished_event(
+        &mut events_rx,
+        &tid2,
+        "node-fb",
+        false,
+        true
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn active_run_guard_finish_preserves_terminal_and_parked_statuses()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let statuses = [
+        bistre_protocol::RunStatus::Completed,
+        bistre_protocol::RunStatus::Incomplete,
+        bistre_protocol::RunStatus::Failed,
+        bistre_protocol::RunStatus::Cancelled,
+        bistre_protocol::RunStatus::WaitingApproval,
+        bistre_protocol::RunStatus::SleepPaused,
+        bistre_protocol::RunStatus::BackoffWait,
+    ];
+    for expected in statuses {
+        let label = format!("finish-{}", expected.as_str());
+        let (_thread_id, run_id, guard) = setup_guard_test_run(&engine, &label, &label)?;
+        crate::run_machine::transitions::transition_agent_run(
+            &engine.storage,
+            &run_id,
+            crate::AgentRunUpdate {
+                status: Some(expected),
+                ..crate::AgentRunUpdate::default()
+            },
+        )?;
+        (*guard)
+            .finish(crate::engine_runs::RunExitOutcome::new(label, false, false))
+            .await;
+        let stored = engine
+            .storage
+            .get_agent_run(&run_id)?
+            .ok_or("missing agent_run row")?;
+        assert_eq!(stored.status, expected);
+    }
+    assert!(engine.run_registry.is_empty());
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
     Ok(())
 }
 
@@ -382,7 +507,13 @@ async fn active_run_guard_preserves_newer_run() -> Result<(), Box<dyn std::error
     );
     assert!(engine.run_registry.is_active(&thread_id));
 
-    (*guard2).finish(("node-new".to_owned(), false, false));
+    (*guard2)
+        .finish(crate::engine_runs::RunExitOutcome::new(
+            "node-new".to_owned(),
+            false,
+            false,
+        ))
+        .await;
     assert_eq!(
         engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
         0
