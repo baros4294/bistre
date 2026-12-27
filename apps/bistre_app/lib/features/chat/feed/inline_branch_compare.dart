@@ -56,6 +56,7 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
     begin: 0.65,
     end: 1.0,
   ).animate(_curved);
+
   final FocusNode _canvasFocus = FocusNode(
     debugLabel: 'branch_compare_canvas',
     skipTraversal: true,
@@ -195,7 +196,12 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
                   decoration: BoxDecoration(
                     color: theme.bgElevated,
                     border: BorderDirectional(
-                      start: BorderSide(color: theme.accentBrass, width: 2),
+                      start: BorderSide(
+                        color: theme.reducedEffects
+                            ? theme.borderControl
+                            : theme.accentBrass,
+                        width: 2,
+                      ),
                       top: BorderSide(color: border),
                       bottom: BorderSide(color: border),
                     ),
@@ -320,6 +326,11 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
       BranchCompareViewMode.diffHighlight => BranchDiffHighlightView(
         rows: frame.diffRows,
         fallbackContent: compareNode.content,
+        compareSummary: compareSummary,
+        compareIsActive: compareSummary.index == widget.activeIndex,
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
+        onCopyCompare: () => widget.controller.copyText(compareNode.content),
+        onRestoreCompare: () => widget.onSelectBranch(compareSummary.index),
       ),
       BranchCompareViewMode.sideBySide => BranchSideBySideView(
         controller: widget.controller,
@@ -329,6 +340,9 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
         compareSummary: compareSummary,
         baseIsActive: baseSummary.index == widget.activeIndex,
         compareIsActive: compareSummary.index == widget.activeIndex,
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
+        onCopyBranch: (n) => widget.controller.copyText(n.content),
+        onRestoreBranch: widget.onSelectBranch,
       ),
       BranchCompareViewMode.stacked => BranchStackedView(
         controller: widget.controller,
@@ -338,6 +352,9 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
         compareSummary: compareSummary,
         baseIsActive: baseSummary.index == widget.activeIndex,
         compareIsActive: compareSummary.index == widget.activeIndex,
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
+        onCopyBranch: (n) => widget.controller.copyText(n.content),
+        onRestoreBranch: widget.onSelectBranch,
       ),
     };
     if (BistreMotion.shouldReduceMotion(

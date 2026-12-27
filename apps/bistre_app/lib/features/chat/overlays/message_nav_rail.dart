@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
+import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
@@ -174,13 +175,19 @@ class _MessageNavRailState extends State<MessageNavRail>
   }
 
   List<(int, int, EngineNode)> _filtered(List<(int, int, EngineNode)> turns) {
-    final q = _filterCtrl.text.trim().toLowerCase();
-    return [
-      for (final e in turns)
-        if ((!_promptsOnly || e.$3.role == 'user') &&
-            (q.isEmpty || e.$3.content.toLowerCase().contains(q)))
-          e,
-    ];
+    final scoped = _promptsOnly
+        ? [
+            for (final e in turns)
+              if (e.$3.role == 'user') e,
+          ]
+        : turns;
+    final q = _filterCtrl.text.trim();
+    if (q.isEmpty) return scoped;
+    final index = FuzzySearchIndex<(int, int, EngineNode)>(
+      scoped,
+      fieldsOf: (e) => <String>['#${e.$2}', e.$3.role, e.$3.content],
+    );
+    return index.search(q);
   }
 
   ({double width, double maxHeight, Offset offset}) _popoverGeometry(
@@ -352,6 +359,9 @@ class _MessageNavRailState extends State<MessageNavRail>
         (MediaQuery.textScalerOf(context).scale(s.fontSize!) * s.height!)
             .ceilToDouble() +
         14;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final showRole = geom.width >= 260 && textScale < 1.5;
+    final showTime = geom.width >= 280 && textScale < 1.5;
     final count = '(${entries.length}/${visible.length})';
     final mapTitle =
         '${l10n.t(L10nKey.chatNavMap)} ${dir == TextDirection.rtl ? l10n.isolateLtr(count) : count}';
@@ -449,6 +459,8 @@ class _MessageNavRailState extends State<MessageNavRail>
                                           l10n,
                                           entries[i],
                                           i,
+                                          showRole: showRole,
+                                          showTime: showTime,
                                         ),
                                       ),
                                     ).constrain(
@@ -474,8 +486,10 @@ class _MessageNavRailState extends State<MessageNavRail>
     BistreThemeData theme,
     BistreLocalizationController l10n,
     (int, int, EngineNode) entry,
-    int rowIdx,
-  ) {
+    int rowIdx, {
+    bool showRole = true,
+    bool showTime = true,
+  }) {
     final (nodeIdx, visibleNum, node) = entry;
     final isUser = node.role == 'user';
     final turnNum = '#$visibleNum', preview = _turnPreview(l10n, node);
@@ -483,6 +497,13 @@ class _MessageNavRailState extends State<MessageNavRail>
       isUser ? L10nKey.shellRoleUser : L10nKey.shellRoleAssistant,
     );
     final selected = rowIdx == _selectedRow;
+    final hc = theme.reducedEffects;
+    final railColor = hc ? theme.borderControl : theme.accentBrass;
+    final timeLabel = showTime && node.createdAtMs > 0
+        ? l10n.formatClockTime(
+            DateTime.fromMillisecondsSinceEpoch(node.createdAtMs),
+          )
+        : '';
     return BistreInteractive(
       semanticsLabel: '$turnNum $roleLabel: $preview',
       selected: selected,
@@ -491,48 +512,73 @@ class _MessageNavRailState extends State<MessageNavRail>
           setState(() => _selectedRow = rowIdx);
       },
       onTap: () => _jumpAndHide(nodeIdx),
-      builder: (_, hovered, focused) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: hovered || focused || selected ? theme.hoverTint : null,
-          border: BorderDirectional(
-            top: rowIdx > 0
-                ? BorderSide(
-                    color: theme.reducedEffects
-                        ? theme.borderControl
-                        : theme.borderHairline,
-                  )
-                : BorderSide.none,
-            start: BorderSide(
-              color: selected ? theme.accentBrass : const Color(0x00000000),
-              width: 2,
-            ),
-          ),
-        ),
-        child: BistreSpacing.sym(8).pad(
-          bistreRow([
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: InkText.caption(
-                turnNum,
-                color: isUser ? theme.accentBrass : theme.inkMuted,
-                tabularFigures: true,
-                singleLine: true,
-                textDirection: TextDirection.ltr,
+      builder: (_, hovered, focused) => Stack(
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: hovered || focused || selected ? theme.hoverTint : null,
+              border: Border(
+                top: rowIdx > 0
+                    ? BorderSide(
+                        color: hc ? theme.borderControl : theme.borderHairline,
+                      )
+                    : BorderSide.none,
               ),
             ),
-            const SizedBox(width: 6),
-            InkText.label(
-              roleLabel,
-              color: isUser ? theme.accentBrass : theme.inkSecondary,
+            child: BistreSpacing.steb(10, 0, 8, 0).pad(
+              bistreRow([
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: InkText(
+                    turnNum,
+                    role: InkTextRole.sectionEyebrow,
+                    color: isUser ? railColor : theme.inkMuted,
+                    tabularFigures: true,
+                    singleLine: true,
+                    textDirection: TextDirection.ltr,
+                  ),
+                ),
+                if (showRole) ...[
+                  const SizedBox(width: 6),
+                  InkText(
+                    roleLabel,
+                    role: InkTextRole.sectionEyebrow,
+                    color: isUser ? railColor : theme.inkSecondary,
+                    singleLine: true,
+                  ),
+                ],
+                const SizedBox(width: 8),
+                InkText.caption(
+                  preview,
+                  color: theme.inkPrimary,
+                  singleLine: true,
+                ).exp,
+                if (timeLabel.isNotEmpty) ...[
+                  const SizedBox(width: 6),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: InkText(
+                      timeLabel,
+                      role: InkTextRole.sectionEyebrow,
+                      color: theme.inkMuted,
+                      tabularFigures: true,
+                      singleLine: true,
+                      textDirection: TextDirection.ltr,
+                    ),
+                  ),
+                ],
+              ], max: true),
             ),
-            const SizedBox(width: 8),
-            InkText.caption(
-              preview,
-              color: theme.inkPrimary,
-              singleLine: true,
-            ).exp,
-          ], max: true),
-        ),
+          ),
+          if (selected)
+            PositionedDirectional(
+              start: 0,
+              top: 0,
+              bottom: 0,
+              width: 2,
+              child: ColoredBox(color: railColor),
+            ),
+        ],
       ),
     );
   }
