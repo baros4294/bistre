@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import '../../design/controls/bistre_controls.dart';
+import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
@@ -39,6 +40,8 @@ class _RunsDockPanelState extends State<RunsDockPanel>
   final Map<String, bool> _sectionOverrides = <String, bool>{};
   bool _nextRequestOpen = false;
   String? _loadedRequestThreadId;
+  WorkbenchTab? _lastWorkbenchTab;
+  double _tabDirection = 1.0;
 
   @override
   Listenable get listenedController => widget.controller;
@@ -146,6 +149,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         title: title,
         count: count,
         open: open,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
         onToggle: () => _toggle(id, current: open),
         child: child,
       );
@@ -170,6 +174,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         BistreSpacing.xy(14, 12).pad(
           StudioBackgroundTasksSection(
             tasks: bgTasks,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
             onKillTask: ctrl.sessionOpsController.killBackgroundTask,
           ),
         ),
@@ -207,6 +212,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         theme,
         title: l10n.t(L10nKey.studioTabPrompt),
         open: _nextRequestOpen,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
         onToggle: _toggleNextRequest,
         child: _nextRequestSectionBody(theme, l10n, ctrl),
       ),
@@ -237,7 +243,13 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         ctrl.workbenchTab == WorkbenchTab.work &&
         (isAwake || needsBatteryAction);
 
-    final body = switch (ctrl.workbenchTab) {
+    final activeTab = ctrl.workbenchTab;
+    if (_lastWorkbenchTab != null && _lastWorkbenchTab != activeTab) {
+      _tabDirection = activeTab == WorkbenchTab.files ? 1.0 : -1.0;
+    }
+    _lastWorkbenchTab = activeTab;
+
+    final body = switch (activeTab) {
       WorkbenchTab.work => _buildWorkTab(theme, l10n, ctrl),
       WorkbenchTab.files => ChatFilesTab(controller: ctrl),
     };
@@ -261,6 +273,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
           BistreSegmentedControl<WorkbenchTab>(
             key: const ValueKey<String>('workbench_tab_switcher'),
             expand: true,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
             selected: ctrl.workbenchTab,
             onSelected: ctrl.setWorkbenchTab,
             options: <BistreSegmentedOption<WorkbenchTab>>[
@@ -276,7 +289,14 @@ class _RunsDockPanelState extends State<RunsDockPanel>
           ),
         ),
         const FolioDivider(),
-        body.exp,
+        FolioFadeSlide(
+          key: ValueKey<WorkbenchTab>(activeTab),
+          beginOffset: Offset(0.03 * _tabDirection, 0),
+          fade: true,
+          duration: BistreMotion.travelling,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          child: body,
+        ).exp,
         if (showFooter) ...[
           const FolioDivider(),
           _keepAwakeFooter(theme, l10n, isAwake, needsBatteryAction, ctrl),

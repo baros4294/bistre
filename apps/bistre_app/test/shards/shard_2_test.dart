@@ -16,6 +16,7 @@ import '../search/search_fuzzy_test.dart' as s06;
 import '../settings/settings_mcp_dirty_test.dart' as s09;
 import '../settings/settings_ota_updates_test.dart' as s08;
 import '../settings/settings_providers_status_test.dart' as s12;
+import '../settings/wave17_settings_studio_vsync_test.dart' as s20;
 import '../shell/shell_lifecycle_threads_test.dart' as s07;
 import 'shard_harness.dart';
 
@@ -40,6 +41,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('chat/passage_overflow_popover_test.dart', s17.main),
   ShardSuite('chat/wave10_banners_popover_composer_test.dart', s18.main),
   ShardSuite('chat/wave13_reading_stream_test.dart', s19.main),
+  ShardSuite('settings/wave17_settings_studio_vsync_test.dart', s20.main),
 ];
 
 void main() => runShard(shard2Suites);

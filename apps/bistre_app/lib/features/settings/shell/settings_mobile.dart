@@ -56,6 +56,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
   late SettingsTab? _mobilePage = widget.controller.settingsOpenedExplicitly
       ? widget.controller.settingsTab
       : null;
+  double _mobileTransitionDir = 1.0;
   double _dragDx = 0;
   bool _backSwipeAllowed = false;
   static const double _backSwipeBezelPx = 32.0;
@@ -79,7 +80,10 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
 
   void _closeMobilePage() {
     final returnTab = _lastOpenedMobileTab ?? _mobilePage;
-    setState(() => _mobilePage = null);
+    setState(() {
+      _mobileTransitionDir = -1.0;
+      _mobilePage = null;
+    });
     final target = returnTab != null ? _mobileCardFocusNodes[returnTab] : null;
     restoreFocusNextFrame(target ?? _mobileRootHeaderFocus);
   }
@@ -111,6 +115,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
       disclosureId: match?.entry.disclosureId,
     );
     setState(() {
+      _mobileTransitionDir = 1.0;
       _mobilePage = tab;
       _mobileQuery.clear();
       _expandedMobileSearchTabs.clear();
@@ -322,7 +327,9 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
             onHorizontalDragCancel: _resetDrag,
             child: FolioFadeSlide(
               key: ValueKey<SettingsTab?>(page),
-              beginOffset: Offset.zero,
+              beginOffset: Offset(0.035 * _mobileTransitionDir, 0),
+              fade: true,
+              duration: BistreMotion.travelling,
               reduceMotionOverride: ctrl.reduceMotionOverride,
               child: body,
             ),

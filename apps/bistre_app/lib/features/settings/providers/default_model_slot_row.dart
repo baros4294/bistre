@@ -60,6 +60,7 @@ Widget buildDefaultModelSlotRow(
             key: dropdownKey,
             semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
             searchable: true,
+            reduceMotionOverride: controller.reduceMotionOverride,
             selected: effectiveSelected,
             onSelected: (id) {
               if (id.isEmpty) {
