@@ -24,6 +24,7 @@ class FolioTopBanner extends StatelessWidget {
     this.onDismiss,
     this.accentColor,
     this.progress,
+    this.bottomGap = 0.0,
     this.reduceMotionOverride = false,
   });
 
@@ -36,6 +37,9 @@ class FolioTopBanner extends StatelessWidget {
 
   /// Optional bottom progress bar: `0.0..1.0` determinate, `< 0` indeterminate, `null` hidden.
   final double? progress;
+
+  /// Extra bottom breathing room reserved beneath the pill inside the disclosure reveal.
+  final double bottomGap;
 
   Widget _buildAction() => EngravedButton(
     label: actionLabel!,
@@ -68,23 +72,23 @@ class FolioTopBanner extends StatelessWidget {
         child:
             BistreSpacing.steb(
               isCompact ? 10 : 16,
-              0,
+              2,
               isCompact ? 10 : 16,
-              isCompact ? 6 : 4,
+              2 + bottomGap,
             ).pad(
               Center(
                 heightFactor: 1.0,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 500),
-                  child: ClipRRect(
-                    borderRadius: BistreRadius.full,
-                    child: bistrePanel(
-                      stripFill,
-                      radius: BistreRadius.full,
-                      border: theme.reducedEffects
-                          ? theme.borderControl
-                          : theme.borderHairline,
-                      boxShadow: folioCardShadows(theme),
+                  child: bistrePanel(
+                    stripFill,
+                    radius: BistreRadius.full,
+                    border: theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.borderHairline,
+                    boxShadow: folioCardShadows(theme),
+                    child: ClipRRect(
+                      borderRadius: BistreRadius.full,
                       child: bistreColumn([
                         BistreSpacing.steb(8, 2, 6, 2).pad(
                           bistreRow([

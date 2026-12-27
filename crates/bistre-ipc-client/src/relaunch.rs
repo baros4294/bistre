@@ -221,27 +221,55 @@ enum FastReconnectOutcome {
 /// `DiagnosticKey::DaemonDisconnected` while continuing slow capped backoff probing until
 /// reconnected (emitting `EngineEvent::EventStreamRestored` on every recovery).
 pub async fn follow_events(first: DaemonStream, cfg: FollowConfig) {
-    let mut stream = first;
-    let mut cursor: Option<EventStreamCursor> = None;
+    follow_events_loop(Some(first), None, cfg).await;
+}
+
+/// Connects `subscribe_events` asynchronously starting from `initial_cursor` (e.g. `event_cursor`
+/// from `ipc_mux_boot`) and supervises the stream without blocking startup `chat_ready_ms`.
+pub async fn follow_events_deferred(initial_cursor: Option<EventStreamCursor>, cfg: FollowConfig) {
+    let mut shutdown_rx = cfg.shutdown_rx.clone();
+    let first = tokio::select! {
+        res = subscribe_events(&cfg.endpoint, initial_cursor) => match res {
+            Ok(stream) => Some(stream),
+            Err(err) => {
+                tracing::debug!(
+                    key = err.key.as_key(),
+                    "deferred initial subscribe_events failed; entering reconnect loop"
+                );
+                None
+            }
+        },
+        () = wait_shutdown(&mut shutdown_rx) => return,
+    };
+    follow_events_loop(first, initial_cursor, cfg).await;
+}
+
+async fn follow_events_loop(
+    mut first: Option<DaemonStream>,
+    mut cursor: Option<EventStreamCursor>,
+    cfg: FollowConfig,
+) {
     let mut shutdown_rx = cfg.shutdown_rx.clone();
     loop {
-        let ended = tokio::select! {
-            err = forward_frames(&mut stream, &cfg.tx, cfg.sequenced_tx.as_ref(), &mut cursor) => err,
-            () = wait_shutdown(&mut shutdown_rx) => return,
-        };
-        // Release the dead pipe/socket handle before reconnecting or relaunching.
-        drop(stream);
-        tracing::info!(
-            key = ended.key.as_key(),
-            detail = ended.detail_code.as_deref().unwrap_or(""),
-            "daemon event stream ended"
-        );
+        if let Some(mut stream) = first.take() {
+            let ended = tokio::select! {
+                err = forward_frames(&mut stream, &cfg.tx, cfg.sequenced_tx.as_ref(), &mut cursor) => err,
+                () = wait_shutdown(&mut shutdown_rx) => return,
+            };
+            // Release the dead pipe/socket handle before reconnecting or relaunching.
+            drop(stream);
+            tracing::info!(
+                key = ended.key.as_key(),
+                detail = ended.detail_code.as_deref().unwrap_or(""),
+                "daemon event stream ended"
+            );
+        }
         if *shutdown_rx.borrow() {
             return;
         }
         match fast_reconnect(&cfg, cursor, &mut shutdown_rx).await {
             FastReconnectOutcome::Connected(sub) => {
-                stream = sub;
+                first = Some(sub);
                 emit_both(
                     &cfg.tx,
                     cfg.sequenced_tx.as_ref(),
@@ -267,7 +295,7 @@ pub async fn follow_events(first: DaemonStream, cfg: FollowConfig) {
                 else {
                     return;
                 };
-                stream = sub;
+                first = Some(sub);
                 emit_both(
                     &cfg.tx,
                     cfg.sequenced_tx.as_ref(),

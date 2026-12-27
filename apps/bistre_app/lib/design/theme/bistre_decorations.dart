@@ -356,7 +356,10 @@ class _ViewportLayoutScopeState extends State<ViewportLayoutScope> {
         isCompactHeight: compactHeight,
         isCompactViewport: compactViewport,
         keyboardOpen: insetBottom > 0,
-        tallEnoughToCenterEmpty: size.height >= 520.0,
+        tallEnoughToCenterEmpty:
+            !compactViewport &&
+            size.height >= 520.0 &&
+            textScale < kHeaderStackTextScale,
         canShowNavRail: !isPhone && size.width >= readingWidthPx + 88,
         isCompactCodeWrap:
             size.width / textScale < BistreBreakpoints.compactPane,

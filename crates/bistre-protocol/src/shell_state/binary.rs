@@ -9,6 +9,8 @@ use super::{
     ShellDiagnostic, ShellSidebarTab, ShellSidebarView, ShellStateDelta, ShellStateSnapshot,
 };
 
+pub use super::command_binary::{decode_shell_command, encode_shell_command};
+
 const BIN_WIRE_VERSION: u8 = 1;
 
 fn decode_err() -> BistreError {

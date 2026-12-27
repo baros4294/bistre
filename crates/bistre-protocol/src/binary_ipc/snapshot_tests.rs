@@ -378,10 +378,8 @@ fn boot_snapshot_binary_roundtrip_and_projection_parity() -> Result<(), Box<dyn 
     assert!(p0.requires_api_key);
     assert!(p1.is_local);
     assert!(!p1.requires_api_key);
-    assert_eq!(decoded.active_nodes.len(), 2);
-    let n1 = decoded.active_nodes.get(1).ok_or("missing active node 1")?;
-    assert!(n1.interrupted);
-    assert_eq!(n1.attachments.len(), 1);
+    assert_eq!(SNAPSHOT_BIN_VERSION, 4);
+    assert_eq!(decoded.active_nodes.len(), 0);
     let expected_render = crate::decode_render_projection(&crate::encode_render_projection(
         boot.active_render_projection
             .as_ref()
@@ -416,10 +414,7 @@ fn boot_snapshot_binary_roundtrip_and_projection_parity() -> Result<(), Box<dyn 
         json.pointer("/providers/1/requires_api_key"),
         Some(&serde_json::json!(false))
     );
-    assert_eq!(
-        json.pointer("/active_nodes/1/interrupted"),
-        Some(&serde_json::json!(true))
-    );
+    assert_eq!(json.pointer("/active_nodes"), Some(&serde_json::json!([])));
     assert_eq!(
         json.pointer("/active_goal/objective"),
         Some(&serde_json::json!("Ship v2"))
@@ -435,7 +430,7 @@ fn thread_snapshot_binary_roundtrip_and_framing() -> Result<(), Box<dyn std::err
 
     let decoded = decode_thread_snapshot_ui(&bytes)?;
     assert_eq!(decoded.thread_id, "t-1");
-    assert_eq!(decoded.nodes.len(), 2);
+    assert_eq!(decoded.nodes.len(), 0);
     assert_eq!(decoded.pinned_nodes.len(), 1);
     assert_eq!(decoded.goal, snap.goal);
     assert_eq!(decoded.persistent_override, Some(false));

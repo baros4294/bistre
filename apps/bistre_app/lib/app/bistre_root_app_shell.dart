@@ -27,6 +27,7 @@ class BistreRootAppShell extends StatefulWidget {
     this.windowTitleListenable,
     this.tickersEnabled,
     this.syncAndroidSystemUi = false,
+    this.isAndroidOverride,
   });
 
   final BistreLocalizationController l10nController;
@@ -36,6 +37,7 @@ class BistreRootAppShell extends StatefulWidget {
   final Listenable? windowTitleListenable;
   final bool? tickersEnabled;
   final bool syncAndroidSystemUi;
+  final bool? isAndroidOverride;
   final Widget home;
 
   @override
@@ -57,8 +59,12 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   bool _bootReady = false;
   bool _listeningBoot = false;
 
+  bool get _deferMountUntilBootReady =>
+      widget.isAndroidOverride ?? Platform.isAndroid;
+
   void _syncBootListener(FolioController ctrl) {
-    _bootReady = ctrl.bootState != BootState.loading;
+    _bootReady =
+        !_deferMountUntilBootReady || ctrl.bootState != BootState.loading;
     if (!_bootReady && !_listeningBoot) {
       ctrl.session.addListener(_onBootStateChanged);
       _listeningBoot = true;
@@ -235,7 +241,7 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
 
   @override
   Widget build(BuildContext context) {
-    if (!_bootReady) {
+    if (_deferMountUntilBootReady && !_bootReady) {
       final isDark = widget.folioController.appearance.value.isDark;
       return ColoredBox(
         color: isDark

@@ -130,8 +130,12 @@ impl ShellReducer {
     /// Dispatches one typed `ShellCommand`, recomputes the snapshot, and returns
     /// an atomic `ShellStateDelta` carrying the exact `changed_slices` bitmask.
     pub fn dispatch(&mut self, cmd: ShellCommand) -> ShellStateDelta {
+        self.commit_mutation(|this| this.apply_command(cmd))
+    }
+
+    pub(super) fn commit_mutation(&mut self, mutate: impl FnOnce(&mut Self)) -> ShellStateDelta {
         let appearance_before = self.appearance_fingerprint();
-        self.apply_command(cmd);
+        mutate(self);
         let next_rev = self.revision.saturating_add(1);
         let next = self.project_snapshot(next_rev);
         let mut changed_slices = diff_snapshots(&self.last_snapshot, &next);

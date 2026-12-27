@@ -1,4 +1,3 @@
-import 'dart:convert' show jsonEncode;
 import 'dart:typed_data' show Uint8List;
 
 import 'package:flutter/foundation.dart' show immutable, listEquals;
@@ -10,6 +9,8 @@ import 'api.dart'
         shellReducerDispatchBinOrNull,
         shellReducerSnapshotBinOrNull;
 import 'bin_reader.dart';
+
+export 'shell_command_bin.dart';
 
 const int _kShellStateBinVersion = 1;
 
@@ -490,7 +491,7 @@ final class RustShellReducer {
     return ShellStateSnapshot.decodeBytes(bytes);
   }
 
-  ShellStateDelta dispatch(Map<String, Object?> command) {
+  ShellStateDelta dispatch(Uint8List commandBytes) {
     if (_handle == 0) {
       return const ShellStateDelta(
         revision: 0,
@@ -498,10 +499,11 @@ final class RustShellReducer {
         snapshot: ShellStateSnapshot.empty,
       );
     }
-    final bytes = shellReducerDispatchBinOrNull(_handle, jsonEncode(command));
+    final bytes = shellReducerDispatchBinOrNull(_handle, commandBytes);
     if (bytes == null || bytes.isEmpty) {
+      final opcode = commandBytes.length >= 2 ? commandBytes[1] : -1;
       throw StateError(
-        'Rust ShellReducer dispatch failed for command ${command['cmd']}',
+        'Rust ShellReducer dispatch failed for command opcode $opcode',
       );
     }
     return ShellStateDelta.decodeBytes(bytes);

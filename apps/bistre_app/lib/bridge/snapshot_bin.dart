@@ -8,7 +8,7 @@ import 'engine_thread_snapshot.dart';
 import 'history_bin.dart';
 import 'snapshot_bin_fields.dart';
 
-const int kSnapshotBinVersion = 3;
+const int kSnapshotBinVersion = 4;
 
 /// Decodes a binary `boot_snapshot` payload produced by Rust `encode_boot_snapshot_ui`.
 EngineBootSnapshot decodeBootSnapshotBin(Uint8List bytes) {
@@ -23,18 +23,24 @@ EngineBootSnapshot decodeBootSnapshotBin(Uint8List bytes) {
   final uiSidebarTab = r.readOptString();
   final defaultModels = readDefaultModelsBin(r);
   final activeThreadId = r.readOptString();
-  final activeNodes = readProjectedNodes(r);
   final activeHasEarlierNodes = r.readBool();
   final activeThreadSpendMicros = r.readOptI64();
   final activePendingSteering = readSteeringBin(r);
   final activeContextStartPin = r.readOptString();
   final activeCheckpoints = readCheckpointsBin(r);
   final activeDraft = r.readOptString();
-  final activeRenderProjection = switch (r.readU8()) {
-    0 => null,
-    1 => EngineRenderProjection.fromBin(r.readBytes()),
-    _ => throw const FormatException('binary_opt_render_tag'),
-  };
+  final EngineRenderProjection? activeRenderProjection;
+  final List<EngineNode> activeNodes;
+  switch (r.readU8()) {
+    case 0:
+      activeRenderProjection = null;
+      activeNodes = readProjectedNodes(r);
+    case 1:
+      activeRenderProjection = EngineRenderProjection.fromBin(r.readBytes());
+      activeNodes = const <EngineNode>[];
+    default:
+      throw const FormatException('binary_opt_render_tag');
+  }
   final activeHistoryRev = r.readI64();
   final activePinnedNodeIds = r.readStrings();
   final activePinnedNodes = readProjectedNodes(r);
@@ -84,7 +90,6 @@ EngineThreadSnapshot decodeThreadSnapshotBin(Uint8List bytes) {
   final r = BinReader(bytes);
   r.expectVersion(kSnapshotBinVersion);
   final threadId = r.readString();
-  final nodes = readProjectedNodes(r);
   final hasEarlierNodes = r.readBool();
   final threadSpendMicros = r.readOptI64();
   final historyRev = r.readI64();
@@ -114,7 +119,6 @@ EngineThreadSnapshot decodeThreadSnapshotBin(Uint8List bytes) {
   r.finish();
   return EngineThreadSnapshot(
     threadId: threadId,
-    nodes: nodes,
     hasEarlierNodes: hasEarlierNodes,
     threadSpendMicros: threadSpendMicros,
     historyRev: historyRev,

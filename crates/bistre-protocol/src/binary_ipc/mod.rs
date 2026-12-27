@@ -26,8 +26,9 @@ pub use history::{
 pub(crate) use history::{read_projected_nodes, write_projected_nodes};
 pub use snapshot_fields::ProjectedProviderProfile;
 pub use snapshots::{
-    ProjectedBootSnapshot, ProjectedThreadSnapshot, SNAPSHOT_BIN_VERSION, decode_boot_snapshot_ui,
-    decode_thread_snapshot_ui, encode_boot_snapshot_ui, encode_thread_snapshot_ui,
+    ProjectedBootSnapshot, ProjectedThreadSnapshot, SNAPSHOT_BIN_VERSION,
+    boot_snapshot_event_cursor, decode_boot_snapshot_ui, decode_thread_snapshot_ui,
+    encode_boot_snapshot_ui, encode_thread_snapshot_ui,
 };
 pub use wire::BinWriter;
 pub(crate) use wire::{BinReader, MAX_BINARY_ARRAY_ITEMS, decode_err};

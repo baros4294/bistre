@@ -205,18 +205,41 @@ mixin FolioDiagnosticsFacade on FolioControllerBase {
   List<EngineProject> get projects => catalog.projects;
 
   int get backgroundStreamingCount {
-    ensureShellStateSynced();
-    return shellState.current.banner.backgroundStreamingCount;
+    if (isNativeShellHydrated) {
+      ensureShellStateSynced();
+      return shellState.current.banner.backgroundStreamingCount;
+    }
+    final activeId = activeThread?.id;
+    final ids = <String>{
+      for (final r in session.agentRuns)
+        if (r.isActive &&
+            (r.parentRunId == null || r.parentRunId!.isEmpty) &&
+            r.threadId != activeId)
+          r.threadId,
+      for (final id in session.pendingStartThreadIds(now()))
+        if (id != activeId) id,
+    };
+    return ids.length;
   }
 
   bool get hasAnyActiveRun {
-    ensureShellStateSynced();
-    return shellState.current.banner.hasAnyActiveRun;
+    if (isNativeShellHydrated) {
+      ensureShellStateSynced();
+      return shellState.current.banner.hasAnyActiveRun;
+    }
+    return activeRunCount > 0;
   }
 
   int get activeRunCount {
-    ensureShellStateSynced();
-    return shellState.current.banner.activeRunCount;
+    if (isNativeShellHydrated) {
+      ensureShellStateSynced();
+      return shellState.current.banner.activeRunCount;
+    }
+    var count = 0;
+    for (final r in session.agentRuns) {
+      if (r.isActive) count++;
+    }
+    return count + session.pendingStartThreadIds(now()).length;
   }
 
   void setPendingCrashReport(String? report) =>

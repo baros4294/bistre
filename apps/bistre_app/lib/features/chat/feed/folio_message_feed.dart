@@ -4,6 +4,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
+import '../../../design/primitives/folio_surfaces.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -135,24 +136,14 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               ),
             ),
           ),
-          if (visibleNodes.isNotEmpty && !theme.reducedEffects)
-            PositionedDirectional(
-              top: 0,
-              start: 0,
-              end: 0,
-              height: 12,
+          if (visibleNodes.isNotEmpty)
+            Align(
+              alignment: AlignmentDirectional.topCenter,
               child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        theme.bgCanvas,
-                        theme.bgCanvas.withValues(alpha: 0),
-                      ],
-                    ),
-                  ),
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _coordinator.hasScrolledTop,
+                  builder: (_, scrolled, _) =>
+                      scrolled ? const FolioDivider() : const SizedBox.shrink(),
                 ),
               ),
             ),
