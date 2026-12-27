@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_status_mark.dart';
 import 'package:bistre_app/design/controls/focusable_horizontal_scroller.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -622,7 +623,7 @@ void registerSubagentOverlayTests() {
   );
 
   testWidgets(
-    'SubagentConflictSheet maps raw failed status to WaxSealStatus.error under Arabic RTL 200% in light and dark sepia',
+    'SubagentConflictSheet maps raw failed status to error mark and inline label under Arabic RTL 200% in light and dark sepia',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final thread = gw.seedThread(title: 'LocaleBadge', updatedAtMs: 2000);
@@ -668,16 +669,29 @@ void registerSubagentOverlayTests() {
         await pumpFrames(t, 6);
         expect(t.takeException(), isNull);
 
-        final badge = t.widget<WaxSealBadge>(
+        final sheet = find.byType(SubagentConflictSheet);
+        expect(
+          find.descendant(of: sheet, matching: find.byType(WaxSealBadge)),
+          findsNothing,
+        );
+        final statusRow = find.descendant(
+          of: sheet,
+          matching: find.byKey(const Key('subagent_conflict_status_label')),
+        );
+        final mark = t.widget<BistreStatusMark>(
           find.descendant(
-            of: find.byType(SubagentConflictSheet),
-            matching: find.byType(WaxSealBadge),
+            of: statusRow,
+            matching: find.byType(BistreStatusMark),
           ),
         );
-        expect(badge.status, WaxSealStatus.error);
-        expect(badge.label, contains(l10n.t(L10nKey.subagentStatusFailed)));
+        final label = t.widget<InkText>(
+          find.descendant(of: statusRow, matching: find.byType(InkText)),
+        );
+        expect(mark.shape, BistreStatusShape.triangle);
+        expect(mark.color, theme.statusErr);
+        expect(label.data, contains(l10n.t(L10nKey.subagentStatusFailed)));
         expect(
-          badge.label,
+          label.data,
           isNot(contains(l10n.t(L10nKey.subagentStopReasonUnknown))),
         );
       }
