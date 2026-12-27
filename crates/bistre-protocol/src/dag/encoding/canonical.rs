@@ -40,7 +40,26 @@ fn push_json_escape_byte(buf: &mut Vec<u8>, b: u8) {
     }
 }
 
-fn push_json_str(buf: &mut Vec<u8>, s: &str) {
+#[inline]
+pub(in super::super) fn is_clean_json_ascii(bytes: &[u8]) -> bool {
+    let (chunks, tail) = bytes.as_chunks::<8>();
+    let mut dirty = 0_u64;
+    for chunk in chunks {
+        let w = u64::from_le_bytes(*chunk);
+        dirty |= (w & 0x8080_8080_8080_8080) | json_escape_mask_u64(w);
+    }
+    if dirty != 0 {
+        return false;
+    }
+    for &b in tail {
+        if !(0x20..0x80).contains(&b) || b == b'"' || b == b'\\' {
+            return false;
+        }
+    }
+    true
+}
+
+pub(in super::super) fn push_json_str_content(buf: &mut Vec<u8>, s: &str) {
     let bytes = s.as_bytes();
     buf.reserve(
         bytes
@@ -48,7 +67,6 @@ fn push_json_str(buf: &mut Vec<u8>, s: &str) {
             .saturating_add(bytes.len() / 16)
             .saturating_add(16),
     );
-    buf.push(b'"');
     let mut start = 0_usize;
     let mut idx = 0_usize;
     while let Some(rem) = bytes.get(idx..) {
@@ -100,6 +118,11 @@ fn push_json_str(buf: &mut Vec<u8>, s: &str) {
     if let Some(tail) = bytes.get(start..) {
         buf.extend_from_slice(tail);
     }
+}
+
+fn push_json_str(buf: &mut Vec<u8>, s: &str) {
+    buf.push(b'"');
+    push_json_str_content(buf, s);
     buf.push(b'"');
 }
 
@@ -153,9 +176,8 @@ fn serialize_message_canonical(
     buf.push(b'}');
 }
 
-fn serialize_branch_fold_canonical(
+pub(in super::super) fn write_branch_fold_json_prefix(
     buf: &mut Vec<u8>,
-    summary: &str,
     folded_branch_head: NodeId,
     folded_count: u32,
 ) {
@@ -164,9 +186,18 @@ fn serialize_branch_fold_canonical(
     push_node_id_hex(buf, &folded_branch_head);
     buf.extend_from_slice(br#"","folded_count":"#);
     push_u32_decimal(buf, folded_count);
-    buf.extend_from_slice(br#","kind":"branch_fold","summary":"#);
-    push_json_str(buf, summary);
-    buf.push(b'}');
+    buf.extend_from_slice(br#","kind":"branch_fold","summary":""#);
+}
+
+fn serialize_branch_fold_canonical(
+    buf: &mut Vec<u8>,
+    summary: &str,
+    folded_branch_head: NodeId,
+    folded_count: u32,
+) {
+    write_branch_fold_json_prefix(buf, folded_branch_head, folded_count);
+    push_json_str_content(buf, summary);
+    buf.extend_from_slice(br#""}"#);
 }
 
 fn serialize_plan_canonical(

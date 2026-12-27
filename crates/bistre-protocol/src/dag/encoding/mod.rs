@@ -12,6 +12,9 @@ use crate::{BistreError, BistreResult, DiagnosticKey};
 use super::{NodeId, NodeKind, NodePayload};
 
 pub use canonical::encode_canonical_payload;
+pub(super) use canonical::{
+    is_clean_json_ascii, push_json_str_content, write_branch_fold_json_prefix,
+};
 use canonical::{serialize_canonical_payload, serialize_canonical_payload_into};
 
 const DOMAIN_TAG_V2: &[u8] = b"bistre.dag.node.v2\0";
@@ -21,24 +24,9 @@ thread_local! {
     static ENCODE_SCRATCH: RefCell<Vec<u8>> = RefCell::new(Vec::with_capacity(512));
 }
 
+#[inline]
 pub(super) fn push_node_id_hex(buf: &mut Vec<u8>, id: &NodeId) {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = [0_u8; 64];
-    for (i, &byte) in id.as_bytes().iter().enumerate() {
-        let pos = i * 2;
-        if let (Some(&hi), Some(&lo)) = (
-            HEX.get(usize::from(byte >> 4)),
-            HEX.get(usize::from(byte & 0x0f)),
-        ) {
-            if let Some(dst) = out.get_mut(pos) {
-                *dst = hi;
-            }
-            if let Some(dst) = out.get_mut(pos + 1) {
-                *dst = lo;
-            }
-        }
-    }
-    buf.extend_from_slice(&out);
+    buf.extend_from_slice(id.to_hex().as_bytes());
 }
 
 fn push_len_prefixed(buf: &mut Vec<u8>, bytes: &[u8]) {
@@ -150,16 +138,26 @@ pub(super) fn compute_node_id_with_prefix_digest(
     NodeId::from_hash(blake3::hash(buf))
 }
 
-pub(super) fn compute_single_parent_node_id_from_digest(
+#[inline]
+pub(super) fn write_single_parent_kind_prefix(
     buf: &mut Vec<u8>,
-    prefix_len: usize,
+    thread_prefix_len: usize,
     kind: NodeKind,
+) -> usize {
+    buf.truncate(thread_prefix_len);
+    push_len_prefixed(buf, kind.as_str().as_bytes());
+    buf.extend_from_slice(&1_u64.to_le_bytes());
+    buf.len()
+}
+
+#[inline]
+pub(super) fn compute_single_parent_node_id_with_kind_prefix(
+    buf: &mut Vec<u8>,
+    kind_prefix_len: usize,
     parent: &NodeId,
     payload_digest: &[u8; 32],
 ) -> NodeId {
-    buf.truncate(prefix_len);
-    push_len_prefixed(buf, kind.as_str().as_bytes());
-    buf.extend_from_slice(&1_u64.to_le_bytes());
+    buf.truncate(kind_prefix_len);
     buf.extend_from_slice(parent.as_bytes());
     buf.extend_from_slice(payload_digest);
     NodeId::from_hash(blake3::hash(buf))

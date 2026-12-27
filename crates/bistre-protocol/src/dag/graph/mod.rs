@@ -1,93 +1,31 @@
 //! Pure in-memory Node DAG graph traversal, cycle validation, branching, and head refs.
 
-use core::hash::{BuildHasherDefault, Hasher};
+mod refs;
+mod slot;
+
+use std::collections::VecDeque;
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use crate::{BistreError, BistreResult, DiagnosticKey};
 
 use super::encoding::{compute_node_id_from_digest, compute_payload_digest};
-use super::{
-    DagNode, DagRef, NodeId, NodeIdBuildHasher, NodeIdMap, NodeIdRefSet, NodeIdSet, NodeKind,
-    NodePayload,
+use super::{DagNode, NodeId, NodeIdBuildHasher, NodeIdMap, NodeIdRefSet, NodeIdSet};
+use refs::ThreadRefsMap;
+pub(super) use slot::{
+    NO_PARENT_IDX, SLOT_TOKENS_MASK, SlotMeta, SummaryLine32, slot_meta_and_summary_for,
 };
-
-#[derive(Default)]
-struct RefKeyHasher(u64);
-
-impl Hasher for RefKeyHasher {
-    #[inline]
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    #[inline]
-    fn write(&mut self, bytes: &[u8]) {
-        let mut h = if self.0 == 0 {
-            0xcbf2_9ce4_8422_2325
-        } else {
-            self.0
-        };
-        for &b in bytes {
-            h ^= u64::from(b);
-            h = h.wrapping_mul(0x0100_0000_01b3);
-        }
-        self.0 = h;
-    }
-}
-
-type RefBuildHasher = BuildHasherDefault<RefKeyHasher>;
-type RefNameMap = HashMap<Arc<str>, (u32, DagRef), RefBuildHasher>;
-type ThreadRefsMap = HashMap<Arc<str>, RefNameMap, RefBuildHasher>;
 
 /// Upper bound on ancestor walks to prevent unbounded traversal.
 pub const MAX_DAG_TRAVERSAL_NODES: usize = 100_000;
-
-pub(super) const NO_PARENT_IDX: u32 = u32::MAX;
-
-#[derive(Debug, Clone, Copy)]
-pub(super) struct SlotMeta {
-    pub(super) primary_parent_idx: u32,
-    pub(super) projected_parent_idx: u32,
-    pub(super) folded_weight: u32,
-    pub(super) payload_digest: [u8; 32],
-}
-
-#[inline]
-fn slot_meta_for(node: &DagNode, primary_parent_idx: u32, payload_digest: [u8; 32]) -> SlotMeta {
-    if node.kind == NodeKind::BranchFold
-        && let NodePayload::BranchFold {
-            folded_branch_head,
-            folded_count,
-            ..
-        } = node.payload.as_ref()
-    {
-        let projected_parent_idx = if node.parents.first() == Some(folded_branch_head) {
-            NO_PARENT_IDX
-        } else {
-            primary_parent_idx
-        };
-        return SlotMeta {
-            primary_parent_idx,
-            projected_parent_idx,
-            folded_weight: *folded_count,
-            payload_digest,
-        };
-    }
-    SlotMeta {
-        primary_parent_idx,
-        projected_parent_idx: primary_parent_idx,
-        folded_weight: 1,
-        payload_digest,
-    }
-}
 
 /// Storage-independent content-addressed Node DAG with branch/head references.
 #[derive(Debug, Default, Clone)]
 pub struct InMemoryDag {
     nodes: Vec<DagNode>,
     meta: Vec<SlotMeta>,
+    summary_lines: Vec<SummaryLine32>,
+    payload_digests: Vec<[u8; 32]>,
     index: NodeIdMap<u32>,
     refs: ThreadRefsMap,
 }
@@ -176,10 +114,12 @@ impl InMemoryDag {
         }
     }
 
-    fn push_slot_checked(
+    #[inline]
+    fn push_slot_with_meta(
         &mut self,
         node: DagNode,
-        primary_parent_idx: u32,
+        meta: SlotMeta,
+        summary_line: SummaryLine32,
         payload_digest: [u8; 32],
     ) -> BistreResult<(u32, bool)> {
         match self.index.entry(node.id) {
@@ -194,9 +134,10 @@ impl InMemoryDag {
                         "dag_traversal_limit",
                     ));
                 }
-                let meta = slot_meta_for(&node, primary_parent_idx, payload_digest);
                 self.nodes.push(node);
                 self.meta.push(meta);
+                self.summary_lines.push(summary_line);
+                self.payload_digests.push(payload_digest);
                 slot.insert(idx);
                 Ok((idx, true))
             }
@@ -223,7 +164,8 @@ impl InMemoryDag {
             ));
         }
         let primary_parent_idx = self.validate_parents(&node)?;
-        let (_, inserted) = self.push_slot_checked(node, primary_parent_idx, payload_digest)?;
+        let (meta, summary_line) = slot_meta_and_summary_for(&node, primary_parent_idx);
+        let (_, inserted) = self.push_slot_with_meta(node, meta, summary_line, payload_digest)?;
         Ok(inserted)
     }
 
@@ -233,7 +175,8 @@ impl InMemoryDag {
     pub fn insert_verified(&mut self, node: DagNode) -> BistreResult<bool> {
         let primary_parent_idx = self.validate_parents(&node)?;
         let payload_digest = compute_payload_digest(&node.payload)?;
-        let (_, inserted) = self.push_slot_checked(node, primary_parent_idx, payload_digest)?;
+        let (meta, summary_line) = slot_meta_and_summary_for(&node, primary_parent_idx);
+        let (_, inserted) = self.push_slot_with_meta(node, meta, summary_line, payload_digest)?;
         Ok(inserted)
     }
 
@@ -241,6 +184,8 @@ impl InMemoryDag {
     pub(super) fn reserve_additional(&mut self, additional: usize) {
         self.nodes.reserve(additional);
         self.meta.reserve(additional);
+        self.summary_lines.reserve(additional);
+        self.payload_digests.reserve(additional);
         self.index.reserve(additional);
     }
 
@@ -274,56 +219,97 @@ impl InMemoryDag {
         Ok(())
     }
 
+    #[inline]
     pub(super) fn insert_fold_node_with_known_parents(
         &mut self,
         node: DagNode,
         fold_ancestor_slot: Option<u32>,
         folded_head_slot: u32,
+        folded_count: u32,
+        default_tokens: u64,
         payload_digest: [u8; 32],
     ) -> BistreResult<u32> {
-        let primary_parent_idx = match (node.parents.as_slice(), fold_ancestor_slot) {
-            ([p0], None) => {
-                self.validate_parent_slot(&node.thread_id, node.id, folded_head_slot, *p0)?;
-                folded_head_slot
-            }
-            ([p0, p1], Some(anc_slot)) => {
-                self.validate_parent_slot(&node.thread_id, node.id, anc_slot, *p0)?;
-                if p1 == p0 {
-                    return Err(BistreError::with_detail(
-                        DiagnosticKey::InvalidInput,
-                        "dag_duplicate_parent",
-                    ));
+        let (primary_parent_idx, projected_parent_idx) =
+            match (node.parents.as_slice(), fold_ancestor_slot) {
+                ([p0], None) => {
+                    self.validate_parent_slot(&node.thread_id, node.id, folded_head_slot, *p0)?;
+                    (folded_head_slot, NO_PARENT_IDX)
                 }
-                self.validate_parent_slot(&node.thread_id, node.id, folded_head_slot, *p1)?;
-                anc_slot
-            }
-            _ => self.validate_parents(&node)?,
-        };
-        let (idx, _) = self.push_slot_checked(node, primary_parent_idx, payload_digest)?;
+                ([p0, p1], Some(anc_slot)) => {
+                    self.validate_parent_slot(&node.thread_id, node.id, anc_slot, *p0)?;
+                    if p1 == p0 {
+                        return Err(BistreError::with_detail(
+                            DiagnosticKey::InvalidInput,
+                            "dag_duplicate_parent",
+                        ));
+                    }
+                    self.validate_parent_slot(&node.thread_id, node.id, folded_head_slot, *p1)?;
+                    (anc_slot, anc_slot)
+                }
+                _ => {
+                    let primary = self.validate_parents(&node)?;
+                    let (meta, summary_line) = slot_meta_and_summary_for(&node, primary);
+                    let (idx, _) =
+                        self.push_slot_with_meta(node, meta, summary_line, payload_digest)?;
+                    return Ok(idx);
+                }
+            };
+        let meta = SlotMeta::pack(
+            primary_parent_idx,
+            projected_parent_idx,
+            folded_count,
+            default_tokens,
+            false,
+            true,
+        );
+        let (idx, _) =
+            self.push_slot_with_meta(node, meta, SummaryLine32::EMPTY, payload_digest)?;
         Ok(idx)
     }
 
-    pub(super) fn insert_single_parent_at_slot(
+    #[inline]
+    pub(super) fn insert_reanchored_tail_at_slot(
         &mut self,
         node: DagNode,
         parent_slot_idx: u32,
         parent_id: NodeId,
+        old_meta: SlotMeta,
+        old_summary_line: SummaryLine32,
         payload_digest: [u8; 32],
     ) -> BistreResult<u32> {
-        self.validate_parent_slot(&node.thread_id, node.id, parent_slot_idx, parent_id)?;
-        let (idx, _) = self.push_slot_checked(node, parent_slot_idx, payload_digest)?;
+        if parent_id == node.id {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "dag_self_parent",
+            ));
+        }
+        let (meta, summary_line) = if old_meta.is_branch_fold() {
+            slot_meta_and_summary_for(&node, parent_slot_idx)
+        } else {
+            (
+                old_meta.with_linear_parent(parent_slot_idx),
+                old_summary_line,
+            )
+        };
+        let (idx, _) = self.push_slot_with_meta(node, meta, summary_line, payload_digest)?;
         Ok(idx)
     }
 
     /// Returns a node by its content-addressed [`NodeId`].
     #[must_use]
     pub fn get(&self, id: &NodeId) -> Option<&DagNode> {
-        let &idx = self.index.get(id)?;
+        let idx = self.get_slot_index(id)?;
         self.nodes.get(idx as usize)
     }
 
     #[inline]
     pub(super) fn get_slot_index(&self, id: &NodeId) -> Option<u32> {
+        if let Some(last) = self.nodes.last()
+            && last.id == *id
+            && let Ok(idx) = u32::try_from(self.nodes.len() - 1)
+        {
+            return Some(idx);
+        }
         self.index.get(id).copied()
     }
 
@@ -338,6 +324,16 @@ impl InMemoryDag {
     }
 
     #[inline]
+    pub(super) fn get_summary_line_by_index(&self, idx: u32) -> Option<SummaryLine32> {
+        self.summary_lines.get(idx as usize).copied()
+    }
+
+    #[inline]
+    pub(super) fn get_payload_digest_by_index(&self, idx: u32) -> Option<&[u8; 32]> {
+        self.payload_digests.get(idx as usize)
+    }
+
+    #[inline]
     pub(super) fn nodes_slice(&self) -> &[DagNode] {
         &self.nodes
     }
@@ -345,6 +341,11 @@ impl InMemoryDag {
     #[inline]
     pub(super) fn meta_slice(&self) -> &[SlotMeta] {
         &self.meta
+    }
+
+    #[inline]
+    pub(super) fn summary_lines_slice(&self) -> &[SummaryLine32] {
+        &self.summary_lines
     }
 
     /// Resolves a legacy silo ID (such as a `nodes.id` UUID) to its mirrored [`DagNode`].
@@ -365,123 +366,6 @@ impl InMemoryDag {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
-    }
-
-    /// Updates or creates a lightweight named head reference for `thread_id`.
-    pub fn set_ref(
-        &mut self,
-        thread_id: String,
-        ref_name: &str,
-        head_node_id: NodeId,
-        updated_at_ms: i64,
-    ) -> BistreResult<DagRef> {
-        let trimmed = ref_name.trim();
-        if trimmed.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_dag_ref_name",
-            ));
-        }
-        let head_slot_idx = self.get_slot_index(&head_node_id).ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, "dag_ref_target_missing")
-        })?;
-        let head = self.nodes.get(head_slot_idx as usize).ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, "dag_ref_target_missing")
-        })?;
-        if head.thread_id.as_ref() != thread_id {
-            return Err(BistreError::new(DiagnosticKey::StorageParentThreadMismatch));
-        }
-        let thread_key = Arc::clone(&head.thread_id);
-        let dag_ref = DagRef {
-            thread_id,
-            ref_name: trimmed.to_owned(),
-            head_node_id,
-            updated_at_ms,
-        };
-        if let Some(by_ref) = self.refs.get_mut(thread_key.as_ref())
-            && let Some((slot_idx, existing)) = by_ref.get_mut(trimmed)
-        {
-            *slot_idx = head_slot_idx;
-            existing.head_node_id = head_node_id;
-            existing.updated_at_ms = updated_at_ms;
-            return Ok(dag_ref);
-        }
-        self.refs
-            .entry(thread_key)
-            .or_default()
-            .insert(Arc::from(trimmed), (head_slot_idx, dag_ref.clone()));
-        Ok(dag_ref)
-    }
-
-    pub(super) fn set_ref_at_known_slot(
-        &mut self,
-        thread_id: &str,
-        ref_name: &str,
-        head_slot_idx: u32,
-        head_node_id: NodeId,
-        updated_at_ms: i64,
-    ) -> BistreResult<()> {
-        let trimmed = ref_name.trim();
-        if trimmed.is_empty() {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::InvalidInput,
-                "empty_dag_ref_name",
-            ));
-        }
-        let head = self.nodes.get(head_slot_idx as usize).ok_or_else(|| {
-            BistreError::with_detail(DiagnosticKey::StorageNotFound, "dag_ref_target_missing")
-        })?;
-        if head.id != head_node_id {
-            return Err(BistreError::with_detail(
-                DiagnosticKey::StorageNotFound,
-                "dag_ref_target_missing",
-            ));
-        }
-        if head.thread_id.as_ref() != thread_id {
-            return Err(BistreError::new(DiagnosticKey::StorageParentThreadMismatch));
-        }
-        if let Some(by_ref) = self.refs.get_mut(thread_id)
-            && let Some((slot_idx, existing)) = by_ref.get_mut(trimmed)
-        {
-            *slot_idx = head_slot_idx;
-            existing.head_node_id = head_node_id;
-            existing.updated_at_ms = updated_at_ms;
-            return Ok(());
-        }
-        let thread_key = Arc::clone(&head.thread_id);
-        self.refs.entry(thread_key).or_default().insert(
-            Arc::from(trimmed),
-            (
-                head_slot_idx,
-                DagRef {
-                    thread_id: thread_id.to_owned(),
-                    ref_name: trimmed.to_owned(),
-                    head_node_id,
-                    updated_at_ms,
-                },
-            ),
-        );
-        Ok(())
-    }
-
-    /// Looks up a named head reference for `thread_id` in O(1) without allocating.
-    #[must_use]
-    pub fn get_ref(&self, thread_id: &str, ref_name: &str) -> Option<&DagRef> {
-        self.refs
-            .get(thread_id)
-            .and_then(|by_ref| by_ref.get(ref_name))
-            .map(|(_, dag_ref)| dag_ref)
-    }
-
-    /// Lists all named head references belonging to `thread_id` in deterministic `ref_name` order.
-    #[must_use]
-    pub fn list_refs(&self, thread_id: &str) -> Vec<&DagRef> {
-        let Some(by_ref) = self.refs.get(thread_id) else {
-            return Vec::new();
-        };
-        let mut refs: Vec<&DagRef> = by_ref.values().map(|(_, r)| r).collect();
-        refs.sort_by(|a, b| a.ref_name.cmp(&b.ref_name));
-        refs
     }
 
     /// Walks the primary-parent chain (`parents[0]`) from `head` back to root, returning
