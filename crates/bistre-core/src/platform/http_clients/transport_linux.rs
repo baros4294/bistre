@@ -5,6 +5,7 @@ use std::ffi::{c_int, c_long};
 use std::future::poll_fn;
 use std::os::fd::RawFd;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -27,15 +28,54 @@ const CMD_CHANNEL_CAP: usize = 64;
 
 pub(super) enum DriverCmd {
     Start {
+        id: usize,
         req: Box<TransportRequest>,
         resp_tx: oneshot::Sender<Result<TransportResponse, HttpError>>,
     },
     Unpause(usize),
+    Cancel(usize),
+}
+
+pub(super) fn send_cancel(cmd_tx: &mpsc::WeakSender<DriverCmd>, id: usize) {
+    if let Some(tx) = cmd_tx.upgrade() {
+        match tx.try_send(DriverCmd::Cancel(id)) {
+            Ok(()) => {}
+            Err(mpsc::error::TrySendError::Full(cmd)) => {
+                if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                    crate::task_spawn::spawn_on_erased(&handle, async move {
+                        if tx.send(cmd).await.is_err() {
+                            tracing::trace!(id, "curl cancel dropped after driver closed");
+                        }
+                    });
+                } else {
+                    tracing::debug!(id, "curl cancel dropped: channel full outside runtime");
+                }
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                tracing::trace!(id, "curl cancel dropped after driver closed");
+            }
+        }
+    }
+}
+
+struct PreHeaderCancelGuard {
+    id: usize,
+    cmd_tx: mpsc::WeakSender<DriverCmd>,
+    armed: bool,
+}
+
+impl Drop for PreHeaderCancelGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            send_cancel(&self.cmd_tx, self.id);
+        }
+    }
 }
 
 struct LazyDriver {
     lib: &'static CurlLib,
     cfg: TransportConfig,
+    next_id: AtomicUsize,
     drivers: Mutex<HashMap<tokio::runtime::Id, mpsc::Sender<DriverCmd>>>,
 }
 
@@ -51,6 +91,7 @@ impl PlatformTransport {
             driver: Arc::new(LazyDriver {
                 lib,
                 cfg,
+                next_id: AtomicUsize::new(1),
                 drivers: Mutex::new(HashMap::new()),
             }),
         })
@@ -77,17 +118,24 @@ impl PlatformTransport {
 
     pub(super) async fn send(&self, req: TransportRequest) -> Result<TransportResponse, HttpError> {
         let cmd_tx = self.ensure_driver();
+        let id = self.driver.next_id.fetch_add(1, Ordering::Relaxed);
         let (resp_tx, resp_rx) = oneshot::channel();
         cmd_tx
             .send(DriverCmd::Start {
+                id,
                 req: Box::new(req),
                 resp_tx,
             })
             .await
             .map_err(|_| HttpError::msg("curl_driver_closed"))?;
-        resp_rx
-            .await
-            .map_err(|_| HttpError::msg("curl_response_dropped"))?
+        let mut cancel_guard = PreHeaderCancelGuard {
+            id,
+            cmd_tx: cmd_tx.downgrade(),
+            armed: true,
+        };
+        let res = resp_rx.await;
+        cancel_guard.armed = false;
+        res.map_err(|_| HttpError::msg("curl_response_dropped"))?
     }
 }
 
@@ -139,7 +187,6 @@ async fn run_multi_driver(
 
     let mut transfers: HashMap<usize, ActiveTransfer> = HashMap::new();
     let mut easy_to_id: HashMap<usize, usize> = HashMap::new();
-    let mut next_id = 1_usize;
     let mut running: c_int = 0;
     let mut timer: Option<Pin<Box<tokio::time::Sleep>>> = None;
 
@@ -155,7 +202,7 @@ async fn run_multi_driver(
         tokio::select! {
             cmd = cmd_rx.recv() => {
                 let Some(cmd) = cmd else { break };
-                handle_driver_cmd(lib, &multi, &cfg, cmd, &driver_tx, &mut next_id, &mut transfers, &mut easy_to_id, &mut running);
+                handle_driver_cmd(lib, &multi, &cfg, cmd, &driver_tx, &mut transfers, &mut easy_to_id, &mut running);
             }
             () = async {
                 if let Some(sleep) = timer.as_mut() {
@@ -217,15 +264,15 @@ fn handle_driver_cmd(
     cfg: &TransportConfig,
     cmd: DriverCmd,
     driver_tx: &mpsc::WeakSender<DriverCmd>,
-    next_id: &mut usize,
     transfers: &mut HashMap<usize, ActiveTransfer>,
     easy_to_id: &mut HashMap<usize, usize>,
     running: &mut c_int,
 ) {
     match cmd {
-        DriverCmd::Start { req, resp_tx } => {
-            let id = *next_id;
-            *next_id = next_id.wrapping_add(1);
+        DriverCmd::Start { id, req, resp_tx } => {
+            if resp_tx.is_closed() {
+                return;
+            }
             match build_easy_handle(lib, cfg, id, *req, resp_tx, driver_tx.clone()) {
                 Ok(active) => {
                     easy_to_id.insert(active.easy.id(), id);
@@ -244,6 +291,14 @@ fn handle_driver_cmd(
             {
                 active.ctx.paused = false;
                 active.easy.pause_cont();
+                multi.socket_action(CURL_SOCKET_TIMEOUT, 0, running);
+            }
+        }
+        DriverCmd::Cancel(id) => {
+            if let Some(active) = transfers.remove(&id) {
+                easy_to_id.remove(&active.easy.id());
+                multi.remove_handle(&active.easy);
+                drop(active);
                 multi.socket_action(CURL_SOCKET_TIMEOUT, 0, running);
             }
         }

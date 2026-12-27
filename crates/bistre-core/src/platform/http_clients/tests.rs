@@ -378,3 +378,116 @@ fn http_clients_and_gzip_stay_within_prod_sloc_and_fn_budgets() -> TestResult {
     );
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+async fn read_http_request_head(stream: &mut tokio::net::TcpStream) -> std::io::Result<()> {
+    use tokio::io::AsyncReadExt;
+
+    let mut buf = Vec::with_capacity(512);
+    let mut chunk = [0_u8; 256];
+    while !buf.windows(4).any(|w| w == b"\r\n\r\n") && buf.len() < 8192 {
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(chunk.get(..n).unwrap_or(&[]));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+async fn wait_socket_closed(stream: &mut tokio::net::TcpStream) -> bool {
+    use tokio::io::AsyncReadExt;
+
+    let mut drain = [0_u8; 64];
+    loop {
+        match stream.read(&mut drain).await {
+            Ok(0) | Err(_) => return true,
+            Ok(_) => {}
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn linux_curl_cancels_transfer_on_send_future_drop() -> TestResult {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let (req_seen_tx, req_seen_rx) = tokio::sync::oneshot::channel::<()>();
+    let (eof_tx, eof_rx) = tokio::sync::oneshot::channel::<bool>();
+
+    crate::task_spawn::spawn_erased(async move {
+        if let Ok((mut stream, _)) = listener.accept().await
+            && read_http_request_head(&mut stream).await.is_ok()
+        {
+            if req_seen_tx.send(()).is_err() {
+                tracing::trace!("test req_seen receiver dropped");
+            }
+            let closed = wait_socket_closed(&mut stream).await;
+            if eof_tx.send(closed).is_err() {
+                tracing::trace!("test eof receiver dropped");
+            }
+        }
+    });
+
+    let client = loopback_client(Duration::from_secs(5), Duration::from_secs(30))?;
+    let mut send_fut = Box::pin(client.get(format!("http://{addr}/stall-headers")).send());
+    tokio::select! {
+        res = &mut send_fut => {
+            return Err(format!("stalled request finished unexpectedly: {res:?}").into());
+        }
+        seen = tokio::time::timeout(Duration::from_secs(5), req_seen_rx) => {
+            seen??;
+        }
+    }
+    drop(send_fut);
+
+    let closed = tokio::time::timeout(Duration::from_millis(500), eof_rx).await??;
+    assert!(
+        closed,
+        "server must observe immediate socket EOF after send() future drop"
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn linux_curl_cancels_transfer_on_response_drop_mid_stream() -> TestResult {
+    use tokio::io::AsyncWriteExt;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let (eof_tx, eof_rx) = tokio::sync::oneshot::channel::<bool>();
+
+    crate::task_spawn::spawn_erased(async move {
+        if let Ok((mut stream, _)) = listener.accept().await
+            && read_http_request_head(&mut stream).await.is_ok()
+        {
+            let sse_chunk = "data: ping-one\n\n";
+            let payload = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{sse_chunk}\r\n",
+                sse_chunk.len()
+            );
+            if stream.write_all(payload.as_bytes()).await.is_ok() && stream.flush().await.is_ok() {
+                let closed = wait_socket_closed(&mut stream).await;
+                if eof_tx.send(closed).is_err() {
+                    tracing::trace!("test eof receiver dropped");
+                }
+            }
+        }
+    });
+
+    let client = loopback_client(Duration::from_secs(5), Duration::from_secs(30))?;
+    let mut resp = client.get(format!("http://{addr}/sse")).send().await?;
+    assert_eq!(resp.status(), 200);
+    let first = resp.chunk().await?.ok_or("expected first SSE chunk")?;
+    assert_eq!(first.as_ref(), b"data: ping-one\n\n");
+    drop(resp);
+
+    let closed = tokio::time::timeout(Duration::from_millis(500), eof_rx).await??;
+    assert!(
+        closed,
+        "server must observe immediate socket EOF after HttpResponse drop"
+    );
+    Ok(())
+}
