@@ -168,16 +168,19 @@ mod tests {
             },
             ..StreamRequestOptions::default()
         };
+        let history = crate::test_support::user_turn("latest rust release?");
+        let params = GenerationParams::default();
+        let empty = HashMap::<String, String>::new();
         let req = crate::request_body::build_stream_request_full(
             ProviderDialect::GoogleGemini,
             "https://generativelanguage.googleapis.com",
             "m",
             "",
-            &crate::test_support::user_turn("latest rust release?"),
-            GenerationParams::default(),
+            &history,
+            params.clone(),
             false,
             None,
-            &HashMap::<String, String>::new(),
+            &empty,
             &options,
         );
         let interactions_tools = req
@@ -198,11 +201,21 @@ mod tests {
                 .any(|t| t.get("type") == Some(&json!("url_context")))
         );
 
-        let mut gc_body = req
-            .fallback
-            .as_ref()
-            .and_then(|f| f.body.clone())
-            .unwrap_or(Value::Null);
+        let mut gc_body = crate::request_body::build_stream_fallback_request_full(
+            &crate::request_body::StreamFallbackInput {
+                dialect: ProviderDialect::GoogleGemini,
+                base: "https://generativelanguage.googleapis.com",
+                model: "m",
+                system_prompt: "",
+                history: &history,
+                gen_params: &params,
+                data_dir: None,
+                gemini_uris: &empty,
+                options: &options,
+            },
+        )
+        .and_then(|f| f.body)
+        .unwrap_or(Value::Null);
         let gc_tools = gc_body
             .get("tools")
             .and_then(Value::as_array)

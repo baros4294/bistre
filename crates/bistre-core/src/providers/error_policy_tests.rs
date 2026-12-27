@@ -278,7 +278,6 @@ fn try_apply_wire_heal_injects_extracted_text_for_rejected_input_file() {
                 ]
             }]
         })),
-        fallback: None,
     };
     let mut extracted = HashMap::new();
     extracted.insert("report.pdf".to_owned(), "Extracted PDF body".to_owned());
@@ -578,7 +577,6 @@ fn files_api_header_heal_and_toggle_max_tokens_direction_never_poison_cache() {
         body: Some(json!({"model": "test-chat-model", "context_management": {"edits": []}})),
         auth: crate::providers::AuthMode::Native,
         allow_insecure_http: false,
-        fallback: None,
     };
     let mut heals = Vec::new();
     assert!(try_heal_header_error(
@@ -608,7 +606,6 @@ fn files_api_header_heal_and_toggle_max_tokens_direction_never_poison_cache() {
         body: Some(json!({"model": "test-chat-model", "max_completion_tokens": 512})),
         auth: crate::providers::AuthMode::Native,
         allow_insecure_http: false,
-        fallback: None,
     };
     let mut applied = Vec::new();
     assert!(try_apply_wire_heal_step(

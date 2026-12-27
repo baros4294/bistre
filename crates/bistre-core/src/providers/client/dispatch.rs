@@ -11,6 +11,7 @@ use bistre_protocol::{
 use http::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::Value;
 
+use super::wire_prep::LazyFallbackBuilder;
 use crate::credentials::{KeyRing, is_key_failover_status};
 use crate::error_policy::{
     FailureKind, MAX_ERROR_BODY_SCAN_BYTES, MAX_HTTP_400_HEALS, classify_http_failure,
@@ -56,7 +57,7 @@ impl DispatchFailure {
     }
 }
 
-pub(super) struct DispatchContext<'a, S> {
+pub(super) struct DispatchContext<'a, 'o, S> {
     pub(super) client: &'a HttpClient,
     pub(super) keys: &'a KeyRing,
     pub(super) request_timeout: Option<Duration>,
@@ -65,6 +66,7 @@ pub(super) struct DispatchContext<'a, S> {
     pub(super) allow_heal_and_fallback: bool,
     pub(super) extracted_files: &'a HashMap<String, String, S>,
     pub(super) started_at_out: &'a mut Option<Instant>,
+    pub(super) fallback_builder: Option<LazyFallbackBuilder<'a, 'o>>,
 }
 
 struct RetryLoopState {
@@ -170,6 +172,7 @@ pub(super) async fn dispatch(
         allow_heal_and_fallback: true,
         extracted_files: &extracted_files,
         started_at_out: &mut started_at,
+        fallback_builder: None,
     };
     dispatch_with_context(wire, &mut ctx)
         .await
@@ -180,7 +183,7 @@ pub(super) async fn dispatch(
 async fn handle_http_error_response<S: BuildHasher>(
     resp: HttpResponse,
     wire: &mut WireRequest,
-    ctx: &mut DispatchContext<'_, S>,
+    ctx: &mut DispatchContext<'_, '_, S>,
     loop_state: &mut RetryLoopState,
 ) -> Result<(), DispatchFailure> {
     let status = resp.status().as_u16();
@@ -214,9 +217,10 @@ async fn handle_http_error_response<S: BuildHasher>(
     }
     if ctx.allow_heal_and_fallback
         && should_fallback_wire(wire.dialect, status, &body_text)
-        && let Some(fallback) = wire.fallback.take()
+        && let Some(builder) = ctx.fallback_builder.take()
+        && let Some(fallback) = builder.build().await.map_err(DispatchFailure::Other)?
     {
-        apply_wire_fallback(wire, *fallback, status, ctx.applied_heals, loop_state);
+        apply_wire_fallback(wire, fallback, status, ctx.applied_heals, loop_state);
         return Ok(());
     }
     let err = failure_error(
@@ -261,7 +265,7 @@ fn apply_wire_fallback(
 
 pub(super) async fn dispatch_with_context<S: BuildHasher>(
     mut wire: WireRequest,
-    ctx: &mut DispatchContext<'_, S>,
+    ctx: &mut DispatchContext<'_, '_, S>,
 ) -> Result<(HttpResponse, WireRequest), DispatchFailure> {
     let order = ctx.keys.rotation();
     let mut loop_state = RetryLoopState::new();
@@ -348,7 +352,6 @@ pub(crate) async fn fetch_models_with_auth(
         body: None,
         auth: auth_mode,
         allow_insecure_http,
-        fallback: None,
     };
     let mut notices = Vec::new();
     let resp = dispatch(client, wire, keys, &mut notices).await?;

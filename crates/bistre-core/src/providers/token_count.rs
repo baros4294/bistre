@@ -109,7 +109,6 @@ pub(crate) fn build_count_wire_request(
         body: Some(count_body),
         auth: options.auth_mode,
         allow_insecure_http: options.allow_insecure_http,
-        fallback: None,
     };
     Some((wire, key))
 }
