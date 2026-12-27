@@ -160,6 +160,9 @@ pub(crate) struct StorageSharedState {
     pub(crate) writer_poisoned: AtomicBool,
     /// Set to `true` once shutdown or drop begins so deferred background readers exit early.
     pub(crate) shutting_down: AtomicBool,
+    /// Monotonic count of synchronous writer tasks enqueued onto the writer actor (test-only).
+    #[cfg(test)]
+    pub(crate) enqueued_writes: AtomicU64,
 }
 
 impl StorageSharedState {
@@ -175,6 +178,8 @@ impl StorageSharedState {
             draft_commits: AtomicU64::new(0),
             writer_poisoned: AtomicBool::new(false),
             shutting_down: AtomicBool::new(false),
+            #[cfg(test)]
+            enqueued_writes: AtomicU64::new(0),
         }
     }
 }

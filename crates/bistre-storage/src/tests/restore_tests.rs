@@ -585,13 +585,15 @@ fn queued_post_restore_writes_preserve_cursor_ring_and_fts_flags()
     });
     entered_rx.recv()?;
 
+    let before_restore = storage.shared.enqueued_writes.load(Ordering::Acquire);
     let restore_storage = Arc::clone(&storage);
     let restore_thread = std::thread::spawn(move || restore_storage.commit_staged_restore(staged));
 
-    // Wait until commit_staged_restore has acquired read_pool.quiesce() and is about to enqueue.
-    while storage.read_pool.try_checkout_interruptible()?.is_some() {
+    // Wait until commit_staged_restore has actually enqueued onto the writer actor FIFO queue.
+    while storage.shared.enqueued_writes.load(Ordering::Acquire) == before_restore {
         std::thread::yield_now();
     }
+    let after_restore_enqueued = storage.shared.enqueued_writes.load(Ordering::Acquire);
     let post_storage = Arc::clone(&storage);
     let post_tid = t1.id.clone();
     let post_thread = std::thread::spawn(move || {
@@ -610,6 +612,10 @@ fn queued_post_restore_writes_preserve_cursor_ring_and_fts_flags()
             },
         })
     });
+    // Wait until post_thread has enqueued behind commit_staged_restore before releasing holder.
+    while storage.shared.enqueued_writes.load(Ordering::Acquire) == after_restore_enqueued {
+        std::thread::yield_now();
+    }
 
     release_tx.send(())?;
     holder.join().map_err(|_| "holder panicked")??;
