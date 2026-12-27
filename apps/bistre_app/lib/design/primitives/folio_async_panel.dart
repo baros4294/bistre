@@ -2,7 +2,9 @@ import 'package:flutter/widgets.dart';
 
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../controls/bistre_action_row.dart';
 import '../controls/bistre_status_mark.dart';
+import '../layout/label_control_layout.dart';
 import '../motion/bistre_motion_widgets.dart';
 import '../theme/bistre_theme.dart';
 import 'async_panel_state.dart';
@@ -14,7 +16,8 @@ export 'async_panel_state.dart';
 /// Shared async panel renderer for [AsyncPanelState].
 ///
 /// Renders an indeterminate [FolioProgressBar] on initial load or refresh,
-/// [emptyBuilder] when settled empty, and an inline error card with a localized `Retry` button.
+/// [emptyBuilder] when settled empty, and an architectural folio error surface
+/// with a directional `2.5 px` start-edge rubric rail and localized `Retry` action.
 class FolioAsyncPanel<T> extends StatelessWidget {
   static const double _kProgressSlotHeight = 2.5;
   const FolioAsyncPanel({
@@ -24,6 +27,8 @@ class FolioAsyncPanel<T> extends StatelessWidget {
     required this.emptyBuilder,
     this.loadingBuilder,
     this.onRetry,
+    this.onCopyDetails,
+    this.errorOccurredAt,
     this.errorMessage,
     this.loadingAnnouncement,
     this.emptyAnnouncement,
@@ -39,6 +44,8 @@ class FolioAsyncPanel<T> extends StatelessWidget {
   final WidgetBuilder emptyBuilder;
   final WidgetBuilder? loadingBuilder;
   final VoidCallback? onRetry;
+  final VoidCallback? onCopyDetails;
+  final DateTime? errorOccurredAt;
   final String? errorMessage, loadingAnnouncement;
   final String? emptyAnnouncement, errorAnnouncement;
   final bool reduceMotionOverride, wrapErrorInSurface;
@@ -51,36 +58,92 @@ class FolioAsyncPanel<T> extends StatelessWidget {
     BistreLocalizationController l10n,
     String message,
   ) {
-    final body = bistreRow([
-      BistreStatusMark(
-        shape: BistreStatusShape.triangle,
-        color: theme.statusErr,
-        size: 12,
-        semanticsLabel: l10n.t(L10nKey.asyncPanelErrorLabel),
-      ),
-      const SizedBox(width: BistreSpacing.s8),
-      InkText.compact(message, color: theme.inkPrimary).exp,
-      if (onRetry case final retry?) ...[
-        const SizedBox(width: BistreSpacing.s12),
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final bg = wrapErrorInSurface
+        ? theme.bgElevated
+        : (theme.reducedEffects
+              ? theme.bgElevated
+              : BistreHsv.blendOver(
+                  theme.statusErr.withValues(alpha: theme.isDark ? 0.07 : 0.04),
+                  theme.bgCanvas,
+                ));
+    final actions = <Widget>[
+      if (onCopyDetails case final copy?)
+        BistreCopyIconButton(
+          key: const ValueKey<String>('async_panel_copy_button'),
+          semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
+          copiedSemanticsLabel: l10n.t(L10nKey.bootCopied),
+          color: theme.inkSecondary,
+          onCopy: copy,
+        ),
+      if (onRetry case final retry?)
         EngravedButton(
           key: const ValueKey<String>('async_panel_retry_button'),
           label: l10n.t(L10nKey.commonRetry),
           compact: true,
           onPressed: retry,
         ),
-      ],
-    ], max: true);
-    return wrapErrorInSurface
-        ? bistrePanel(
-            theme.bgElevated,
-            radius: BistreRadius.surface,
-            border: theme.reducedEffects
-                ? theme.borderControl
-                : theme.borderHairline,
-            padding: BistreSpacing.xy(BistreSpacing.s16, 14),
-            child: body,
-          )
-        : BistreSpacing.xy(BistreSpacing.s16, 14).pad(body);
+    ];
+    final body = LabelControlLayout(
+      gap: BistreSpacing.s12,
+      label: bistreRow(
+        [
+          BistreStatusMark(
+            shape: BistreStatusShape.triangle,
+            color: theme.statusErr,
+            size: 12,
+            semanticsLabel: l10n.t(L10nKey.asyncPanelErrorLabel),
+          ),
+          bistreColumn([
+            InkText.compact(
+              message,
+              color: theme.inkPrimary,
+              fontWeight: FontWeight.w500,
+            ),
+            if (errorOccurredAt case final at?)
+              InkText.caption(
+                formatFolioTimestamp(context, at),
+                color: theme.inkMuted,
+                tabularFigures: true,
+                singleLine: true,
+              ),
+          ], start: true).exp,
+        ],
+        spacing: BistreSpacing.s8,
+        max: true,
+      ),
+      control: actions.isEmpty
+          ? const SizedBox.shrink()
+          : bistreWrap(actions, spacing: 6, runSpacing: 4, center: true),
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: bg,
+        border: wrapErrorInSurface
+            ? Border.all(color: hairline)
+            : Border(
+                top: BorderSide(color: hairline),
+                bottom: BorderSide(color: hairline),
+              ),
+      ),
+      child: Stack(
+        children: [
+          PositionedDirectional(
+            start: 0,
+            top: 0,
+            bottom: 0,
+            width: 2.5,
+            child: ColoredBox(
+              key: const ValueKey<String>('async_panel_error_rail'),
+              color: theme.statusErr,
+            ),
+          ),
+          BistreSpacing.steb(16, 12, 14, 12).pad(body),
+        ],
+      ),
+    );
   }
 
   @override

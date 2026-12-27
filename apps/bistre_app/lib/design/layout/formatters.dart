@@ -100,12 +100,18 @@ String? formatContextGaugeShort(
   final isRtl = l10n.textDirection == TextDirection.rtl;
   final limitStr = limitLabel ?? l10n.compactCount(limit);
   final pct = contextPercent(used, limit);
+  final usedIso = isRtl ? bidiIsolateAuto(usedStr) : usedStr;
+  final limitIso = isRtl ? bidiIsolateAuto(limitStr) : limitStr;
   final raw = l10n.t(L10nKey.chatContextGaugeShort, {
-    'used': isRtl ? bidiIsolateAuto(usedStr) : usedStr,
-    'limit': isRtl ? bidiIsolateAuto(limitStr) : limitStr,
+    'used': usedIso,
+    'limit': limitIso,
     'percent': pct,
   });
-  return isolateRtlPercent(l10n, raw, pct);
+  final ratio = '$usedIso/$limitIso';
+  final withRatio = isRtl
+      ? raw.replaceFirst(ratio, bidiIsolateLtr(ratio))
+      : raw;
+  return isolateRtlPercent(l10n, withRatio, pct);
 }
 
 /// Formats [L10nKey.chatBranchCompareDiffSummary], isolating `+{added} / -{removed}` in LRI
