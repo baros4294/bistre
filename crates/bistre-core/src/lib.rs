@@ -242,6 +242,8 @@ pub struct InProcessEngine {
     exact_token_cache: bistre_protocol::token_count_wire::ExactTokenCountCache,
     /// Optional deterministic replay seams (`None` in production builds).
     replay: run_machine::replay::ReplayConfig,
+    /// Readiness gate for deferred boot housekeeping (awaited before runs/media jobs start).
+    boot_housekeeping: engine::engine_queries::BootHousekeepingGate,
 }
 
 impl std::fmt::Debug for InProcessEngine {
@@ -322,14 +324,14 @@ impl InProcessEngine {
         };
         let vault = Arc::new(LocalSecretVault::open(&dir, vault_key)?);
         let power = PowerCoordinator::new(power_backend);
-        engine::engine_queries::run_boot_housekeeping(
+        let boot_housekeeping = engine::engine_queries::BootHousekeepingGate::spawn(
             #[cfg(feature = "desktop-host")]
-            &dir,
-            &storage,
-            &vault,
-            &power,
-            preseeded_http.as_ref(),
-        )?;
+            dir.clone(),
+            Arc::clone(&storage),
+            Arc::clone(&vault),
+            Arc::clone(&power),
+            preseeded_http.clone(),
+        );
         let (events_tx, _) = broadcast::channel(EVENT_BUS_CAPACITY);
         platform::vault_rpc::emit_degraded_vault_diagnostic(&vault, &events_tx);
         engine::engine_queries::recover_interrupted_on_boot(&storage, &events_tx);
@@ -381,7 +383,12 @@ impl InProcessEngine {
             breakdown_cache: context_breakdown::InvariantBreakdownCache::default(),
             exact_token_cache: bistre_protocol::token_count_wire::ExactTokenCountCache::default(),
             replay,
+            boot_housekeeping,
         }))
+    }
+
+    pub(crate) async fn await_boot_housekeeping(&self) {
+        self.boot_housekeeping.wait().await;
     }
 
     /// Returns the shared `PowerCoordinator` so desktop daemons or Android shims can report power transitions.

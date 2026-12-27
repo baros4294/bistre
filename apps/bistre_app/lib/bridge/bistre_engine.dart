@@ -74,27 +74,79 @@ class FrbBistreEngineGateway
   }
 
   @override
-  Future<EngineBootSnapshot?> initAndLoadBootSnapshot(
+  Future<EngineBootSnapshot> initAndLoadBootSnapshot(
     String dataDir, {
-    int nodeWindowLimit = 80,
+    int nodeWindowLimit = 24,
   }) async {
-    if (!_libInitialized) {
-      final dlopenWatch = Stopwatch()..start();
-      ffi_api.BistreNativeBridge.ensureInitialized(libraryPath: _libraryPath);
-      debugPrint(
-        '[BISTRE_PERF] phase=ffi_dlopen epoch_ms=${DateTime.now().millisecondsSinceEpoch} dur_ms=${dlopenWatch.elapsedMilliseconds}',
+    final keyResult =
+        takePrewarmedAndroidVaultKey() ?? await obtainAndroidVaultKey();
+    final key = keyResult is AndroidVaultKeyReady ? keyResult.bytes : null;
+    try {
+      if (!_libInitialized) {
+        final dlopenWatch = Stopwatch()..start();
+        ffi_api.BistreNativeBridge.ensureInitialized(libraryPath: _libraryPath);
+        debugPrint(
+          '[BISTRE_PERF] phase=ffi_dlopen epoch_ms=${DateTime.now().millisecondsSinceEpoch} dur_ms=${dlopenWatch.elapsedMilliseconds}',
+        );
+        _libInitialized = true;
+      }
+      final bytes = await ffi_api.initAndBootSnapshotBin(
+        dataDir: dataDir,
+        vaultKey: key,
+        nodeWindowLimit: nodeWindowLimit,
       );
-      _libInitialized = true;
+      final snap = decodeBootSnapshotBin(bytes);
+      if (keyResult is AndroidVaultKeyFailure) {
+        final h = snap.health;
+        return EngineBootSnapshot(
+          health: EngineHealth(
+            coreVersion: h.coreVersion,
+            schemaVersion: h.schemaVersion,
+            walModeActive: h.walModeActive,
+            threadCount: h.threadCount,
+            nodeCount: h.nodeCount,
+            activeRuns: h.activeRuns,
+            statusKey: h.statusKey,
+            vaultState: h.vaultState,
+            vaultDetail: keyResult.diagnosticDetail,
+          ),
+          settings: snap.settings,
+          providers: snap.providers,
+          assistants: snap.assistants,
+          threads: snap.threads,
+          uiPrefs: snap.uiPrefs,
+          uiSidebarTab: snap.uiSidebarTab,
+          defaultModels: snap.defaultModels,
+          activeThreadId: snap.activeThreadId,
+          activeNodes: snap.activeNodes,
+          activeHasEarlierNodes: snap.activeHasEarlierNodes,
+          activeThreadSpendMicros: snap.activeThreadSpendMicros,
+          activePendingSteering: snap.activePendingSteering,
+          activeContextStartPin: snap.activeContextStartPin,
+          activeCheckpoints: snap.activeCheckpoints,
+          activeDraft: snap.activeDraft,
+          activeRenderProjection: snap.activeRenderProjection,
+          activeHistoryRev: snap.activeHistoryRev,
+          activePinnedNodeIds: snap.activePinnedNodeIds,
+          activePinnedNodes: snap.activePinnedNodes,
+          activeReplyPrefill: snap.activeReplyPrefill,
+          activeSpendLimitMicros: snap.activeSpendLimitMicros,
+          activeExcludedNodeIds: snap.activeExcludedNodeIds,
+          activePersistentOverride: snap.activePersistentOverride,
+          activeTodos: snap.activeTodos,
+          activeBackgroundTasks: snap.activeBackgroundTasks,
+          activeGoal: snap.activeGoal,
+          eventCursor: snap.eventCursor,
+        );
+      }
+      return snap;
+    } finally {
+      wipeVaultKeyBytes(key);
     }
-    final bytes = await ffi_api.initAndBootSnapshotBin(
-      dataDir: dataDir,
-      nodeWindowLimit: nodeWindowLimit,
-    );
-    return decodeBootSnapshotBin(bytes);
   }
 
   @override
-  Future<EngineBootSnapshot?> loadBootSnapshot({int nodeWindowLimit = 80}) =>
+  Future<EngineBootSnapshot?> loadBootSnapshot({int nodeWindowLimit = 24}) =>
       frbRpcBin('boot_snapshot', decodeBootSnapshotBin, [nodeWindowLimit]);
   @override
   Future<EngineThreadSnapshot> loadThreadSnapshot(

@@ -22,7 +22,7 @@ Future<String> initRuntime({
 Future<Uint8List> initAndBootSnapshotBin({
   required String dataDir,
   Uint8List? vaultKey,
-  int nodeWindowLimit = 80,
+  int nodeWindowLimit = 24,
 }) async {
   final res = await BistreNativeBridge.ensureInitialized()
       .initAndBootSnapshotBin(

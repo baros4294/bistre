@@ -48,6 +48,8 @@ class ThreadController {
       }
       if (page.length < limit) {
         _ts.totalThreadCount = _ts.threads.length;
+      } else if (_ts.totalThreadCount <= _ts.threads.length) {
+        _ts.totalThreadCount = _ts.threads.length + 1;
       }
       if (added.isNotEmpty) {
         _folio.notify(StoreMask.thread);

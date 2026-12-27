@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/features/shell/controller/ui_display_prefs.dart';
 
 import '../fixtures/provider_presets_fixture.dart';
 import 'fake_context.dart';
@@ -21,7 +22,6 @@ Future<T> Function(_Gw, String) _c<T>(T v) =>
 
 final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listProjects': _empty<EngineProject>,
-  'initAndLoadBootSnapshot': _c<EngineBootSnapshot?>(null),
   'loadBootSnapshot': _c<EngineBootSnapshot?>(null),
   'listUnreadDoneSummary': _empty<EngineUnreadDoneEntry>,
   'listPendingSteering': _empty<EngineSteeringMessage>,
@@ -155,6 +155,26 @@ Object? dispatchStubDefault(RecordingStubGateway gw, String name, StubCall c) {
     'defaultTitlePrompt' => kTestDefaultTitlePrompt,
     'resolveProviderEndpoint' => resolveTestEndpoint(s(0), s(1)),
     'init' || 'getHealth' => g(() => testHealth(gw)),
+    'initAndLoadBootSnapshot' => g(() {
+      final rawUi = gw.kvMeta['settings.ui_prefs'];
+      Map<String, Object?>? uiMap;
+      if (rawUi != null && rawUi.isNotEmpty) {
+        final decoded = jsonDecode(rawUi);
+        if (decoded is Map) uiMap = decoded.cast<String, Object?>();
+      }
+      return EngineBootSnapshot(
+        health: testHealth(gw),
+        settings: gw.settings,
+        providers: List<EngineProvider>.unmodifiable(gw.providers),
+        assistants: List<EngineAssistant>.unmodifiable(gw.assistants),
+        threads: _sortedThreads(gw).take(20).toList(growable: false),
+        uiPrefs: uiMap != null
+            ? UiDisplayPrefs.fromJson(uiMap)
+            : const UiDisplayPrefs(),
+        uiSidebarTab: uiMap?['sidebarTab'] as String?,
+        defaultModels: _stubDefaultModels(gw),
+      );
+    }),
     'getStorageStats' => g(() => testStorageStats(gw)),
     'loadSettings' ||
     'resetUserSettings' ||

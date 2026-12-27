@@ -48,9 +48,14 @@ async fn boot_snapshot_hydrates_single_boot_page_and_list_threads_page_paginates
             .await?;
     }
 
-    let snap = engine.boot_snapshot(80).await?;
+    let snap = engine.boot_snapshot(24).await?;
     assert_eq!(snap.threads.len(), BOOT_THREADS_PAGE_SIZE);
-    assert_eq!(snap.health.thread_count, u64::try_from(total)?);
+    assert_eq!(
+        snap.health.thread_count,
+        u64::try_from(BOOT_THREADS_PAGE_SIZE + 1)?
+    );
+    let stats = engine.storage_stats().await?;
+    assert_eq!(stats.thread_count, u64::try_from(total)?);
 
     let page2 = engine
         .list_threads_page(None, 20, BOOT_THREADS_PAGE_SIZE)
@@ -67,6 +72,79 @@ async fn boot_snapshot_hydrates_single_boot_page_and_list_threads_page_paginates
         assert!(seen.insert(thread.id.clone()));
     }
     assert_eq!(seen.len(), total);
+
+    engine.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn open_defers_boot_housekeeping_and_completes_before_first_run()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let db_path = dir.path().join("bistre.sqlite");
+    {
+        let storage = bistre_storage::StorageHandle::open(&db_path)?;
+        let _res = storage.reserve_wallet_spend_with_chat_cap(
+            None,
+            "openai".to_owned(),
+            "test-chat-model".to_owned(),
+            bistre_protocol::MoneyMicros::from_micros(5_000),
+            None,
+            0,
+            None,
+            bistre_protocol::SpendPurpose::Chat,
+        )?;
+        crate::media_jobs::keep(
+            &storage,
+            crate::media_jobs::VideoJob {
+                run_id: "run-stale-video".to_owned(),
+                thread_id: "t-video".to_owned(),
+                parent_id: "node-video".to_owned(),
+                provider_id: "openai".to_owned(),
+                model: "test-video-model".to_owned(),
+                api: crate::media_wire::VideoApi::Videos,
+                job: "job-1".to_owned(),
+                booked_micros: 12_000,
+                started_ms: crate::turn_context::utc_now_unix_ms(),
+                booked: false,
+            },
+        )?;
+        storage.shutdown()?;
+    }
+
+    // Open on a plain OS thread (no Tokio runtime) so deferred housekeeping cannot race ahead.
+    let dir_path = dir.path().to_path_buf();
+    let engine = std::thread::spawn(move || InProcessEngine::open(&dir_path, None))
+        .join()
+        .map_err(|_| "open thread panicked")??;
+
+    // Synchronous open must not have run wallet or video-job housekeeping yet.
+    assert!(!engine.boot_housekeeping.is_done());
+    assert!(
+        crate::media_jobs::resumable(
+            &engine.storage(),
+            "node-video",
+            "openai",
+            "test-video-model",
+            crate::turn_context::utc_now_unix_ms(),
+        )?
+        .is_none()
+    );
+
+    // The run/media readiness gate completes housekeeping before the first turn executes.
+    engine.await_boot_housekeeping().await;
+    assert!(engine.boot_housekeeping.is_done());
+    assert_eq!(engine.storage().release_all_wallet_reservations()?, 0);
+    assert!(
+        crate::media_jobs::resumable(
+            &engine.storage(),
+            "node-video",
+            "openai",
+            "test-video-model",
+            crate::turn_context::utc_now_unix_ms(),
+        )?
+        .is_some()
+    );
 
     engine.shutdown().await?;
     Ok(())
