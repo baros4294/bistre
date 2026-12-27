@@ -241,7 +241,7 @@ void registerSurfaceCraftGuards() {
       );
       expect(
         find.byKey(const ValueKey<String>('tool_diff_header')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey<String>('tool_diff_mode_toggle')),
