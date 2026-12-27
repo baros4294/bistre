@@ -133,11 +133,13 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
     if !gen_cfg.is_empty() {
         put(&mut obj, "generation_config", Value::Object(gen_cfg));
     }
-    let mut body = Value::Object(obj);
-    if options.media_out.contains(Modality::Image) {
-        options.media_pick.apply(PickWire::GeminiImage, &mut body);
+    if options.media_out.contains(Modality::Image)
+        && let Some(fields) = options.media_pick.image_wire_fields(PickWire::GeminiImage)
+        && let Ok(val) = serde_json::to_value(fields)
+    {
+        put(&mut obj, "response_format", val);
     }
-    body
+    Value::Object(obj)
 }
 
 pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
@@ -193,14 +195,16 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
     if let Some(tier_str) = service_tier_wire(options.service_tier, "standard") {
         put(&mut obj, "serviceTier", tier_str);
     }
+    if options.media_out.contains(Modality::Image)
+        && let Some(fields) = options
+            .media_pick
+            .image_wire_fields(PickWire::GeminiContentImage)
+        && let Ok(val) = serde_json::to_value(fields)
+    {
+        put(&mut gen_cfg, "imageConfig", val);
+    }
     if !gen_cfg.is_empty() {
         put(&mut obj, "generationConfig", Value::Object(gen_cfg));
     }
-    let mut body = Value::Object(obj);
-    if options.media_out.contains(Modality::Image) {
-        options
-            .media_pick
-            .apply(PickWire::GeminiContentImage, &mut body);
-    }
-    body
+    Value::Object(obj)
 }

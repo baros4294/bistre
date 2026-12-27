@@ -11,10 +11,13 @@ use bistre_protocol::{
 
 use super::media_gen::{MEDIA_REQUEST_TIMEOUT, MediaRoute, MediaTurn, Request, load_media_pick};
 use super::media_gen_http::{
-    download_all, fail, is_official_openai_base, send_json, send_multipart,
+    download_all, fail, is_official_openai_base, send_get_json, send_json, send_multipart,
 };
 use crate::credentials::resolve_base_url;
-use crate::media_wire::{GeneratedMedia, ImageApi, JobState, MediaRef, PickWire, VideoApi};
+use crate::media_wire::{
+    GeminiInteractionReply, GeneratedMedia, ImageApi, ImageReply, JobState, MediaRef, PickWire,
+    VideoApi, VideoJobReply, openrouter_media_privacy,
+};
 use crate::registry::Modality;
 
 /// How often a running video job is asked for its state.
@@ -209,20 +212,18 @@ async fn generate_gemini_video(
     sent: &AtomicBool,
 ) -> BistreResult<Vec<MediaRef>> {
     let root = ProviderDialect::GoogleGemini.api_root(base);
-    let mut body =
-        crate::media_wire::gemini_video_request(turn.model, &request.prompt, &request.images);
-    request.pick.apply(PickWire::GeminiVideo, &mut body);
-    crate::privacy_policy::enforce_privacy_invariants(
-        &mut body,
-        ProviderDialect::GoogleGemini,
-        root,
+    let body = crate::media_wire::gemini_video_request(
+        turn.model,
+        &request.prompt,
+        &request.images,
+        request.pick.video_wire_fields(PickWire::GeminiVideo),
         private_requests,
     );
     sent.store(true, Ordering::SeqCst);
-    let reply = send_json(
+    let reply: GeminiInteractionReply = send_json(
         turn,
         &format!("{root}/v1beta/interactions"),
-        Some(&body),
+        &body,
         VIDEO_JOB_DEADLINE,
     )
     .await?;
@@ -246,7 +247,7 @@ async fn generate_image(
             &request.pick.image,
         );
         sent.store(true, Ordering::SeqCst);
-        let reply = send_multipart(
+        let reply: ImageReply = send_multipart(
             turn,
             &format!("{base}/images/edits"),
             &content_type,
@@ -273,18 +274,17 @@ async fn generate_image(
     } else {
         request.images.iter().map(data_url).collect()
     };
-    let (path, mut body) =
-        crate::media_wire::image_request(api, turn.model, &request.prompt, &references);
-    request.pick.apply(wire, &mut body);
-    crate::privacy_policy::apply_openrouter_media_privacy(&mut body, base, private_requests);
+    let (path, body) = crate::media_wire::image_request(
+        api,
+        turn.model,
+        &request.prompt,
+        &references,
+        request.pick.image_wire_fields(wire),
+        openrouter_media_privacy(base, private_requests),
+    );
     sent.store(true, Ordering::SeqCst);
-    let reply = send_json(
-        turn,
-        &format!("{base}{path}"),
-        Some(&body),
-        MEDIA_REQUEST_TIMEOUT,
-    )
-    .await?;
+    let reply: ImageReply =
+        send_json(turn, &format!("{base}{path}"), &body, MEDIA_REQUEST_TIMEOUT).await?;
     Ok(crate::media_wire::image_reply_media(&reply))
 }
 
@@ -304,20 +304,25 @@ async fn submit_video_job(
     } else {
         &VideoApi::ORDER
     };
-    let mut started = None;
+    let privacy = openrouter_media_privacy(base, private_requests);
+    let mut started: Option<(VideoApi, VideoJobReply)> = None;
     for api in apis {
-        let (path, mut body) = api.submit(turn.model, &request.prompt, &frame_refs);
         let wire = match api {
             VideoApi::Videos => PickWire::Videos,
             VideoApi::Tasks => PickWire::Tasks,
         };
-        request.pick.apply(wire, &mut body);
-        crate::privacy_policy::apply_openrouter_media_privacy(&mut body, base, private_requests);
+        let (path, body) = api.submit(
+            turn.model,
+            &request.prompt,
+            &frame_refs,
+            request.pick.video_wire_fields(wire),
+            privacy,
+        );
         sent.store(true, Ordering::SeqCst);
-        match send_json(
+        match send_json::<_, VideoJobReply>(
             turn,
             &format!("{base}{path}"),
-            Some(&body),
+            &body,
             MEDIA_REQUEST_TIMEOUT,
         )
         .await
@@ -380,10 +385,9 @@ async fn await_video_job(
             return Err(req_err("media_job_timeout"));
         }
         tokio::time::sleep(VIDEO_POLL_INTERVAL).await;
-        let status = send_json(
+        let status: VideoJobReply = send_get_json(
             turn,
             &format!("{base}{}", api.poll_path(&job)),
-            None,
             MEDIA_REQUEST_TIMEOUT,
         )
         .await?;
