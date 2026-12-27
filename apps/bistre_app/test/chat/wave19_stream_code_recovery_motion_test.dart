@@ -2,6 +2,7 @@ import 'package:bistre_app/design/controls/bistre_action_row.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/motion/folio_activity_indicators.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/engraved_button.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
@@ -191,7 +192,7 @@ void main() {
   );
 
   testWidgets(
-    'Wave 19 recovery cards render editorial hairline accent bars, medallions, and stay overflow-free on 320 dp RTL 200%',
+    'Wave 19 recovery surfaces use architectural hairlines, borderless quiet secondary actions, and stay overflow-free on 320 dp RTL 200%',
     (tester) async {
       await withShell(tester, (shell) async {
         final ctrl = shell.controller;
@@ -227,6 +228,14 @@ void main() {
           find.byKey(const Key('backoff_notice_accent_bar')),
           findsOneWidget,
         );
+        final secondaryBtn = tester.widget<EngravedButton>(
+          find.byKey(const ValueKey('wallet_bump_preset_5')),
+        );
+        expect(secondaryBtn.quiet, isTrue);
+        final progressBar = tester.widget<FolioProgressBar>(
+          find.byType(FolioProgressBar),
+        );
+        expect(progressBar.borderless, isTrue);
         expect(tester.takeException(), isNull);
       });
     },

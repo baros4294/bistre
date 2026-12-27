@@ -321,9 +321,7 @@ class _BistreCopyIconButtonState extends State<BistreCopyIconButton>
       activeBackgroundColor: theme.reducedEffects
           ? theme.bgSurface
           : okColor.withValues(alpha: theme.isDark ? 0.18 : 0.12),
-      activeBorderColor: theme.reducedEffects
-          ? okColor
-          : okColor.withValues(alpha: theme.isDark ? 0.48 : 0.36),
+      activeBorderColor: theme.reducedEffects ? okColor : null,
       icon: animating ? null : activeIcon,
       iconBuilder: animating
           ? (color) => RepaintBoundary(

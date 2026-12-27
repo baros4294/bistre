@@ -287,15 +287,10 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                   : (isActive || hovered ? scale(theme.hoverTint) : null);
               final borderColor = focused
                   ? theme.accentBrass
-                  : isActive
-                  ? (widget.activeBorderColor ??
-                        (theme.reducedEffects
-                            ? theme.accentBrass
-                            : theme.accentBrass.withValues(alpha: 0.36)))
-                  : hovered
-                  ? (theme.reducedEffects
-                        ? theme.borderControl
-                        : theme.borderHairline)
+                  : theme.reducedEffects && isActive
+                  ? (widget.activeBorderColor ?? theme.accentBrass)
+                  : theme.reducedEffects && hovered
+                  ? theme.borderControl
                   : null;
               return Listener(
                 onPointerDown: enabled ? (_) => _setPressed(true) : null,

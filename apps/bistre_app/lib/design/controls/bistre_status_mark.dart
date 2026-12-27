@@ -37,7 +37,7 @@ Widget buildDiagnosticBannerSurface(
         label: l10n.t(L10nKey.chatFixCopyDetails),
         semanticsLabel: l10n.t(L10nKey.chatFixCopyDetailsA11y),
         compact: true,
-        tonal: true,
+        quiet: true,
         icon: BistreUiIcon.copy,
         onPressed: onCopyDetails,
       ),
@@ -45,12 +45,10 @@ Widget buildDiagnosticBannerSurface(
   final bg = theme.reducedEffects
       ? theme.bgElevated
       : BistreHsv.blendOver(
-          dotColor.withValues(alpha: theme.isDark ? 0.09 : 0.045),
-          theme.bgElevated,
+          dotColor.withValues(alpha: theme.isDark ? 0.07 : 0.038),
+          theme.bgCanvas,
         );
-  final border = theme.reducedEffects
-      ? dotColor
-      : dotColor.withValues(alpha: theme.isDark ? 0.34 : 0.24);
+  final hairline = theme.reducedEffects ? dotColor : theme.borderHairline;
   final leading = icon != null
       ? buildBannerIconBadge(theme, icon: icon, color: dotColor)
       : Builder(
@@ -107,31 +105,32 @@ Widget buildDiagnosticBannerSurface(
     max: true,
     crossAxisAlignment: CrossAxisAlignment.start,
   );
-  final panel = bistrePanel(
-    bg,
+  final panel = DecoratedBox(
     key: animate ? null : key,
-    radius: BistreRadius.card,
-    border: border,
-    child: ClipRRect(
-      borderRadius: BistreRadius.card,
-      child: Stack(
-        children: [
-          PositionedDirectional(
-            start: 0,
-            top: 0,
-            bottom: 0,
-            width: kRubricMarkWidth,
-            child: ColoredBox(
-              key: const Key('diagnostic_banner_accent_bar'),
-              color: dotColor,
-            ),
-          ),
-          (icon != null
-                  ? BistreSpacing.steb(15, 10, 10, 10)
-                  : BistreSpacing.steb(15, 8, 8, 8))
-              .pad(content),
-        ],
+    decoration: BoxDecoration(
+      color: bg,
+      border: Border(
+        top: BorderSide(color: hairline),
+        bottom: BorderSide(color: hairline),
       ),
+    ),
+    child: Stack(
+      children: [
+        PositionedDirectional(
+          start: 0,
+          top: 0,
+          bottom: 0,
+          width: 2,
+          child: ColoredBox(
+            key: const Key('diagnostic_banner_accent_bar'),
+            color: dotColor,
+          ),
+        ),
+        (icon != null
+                ? BistreSpacing.steb(14, 10, 8, 10)
+                : BistreSpacing.steb(14, 8, 8, 8))
+            .pad(content),
+      ],
     ),
   );
   if (!animate) return panel;
@@ -145,26 +144,17 @@ Widget buildDiagnosticBannerSurface(
   );
 }
 
-/// Crisp semantic icon badge used by elevated composer banners (spending limit, retry backoff).
+/// Direct borderless semantic glyph used by architectural recovery notices.
 Widget buildBannerIconBadge(
   BistreThemeData theme, {
   required BistreUiIcon icon,
   required Color color,
 }) => Builder(
   builder: (context) {
-    final dim = (22.0 * iconScaleOf(context)).clamp(22.0, 32.0);
-    return bistrePanel(
-      theme.reducedEffects
-          ? theme.bgSurface
-          : color.withValues(alpha: theme.isDark ? 0.16 : 0.11),
-      radius: BistreRadius.chip,
-      border: theme.reducedEffects
-          ? color
-          : color.withValues(alpha: theme.isDark ? 0.36 : 0.26),
-      child: SizedBox.square(
-        dimension: dim,
-        child: icon.glyph(13, color).centered,
-      ),
+    final dim = (18.0 * iconScaleOf(context)).clamp(18.0, 26.0);
+    return SizedBox.square(
+      dimension: dim,
+      child: icon.glyph(15, color).centered,
     );
   },
 );

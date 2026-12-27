@@ -214,7 +214,7 @@ class _ScrollToLatestPillState extends State<ScrollToLatestPill> {
               child: EaseDecoration(
                 decoration: BoxDecoration(
                   color: bg,
-                  borderRadius: BistreRadius.full,
+                  borderRadius: BistreRadius.chip,
                   border: Border.all(
                     color: borderColor,
                     width: focused ? 1.6 : 1.0,
@@ -229,24 +229,30 @@ class _ScrollToLatestPillState extends State<ScrollToLatestPill> {
                   child: Padding(
                     padding: widget.isStreaming
                         ? EdgeInsetsDirectional.fromSTEB(
-                            11 * scale,
-                            0,
                             10 * scale,
+                            0,
+                            9 * scale,
                             0,
                           )
                         : EdgeInsetsDirectional.zero,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.center,
-                      spacing: 6,
+                      spacing: 7,
                       children: [
-                        if (widget.isStreaming)
+                        if (widget.isStreaming) ...[
                           StreamingPulseDot(
                             key: const Key('scroll_to_latest_streaming_dot'),
                             color: theme.accentWax,
                             size: (6.5 * scale).clamp(6.5, 9.0),
                             reduceMotionOverride: widget.reduceMotionOverride,
                           ),
+                          SizedBox(
+                            width: 1,
+                            height: (14 * scale).clamp(14.0, 18.0),
+                            child: ColoredBox(color: restingBorder),
+                          ),
+                        ],
                         BistreIcon(
                           BistreUiIcon.chevronDown,
                           size: 16,
