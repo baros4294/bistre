@@ -19,7 +19,9 @@ use tokio::sync::{broadcast, watch};
 use crate::client::{DaemonStream, open_daemon_stream, write_ipc_frame};
 use crate::handshake::handshake_matches;
 pub use crate::handshake::{DaemonHandshake, probe_handshake};
-use crate::locks::{DAEMON_START_WAIT, StartupLock, emit_sequenced_event, probe_daemon_health_opt};
+use crate::locks::{
+    DAEMON_START_WAIT, StartupLock, emit_sequenced_event, probe_daemon_health_opt, wait_until,
+};
 use crate::pool::PersistentFrameReader;
 use crate::{DaemonRelauncher, SUBSCRIBE_EVENTS, emit_event};
 
@@ -115,7 +117,7 @@ impl RelaunchCoordinator {
             );
             return Err(err);
         }
-        let ready = poll_daemon_ready(endpoint, DAEMON_START_WAIT).await;
+        let ready = wait_until(DAEMON_START_WAIT, || handshake_matches(endpoint), true).await;
         drop(startup_lock);
         if ready {
             self.record_daemon_reconnect();
@@ -152,21 +154,6 @@ impl RelaunchCoordinator {
     /// Clears the sliding crash-loop budget window on explicit user reconnect.
     pub fn reset_budget(&self) {
         self.history.lock().clear();
-    }
-}
-
-async fn poll_daemon_ready(endpoint: &str, limit: Duration) -> bool {
-    let deadline = tokio::time::Instant::now() + limit;
-    let mut pause = Duration::from_millis(5);
-    loop {
-        if handshake_matches(endpoint).await {
-            return true;
-        }
-        if tokio::time::Instant::now() + pause > deadline {
-            return false;
-        }
-        tokio::time::sleep(pause).await;
-        pause = (pause * 2).min(Duration::from_millis(50));
     }
 }
 

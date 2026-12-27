@@ -17,7 +17,7 @@ env:
   # A run started by hand from a branch (a dry run) names its files `dry-run`: a branch name
   # may hold a slash, which file names cannot.
   RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'dry-run' }}
-  RUST_VERSION: "1.100.0"
+  RUST_VERSION: "1.100.1"
   FLUTTER_VERSION: "3.50.1"
   ANDROID_NDK_VERSION: "30.0.16248370"
   ANDROID_COMPILE_SDK: "36"
@@ -259,7 +259,7 @@ jobs:
               RUSTC_BOOTSTRAP=1 \
               CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
               CFLAGS="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
-              RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
+              RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-O2" \
                 cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
               mkdir -p target/release-daemon
               cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release-daemon/bistre-daemon
@@ -279,7 +279,7 @@ jobs:
               RUSTC_BOOTSTRAP=1 \
               CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
               CFLAGS="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
-              RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
+              RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-O2" \
                 cargo build --locked --profile release-ffi --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
               mkdir -p target/release-ffi
               cp -f target/x86_64-unknown-linux-gnu/release-ffi/libbistre_ffi.so target/release-ffi/libbistre_ffi.so
@@ -335,6 +335,8 @@ jobs:
         shell: bash
         env:
           RUNNER_OS_NAME: ${{ runner.os }}
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+          RUSTFLAGS: ${{ runner.os == 'Linux' && '-C link-arg=-fuse-ld=lld' || '' }}
         run: |
           set -euo pipefail
           cargo build --locked --release -p bistre-tool
@@ -396,6 +398,12 @@ jobs:
             echo "Newest GLIBCXX symbol needed: ${newest_glibcxx:-none}"
             if [ -n "$newest_glibcxx" ] && [ "$(printf '%s\n3.4.28\n' "$newest_glibcxx" | sort -V | tail -n 1)" != "3.4.28" ]; then
               echo "ERROR: the Linux build needs GLIBCXX_${newest_glibcxx}, above the Ubuntu 20.04 floor (3.4.28)"
+              exit 1
+            fi
+            relr_elfs="$(find stage -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file -b "$1" | grep -q ELF && readelf -d "$1" | grep -Eq "^[[:space:]]*0x[0-9a-fA-F]+[[:space:]]+\((RELR|RELRSZ|RELRENT)\)([[:space:]]|$)" && printf "%s\n" "$1"' _ {} \;)"
+            if [ -n "$relr_elfs" ]; then
+              echo "ERROR: staged Linux ELF(s) contain DT_RELR dynamic tags (requires glibc 2.36+, above the 2.31 floor):"
+              printf '%s\n' "$relr_elfs"
               exit 1
             fi
             bash packaging/linux/build-packages.sh "$RELEASE_TAG" "$version" stage dist

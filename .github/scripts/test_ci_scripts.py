@@ -3625,11 +3625,19 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertIn('run_par_gate "cargo_deny" "Cargo Deny"', rust_lint_linux_job)
         self.assertIn('run_par_gate "crate_bounds" "Crate Boundaries"', rust_lint_linux_job)
         self.assertIn('run_par_gate "ffi_iso" "FFI Isolation Gate"', rust_lint_linux_job)
+        self.assertNotIn("fetch-pr-base", rust_lint_linux_job)
         self.assertIn('run_par_gate "clippy_ws" "Clippy (Workspace)"', rust_lint_linux_job)
+        self.assertIn(
+            'clippy_feature_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")',
+            rust_lint_linux_job,
+        )
+        self.assertIn(
+            'cargo clippy --locked "${clippy_pkg_args[@]}" "${clippy_feature_args[@]}" --all-targets -- -D warnings',
+            rust_lint_linux_job,
+        )
         self.assertIn('run_par_gate "clippy_ffi" "Clippy (FFI In-Process)"', rust_lint_linux_job)
-        self.assertIn('run_par_gate "heavy_tests_check" "Heavy Tests Check"', rust_lint_linux_job)
-        self.assertIn("cargo check --locked --tests", rust_lint_linux_job)
-        self.assertIn('emit_par "heavy_tests_check"', rust_lint_linux_job)
+        self.assertNotIn("heavy_tests_check", rust_lint_linux_job)
+        self.assertNotIn("cargo check --locked --tests", rust_lint_linux_job)
         self.assertIn("not impacted", rust_lint_linux_job)
         self.assertNotIn("mingw-debs", rust_lint_linux_job)
         self.assertNotIn("x86_64-pc-windows-gnu", rust_lint_linux_job)
@@ -3637,6 +3645,9 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertNotIn("android-sdk-v3", rust_lint_linux_job)
 
         rust_lint_win_cross_job = ci_text.split("  rust-lint-windows-cross:\n", 1)[1].split("  rust-lint-android:\n", 1)[0]
+        self.assertNotIn("github.event_name == 'push'", rust_lint_win_cross_job)
+        self.assertIn("github.event_name == 'schedule'", rust_lint_win_cross_job)
+        self.assertIn("github.event_name == 'workflow_dispatch'", rust_lint_win_cross_job)
         self.assertIn("runs-on: ubuntu-24.04", rust_lint_win_cross_job)
         self.assertIn("components: clippy", rust_lint_win_cross_job)
         self.assertIn("target: x86_64-pc-windows-gnu", rust_lint_win_cross_job)
@@ -3689,6 +3700,12 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
             self.assertNotIn("pull_request", save_if_line, job_label)
 
         ci_gate_job = ci_text.split("  ci-gate:\n", 1)[1].split("  prune-caches:\n", 1)[0]
+        plan_win_cross_line = next(
+            line for line in ci_gate_job.splitlines() if "PLAN_RUST_LINT_WIN_CROSS:" in line
+        )
+        self.assertNotIn("github.event_name == 'push'", plan_win_cross_line)
+        self.assertIn("github.event_name == 'schedule'", plan_win_cross_line)
+        self.assertIn("github.event_name == 'workflow_dispatch'", plan_win_cross_line)
         for lint_job in (
             "rust-lint-linux",
             "rust-lint-windows-cross",
@@ -4113,6 +4130,7 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
 
         self.assertIn("xvfb lld", desktop_job)
         self.assertNotIn("-fuse-ld=mold", desktop_job)
+        self.assertIn("-C link-arg=-Wl,-z,pack-relative-relocs", desktop_job)
         for wf_name, wf_block in (("ci.yml", desktop_job), ("release.yml", release_text)):
             self.assertIn("-C link-arg=-fuse-ld=lld", wf_block, f"{wf_name} must link Linux desktop release binaries with lld")
             for flag in (
@@ -4124,7 +4142,6 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
                 "-C link-arg=-Wl,--as-needed",
                 "-C link-arg=-Wl,--icf=all",
                 "-C link-arg=-Wl,--exclude-libs,ALL",
-                "-C link-arg=-Wl,-z,pack-relative-relocs",
                 "-C link-arg=-Wl,-O2",
             ):
                 self.assertIn(flag, wf_block, f"{wf_name} must preserve {flag}")
@@ -4153,6 +4170,52 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
         self.assertEqual(int(resolved), hard_fail_bytes)
         self.assertNotIn("\u2014", desktop_job)
         self.assertNotIn("\u2014", release_text)
+
+    def test_desktop_release_linux_omits_dt_relr_and_guards_staged_elfs(self) -> None:
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        desktop_release = release_text.split("  build-desktop-and-attest:\n", 1)[1].split(
+            "  build-android:\n", 1
+        )[0]
+
+        self.assertNotIn("-z,pack-relative-relocs", desktop_release)
+        self.assertNotIn("--pack-dyn-relocs=relr", desktop_release)
+
+        size_step = desktop_release.split(
+            "- name: Enforce desktop binary and bundle size ratchet\n", 1
+        )[1].split("- name: ", 1)[0]
+        self.assertIn("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang", size_step)
+        self.assertIn(
+            "RUSTFLAGS: ${{ runner.os == 'Linux' && '-C link-arg=-fuse-ld=lld' || '' }}",
+            size_step,
+        )
+
+        stage_step = desktop_release.split(
+            "- name: Stage and package release installers and archives with SHA-256 checksums\n", 1
+        )[1].split("- name: ", 1)[0]
+        self.assertIn('readelf -d "$1"', stage_step)
+        regex_match = re.search(r'readelf -d "\$1" \| grep -Eq "([^"]+)"', stage_step)
+        self.assertIsNotNone(regex_match, "Expected readelf -d dynamic tag grep in release.yml")
+        relr_regex = regex_match.group(1)
+        for tag in ("RELR", "RELRSZ", "RELRENT"):
+            self.assertIn(tag, relr_regex)
+            hit = subprocess.run(
+                ["grep", "-Eq", relr_regex],
+                input=f" 0x0000000000000024 ({tag})               0x1000\n",
+                text=True,
+                check=False,
+            )
+            self.assertEqual(hit.returncode, 0, f"readelf -d regex must match ({tag})")
+        for benign in (
+            " 0x000000000000000e (SONAME)             Library soname: [libRELR.so]\n",
+            " 0x0000000000000007 (RELA)               0x1808\n",
+        ):
+            miss = subprocess.run(
+                ["grep", "-Eq", relr_regex],
+                input=benign,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(miss.returncode, 0, f"readelf -d regex must not match {benign!r}")
 
 
 class DenyTomlGuardTests(unittest.TestCase):

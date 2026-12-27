@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bistre_core::InProcessEngine;
-use bistre_core::daemon_launch::WriterLock;
+use bistre_core::daemon_launch::{PollBackoff, wait_for_daemon_stop};
 use bistre_core::daemon_serve::{AttachedApps, serve_ipc_connection_with_shutdown};
 use bistre_core::ipc_client::{daemon_ipc_endpoint, probe_daemon_alive, request_daemon_shutdown};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
@@ -30,22 +30,10 @@ pub(crate) async fn stop_running_daemon(data_dir: &Path) -> ExitCode {
         tracing::error!(diagnostic = %err, "graceful daemon --stop RPC failed");
         return ExitCode::FAILURE;
     }
-    let deadline = tokio::time::Instant::now() + IPC_DRAIN_GRACE + crate::NORMAL_WAL_RESERVE;
-    let mut pause = Duration::from_millis(25);
-    while tokio::time::Instant::now() < deadline {
-        if !probe_daemon_alive(&endpoint).await {
-            let dir = data_dir.to_path_buf();
-            let unlocked = bistre_core::task_spawn::spawn_blocking_erased(move || {
-                WriterLock::try_acquire(&dir)
-            })
-            .await;
-            if matches!(unlocked, Ok(Ok(Some(_)))) {
-                tracing::info!("daemon stopped cleanly");
-                return ExitCode::SUCCESS;
-            }
-        }
-        tokio::time::sleep(pause).await;
-        pause = (pause * 2).min(Duration::from_millis(250));
+    let limit = IPC_DRAIN_GRACE + crate::NORMAL_WAL_RESERVE;
+    if wait_for_daemon_stop(&endpoint, Some(data_dir), PollBackoff::SHUTDOWN, limit).await {
+        tracing::info!("daemon stopped cleanly");
+        return ExitCode::SUCCESS;
     }
     tracing::error!("daemon did not exit within --stop grace window");
     ExitCode::FAILURE

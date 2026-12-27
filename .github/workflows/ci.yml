@@ -34,7 +34,7 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
   PROPTEST_CASES: "8"
-  RUST_VERSION: "1.100.0"
+  RUST_VERSION: "1.100.1"
   FLUTTER_VERSION: "3.50.1"
   ANDROID_NDK_VERSION: "30.0.16248370"
   ANDROID_COMPILE_SDK: "36"
@@ -600,13 +600,6 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Fetch PR base commit for diff-scoped Clippy
-        if: github.event_name == 'pull_request'
-        uses: ./.github/actions/fetch-pr-base # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          base-sha: ${{ github.event.pull_request.base.sha }}
-          head-sha: ${{ github.event.pull_request.head.sha }}
-          token: ${{ github.token }}
       - name: Restore cached bistre-tool binary (Linux)
         id: tool-bin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -691,23 +684,25 @@ jobs:
           fi
 
           clippy_pkg_args=(--workspace)
+          clippy_feature_args=(--features "bistre-core?/heavy-tests,bistre-storage?/heavy-tests")
           run_ffi_inproc="true"
-          heavy_check_pkgs=(-p bistre-core -p bistre-storage)
-          heavy_check_feats=("bistre-core/heavy-tests" "bistre-storage/heavy-tests")
           if [ "${#impacted_list[@]}" -gt 0 ]; then
             clippy_pkg_args=()
+            clippy_feature_args=()
             run_ffi_inproc="false"
-            heavy_check_pkgs=()
-            heavy_check_feats=()
+            heavy_feats=()
             for crate in "${impacted_list[@]}"; do
               clippy_pkg_args+=(-p "$crate")
               if [ "$crate" = "bistre-ffi" ]; then
                 run_ffi_inproc="true"
               elif [ "$crate" = "bistre-core" ] || [ "$crate" = "bistre-storage" ]; then
-                heavy_check_pkgs+=(-p "$crate")
-                heavy_check_feats+=("${crate}/heavy-tests")
+                heavy_feats+=("${crate}?/heavy-tests")
               fi
             done
+            if [ "${#heavy_feats[@]}" -gt 0 ]; then
+              heavy_joined="$(IFS=,; printf '%s' "${heavy_feats[*]}")"
+              clippy_feature_args=(--features "$heavy_joined")
+            fi
           fi
 
           run_par_gate "rust_fmt" "Rust Format" "cargo fmt --all -- --check" \
@@ -729,7 +724,7 @@ jobs:
           (
             rc_clippy=0
             run_par_gate "clippy_ws" "Clippy (Workspace)" "just lint-rust" \
-              cargo clippy --locked "${clippy_pkg_args[@]}" --all-targets -- -D warnings || rc_clippy=$?
+              cargo clippy --locked "${clippy_pkg_args[@]}" "${clippy_feature_args[@]}" --all-targets -- -D warnings || rc_clippy=$?
             if [ "$rc_clippy" -ne 0 ]; then
               exit "$rc_clippy"
             fi
@@ -738,19 +733,6 @@ jobs:
                 cargo clippy --locked -p bistre-ffi --all-targets --features in-process-engine -- -D warnings || rc_clippy=$?
             else
               printf 'Clippy (FFI In-Process)\tskip\t0\tjust lint-rust\tnot impacted\n' > "${par_dir}/clippy_ffi.tsv"
-            fi
-            if [ "$rc_clippy" -ne 0 ]; then
-              exit "$rc_clippy"
-            fi
-            # rust-lint-linux owns PR compile verification for heavy-tests via .rmeta metadata checks
-            # after Clippy finishes so Cargo reuses .rmeta artifacts without target/ lock contention.
-            if [ "${#heavy_check_pkgs[@]}" -gt 0 ]; then
-              heavy_check_joined="$(IFS=,; printf '%s' "${heavy_check_feats[*]}")"
-              heavy_check_repro="cargo check --locked --tests ${heavy_check_pkgs[*]} --features ${heavy_check_joined}"
-              run_par_gate "heavy_tests_check" "Heavy Tests Check" "$heavy_check_repro" \
-                cargo check --locked --tests "${heavy_check_pkgs[@]}" --features "$heavy_check_joined" || rc_clippy=$?
-            else
-              printf 'Heavy Tests Check\tskip\t0\tcargo check --locked --tests -p bistre-core -p bistre-storage --features bistre-core/heavy-tests,bistre-storage/heavy-tests\tnot impacted\n' > "${par_dir}/heavy_tests_check.tsv"
             fi
             exit "$rc_clippy"
           ) &
@@ -790,7 +772,6 @@ jobs:
           emit_par "rust_fmt" "Check Rust formatting (rustfmt)" "$rc_fmt"
           emit_par "clippy_ws" "Clippy workspace warnings" "$rc_clippy"
           emit_par "clippy_ffi" "Clippy bistre-ffi (in-process-engine)" "$rc_clippy"
-          emit_par "heavy_tests_check" "Check heavy-tests compilation (cargo check --tests)" "$rc_clippy"
           emit_par "cargo_deny" "Supply-chain audit (cargo deny)" "$rc_deny"
           emit_par "crate_bounds" "Check forbidden dependency leaks (cargo tree)" "$rc_bounds"
           emit_par "ffi_iso" "Verify desktop IPC-only FFI isolation" "$rc_ffi_iso"
@@ -805,7 +786,7 @@ jobs:
     if: >-
       needs.plan.outputs.rust_linux == 'true' && (
         (needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')) ||
-        (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule'))
+        (github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule'))
       )
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -825,7 +806,7 @@ jobs:
           target: x86_64-pc-windows-gnu
           cache-shared-key: rust-lint-win-cross-v1-ubuntu-24.04
           cache-workspace-crates: "false"
-          cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') }}
+          cache-save-if: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') }}
       - name: Restore cached MinGW packages (Linux)
         id: mingw-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -835,7 +816,7 @@ jobs:
       - name: Install MinGW C compiler for Windows target cross-check (Linux)
         if: >-
           (needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')) ||
-          (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && (steps.mingw-cache.outputs.cache-hit != 'true' || steps.setup-rust.outputs.cache-hit != 'true'))
+          (github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && (steps.mingw-cache.outputs.cache-hit != 'true' || steps.setup-rust.outputs.cache-hit != 'true'))
         shell: bash
         env:
           MINGW_CACHE_HIT: ${{ steps.mingw-cache.outputs.cache-hit }}
@@ -864,7 +845,7 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" "$mingw_dir"
           echo "::endgroup::"
       - name: Save cached MinGW packages on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && steps.mingw-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && steps.mingw-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bistre-mingw-debs
@@ -875,7 +856,7 @@ jobs:
           RUST_FULL_WORKSPACE: ${{ needs.plan.outputs.rust_full_workspace }}
           IMPACTED_CRATES: ${{ needs.plan.outputs.impacted_crates }}
           RUN_WINDOWS_CROSS_CHECK: ${{ needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true') }}
-          WARM_WINDOWS_CROSS_CACHE: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && steps.setup-rust.outputs.cache-hit != 'true' }}
+          WARM_WINDOWS_CROSS_CACHE: ${{ github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule') && steps.setup-rust.outputs.cache-hit != 'true' }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -1427,8 +1408,8 @@ jobs:
 
           run_nextest "$nextest_label" "just test-rust" "junit-workspace.xml" "${partition_args[@]}" "${heavy_feature_args[@]}" "${nextest_args[@]}"
 
-          # PR/fast Linux compile verification for heavy-tests runs in rust-lint-linux via .rmeta metadata checks
-          # (`cargo check --tests`); merge_group, schedule, and main workflow_dispatch run heavy-tests here
+          # PR/fast Linux compile verification for heavy-tests runs in rust-lint-linux via unified workspace Clippy
+          # (`--features bistre-core?/heavy-tests,bistre-storage?/heavy-tests`); merge_group, schedule, and main workflow_dispatch run heavy-tests here
           # via nextest_profile="ci".
 
           # Run doctests on main/nightly/merge_group/main-dispatch only, on the final Linux shard
@@ -3230,7 +3211,7 @@ jobs:
       PLAN_WORKFLOW_SECURITY: ${{ needs.plan.outputs.security == 'true' || github.ref == 'refs/heads/main' || github.event_name == 'merge_group' }}
       PLAN_PACKAGING: ${{ needs.plan.outputs.packaging == 'true' && github.event_name != 'pull_request' && needs.plan.outputs.pr_scoped_dispatch != 'true' }}
       PLAN_RUST_LINT_LINUX: ${{ needs.plan.outputs.rust_linux }}
-      PLAN_RUST_LINT_WIN_CROSS: ${{ needs.plan.outputs.rust_linux == 'true' && ((needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')) || (github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule'))) }}
+      PLAN_RUST_LINT_WIN_CROSS: ${{ needs.plan.outputs.rust_linux == 'true' && ((needs.plan.outputs.rust_windows != 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true')) || (github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && needs.plan.outputs.pr_scoped_dispatch != 'true') || github.event_name == 'schedule'))) }}
       PLAN_RUST_LINT_ANDROID: ${{ needs.plan.outputs.android_clippy }}
       PLAN_RUST_LINT_WINDOWS: ${{ needs.plan.outputs.rust_windows }}
       PLAN_RUST_TEST: ${{ needs.plan.outputs.rust_test }}
