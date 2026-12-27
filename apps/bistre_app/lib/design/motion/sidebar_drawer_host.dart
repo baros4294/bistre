@@ -219,6 +219,15 @@ class _RenderSidebarDock extends RenderBox
     panelData.offset = Offset(panelOnRight ? contentWidth : 0.0, 0.0);
   }
 
+  final LayerHandle<ClipRectLayer> _contentClipLayer =
+      LayerHandle<ClipRectLayer>();
+
+  @override
+  void dispose() {
+    _contentClipLayer.layer = null;
+    super.dispose();
+  }
+
   void _paintBox(PaintingContext context, Offset offset, RenderBox? box) {
     if (box == null) return;
     final data = box.parentData! as _SidebarDockParentData;
@@ -228,9 +237,29 @@ class _RenderSidebarDock extends RenderBox
   @override
   void paint(PaintingContext context, Offset offset) {
     if (!_lastOverlay) {
-      defaultPaint(context, offset);
+      var child = firstChild;
+      var clipped = false;
+      while (child != null) {
+        final data = child.parentData! as _SidebarDockParentData;
+        if (data.slot == _SidebarDockSlot.content) {
+          clipped = true;
+          final box = child;
+          _contentClipLayer.layer = context.pushClipRect(
+            needsCompositing,
+            data.offset + offset,
+            Offset.zero & box.size,
+            (ctx, off) => ctx.paintChild(box, off),
+            oldLayer: _contentClipLayer.layer,
+          );
+        } else {
+          context.paintChild(child, data.offset + offset);
+        }
+        child = data.nextSibling;
+      }
+      if (!clipped) _contentClipLayer.layer = null;
       return;
     }
+    _contentClipLayer.layer = null;
     _paintBox(context, offset, _childFor(_SidebarDockSlot.content));
     _paintBox(context, offset, _childFor(_SidebarDockSlot.scrim));
     _paintBox(context, offset, _childFor(_SidebarDockSlot.panel));
