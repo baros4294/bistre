@@ -78,13 +78,13 @@ class HeaderPressable extends StatelessWidget {
               color: hovered && onPressed != null ? theme.hoverTint : null,
               radius: BistreRadius.chip,
             ),
-            child: BistreSpacing.xy(tightPhone ? 2 : 6, 3).pad(
+            child: BistreSpacing.xy(tightPhone ? 4 : 8, tightPhone ? 3 : 4).pad(
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 widthFactor: 1,
                 heightFactor: 1,
                 child: child,
-              ).constrain(minHeight: 24),
+              ).constrain(minHeight: tightPhone ? 24 : 26),
             ),
           ),
         ),
@@ -261,6 +261,7 @@ class HeaderTitleRow extends StatelessWidget {
     final titleDir = contentDirection(title);
     final hasMessages = controller.visibleBranchNodes.isNotEmpty;
     final compact = isCompactViewport(context);
+    final assistantName = _resolveAssistantCue(context, compact, thread);
     return bistreRow(
       [
         InlineTitleEditor(
@@ -283,18 +284,26 @@ class HeaderTitleRow extends StatelessWidget {
                   semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
                   cursor: SystemMouseCursors.text,
                   onPressed: thread != null ? startEditing : null,
-                  child: OwnDirection(
-                    text: title,
-                    child: InkText(
-                      thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
-                      role: InkTextRole.titleMedium,
-                      singleLine: true,
-                      softWrap: false,
-                      textAlign:
-                          titleDir != null &&
-                              titleDir != Directionality.of(context)
-                          ? TextAlign.end
-                          : TextAlign.start,
+                  child: FolioSwitchTransition(
+                    transitionKey: thread?.id ?? '__empty__',
+                    beginOffset: const Offset(0, 0.08),
+                    beginOpacity: 0.25,
+                    duration: BistreMotion.micro,
+                    reduceMotionOverride: controller.reduceMotionOverride,
+                    child: OwnDirection(
+                      text: title,
+                      child: InkText(
+                        thread?.title ??
+                            l10n.t(L10nKey.shellThreadDefaultTitle),
+                        role: InkTextRole.titleMedium,
+                        singleLine: true,
+                        softWrap: false,
+                        textAlign:
+                            titleDir != null &&
+                                titleDir != Directionality.of(context)
+                            ? TextAlign.end
+                            : TextAlign.start,
+                      ),
                     ),
                   ),
                 ),
@@ -304,6 +313,7 @@ class HeaderTitleRow extends StatelessWidget {
           BistreIconButton(
             icon: BistreUiIcon.refresh,
             size: 14,
+            dimension: 34,
             color: controller.sessionOpsController.isGeneratingTitle(thread.id)
                 ? theme.accentBrass
                 : theme.inkMuted,
@@ -323,6 +333,7 @@ class HeaderTitleRow extends StatelessWidget {
             icon: thread.isPinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
             morphIcon: true,
             size: 15,
+            dimension: 34,
             color: thread.isPinned ? theme.accentBrass : theme.inkMuted,
             semanticsLabel: thread.isPinned
                 ? l10n.t(L10nKey.threadUnpin)
@@ -331,11 +342,57 @@ class HeaderTitleRow extends StatelessWidget {
               controller.threadController.togglePinThread(thread.id),
             ),
           ),
+        if (assistantName != null) _buildAssistantCue(theme, assistantName),
       ],
       spacing: 2,
       max: true,
     );
   }
+
+  String? _resolveAssistantCue(
+    BuildContext context,
+    bool compact,
+    EngineThread? thread,
+  ) {
+    if (compact ||
+        thread == null ||
+        textScaleOf(context) >= kHeaderStackTextScale ||
+        MediaQuery.sizeOf(context).width < BistreBreakpoints.inspectorDock) {
+      return null;
+    }
+    final assistant = controller.activeAssistant;
+    if (assistant == null || assistant.id == 'default_assistant') return null;
+    final name = assistant.name.trim();
+    return name.isEmpty ? null : name;
+  }
+
+  Widget _buildAssistantCue(BistreThemeData theme, String name) => Flexible(
+    flex: 0,
+    child: BistreSpacing.only(s: 6).pad(
+      bistreRow([
+        ColoredBox(
+          color: theme.reducedEffects
+              ? theme.borderControl
+              : theme.borderHairline,
+          child: const SizedBox(width: 1, height: 14),
+        ),
+        const SizedBox(width: 8),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 168),
+          child: OwnDirection(
+            text: name,
+            child: InkText.caption(
+              name,
+              key: const ValueKey<String>('shell.header_assistant_cue'),
+              color: theme.inkMuted,
+              singleLine: true,
+              softWrap: false,
+            ),
+          ),
+        ),
+      ]),
+    ),
+  );
 }
 
 /// Interactive header model subtitle with a non-wrapping inline trailing chevron.

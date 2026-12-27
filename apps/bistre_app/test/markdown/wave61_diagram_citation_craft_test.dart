@@ -274,7 +274,8 @@ void main() {
           : File('AGENTS.md');
       final content = file.readAsStringSync();
       expect(content, isNot(contains('<= 10 MiB')));
-      expect(content, contains('--max-bytes 0'));
+      expect(content, isNot(contains('--max-bytes')));
+      expect(content, contains('-crf 1'));
       expect(content.split('\n').length, lessThan(60));
       expect(file.lengthSync(), lessThan(7000));
     },

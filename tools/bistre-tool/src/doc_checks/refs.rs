@@ -1,13 +1,16 @@
 //! `just` recipe parsing, inline code span extraction, repo path validation,
 //! stale spec/legacy/retired Dart ref scanning, and `AGENTS.md` budget checks.
 
-use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
 
-use super::collect_doc_files;
+use super::cli_flags::{
+    DEMO_MP4_SCRIPT_REL, parse_argparse_long_flags, parse_justfile_recipes,
+    scan_demo_mp4_cli_flags_in_line, scan_just_invocations,
+};
+use super::{collect_doc_files, collect_workflow_files};
 use crate::Finding;
 use crate::io_util::read_string_opt;
 
@@ -22,6 +25,13 @@ static STALE_SPEC_REF_RE: LazyLock<Option<Regex>> =
 static STALE_LEGACY_REF_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     let pat = r"(?i)\b(?:frb|flutter_rust_bridge|layout_mode|bistre[-_]lint[-_]ast|imara[-_]diff|tracing[-_]subscriber|dartstreamfallback|streaming_markdown_fallback|stripmarkdownsnippet|wire_stream_blocks|wire_stream_gemini)\b";
     match Regex::new(pat) {
+        Ok(re) => Some(re),
+        Err(_) => None,
+    }
+});
+
+static STALE_WORKFLOW_OR_CLI_REF_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    match Regex::new(r"(?i)(?:\b(?:mutants\.yml|nightly-fuzz\.yml)\b|--max-bytes\b)") {
         Ok(re) => Some(re),
         Err(_) => None,
     }
@@ -53,53 +63,6 @@ const REPO_PATH_PREFIXES: &[&str] = &[
 ];
 
 const EPHEMERAL_BUILD_PATHS: &[&str] = &["apps/bistre_app/build"];
-
-/// Parses recipe names and aliases defined in a root `justfile`.
-pub fn parse_justfile_recipes(text: &str) -> BTreeSet<String> {
-    let mut recipes = BTreeSet::new();
-    for line in text.lines() {
-        if line.is_empty() || line.starts_with([' ', '\t', '#', '[']) {
-            continue;
-        }
-        if let Some(rest) = line.strip_prefix("alias ") {
-            if let Some(name) = rest.split_whitespace().next()
-                && is_recipe_ident(name)
-            {
-                recipes.insert(name.to_owned());
-            }
-            continue;
-        }
-        if line.starts_with("set ")
-            || line.starts_with("export ")
-            || line.starts_with("import ")
-            || line.starts_with("mod ")
-        {
-            continue;
-        }
-        let header = line.strip_prefix('@').unwrap_or(line);
-        let Some((lhs, rhs)) = header.split_once(':') else {
-            continue;
-        };
-        if rhs.starts_with('=') {
-            continue;
-        }
-        if let Some(name) = lhs.split_whitespace().next()
-            && is_recipe_ident(name)
-        {
-            recipes.insert(name.to_owned());
-        }
-    }
-    recipes
-}
-
-fn is_recipe_ident(s: &str) -> bool {
-    let mut chars = s.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    (first.is_ascii_alphabetic() || first == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-}
 
 fn is_shell_fence(trimmed: &str) -> bool {
     let lang = trimmed
@@ -153,48 +116,6 @@ pub(crate) fn extract_inline_code_spans(line: &str) -> Vec<&str> {
         }
     }
     spans
-}
-
-fn scan_just_invocations(
-    rel: &str,
-    line_no: usize,
-    snippet: &str,
-    recipes: &BTreeSet<String>,
-    findings: &mut Vec<Finding>,
-) {
-    let tokens: Vec<&str> = snippet.split_whitespace().collect();
-    for (idx, &tok) in tokens.iter().enumerate() {
-        if tok != "just" {
-            continue;
-        }
-        let prev_allows_cmd = idx == 0
-            || tokens.get(idx - 1).is_some_and(|p| {
-                matches!(*p, "&&" | "||" | ";" | "|" | "$") || p.ends_with(';') || p.ends_with('(')
-            });
-        if !prev_allows_cmd {
-            continue;
-        }
-        let Some(&raw_next) = tokens.get(idx + 1) else {
-            continue;
-        };
-        let next = raw_next.trim_end_matches([',', '.', ';', ')', ']', '"', '\'']);
-        if next.is_empty()
-            || next.starts_with('-')
-            || next.contains(['<', '>', '{', '}', '$', '*', '[', ']'])
-            || !is_recipe_ident(next)
-        {
-            continue;
-        }
-        if !recipes.contains(next) {
-            findings.push(Finding::error(
-                rel,
-                line_no,
-                "doc-just-recipe",
-                format!("Unknown `just {next}` recipe (not defined in root `justfile`)."),
-                "Update the command to an existing root `justfile` recipe or remove the stale reference (see docs/CI_AND_RELEASE.md).",
-            ));
-        }
-    }
 }
 
 fn static_repo_prefix(path_str: &str) -> String {
@@ -290,6 +211,12 @@ fn retired_ref_fix_hint(matched: &str) -> &'static str {
         "wire_stream_blocks" | "wire_stream_gemini" => {
             "Provider SSE decoding was consolidated into `crates/bistre-core/src/providers/wire_stream.rs` and `wire_decode_*.rs`; update or remove the reference (see `docs/PROVIDERS_AND_AGENT.md`)."
         }
+        "mutants.yml" | "nightly-fuzz.yml" => {
+            "Workflows `mutants.yml` and `nightly-fuzz.yml` were retired and removed; update or remove the stale workflow reference (see `docs/CI_AND_RELEASE.md`)."
+        }
+        "--max-bytes" => {
+            "`tools/assemble_demo_mp4.py` always encodes at visually lossless `-crf 1` with no file-size cap and does not accept `--max-bytes`; remove the stale CLI flag reference."
+        }
         _ => {
             "AST and hygiene checks were consolidated into `tools/bistre-tool` (`just check`); update the reference (see `docs/CI_AND_RELEASE.md`)."
         }
@@ -314,6 +241,46 @@ fn scan_stale_legacy_refs(rel: &str, line_no: usize, line: &str, findings: &mut 
             "doc-stale-ref",
             format!(
                 "Retired legacy identifier `{}` in documentation.",
+                m.as_str()
+            ),
+            retired_ref_fix_hint(m.as_str()),
+        ));
+    }
+}
+
+fn is_cli_flag_boundary_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'-' || b == b'_'
+}
+
+fn scan_stale_workflow_or_cli_refs(
+    rel: &str,
+    line_no: usize,
+    line: &str,
+    findings: &mut Vec<Finding>,
+) {
+    let Some(re) = STALE_WORKFLOW_OR_CLI_REF_RE.as_ref() else {
+        return;
+    };
+    let bytes = line.as_bytes();
+    for m in re.find_iter(line) {
+        if m.as_str().eq_ignore_ascii_case("--max-bytes")
+            && (m
+                .start()
+                .checked_sub(1)
+                .and_then(|i| bytes.get(i))
+                .is_some_and(|&b| is_cli_flag_boundary_byte(b))
+                || bytes
+                    .get(m.end())
+                    .is_some_and(|&b| is_cli_flag_boundary_byte(b)))
+        {
+            continue;
+        }
+        findings.push(Finding::error(
+            rel,
+            line_no,
+            "doc-stale-ref",
+            format!(
+                "Retired workflow or removed CLI flag `{}` referenced in `{rel}`.",
                 m.as_str()
             ),
             retired_ref_fix_hint(m.as_str()),
@@ -404,6 +371,8 @@ fn check_agents_md_budget(rel: &str, text: &str, findings: &mut Vec<Finding>) {
 /// and `.agents/skills/*/SKILL.md`.
 pub fn check_doc_refs(repo_root: &Path, findings: &mut Vec<Finding>) {
     let recipes = read_string_opt(&repo_root.join("justfile")).map(|t| parse_justfile_recipes(&t));
+    let demo_mp4_flags = read_string_opt(&repo_root.join(DEMO_MP4_SCRIPT_REL))
+        .map(|t| parse_argparse_long_flags(&t));
     for rel in collect_doc_files(repo_root) {
         let Some(text) = read_string_opt(&repo_root.join(&rel)) else {
             continue;
@@ -415,6 +384,7 @@ pub fn check_doc_refs(repo_root: &Path, findings: &mut Vec<Finding>) {
             let line_no = idx + 1;
             scan_stale_spec_refs(&rel, line_no, line, findings);
             scan_stale_legacy_refs(&rel, line_no, line, findings);
+            scan_stale_workflow_or_cli_refs(&rel, line_no, line, findings);
             let trimmed = line.trim_start();
             if trimmed.starts_with("```") {
                 if in_fence {
@@ -427,13 +397,20 @@ pub fn check_doc_refs(repo_root: &Path, findings: &mut Vec<Finding>) {
                 continue;
             }
             if in_fence {
-                if fence_shell
-                    && !trimmed.starts_with('#')
-                    && let Some(ref set) = recipes
-                {
-                    scan_just_invocations(&rel, line_no, trimmed, set, findings);
+                if fence_shell && !trimmed.starts_with('#') {
+                    if let Some(ref set) = recipes {
+                        scan_just_invocations(&rel, line_no, trimmed, set, findings);
+                    }
+                    if let Some(ref flags) = demo_mp4_flags {
+                        scan_demo_mp4_cli_flags_in_line(
+                            &rel, line_no, trimmed, true, flags, findings,
+                        );
+                    }
                 }
                 continue;
+            }
+            if let Some(ref flags) = demo_mp4_flags {
+                scan_demo_mp4_cli_flags_in_line(&rel, line_no, line, false, flags, findings);
             }
             for span in extract_inline_code_spans(line) {
                 if let Some(ref set) = recipes {
@@ -441,6 +418,14 @@ pub fn check_doc_refs(repo_root: &Path, findings: &mut Vec<Finding>) {
                 }
                 scan_repo_paths(&rel, line_no, repo_root, span, findings);
             }
+        }
+    }
+    for rel in collect_workflow_files(repo_root) {
+        let Some(text) = read_string_opt(&repo_root.join(&rel)) else {
+            continue;
+        };
+        for (idx, line) in text.lines().enumerate() {
+            scan_stale_workflow_or_cli_refs(&rel, idx + 1, line, findings);
         }
     }
 }

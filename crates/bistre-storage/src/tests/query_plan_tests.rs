@@ -1289,3 +1289,213 @@ fn background_tasks_split_queries_use_indexes() -> TestResult {
     );
     Ok(())
 }
+
+fn seed_dag_linear_thread(
+    storage: &StorageHandle,
+    thread_id: &str,
+    node_count: usize,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let mut conn = Connection::open(storage.db_path())?;
+    conn.execute_batch("PRAGMA synchronous = OFF;")?;
+    let tx = conn.transaction()?;
+    let mut parent: Option<String> = None;
+    {
+        let mut ins_n = tx.prepare(
+            "INSERT INTO nodes (id, thread_id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms)
+             VALUES (?1, ?2, ?3, 'message', ?4, ?5, NULL, '{\"content\":\"\",\"kind\":\"message\",\"role\":\"user\"}', ?6)",
+        )?;
+        let mut ins_e = tx.prepare(
+            "INSERT INTO dag_edges (thread_id, child_id, parent_id, ord) VALUES (?1, ?2, ?3, 0)",
+        )?;
+        for i in 0..node_count {
+            let nid = format!("{thread_id}-n{i:04}");
+            let role = if i % 2 == 0 { "user" } else { "assistant" };
+            ins_n.execute(params![
+                &nid,
+                thread_id,
+                parent.as_deref(),
+                role,
+                format!("msg {i}"),
+                1_700_000_000_000_i64 + i64::try_from(i).unwrap_or(0)
+            ])?;
+            if let Some(p) = parent.as_deref() {
+                ins_e.execute(params![thread_id, &nid, p])?;
+            }
+            parent = Some(nid);
+        }
+    }
+    tx.commit()?;
+    parent.ok_or_else(|| "empty chain".into())
+}
+
+#[test]
+fn unfolded_branch_walk_and_records_stay_o1_and_indexed() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("branch_o1.sqlite"))?;
+    let mut cases = Vec::new();
+    for count in [50_usize, 200, 1_000] {
+        let t = storage.create_thread(None, &format!("N{count}"), ThreadMode::Act, None, None)?;
+        let leaf = seed_dag_linear_thread(&storage, &t.id, count)?;
+        cases.push((count, t.id, leaf));
+    }
+
+    let conn = storage.open_reader()?;
+    for (count, tid, leaf) in &cases {
+        let (walk_res, walk_qs) = query_util::capture_sql_queries(|| {
+            thread_queries::walk_unfolded_branch_on(&conn, tid, leaf)
+        });
+        let entries = walk_res?;
+        assert_eq!(entries.len(), *count);
+        assert_eq!(walk_qs.len(), 2, "walk N={count} queries: {walk_qs:?}");
+
+        let (rec_res, rec_qs) = query_util::capture_sql_queries(|| {
+            thread_queries::list_unfolded_branch_records_on(&conn, tid, leaf)
+        });
+        let recs = rec_res?;
+        assert_eq!(recs.len(), *count);
+        assert_eq!(rec_qs.len(), 2, "records N={count} queries: {rec_qs:?}");
+    }
+
+    let (_, tid, _) = cases.last().ok_or("missing seeded case")?;
+    let nodes_plan = explain_plan(&conn, thread_queries::WALK_UNFOLDED_NODES_SQL, params![tid])?;
+    let edges_plan = explain_plan(&conn, thread_queries::WALK_UNFOLDED_EDGES_SQL, params![tid])?;
+    let recs_plan = explain_plan(
+        &conn,
+        thread_queries::LIST_UNFOLDED_RECORDS_SQL,
+        params![tid],
+    )?;
+    assert!(!has_full_table_scan(&nodes_plan, "nodes"), "{nodes_plan:?}");
+    assert!(
+        !has_full_table_scan(&edges_plan, "dag_edges")
+            && !edges_plan.iter().any(|l| l.contains("TEMP B-TREE")),
+        "{edges_plan:?}"
+    );
+    assert!(!has_full_table_scan(&recs_plan, "nodes"), "{recs_plan:?}");
+    Ok(())
+}
+
+#[test]
+fn unfolded_branch_parity_handles_legacy_pinned_and_nested_folds() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("branch_folds.sqlite"))?;
+    let t_legacy = storage.create_thread(None, "Legacy", ThreadMode::Act, None, None)?;
+    let t_fold = storage.create_thread(None, "NestedFold", ThreadMode::Act, None, None)?;
+
+    let rw = Connection::open(storage.db_path())?;
+    let ins_node = "INSERT INTO nodes (id, thread_id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms)
+                    VALUES (?1, ?2, ?3, ?4, 'user', ?5, NULL, '{\"content\":\"\",\"kind\":\"message\",\"role\":\"user\"}', ?6)";
+    let ins_edge =
+        "INSERT INTO dag_edges (thread_id, child_id, parent_id, ord) VALUES (?1, ?2, ?3, ?4)";
+
+    // Legacy non-DAG chain (no dag_edges rows, relies on nodes.parent_id).
+    rw.execute(
+        ins_node,
+        params!["l0", &t_legacy.id, None::<&str>, "message", "l0", 1_i64],
+    )?;
+    rw.execute(
+        ins_node,
+        params!["l1", &t_legacy.id, Some("l0"), "message", "l1", 2_i64],
+    )?;
+    rw.execute(
+        ins_node,
+        params!["l2", &t_legacy.id, Some("l1"), "message", "l2", 3_i64],
+    )?;
+
+    // Nested pinned-prefix BranchFold:
+    // p0 -> m1 -> m2 -> f_inner(anc=p0, head=m2) -> m3 -> f_outer(anc=p0, head=m3) -> tail
+    // Unfolded chronological order must be: [p0, m1, m2, f_inner, m3, f_outer, tail].
+    for (id, parent, kind, ts) in [
+        ("p0", None, "message", 1_i64),
+        ("m1", Some("p0"), "message", 2),
+        ("m2", Some("m1"), "message", 3),
+        ("f_inner", Some("p0"), "branch_fold", 4),
+        ("m3", Some("f_inner"), "message", 5),
+        ("f_outer", Some("p0"), "branch_fold", 6),
+        ("tail", Some("f_outer"), "message", 7),
+    ] {
+        rw.execute(ins_node, params![id, &t_fold.id, parent, kind, id, ts])?;
+    }
+    for (child, parent, ord) in [
+        ("m1", "p0", 0_i64),
+        ("m2", "m1", 0),
+        ("f_inner", "p0", 0),
+        ("f_inner", "m2", 1),
+        ("m3", "f_inner", 0),
+        ("f_outer", "p0", 0),
+        ("f_outer", "m3", 1),
+        ("tail", "f_outer", 0),
+    ] {
+        rw.execute(ins_edge, params![&t_fold.id, child, parent, ord])?;
+    }
+    drop(rw);
+
+    let conn = storage.open_reader()?;
+    let legacy_ids: Vec<String> =
+        thread_queries::walk_unfolded_branch_on(&conn, &t_legacy.id, "l2")?
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
+    assert_eq!(legacy_ids, vec!["l0", "l1", "l2"]);
+
+    let unfolded = thread_queries::walk_unfolded_branch_on(&conn, &t_fold.id, "tail")?;
+    let unfolded_ids: Vec<&str> = unfolded.iter().map(|e| e.id.as_str()).collect();
+    assert_eq!(
+        unfolded_ids,
+        vec!["p0", "m1", "m2", "f_inner", "m3", "f_outer", "tail"]
+    );
+    let fold_flags: Vec<bool> = unfolded.iter().map(|e| e.is_branch_fold).collect();
+    assert_eq!(
+        fold_flags,
+        vec![false, false, false, true, false, true, false]
+    );
+
+    let record_ids: Vec<String> =
+        thread_queries::list_unfolded_branch_records_on(&conn, &t_fold.id, "tail")?
+            .into_iter()
+            .map(|r| r.id)
+            .collect();
+    assert_eq!(record_ids, vec!["p0", "m1", "m2", "m3", "tail"]);
+    assert!(thread_queries::walk_unfolded_branch_on(&conn, &t_fold.id, "missing")?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn unfolded_branch_detects_cycles_and_traversal_limit() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("branch_errors.sqlite"))?;
+    let t_cycle = storage.create_thread(None, "Cycle", ThreadMode::Act, None, None)?;
+    let t_limit = storage.create_thread(None, "Limit", ThreadMode::Act, None, None)?;
+    let leaf = seed_dag_linear_thread(&storage, &t_limit.id, 12)?;
+
+    let rw = Connection::open(storage.db_path())?;
+    rw.execute_batch("PRAGMA foreign_keys = OFF;")?;
+    let ins_node = "INSERT INTO nodes (id, thread_id, parent_id, kind, role, content, provider_meta_json, payload_json, created_at_ms)
+                    VALUES (?1, ?2, ?3, 'message', 'user', 'x', NULL, '{\"content\":\"x\",\"kind\":\"message\",\"role\":\"user\"}', 1)";
+    rw.execute(ins_node, params!["c1", &t_cycle.id, Some("c2")])?;
+    rw.execute(ins_node, params!["c2", &t_cycle.id, Some("c1")])?;
+    rw.execute(
+        "INSERT INTO dag_edges (thread_id, child_id, parent_id, ord) VALUES (?1, 'c1', 'c2', 0), (?1, 'c2', 'c1', 0)",
+        params![&t_cycle.id],
+    )?;
+    drop(rw);
+
+    let conn = storage.open_reader()?;
+    let cycle_err = thread_queries::walk_unfolded_branch_on(&conn, &t_cycle.id, "c2")
+        .err()
+        .ok_or("expected cycle error")?;
+    assert_eq!(cycle_err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(cycle_err.detail_code.as_deref(), Some("dag_cycle_detected"));
+
+    let limit_err = thread_queries::walk_unfolded_branch_with_limit(&conn, &t_limit.id, &leaf, 10)
+        .err()
+        .ok_or("expected traversal limit error")?;
+    assert_eq!(limit_err.key, DiagnosticKey::InvalidInput);
+    assert_eq!(
+        limit_err.detail_code.as_deref(),
+        Some("dag_traversal_limit")
+    );
+
+    let exact_ok = thread_queries::walk_unfolded_branch_with_limit(&conn, &t_limit.id, &leaf, 12)?;
+    assert_eq!(exact_ok.len(), 12);
+    Ok(())
+}

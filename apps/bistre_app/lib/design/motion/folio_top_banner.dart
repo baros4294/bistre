@@ -65,6 +65,9 @@ class FolioTopBanner extends StatelessWidget {
             accent.withValues(alpha: theme.isDark ? 0.04 : 0.035),
             theme.isDark ? theme.bgSurface : theme.bgElevated,
           );
+    final readableAccent = BistreAccentOption.readableInk(accent, <Color>[
+      stripFill,
+    ], theme.inkPrimary);
     final stripBorder = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
@@ -83,11 +86,15 @@ class FolioTopBanner extends StatelessWidget {
     final msg = hasStamp
         ? bistreColumn([
             headline,
-            InkText.caption(
-              timestamp!,
-              color: theme.inkMuted,
-              tabularFigures: true,
-              singleLine: true,
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: InkText.caption(
+                timestamp!,
+                key: const Key('folio_top_banner_timestamp'),
+                color: theme.inkMuted,
+                tabularFigures: true,
+                singleLine: true,
+              ),
             ),
           ], start: true)
         : headline;
@@ -124,7 +131,7 @@ class FolioTopBanner extends StatelessWidget {
                             width: 2.5,
                             child: ColoredBox(
                               key: const Key('folio_top_banner_rail'),
-                              color: accent,
+                              color: readableAccent,
                             ),
                           ),
                           bistreColumn([
@@ -137,13 +144,17 @@ class FolioTopBanner extends StatelessWidget {
                               bistreRow([
                                 if (livePulse) ...[
                                   StreamingPulseDot(
-                                    color: accent,
+                                    color: readableAccent,
                                     size: 5,
                                     reduceMotionOverride: reduceMotionOverride,
                                   ),
                                   const SizedBox(width: 5),
                                 ],
-                                BistreIcon(icon, size: 14, color: accent),
+                                BistreIcon(
+                                  icon,
+                                  size: 14,
+                                  color: readableAccent,
+                                ),
                                 const SizedBox(width: 7),
                                 (hasAction
                                         ? LabelControlLayout(

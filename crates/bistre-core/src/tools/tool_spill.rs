@@ -391,7 +391,11 @@ pub(crate) fn grep_thread_blob(
     if pattern.is_empty() || pattern.len() > 256 {
         return Err(err_invalid("invalid_regex"));
     }
+    #[cfg(feature = "desktop-host")]
     let regex = regex_lite::Regex::new(pattern).map_err(|_| err_invalid("invalid_regex"))?;
+    #[cfg(not(feature = "desktop-host"))]
+    let regex = crate::tools::mini_regex::MiniRegex::new(pattern)
+        .map_err(|()| err_invalid("invalid_regex"))?;
     let (name, file) = open_thread_blob(data_dir, thread_id, raw_blob_id, true)?;
 
     let limit = max_matches
