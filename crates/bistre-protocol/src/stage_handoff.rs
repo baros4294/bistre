@@ -1,6 +1,8 @@
 //! Compact, bounded stage-handoff ledgers (`Solved & Locked` and `Dismissed / Working-as-Intended`)
 //! carried across compaction boundaries and subagent delegations (Spec 04).
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -280,6 +282,32 @@ fn split_ledger_sections(text: &str) -> (String, StageHandoffLedgers) {
     (kept.join("\n").trim().to_owned(), out)
 }
 
+#[derive(Deserialize)]
+struct BorrowedStageHandoffLedgers<'a> {
+    #[serde(default, borrow)]
+    solved_locked: Vec<Cow<'a, str>>,
+    #[serde(default, borrow)]
+    dismissed: Vec<Cow<'a, str>>,
+}
+
+#[derive(Deserialize)]
+struct SummaryStageHandoffMeta<'a> {
+    #[serde(default, borrow)]
+    stage_handoff: Option<BorrowedStageHandoffLedgers<'a>>,
+}
+
+#[derive(Deserialize)]
+struct ToolResultDelegateMeta<'a> {
+    #[serde(default, borrow)]
+    tool_result: Option<ToolResultDelegateName<'a>>,
+}
+
+#[derive(Deserialize)]
+struct ToolResultDelegateName<'a> {
+    #[serde(default, borrow)]
+    name: Option<Cow<'a, str>>,
+}
+
 /// Extracts stage-handoff ledgers from a summary/fold `System` node, preferring explicit headings
 /// in `node.content` (so user edits win) and falling back to `provider_meta_json["stage_handoff"]`.
 #[must_use]
@@ -290,17 +318,22 @@ pub fn extract_from_summary_node(node: &NodeRecord) -> StageHandoffLedgers {
     let Some(raw) = node.provider_meta_json.as_deref() else {
         return StageHandoffLedgers::default();
     };
-    let Ok(val) = serde_json::from_str::<Value>(raw) else {
+    if !raw.contains(STAGE_HANDOFF_META_KEY) && !raw.contains("\\u") {
+        return StageHandoffLedgers::default();
+    }
+    let Ok(meta) = serde_json::from_str::<SummaryStageHandoffMeta<'_>>(raw) else {
         return StageHandoffLedgers::default();
     };
-    let Some(handoff_val) = val.get(STAGE_HANDOFF_META_KEY) else {
-        return StageHandoffLedgers::default();
-    };
-    let Ok(parsed) = crate::from_json_value::<StageHandoffLedgers>(handoff_val) else {
+    let Some(parsed) = meta.stage_handoff else {
         return StageHandoffLedgers::default();
     };
     let mut normalized = StageHandoffLedgers::default();
-    normalized.merge_from(&parsed);
+    for item in &parsed.solved_locked {
+        push_normalized(&mut normalized.solved_locked, item);
+    }
+    for item in &parsed.dismissed {
+        push_normalized(&mut normalized.dismissed, item);
+    }
     normalized
 }
 
@@ -333,13 +366,13 @@ fn is_trusted_delegate_tool(node: &NodeRecord) -> bool {
     let Some(raw) = node.provider_meta_json.as_deref() else {
         return false;
     };
-    let Ok(val) = serde_json::from_str::<Value>(raw) else {
+    if !raw.contains("agent_delegate") && !raw.contains("\\u") {
+        return false;
+    }
+    let Ok(meta) = serde_json::from_str::<ToolResultDelegateMeta<'_>>(raw) else {
         return false;
     };
-    val.get("tool_result")
-        .and_then(|tr| tr.get("name"))
-        .and_then(Value::as_str)
-        == Some("agent_delegate")
+    meta.tool_result.and_then(|tr| tr.name).as_deref() == Some("agent_delegate")
 }
 
 /// Collects and merges active stage-handoff ledgers chronologically from `System` fold summaries,

@@ -9,7 +9,6 @@ import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -96,7 +95,6 @@ class FloatingVoicePill extends StatelessWidget {
         key: const Key('floating_voice_strip'),
         radius: BistreRadius.surface,
         border: surfaceBorder,
-        boxShadow: folioFloatingShadows(theme),
         padding: BistreSpacing.steb(10, 5, 6, 5),
         child: bistreRow([
           _VoiceWaveformMeter(
@@ -142,7 +140,28 @@ class FloatingVoicePill extends StatelessWidget {
           ],
           if (showHandsFreeSeal) ...[
             const SizedBox(width: BistreSpacing.s8),
-            WaxSealBadge(label: l10n.t(L10nKey.voicePillHandsFreeMode)),
+            Container(
+              width: 1,
+              height: 14,
+              color: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline,
+            ),
+            const SizedBox(width: BistreSpacing.s8),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.bgSurface,
+                borderRadius: BistreRadius.tiny,
+              ),
+              child: BistreSpacing.xy(6, 2).pad(
+                InkText.caption(
+                  l10n.t(L10nKey.voicePillHandsFreeMode),
+                  color: theme.accentBrass,
+                  fontWeight: FontWeight.w500,
+                  singleLine: true,
+                ),
+              ),
+            ),
           ],
           const SizedBox(width: BistreSpacing.s8),
           Container(width: 1, height: 18, color: theme.borderHairline),
@@ -253,14 +272,10 @@ class FloatingVoicePill extends StatelessWidget {
             theme.bgSurface,
           )
         : theme.bgSurface;
-    final border = theme.reducedEffects
-        ? theme.borderControl
-        : destructiveTint
-        ? theme.statusErr.withValues(alpha: theme.isDark ? 0.36 : 0.24)
-        : theme.borderHairline;
+    final border = theme.reducedEffects ? theme.borderControl : null;
     return bistrePanel(
       fill,
-      radius: BistreRadius.control,
+      radius: BistreRadius.chip,
       border: border,
       child: btn,
     );

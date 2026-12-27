@@ -116,6 +116,7 @@ dependencies = [
  "bistre-crypto",
  "bistre-ipc-client",
  "bistre-protocol",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",

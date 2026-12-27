@@ -532,8 +532,20 @@ class _FolioSidebarState extends State<FolioSidebar> {
     final entries = _dateEntries;
     if (entries.isEmpty) {
       return SidebarEmptyListState(
-        icon: BistreUiIcon.chat,
+        icon: _hasFilter ? BistreUiIcon.search : BistreUiIcon.chat,
         emptyText: l10n.t(L10nKey.sidebarEmptyFiltered),
+        actionLabel: _hasFilter
+            ? l10n.t(L10nKey.settingsClearSearch)
+            : l10n.t(L10nKey.sidebarNewFolio),
+        actionKey: ValueKey<String>(
+          _hasFilter ? 'sidebar_empty_clear_filter' : 'sidebar_empty_new_chat',
+        ),
+        onAction: _hasFilter
+            ? _clearFilter
+            : () {
+                unawaited(ctrl.createNewFolio());
+                widget.onSelectThreadComplete();
+              },
       );
     }
 
@@ -551,6 +563,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     final renameExtent =
         4.0 + (bodyLine + 18.0 > 36.0 ? bodyLine + 18.0 : 36.0);
     final activeThreadId = ctrl.activeThread?.id;
+    final showMoreSkeleton = ctrl.loadingMoreThreads;
 
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
@@ -565,8 +578,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
         padding: kSidebarListPadding,
         scrollCacheExtent: const ScrollCacheExtent.pixels(160),
         addAutomaticKeepAlives: false,
-        itemCount: entries.length,
+        itemCount: entries.length + (showMoreSkeleton ? 1 : 0),
         itemExtentBuilder: (index, _) {
+          if (index == entries.length && showMoreSkeleton) return 68.0;
           if (index >= entries.length) return null;
           return switch (entries[index]) {
             ChatListHeader(:final labelKey, :final isFirst) =>
@@ -584,6 +598,15 @@ class _FolioSidebarState extends State<FolioSidebar> {
           };
         },
         itemBuilder: (context, index) {
+          if (index == entries.length && showMoreSkeleton) {
+            return BistreSpacing.steb(10, 8, 10, 8).pad(
+              FolioLoadingShimmer(
+                lines: 2,
+                variant: FolioSkeletonVariant.compactSection,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+              ),
+            );
+          }
           if (index >= entries.length - 4 &&
               ctrl.hasMoreThreads &&
               !ctrl.loadingMoreThreads) {

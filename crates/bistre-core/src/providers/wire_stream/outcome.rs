@@ -91,6 +91,8 @@ pub(in crate::providers) struct DecodedFrame {
     pub(in crate::providers) is_gemini_summary: bool,
     pub(in crate::providers) thinking: Option<String>,
     pub(in crate::providers) text: Option<String>,
+    pub(in crate::providers) finish: Option<FinishKind>,
+    pub(in crate::providers) error_message: Option<String>,
 }
 
 impl DecodedFrame {

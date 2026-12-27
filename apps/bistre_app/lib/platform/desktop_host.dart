@@ -15,6 +15,7 @@ import 'crash_recorder.dart';
 import 'desktop_host_helpers.dart';
 import 'desktop_window_bounds.dart';
 
+export 'calm_chime.dart' show NotificationCue;
 export 'desktop_window_bounds.dart';
 
 /// Thin native desktop host bridge (`bistre/desktop_host`).
@@ -48,9 +49,14 @@ class BistreDesktopHost {
   static final _mediaPlaybackFailedListeners = <VoidCallback>{};
   static final _hostPasteListeners = <VoidCallback>{};
   static bool _channelHandlerAttached = false;
-  static File? _chimeTempFile;
+  static Directory? _chimeTempDir;
+  static final Map<NotificationCue, File> _chimeTempFiles =
+      <NotificationCue, File>{};
   static const _kChimeTempPrefix = 'bistre_chime_';
   static const _kMaxStaleChimeSweep = 32, _kMaxTempDirScan = 512;
+
+  @visibleForTesting
+  static Future<bool> Function()? debugIsSystemQuietOverride;
 
   static final Map<String, String> _lastFailureAlertKey = <String, String>{};
 
@@ -87,6 +93,7 @@ class BistreDesktopHost {
   static Future<void> notifyIfUnfocused({
     required String body,
     bool playSound = false,
+    NotificationCue cue = NotificationCue.complete,
     String urgency = 'normal',
     String? threadId,
     bool Function()? shouldSkip,
@@ -98,6 +105,7 @@ class BistreDesktopHost {
       title: 'Bistre',
       body: body,
       playSound: playSound,
+      cue: cue,
       urgency: urgency,
       threadId: threadId,
     );
@@ -347,16 +355,49 @@ class BistreDesktopHost {
     return _invoke<bool>('isWindowFocused', true);
   }
 
+  /// Whether the OS currently suppresses notification audio (Windows Focus Assist /
+  /// Quiet Hours / Presentation Mode, or Linux Do Not Disturb).
+  static Future<bool> isSystemQuiet() async {
+    if (debugIsSystemQuietOverride case final override?) return override();
+    if (Platform.isWindows) return _invoke<bool>('isSystemQuiet', false);
+    if (Platform.isLinux) {
+      try {
+        final raw = await core.linuxHostCall(
+          action: 'is_system_quiet',
+          argsJson: '{}',
+        );
+        return jsonDecode(raw) as bool? ?? false;
+      } on Object catch (e) {
+        _logNonFatal('linux_is_system_quiet', e);
+        return false;
+      }
+    }
+    return false;
+  }
+
   /// Sends a native OS notification (Windows tray balloon / Android notification / Linux `notify-send`).
   static Future<void> showNotification({
     required String title,
     required String body,
     bool playSound = false,
+    NotificationCue cue = NotificationCue.complete,
     String urgency = 'normal',
     String? threadId,
   }) async {
     final level = urgency == 'critical' ? 'critical' : 'normal';
-    if (_isWinOrAndroid) {
+    if (Platform.isWindows) {
+      // Silence the legacy Windows balloon beep (NIIF_NOSOUND) and play Bistre's editorial cue.
+      await _invokeBool('showNotification', {
+        'title': title,
+        'body': body,
+        'playSound': false,
+        'urgency': level,
+        if (threadId != null && threadId.isNotEmpty) 'threadId': threadId,
+      });
+      if (playSound) {
+        unawaited(playNotificationSound(cue: cue, respectSystemQuiet: true));
+      }
+    } else if (Platform.isAndroid) {
       await _invokeBool('showNotification', {
         'title': title,
         'body': body,
@@ -368,14 +409,16 @@ class BistreDesktopHost {
       if (level == 'critical') {
         await _invokeBool('setWindowUrgent', {'urgent': true});
       }
-      // Core runs notify-send contained with suppress-sound:true; Bistre plays its own calm chime.
+      // Core runs notify-send contained with suppress-sound:true; Bistre plays its own cue.
       await _invokeHostOrLinux('showNotification', 'notify', {
         'title': title,
         'body': body,
         'play_sound': false,
         'urgency': level,
       });
-      if (playSound) unawaited(playNotificationSound());
+      if (playSound) {
+        unawaited(playNotificationSound(cue: cue, respectSystemQuiet: true));
+      }
     }
   }
 
@@ -631,14 +674,13 @@ class BistreDesktopHost {
     if (_isDesktop) await _invokeBool('setWindowBounds', bounds.toHostMap());
   }
 
-  /// Deletes the temporary Linux chime file and its `bistre_chime_*` parent directory off
-  /// the UI isolate.
+  /// Deletes the temporary Linux chime directory and cached cue files off the UI isolate.
   static Future<void> cleanupChimeTempFiles() async {
-    final file = _chimeTempFile;
-    _chimeTempFile = null;
-    if (file == null) return;
-    final dirPath = file.parent.path;
-    await _runChimeIo('chime_cleanup', () => _deleteChimeDirSync(dirPath));
+    final dir = _chimeTempDir;
+    _chimeTempDir = null;
+    _chimeTempFiles.clear();
+    if (dir == null) return;
+    await _runChimeIo('chime_cleanup', () => _deleteChimeDirSync(dir.path));
   }
 
   static Future<void> _runChimeIo(String tag, void Function() work) async {
@@ -671,14 +713,16 @@ class BistreDesktopHost {
     }
   }
 
-  /// Plays Bistre's custom calm notification chime immediately (Settings → Preview sound
-  /// and completion alerts). Returns whether playback started cleanly; never falls back to
-  /// the harsh OS system alert beep.
-  static Future<bool> playNotificationSound() async {
-    final wav = CalmChime.wavBytes();
-    if (_isWinOrAndroid) {
-      return playWavBytes(wav);
-    }
+  /// Plays Bistre's editorial notification cue immediately (Settings Preview and background
+  /// alerts). When [respectSystemQuiet] is true, suppresses playback during OS Quiet Hours /
+  /// Do Not Disturb. Never falls back to harsh OS system beeps.
+  static Future<bool> playNotificationSound({
+    NotificationCue cue = NotificationCue.complete,
+    bool respectSystemQuiet = false,
+  }) async {
+    if (respectSystemQuiet && await isSystemQuiet()) return false;
+    final wav = CalmChime.wavBytes(cue);
+    if (_isWinOrAndroid) return playWavBytes(wav);
     if (!Platform.isLinux) return false;
     try {
       if (await playLinuxWavBytesImpl(wav, waitForCompletion: true)) {
@@ -689,23 +733,29 @@ class BistreDesktopHost {
     }
     // Fallback to in-process GStreamer playbin if no CLI audio player is installed.
     try {
-      var chimeFile = _chimeTempFile;
+      var chimeFile = _chimeTempFiles[cue];
       if (chimeFile != null &&
           (await FileStat.stat(chimeFile.path)).type !=
               FileSystemEntityType.file) {
-        await cleanupChimeTempFiles();
+        _chimeTempFiles.remove(cue);
         chimeFile = null;
       }
       if (chimeFile == null) {
-        final sysTemp = Directory.systemTemp;
-        await _runChimeIo(
-          'chime_sweep',
-          () => _sweepStaleChimeDirsSync(sysTemp.path),
-        );
-        final chimeDir = await sysTemp.createTemp(_kChimeTempPrefix);
-        chimeFile = File('${chimeDir.path}/bistre_calm_chime.wav');
+        var dir = _chimeTempDir;
+        if (dir == null ||
+            (await FileStat.stat(dir.path)).type !=
+                FileSystemEntityType.directory) {
+          final sysTemp = Directory.systemTemp;
+          await _runChimeIo(
+            'chime_sweep',
+            () => _sweepStaleChimeDirsSync(sysTemp.path),
+          );
+          dir = await sysTemp.createTemp(_kChimeTempPrefix);
+          _chimeTempDir = dir;
+        }
+        chimeFile = File('${dir.path}/bistre_cue_${cue.name}.wav');
         await chimeFile.writeAsBytes(wav, flush: true);
-        _chimeTempFile = chimeFile;
+        _chimeTempFiles[cue] = chimeFile;
       }
       return await _invokeBool('playMediaFile', {
         'path': chimeFile.path,
