@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import '../../design/controls/bistre_controls.dart';
+import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
@@ -146,6 +147,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         title: title,
         count: count,
         open: open,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
         onToggle: () => _toggle(id, current: open),
         child: child,
       );
@@ -153,11 +155,16 @@ class _RunsDockPanelState extends State<RunsDockPanel>
 
     Widget hairlineList(
       int count,
+      BistreUiIcon emptyIcon,
       L10nKey emptyKey,
       Widget Function(int) row,
     ) => count == 0
-        ? BistreSpacing.symV(4)
-              .pad(InkText.compact(l10n.t(emptyKey), color: theme.inkMuted))
+        ? BistreSpacing.symV(6).pad(
+            bistreRow([
+              emptyIcon.glyph(13, theme.inkMuted),
+              InkText.compact(l10n.t(emptyKey), color: theme.inkMuted).exp,
+            ], spacing: 8),
+          )
         : bistreColumn([
             for (var i = 0; i < count; i++) ...[
               if (i > 0) const FolioDivider(),
@@ -170,6 +177,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         BistreSpacing.xy(14, 12).pad(
           StudioBackgroundTasksSection(
             tasks: bgTasks,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
             onKillTask: ctrl.sessionOpsController.killBackgroundTask,
           ),
         ),
@@ -178,6 +186,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         l10n.t(L10nKey.studioTabRuns),
         hairlineList(
           runs.length,
+          BistreUiIcon.terminal,
           L10nKey.studioRunsEmpty,
           (i) => buildStudioRunCard(theme, l10n, runs[i], ctrl),
         ),
@@ -189,6 +198,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         l10n.t(L10nKey.studioTabSources),
         hairlineList(
           sources.length,
+          BistreUiIcon.globe,
           L10nKey.studioSourcesEmpty,
           (i) => buildGroundingSourceRow(
             theme,
@@ -207,6 +217,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         theme,
         title: l10n.t(L10nKey.studioTabPrompt),
         open: _nextRequestOpen,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
         onToggle: _toggleNextRequest,
         child: _nextRequestSectionBody(theme, l10n, ctrl),
       ),
@@ -237,10 +248,20 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         ctrl.workbenchTab == WorkbenchTab.work &&
         (isAwake || needsBatteryAction);
 
-    final body = switch (ctrl.workbenchTab) {
-      WorkbenchTab.work => _buildWorkTab(theme, l10n, ctrl),
-      WorkbenchTab.files => ChatFilesTab(controller: ctrl),
-    };
+    final body = FolioSwitchTransition(
+      transitionKey: ctrl.workbenchTab,
+      beginOffset: Offset(
+        ctrl.workbenchTab == WorkbenchTab.files ? 0.03 : -0.03,
+        0,
+      ),
+      beginOpacity: 0.15,
+      duration: BistreMotion.arriving,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      child: switch (ctrl.workbenchTab) {
+        WorkbenchTab.work => _buildWorkTab(theme, l10n, ctrl),
+        WorkbenchTab.files => ChatFilesTab(controller: ctrl),
+      },
+    );
 
     return ColoredBox(
       color: theme.bgSurface,
@@ -261,6 +282,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
           BistreSegmentedControl<WorkbenchTab>(
             key: const ValueKey<String>('workbench_tab_switcher'),
             expand: true,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
             selected: ctrl.workbenchTab,
             onSelected: ctrl.setWorkbenchTab,
             options: <BistreSegmentedOption<WorkbenchTab>>[

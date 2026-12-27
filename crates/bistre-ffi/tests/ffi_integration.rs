@@ -86,17 +86,14 @@ async fn in_process_runtime_init_rpc_and_shutdown_roundtrip() -> TestResult {
         .ok_or("malformed params JSON must fail closed")?;
     assert!(bad_params.contains("diag.validation.invalid_input"));
 
-    let created_raw = rpc_call(
+    let created_bytes = bistre_ffi::api::rpc_call_bin(
         "create_thread".to_owned(),
         serde_json::json!([null, "FFI Integration", "chat", null, null]).to_string(),
     )
     .await
     .map_err(|e| format!("create_thread failed: {e}"))?;
-    let created: Value = serde_json::from_str(&created_raw)?;
-    assert_eq!(
-        created.get("title").and_then(Value::as_str),
-        Some("FFI Integration")
-    );
+    let created = bistre_protocol::decode_thread_summary(&created_bytes)?;
+    assert_eq!(created.title, "FFI Integration");
 
     shutdown_runtime()
         .await

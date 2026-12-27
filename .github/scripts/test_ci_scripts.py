@@ -86,6 +86,38 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("rust-linux", main_plan["selected_jobs"])
         self.assertIn("rust-windows", main_plan["selected_jobs"])
 
+    def test_plan_single_pr_windows_rust_files_run_rust_windows(self) -> None:
+        win_paths = (
+            "crates/bistre-core/src/platform/http_clients/transport_windows.rs",
+            "crates/bistre-core/src/platform/http_clients/winhttp_ffi.rs",
+            "crates/bistre-core/src/platform/http_clients/winhttp_ws.rs",
+            "crates/bistre-core/src/platform/process_win32.rs",
+            "crates/bistre-crypto/src/windows_child_win32.rs",
+            "crates/bistre-core/src/platform/windows/mod.rs",
+        )
+        for path in win_paths:
+            pr_plan = ci_planner.plan_single_pr([path], NO_FLAGS)
+            self.assertIn("rust-windows", pr_plan["selected_jobs"], f"Expected rust-windows for {path}")
+            self.assertIn("rust-linux", pr_plan["selected_jobs"])
+            outputs = ci_planner.format_outputs(pr_plan)
+            self.assertEqual(outputs["rust_windows"], "true")
+            matrix = json.loads(outputs["rust_test_matrix"])
+            win_shards = [entry["shard"] for entry in matrix if entry["os"] == "windows-2025"]
+            self.assertEqual(win_shards, [1, 2, 3, 4], f"Expected 4 Windows shards for {path}")
+
+        for non_win_path in (
+            "crates/bistre-core/src/tools/rewind.rs",
+            "crates/bistre-core/src/platform/http_clients/transport_linux.rs",
+            "crates/bistre-protocol/src/lib.rs",
+        ):
+            pr_plan = ci_planner.plan_single_pr([non_win_path], NO_FLAGS)
+            self.assertNotIn(
+                "rust-windows",
+                pr_plan["selected_jobs"],
+                f"Did not expect PR rust-windows for {non_win_path}",
+            )
+            self.assertEqual(ci_planner.format_outputs(pr_plan)["rust_windows"], "false")
+
     def test_plan_single_pr_dart_and_android_kotlin(self) -> None:
         dart_plan = ci_planner.plan_single_pr(["apps/bistre_app/lib/main.dart"], NO_FLAGS)
         self.assertEqual(dart_plan["selected_jobs"], ["guard-and-lint", "flutter-test-linux"])
@@ -249,6 +281,159 @@ class CiPlannerTests(unittest.TestCase):
             )
             self.assertTrue(ffi_plan["android_perf"])
             self.assertTrue(ffi_plan["android_clippy"])
+
+    def test_discover_android_feature_graph_indirect_chains_and_default_features_false(self) -> None:
+        self.assertFalse(hasattr(ci_planner, "_is_desktop_only_optional_dep"))
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            crates = {
+                "bistre-ffi": """
+[package]
+name = "bistre-ffi"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = []
+in-process-engine = ["dep:bistre-core"]
+
+[dependencies]
+bistre-core = { workspace = true, optional = true, default-features = false, features = ["mobile-opt"] }
+""",
+                "bistre-core": """
+[package]
+name = "bistre-core"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["desktop-ipc", "arbitrary-off-flag"]
+desktop-ipc = ["daemon-server"]
+daemon-server = ["dep:bistre-ipc-client"]
+arbitrary-off-flag = ["dep:unactivated-opt"]
+mobile-opt = ["mobile-stage2"]
+mobile-stage2 = ["dep:android-enabled-opt"]
+
+[dependencies]
+bistre-protocol = { workspace = true }
+bistre-ipc-client = { workspace = true, optional = true }
+unactivated-opt = { workspace = true, optional = true }
+android-enabled-opt = { workspace = true, optional = true }
+""",
+                "bistre-daemon": """
+[package]
+name = "bistre-daemon"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bistre-core = { workspace = true }
+bistre-ipc-client = { workspace = true }
+""",
+                "bistre-protocol": '[package]\nname = "bistre-protocol"\nversion = "0.1.0"\nedition = "2024"\n',
+                "bistre-ipc-client": '[package]\nname = "bistre-ipc-client"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\nbistre-protocol = { workspace = true }\n',
+                "unactivated-opt": '[package]\nname = "unactivated-opt"\nversion = "0.1.0"\nedition = "2024"\n',
+                "android-enabled-opt": '[package]\nname = "android-enabled-opt"\nversion = "0.1.0"\nedition = "2024"\n',
+            }
+            members_toml = ", ".join(f'"crates/{name}"' for name in crates)
+            ws_deps_toml = "\n".join(f'{name} = {{ path = "crates/{name}" }}' for name in crates)
+            (root / "Cargo.toml").write_text(
+                f"[workspace]\nmembers = [{members_toml}]\n\n[workspace.dependencies]\n{ws_deps_toml}\n",
+                encoding="utf-8",
+            )
+            for name, toml_body in crates.items():
+                cdir = root / "crates" / name
+                cdir.mkdir(parents=True, exist_ok=True)
+                (cdir / "Cargo.toml").write_text(toml_body.lstrip(), encoding="utf-8")
+
+            discovered = ci_planner.discover_workspace_crates(root)
+            self.assertEqual(discovered["bistre-ffi"]["android_workspace_deps"], ["bistre-core"])
+            self.assertEqual(
+                discovered["bistre-core"]["android_workspace_deps"],
+                ["android-enabled-opt", "bistre-protocol"],
+            )
+            self.assertIn("bistre-ipc-client", discovered["bistre-core"]["workspace_deps"])
+            self.assertIn("unactivated-opt", discovered["bistre-core"]["workspace_deps"])
+            self.assertEqual(discovered["bistre-daemon"]["android_workspace_deps"], [])
+            self.assertEqual(discovered["bistre-ipc-client"]["android_workspace_deps"], [])
+
+    def test_discover_android_feature_graph_weak_strong_and_renamed_dep_activations(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            crates = {
+                "bistre-ffi": """
+[package]
+name = "bistre-ffi"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["weak-unused?/extra", "weak-used?/enable-leaf"]
+in-process-engine = ["dep:weak-used", "strong-opt/enable-strong-leaf", "dep:aliased"]
+
+[dependencies]
+weak-unused = { path = "../weak-unused", optional = true }
+weak-used = { path = "../weak-used", optional = true }
+strong-opt = { path = "../strong-opt", optional = true }
+aliased = { package = "renamed-dep", path = "../renamed-dep", optional = true }
+
+[build-dependencies]
+build-helper = { path = "../build-helper" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-only = { path = "../android-only" }
+
+[target.'cfg(windows)'.dependencies]
+windows-only = { path = "../windows-only" }
+""",
+                "weak-unused": '[package]\nname = "weak-unused"\nversion = "0.1.0"\nedition = "2024"\n[features]\nextra = []\n',
+                "weak-used": """
+[package]
+name = "weak-used"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+enable-leaf = ["dep:weak-leaf"]
+
+[dependencies]
+weak-leaf = { path = "../weak-leaf", optional = true }
+""",
+                "weak-leaf": '[package]\nname = "weak-leaf"\nversion = "0.1.0"\nedition = "2024"\n',
+                "strong-opt": """
+[package]
+name = "strong-opt"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+enable-strong-leaf = ["strong-leaf"]
+
+[dependencies]
+strong-leaf = { path = "../strong-leaf", optional = true }
+""",
+                "strong-leaf": '[package]\nname = "strong-leaf"\nversion = "0.1.0"\nedition = "2024"\n',
+                "renamed-dep": '[package]\nname = "renamed-dep"\nversion = "0.1.0"\nedition = "2024"\n',
+                "build-helper": '[package]\nname = "build-helper"\nversion = "0.1.0"\nedition = "2024"\n',
+                "android-only": '[package]\nname = "android-only"\nversion = "0.1.0"\nedition = "2024"\n',
+                "windows-only": '[package]\nname = "windows-only"\nversion = "0.1.0"\nedition = "2024"\n',
+            }
+            members_toml = ", ".join(f'"crates/{name}"' for name in crates)
+            (root / "Cargo.toml").write_text(f"[workspace]\nmembers = [{members_toml}]\n", encoding="utf-8")
+            for name, toml_body in crates.items():
+                cdir = root / "crates" / name
+                cdir.mkdir(parents=True, exist_ok=True)
+                (cdir / "Cargo.toml").write_text(toml_body.lstrip(), encoding="utf-8")
+
+            discovered = ci_planner.discover_workspace_crates(root)
+            self.assertEqual(
+                discovered["bistre-ffi"]["android_workspace_deps"],
+                ["android-only", "build-helper", "renamed-dep", "strong-opt", "weak-used"],
+            )
+            self.assertEqual(discovered["weak-used"]["android_workspace_deps"], ["weak-leaf"])
+            self.assertEqual(discovered["strong-opt"]["android_workspace_deps"], ["strong-leaf"])
+            self.assertEqual(discovered["weak-unused"]["android_workspace_deps"], [])
+            self.assertEqual(discovered["windows-only"]["android_workspace_deps"], [])
 
     def test_cfg_matches_android_target_filtering(self) -> None:
         non_android = (

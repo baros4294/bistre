@@ -1,11 +1,13 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/vertical_fuzzy_picker.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -140,11 +142,11 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
           onTap: () {},
           child: FolioSurface(
             tone: FolioTone.elevated,
-            borderRadius: BistreRadius.r14,
+            borderRadius: BistreRadius.r16,
             padding: EdgeInsets.zero,
-            boxShadow: t.floatingShadow,
+            boxShadow: folioFloatingShadows(t),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(BistreRadius.r14),
+              borderRadius: BistreRadius.sheet,
               child: bistreColumn([
                 BistreLiveStatus.announcer(
                   announcement: widget.liveAnnouncement,
@@ -235,12 +237,40 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
     BistreThemeData t,
     BistreLocalizationController l,
     bool split,
-  ) => EngravedButton(
-    key: const ValueKey<String>('tool_diff_mode_toggle'),
-    label: l.t(split ? L10nKey.toolDiffUnified : L10nKey.toolDiffSplit),
-    compact: true,
-    onPressed: () => setState(() => _splitMode = !split),
-  );
+  ) {
+    final label = l.t(split ? L10nKey.toolDiffUnified : L10nKey.toolDiffSplit);
+    return BistreInteractive(
+      key: const ValueKey<String>('tool_diff_mode_toggle'),
+      semanticsLabel: label,
+      selected: split,
+      onTap: () => setState(() => _splitMode = !split),
+      builder: (_, hovered, _) => EaseDecoration(
+        decoration: bistreBox(
+          color: split
+              ? BistreHsv.blendOver(
+                  t.accentWax.withValues(alpha: t.isDark ? 0.16 : 0.09),
+                  t.bgElevated,
+                )
+              : (hovered ? t.hoverTint : null),
+          radius: BistreRadius.control,
+          borderColor: split
+              ? (t.reducedEffects
+                    ? t.accentBrass
+                    : t.accentWax.withValues(alpha: t.isDark ? 0.32 : 0.22))
+              : (t.reducedEffects
+                    ? t.borderControl
+                    : t.borderHairline.withValues(alpha: 0)),
+        ),
+        child: BistreSpacing.xy(10, 5).pad(
+          InkText.caption(
+            label,
+            color: split ? t.accentBrass : t.inkSecondary,
+            fontWeight: split ? FontWeight.w600 : FontWeight.w500,
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _buildNarrowSelectorBar(
     BistreThemeData t,

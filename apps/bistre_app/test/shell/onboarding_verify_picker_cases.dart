@@ -1,6 +1,6 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
-import 'package:bistre_app/features/chat/feed/provider_quick_setup_card.dart';
+import 'package:bistre_app/features/onboarding/onboarding_setup_view.dart';
 import 'package:bistre_app/features/shell/chrome/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/widgets.dart';

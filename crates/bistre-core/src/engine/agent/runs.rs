@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::resume_hydration::{
-    cancel_parked_runs_for_thread, fail_auto_resume_async, fail_auto_resume_with,
+    cancel_parked_runs_for_thread_async, fail_auto_resume_async, fail_auto_resume_with,
     prepare_auto_resume_blocking,
 };
 use super::run_guard::{
@@ -248,19 +248,21 @@ impl InProcessEngine {
     /// Cancels a live worker on `thread_id` (setting `UserCancel`), or if no worker is live,
     /// transitions any parked `SleepPaused`, `BackoffWait`, or `IndeterminateHalt` run to
     /// `Cancelled`, clearing `retry_after_ms` and failing unfinished tool intents.
-    pub(crate) fn cancel_active_run_inner(&self, thread_id: &str) -> BistreResult<bool> {
+    pub(crate) async fn cancel_active_run_inner(&self, thread_id: &str) -> BistreResult<bool> {
         self.bg_tasks.kill_thread_tasks(thread_id);
         if self.run_registry.cancel_and_wake(thread_id) {
             return Ok(true);
         }
         let now_ms = self.engine_now_unix_ms();
-        cancel_parked_runs_for_thread(&self.storage, &self.events_tx, thread_id, now_ms)
+        cancel_parked_runs_for_thread_async(&self.storage, &self.events_tx, thread_id, now_ms).await
     }
 
     /// Cancels a run still going in `thread_id` and waits, at most
-    /// [`crate::PREVIOUS_RUN_STOP_TIMEOUT`], until it has finished and committed, so a new run
-    /// (send, edit, regenerate) never overlaps it or commits after it.
-    pub(crate) async fn stop_previous_run(&self, thread_id: &str) {
+    /// [`crate::PREVIOUS_RUN_STOP_TIMEOUT`], until it has finished and committed, then cancels
+    /// any parked `SleepPaused`, `BackoffWait`, or `IndeterminateHalt` runs in SQLite so a new
+    /// run or thread mutation (send, edit, regenerate, continue, delete, clear) never overlaps
+    /// an earlier run.
+    pub(crate) async fn stop_previous_run(&self, thread_id: &str) -> BistreResult<()> {
         self.bg_tasks.kill_thread_tasks(thread_id);
         if let Some(mut done) = self.run_registry.cancel_wake_and_waiter(thread_id)
             && tokio::time::timeout(crate::PREVIOUS_RUN_STOP_TIMEOUT, done.wait_for(|d| *d))
@@ -272,6 +274,10 @@ impl InProcessEngine {
                 "previous run did not stop in time; starting the new run anyway"
             );
         }
+        let now_ms = self.engine_now_unix_ms();
+        cancel_parked_runs_for_thread_async(&self.storage, &self.events_tx, thread_id, now_ms)
+            .await?;
+        Ok(())
     }
 
     fn spawn_hydrated_run_worker(

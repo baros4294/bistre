@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use serde_json::value::RawValue;
 
 use crate::{ProviderDialect, lock_or_recover};
 
@@ -51,110 +53,205 @@ pub fn count_tokens_url(
     }
 }
 
-/// Adapts a provider streaming request JSON body into the exact payload accepted by that
-/// provider's official token-counting endpoint. Returns `None` when the dialect is unsupported
-/// or the request contains no countable messages/contents/input.
+/// Adapts a serialized provider streaming request JSON body into canonical count-request JSON
+/// bytes accepted by that provider's official token-counting endpoint without building an
+/// intermediate `serde_json::Value` DOM. Returns `None` when the dialect is unsupported or the
+/// request contains no countable messages/contents/input.
 #[must_use]
 pub fn build_count_tokens_body(
     dialect: ProviderDialect,
     model: &str,
-    stream_body: &Value,
-) -> Option<Value> {
-    let src = stream_body.as_object()?;
+    stream_body: &[u8],
+) -> Option<Vec<u8>> {
+    let Ok(stream_text) = std::str::from_utf8(stream_body) else {
+        return None;
+    };
     match dialect {
-        ProviderDialect::Anthropic => build_anthropic_count_body(src),
-        ProviderDialect::GoogleGemini => build_gemini_count_body(model, src),
-        ProviderDialect::OpenAi => build_openai_count_body(src),
+        ProviderDialect::Anthropic => build_anthropic_count_body(stream_text),
+        ProviderDialect::GoogleGemini => build_gemini_count_body(model, stream_text),
+        ProviderDialect::OpenAi => build_openai_count_body(stream_text),
         ProviderDialect::CustomOpenAi | ProviderDialect::Unknown => None,
     }
 }
 
-fn copy_allowed_fields(src: &Map<String, Value>, allowed: &[&str]) -> Map<String, Value> {
-    let mut dst = Map::new();
-    for key in allowed {
-        if let Some(val) = src.get(*key) {
-            dst.insert((*key).to_owned(), val.clone());
-        }
-    }
-    dst
+fn is_non_empty_json_array(raw: Option<&RawValue>) -> bool {
+    let Some(raw) = raw else {
+        return false;
+    };
+    let Some(rest) = raw.get().trim().strip_prefix('[') else {
+        return false;
+    };
+    !rest.trim_start().starts_with(']')
 }
 
-fn has_non_empty_array(src: &Map<String, Value>, key: &str) -> bool {
-    src.get(key)
-        .and_then(Value::as_array)
-        .is_some_and(|arr| !arr.is_empty())
+#[derive(Deserialize, Serialize)]
+struct AnthropicCountBody<'a> {
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    context_management: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    messages: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    model: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    output_config: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    system: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    thinking: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    tool_choice: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    tools: Option<&'a RawValue>,
 }
 
-fn build_anthropic_count_body(src: &Map<String, Value>) -> Option<Value> {
-    const ALLOWED: [&str; 8] = [
-        "model",
-        "messages",
-        "system",
-        "tools",
-        "tool_choice",
-        "thinking",
-        "context_management",
-        "output_config",
-    ];
-    if !has_non_empty_array(src, "messages") {
+fn build_anthropic_count_body(stream_body: &str) -> Option<Vec<u8>> {
+    let Ok(projected) = serde_json::from_str::<AnthropicCountBody<'_>>(stream_body) else {
+        return None;
+    };
+    if !is_non_empty_json_array(projected.messages) {
         return None;
     }
-    Some(Value::Object(copy_allowed_fields(src, &ALLOWED)))
+    match serde_json::to_vec(&projected) {
+        Ok(bytes) => Some(bytes),
+        Err(_) => None,
+    }
 }
 
-fn build_gemini_count_body(model: &str, src: &Map<String, Value>) -> Option<Value> {
-    const ALLOWED: [&str; 5] = [
-        "contents",
-        "systemInstruction",
-        "tools",
-        "cachedContent",
-        "generationConfig",
-    ];
-    if !has_non_empty_array(src, "contents") {
+#[derive(Deserialize)]
+struct GeminiStreamFields<'a> {
+    #[serde(default, borrow, rename = "cachedContent")]
+    cached_content: Option<&'a RawValue>,
+    #[serde(default, borrow)]
+    contents: Option<&'a RawValue>,
+    #[serde(default, borrow, rename = "generationConfig")]
+    generation_config: Option<&'a RawValue>,
+    #[serde(default, borrow, rename = "systemInstruction")]
+    system_instruction: Option<&'a RawValue>,
+    #[serde(default, borrow)]
+    tools: Option<&'a RawValue>,
+}
+
+#[derive(Serialize)]
+struct GeminiCountInner<'a> {
+    #[serde(rename = "cachedContent", skip_serializing_if = "Option::is_none")]
+    cached_content: Option<&'a RawValue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    contents: Option<&'a RawValue>,
+    #[serde(rename = "generationConfig", skip_serializing_if = "Option::is_none")]
+    generation_config: Option<&'a RawValue>,
+    model: String,
+    #[serde(rename = "systemInstruction", skip_serializing_if = "Option::is_none")]
+    system_instruction: Option<&'a RawValue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<&'a RawValue>,
+}
+
+#[derive(Serialize)]
+struct GeminiCountEnvelope<'a> {
+    #[serde(rename = "generateContentRequest")]
+    generate_content_request: GeminiCountInner<'a>,
+}
+
+fn build_gemini_count_body(model: &str, stream_body: &str) -> Option<Vec<u8>> {
+    let Ok(fields) = serde_json::from_str::<GeminiStreamFields<'_>>(stream_body) else {
+        return None;
+    };
+    if !is_non_empty_json_array(fields.contents) {
         return None;
     }
     let clean = model.trim().strip_prefix("models/").unwrap_or(model.trim());
     if clean.is_empty() {
         return None;
     }
-    let mut inner = copy_allowed_fields(src, &ALLOWED);
-    inner.insert("model".to_owned(), Value::String(format!("models/{clean}")));
-    Some(json!({ "generateContentRequest": Value::Object(inner) }))
+    let envelope = GeminiCountEnvelope {
+        generate_content_request: GeminiCountInner {
+            cached_content: fields.cached_content,
+            contents: fields.contents,
+            generation_config: fields.generation_config,
+            model: format!("models/{clean}"),
+            system_instruction: fields.system_instruction,
+            tools: fields.tools,
+        },
+    };
+    match serde_json::to_vec(&envelope) {
+        Ok(bytes) => Some(bytes),
+        Err(_) => None,
+    }
 }
 
-fn build_openai_count_body(src: &Map<String, Value>) -> Option<Value> {
-    const ALLOWED: [&str; 10] = [
-        "model",
-        "input",
-        "instructions",
-        "tools",
-        "tool_choice",
-        "parallel_tool_calls",
-        "previous_response_id",
-        "reasoning",
-        "text",
-        "truncation",
-    ];
-    if !has_non_empty_array(src, "input") {
+#[derive(Deserialize, Serialize)]
+struct OpenAiCountBody<'a> {
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    input: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    instructions: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    model: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    parallel_tool_calls: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    previous_response_id: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    reasoning: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    text: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    tool_choice: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    tools: Option<&'a RawValue>,
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    truncation: Option<&'a RawValue>,
+}
+
+fn build_openai_count_body(stream_body: &str) -> Option<Vec<u8>> {
+    let Ok(projected) = serde_json::from_str::<OpenAiCountBody<'_>>(stream_body) else {
+        return None;
+    };
+    if !is_non_empty_json_array(projected.input) {
         return None;
     }
-    Some(Value::Object(copy_allowed_fields(src, &ALLOWED)))
+    match serde_json::to_vec(&projected) {
+        Ok(bytes) => Some(bytes),
+        Err(_) => None,
+    }
 }
 
-/// Parses the exact input token count from a provider's token-counting JSON response.
+#[derive(Deserialize)]
+struct InputTokensResponse {
+    input_tokens: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct GeminiTotalTokensResponse {
+    #[serde(rename = "totalTokens")]
+    total_tokens: Option<u64>,
+}
+
+/// Parses the exact input token count directly from a provider's bounded JSON response bytes.
 #[must_use]
-pub fn parse_count_tokens_response(dialect: ProviderDialect, body: &Value) -> Option<u64> {
+pub fn parse_count_tokens_response(dialect: ProviderDialect, body: &[u8]) -> Option<u64> {
+    let Ok(text) = std::str::from_utf8(body) else {
+        return None;
+    };
     match dialect {
         ProviderDialect::Anthropic | ProviderDialect::OpenAi => {
-            body.get("input_tokens").and_then(Value::as_u64)
+            match serde_json::from_str::<InputTokensResponse>(text) {
+                Ok(parsed) => parsed.input_tokens,
+                Err(_) => None,
+            }
         }
-        ProviderDialect::GoogleGemini => body.get("totalTokens").and_then(Value::as_u64),
+        ProviderDialect::GoogleGemini => {
+            match serde_json::from_str::<GeminiTotalTokensResponse>(text) {
+                Ok(parsed) => parsed.total_tokens,
+                Err(_) => None,
+            }
+        }
         ProviderDialect::CustomOpenAi | ProviderDialect::Unknown => None,
     }
 }
 
 /// Canonical cache key combining provider dialect, provider ID, model ID, and a BLAKE3 digest of
-/// the normalized token-counting JSON payload.
+/// the deterministic serialized token-counting JSON payload bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TokenCountCacheKey {
     pub dialect: ProviderDialect,
@@ -164,61 +261,19 @@ pub struct TokenCountCacheKey {
 }
 
 impl TokenCountCacheKey {
-    /// Builds a deterministic cache key from the provider identity and normalized request body.
+    /// Builds a deterministic cache key from the provider identity and canonical count-request bytes.
     #[must_use]
     pub fn from_request(
         dialect: ProviderDialect,
         provider_id: &str,
         model_id: &str,
-        body: &Value,
+        body: &[u8],
     ) -> Self {
-        let mut hasher = blake3::Hasher::new();
-        hash_canonical_json(&mut hasher, body);
         Self {
             dialect,
             provider_id: provider_id.trim().to_owned(),
             model_id: model_id.trim().to_owned(),
-            content_hash: *hasher.finalize().as_bytes(),
-        }
-    }
-}
-
-fn hash_canonical_json(hasher: &mut blake3::Hasher, val: &Value) {
-    match val {
-        Value::Null => {
-            hasher.update(b"N");
-        }
-        Value::Bool(b) => {
-            hasher.update(if *b { b"T" } else { b"F" });
-        }
-        Value::Number(n) => {
-            let s = n.to_string();
-            hasher.update(b"D");
-            hasher.update(&(s.len() as u64).to_le_bytes());
-            hasher.update(s.as_bytes());
-        }
-        Value::String(s) => {
-            hasher.update(b"S");
-            hasher.update(&(s.len() as u64).to_le_bytes());
-            hasher.update(s.as_bytes());
-        }
-        Value::Array(items) => {
-            hasher.update(b"A");
-            hasher.update(&(items.len() as u64).to_le_bytes());
-            for item in items {
-                hash_canonical_json(hasher, item);
-            }
-        }
-        Value::Object(map) => {
-            let mut entries: Vec<(&String, &Value)> = map.iter().collect();
-            crate::sort_by_thin(&mut entries, &mut |a, b| cmp_str_key_value_ref(a, b));
-            hasher.update(b"O");
-            hasher.update(&(entries.len() as u64).to_le_bytes());
-            for (k, v) in entries {
-                hasher.update(&(k.len() as u64).to_le_bytes());
-                hasher.update(k.as_bytes());
-                hash_canonical_json(hasher, v);
-            }
+            content_hash: *blake3::hash(body).as_bytes(),
         }
     }
 }
@@ -455,8 +510,9 @@ mod tests {
     }
 
     #[test]
-    fn builds_provider_specific_count_bodies_and_strips_streaming_fields() {
-        let anth_stream = json!({
+    fn builds_provider_specific_count_bodies_and_strips_streaming_fields()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let anth_stream = br#"{
             "model": "test-chat-model",
             "max_tokens": 4096,
             "stream": true,
@@ -465,45 +521,41 @@ mod tests {
             "tools": [{ "name": "read_file" }],
             "thinking": { "type": "enabled", "budget_tokens": 2048 },
             "messages": [{ "role": "user", "content": "hi" }]
-        });
-        let anth =
-            build_count_tokens_body(ProviderDialect::Anthropic, "test-chat-model", &anth_stream);
-        assert!(anth.is_some());
-        if let Some(body) = anth {
-            assert!(body.get("stream").is_none());
-            assert!(body.get("max_tokens").is_none());
-            assert!(body.get("temperature").is_none());
-            assert!(body.get("system").is_some());
-            assert!(body.get("tools").is_some());
-            assert!(body.get("thinking").is_some());
-            assert!(body.get("messages").is_some());
-        }
+        }"#;
+        let anth_bytes =
+            build_count_tokens_body(ProviderDialect::Anthropic, "test-chat-model", anth_stream)
+                .ok_or("expected anthropic count body")?;
+        let anth: Value = serde_json::from_str(std::str::from_utf8(&anth_bytes)?)?;
+        assert!(anth.get("stream").is_none());
+        assert!(anth.get("max_tokens").is_none());
+        assert!(anth.get("temperature").is_none());
+        assert!(anth.get("system").is_some());
+        assert!(anth.get("tools").is_some());
+        assert!(anth.get("thinking").is_some());
+        assert!(anth.get("messages").is_some());
 
-        let gem_stream = json!({
+        let gem_stream = br#"{
             "systemInstruction": { "parts": [{ "text": "System." }] },
             "tools": [{ "functionDeclarations": [{ "name": "search" }] }],
             "contents": [{ "role": "user", "parts": [{ "text": "hello" }] }],
             "serviceTier": "standard"
-        });
-        let gem = build_count_tokens_body(
-            ProviderDialect::GoogleGemini,
-            "test-chat-model",
-            &gem_stream,
+        }"#;
+        let gem_bytes =
+            build_count_tokens_body(ProviderDialect::GoogleGemini, "test-chat-model", gem_stream)
+                .ok_or("expected gemini count body")?;
+        let gem: Value = serde_json::from_str(std::str::from_utf8(&gem_bytes)?)?;
+        let inner = gem
+            .get("generateContentRequest")
+            .ok_or("missing generateContentRequest")?;
+        assert_eq!(
+            inner.get("model").and_then(Value::as_str),
+            Some("models/test-chat-model")
         );
-        assert!(gem.is_some());
-        if let Some(body) = gem {
-            let inner = body.get("generateContentRequest");
-            assert!(inner.is_some());
-            assert_eq!(
-                inner.and_then(|v| v.get("model")).and_then(Value::as_str),
-                Some("models/test-chat-model")
-            );
-            assert!(inner.and_then(|v| v.get("serviceTier")).is_none());
-            assert!(inner.and_then(|v| v.get("systemInstruction")).is_some());
-            assert!(inner.and_then(|v| v.get("tools")).is_some());
-        }
+        assert!(inner.get("serviceTier").is_none());
+        assert!(inner.get("systemInstruction").is_some());
+        assert!(inner.get("tools").is_some());
 
-        let oai_stream = json!({
+        let oai_stream = br#"{
             "model": "test-chat-model",
             "input": [{ "role": "user", "content": "hello" }],
             "tools": [{ "type": "function", "name": "calc" }],
@@ -511,74 +563,101 @@ mod tests {
             "stream": true,
             "store": false,
             "max_output_tokens": 1024
-        });
-        let oai = build_count_tokens_body(ProviderDialect::OpenAi, "test-chat-model", &oai_stream);
-        assert!(oai.is_some());
-        if let Some(body) = oai {
-            assert!(body.get("stream").is_none());
-            assert!(body.get("store").is_none());
-            assert!(body.get("max_output_tokens").is_none());
-            assert!(body.get("input").is_some());
-            assert!(body.get("tools").is_some());
-            assert!(body.get("reasoning").is_some());
-        }
+        }"#;
+        let oai_bytes =
+            build_count_tokens_body(ProviderDialect::OpenAi, "test-chat-model", oai_stream)
+                .ok_or("expected openai count body")?;
+        let oai: Value = serde_json::from_str(std::str::from_utf8(&oai_bytes)?)?;
+        assert!(oai.get("stream").is_none());
+        assert!(oai.get("store").is_none());
+        assert!(oai.get("max_output_tokens").is_none());
+        assert!(oai.get("input").is_some());
+        assert!(oai.get("tools").is_some());
+        assert!(oai.get("reasoning").is_some());
+        Ok(())
     }
 
     #[test]
-    fn parses_provider_responses_and_rejects_empty_requests() {
+    fn parses_provider_responses_and_rejects_empty_or_non_array_requests() {
         assert_eq!(
-            parse_count_tokens_response(
-                ProviderDialect::Anthropic,
-                &json!({ "input_tokens": 321 })
-            ),
+            parse_count_tokens_response(ProviderDialect::Anthropic, br#"{"input_tokens":321}"#),
             Some(321)
         );
         assert_eq!(
-            parse_count_tokens_response(
-                ProviderDialect::GoogleGemini,
-                &json!({ "totalTokens": 654 })
-            ),
+            parse_count_tokens_response(ProviderDialect::GoogleGemini, br#"{"totalTokens":654}"#),
             Some(654)
         );
         assert_eq!(
             parse_count_tokens_response(
                 ProviderDialect::OpenAi,
-                &json!({ "object": "response.input_tokens", "input_tokens": 987 })
+                br#"{"object":"response.input_tokens","input_tokens":987}"#
             ),
             Some(987)
         );
         assert_eq!(
-            parse_count_tokens_response(
-                ProviderDialect::CustomOpenAi,
-                &json!({ "input_tokens": 1 })
-            ),
+            parse_count_tokens_response(ProviderDialect::CustomOpenAi, br#"{"input_tokens":1}"#),
+            None
+        );
+        assert_eq!(
+            parse_count_tokens_response(ProviderDialect::Anthropic, b"not-json"),
             None
         );
         assert_eq!(
             build_count_tokens_body(
                 ProviderDialect::Anthropic,
                 "test-chat-model",
-                &json!({ "model": "test-chat-model", "messages": [] })
+                br#"{"model":"test-chat-model","messages":[]}"#
+            ),
+            None
+        );
+        assert_eq!(
+            build_count_tokens_body(
+                ProviderDialect::GoogleGemini,
+                "test-chat-model",
+                br#"{"contents":[   ]}"#
+            ),
+            None
+        );
+        assert_eq!(
+            build_count_tokens_body(
+                ProviderDialect::OpenAi,
+                "test-chat-model",
+                br#"{"model":"test-chat-model","input":"not-an-array"}"#
             ),
             None
         );
     }
 
     #[test]
-    fn cache_handles_hits_ttl_expiry_lru_eviction_and_provider_invalidation() {
+    fn cache_handles_hits_ttl_expiry_lru_eviction_and_provider_invalidation()
+    -> Result<(), &'static str> {
         let cache = ExactTokenCountCache::with_limits(2, Duration::from_secs(60));
         let t0 = Instant::now();
+        let body_a = build_count_tokens_body(
+            ProviderDialect::Anthropic,
+            "test-chat-model",
+            br#"{"messages":[{"role":"user","content":"hi"}],"model":"test-chat-model","stream":true}"#,
+        )
+        .ok_or("projected body_a")?;
+        let body_b = build_count_tokens_body(
+            ProviderDialect::Anthropic,
+            "test-chat-model",
+            br#"{"model":"test-chat-model","stream":false,"messages":[{"role":"user","content":"hi"}]}"#,
+        )
+        .ok_or("projected body_b")?;
+        assert_eq!(body_a, body_b);
+
         let k1 = TokenCountCacheKey::from_request(
             ProviderDialect::Anthropic,
             "prov-1",
             "test-chat-model",
-            &json!({ "b": 1, "a": 2 }),
+            &body_a,
         );
         let k1_reordered = TokenCountCacheKey::from_request(
             ProviderDialect::Anthropic,
             "prov-1",
             "test-chat-model",
-            &json!({ "a": 2, "b": 1 }),
+            &body_b,
         );
         assert_eq!(k1, k1_reordered);
 
@@ -586,13 +665,13 @@ mod tests {
             ProviderDialect::OpenAi,
             "prov-2",
             "test-chat-model",
-            &json!({ "input": "two" }),
+            br#"{"input":"two"}"#,
         );
         let k3 = TokenCountCacheKey::from_request(
             ProviderDialect::GoogleGemini,
             "prov-1",
             "test-chat-model",
-            &json!({ "contents": "three" }),
+            br#"{"contents":"three"}"#,
         );
 
         cache.insert_at(k1.clone(), 111, t0);
@@ -611,6 +690,7 @@ mod tests {
         // Provider invalidation drops remaining entries for prov-1.
         cache.invalidate_provider("prov-1");
         assert!(cache.is_empty());
+        Ok(())
     }
 
     #[test]

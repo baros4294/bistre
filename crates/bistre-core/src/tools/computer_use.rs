@@ -203,6 +203,19 @@ pub(crate) struct HostActionResponse {
     pub image_base64: Option<String>,
 }
 
+/// Ensures a pending host-action slot is removed from `HostActionBroker::pending` on every exit
+/// path, including when an outer `tokio::select!` drops `send_host_action` on run cancellation.
+struct PendingHostActionGuard<'a> {
+    pending: &'a Mutex<HashMap<String, oneshot::Sender<HostActionResponse>>>,
+    request_id: String,
+}
+
+impl Drop for PendingHostActionGuard<'_> {
+    fn drop(&mut self) {
+        lock_or_recover(self.pending, "host_actions").remove(&self.request_id);
+    }
+}
+
 /// Coordinates pending host-bridge requests and ephemeral per-run screenshots.
 #[derive(Debug, Default)]
 pub(crate) struct HostActionBroker {
@@ -248,16 +261,21 @@ impl HostActionBroker {
         let (tx, rx) = oneshot::channel();
         {
             let mut map = lock_or_recover(&self.pending, "host_actions");
+            map.retain(|_, sender| !sender.is_closed());
             if map.len() >= MAX_PENDING_HOST_ACTIONS {
                 return Err(crate::tool_spill::err_internal("too_many_host_actions"));
             }
             map.insert(request_id.clone(), tx);
         }
+        let _pending_guard = PendingHostActionGuard {
+            pending: &self.pending,
+            request_id: request_id.clone(),
+        };
 
         emit(
             events_tx,
             EngineEvent::HostActionRequested {
-                request_id: request_id.clone(),
+                request_id,
                 thread_id: thread_id.to_owned(),
                 run_id: run_id.to_owned(),
                 action_json,
@@ -267,12 +285,10 @@ impl HostActionBroker {
         let waited = tokio::select! {
             biased;
             () = crate::providers::until_cancelled(cancel_flag) => {
-                lock_or_recover(&self.pending, "host_actions").remove(&request_id);
                 return Err(crate::tool_spill::err_stream("cancelled"));
             }
             res = tokio::time::timeout(timeout, rx) => res,
         };
-        lock_or_recover(&self.pending, "host_actions").remove(&request_id);
 
         let response = match waited {
             Ok(Ok(r)) => r,
@@ -571,6 +587,140 @@ mod tests {
             broker.take_transient_screenshots("run1").is_empty(),
             "transient screenshot must be cleared after single consumption"
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn send_host_action_drop_cleans_pending_slots_after_repeated_cancellations() -> TestResult
+    {
+        let broker = Arc::new(HostActionBroker::new());
+        let (events_tx, _) = broadcast::channel(32);
+        let mut last_cancelled_id = String::new();
+
+        for i in 0..20 {
+            let cancel = Arc::new(AtomicStopSignal::new());
+            let cancel_trigger = Arc::clone(&cancel);
+            let mut rx = events_tx.subscribe();
+            let (id_tx, id_rx) = oneshot::channel();
+            let trigger = crate::task_spawn::spawn_erased(async move {
+                if let Ok(EngineEvent::HostActionRequested { request_id, .. }) = rx.recv().await {
+                    cancel_trigger.request_user_cancel();
+                    assert!(id_tx.send(request_id).is_ok());
+                }
+            });
+
+            let run_id = format!("run_{i}");
+            let cancelled = tokio::select! {
+                biased;
+                () = crate::providers::until_cancelled(&cancel) => true,
+                _ = broker.send_host_action(
+                    &events_tx,
+                    &cancel,
+                    "t1",
+                    &run_id,
+                    r#"{"action":"screenshot"}"#.to_owned(),
+                    Duration::from_secs(30),
+                ) => false,
+            };
+            assert!(cancelled, "iteration {i} must cancel via biased select");
+            trigger.await?;
+            last_cancelled_id = id_rx.await?;
+        }
+
+        assert!(
+            lock_or_recover(&broker.pending, "host_actions").is_empty(),
+            "pending map must be empty after dropped host-action futures"
+        );
+        assert!(
+            !broker.deliver(
+                &last_cancelled_id,
+                HostActionResponse {
+                    ok: true,
+                    output_text: "late".to_owned(),
+                    image_base64: None,
+                },
+            ),
+            "late delivery for a cancelled request must return false"
+        );
+
+        let cancel = Arc::new(AtomicStopSignal::new());
+        let mut rx = events_tx.subscribe();
+        let b2 = Arc::clone(&broker);
+        let responder = crate::task_spawn::spawn_erased(async move {
+            if let Ok(EngineEvent::HostActionRequested { request_id, .. }) = rx.recv().await {
+                let delivered = b2.deliver(
+                    &request_id,
+                    HostActionResponse {
+                        ok: true,
+                        output_text: "ok-after-cancels".to_owned(),
+                        image_base64: None,
+                    },
+                );
+                assert!(delivered);
+            }
+        });
+
+        let response = broker
+            .send_host_action(
+                &events_tx,
+                &cancel,
+                "t1",
+                "run_after",
+                r#"{"action":"screenshot"}"#.to_owned(),
+                Duration::from_secs(5),
+            )
+            .await?;
+        responder.await?;
+        assert!(response.ok);
+        assert_eq!(response.output_text, "ok-after-cancels");
+        assert!(lock_or_recover(&broker.pending, "host_actions").is_empty());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn send_host_action_prunes_closed_senders_before_limit_check() -> TestResult {
+        let broker = Arc::new(HostActionBroker::new());
+        {
+            let mut map = lock_or_recover(&broker.pending, "host_actions");
+            for i in 0..MAX_PENDING_HOST_ACTIONS {
+                let (tx, rx) = oneshot::channel();
+                drop(rx);
+                map.insert(format!("stale_{i}"), tx);
+            }
+        }
+
+        let (events_tx, mut events_rx) = broadcast::channel(16);
+        let cancel = Arc::new(AtomicStopSignal::new());
+        let b2 = Arc::clone(&broker);
+        let responder = crate::task_spawn::spawn_erased(async move {
+            if let Ok(EngineEvent::HostActionRequested { request_id, .. }) = events_rx.recv().await
+            {
+                let delivered = b2.deliver(
+                    &request_id,
+                    HostActionResponse {
+                        ok: true,
+                        output_text: "pruned".to_owned(),
+                        image_base64: None,
+                    },
+                );
+                assert!(delivered);
+            }
+        });
+
+        let response = broker
+            .send_host_action(
+                &events_tx,
+                &cancel,
+                "t1",
+                "run_prune",
+                r#"{"action":"screenshot"}"#.to_owned(),
+                Duration::from_secs(5),
+            )
+            .await?;
+        responder.await?;
+        assert!(response.ok);
+        assert_eq!(response.output_text, "pruned");
+        assert!(lock_or_recover(&broker.pending, "host_actions").is_empty());
         Ok(())
     }
 }

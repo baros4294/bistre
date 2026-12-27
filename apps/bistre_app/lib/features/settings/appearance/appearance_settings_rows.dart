@@ -94,7 +94,7 @@ class AppearancePreviewCard extends StatelessWidget {
             l10n.t(L10nKey.settingsAppearancePreviewTitle),
             color: theme.accentBrass,
             fontWeight: FontWeight.w600,
-          ),
+          ).flexible,
         ], spacing: 7),
         SizedBox(height: compact ? 4 : 10),
         InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),

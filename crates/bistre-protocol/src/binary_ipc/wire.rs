@@ -157,7 +157,7 @@ impl<'a> BinWriter<'a> {
         Ok(())
     }
 
-    pub fn write_opt<T>(
+    pub fn write_opt<T: ?Sized>(
         &mut self,
         opt: Option<&T>,
         write_item: impl FnOnce(&mut Self, &T) -> BistreResult<()>,

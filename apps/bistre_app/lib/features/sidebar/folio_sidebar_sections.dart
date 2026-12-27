@@ -105,9 +105,17 @@ class SidebarEmptyListState extends StatelessWidget {
       child: BistreSpacing.sym(14, 36).pad(
         Column(
           mainAxisSize: MainAxisSize.min,
-          spacing: 8,
+          spacing: 10,
           children: [
-            icon.glyph(20, theme.inkMuted.withValues(alpha: 0.6)),
+            bistrePanel(
+              theme.bgElevated,
+              radius: BistreRadius.surface,
+              border: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline,
+              padding: const EdgeInsetsDirectional.all(10),
+              child: icon.glyph(18, theme.inkSecondary),
+            ),
             BistreLiveStatus.text(
               emptyText,
               color: theme.inkMuted,
@@ -243,23 +251,29 @@ Widget sidebarQuietFooter(
             onTap: () => onCloseThen(ctrl.openSettings),
           ).exp,
           if (showStudioButton)
-            BistreIconButton(
-              icon: BistreUiIcon.server,
+            TapTargetExpander(
+              minSize: minTapTarget,
+              child: BistreIconButton(
+                icon: BistreUiIcon.server,
+                size: 15,
+                dimension: 30,
+                active: ctrl.workbenchOpen,
+                semanticsLabel: l10n.t(L10nKey.studioTitle),
+                onPressed: () => onCloseThen(ctrl.toggleWorkbench),
+              ),
+            ),
+          TapTargetExpander(
+            minSize: showStudioButton ? minTapTarget : 30,
+            child: BistreIconButton(
+              icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
               size: 15,
               dimension: 30,
-              active: ctrl.workbenchOpen,
-              semanticsLabel: l10n.t(L10nKey.studioTitle),
-              onPressed: () => onCloseThen(ctrl.toggleWorkbench),
+              color: theme.inkSecondary,
+              semanticsLabel: l10n.t(
+                ctrl.isDark ? L10nKey.shellThemeDay : L10nKey.shellThemeNight,
+              ),
+              onPressed: ctrl.toggleTheme,
             ),
-          BistreIconButton(
-            icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
-            size: 15,
-            dimension: 30,
-            color: theme.inkSecondary,
-            semanticsLabel: l10n.t(
-              ctrl.isDark ? L10nKey.shellThemeDay : L10nKey.shellThemeNight,
-            ),
-            onPressed: ctrl.toggleTheme,
           ),
         ],
         spacing: 4,

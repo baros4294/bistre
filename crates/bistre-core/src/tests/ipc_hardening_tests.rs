@@ -469,6 +469,7 @@ async fn protocol_version_mismatch_fails_fast_and_attached_apps_wakes_all_waiter
         request_id: 42,
         method: "health".to_owned(),
         params: Box::default(),
+        binary_body: None,
     };
     write_ipc_frame(&mut client, &bad_req).await?;
     let resp: DaemonRpcResponse = read_ipc_frame(&mut client).await?;
@@ -494,6 +495,7 @@ async fn protocol_version_mismatch_fails_fast_and_attached_apps_wakes_all_waiter
         request_id: 43,
         method: "list_threads".to_owned(),
         params: serde_json::value::to_raw_value(&serde_json::json!([null]))?,
+        binary_body: None,
     };
     write_ipc_frame(&mut c2, &good_req).await?;
     let good_resp: DaemonRpcResponse = read_ipc_frame(&mut c2).await?;
@@ -547,6 +549,7 @@ async fn attached_unary_rpc_burst_advances_activity_without_waking_waiters() -> 
         request_id: 1,
         method: crate::engine_rpc::SUBSCRIBE_EVENTS.to_owned(),
         params: serde_json::value::to_raw_value(&serde_json::json!([0]))?,
+        binary_body: None,
     };
     write_ipc_frame(&mut ev_client, &sub_req).await?;
     let ready: bistre_protocol::DaemonEventFrame = read_ipc_frame(&mut ev_client).await?;
@@ -572,6 +575,7 @@ async fn attached_unary_rpc_burst_advances_activity_without_waking_waiters() -> 
         request_id: 2,
         method: crate::ipc_client::IPC_MUX_OPEN.to_owned(),
         params: Box::default(),
+        binary_body: None,
     };
     write_ipc_frame(&mut mux_client, &open_req).await?;
     let ack: DaemonRpcResponse = read_ipc_frame(&mut mux_client).await?;
@@ -583,6 +587,7 @@ async fn attached_unary_rpc_burst_advances_activity_without_waking_waiters() -> 
             request_id: 100 + i,
             method: "list_threads".to_owned(),
             params: serde_json::value::to_raw_value(&serde_json::json!([null]))?,
+            binary_body: None,
         };
         write_ipc_frame(&mut mux_client, &req).await?;
         let resp: DaemonRpcResponse = read_ipc_frame(&mut mux_client).await?;
@@ -625,6 +630,7 @@ async fn version_probe_answers_across_protocol_skew_without_touching_idle_timer(
         request_id: 77,
         method: crate::ipc_client::DAEMON_VERSION_PROBE.to_owned(),
         params: Box::default(),
+        binary_body: None,
     };
     write_ipc_frame(&mut client, &probe_req).await?;
     let resp: DaemonRpcResponse = read_ipc_frame(&mut client).await?;
