@@ -28,28 +28,27 @@ Widget _mcpTokenRow(
 }) {
   final tok = InkText.caption(
     l10n.t(L10nKey.chatContextTokens, {'tokens': l10n.compactCount(tokens)}),
+    color: header ? theme.inkSecondary : theme.inkMuted,
+    tabularFigures: true,
   );
-  return (header ? BistreSpacing.only(t: 6) : BistreSpacing.steb(12, 3, 0, 3))
-      .pad(
-        LabelControlLayout(
-          gap: 8,
-          stackGap: 2,
-          label: InkText(
-            label,
-            role: header ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
-            color: muted ? theme.inkMuted : null,
-            isHeader: header,
-          ),
-          control: trailing == null
-              ? tok
-              : bistreRow([tok, trailing], spacing: 8),
-        ),
-      );
+  return (header ? BistreSpacing.only(t: 10, b: 4) : BistreSpacing.symV(5)).pad(
+    LabelControlLayout(
+      gap: 8,
+      stackGap: 2,
+      label: InkText(
+        label,
+        role: header ? InkTextRole.sectionEyebrow : InkTextRole.bodyCompact,
+        color: muted ? theme.inkMuted : null,
+        isHeader: header,
+      ),
+      control: trailing == null ? tok : bistreRow([tok, trailing], spacing: 8),
+    ),
+  );
 }
 
 /// Second page of `ContextBreakdownPanel`: lists each MCP server and its tool schemas with
-/// responsive label/token rows and quick enable/disable switches that wrap cleanly at 200%
-/// text scale and narrow phone widths.
+/// hairline-separated editorial rows, `tabularFigures` token counts, and quick enable/disable
+/// switches that wrap cleanly at 200% text scale and narrow phone widths.
 Widget buildContextMcpPage(
   BuildContext context,
   EngineContextBreakdown breakdown,
@@ -63,6 +62,7 @@ Widget buildContextMcpPage(
         EngravedButton(
           label: l10n.t(L10nKey.chatContextBack),
           compact: true,
+          quiet: true,
           icon: BistreUiIcon.chevronStart,
           iconSize: 11,
           onPressed: onBack,
@@ -73,37 +73,64 @@ Widget buildContextMcpPage(
       runSpacing: 6,
       center: true,
     ),
+    const FolioDivider(),
     ScrollEdgeFade.singleChild(
       fadeColor: theme.bgElevated,
       child: bistreColumn([
-        for (final srv in breakdown.mcp) ...[
-          _mcpTokenRow(theme, l10n, srv.label, srv.tokens, header: true),
-          for (final t in srv.tools)
-            _mcpTokenRow(
+        for (var sIdx = 0; sIdx < breakdown.mcp.length; sIdx++) ...[
+          if (sIdx > 0) const FolioDivider(),
+          _mcpTokenRow(
+            theme,
+            l10n,
+            breakdown.mcp[sIdx].label,
+            breakdown.mcp[sIdx].tokens,
+            header: true,
+          ),
+          for (
+            var tIdx = 0;
+            tIdx < breakdown.mcp[sIdx].tools.length;
+            tIdx++
+          ) ...[
+            if (tIdx > 0) const FolioDivider(),
+            _mcpToolEntry(
               theme,
               l10n,
-              t.deferred
-                  ? l10n.t(L10nKey.chatContextToolOnDemand, {'name': t.name})
-                  : t.name,
-              t.tokens,
-              muted: t.deferred || t.disabled,
-              trailing: onToggleTool == null
-                  ? null
-                  : BistreSwitch(
-                      key: ValueKey(
-                        'context_mcp_toggle_${srv.serverId}_${t.name}',
-                      ),
-                      value: !t.disabled,
-                      semanticsLabel: t.name,
-                      onChanged: (on) =>
-                          unawaited(onToggleTool(srv.serverId, t.name, on)),
-                    ),
+              breakdown.mcp[sIdx].serverId,
+              breakdown.mcp[sIdx].tools[tIdx],
+              onToggleTool,
             ),
+          ],
         ],
-        if (breakdown.mcpTruncated)
+        if (breakdown.mcpTruncated) ...[
+          const FolioDivider(),
           BistreSpacing.only(t: 6)
               .pad(InkText.caption(l10n.t(L10nKey.chatContextMcpTruncated))),
+        ],
       ]),
     ).constrain(maxHeight: 320.0 * math.max(1.0, textScaleOf(context))),
   ], spacing: BistreSpacing.s8);
 }
+
+Widget _mcpToolEntry(
+  BistreThemeData theme,
+  BistreLocalizationController l10n,
+  String serverId,
+  EngineMcpToolUsage tool,
+  ContextMcpToolToggle? onToggleTool,
+) => _mcpTokenRow(
+  theme,
+  l10n,
+  tool.deferred
+      ? l10n.t(L10nKey.chatContextToolOnDemand, {'name': tool.name})
+      : tool.name,
+  tool.tokens,
+  muted: tool.deferred || tool.disabled,
+  trailing: onToggleTool == null
+      ? null
+      : BistreSwitch(
+          key: ValueKey('context_mcp_toggle_${serverId}_${tool.name}'),
+          value: !tool.disabled,
+          semanticsLabel: tool.name,
+          onChanged: (on) => unawaited(onToggleTool(serverId, tool.name, on)),
+        ),
+);
