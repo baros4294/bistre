@@ -3041,7 +3041,7 @@ fn workflow_doc_sync_flags_non_pr_jobs_in_pull_request_sections() -> Result<(), 
             "    name: Packaging Validation\n",
             "    if: needs.plan.outputs.packaging == 'true' && github.event_name != 'pull_request'\n",
             "  flutter-desktop:\n",
-            "    name: Desktop Release & Perf (${{ matrix.os }})\n",
+            "    name: Desktop Release & Perf\n",
             "    if: needs.plan.outputs.desktop == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group')\n",
         ),
     )?;
