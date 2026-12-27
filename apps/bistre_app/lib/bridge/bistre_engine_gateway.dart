@@ -15,6 +15,10 @@ export 'engine_thread_snapshot.dart';
 /// power guard, approvals, host actions, and diagnostics (`SessionStore`).
 abstract interface class EngineSessionGateway implements EngineVaultGateway {
   Future<EngineHealth> init(String dataDir);
+  Future<EngineBootSnapshot?> initAndLoadBootSnapshot(
+    String dataDir, {
+    int nodeWindowLimit = 80,
+  });
   Future<EngineBootSnapshot?> loadBootSnapshot({int nodeWindowLimit = 80});
   Future<EngineHealth> getHealth();
   Stream<BistreEvent> subscribeEvents();

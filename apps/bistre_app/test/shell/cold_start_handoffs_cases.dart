@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:bistre_app/app/bistre_root_app_shell.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_screen.dart';
@@ -38,10 +39,10 @@ void registerColdStartHandoffsCases() {
       addTearDown(harness.dispose);
       final ctrl = harness.controller;
       expect(ctrl.bootState, BootState.loading);
-      // Frame 1 must paint only the boot canvas without mounting WidgetsApp or FolioShellScreen.
-      expect(find.byType(ColoredBox), findsOneWidget);
-      expect(find.byType(WidgetsApp), findsNothing);
-      expect(find.byType(FolioShellScreen), findsNothing);
+      // Desktop mounts WidgetsApp and FolioShellScreen eagerly on Frame 1 while FolioShellScreen
+      // paints the canvas gate via buildBootStateGate until BootState.ready.
+      expect(find.byType(WidgetsApp), findsOneWidget);
+      expect(find.byType(FolioShellScreen), findsOneWidget);
 
       // Deliver picker file, picker folder, and Quick Ask openThread before bootstrap completes.
       BistreAndroidHostCallbacks.handleHostCall(
@@ -269,4 +270,39 @@ void registerColdStartHandoffsCases() {
     await waitFuture;
     expect(released, isTrue);
   });
+
+  testWidgets(
+    'Android BistreRootAppShell keeps bare ColoredBox placeholder before BootState.ready',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.seedThread(title: 'Android Boot', updatedAtMs: 2000);
+      final l10n = BistreLocalizationController.fromPlatformLocale();
+      final ctrl = FolioController(
+        gateway: gw,
+        defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
+        translateKey: l10n.t,
+      );
+      addTearDown(ctrl.dispose);
+
+      await tester.pumpWidget(
+        BistreRootAppShell(
+          l10nController: l10n,
+          folioController: ctrl,
+          appTitle: () => 'Bistre',
+          isAndroidOverride: true,
+          home: FolioShellScreen(controller: ctrl),
+        ),
+      );
+      expect(ctrl.bootState, BootState.loading);
+      expect(find.byType(ColoredBox), findsOneWidget);
+      expect(find.byType(WidgetsApp), findsNothing);
+      expect(find.byType(FolioShellScreen), findsNothing);
+
+      await ctrl.lifecycleController.bootstrap('memory');
+      await tester.pumpAndSettle();
+      expect(ctrl.bootState, BootState.ready);
+      expect(find.byType(WidgetsApp), findsOneWidget);
+      expect(find.byType(FolioShellScreen), findsOneWidget);
+    },
+  );
 }

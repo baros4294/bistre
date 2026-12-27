@@ -28,6 +28,7 @@ const MAX_REWIND_CHECKPOINTS: u32 = 500;
 const REWIND_SAFETY_RUN_ID: &str = "__rewind_safety__";
 
 struct FilePlan {
+    path_key: String,
     file_path: String,
     earliest: CheckpointMetadata,
     latest_agent_after: String,
@@ -59,7 +60,7 @@ fn resolve_checkpoint_target<'a>(
     }
     let (root, rel) = crate::agent_context::resolve_workspace_path(workspace_roots, file_path)
         .ok_or_else(|| crate::tool_spill::err_not_found("no_workspace"))?;
-    let clean_rel = crate::tools::normalize_rel(rel);
+    let clean_rel = crate::tools::normalize_rel_display(rel);
     if clean_rel.is_empty() {
         return Err(crate::tool_spill::err_invalid("rewind_empty_path"));
     }
@@ -120,6 +121,24 @@ pub(crate) fn preview_workspace_rewind(
     target: &RewindTarget,
     active_run_blocking: bool,
 ) -> BistreResult<RewindPreview> {
+    preview_workspace_rewind_with_case_fold(
+        storage,
+        workspace_roots,
+        thread_id,
+        target,
+        active_run_blocking,
+        cfg!(windows),
+    )
+}
+
+fn preview_workspace_rewind_with_case_fold(
+    storage: &StorageHandle,
+    workspace_roots: &[PathBuf],
+    thread_id: &str,
+    target: &RewindTarget,
+    active_run_blocking: bool,
+    case_insensitive: bool,
+) -> BistreResult<RewindPreview> {
     if !has_active_workspace_root(workspace_roots) {
         return Ok(RewindPreview {
             thread_id: thread_id.to_owned(),
@@ -127,7 +146,8 @@ pub(crate) fn preview_workspace_rewind(
             ..Default::default()
         });
     }
-    let (plans, total_checkpoints) = build_file_plans(storage, thread_id, target)?;
+    let (plans, total_checkpoints) =
+        build_file_plans_with_case_fold(storage, thread_id, target, case_insensitive)?;
     let mut files = Vec::with_capacity(plans.len());
     for plan in &plans {
         if let Some(preview) = build_file_preview(storage, workspace_roots, plan)? {
@@ -174,18 +194,40 @@ pub(crate) fn execute_workspace_rewind_tracked(
     overwrite_conflicts: &HashSet<String>,
     skip_paths: &HashSet<String>,
 ) -> (BistreResult<RewindExecutionResult>, Vec<String>) {
+    execute_workspace_rewind_tracked_with_case_fold(
+        storage,
+        workspace_roots,
+        thread_id,
+        target,
+        overwrite_conflicts,
+        skip_paths,
+        cfg!(windows),
+    )
+}
+
+fn execute_workspace_rewind_tracked_with_case_fold(
+    storage: &StorageHandle,
+    workspace_roots: &[PathBuf],
+    thread_id: &str,
+    target: &RewindTarget,
+    overwrite_conflicts: &HashSet<String>,
+    skip_paths: &HashSet<String>,
+    case_insensitive: bool,
+) -> (BistreResult<RewindExecutionResult>, Vec<String>) {
     let mut touched_files = Vec::new();
     let result = (|| {
         if !has_active_workspace_root(workspace_roots) {
             return Ok(RewindExecutionResult::default());
         }
-        let (plans, _) = build_file_plans(storage, thread_id, target)?;
+        let (plans, _) =
+            build_file_plans_with_case_fold(storage, thread_id, target, case_insensitive)?;
         let (prepared, skipped_files) = preflight_workspace_rewind(
             storage,
             workspace_roots,
             &plans,
             overwrite_conflicts,
             skip_paths,
+            case_insensitive,
         )?;
         let mut root_dirs: HashMap<PathBuf, Dir> = HashMap::new();
         let mut res = RewindExecutionResult {
@@ -230,11 +272,15 @@ fn preflight_workspace_rewind<'a>(
     plans: &'a [FilePlan],
     overwrite_conflicts: &HashSet<String>,
     skip_paths: &HashSet<String>,
+    case_insensitive: bool,
 ) -> BistreResult<(Vec<PreparedRestore<'a>>, Vec<String>)> {
+    let key_of = |p: &str| crate::tools::normalize_rel_key_with_case_fold(p, case_insensitive);
+    let skip_keys: HashSet<String> = skip_paths.iter().map(|p| key_of(p)).collect();
+    let overwrite_keys: HashSet<String> = overwrite_conflicts.iter().map(|p| key_of(p)).collect();
     let mut prepared = Vec::with_capacity(plans.len());
     let mut skipped_files = Vec::new();
     for plan in plans {
-        if skip_paths.contains(&plan.file_path) {
+        if skip_keys.contains(&plan.path_key) {
             skipped_files.push(plan.file_path.clone());
             continue;
         }
@@ -244,7 +290,7 @@ fn preflight_workspace_rewind<'a>(
             &digest,
             &plan.earliest.before_blake3,
             &plan.latest_agent_after,
-        ) && !overwrite_conflicts.contains(&plan.file_path)
+        ) && !overwrite_keys.contains(&plan.path_key)
         {
             return Err(crate::tool_spill::err_stale_read("file_changed_since_tool"));
         }
@@ -292,11 +338,13 @@ pub(crate) fn rewind_single_checkpoint(
     Ok(cp.file_path)
 }
 
-fn build_file_plans(
+fn build_file_plans_with_case_fold(
     storage: &StorageHandle,
     thread_id: &str,
     target: &RewindTarget,
+    case_insensitive: bool,
 ) -> BistreResult<(Vec<FilePlan>, u32)> {
+    let key_of = |p: &str| crate::tools::normalize_rel_key_with_case_fold(p, case_insensitive);
     let mut all = storage.list_checkpoints_metadata(thread_id, MAX_REWIND_CHECKPOINTS)?;
     bistre_protocol::sort_by_thin(&mut all, &mut |a, b| {
         (a.created_at_ms, &a.id).cmp(&(b.created_at_ms, &b.id))
@@ -306,25 +354,25 @@ fn build_file_plans(
             select_turn_checkpoint_indices(storage, thread_id, node_id, &all)?
         }
         RewindTarget::Checkpoint { checkpoint_id } => {
-            let (start, path) = all
+            let (start, target_key) = all
                 .iter()
                 .enumerate()
                 .find(|(_, cp)| cp.id == *checkpoint_id)
-                .map(|(i, cp)| (i, cp.file_path.as_str()))
+                .map(|(i, cp)| (i, key_of(&cp.file_path)))
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
             all.iter()
                 .enumerate()
                 .skip(start)
-                .filter(|(_, cp)| cp.file_path == path)
+                .filter(|(_, cp)| key_of(&cp.file_path) == target_key)
                 .map(|(i, _)| i)
                 .collect()
         }
     };
     let total = u32::try_from(selected.len()).unwrap_or(u32::MAX);
-    let mut latest_by_path: HashMap<&str, &str> = HashMap::new();
+    let mut latest_by_path: HashMap<String, &str> = HashMap::new();
     for cp in &all {
         if !cp.after_blake3.is_empty() {
-            latest_by_path.insert(&cp.file_path, &cp.after_blake3);
+            latest_by_path.insert(key_of(&cp.file_path), &cp.after_blake3);
         }
     }
     let mut by_path: HashMap<String, FilePlan> = HashMap::new();
@@ -333,18 +381,21 @@ fn build_file_plans(
         if is_forbidden_secret_path(&cp.file_path) {
             return Err(crate::tool_spill::err_tier("tier3_secret_path_blocked"));
         }
+        let path_key = key_of(&cp.file_path);
+        let display_path = crate::tools::normalize_rel_display(&cp.file_path);
         let latest = latest_by_path
-            .get(cp.file_path.as_str())
+            .get(&path_key)
             .copied()
             .unwrap_or(&cp.after_blake3);
         by_path
-            .entry(cp.file_path.clone())
+            .entry(path_key.clone())
             .and_modify(|e| {
                 e.latest_seq = idx;
                 e.checkpoint_ids.push(cp.id.clone());
             })
             .or_insert_with(|| FilePlan {
-                file_path: cp.file_path.clone(),
+                path_key,
+                file_path: display_path,
                 earliest: cp.clone(),
                 latest_agent_after: latest.to_owned(),
                 latest_seq: idx,

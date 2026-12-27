@@ -304,7 +304,12 @@ fn load_boot_snapshot_window_meta_spend() -> TestResult {
 
     let full = storage.load_boot_snapshot(10)?;
     assert_eq!(full.active_thread_id.as_deref(), Some(t.id.as_str()));
-    assert_eq!(full.active_nodes.len(), 5);
+    assert_eq!(full.active_nodes.len(), 0);
+    let full_proj = full
+        .active_render_projection
+        .as_ref()
+        .ok_or("missing full active_render_projection")?;
+    assert_eq!(full_proj.rows.len(), 5);
     assert!(!full.active_has_earlier_nodes);
     assert_eq!(full.active_thread_spend_micros, None);
     assert_eq!(full.ui_prefs.chat_density, "compact");
@@ -326,14 +331,14 @@ fn load_boot_snapshot_window_meta_spend() -> TestResult {
     let paged = storage.load_boot_snapshot(3)?;
     let expected = storage.list_nodes_window(&t.id, None, 3)?;
     assert!(paged.active_has_earlier_nodes);
-    assert_eq!(paged.active_nodes, expected);
+    assert_eq!(paged.active_nodes.len(), 0);
     assert_eq!(paged.active_thread_spend_micros, Some(42_000));
     let boot_proj = paged
         .active_render_projection
         .as_ref()
         .ok_or("missing active_render_projection")?;
     assert_eq!(boot_proj.thread_id, t.id);
-    assert_eq!(boot_proj.rows.len(), 3);
+    assert_eq!(boot_proj.rows.len(), expected.len());
     assert!(boot_proj.has_earlier);
     assert!(paged.active_history_rev > 0);
     Ok(())

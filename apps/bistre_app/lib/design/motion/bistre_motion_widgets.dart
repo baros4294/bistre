@@ -22,6 +22,7 @@ class FolioFadeSlide extends StatefulWidget {
     this.beginScale = 1.0,
     this.fade = false,
     this.duration,
+    this.delay = Duration.zero,
     this.curve,
     this.reduceMotionOverride = false,
   });
@@ -33,6 +34,7 @@ class FolioFadeSlide extends StatefulWidget {
   final double beginScale;
   final bool fade, reduceMotionOverride;
   final Duration? duration;
+  final Duration delay;
   final Curve? curve;
 
   @override
@@ -91,9 +93,18 @@ mixin _OverlayMotionMixin<T extends StatefulWidget>
 
 class _FolioFadeSlideState extends State<FolioFadeSlide>
     with SingleTickerProviderStateMixin, _OverlayMotionMixin {
+  Curve get _effectiveCurve {
+    final baseCurve = widget.curve ?? BistreMotion.easeOut;
+    if (widget.delay <= Duration.zero) return baseCurve;
+    final totalMs = overlayMotionDuration.inMilliseconds;
+    if (totalMs <= 0) return baseCurve;
+    final begin = (widget.delay.inMilliseconds / totalMs).clamp(0.0, 0.92);
+    return Interval(begin, 1.0, curve: baseCurve);
+  }
+
   late final Animation<double> _progress = CurvedAnimation(
     parent: _controller,
-    curve: widget.curve ?? BistreMotion.easeOut,
+    curve: _effectiveCurve,
   );
   late final Animation<Offset> _slide = Tween<Offset>(
     begin: widget.beginOffset,
@@ -109,7 +120,7 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
 
   @override
   Duration get overlayMotionDuration =>
-      widget.duration ?? BistreMotion.arriving;
+      (widget.duration ?? BistreMotion.arriving) + widget.delay;
 
   @override
   Widget build(BuildContext context) {

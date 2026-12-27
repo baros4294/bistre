@@ -209,7 +209,9 @@ class _FolioToastBannerState extends State<FolioToastBanner>
     final hasExtend = widget.extendLabel != null && widget.onExtend != null;
     final safe = bistreDirectionalSafePadding(context, top: false);
     final bottomInset = widget.clearHeader
-        ? (isPhoneWidth(context) ? 132.0 : 148.0)
+        ? (isPhoneWidth(context)
+              ? (isCompactHeight(context) ? 104.0 : 188.0)
+              : 148.0)
         : 20.0;
     final warningLabel =
         widget.expiryWarning && widget.expiryWarningLabel != null

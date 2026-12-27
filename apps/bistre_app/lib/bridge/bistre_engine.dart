@@ -75,6 +75,26 @@ class FrbBistreEngineGateway
   }
 
   @override
+  Future<EngineBootSnapshot?> initAndLoadBootSnapshot(
+    String dataDir, {
+    int nodeWindowLimit = 80,
+  }) async {
+    if (!_libInitialized) {
+      final dlopenWatch = Stopwatch()..start();
+      ffi_api.BistreNativeBridge.ensureInitialized(libraryPath: _libraryPath);
+      debugPrint(
+        '[BISTRE_PERF] phase=ffi_dlopen epoch_ms=${DateTime.now().millisecondsSinceEpoch} dur_ms=${dlopenWatch.elapsedMilliseconds}',
+      );
+      _libInitialized = true;
+    }
+    final bytes = await ffi_api.initAndBootSnapshotBin(
+      dataDir: dataDir,
+      nodeWindowLimit: nodeWindowLimit,
+    );
+    return decodeBootSnapshotBin(bytes);
+  }
+
+  @override
   Future<EngineBootSnapshot?> loadBootSnapshot({int nodeWindowLimit = 80}) =>
       frbRpcBin('boot_snapshot', decodeBootSnapshotBin, [nodeWindowLimit]);
   @override

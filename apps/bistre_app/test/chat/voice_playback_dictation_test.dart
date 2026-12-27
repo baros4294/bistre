@@ -751,7 +751,12 @@ void main() {
           return;
         }
         expect(mic, findsOneWidget);
-        expect(find.byType(ComposerCircleAction), findsNothing);
+        expect(
+          tester
+              .widget<ComposerCircleAction>(find.byType(ComposerCircleAction))
+              .primary,
+          isFalse,
+        );
         await tester.tap(mic);
         await tester.pump();
         expect(micStarted, 2);
@@ -761,15 +766,22 @@ void main() {
         final input = find.byKey(const Key('composer_input'));
         await tester.enterText(input, 'typed draft');
         await tester.pump();
-        expect(mic, findsNothing);
         expect(
-          find.byKey(const ValueKey('composer_send_phone')),
-          findsOneWidget,
+          tester
+              .widget<ComposerCircleAction>(find.byType(ComposerCircleAction))
+              .primary,
+          isTrue,
         );
 
         await tester.enterText(input, '');
         await tester.pump();
         expect(mic, findsOneWidget);
+        expect(
+          tester
+              .widget<ComposerCircleAction>(find.byType(ComposerCircleAction))
+              .primary,
+          isFalse,
+        );
 
         final tid = s.controller.activeThread!.id;
         compactGw.emit(
@@ -777,18 +789,12 @@ void main() {
         );
         await _pump50(tester);
         expect(mic, findsNothing);
-        expect(
-          find.byKey(const ValueKey('composer_stop_phone')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('composer_stop')), findsOneWidget);
 
         await tester.enterText(input, 'queued note');
         await tester.pump();
         expect(mic, findsNothing);
-        expect(
-          find.byKey(const ValueKey('composer_queue_phone')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('composer_queue')), findsOneWidget);
       });
     },
   );

@@ -22,6 +22,7 @@ Future<T> Function(_Gw, String) _c<T>(T v) =>
 
 final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listProjects': _empty<EngineProject>,
+  'initAndLoadBootSnapshot': _c<EngineBootSnapshot?>(null),
   'loadBootSnapshot': _c<EngineBootSnapshot?>(null),
   'listUnreadDoneSummary': _empty<EngineUnreadDoneEntry>,
   'listPendingSteering': _empty<EngineSteeringMessage>,

@@ -39,8 +39,9 @@ pub use record_codecs::{
 };
 pub use snapshot_fields::{ProjectedProviderProfile, write_background_task};
 pub use snapshots::{
-    ProjectedBootSnapshot, ProjectedThreadSnapshot, SNAPSHOT_BIN_VERSION, decode_boot_snapshot_ui,
-    decode_thread_snapshot_ui, encode_boot_snapshot_ui, encode_thread_snapshot_ui,
+    ProjectedBootSnapshot, ProjectedThreadSnapshot, SNAPSHOT_BIN_VERSION,
+    boot_snapshot_event_cursor, decode_boot_snapshot_ui, decode_thread_snapshot_ui,
+    encode_boot_snapshot_ui, encode_thread_snapshot_ui,
 };
 pub use wire::BinWriter;
 pub(crate) use wire::{BinReader, MAX_BINARY_ARRAY_ITEMS, decode_err};

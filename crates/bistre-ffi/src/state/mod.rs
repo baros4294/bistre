@@ -145,6 +145,7 @@ impl ActiveEngine {
                     return binary.to_json_string();
                 }
                 let raw = resp.payload.get();
+                hydrate_shell_from_rpc_json(method, params_json, raw);
                 if !crate::api::needs_ui_projection(method) {
                     return Ok(raw.to_owned());
                 }
@@ -161,6 +162,7 @@ impl ActiveEngine {
                         BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params")
                     })?;
                 let raw = bistre_core::dispatch_engine_rpc(client.as_ref(), method, params).await?;
+                hydrate_shell_from_rpc_json(method, params_json, raw.get());
                 if !crate::api::needs_ui_projection(method) {
                     return Ok(raw.get().to_owned());
                 }
@@ -326,4 +328,54 @@ pub(crate) struct EventStreamHandle {
     pub(crate) shutdown_rx: watch::Receiver<bool>,
     pub(crate) cancel_rx: watch::Receiver<u64>,
     pub(crate) generation: u64,
+}
+
+fn hydrate_shell_from_rpc_json(method: &str, params_json: &str, raw_result: &str) {
+    use bistre_protocol::{
+        AgentRunRecord, AppSettings, AssistantRecord, ProviderProfile, ThreadSummary,
+    };
+
+    match method {
+        "list_providers" => {
+            if let Ok(providers) = serde_json::from_str::<Vec<ProviderProfile>>(raw_result) {
+                crate::api::hydrate_shell_reducers_providers(&providers);
+            }
+        }
+        "create_provider" | "update_provider" => {
+            if let Ok(provider) = serde_json::from_str::<ProviderProfile>(raw_result) {
+                crate::api::hydrate_shell_reducers_provider_upsert(&provider);
+            }
+        }
+        "list_assistants" => {
+            if let Ok(assistants) = serde_json::from_str::<Vec<AssistantRecord>>(raw_result) {
+                crate::api::hydrate_shell_reducers_assistants(&assistants);
+            }
+        }
+        "create_thread" | "update_thread" => {
+            if let Ok(thread) = serde_json::from_str::<ThreadSummary>(raw_result) {
+                crate::api::hydrate_shell_reducers_thread_upsert(
+                    &thread,
+                    method == "create_thread",
+                );
+            }
+        }
+        "delete_thread" => {
+            if let Ok(args) = serde_json::from_str::<Vec<String>>(params_json)
+                && let Some(thread_id) = args.first()
+            {
+                crate::api::hydrate_shell_reducers_thread_remove(thread_id);
+            }
+        }
+        "get_settings" | "save_settings" => {
+            if let Ok(settings) = serde_json::from_str::<AppSettings>(raw_result) {
+                crate::api::hydrate_shell_reducers_settings(&settings);
+            }
+        }
+        "list_agent_runs" => {
+            if let Ok(runs) = serde_json::from_str::<Vec<AgentRunRecord>>(raw_result) {
+                crate::api::hydrate_shell_reducers_runs(&runs);
+            }
+        }
+        _ => {}
+    }
 }

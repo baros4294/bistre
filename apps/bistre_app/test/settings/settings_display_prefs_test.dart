@@ -200,7 +200,8 @@ void main() {
         );
         await t.pumpAndSettle(const Duration(milliseconds: 250));
         final you = f.t(L10nKey.shellRoleUser);
-        expect(_inFeed(_rich(you)), findsWidgets);
+        expect(_inFeed(_rich(you)), findsNothing);
+        expect(_inFeed(find.text('Sum this up')), findsOneWidget);
         expect(_inFeed(find.textContaining('notes.pdf')), findsOneWidget);
         await f.controller.applySettingMutation(
           const EngineSettingMutation.textValue('chat_density', 'compact'),

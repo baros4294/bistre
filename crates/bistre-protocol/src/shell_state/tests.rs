@@ -306,3 +306,257 @@ fn diagnostic_lifecycle_appearance_diff_and_unicode_sidebar_filter() {
     });
     assert_ne!(theme_delta.changed_slices & SLICE_APPEARANCE, 0);
 }
+
+#[test]
+fn binary_shell_command_roundtrips_all_ui_local_commands_and_rejects_corrupt()
+-> Result<(), Box<dyn std::error::Error>> {
+    let commands = vec![
+        ShellCommand::SetActiveThread {
+            thread_id: Some("t1".to_owned()),
+            switching: true,
+        },
+        ShellCommand::SetSwitchingThread { switching: false },
+        ShellCommand::SetBootState {
+            boot_state: ShellBootState::Ready,
+            safe_mode: Some(false),
+            low_memory_mode: Some(true),
+        },
+        ShellCommand::SetCrashReport {
+            report: Some("crash".to_owned()),
+        },
+        ShellCommand::SetDiagnostic {
+            scope: ShellDiagnosticScope::Settings,
+            thread_id: Some("t1".to_owned()),
+            raw_error: "diag.provider.timeout".to_owned(),
+            explicit_detail: Some("attempt=1".to_owned()),
+            explicit_reason: None,
+        },
+        ShellCommand::ClearDiagnostic {
+            scope: ShellDiagnosticScope::Global,
+            thread_id: None,
+        },
+        ShellCommand::SetBackoff {
+            thread_id: "t1".to_owned(),
+            retry_at_ms: Some(1_700_000_000_000),
+            attempt: Some(2),
+            reason_detail: Some("rpm".to_owned()),
+        },
+        ShellCommand::ClearBackoff {
+            thread_id: "t1".to_owned(),
+        },
+        ShellCommand::SetSidebarFilter {
+            query: "design".to_owned(),
+        },
+        ShellCommand::SetSidebarTab {
+            tab: ShellSidebarTab::Assistant,
+        },
+        ShellCommand::SetSidebarOpen { open: false },
+        ShellCommand::SetChromePanel {
+            settings_open: Some(true),
+            settings_opened_explicitly: Some(true),
+            settings_tab: Some("providers".to_owned()),
+            workbench_open: None,
+            workbench_tab: None,
+            search_panel_open: Some(false),
+            global_search_open: None,
+            command_palette_open: Some(true),
+            pinned_panel_open: None,
+            rewind_menu_open: Some(false),
+        },
+        ShellCommand::SetModelCapabilities {
+            capabilities: ShellModelCapabilityInput {
+                provider_id: "prov_a".to_owned(),
+                model_id: "test-model".to_owned(),
+                context_limit: Some(128_000),
+                supports_vision: true,
+                supports_tools: true,
+                supports_thinking: false,
+            },
+        },
+        ShellCommand::ClearThreadData {
+            thread_id: "t1".to_owned(),
+        },
+    ];
+
+    for cmd in &commands {
+        let bytes = encode_shell_command(cmd)?;
+        let decoded = decode_shell_command(&bytes)?;
+        assert_eq!(format!("{cmd:?}"), format!("{decoded:?}"));
+    }
+    assert!(decode_shell_command(&[]).is_err());
+    assert!(decode_shell_command(&[99, 1]).is_err());
+    assert!(decode_shell_command(&[1, 250]).is_err());
+    Ok(())
+}
+
+#[test]
+fn hydrate_boot_and_thread_snapshots_directly() {
+    use crate::{
+        AppHealthSnapshot, AppSettings, BootSnapshot, DefaultModelsPrefs, DiagnosticKey,
+        NodeRecord, NodeRole, ProviderDialect, ProviderProfile, RenderProjection, RenderRow,
+        RenderRowKind, RenderRowRole, RenderRowStyle, RenderTurnPayload, RenderTurnUsage,
+        ThreadMode, ThreadSnapshot, ThreadSummary, UiPrefsRecord, VaultState,
+    };
+
+    let proj = RenderProjection {
+        schema_version: 1,
+        thread_id: "t1".to_owned(),
+        rows: vec![RenderRow {
+            key: "node:n1".to_owned(),
+            kind: RenderRowKind::AssistantTurn,
+            node_id: Some("n1".to_owned()),
+            parent_id: None,
+            node_index: Some(0),
+            covered_node_ids: vec!["n1".to_owned()],
+            role: RenderRowRole::Assistant,
+            created_at_ms: 10,
+            title: None,
+            body: "Hello".to_owned(),
+            badges: Vec::new(),
+            context_chips: Vec::new(),
+            attachments: Vec::new(),
+            provider_meta_json: None,
+            actions: Vec::new(),
+            style: RenderRowStyle::default(),
+            branch_pager: None,
+            turn: Some(RenderTurnPayload {
+                usage: Some(RenderTurnUsage {
+                    cost_micros: 550,
+                    cost_known: true,
+                    ..RenderTurnUsage::default()
+                }),
+                ..RenderTurnPayload::default()
+            }),
+            ask_user: None,
+            plan_approval: None,
+            branch_fold: None,
+        }],
+        visible_node_count: 1,
+        nav_turn_count: 1,
+        committed_tool_call_ids: Vec::new(),
+        trailing_live_steps: Vec::new(),
+        trailing_duration_ms: 0,
+        trailing_has_signature: false,
+        has_earlier: false,
+        oldest_node_id: Some("n1".to_owned()),
+    };
+    let boot = BootSnapshot {
+        health: AppHealthSnapshot {
+            core_version: "2.8.0".into(),
+            schema_version: 1,
+            wal_mode_active: true,
+            thread_count: 1,
+            node_count: 1,
+            active_runs: 0,
+            status_key: DiagnosticKey::Ok,
+            vault_state: VaultState::Unlocked,
+            vault_detail: None,
+        },
+        settings: AppSettings::default(),
+        providers: vec![ProviderProfile {
+            id: "prov_a".into(),
+            name: "OpenAI".into(),
+            dialect: ProviderDialect::OpenAi,
+            base_url: "https://api.openai.com/v1".into(),
+            default_model: "gpt-4o".into(),
+            key_hint: "sk-...1".into(),
+            has_api_key: true,
+            is_enabled: true,
+            is_builtin: true,
+            use_server_state_cache: false,
+            icon_slug: "openai".into(),
+            custom_icon_path: String::new(),
+            created_at_ms: 0,
+            updated_at_ms: 0,
+        }],
+        assistants: Vec::new(),
+        threads: vec![ThreadSummary {
+            id: "t1".into(),
+            workspace_id: "w1".into(),
+            title: "Design".into(),
+            topic: "UI".into(),
+            mode: ThreadMode::Plan,
+            assistant_id: String::new(),
+            is_pinned: true,
+            active_head_node_id: Some("n1".into()),
+            provider_id_override: None,
+            model_id_override: None,
+            system_prompt_override: None,
+            temperature_milli: None,
+            max_output_tokens: None,
+            top_p_milli: None,
+            created_at_ms: 10,
+            updated_at_ms: 20,
+        }],
+        ui_prefs: UiPrefsRecord::default(),
+        default_models: DefaultModelsPrefs::default(),
+        active_thread_id: Some("t1".into()),
+        active_nodes: Vec::new(),
+        active_has_earlier_nodes: false,
+        active_thread_spend_micros: None,
+        active_pending_steering: Vec::new(),
+        active_context_start_pin: None,
+        active_checkpoints: Vec::new(),
+        active_draft: None,
+        active_render_projection: Some(proj.clone()),
+        active_history_rev: 1,
+        active_pinned_node_ids: vec!["n1".into()],
+        active_pinned_nodes: vec![NodeRecord {
+            id: "n1".into(),
+            thread_id: "t1".into(),
+            parent_id: None,
+            role: NodeRole::Assistant,
+            content: "Hello".into(),
+            provider_meta_json: None,
+            created_at_ms: 10,
+        }],
+        active_reply_prefill: None,
+        active_spend_limit_micros: None,
+        active_excluded_node_ids: Vec::new(),
+        active_persistent_override: None,
+        active_todos: Vec::new(),
+        active_background_tasks: Vec::new(),
+        active_goal: None,
+        event_cursor: 0,
+    };
+
+    let mut r = ShellReducer::new();
+    let boot_delta = r.hydrate_boot_snapshot(&boot);
+    assert!(boot_delta.snapshot.has_configured_provider);
+    assert_eq!(boot_delta.snapshot.active_thread_id.as_deref(), Some("t1"));
+    assert_eq!(boot_delta.snapshot.active_thread_mode, "plan");
+    assert_eq!(boot_delta.snapshot.active_thread_spend_micros, 550);
+    assert_eq!(
+        boot_delta.snapshot.sidebar.filtered_pinned_node_ids,
+        vec!["n1"]
+    );
+
+    let thread_snap = ThreadSnapshot {
+        thread_id: "t1".into(),
+        nodes: Vec::new(),
+        has_earlier_nodes: false,
+        thread_spend_micros: Some(900),
+        history_rev: 2,
+        pending_steering: Vec::new(),
+        context_start_pin: None,
+        checkpoints: Vec::new(),
+        draft: None,
+        pinned_node_ids: Vec::new(),
+        pinned_nodes: Vec::new(),
+        reply_prefill: String::new(),
+        spend_limit_micros: None,
+        excluded_node_ids: Vec::new(),
+        goal: None,
+        persistent_override: None,
+        grounding: Vec::new(),
+        todos: Vec::new(),
+        chat_files: Vec::new(),
+        background_tasks: Vec::new(),
+        render_projection: proj,
+        thread_summary: None,
+        tree_outline: None,
+        search_hits: None,
+    };
+    let thread_delta = r.hydrate_thread_snapshot(&thread_snap);
+    assert_eq!(thread_delta.snapshot.active_thread_spend_micros, 900);
+}

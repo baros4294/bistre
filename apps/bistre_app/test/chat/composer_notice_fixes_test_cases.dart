@@ -124,8 +124,6 @@ void registerComposerNoticeFixTests() {
       });
 
       await withShell(t, layout: ShellLayout.phone, (s) async {
-        await t.tap(iconButtonByLabel(s.t(L10nKey.composerToolsShow)));
-        await t.pumpAndSettle();
         expect(find.byType(ComposerToolsControl).hitTestable(), findsOneWidget);
         expect(
           find.descendant(

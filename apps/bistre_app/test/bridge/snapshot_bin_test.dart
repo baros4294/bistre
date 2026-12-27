@@ -154,9 +154,6 @@ Uint8List _sampleBootSnapshotBin() {
   _writeDefaultModels(w);
   w
     ..writeOptString('t-1')
-    ..writeU32(1);
-  _writeProjectedNode(w, 'n-1', 't-1');
-  w
     ..writeBool(true)
     ..writeOptI64(1234)
     ..writeU32(0)
@@ -247,9 +244,6 @@ Uint8List _sampleThreadSnapshotBin() {
   final w = BinWriter()
     ..writeU8(kSnapshotBinVersion)
     ..writeString('t-1')
-    ..writeU32(1);
-  _writeProjectedNode(w, 'n-1', 't-1');
-  w
     ..writeBool(false)
     ..writeOptI64(999)
     ..writeI64(12)
@@ -371,8 +365,9 @@ void main() {
       expect(boot.providers.single.requiresApiKey, isFalse);
       expect(boot.assistants.single.defaultMode, 'plan');
       expect(boot.threads.single.id, 't-1');
+      expect(kSnapshotBinVersion, 4);
       expect(boot.activeThreadId, 't-1');
-      expect(boot.activeNodes.single.truncated, isTrue);
+      expect(boot.activeNodes, isEmpty);
       expect(boot.activeRenderProjection?.threadId, 't-1');
       expect(boot.activePersistentOverride, isTrue);
       expect(boot.activeGoal?.objective, 'Goal');
@@ -409,7 +404,7 @@ void main() {
     () {
       final snap = decodeThreadSnapshotBin(_sampleThreadSnapshotBin());
       expect(snap.threadId, 't-1');
-      expect(snap.nodes.single.id, 'n-1');
+      expect(snap.nodes, isEmpty);
       expect(snap.pendingSteering.single.lane, 'steer');
       expect(snap.goal?.status, 'waiting_tasks');
       expect(snap.persistentOverride, isFalse);

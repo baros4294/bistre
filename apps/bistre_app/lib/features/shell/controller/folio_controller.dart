@@ -235,20 +235,18 @@ class FolioController extends FolioControllerBase
   bool get installingUpdate => catalog.installingUpdate;
   String? get pendingUpdateVersion => catalog.pendingUpdateVersion;
   bool get showUpdateBanner => catalog.showUpdateBanner;
-  int get readyProviderCount {
-    ensureShellStateSynced();
-    return shellState.current.readyProviderCount;
-  }
+  int get readyProviderCount => isNativeShellHydrated
+      ? syncedShellSnapshot().readyProviderCount
+      : catalog.providers.where((p) => p.isReady).length;
 
-  bool get hasConfiguredProvider {
-    ensureShellStateSynced();
-    return shellState.current.hasConfiguredProvider;
-  }
+  bool get hasConfiguredProvider => isNativeShellHydrated
+      ? syncedShellSnapshot().hasConfiguredProvider
+      : catalog.providers.any((p) => p.isReady);
 
-  int get activeThreadSpendMicros {
-    ensureShellStateSynced();
-    return shellState.current.activeThreadSpendMicros;
-  }
+  int get activeThreadSpendMicros => isNativeShellHydrated
+      ? syncedShellSnapshot().activeThreadSpendMicros
+      : (threadStore.partialThreadSpendMicros ??
+            threadStore.computeLoadedNodesSpendMicros());
 
   bool get pinnedPanelOpen => prefs.pinnedPanelOpen;
   String get replyPrefill => threadStore.replyPrefill;
@@ -281,10 +279,9 @@ class FolioController extends FolioControllerBase
     }
   }
 
-  String get activeModelId {
-    ensureShellStateSynced();
-    return shellState.current.activeModelId;
-  }
+  String get activeModelId => isNativeShellHydrated
+      ? syncedShellSnapshot().activeModelId
+      : resolveStubActiveModelId();
 
   String get activeProviderModelDisplay {
     final p = activeProvider;
@@ -318,12 +315,7 @@ class FolioController extends FolioControllerBase
   }
 
   @override
-  EngineProvider? get activeProvider {
-    ensureShellStateSynced();
-    final pid = shellState.current.activeProviderId;
-    if (pid == null) return null;
-    return catalog.providers.where((p) => p.id == pid).firstOrNull;
-  }
+  EngineProvider? get activeProvider => resolveActiveProvider();
 
   @override
   List<ComposerAttachment> get attachments =>

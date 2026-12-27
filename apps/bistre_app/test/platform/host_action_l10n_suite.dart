@@ -768,7 +768,7 @@ void main() {
   });
 
   testWidgets(
-    'Android bootstrap waits for onFlutterUiDisplayed while desktop runs after Frame 1',
+    'Android bootstrap waits for onFlutterUiDisplayed while desktop starts before Frame 1',
     (tester) async {
       var androidBootCount = 0;
       var desktopBootCount = 0;
@@ -784,6 +784,10 @@ void main() {
         cancelAndroid();
         cancelDesktop();
       });
+
+      // Desktop bootstrap must begin immediately before Frame 1 pumps; Android waits for host callback.
+      expect(desktopBootCount, 1);
+      expect(androidBootCount, 0);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 50));

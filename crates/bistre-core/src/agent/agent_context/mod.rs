@@ -100,11 +100,11 @@ pub(crate) fn resolve_workspace_path<'r, 'p>(
     Some((primary.as_path(), raw_path))
 }
 
-/// Returns the canonical root-qualified path for checkpoints and `ReadLedger` keys:
+/// Returns the case-preserving root-qualified path for checkpoints and display:
 /// normalized `rel` for the primary root, or `<root_name>/<rel>` for secondary roots.
 #[must_use]
 pub(crate) fn root_qualified_path(roots: &[PathBuf], root: &Path, rel: &str) -> String {
-    let clean = crate::tools::normalize_rel(rel);
+    let clean = crate::tools::normalize_rel_display(rel);
     if roots.len() <= 1 || roots.first().is_some_and(|p| p == root) {
         clean
     } else {
@@ -112,7 +112,7 @@ pub(crate) fn root_qualified_path(roots: &[PathBuf], root: &Path, rel: &str) -> 
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("workspace");
-        crate::tools::normalize_rel(&format!("{name}/{clean}"))
+        crate::tools::normalize_rel_display(&format!("{name}/{clean}"))
     }
 }
 

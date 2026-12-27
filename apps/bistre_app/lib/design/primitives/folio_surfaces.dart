@@ -36,9 +36,11 @@ class BistreScaffold extends StatelessWidget {
     required this.header,
     required this.body,
     required this.footer,
+    this.showHeaderDivider = true,
   });
 
   final Widget header, body, footer;
+  final bool showHeaderDivider;
 
   @override
   Widget build(BuildContext context) {
@@ -54,7 +56,7 @@ class BistreScaffold extends StatelessWidget {
           .pad(
             bistreColumn([
               header,
-              const FolioDivider(),
+              if (showHeaderDivider) const FolioDivider(),
               BistreScaffoldBody(child: body).exp,
               footer,
             ], max: true),

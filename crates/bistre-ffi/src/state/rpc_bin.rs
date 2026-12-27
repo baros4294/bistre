@@ -135,15 +135,36 @@ pub(super) fn extract_rpc_bin_payload(
         ("get_thread_render_projection", Some(BinaryRpcPayload::RenderProjectionBytes(bytes)))
         | ("unfold_branch", Some(BinaryRpcPayload::UnfoldBranchBytes(bytes)))
         | ("get_settings_projection", Some(BinaryRpcPayload::SettingsProjectionBytes(bytes)))
-        | ("apply_setting_mutation", Some(BinaryRpcPayload::SettingMutationResultBytes(bytes)))
-        | ("boot_snapshot", Some(BinaryRpcPayload::BootSnapshotBytes(bytes)))
-        | ("load_thread_snapshot", Some(BinaryRpcPayload::ThreadSnapshotBytes(bytes)))
-        | ("list_threads" | "list_threads_page", Some(BinaryRpcPayload::ThreadsBytes(bytes)))
+        | ("list_threads_page", Some(BinaryRpcPayload::ThreadsBytes(bytes)))
         | ("list_tree_outline", Some(BinaryRpcPayload::TreeOutlineBytes(bytes)))
         | (
             "list_nodes" | "list_nodes_window" | "list_nodes_window_around" | "list_pinned_nodes",
             Some(BinaryRpcPayload::ProjectedNodesBytes(bytes)),
         ) => Ok(bytes),
+        ("apply_setting_mutation", Some(BinaryRpcPayload::SettingMutationResultBytes(bytes))) => {
+            if let Ok(res) = bistre_protocol::decode_setting_mutation_result(&bytes) {
+                crate::api::hydrate_shell_reducers_settings(&res.settings);
+            }
+            Ok(bytes)
+        }
+        ("boot_snapshot", Some(BinaryRpcPayload::BootSnapshotBytes(bytes))) => {
+            if let Ok(snap) = bistre_protocol::decode_boot_snapshot_ui(&bytes) {
+                crate::api::hydrate_shell_reducers_projected_boot(&snap);
+            }
+            Ok(bytes)
+        }
+        ("load_thread_snapshot", Some(BinaryRpcPayload::ThreadSnapshotBytes(bytes))) => {
+            if let Ok(snap) = bistre_protocol::decode_thread_snapshot_ui(&bytes) {
+                crate::api::hydrate_shell_reducers_projected_thread(&snap);
+            }
+            Ok(bytes)
+        }
+        ("list_threads", Some(BinaryRpcPayload::ThreadsBytes(bytes))) => {
+            if let Ok(threads) = bistre_protocol::decode_thread_summaries(&bytes) {
+                crate::api::hydrate_shell_reducers_threads(&threads);
+            }
+            Ok(bytes)
+        }
         (m, Some(other)) => extract_record_payload(m, other).ok_or_else(|| {
             if is_rpc_bin_method(m) {
                 BistreError::with_detail(DiagnosticKey::InternalError, "rpc_bin_payload_mismatch")
@@ -194,24 +215,28 @@ pub(super) async fn dispatch_in_process_rpc_bin(
             let (mutation,): (bistre_protocol::SettingMutation,) =
                 serde_json::from_str(params_json).map_err(rpc_params_err)?;
             let res = client.apply_setting_mutation(mutation).await?;
+            crate::api::hydrate_shell_reducers_settings(&res.settings);
             bistre_protocol::encode_setting_mutation_result(&res)
         }
         "boot_snapshot" => {
             let (node_window_limit,): (usize,) =
                 serde_json::from_str(params_json).map_err(rpc_params_err)?;
             let snap = client.boot_snapshot(node_window_limit).await?;
+            crate::api::hydrate_shell_reducers_boot(&snap);
             bistre_protocol::encode_boot_snapshot_ui(&snap)
         }
         "load_thread_snapshot" => {
             let (req,): (bistre_protocol::ThreadSnapshotRequest,) =
                 serde_json::from_str(params_json).map_err(rpc_params_err)?;
             let snap = client.load_thread_snapshot(req).await?;
+            crate::api::hydrate_shell_reducers_thread(&snap);
             bistre_protocol::encode_thread_snapshot_ui(&snap)
         }
         "list_threads" => {
             let (workspace_id,): (Option<String>,) =
                 serde_json::from_str(params_json).map_err(rpc_params_err)?;
             let threads = client.list_threads(workspace_id).await?;
+            crate::api::hydrate_shell_reducers_threads(&threads);
             encode_bin_slice(&threads, bistre_protocol::encode_thread_summaries)
         }
         "list_threads_page" => {
