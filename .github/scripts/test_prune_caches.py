@@ -86,13 +86,13 @@ class TestPruneCaches(unittest.TestCase):
             ),
             make_cache(
                 12,
-                "v0-rust-rust-lint-v3-ubuntu-24.04-aaaa1111-bbbb2222",
+                "v0-rust-rust-lint-linux-v1-ubuntu-24.04-aaaa1111-bbbb2222",
                 250 * MIB,
                 created_at="2026-12-24T00:00:00Z",
             ),
             make_cache(
                 13,
-                "v0-rust-rust-lint-v3-ubuntu-24.04-cccc3333-dddd4444",
+                "v0-rust-rust-lint-linux-v1-ubuntu-24.04-cccc3333-dddd4444",
                 260 * MIB,
                 created_at="2026-12-25T01:00:00Z",
             ),
@@ -169,7 +169,7 @@ class TestPruneCaches(unittest.TestCase):
             ),
             make_cache(
                 4,
-                "v0-rust-rust-lint-v3-ubuntu-24.04-11111111-22222222",
+                "v0-rust-rust-lint-linux-v1-ubuntu-24.04-11111111-22222222",
                 200 * MIB,
                 last_accessed_at="2026-12-25T00:00:00Z",
             ),
@@ -244,7 +244,10 @@ class TestPruneCaches(unittest.TestCase):
         prefixes = prune_caches.load_active_prefixes()
         for expected in (
             "v0-rust-rust-fortress-v4-",
-            "v0-rust-rust-lint-v3-",
+            "v0-rust-rust-lint-linux-v1-ubuntu-24.04",
+            "v0-rust-rust-lint-win-cross-v1-ubuntu-24.04",
+            "v0-rust-rust-lint-android-v1-ubuntu-24.04",
+            "v0-rust-rust-lint-windows-v1-windows-2025",
             "v0-rust-rust-callgrind-v1-ubuntu-24.04",
             "v0-rust-rust-desktop-release-v1-",
             "v0-rust-release-linux-glibc231-v1",
@@ -261,6 +264,18 @@ class TestPruneCaches(unittest.TestCase):
             "android-sdk-v3-",
         ):
             self.assertIn(expected, prefixes)
+        for active_lint_key in (
+            "v0-rust-rust-lint-linux-v1-ubuntu-24.04-deadbeef-12345678",
+            "v0-rust-rust-lint-win-cross-v1-ubuntu-24.04-deadbeef-12345678",
+            "v0-rust-rust-lint-android-v1-ubuntu-24.04-deadbeef-12345678",
+            "v0-rust-rust-lint-windows-v1-windows-2025-deadbeef-12345678",
+        ):
+            self.assertTrue(prune_caches.is_active_key(active_lint_key, prefixes), active_lint_key)
+        self.assertFalse(
+            prune_caches.is_active_key(
+                "v0-rust-rust-lint-v3-ubuntu-24.04-aaaaaaaa-bbbbbbbb", prefixes
+            )
+        )
         self.assertTrue(
             prune_caches.is_active_key(
                 "v0-rust-rust-callgrind-v1-ubuntu-24.04-deadbeef-12345678", prefixes
@@ -323,6 +338,12 @@ class TestPruneCaches(unittest.TestCase):
                 created_at="2026-12-25T13:00:00Z",
             ),
             make_cache(
+                104,
+                "v0-rust-rust-lint-v3-ubuntu-24.04-eeeeeeee-ffffffff",
+                350 * MIB,
+                created_at="2026-12-25T14:00:00Z",
+            ),
+            make_cache(
                 105,
                 "v0-rust-rust-callgrind-v1-ubuntu-24.04-deadbeef-12345678",
                 450 * MIB,
@@ -330,8 +351,8 @@ class TestPruneCaches(unittest.TestCase):
             ),
         ]
         plan = prune_caches.plan_prune(caches)
-        self.assertEqual(plan["delete_ids"], [102, 103])
-        self.assertEqual(plan["deleted_count"], 2)
+        self.assertEqual(plan["delete_ids"], [102, 103, 104])
+        self.assertEqual(plan["deleted_count"], 3)
         self.assertEqual(plan["total_after"], (800 + 450) * MIB)
 
     def test_non_main_pr_refs_evicted_first(self) -> None:
@@ -377,7 +398,7 @@ class TestPruneCaches(unittest.TestCase):
             ),
             make_cache(
                 303,
-                "v0-rust-rust-lint-v3-ubuntu-24.04-11111111-22222222",
+                "v0-rust-rust-lint-linux-v1-ubuntu-24.04-11111111-22222222",
                 1800 * MIB,
                 last_accessed_at="2026-12-21T00:00:00Z",
             ),

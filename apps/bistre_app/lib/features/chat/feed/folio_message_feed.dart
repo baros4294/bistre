@@ -4,6 +4,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
+import '../../../design/primitives/folio_surfaces.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -12,6 +13,7 @@ import '../../subagents/subagent_overlay_coordinator.dart'
     show SubagentActionsScope;
 import '../markdown/code_wrap_scope.dart';
 import '../overlays/floating_voice_pill.dart';
+import 'anchored_feed_viewport.dart';
 import 'earlier_messages_button.dart';
 import 'feed_welcome_desk.dart';
 import 'folio_feed_nav_rail.dart';
@@ -134,6 +136,17 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
               ),
             ),
           ),
+          if (visibleNodes.isNotEmpty)
+            Align(
+              alignment: AlignmentDirectional.topCenter,
+              child: IgnorePointer(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: _coordinator.hasScrolledTop,
+                  builder: (_, scrolled, _) =>
+                      scrolled ? const FolioDivider() : const SizedBox.shrink(),
+                ),
+              ),
+            ),
           if (visibleNodes.length >= 2)
             FolioFeedNavRail(
               controller: ctrl,
@@ -255,10 +268,10 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       onSelectBranchIndex: _coordinator.selectBranchIndexAndClamp,
     );
 
-    return CustomScrollView(
+    return AnchoredFeedScrollView(
       controller: _coordinator.scrollController,
-      // Pre-lay out upcoming Markdown cards offscreen so fast wheel scrolling never stalls.
-      scrollCacheExtent: const ScrollCacheExtent.pixels(420),
+      // Pre-lay out upcoming Markdown cards offscreen so fast wheel scrolling never stalls
+      // and streaming autoscroll deltas <= 420 px settle in a single viewport layout pass.
       slivers: [
         SliverToBoxAdapter(
           child: ctrl.hasEarlierNodes

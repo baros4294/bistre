@@ -85,7 +85,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
       if (sec == null || sec == AgentLibrarySection.memory)
         BistreSettingsSection(
           anchorKey: 'agent.memory',
-          title: l10n.t(L10nKey.memoryTitle),
+          title: widget.embedded && sec != null
+              ? ''
+              : l10n.t(L10nKey.memoryTitle),
           children: [
             SharedMemoryList(
               controller: ctrl,
@@ -100,7 +102,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
       if (sec == null || sec == AgentLibrarySection.schedules)
         BistreSettingsSection(
           anchorKey: 'agent.automations',
-          title: l10n.t(L10nKey.automationsTitle),
+          title: widget.embedded && sec != null
+              ? ''
+              : l10n.t(L10nKey.automationsTitle),
           children: [
             SharedScheduleList(
               controller: ctrl,
@@ -113,7 +117,9 @@ class _MemorySkillsSettingsViewState extends State<MemorySkillsSettingsView> {
         // 3. Progressive-Disclosure Workspace Skills (SKILL.md)
         BistreSettingsSection(
           anchorKey: 'agent.skills',
-          title: l10n.t(L10nKey.skillsTitle),
+          title: widget.embedded && sec != null
+              ? ''
+              : l10n.t(L10nKey.skillsTitle),
           children: [
             if (skills.isEmpty)
               _pad16.pad(

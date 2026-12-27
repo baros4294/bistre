@@ -236,7 +236,7 @@ void registerControlContrastCases() {
     );
 
     testWidgets(
-      'FolioComposer, InlineBranchCompareCard, and FolioSidebar filter meet 3:1 across all presets',
+      'FolioComposer, BranchCompareCanvas, and FolioSidebar filter meet 3:1 across all presets',
       (tester) async {
         final gw = RecordingStubGateway(seedConnectedOpenAi: true);
         final th = gw.seedThread(title: 'Branch Chat', updatedAtMs: 2000);
@@ -278,7 +278,7 @@ void registerControlContrastCases() {
                     children: [
                       Expanded(
                         child: SingleChildScrollView(
-                          child: InlineBranchCompareCard(
+                          child: BranchCompareCanvas(
                             controller: ctrl,
                             parentKey: root.id,
                             activeIndex: 1,
@@ -318,33 +318,35 @@ void registerControlContrastCases() {
             );
             expect(composerBox.boxShadow, isNotEmpty);
           }
-          final compareFrame = find.descendant(
-            of: find.byType(InlineBranchCompareCard),
-            matching: _boxMatching(
-              (b) => b.borderRadius == BistreRadius.surface && b.border != null,
-            ),
+          final pickerA = find.byKey(
+            const ValueKey<String>('branch_compare_picker_a'),
           );
           _expectTokenContrast(
-            (_boxOf(tester, compareFrame).border! as Border).top.color,
+            _borderOfAncestor(
+              tester,
+              find.descendant(
+                of: pickerA,
+                matching: find.textContaining('Branch 2'),
+              ),
+            ),
+            theme.accentBrass,
+            theme.bgCanvas,
+            'active branch compare picker border',
+          );
+          final pickerB = find.byKey(
+            const ValueKey<String>('branch_compare_picker_b'),
+          );
+          _expectTokenContrast(
+            _borderOfAncestor(
+              tester,
+              find.descendant(
+                of: pickerB,
+                matching: find.textContaining('Branch 1'),
+              ),
+            ),
             theme.borderControl,
             theme.bgCanvas,
-            'InlineBranchCompareCard border',
-          );
-          _expectTokenContrast(
-            _borderOfAncestor(tester, find.text('Branch 2 · Active')),
-            theme.accentBrass,
-            theme.bgElevated,
-            'active branch compare pill border',
-          );
-          final comparedPill = find.descendant(
-            of: find.byType(InlineBranchCompareCard),
-            matching: find.text('Branch 1'),
-          );
-          _expectTokenContrast(
-            _borderOfAncestor(tester, comparedPill.first),
-            theme.borderControl,
-            theme.bgElevated,
-            'compared branch pill border',
+            'compared branch picker border',
           );
           final filterFrame = find.descendant(
             of: find.byType(FolioSidebar),

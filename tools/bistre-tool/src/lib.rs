@@ -15,10 +15,12 @@ pub mod i18n;
 pub mod io_util;
 pub mod orphan_checks;
 pub mod perf;
+pub mod release_prepare;
 pub mod settings_checks;
 pub mod size_check;
 pub mod text_checks;
 pub mod version;
+mod version_surfaces;
 mod visitor;
 pub mod workflow_checks;
 
@@ -83,6 +85,8 @@ pub const AUDITED_UNSAFE_FILES: &[&str] = &[
     "crates/bistre-core/src/platform/http_clients/transport_linux.rs",
     "crates/bistre-core/src/platform/http_clients/transport_windows.rs",
     "crates/bistre-core/src/platform/http_clients/winhttp_ws.rs",
+    // Audited SQLite SQLITE_DBCONFIG_LOOKASIDE null-buffer configuration shim.
+    "crates/bistre-storage/src/durability/mod.rs",
     // Isolated integration-test counting #[global_allocator] for office text heap-cap tests.
     "crates/bistre-core/tests/office_text_alloc.rs",
     "crates/bistre-daemon/src/main.rs",

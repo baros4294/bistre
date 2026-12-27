@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -51,6 +52,12 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
   double? _lastMinHeight;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _cached = null;
+  }
+
+  @override
   void didUpdateWidget(covariant _FolioWelcomeDesk oldWidget) {
     super.didUpdateWidget(oldWidget);
     _cached = null;
@@ -58,9 +65,12 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
 
   @override
   Widget build(BuildContext context) {
+    final centerEmpty = ViewportLayoutScope.tallEnoughToCenterEmptyOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final minHeight = (constraints.maxHeight - BistreSpacing.s32).clamp(
+        final pad = widget.isPhone ? BistreSpacing.s16 : BistreSpacing.s24;
+        final vPad = widget.needsSetup ? pad * 2 : pad + BistreSpacing.s24;
+        final minHeight = (constraints.maxHeight - vPad).clamp(
           0.0,
           double.infinity,
         );
@@ -75,7 +85,6 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
         _lastCompact = compact;
         _lastShowStarters = showStarters;
         _lastMinHeight = minHeight;
-        final pad = widget.isPhone ? BistreSpacing.s16 : BistreSpacing.s24;
         final content = widget.needsSetup
             ? ProviderQuickSetupCard(
                 key: const ValueKey('first_run_setup_card'),
@@ -99,7 +108,7 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
               : BistreSpacing.steb(0, pad, 0, BistreSpacing.s24),
           child: content
               .align(
-                widget.needsSetup
+                widget.needsSetup || !centerEmpty
                     ? AlignmentDirectional.center
                     : AlignmentDirectional.bottomCenter,
               )
@@ -162,91 +171,138 @@ class _FolioWelcomeCanvas extends StatelessWidget {
     ];
 
     final singleCol = compact || textScaleOf(context) >= 1.5;
+    final reduce = controller.reduceMotionOverride;
 
-    return bistreColumn([
-      bistreWrap(
-        [
-          bistreRow([
-            bistrePanel(
-              theme.accentWax.withValues(alpha: theme.isDark ? 0.16 : 0.10),
-              radius: BistreRadius.full,
-              padding: const EdgeInsetsDirectional.all(6),
-              child: BistreUiIcon.assistant.glyph(14, theme.accentWax),
-            ),
-            InkText.label(
-              assistantName,
-              color: theme.inkSecondary,
-              singleLine: true,
-            ).flexible,
-          ], spacing: BistreSpacing.s8),
-          if (workspace.isNotEmpty)
-            bistrePanel(
-              theme.bgSurface,
-              radius: BistreRadius.full,
-              border: theme.borderHairline,
-              padding: BistreSpacing.xy(10, 4),
-              child: bistreRow([
-                BistreUiIcon.folder.glyph(12, theme.inkMuted),
-                InkText.caption(
-                  workspace,
-                  color: theme.inkSecondary,
-                  singleLine: true,
-                  textDirection: Platform.isWindows ? TextDirection.ltr : null,
-                ).flexible,
-              ], spacing: 6),
-            ),
-        ],
-        spacing: BistreSpacing.s8,
-        runSpacing: BistreSpacing.s8,
-        center: true,
-      ),
-      const SizedBox(height: BistreSpacing.s12),
-      RubricMark(
-        padding: BistreSpacing.steb(
-          BistreSpacing.s12,
-          BistreSpacing.s4,
-          BistreSpacing.s8,
-          BistreSpacing.s4,
-        ),
-        child: InkText.title(l10n.t(L10nKey.chatEmptyIntro)),
-      ),
-      if (showStarters) ...[
-        const SizedBox(height: BistreSpacing.s16),
-        if (singleCol)
-          bistreColumn([
-            for (final item in starters)
-              _WelcomeStarterCard(
-                icon: item.$1,
-                title: l10n.t(item.$2),
-                onTap: () => controller.insertDraftText(l10n.t(item.$3)),
-              ),
-          ], spacing: BistreSpacing.s8)
-        else
-          bistreColumn([
-            for (var i = 0; i < starters.length; i += 2)
-              bistreRow(
-                [
-                  _WelcomeStarterCard(
-                    icon: starters[i].$1,
-                    title: l10n.t(starters[i].$2),
-                    onTap: () =>
-                        controller.insertDraftText(l10n.t(starters[i].$3)),
-                  ).exp,
-                  if (i + 1 < starters.length)
-                    _WelcomeStarterCard(
-                      icon: starters[i + 1].$1,
-                      title: l10n.t(starters[i + 1].$2),
-                      onTap: () => controller.insertDraftText(
-                        l10n.t(starters[i + 1].$3),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FolioFadeSlide(
+          beginOffset: const Offset(0, 0.06),
+          fade: true,
+          duration: BistreMotion.arriving,
+          reduceMotionOverride: reduce,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              bistrePanel(
+                theme.bgElevated,
+                radius: const BorderRadius.all(Radius.circular(14)),
+                border: theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.accentWax.withValues(
+                        alpha: theme.isDark ? 0.34 : 0.22,
                       ),
-                    ).exp,
+                boxShadow: folioCardShadows(theme),
+                padding: const EdgeInsetsDirectional.all(11),
+                child: BistreUiIcon.assistant.glyph(22, theme.accentWax),
+              ),
+              const SizedBox(height: 12),
+              bistreWrap(
+                [
+                  bistrePanel(
+                    theme.reducedEffects
+                        ? theme.bgSurface
+                        : theme.bgSurface.withValues(
+                            alpha: theme.isDark ? 0.65 : 0.8,
+                          ),
+                    radius: BistreRadius.full,
+                    border: theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.borderHairline,
+                    padding: BistreSpacing.xy(11, 4),
+                    child: InkText.caption(
+                      assistantName,
+                      color: theme.inkPrimary,
+                      fontWeight: FontWeight.w600,
+                      singleLine: true,
+                    ),
+                  ),
+                  if (workspace.isNotEmpty)
+                    bistrePanel(
+                      theme.bgSurface,
+                      radius: BistreRadius.full,
+                      border: theme.borderHairline,
+                      padding: BistreSpacing.xy(10, 4),
+                      child: bistreRow([
+                        BistreUiIcon.folder.glyph(12, theme.inkMuted),
+                        InkText.caption(
+                          workspace,
+                          color: theme.inkSecondary,
+                          singleLine: true,
+                          textDirection: Platform.isWindows
+                              ? TextDirection.ltr
+                              : null,
+                        ).flexible,
+                      ], spacing: 6),
+                    ),
                 ],
                 spacing: BistreSpacing.s8,
-                max: true,
+                runSpacing: BistreSpacing.s8,
+                alignment: WrapAlignment.center,
+                center: true,
               ),
-          ], spacing: BistreSpacing.s8),
+            ],
+          ),
+        ),
+        const SizedBox(height: BistreSpacing.s16),
+        FolioFadeSlide(
+          beginOffset: const Offset(0, 0.06),
+          fade: true,
+          duration: BistreMotion.arriving,
+          delay: const Duration(milliseconds: 45),
+          reduceMotionOverride: reduce,
+          child: InkText(
+            l10n.t(L10nKey.chatEmptyIntro),
+            role: compact ? InkTextRole.titleLarge : InkTextRole.displayHero,
+            textAlign: TextAlign.center,
+          ),
+        ),
+        if (showStarters) ...[
+          const SizedBox(height: BistreSpacing.s24),
+          FolioFadeSlide(
+            beginOffset: const Offset(0, 0.05),
+            fade: true,
+            duration: BistreMotion.arriving,
+            delay: const Duration(milliseconds: 90),
+            reduceMotionOverride: reduce,
+            child: singleCol
+                ? bistreColumn([
+                    for (final item in starters)
+                      _WelcomeStarterCard(
+                        icon: item.$1,
+                        title: l10n.t(item.$2),
+                        onTap: () =>
+                            controller.insertDraftText(l10n.t(item.$3)),
+                      ),
+                  ], spacing: BistreSpacing.s8)
+                : bistreColumn([
+                    for (var i = 0; i < starters.length; i += 2)
+                      bistreRow(
+                        [
+                          _WelcomeStarterCard(
+                            icon: starters[i].$1,
+                            title: l10n.t(starters[i].$2),
+                            onTap: () => controller.insertDraftText(
+                              l10n.t(starters[i].$3),
+                            ),
+                          ).exp,
+                          if (i + 1 < starters.length)
+                            _WelcomeStarterCard(
+                              icon: starters[i + 1].$1,
+                              title: l10n.t(starters[i + 1].$2),
+                              onTap: () => controller.insertDraftText(
+                                l10n.t(starters[i + 1].$3),
+                              ),
+                            ).exp,
+                        ],
+                        spacing: BistreSpacing.s8,
+                        max: true,
+                      ),
+                  ], spacing: BistreSpacing.s8),
+          ),
+        ],
       ],
-    ], start: true);
+    );
   }
 }
 
@@ -280,21 +336,30 @@ class _WelcomeStarterCard extends StatelessWidget {
         return EaseDecoration(
           decoration: bistreBox(
             color: fill,
-            radius: BistreRadius.card,
+            radius: const BorderRadius.all(Radius.circular(14)),
             borderColor: border,
             borderWidth: focused ? 2 : 1,
-            boxShadow: hovered ? theme.cardShadow : null,
+            boxShadow: hovered
+                ? folioFloatingShadows(theme)
+                : folioCardShadows(theme),
           ),
-          child: BistreSpacing.xy(12, 10).pad(
+          child: BistreSpacing.xy(14, 12).pad(
             bistreRow(
               [
                 bistrePanel(
-                  theme.bgSurface,
-                  radius: BistreRadius.control,
-                  padding: const EdgeInsetsDirectional.all(6),
+                  theme.reducedEffects
+                      ? theme.bgSurface
+                      : BistreHsv.blendOver(
+                          theme.accentWax.withValues(
+                            alpha: hovered ? 0.16 : 0.09,
+                          ),
+                          theme.bgSurface,
+                        ),
+                  radius: const BorderRadius.all(Radius.circular(9)),
+                  padding: const EdgeInsetsDirectional.all(7),
                   child: icon.glyph(
-                    14,
-                    hovered ? theme.accentWax : theme.inkSecondary,
+                    15,
+                    hovered ? theme.accentWax : theme.accentBrass,
                   ),
                 ),
                 InkText.compact(
@@ -303,7 +368,7 @@ class _WelcomeStarterCard extends StatelessWidget {
                   fontWeight: FontWeight.w500,
                 ).exp,
               ],
-              spacing: 10,
+              spacing: 12,
               max: true,
             ),
           ),

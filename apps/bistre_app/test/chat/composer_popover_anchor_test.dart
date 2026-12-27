@@ -152,9 +152,6 @@ void main() {
     'phone tray Tools and ModelPicker popovers open >= 8px above composer sheet without covering input',
     (t) async {
       await openChatShell(t, _seededGateway(), (s) async {
-        await t.tap(find.bySemanticsLabel(s.t(L10nKey.composerToolsShow)));
-        await t.pumpAndSettle();
-
         final sheetRect = _composerSheetRect(t);
         final inputRect = t.getRect(find.byKey(const Key('composer_input')));
 
@@ -184,13 +181,6 @@ void main() {
           t,
           _seededGateway(),
           (s) async {
-            if (layout == ShellLayout.phone) {
-              await t.tap(
-                find.bySemanticsLabel(s.t(L10nKey.composerToolsShow)),
-              );
-              await t.pumpAndSettle();
-            }
-
             final headerBottom = t
                 .getRect(find.byType(ChatHeaderActions))
                 .bottom;

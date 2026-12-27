@@ -1,10 +1,15 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../../../bridge/bistre_engine.dart';
 import 'folio_controller.dart';
 import 'folio_controller_base.dart';
 
-/// Manages DAG sibling branch navigation, side-by-side branch comparison,
+/// Fixed 3-mode presentation enum for `BranchCompareCanvas`.
+enum BranchCompareViewMode { diffHighlight, sideBySide, stacked }
+
+/// Manages DAG sibling branch navigation, full-bleed branch comparison,
 /// and user-prompt jumping on the active thread.
 class BranchCompareController {
   BranchCompareController(this._folio);
@@ -37,6 +42,7 @@ class BranchCompareController {
     if (pager == null || pager.total <= 1) return;
     final clamped = index.clamp(0, pager.total - 1);
     _ts.selectedChildIndex[parentKey] = clamped;
+    _ts.compareBaseIndex[parentKey] = clamped;
     if (_ts.compareSiblingIndex[parentKey] == clamped) {
       _ts.compareSiblingIndex[parentKey] = clamped > 0 ? clamped - 1 : 1;
     }
@@ -52,7 +58,9 @@ class BranchCompareController {
     if (pager == null || pager.siblingIds.length <= 1) {
       return const <EngineNode>[];
     }
-    unawaited(_hydrateCompareSiblings(parentKey));
+    if (!_ts.compareHydrationError.containsKey(parentKey)) {
+      unawaited(_hydrateCompareSiblings(parentKey));
+    }
     final tid = _ts.activeThread?.id ?? '';
     return [
       for (final id in pager.siblingIds)
@@ -71,11 +79,33 @@ class BranchCompareController {
   int descendantCountFor(String rootNodeId) =>
       _ts.compareDescendantsById[rootNodeId] ?? 1;
 
+  String? compareHydrationErrorFor(String parentKey) =>
+      _ts.compareHydrationError[parentKey];
+
+  void retryCompareHydration(String parentKey) {
+    _ts.compareHydrationError.remove(parentKey);
+    _ts.compareSiblingsByParent.remove(parentKey);
+    _folio.notify(StoreMask.thread);
+    unawaited(_hydrateCompareSiblings(parentKey));
+  }
+
   Future<void> _hydrateCompareSiblings(String parentKey) async {
     final tid = _ts.activeThread?.id;
     if (tid == null) return;
-    final all = await _gw.listNodes(tid);
+    final List<EngineNode> all;
+    try {
+      all = await _gw.listNodes(tid);
+    } on Object catch (err) {
+      if (_ses.disposed || _ts.activeThread?.id != tid) return;
+      debugPrint(
+        'BranchCompareController._hydrateCompareSiblings failed: $err',
+      );
+      _ts.compareHydrationError[parentKey] = err.toString();
+      _folio.notify(StoreMask.thread);
+      return;
+    }
     if (_ses.disposed || _ts.activeThread?.id != tid) return;
+    _ts.compareHydrationError.remove(parentKey);
     final loaded = <String>{for (final n in all) n.id};
     final byParent = <String, List<EngineNode>>{};
     for (final n in all) {
@@ -122,8 +152,23 @@ class BranchCompareController {
   bool isComparingBranch(String parentKey) =>
       _ts.comparingBranchParents.contains(parentKey);
 
+  int? compareBaseIndexFor(String parentKey) => _ts.compareBaseIndex[parentKey];
+
   int? compareSiblingIndexFor(String parentKey) =>
       _ts.compareSiblingIndex[parentKey];
+
+  BranchCompareViewMode compareViewModeFor(String parentKey) =>
+      switch (_ts.compareViewMode[parentKey]) {
+        'sideBySide' => BranchCompareViewMode.sideBySide,
+        'stacked' => BranchCompareViewMode.stacked,
+        _ => BranchCompareViewMode.diffHighlight,
+      };
+
+  void setCompareViewMode(String parentKey, BranchCompareViewMode mode) {
+    if (compareViewModeFor(parentKey) == mode) return;
+    _ts.compareViewMode[parentKey] = mode.name;
+    _folio.notify(StoreMask.thread);
+  }
 
   void toggleBranchCompare(String parentKey) {
     final pager = _ts.branchPagerForParent(parentKey);
@@ -131,25 +176,72 @@ class BranchCompareController {
     final opened = !_ts.comparingBranchParents.remove(parentKey);
     if (!opened) {
       _ts.compareSiblingsByParent.remove(parentKey);
+      _ts.compareHydrationError.remove(parentKey);
       if (_ts.comparingBranchParents.isEmpty) {
         _ts.compareDescendantsById.clear();
       }
     } else {
       _ts.comparingBranchParents.add(parentKey);
+      _ts.compareHydrationError.remove(parentKey);
       unawaited(_hydrateCompareSiblings(parentKey));
     }
     _folio.notify(StoreMask.thread);
     if (opened) _requestCompareReveal(parentKey);
   }
 
-  void setCompareBranchIndex(String parentKey, int index) {
+  void setCompareBaseBranchIndex(String parentKey, int index) {
     final pager = _ts.branchPagerForParent(parentKey);
     if (pager == null || pager.total <= 1) return;
-    _ts.compareSiblingIndex[parentKey] = index.clamp(0, pager.total - 1);
+    final clamped = index.clamp(0, pager.total - 1);
+    final prevBase = _ts.compareBaseIndex[parentKey] ?? pager.index;
+    _ts.compareBaseIndex[parentKey] = clamped;
+    if (_ts.compareSiblingIndex[parentKey] == clamped) {
+      _ts.compareSiblingIndex[parentKey] = prevBase != clamped
+          ? prevBase
+          : (clamped > 0 ? clamped - 1 : 1);
+    }
     _ts.comparingBranchParents.add(parentKey);
     if (!_ts.compareSiblingsByParent.containsKey(parentKey)) {
       unawaited(_hydrateCompareSiblings(parentKey));
     }
+    _folio.notify(StoreMask.thread);
+  }
+
+  void setCompareBranchIndex(String parentKey, int index) {
+    final pager = _ts.branchPagerForParent(parentKey);
+    if (pager == null || pager.total <= 1) return;
+    final clamped = index.clamp(0, pager.total - 1);
+    final prevCompare = _ts.compareSiblingIndex[parentKey];
+    _ts.compareSiblingIndex[parentKey] = clamped;
+    final curBase = _ts.compareBaseIndex[parentKey] ?? pager.index;
+    if (curBase == clamped) {
+      _ts.compareBaseIndex[parentKey] =
+          prevCompare != null && prevCompare != clamped
+          ? prevCompare
+          : (clamped > 0 ? clamped - 1 : 1);
+    }
+    _ts.comparingBranchParents.add(parentKey);
+    if (!_ts.compareSiblingsByParent.containsKey(parentKey)) {
+      unawaited(_hydrateCompareSiblings(parentKey));
+    }
+    _folio.notify(StoreMask.thread);
+  }
+
+  void swapCompareBranches(String parentKey, {required int activeIndex}) {
+    final pager = _ts.branchPagerForParent(parentKey);
+    if (pager == null || pager.total <= 1) return;
+    final base = (_ts.compareBaseIndex[parentKey] ?? activeIndex).clamp(
+      0,
+      pager.total - 1,
+    );
+    final compared =
+        (_ts.compareSiblingIndex[parentKey] ?? (base > 0 ? base - 1 : 1)).clamp(
+          0,
+          pager.total - 1,
+        );
+    if (base == compared) return;
+    _ts.compareBaseIndex[parentKey] = compared;
+    _ts.compareSiblingIndex[parentKey] = base;
     _folio.notify(StoreMask.thread);
   }
 
@@ -210,14 +302,31 @@ mixin BranchCompareFacade on FolioControllerBase {
       branchCompareController.siblingNodesFor(parentKey);
   int descendantCountFor(String rootNodeId) =>
       branchCompareController.descendantCountFor(rootNodeId);
+  String? compareHydrationErrorFor(String parentKey) =>
+      branchCompareController.compareHydrationErrorFor(parentKey);
+  void retryCompareHydration(String parentKey) =>
+      branchCompareController.retryCompareHydration(parentKey);
   bool isComparingBranch(String parentKey) =>
       branchCompareController.isComparingBranch(parentKey);
+  int? compareBaseIndexFor(String parentKey) =>
+      branchCompareController.compareBaseIndexFor(parentKey);
   int? compareSiblingIndexFor(String parentKey) =>
       branchCompareController.compareSiblingIndexFor(parentKey);
+  BranchCompareViewMode compareViewModeFor(String parentKey) =>
+      branchCompareController.compareViewModeFor(parentKey);
+  void setCompareViewMode(String parentKey, BranchCompareViewMode mode) =>
+      branchCompareController.setCompareViewMode(parentKey, mode);
   void toggleBranchCompare(String parentKey) =>
       branchCompareController.toggleBranchCompare(parentKey);
+  void setCompareBaseBranchIndex(String parentKey, int index) =>
+      branchCompareController.setCompareBaseBranchIndex(parentKey, index);
   void setCompareBranchIndex(String parentKey, int index) =>
       branchCompareController.setCompareBranchIndex(parentKey, index);
+  void swapCompareBranches(String parentKey, {required int activeIndex}) =>
+      branchCompareController.swapCompareBranches(
+        parentKey,
+        activeIndex: activeIndex,
+      );
   void toggleLatestForkCompare() =>
       branchCompareController.toggleLatestForkCompare();
   void jumpToPreviousUserPrompt() =>

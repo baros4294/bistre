@@ -1,4 +1,3 @@
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/layout/formatters.dart' show bidiIsolateRtl;
@@ -124,15 +123,16 @@ int countCodeTailLines(String tail) {
   return newlines + 1;
 }
 
-/// Throttles code-card header line-count label formatting to ~8 Hz while streaming.
+/// Caches code-card header labels, keeping a stable language label while open
+/// and formatting the exact localized line count once the fence closes.
 final class CodeLangLabelCache {
   int _lines = -1;
   String _lang = '';
+  bool _isOpen = false;
   bool _isRtl = false;
   bool _isRtlLocale = false;
   BistreLocaleCatalog? _catalog;
   String _label = '';
-  Duration? _lastStamp;
 
   String resolve(
     BistreLocalizationController l10n, {
@@ -141,30 +141,26 @@ final class CodeLangLabelCache {
     required bool isOpen,
     bool isRtl = false,
   }) {
-    final now = SchedulerBinding.instance.currentFrameTimeStamp;
     final isRtlLocale = l10n.textDirection == TextDirection.rtl;
     final isolateLang = isRtl || isRtlLocale;
     final staleMeta =
         _lang != language ||
+        _isOpen != isOpen ||
         _isRtl != isRtl ||
         _isRtlLocale != isRtlLocale ||
         _catalog != l10n.currentCatalog ||
         _label.isEmpty;
-    final due =
-        !isOpen ||
-        _lastStamp == null ||
-        now < _lastStamp! ||
-        now - _lastStamp! >= const Duration(milliseconds: 120);
-    if (!staleMeta && (_lines == lineCount || !due)) return _label;
+    if (!staleMeta && (isOpen || _lines == lineCount)) return _label;
     _lines = lineCount;
     _lang = language;
+    _isOpen = isOpen;
     _isRtl = isRtl;
     _isRtlLocale = isRtlLocale;
     _catalog = l10n.currentCatalog;
-    _lastStamp = now;
     final langToken = language.isEmpty
         ? l10n.t(L10nKey.modeCode)
         : (isolateLang ? l10n.isolateLtr(language) : language);
+    if (isOpen) return _label = langToken;
     final header = l10n.t(L10nKey.chatCodeHeader, {
       'language': langToken,
       'count': lineCount,
@@ -182,19 +178,25 @@ final class CodeLangLabelCache {
 
 typedef _ChunkStyle = (BistreThemeData, bool, String, bool);
 
-/// Maintains completed immutable code chunks and the live tail widget for `FencedCodeCard`.
+/// Maintains completed immutable code chunks, frozen open-chunk lines, and the
+/// single active typing line for `FencedCodeCard`.
 final class CodeChunkController {
   final List<String> _completedTexts = [];
   final List<Widget> completedChunks = [];
+  final List<Widget> pendingLines = [];
+  final List<InlineSpan> _pendingLineSpans = [];
   final OpenTailHighlightCache _openTailCache = OpenTailHighlightCache();
 
   Object? _chunkStyleKey;
   LiveTextRope? _lastRope;
-  int _lastRopeBase = -1, _completeOffset = 0, lineCount = 1;
+  int _lastRopeBase = -1, _completeOffset = 0, _completeLineOffset = 0;
+  int _pendingLineCount = 0, lineCount = 1;
   int completedVersion = 0, resetVersion = 0, tailVersion = 0;
-  String _tailText = '';
+  int activeLineVersion = 0;
+  String _tailText = '', _activeLineText = '';
   bool _tailWasOpen = false;
   Widget? tailWidget;
+  Widget? activeLineWidget;
 
   bool _canResumeCompletePrefix(String buf, int base, int len) {
     if (completedChunks.isEmpty || len < _completeOffset) return false;
@@ -222,16 +224,23 @@ final class CodeChunkController {
   void reset() {
     _completedTexts.clear();
     completedChunks.clear();
+    pendingLines.clear();
+    _pendingLineSpans.clear();
     _lastRope = null;
     _lastRopeBase = -1;
     _completeOffset = 0;
+    _completeLineOffset = 0;
+    _pendingLineCount = 0;
     _tailText = '';
+    _activeLineText = '';
     _tailWasOpen = false;
     _openTailCache.reset();
     tailWidget = null;
+    activeLineWidget = null;
     completedVersion++;
     resetVersion++;
     tailVersion++;
+    activeLineVersion++;
   }
 
   void _ensureStyle(BistreThemeData theme, bool wrap, String language) {
@@ -316,6 +325,14 @@ final class CodeChunkController {
     if (completedChanged || appended) completedVersion++;
     final start = offset + consumed;
     _completeOffset = start;
+    _completeLineOffset = start;
+    _pendingLineCount = 0;
+    if (pendingLines.isNotEmpty) {
+      pendingLines.clear();
+      _pendingLineSpans.clear();
+      tailVersion++;
+    }
+    _clearActiveLine();
     final tail = start < len ? buf.substring(base + start, end) : '';
     _updateTail(tail, totalLines, style);
   }
@@ -331,13 +348,29 @@ final class CodeChunkController {
   }) {
     final len = end - base, style = (theme, wrap, language, isOpen);
     _ensureStyle(theme, wrap, language);
+    final hasState =
+        completedChunks.isNotEmpty ||
+        pendingLines.isNotEmpty ||
+        activeLineWidget != null ||
+        tailWidget != null;
     final prefixOk =
         rope.sameSource(_lastRope) &&
         _lastRopeBase == base &&
-        len >= _completeOffset;
-    if (completedChunks.isNotEmpty && !prefixOk) reset();
+        len >= _completeLineOffset;
+    if (hasState && !prefixOk) reset();
     _lastRope = rope;
     _lastRopeBase = base;
+    if (isOpen) {
+      final fresh = rope.sliceRange(base + _completeLineOffset, end);
+      _syncOpenSlice(fresh, style);
+      return;
+    }
+    if (pendingLines.isNotEmpty || activeLineWidget != null || _tailWasOpen) {
+      final fresh = rope.sliceRange(base + _completeLineOffset, end);
+      _closeFromOpenSlice(fresh, style);
+      return;
+    }
+    if (len <= _completeLineOffset && tailWidget != null) return;
     final fresh = rope.sliceRange(base + _completeOffset, end);
     final (localStart, totalLines, appended) = _appendCompletedChunks(
       fresh,
@@ -349,10 +382,184 @@ final class CodeChunkController {
     );
     if (appended) completedVersion++;
     _completeOffset += localStart;
+    _completeLineOffset = len;
     final tail = localStart < fresh.length
         ? (localStart == 0 ? fresh : fresh.substring(localStart))
         : '';
     _updateTail(tail, totalLines, style);
+  }
+
+  TextSpan _joinLineSpans(List<InlineSpan> lineSpans, BistreThemeData theme) {
+    if (lineSpans.length == 1) return lineSpans.first as TextSpan;
+    final nl = TextSpan(text: '\n', style: resolveCodeBaseStyle(theme));
+    final children = <InlineSpan>[];
+    for (var i = 0; i < lineSpans.length; i++) {
+      if (i > 0) children.add(nl);
+      children.add(lineSpans[i]);
+    }
+    return TextSpan(style: resolveCodeBaseStyle(theme), children: children);
+  }
+
+  TextSpan _highlightLineBatch(String text, _ChunkStyle style) {
+    final (theme, _, language, _) = style;
+    return text.isEmpty
+        ? TextSpan(text: '', style: resolveCodeBaseStyle(theme))
+        : highlightCodeSpans(
+            text,
+            theme,
+            language: language,
+            cacheResult: false,
+          );
+  }
+
+  void _compactPendingToCompleted(_ChunkStyle style) {
+    final (theme, wrap, _, _) = style;
+    completedChunks.add(
+      CodeChunkRichText(
+        span: _joinLineSpans(_pendingLineSpans, theme),
+        softWrap: wrap,
+      ),
+    );
+    _pendingLineSpans.clear();
+    pendingLines.clear();
+    _pendingLineCount = 0;
+  }
+
+  void _clearActiveLine() {
+    if (activeLineWidget != null || _activeLineText.isNotEmpty) {
+      _activeLineText = '';
+      activeLineWidget = null;
+      activeLineVersion++;
+    }
+  }
+
+  void _updateActiveLine(String activeLine, _ChunkStyle style) {
+    if (activeLine.isEmpty) {
+      _clearActiveLine();
+      return;
+    }
+    if (activeLine != _activeLineText || activeLineWidget == null) {
+      final (theme, wrap, _, _) = style;
+      _activeLineText = activeLine;
+      activeLineWidget = CodeChunkRichText(
+        span: TextSpan(text: activeLine, style: resolveCodeBaseStyle(theme)),
+        softWrap: wrap,
+      );
+      activeLineVersion++;
+    }
+  }
+
+  (int, bool, bool) _consumeNewlines(
+    String fresh,
+    _ChunkStyle style, {
+    required bool freezePendingWidgets,
+  }) {
+    final (_, wrap, _, _) = style;
+    var batchStart = 0;
+    var lastNlEnd = 0;
+    var batchLines = 0;
+    var completedChanged = false;
+    var pendingChanged = false;
+    for (var i = 0; i < fresh.length; i++) {
+      if (fresh.codeUnitAt(i) != 0x0A) continue;
+      batchLines++;
+      lastNlEnd = i + 1;
+      if (_pendingLineCount + batchLines == kCodeChunkLines) {
+        _pendingLineSpans.add(
+          _highlightLineBatch(fresh.substring(batchStart, i), style),
+        );
+        _compactPendingToCompleted(style);
+        _completeOffset = _completeLineOffset + lastNlEnd;
+        completedChanged = true;
+        pendingChanged = true;
+        batchStart = lastNlEnd;
+        batchLines = 0;
+      }
+    }
+    if (batchLines > 0) {
+      final span = _highlightLineBatch(
+        fresh.substring(batchStart, lastNlEnd - 1),
+        style,
+      );
+      _pendingLineSpans.add(span);
+      _pendingLineCount += batchLines;
+      if (freezePendingWidgets) {
+        pendingLines.add(CodeChunkRichText(span: span, softWrap: wrap));
+      }
+      pendingChanged = true;
+    }
+    _completeLineOffset += lastNlEnd;
+    return (lastNlEnd, completedChanged, pendingChanged);
+  }
+
+  void _syncOpenSlice(String fresh, _ChunkStyle style) {
+    final (lineStart, completedChanged, pendingChanged) = _consumeNewlines(
+      fresh,
+      style,
+      freezePendingWidgets: true,
+    );
+    if (completedChanged) completedVersion++;
+    if (pendingChanged || tailWidget != null) {
+      _tailText = '';
+      tailWidget = null;
+      tailVersion++;
+    }
+    _tailWasOpen = true;
+    final activeLine = lineStart < fresh.length
+        ? (lineStart == 0 ? fresh : fresh.substring(lineStart))
+        : '';
+    _updateActiveLine(activeLine, style);
+    final totalLines =
+        completedChunks.length * kCodeChunkLines +
+        _pendingLineCount +
+        countCodeTailLines(activeLine);
+    lineCount = totalLines > 0 ? totalLines : 1;
+  }
+
+  void _closeFromOpenSlice(String fresh, _ChunkStyle style) {
+    final (theme, wrap, language, _) = style;
+    final (lineStart, completedChanged, _) = _consumeNewlines(
+      fresh,
+      style,
+      freezePendingWidgets: false,
+    );
+    if (completedChanged) completedVersion++;
+    final rem = lineStart < fresh.length ? fresh.substring(lineStart) : '';
+    var remLines = _pendingLineCount;
+    if (_pendingLineSpans.isNotEmpty || rem.isNotEmpty) {
+      if (rem.isNotEmpty) {
+        _pendingLineSpans.add(
+          highlightCodeSpans(
+            rem,
+            theme,
+            language: language,
+            cacheResult: false,
+          ),
+        );
+        remLines += countCodeTailLines(rem);
+      }
+      tailWidget = CodeChunkRichText(
+        span: _joinLineSpans(_pendingLineSpans, theme),
+        softWrap: wrap,
+      );
+      _pendingLineSpans.clear();
+      pendingLines.clear();
+      _pendingLineCount = 0;
+      _tailText = '';
+      tailVersion++;
+    } else if (tailWidget != null || pendingLines.isNotEmpty) {
+      tailWidget = null;
+      pendingLines.clear();
+      _pendingLineSpans.clear();
+      _pendingLineCount = 0;
+      _tailText = '';
+      tailVersion++;
+    }
+    _tailWasOpen = false;
+    _completeLineOffset += rem.length;
+    _clearActiveLine();
+    final totalLines = completedChunks.length * kCodeChunkLines + remLines;
+    lineCount = totalLines > 0 ? totalLines : 1;
   }
 
   void _updateTail(String tail, int completedLines, _ChunkStyle style) {

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -11,9 +12,8 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shell/settings_rows.dart';
 
-/// Shared memory add/edit/pin/delete list used by Settings > Memory.
+/// Shared memory add/edit/pin/delete list used by Settings > Agent > Memory.
 class SharedMemoryList extends StatefulWidget {
   const SharedMemoryList({
     super.key,
@@ -23,9 +23,8 @@ class SharedMemoryList extends StatefulWidget {
     this.scopeId = 'default',
     required this.placeholder,
     required this.emptyMessage,
-    this.inputPadding = const EdgeInsetsDirectional.all(BistreSpacing.s16),
     this.rowPadding = const EdgeInsetsDirectional.symmetric(
-      horizontal: BistreSpacing.s16,
+      horizontal: BistreSpacing.s4,
       vertical: BistreSpacing.s12,
     ),
     this.withDividers = false,
@@ -35,7 +34,7 @@ class SharedMemoryList extends StatefulWidget {
   final FolioController controller;
   final List<EngineMemoryEntry> entries;
   final String scope, scopeId, placeholder, emptyMessage;
-  final EdgeInsetsGeometry inputPadding, rowPadding;
+  final EdgeInsetsGeometry rowPadding;
   final bool withDividers, divideInput;
 
   @override
@@ -43,30 +42,31 @@ class SharedMemoryList extends StatefulWidget {
 }
 
 class _SharedMemoryListState extends State<SharedMemoryList> {
-  final TextEditingController _addCtrl = TextEditingController();
   final TextEditingController _editCtrl = TextEditingController();
-  final FocusNode _addFocus = FocusNode();
+  final FocusNode _addBtnFocus = FocusNode();
   final FocusNode _editFocus = FocusNode();
   String? _editingId;
 
   @override
   void dispose() {
-    _addCtrl.dispose();
     _editCtrl.dispose();
-    _addFocus.dispose();
+    _addBtnFocus.dispose();
     _editFocus.dispose();
     super.dispose();
   }
 
-  Future<void> _add() async {
-    final text = _addCtrl.text.trim();
-    if (text.isEmpty) return;
-    _addCtrl.clear();
-    await widget.controller.memoryCronController.addMemoryEntry(
-      content: text,
-      scope: widget.scope,
-      scopeId: widget.scopeId,
+  Future<void> _openAddModal() async {
+    await pushBistreModal(
+      context,
+      (onClose) => _AddMemoryDialog(
+        controller: widget.controller,
+        scope: widget.scope,
+        scopeId: widget.scopeId,
+        placeholder: widget.placeholder,
+        onClose: onClose,
+      ),
     );
+    if (mounted) restoreFocusNextFrame(_addBtnFocus);
   }
 
   void _beginEdit(EngineMemoryEntry mem) {
@@ -84,19 +84,33 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     await widget.controller.memoryCronController.updateMemoryEntry(mem, next);
   }
 
-  Widget _buildCountHeader(BistreThemeData t, BistreLocalizationController l) =>
-      BistreSpacing.steb(
-        BistreSpacing.s16,
-        BistreSpacing.s12,
-        BistreSpacing.s16,
-        BistreSpacing.s4,
-      ).pad(
-        InkText.caption(
-          l.t(L10nKey.memorySavedCount, {'count': widget.entries.length}),
-          key: const Key('memory_saved_count'),
-          color: t.inkMuted,
-          fontWeight: FontWeight.w600,
-          tabularFigures: true,
+  Widget _buildHeader(BistreThemeData t, BistreLocalizationController l) =>
+      BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s12).pad(
+        bistreWrap(
+          [
+            EngravedButton(
+              key: const Key('memory_add_open_btn'),
+              focusNode: _addBtnFocus,
+              label: l.t(L10nKey.memoryAddAction),
+              primary: true,
+              compact: true,
+              icon: BistreUiIcon.plus,
+              iconColor: t.onAccentWax,
+              onPressed: () => unawaited(_openAddModal()),
+            ),
+            if (widget.entries.isNotEmpty)
+              InkText.caption(
+                l.t(L10nKey.memorySavedCount, {'count': widget.entries.length}),
+                key: const Key('memory_saved_count'),
+                color: t.inkMuted,
+                fontWeight: FontWeight.w600,
+                tabularFigures: true,
+              ),
+          ],
+          spacing: BistreSpacing.s12,
+          runSpacing: BistreSpacing.s8,
+          alignment: WrapAlignment.spaceBetween,
+          center: true,
         ),
       );
 
@@ -132,29 +146,15 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     return bistreColumn([
-      widget.inputPadding.pad(
-        SettingsInputActionBar(
-          controller: _addCtrl,
-          focusNode: _addFocus,
-          placeholder: widget.placeholder,
-          actionLabel: l.t(L10nKey.memoryAddAction),
-          primaryAction: true,
-          submitOnEnter: true,
-          responsive: true,
-          narrowMaxLines: 3,
-          onSubmit: () => unawaited(_add()),
-        ),
-      ),
-      if (widget.divideInput) const FolioDivider(),
+      _buildHeader(t, l),
+      if (widget.divideInput || widget.withDividers) const FolioDivider(),
       if (widget.entries.isEmpty)
         _buildEmptyState(t, l)
-      else ...[
-        _buildCountHeader(t, l),
+      else
         for (var i = 0; i < widget.entries.length; i++) ...[
           if (widget.withDividers && i > 0) const FolioDivider(),
           _buildRow(t, l, widget.entries[i]),
         ],
-      ],
     ]);
   }
 
@@ -275,5 +275,101 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
             color: pinnedTint,
             child: rowContent,
           );
+  }
+}
+
+class _AddMemoryDialog extends StatefulWidget {
+  const _AddMemoryDialog({
+    required this.controller,
+    required this.scope,
+    required this.scopeId,
+    required this.placeholder,
+    required this.onClose,
+  });
+
+  final FolioController controller;
+  final String scope, scopeId, placeholder;
+  final VoidCallback onClose;
+
+  @override
+  State<_AddMemoryDialog> createState() => _AddMemoryDialogState();
+}
+
+class _AddMemoryDialogState extends State<_AddMemoryDialog> {
+  final TextEditingController _ctrl = TextEditingController();
+  final FocusNode _focus = FocusNode();
+  bool _emptyError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    restoreFocusNextFrame(_focus);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final text = _ctrl.text.trim();
+    if (text.isEmpty) {
+      setState(() => _emptyError = true);
+      _focus.requestFocus();
+      return;
+    }
+    await widget.controller.memoryCronController.addMemoryEntry(
+      content: text,
+      scope: widget.scope,
+      scopeId: widget.scopeId,
+    );
+    if (mounted) widget.onClose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = BistreLocalizations.of(context);
+    return BistreModalDialog(
+      title: l.t(L10nKey.memoryAddAction),
+      icon: BistreUiIcon.memory,
+      closeLabel: l.t(L10nKey.threadCancel),
+      onClose: widget.onClose,
+      maxWidth: 480,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+      debugLabel: 'add_memory',
+      footer: bistreWrap(
+        [
+          EngravedButton(
+            label: l.t(L10nKey.threadCancel),
+            compact: true,
+            onPressed: widget.onClose,
+          ),
+          EngravedButton(
+            key: const Key('memory_add_submit_btn'),
+            label: l.t(L10nKey.memoryAddAction),
+            primary: true,
+            compact: true,
+            onPressed: () => unawaited(_submit()),
+          ),
+        ],
+        spacing: BistreSpacing.s8,
+        alignment: WrapAlignment.end,
+      ),
+      child: QuillInput(
+        key: const Key('memory_modal_input'),
+        controller: _ctrl,
+        focusNode: _focus,
+        placeholder: widget.placeholder,
+        semanticsLabel: l.t(L10nKey.memoryAddAction),
+        errorText: _emptyError ? widget.placeholder : null,
+        minLines: 2,
+        inset: true,
+        onChanged: (_) =>
+            _emptyError ? setState(() => _emptyError = false) : null,
+        onSubmitted: () => unawaited(_submit()),
+      ),
+    );
   }
 }

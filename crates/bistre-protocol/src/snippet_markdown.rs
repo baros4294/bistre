@@ -34,8 +34,16 @@ pub fn strip_markdown_snippet(raw: &str) -> String {
             }
             continue;
         }
-        if is_fence_line(indent_trimmed) || trimmed.is_empty() {
+        if is_fence_line(indent_trimmed)
+            || trimmed.is_empty()
+            || is_thematic_break(trimmed)
+            || is_table_delimiter_row(trimmed)
+        {
             writer.mark_para_break();
+            continue;
+        }
+        if is_table_row(trimmed) {
+            strip_table_row(trimmed, &mut writer);
             continue;
         }
         let body = strip_line_block_markers(indent_trimmed);
@@ -109,6 +117,21 @@ impl SnippetWriter {
         }
     }
 
+    fn push_cell_separator(&mut self) {
+        if self.out.is_empty() || self.para_break {
+            return;
+        }
+        let has_punct = self
+            .out
+            .chars()
+            .next_back()
+            .is_some_and(|c| matches!(c, '.' | '!' | '?' | ':' | ';' | ','));
+        if !has_punct {
+            self.out.push(',');
+        }
+        self.space_pending = true;
+    }
+
     fn finish(self) -> String {
         self.out
     }
@@ -125,6 +148,121 @@ fn trim_up_to_3_indent(line: &str) -> &str {
 
 fn is_fence_line(trimmed: &str) -> bool {
     trimmed.starts_with("```") || trimmed.starts_with("~~~")
+}
+
+fn is_thematic_break(trimmed: &str) -> bool {
+    let mut marker: Option<u8> = None;
+    let mut count = 0_usize;
+    for &b in trimmed.as_bytes() {
+        match b {
+            b' ' | b'\t' => {}
+            b'-' | b'*' | b'_' if marker.is_none_or(|m| m == b) => {
+                marker = Some(b);
+                count += 1;
+            }
+            _ => return false,
+        }
+    }
+    count >= 3
+}
+
+fn is_table_delimiter_row(trimmed: &str) -> bool {
+    if !trimmed.contains('|') || !trimmed.contains('-') {
+        return false;
+    }
+    let mut has_cell = false;
+    for cell in trimmed.split('|') {
+        let c = cell.trim();
+        if c.is_empty() {
+            continue;
+        }
+        let inner = c.strip_prefix(':').unwrap_or(c);
+        let inner = inner.strip_suffix(':').unwrap_or(inner);
+        if inner.is_empty() || !inner.bytes().all(|b| b == b'-') {
+            return false;
+        }
+        has_cell = true;
+    }
+    has_cell
+}
+
+fn is_table_row(trimmed: &str) -> bool {
+    if !trimmed.contains('|') {
+        return false;
+    }
+    if (trimmed.starts_with('|') && trimmed.ends_with('|') && trimmed.len() >= 2)
+        || (trimmed.starts_with('|') && trimmed.get(1..).is_some_and(|r| r.contains('|')))
+    {
+        return true;
+    }
+    let bytes = trimmed.as_bytes();
+    let mut in_code = false;
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        if b == b'\\' && !in_code {
+            i += 2;
+            continue;
+        }
+        if b == b'`' {
+            in_code = !in_code;
+        } else if b == b'|'
+            && !in_code
+            && i > 0
+            && matches!(bytes.get(i - 1), Some(b' ' | b'\t'))
+            && matches!(bytes.get(i + 1), Some(b' ' | b'\t'))
+        {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn strip_table_row(trimmed: &str, writer: &mut SnippetWriter) {
+    let bytes = trimmed.as_bytes();
+    let mut in_code = false;
+    let mut cell_start = 0;
+    let mut emitted_any = false;
+    let mut i = 0;
+    while i <= bytes.len() {
+        let at_end = i == bytes.len();
+        let is_sep = !at_end && !in_code && bytes.get(i) == Some(&b'|');
+        if !at_end && !in_code && bytes.get(i) == Some(&b'\\') {
+            i += 2;
+            continue;
+        }
+        if !at_end && bytes.get(i) == Some(&b'`') {
+            in_code = !in_code;
+            i += 1;
+            continue;
+        }
+        if at_end || is_sep {
+            let cell = trimmed.get(cell_start..i).unwrap_or("").trim();
+            if !cell.is_empty() {
+                if emitted_any {
+                    writer.push_cell_separator();
+                } else {
+                    writer.mark_para_break();
+                }
+                strip_table_cell(cell, writer);
+                emitted_any = true;
+            }
+            cell_start = i + 1;
+        }
+        i += 1;
+    }
+    if emitted_any {
+        writer.mark_para_break();
+    }
+}
+
+fn strip_table_cell(cell: &str, writer: &mut SnippetWriter) {
+    if !cell.contains("\\|") {
+        strip_inline_markdown(cell, 0, writer);
+        return;
+    }
+    let unescaped = cell.replace("\\|", "|");
+    strip_inline_markdown(&unescaped, 0, writer);
 }
 
 fn strip_line_block_markers(s: &str) -> &str {

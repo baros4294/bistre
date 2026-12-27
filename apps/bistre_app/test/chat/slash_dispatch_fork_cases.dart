@@ -44,7 +44,7 @@ void registerSlashDispatchAndForkTests() {
 
         final srcThread = s.controller.activeThread!.id;
         await tapSend('/compare');
-        expect(find.byType(InlineBranchCompareCard), findsNothing);
+        expect(find.byType(BranchCompareCanvas), findsNothing);
         expect(gw.callsTo('sendAndStreamReply'), isEmpty);
 
         await tapSend('/rewind');
@@ -146,11 +146,11 @@ void registerSlashDispatchAndForkTests() {
         await t.tap(sendBtn);
         await pumpFrames(t, 4);
 
-        expect(find.byType(InlineBranchCompareCard), findsOneWidget);
+        expect(find.byType(BranchCompareCanvas), findsOneWidget);
         expect(s.controller.isComparingBranch(u.id), isTrue);
         expect(
           find.descendant(
-            of: find.byType(InlineBranchCompareCard),
+            of: find.byType(BranchCompareCanvas),
             matching: find.textContaining('Branch one uses passive'),
           ),
           findsOneWidget,
@@ -162,18 +162,18 @@ void registerSlashDispatchAndForkTests() {
 
         await t.tap(
           find.descendant(
-            of: find.byType(InlineBranchCompareCard),
+            of: find.byType(BranchCompareCanvas),
             matching: iconButtonByLabel(s.t(L10nKey.chatBranchCompareClose)),
           ),
         );
         await pumpFrames(t, 2);
-        expect(find.byType(InlineBranchCompareCard), findsNothing);
+        expect(find.byType(BranchCompareCanvas), findsNothing);
       });
     },
   );
 
   testWidgets(
-    'InlineBranchCompareCard stacks cleanly on 320dp phone and 200% RTL without overflow',
+    'BranchCompareCanvas stacks cleanly on 320dp phone and 200% RTL without overflow',
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final th = gw.seedThread(title: 'Responsive Fork', updatedAtMs: 2000);
@@ -205,7 +205,7 @@ void registerSlashDispatchAndForkTests() {
       await pumpThemed(
         t,
         SingleChildScrollView(
-          child: InlineBranchCompareCard(
+          child: BranchCompareCanvas(
             controller: ctrl,
             parentKey: u.id,
             activeIndex: 1,
@@ -218,7 +218,7 @@ void registerSlashDispatchAndForkTests() {
         textScale: 2.0,
         settle: true,
       );
-      expect(find.byType(InlineBranchCompareCard), findsOneWidget);
+      expect(find.byType(BranchCompareCanvas), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );
@@ -442,7 +442,7 @@ void registerSlashDispatchAndForkTests() {
         expect(isNavRailVisible(t), isFalse);
 
         // Scroll reveals the rail; focusing pauses the 5 s cooldown until blur.
-        await t.drag(find.byType(CustomScrollView), const Offset(0, 240));
+        await t.drag(find.bySubtype<CustomScrollView>(), const Offset(0, 240));
         await t.pump();
         await ms(250);
         expect(isNavRailVisible(t), isTrue);

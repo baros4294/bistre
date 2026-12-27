@@ -979,3 +979,285 @@ fn persist_branch_fold_stale_expected_head_rolls_back() -> TestResult {
     );
     Ok(())
 }
+
+fn assert_foreign_keys_clean(storage: &StorageHandle) -> TestResult {
+    let conn = storage.open_reader()?;
+    let violations: Vec<String> = query_all(&conn, "PRAGMA foreign_key_check", [], |row| {
+        Ok(format!(
+            "{}:{}->{}:{}",
+            row.get::<_, String>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, i64>(3)?
+        ))
+    })?;
+    assert!(
+        violations.is_empty(),
+        "unexpected foreign key violations: {violations:?}"
+    );
+    Ok(())
+}
+
+struct CollisionSideSeed {
+    att_id: String,
+    todo_id: String,
+}
+
+fn seed_collision_node_side_tables(
+    storage: &StorageHandle,
+    thread_id: &str,
+    node_hex: &str,
+    tag: &str,
+) -> Result<CollisionSideSeed, Box<dyn std::error::Error>> {
+    let att_id = super::seed_attachment_row(
+        storage,
+        thread_id,
+        Some(node_hex),
+        &format!("sha-{tag}"),
+        &format!("blobs/{tag}.txt"),
+        tag,
+    )?;
+    let todo = storage.create_todo(crate::CreateTodoInput {
+        thread_id: thread_id.to_owned(),
+        title: format!("todo-{tag}"),
+        created_at_node_id: Some(node_hex.to_owned()),
+        completed_at_node_id: Some(node_hex.to_owned()),
+        ..crate::CreateTodoInput::default()
+    })?;
+    storage.save_workspace_checkpoint(
+        thread_id.to_owned(),
+        None,
+        Some(node_hex.to_owned()),
+        format!("src/{tag}.rs"),
+        format!("b0-{tag}"),
+        format!("b1-{tag}"),
+        tag.as_bytes().to_vec(),
+    )?;
+    Ok(CollisionSideSeed {
+        att_id,
+        todo_id: todo.id,
+    })
+}
+
+fn set_thread_active_head(storage: &StorageHandle, thread_id: &str, head: &str) -> TestResult {
+    storage.write_exec(
+        "UPDATE threads SET active_head_node_id = ?1 WHERE id = ?2",
+        [head.to_owned(), thread_id.to_owned()],
+    )?;
+    Ok(())
+}
+
+#[test]
+fn delete_node_single_hop_collision_preserves_child_and_side_tables() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("dag_collide_1hop.sqlite"))?;
+    let thread = storage.create_thread(None, "Collide1", ThreadMode::Act, None, None)?;
+    let a = DagNode::new(
+        thread.id.clone(),
+        vec![],
+        msg_payload(NodeRole::User, "duplicate alpha"),
+        1000,
+    )?;
+    let b = DagNode::new(
+        thread.id.clone(),
+        vec![a.id],
+        msg_payload(NodeRole::User, "duplicate alpha"),
+        2000,
+    )?;
+    storage.put_dag_node(a.clone())?;
+    storage.put_dag_node(b.clone())?;
+    let (a_hex, b_hex) = (a.id.to_hex(), b.id.to_hex());
+    storage.set_dag_ref(thread.id.clone(), "main".to_owned(), b.id)?;
+    set_thread_active_head(&storage, &thread.id, b_hex.as_str())?;
+
+    let side_a = seed_collision_node_side_tables(&storage, &thread.id, a_hex.as_str(), "a")?;
+    let side_b = seed_collision_node_side_tables(&storage, &thread.id, b_hex.as_str(), "b")?;
+    storage.set_kv_meta(
+        format!("thread_pinned_nodes:{}", thread.id),
+        serde_json::json!([a_hex.as_str(), b_hex.as_str()]).to_string(),
+    )?;
+    storage.set_kv_meta(
+        format!("thread_context_start:{}", thread.id),
+        b_hex.as_str().to_owned(),
+    )?;
+
+    storage.delete_node(thread.id.clone(), a_hex.as_str().to_owned())?;
+    assert_foreign_keys_clean(&storage)?;
+
+    let nodes = storage.list_dag_nodes(&thread.id, None)?;
+    assert_eq!(nodes.len(), 1);
+    let survivor = nodes.first().ok_or("expected surviving node")?;
+    assert_eq!(survivor.id, a.id);
+    assert_eq!(survivor.created_at_ms, 2000);
+    assert_eq!(survivor.parents, Vec::new());
+    assert_eq!(
+        storage
+            .get_dag_ref(&thread.id, "main")?
+            .map(|r| r.head_node_id),
+        Some(a.id)
+    );
+    assert_eq!(
+        storage
+            .get_thread(&thread.id)?
+            .and_then(|t| t.active_head_node_id)
+            .as_deref(),
+        Some(a_hex.as_str())
+    );
+
+    let atts = super::list_attachment_nodes(&storage, &thread.id)?;
+    assert_eq!(atts, vec![(side_b.att_id, Some(a_hex.as_str().to_owned()))]);
+    let cps = storage.list_checkpoints_metadata(&thread.id, 10)?;
+    assert_eq!(cps.len(), 1);
+    let cp = cps.first().ok_or("expected surviving checkpoint")?;
+    assert_eq!(cp.file_path, "src/b.rs");
+    assert_eq!(cp.node_id.as_deref(), Some(a_hex.as_str()));
+    let todos = storage.list_todos(&thread.id)?;
+    let todo_a = todos
+        .iter()
+        .find(|t| t.id == side_a.todo_id)
+        .ok_or("todo a")?;
+    let todo_b = todos
+        .iter()
+        .find(|t| t.id == side_b.todo_id)
+        .ok_or("todo b")?;
+    assert_eq!(todo_a.created_at_node_id, None);
+    assert_eq!(todo_b.created_at_node_id.as_deref(), Some(a_hex.as_str()));
+    assert_eq!(
+        storage
+            .get_kv_meta(&format!("thread_context_start:{}", thread.id))?
+            .as_deref(),
+        Some(a_hex.as_str())
+    );
+    assert_eq!(
+        storage
+            .search_nodes("duplicate alpha", Some(&thread.id), 10)?
+            .len(),
+        1,
+        "FTS must index surviving node cleanly"
+    );
+    Ok(())
+}
+
+#[test]
+fn delete_node_multi_hop_collision_preserves_chain_and_fts() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("dag_collide_2hop.sqlite"))?;
+    let thread = storage.create_thread(None, "Collide2", ThreadMode::Act, None, None)?;
+    let a = DagNode::new(
+        thread.id.clone(),
+        vec![],
+        msg_payload(NodeRole::User, "chain echo"),
+        1000,
+    )?;
+    let b = DagNode::new(
+        thread.id.clone(),
+        vec![a.id],
+        msg_payload(NodeRole::User, "chain echo"),
+        2000,
+    )?;
+    let c = DagNode::new(
+        thread.id.clone(),
+        vec![b.id],
+        msg_payload(NodeRole::User, "chain echo"),
+        3000,
+    )?;
+    storage.put_dag_node(a.clone())?;
+    storage.put_dag_node(b.clone())?;
+    storage.put_dag_node(c.clone())?;
+    let (a_hex, b_hex, c_hex) = (a.id.to_hex(), b.id.to_hex(), c.id.to_hex());
+    storage.set_dag_ref(thread.id.clone(), "main".to_owned(), c.id)?;
+    storage.set_dag_ref(thread.id.clone(), "mid".to_owned(), b.id)?;
+    set_thread_active_head(&storage, &thread.id, c_hex.as_str())?;
+
+    let side_a = seed_collision_node_side_tables(&storage, &thread.id, a_hex.as_str(), "a")?;
+    let side_b = seed_collision_node_side_tables(&storage, &thread.id, b_hex.as_str(), "b")?;
+    let side_c = seed_collision_node_side_tables(&storage, &thread.id, c_hex.as_str(), "c")?;
+    storage.set_kv_meta(
+        format!("thread_pinned_nodes:{}", thread.id),
+        serde_json::json!([a_hex.as_str(), b_hex.as_str(), c_hex.as_str()]).to_string(),
+    )?;
+
+    storage.delete_node(thread.id.clone(), a_hex.as_str().to_owned())?;
+    assert_foreign_keys_clean(&storage)?;
+
+    let nodes = storage.list_dag_nodes(&thread.id, None)?;
+    assert_eq!(nodes.len(), 2);
+    let n0 = nodes.first().ok_or("expected first surviving node")?;
+    let n1 = nodes.get(1).ok_or("expected second surviving node")?;
+    assert_eq!(n0.id, a.id);
+    assert_eq!(n0.created_at_ms, 2000);
+    assert_eq!(n1.id, b.id);
+    assert_eq!(n1.created_at_ms, 3000);
+    assert_eq!(n1.parents, vec![a.id]);
+    assert_eq!(
+        storage
+            .get_dag_ref(&thread.id, "main")?
+            .map(|r| r.head_node_id),
+        Some(b.id)
+    );
+    assert_eq!(
+        storage
+            .get_dag_ref(&thread.id, "mid")?
+            .map(|r| r.head_node_id),
+        Some(a.id)
+    );
+    assert_eq!(
+        storage
+            .get_thread(&thread.id)?
+            .and_then(|t| t.active_head_node_id)
+            .as_deref(),
+        Some(b_hex.as_str())
+    );
+
+    let mut atts = super::list_attachment_nodes(&storage, &thread.id)?;
+    atts.sort();
+    let mut expected_atts = vec![
+        (side_b.att_id, Some(a_hex.as_str().to_owned())),
+        (side_c.att_id, Some(b_hex.as_str().to_owned())),
+    ];
+    expected_atts.sort();
+    assert_eq!(atts, expected_atts);
+    let mut cps: Vec<(String, Option<String>)> = storage
+        .list_checkpoints_metadata(&thread.id, 10)?
+        .into_iter()
+        .map(|c| (c.file_path, c.node_id))
+        .collect();
+    cps.sort();
+    assert_eq!(
+        cps,
+        vec![
+            ("src/b.rs".to_owned(), Some(a_hex.as_str().to_owned())),
+            ("src/c.rs".to_owned(), Some(b_hex.as_str().to_owned())),
+        ]
+    );
+    let todos = storage.list_todos(&thread.id)?;
+    let find_todo = |id: &str| todos.iter().find(|t| t.id == id);
+    assert_eq!(
+        find_todo(&side_a.todo_id).and_then(|t| t.created_at_node_id.as_deref()),
+        None
+    );
+    assert_eq!(
+        find_todo(&side_b.todo_id).and_then(|t| t.created_at_node_id.as_deref()),
+        Some(a_hex.as_str())
+    );
+    assert_eq!(
+        find_todo(&side_c.todo_id).and_then(|t| t.created_at_node_id.as_deref()),
+        Some(b_hex.as_str())
+    );
+    let pinned: Vec<String> = storage
+        .list_pinned_nodes(&thread.id)?
+        .into_iter()
+        .map(|n| n.id)
+        .collect();
+    assert_eq!(
+        pinned,
+        vec![a_hex.as_str().to_owned(), b_hex.as_str().to_owned()]
+    );
+    assert_eq!(
+        storage
+            .search_nodes("chain echo", Some(&thread.id), 10)?
+            .len(),
+        2
+    );
+    Ok(())
+}

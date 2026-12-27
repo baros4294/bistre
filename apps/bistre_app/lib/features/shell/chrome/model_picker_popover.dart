@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/layout/fuzzy_search.dart';
-import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -159,21 +158,23 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     String placeholder,
     bool Function((String, String)) isSelected,
     ValueChanged<(String, String)> onSelected,
-  ) => DisclosureReveal(
-    open: _openFilterMenu == menuId && enabled,
-    child: BistreSpacing.only(t: 6).pad(
-      VerticalFuzzyPicker<(String, String)>(
-        searchFieldKey: ValueKey('model_picker_${menuId}_search'),
-        items: items,
-        maxHeight: 100,
-        searchPlaceholder: placeholder,
-        labelOf: (item) => item.$2,
-        searchFieldsOf: (item) => <String>[item.$2],
-        isSelected: isSelected,
-        onSelected: onSelected,
+  ) {
+    if (_openFilterMenu != menuId || !enabled) return const SizedBox.shrink();
+    return SingleChildScrollView(
+      child: BistreSpacing.only(t: 6).pad(
+        VerticalFuzzyPicker<(String, String)>(
+          searchFieldKey: ValueKey('model_picker_${menuId}_search'),
+          items: items,
+          maxHeight: 100,
+          searchPlaceholder: placeholder,
+          labelOf: (item) => item.$2,
+          searchFieldsOf: (item) => <String>[item.$2],
+          isSelected: isSelected,
+          onSelected: onSelected,
+        ),
       ),
-    ),
-  );
+    ).flexible;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -369,58 +370,61 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         ),
         const SizedBox(height: BistreSpacing.s8),
       ],
-      if (listItems.isEmpty)
-        BistreLiveStatus.text(
-          query.isEmpty
-              ? tr(L10nKey.providerStatusNotConnected)
-              : tr(L10nKey.chatModelNoMatches, {'query': query}),
-          role: InkTextRole.bodyCompact,
-          color: theme.inkMuted,
-          padding: BistreSpacing.xy(0, BistreSpacing.s12),
-          debounce: BistreLiveStatus.defaultDebounce,
-        )
-      else
-        ScrollEdgeFade(
-          fadeColor: theme.bgElevated,
-          child: ListView.separated(
-            shrinkWrap: listItems.length <= 6,
-            padding: EdgeInsetsDirectional.zero,
-            itemCount: listItems.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 4),
-            itemBuilder: (_, i) => switch (listItems[i]) {
-              ModelPickerSectionItem(:final title, :final sectionKey) =>
-                buildModelPickerSectionHeader(
-                  theme,
-                  title,
-                  key: ValueKey('model_picker_section_$sectionKey'),
-                ),
-              ModelPickerOptionItem(:final option) => buildModelPickerOptionRow(
-                theme,
-                l10n,
-                provider: option.provider,
-                modelId: option.modelId,
-                selected: isActive(option),
-                showProviderBadge: providerNames.length > 1,
-                storesReplies:
-                    providerMayStoreReplies(option.provider) &&
-                    option.provider.useServerStateCache,
-                catalog: option.catalog,
-                isFavorite: ctrl.catalog.isFavoriteModel(
-                  option.provider.id,
-                  option.modelId,
-                ),
-                onToggleFavorite: () => unawaited(
-                  ctrl.modelCatalogController.toggleFavoriteModel(
-                    option.provider.id,
-                    option.modelId,
+      if (_openFilterMenu.isEmpty) ...[
+        if (listItems.isEmpty)
+          BistreLiveStatus.text(
+            query.isEmpty
+                ? tr(L10nKey.providerStatusNotConnected)
+                : tr(L10nKey.chatModelNoMatches, {'query': query}),
+            role: InkTextRole.bodyCompact,
+            color: theme.inkMuted,
+            padding: BistreSpacing.xy(0, BistreSpacing.s12),
+            debounce: BistreLiveStatus.defaultDebounce,
+          )
+        else
+          ScrollEdgeFade(
+            fadeColor: theme.bgElevated,
+            child: ListView.separated(
+              shrinkWrap: listItems.length <= 6,
+              padding: EdgeInsetsDirectional.zero,
+              itemCount: listItems.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 4),
+              itemBuilder: (_, i) => switch (listItems[i]) {
+                ModelPickerSectionItem(:final title, :final sectionKey) =>
+                  buildModelPickerSectionHeader(
+                    theme,
+                    title,
+                    key: ValueKey('model_picker_section_$sectionKey'),
                   ),
-                ),
-                onSelect: () => _selectOption(option),
-              ),
-            },
-          ),
-        ).constrain(maxHeight: 280).flexible,
-      const SizedBox(height: BistreSpacing.s8),
+                ModelPickerOptionItem(:final option) =>
+                  buildModelPickerOptionRow(
+                    theme,
+                    l10n,
+                    provider: option.provider,
+                    modelId: option.modelId,
+                    selected: isActive(option),
+                    showProviderBadge: providerNames.length > 1,
+                    storesReplies:
+                        providerMayStoreReplies(option.provider) &&
+                        option.provider.useServerStateCache,
+                    catalog: option.catalog,
+                    isFavorite: ctrl.catalog.isFavoriteModel(
+                      option.provider.id,
+                      option.modelId,
+                    ),
+                    onToggleFavorite: () => unawaited(
+                      ctrl.modelCatalogController.toggleFavoriteModel(
+                        option.provider.id,
+                        option.modelId,
+                      ),
+                    ),
+                    onSelect: () => _selectOption(option),
+                  ),
+              },
+            ),
+          ).constrain(maxHeight: 280).flexible,
+        const SizedBox(height: BistreSpacing.s8),
+      ],
       if (_openFilterMenu.isEmpty &&
           widget.onModelSelected == null &&
           (ctrl.catalog.modelInfo == null ||

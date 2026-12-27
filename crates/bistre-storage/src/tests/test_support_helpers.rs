@@ -1,13 +1,25 @@
 //! Cross-crate test-support fixtures and seeders gated behind `cfg(feature = "test-support")`.
 
 use std::path::Path;
+use std::sync::mpsc;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
 use rusqlite::params;
 use uuid::Uuid;
 
 use crate::thread_repo::exec_cached;
-use crate::{CURRENT_SCHEMA_VERSION, StorageHandle, now_unix_ms};
+use crate::{CURRENT_SCHEMA_VERSION, StorageHandle, WriterLifecycle, WriterMessage, now_unix_ms};
+
+/// Test-only snapshot of the lazy SQLite writer lifecycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriterLifecycleState {
+    /// No writer thread has been spawned yet.
+    Pending { conn_open: bool },
+    /// Writer thread is running; `deferred_open` is `true` when the idle connection was closed.
+    Running { deferred_open: bool },
+    /// Writer has shut down.
+    Stopped,
+}
 
 /// Builds a genuine historical SQLite database at `target_version` (`1..CURRENT_SCHEMA_VERSION`).
 ///
@@ -83,5 +95,33 @@ impl StorageHandle {
             wait_release();
             Ok(())
         })
+    }
+
+    /// Returns the current lazy writer lifecycle state for regression and memory-reclaim tests.
+    #[must_use]
+    pub fn writer_lifecycle_state(&self) -> WriterLifecycleState {
+        let running_tx = {
+            let guard = lock_or_recover(&self.writer, "writer");
+            match &*guard {
+                WriterLifecycle::Pending { conn, .. } => {
+                    return WriterLifecycleState::Pending {
+                        conn_open: conn.is_some(),
+                    };
+                }
+                WriterLifecycle::Running { tx, .. } => tx.clone(),
+                WriterLifecycle::Stopped => return WriterLifecycleState::Stopped,
+            }
+        };
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        if running_tx
+            .send(WriterMessage::InspectDeferredOpen { reply: reply_tx })
+            .is_err()
+        {
+            return WriterLifecycleState::Stopped;
+        }
+        match reply_rx.recv() {
+            Ok(deferred_open) => WriterLifecycleState::Running { deferred_open },
+            Err(_) => WriterLifecycleState::Stopped,
+        }
     }
 }

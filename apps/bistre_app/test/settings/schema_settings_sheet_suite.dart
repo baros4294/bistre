@@ -4,8 +4,12 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_color_picker.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_slash_commands.dart';
+import 'package:bistre_app/features/settings/agent/shared_memory_section.dart';
+import 'package:bistre_app/features/settings/agent/shared_schedule_section.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_theme_customizer.dart';
 import 'package:bistre_app/features/settings/shell/schema_settings_sheet.dart';
@@ -714,6 +718,10 @@ void main() {
         await gw.shutdown();
       });
       await ctrl.lifecycleController.bootstrap('/tmp/bistre_color_drag');
+      await ctrl.applySettingMutation(
+        const EngineSettingMutation.textValue('accent_preset', 'custom'),
+        quiet: true,
+      );
 
       await pumpFresh(
         tester,
@@ -1066,6 +1074,165 @@ void main() {
       await tester.pumpAndSettle();
       expect(selected, 'opt-137');
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Slider unit_keys resolve without placeholders across EN, VI, AR and render clean px suffixes',
+    (tester) async {
+      final gw = RecordingStubGateway();
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_slider_units');
+      final l10n = loadShellCatalogs();
+
+      for (final locale in const <String>['en', 'vi', 'ar']) {
+        l10n.setLocale(locale);
+        for (final sec in ctrl.settingsProjection.sections) {
+          for (final row in sec.rows) {
+            final unitKey = row.control.unitKey;
+            if (row.control.kind != 'slider' || unitKey == null) continue;
+            final key = L10nKey.tryFromKey(unitKey);
+            expect(key, isNotNull);
+            final resolved = l10n.t(key!);
+            expect(resolved.contains('{') || resolved.contains('}'), isFalse);
+          }
+        }
+      }
+      l10n.setLocale('en');
+
+      final sem = tester.ensureSemantics();
+      try {
+        await pumpFresh(
+          tester,
+          AppearanceSettingsView(controller: ctrl),
+          size: const Size(1280, 960),
+          settle: true,
+        );
+        expect(find.textContaining('{px}'), findsNothing);
+        expect(find.text('px'), findsAtLeastNWidgets(2));
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is BistreSlider &&
+                (w.valueLabel == '14 px' || w.valueLabel == '760 px'),
+          ),
+          findsNWidgets(2),
+        );
+      } finally {
+        sem.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'Trust daily limit and Appearance accent collapse custom inputs until Custom is selected',
+    (tester) async {
+      await withShell(tester, (s) async {
+        final c = s.controller;
+        await openSettingsTab(tester, c, SettingsTab.trust);
+        expect(
+          find.byKey(const ValueKey('budget_quick_cap_dropdown')),
+          findsOneWidget,
+        );
+        expect(find.text(s.t(L10nKey.settingsBudgetApplyAmount)), findsNothing);
+        await tester.tap(
+          find.byKey(const ValueKey('budget_quick_cap_dropdown')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('bistre_dropdown_menu')),
+            matching: find.text(s.t(L10nKey.settingsBudgetCustomAmount)),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text(s.t(L10nKey.settingsBudgetApplyAmount)),
+          findsOneWidget,
+        );
+
+        await openSettingsTab(tester, c, SettingsTab.appearance);
+        expect(
+          find.byKey(const ValueKey('appearance_accent_dropdown')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('appearance_accent_picker_toggle')),
+          findsNothing,
+        );
+        await c.applySettingMutation(
+          const EngineSettingMutation.textValue('accent_preset', 'custom'),
+          quiet: true,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('appearance_accent_picker_toggle')),
+          findsOneWidget,
+        );
+      });
+    },
+  );
+
+  testWidgets(
+    'MCP, Schedules, and Memory open cleanly without inline forms and restore focus on Escape',
+    (tester) async {
+      await withShell(tester, (s) async {
+        final c = s.controller;
+        await openSettingsTab(tester, c, SettingsTab.agent, sectionKey: 'mcp');
+        expect(find.byKey(const Key('mcp_add_submit_btn')), findsNothing);
+        final mcpBtn = find.byKey(const Key('mcp_add_open_btn'));
+        await tester.tap(mcpBtn);
+        await tester.pumpAndSettle();
+        expect(find.byType(BistreModalDialog), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(BistreModalDialog), findsNothing);
+        expect(tester.widget<EngravedButton>(mcpBtn).focusNode?.hasFocus, true);
+
+        await openSettingsTab(
+          tester,
+          c,
+          SettingsTab.agent,
+          sectionKey: 'schedules',
+        );
+        expect(find.byType(SharedScheduleList), findsOneWidget);
+        expect(find.byKey(const Key('schedule_add_btn')), findsNothing);
+        final schBtn = find.byKey(const Key('schedule_add_open_btn'));
+        await tester.tap(schBtn);
+        await tester.pumpAndSettle();
+        expect(find.byType(BistreModalDialog), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(tester.widget<EngravedButton>(schBtn).focusNode?.hasFocus, true);
+
+        await openSettingsTab(
+          tester,
+          c,
+          SettingsTab.agent,
+          sectionKey: 'memory',
+        );
+        expect(find.byType(SharedMemoryList), findsOneWidget);
+        expect(find.byKey(const Key('memory_modal_input')), findsNothing);
+        final memBtn = find.byKey(const Key('memory_add_open_btn'));
+        await tester.tap(memBtn);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(const Key('memory_modal_input')),
+            matching: find.byType(EditableText),
+          ),
+          'Prefer concise commit messages',
+        );
+        await tester.tap(find.byKey(const Key('memory_add_submit_btn')));
+        await tester.pumpAndSettle();
+        expect(find.byType(BistreModalDialog), findsNothing);
+        expect(s.gateway.callsTo('upsertMemoryEntry'), hasLength(1));
+        expect(tester.widget<EngravedButton>(memBtn).focusNode?.hasFocus, true);
+      });
     },
   );
 }

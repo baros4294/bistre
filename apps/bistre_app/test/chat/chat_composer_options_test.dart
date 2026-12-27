@@ -259,8 +259,6 @@ void main() {
         locale: loc,
         scale: scale,
         (_) async {
-          await t.tap(find.byType(ComposerTrayToggle));
-          await t.pumpAndSettle();
           expect(find.byType(ThinkingControl), findsOne);
           expect(find.byType(MediaOptionsControl), findsOne);
           await t.ensureVisible(find.byType(MediaOptionsControl));
@@ -286,7 +284,7 @@ void main() {
       await t.pumpAndSettle();
       String chip(L10nKey k) =>
           s.t(L10nKey.chatThinkingChip, {'level': s.t(k)});
-      expect(find.text(chip(L10nKey.chatEffortAdaptive)), findsOne);
+      expect(find.bySemanticsLabel(chip(L10nKey.chatEffortAdaptive)), findsOne);
 
       await s.controller.setReasoningEffort('default');
       await t.tap(find.byType(ThinkingControl));
@@ -315,7 +313,7 @@ void main() {
       slider().onChanged(5);
       await t.pumpAndSettle();
       expect(s.controller.settings.reasoningEffort, 'xhigh');
-      expect(find.text(chip(L10nKey.chatEffortExtra)), findsOne);
+      expect(find.bySemanticsLabel(chip(L10nKey.chatEffortExtra)), findsOne);
 
       final custom = find.descendant(
         of: find.byType(ThinkingEffortPicker),
@@ -325,7 +323,7 @@ void main() {
       await t.tap(find.text(s.t(L10nKey.chatThinkingCustomApply)));
       await t.pumpAndSettle();
       expect(s.controller.settings.reasoningEffort, '16384');
-      expect(find.text('Thinking: 16384'), findsOne);
+      expect(find.bySemanticsLabel('Thinking: 16384'), findsOne);
 
       await s.controller.toggleDisabledThinkingLevel('minimal');
       await s.controller.toggleDisabledThinkingLevel('max');
@@ -352,7 +350,7 @@ void main() {
       s.controller.closeSettings();
       await t.pumpAndSettle();
 
-      await t.tap(find.text(s.t(L10nKey.chatToolsButton)).first);
+      await t.tap(find.byType(ComposerToolsControl));
       await t.pumpAndSettle();
       final toolAccess = find.byKey(
         const ValueKey<String>('composer_tool_access_dropdown'),
@@ -410,10 +408,6 @@ void main() {
         await withShell(t, layout: layout, scale: scale, locale: loc, (
           s,
         ) async {
-          if (layout == ShellLayout.phone) {
-            await t.tap(find.byType(ComposerTrayToggle));
-            await t.pumpAndSettle();
-          }
           final btn = find.descendant(
             of: find.byType(FolioComposer),
             matching: find.byWidgetPredicate(
@@ -536,19 +530,17 @@ void main() {
       expect(find.text('Message Bistre...'), findsOne);
       expect(find.bySemanticsLabel('Pin chat'), findsNothing);
       if (BistreDesktopHost.canDictateOrCaptureMic) {
-        expect(find.byType(ComposerCircleAction), findsNothing);
         expect(
           iconButtonByLabel(s.t(L10nKey.composerVoiceDictate)),
           findsOneWidget,
         );
-      } else {
-        expect(
-          t
-              .widget<ComposerCircleAction>(find.byType(ComposerCircleAction))
-              .onPressed,
-          isNull,
-        );
       }
+      expect(
+        t
+            .widget<ComposerCircleAction>(find.byType(ComposerCircleAction))
+            .primary,
+        isFalse,
+      );
       await t.enterText(find.byKey(const Key('composer_input')), 'Hello');
       await t.pump();
       expect(
@@ -667,21 +659,19 @@ void main() {
   );
 
   testWidgets(
-    'Phone 360dp composer tray uses compact tools trigger and pins gauge on the right',
+    'Phone 360dp composer dock uses compact tools trigger and pins gauge on the right',
     (t) async {
       await withShell(t, layout: ShellLayout.phone, (s) async {
         t.view.physicalSize = const Size(360, 780);
         await t.pumpAndSettle();
-        await t.tap(find.byType(ComposerTrayToggle));
-        await t.pumpAndSettle();
 
-        final tray = find.byType(ComposerTrayPillScope);
+        final composer = find.byType(FolioComposer);
         final toolsFinder = find.descendant(
-          of: tray,
+          of: composer,
           matching: find.byType(ComposerToolsControl),
         );
         final gaugeFinder = find.descendant(
-          of: tray,
+          of: composer,
           matching: find.byType(ContextGaugeRing),
         );
         expect(toolsFinder, findsOneWidget);

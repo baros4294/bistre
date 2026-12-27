@@ -26,7 +26,8 @@ pub use crate::tools::search::{tool_glob, tool_grep};
 #[cfg(test)]
 pub(crate) use crate::tools::secret_paths::open_workspace_file_confined;
 pub(crate) use crate::tools::secret_paths::{
-    has_forbidden_tool_path, is_forbidden_secret_path, normalize_rel, read_workspace_file_confined,
+    has_forbidden_tool_path, is_forbidden_secret_path, normalize_rel, normalize_rel_display,
+    normalize_rel_key_with_case_fold, read_workspace_file_confined,
     shell_command_targets_secret_path,
 };
 pub(crate) use crate::web_tools::tool_web_fetch;

@@ -107,6 +107,13 @@ void registerTurnRewindPerfTests(RecordingStubGateway Function() seedGateway) {
 
         final preAfterOpen = debugRewindPrecomputeCount;
         final prevAfterOpen = debugRewindPreviewCount;
+        final narrowToggle = find.byKey(
+          const ValueKey<String>('workbench_narrow_rail_toggle'),
+        );
+        if (narrowToggle.evaluate().isNotEmpty) {
+          await tapVisible(t, narrowToggle);
+          await pumpFrames(t, 4);
+        }
         await tapVisible(
           t,
           find.descendant(

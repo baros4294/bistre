@@ -14,6 +14,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../feed/plain_preview.dart';
 import 'activity_timeline_helpers.dart';
+import 'tool_approval_split_button.dart';
 import 'tool_timeline_view.dart';
 
 /// Unified approval decision responder matching [FolioController.respondToolApproval].
@@ -148,7 +149,11 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     };
   }
 
-  Widget _buildActionBar(BistreLocalizationController l, bool hasNote) {
+  Widget _buildActionBar(
+    BistreThemeData t,
+    BistreLocalizationController l,
+    bool hasNote,
+  ) {
     final px = widget.entry.allowlistPrefix?.trim() ?? '';
     void go(String d, [bool save = false]) =>
         unawaited(_send(d, _fbCtrl.text, save));
@@ -157,16 +162,39 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
     final kOk = hasNote ? L10nKey.toolApproveWithNote : L10nKey.toolApproveOnce;
     final kNo = hasNote ? L10nKey.toolDenyWithNote : L10nKey.toolDeny;
     final kSt = hasNote ? L10nKey.toolStopWithNote : L10nKey.toolStop;
+    final scopeItems = <ApproveScopeItem>[
+      if (_can('approve_for_thread'))
+        ApproveScopeItem(
+          key: const Key('tool_approval_scope_chat'),
+          label: l.t(L10nKey.toolApproveChat),
+          shortcutHint: 'Ctrl+Shift+Enter',
+          onSelect: () => go('approve_for_thread'),
+        ),
+      if (px.isNotEmpty && _can('approve_once'))
+        ApproveScopeItem(
+          key: const Key('tool_approval_scope_prefix'),
+          label: l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
+          onSelect: () => go('approve_once', true),
+        ),
+    ];
     return bistreWrap(
       [
         if (_can('approve_once'))
-          b('approve_once', kOk, 'Ctrl+Enter', 1, BistreUiIcon.check),
-        if (_can('approve_for_thread'))
-          b('approve_for_thread', L10nKey.toolApproveChat, 'Ctrl+Shift+Enter'),
-        if (px.isNotEmpty && _can('approve_once'))
-          _actionBtn(
-            l.t(L10nKey.toolAlwaysAllowPrefix, {'prefix': px}),
-            () => go('approve_once', true),
+          ApproveSplitButton(
+            label: l.t(kOk),
+            hint: widget.isActiveApproval ? 'Ctrl+Enter' : null,
+            scopeMenuLabel: l.t(L10nKey.toolApproveOptions),
+            busy: _busy,
+            scopeItems: scopeItems,
+            onPrimary: () => go('approve_once'),
+          )
+        else if (_can('approve_for_thread'))
+          b(
+            'approve_for_thread',
+            L10nKey.toolApproveChat,
+            'Ctrl+Shift+Enter',
+            1,
+            BistreUiIcon.check,
           ),
         _actionBtn(
           l.t(L10nKey.toolComment),
@@ -181,6 +209,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
       ],
       spacing: 8,
       runSpacing: 8,
+      center: true,
     );
   }
 
@@ -192,7 +221,7 @@ class _ToolApprovalControlsState extends State<ToolApprovalControls> {
       child: bistreColumn([
         ValueListenableBuilder(
           valueListenable: _fbCtrl,
-          builder: (_, v, _) => _buildActionBar(l, v.text.trim().isNotEmpty),
+          builder: (_, v, _) => _buildActionBar(t, l, v.text.trim().isNotEmpty),
         ),
         if (_commentOpen) ...[
           const SizedBox(height: 8),
@@ -249,10 +278,11 @@ class ToolApprovalPreview extends StatelessWidget {
     super.key,
     required this.entry,
     this.compact = false,
+    this.frameless = false,
   });
 
   final ToolActivityEntry entry;
-  final bool compact;
+  final bool compact, frameless;
 
   @override
   Widget build(BuildContext context) {
@@ -265,6 +295,7 @@ class ToolApprovalPreview extends StatelessWidget {
         callId: entry.id,
         filePath: path.isNotEmpty ? path : null,
         maxHeight: compact ? 140 : 210,
+        frameless: frameless,
       );
     }
     if (d.shellCmd.isNotEmpty)
@@ -273,12 +304,18 @@ class ToolApprovalPreview extends StatelessWidget {
         l,
         d.shellCmd,
         maxHeight: compact ? 96 : 110,
+        frameless: frameless,
       );
     final fb = d.args.isNotEmpty
         ? clipText(const JsonEncoder.withIndent('  ').convert(d.args), 1200)
         : clipText(entry.outputText.trim(), 1200);
     return fb.isNotEmpty
-        ? toolMonoScrollBox(t, fb, maxHeight: compact ? 110 : 132)
+        ? toolMonoScrollBox(
+            t,
+            fb,
+            maxHeight: compact ? 110 : 132,
+            frameless: frameless,
+          )
         : const SizedBox.shrink();
   }
 }
@@ -289,10 +326,12 @@ Widget toolShellCommandBox(
   BistreLocalizationController l10n,
   String command, {
   double maxHeight = 110,
+  bool frameless = false,
 }) => toolMonoScrollBox(
   theme,
   command,
   maxHeight: maxHeight,
+  frameless: frameless,
   color: theme.inkPrimary,
   padding: BistreSpacing.steb(10, 6, 4, 6),
   trailing: BistreIconButton(
@@ -312,6 +351,7 @@ Widget toolMonoScrollBox(
   BistreThemeData theme,
   String text, {
   double maxHeight = 132,
+  bool frameless = false,
   Color? color,
   EdgeInsetsDirectional padding = const EdgeInsetsDirectional.all(8),
   Widget? trailing,
@@ -324,19 +364,31 @@ Widget toolMonoScrollBox(
       color: color ?? theme.inkSecondary,
     ),
   ).constrain(maxHeight: maxHeight);
-  return bistrePanel(
-    theme.bgCanvas,
-    radius: BistreRadius.chip,
-    child: padding.pad(
-      trailing == null
-          ? content
-          : bistreRow(
-              [content.exp, trailing],
-              max: true,
-              crossAxisAlignment: CrossAxisAlignment.start,
-            ),
-    ),
+  final inner = padding.pad(
+    trailing == null
+        ? content
+        : bistreRow(
+            [content.exp, trailing],
+            max: true,
+            crossAxisAlignment: CrossAxisAlignment.start,
+          ),
   );
+  if (frameless) {
+    final div = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.bgCanvas.withValues(alpha: theme.isDark ? 0.65 : 0.55),
+        border: Border(
+          top: BorderSide(color: div),
+          bottom: BorderSide(color: div),
+        ),
+      ),
+      child: inner,
+    );
+  }
+  return bistrePanel(theme.bgCanvas, radius: BistreRadius.chip, child: inner);
 }
 
 /// Synthesizes a clean unified diff preview for a pending `awaiting_approval` edit or write

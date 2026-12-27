@@ -195,18 +195,23 @@ impl IpcMuxPool {
         }
     }
 
+    /// Creates a multiplexed IPC pool by promoting an already-negotiated stream (e.g. from
+    /// `ipc_mux_boot`) directly into the live connection slot with zero extra handshakes.
+    pub(crate) fn from_connected(endpoint: String, stream: DaemonStream) -> Self {
+        let mux = MuxConnection::spawn(stream);
+        Self {
+            endpoint,
+            conn: tokio::sync::Mutex::new(Some(Arc::clone(&mux))),
+            active_conn: Mutex::new(Some(mux)),
+            mux_unsupported: AtomicBool::new(false),
+            seen_generation: AtomicU64::new(0),
+        }
+    }
+
     fn sync_coordinator_generation(&self, coordinator: &RelaunchCoordinator) {
         let generation = coordinator.daemon_generation();
         if self.seen_generation.swap(generation, Ordering::AcqRel) != generation {
             self.mux_unsupported.store(false, Ordering::Release);
-        }
-    }
-
-    /// Pre-opens the persistent multiplexed stream so the first RPC avoids a sequential
-    /// handshake on the startup critical path. Best-effort: failures defer to `call()`.
-    pub(crate) async fn prewarm(&self, coordinator: &RelaunchCoordinator) {
-        if let Err(err) = self.get_or_connect(coordinator, None, None).await {
-            tracing::debug!(?err, "IPC mux prewarm deferred until first RPC");
         }
     }
 

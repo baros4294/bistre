@@ -345,7 +345,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
             28,
             1,
             14,
-            unitKey: 'settings.appearance.pixels',
+            unitKey: 'settings.appearance.px_unit',
             slashVerb: '/font-size',
           ),
           _sliderRow(
@@ -372,7 +372,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
             1120,
             20,
             760,
-            unitKey: 'settings.appearance.pixels',
+            unitKey: 'settings.appearance.px_unit',
           ),
         ],
       ),

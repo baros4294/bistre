@@ -8,6 +8,7 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../markdown/code_wrap_scope.dart';
+import 'anchored_feed_viewport.dart';
 import 'folio_feed_nav_rail.dart';
 
 /// Height of the cleared bottom slot below feed rows so floating controls and
@@ -51,11 +52,12 @@ class FolioFeedScrollCoordinator {
   final VoidCallback _onRevealTargetChanged;
 
   final FolioNavRailCooldown navRailCooldown;
-  late final ScrollController scrollController = _AnchoredFeedScrollController(
+  late final ScrollController scrollController = AnchoredFeedScrollController(
     shouldAnchorToBottom: _shouldAnchorToBottom,
   );
   final ValueNotifier<bool> showJumpToLatest = ValueNotifier<bool>(false);
   final ValueNotifier<bool> completionNotice = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> hasScrolledTop = ValueNotifier<bool>(false);
 
   bool _autoFollow = true;
   bool _pendingAppendFollow = false;
@@ -109,6 +111,7 @@ class FolioFeedScrollCoordinator {
     scrollController.dispose();
     showJumpToLatest.dispose();
     completionNotice.dispose();
+    hasScrolledTop.dispose();
   }
 
   void _syncPosition(List<EngineRenderRow> rows) {
@@ -188,6 +191,7 @@ class FolioFeedScrollCoordinator {
       _pendingBottomAnchor = false;
       _anchorAtBottom();
     } else {
+      hasScrolledTop.value = false;
       _pendingBottomAnchor = threadId != null;
     }
   }
@@ -254,9 +258,10 @@ class FolioFeedScrollCoordinator {
   }
 
   void _onScrollPositionChanged() {
-    if (_programmaticScroll && !showJumpToLatest.value) return;
     if (!scrollController.hasClients) return;
     final pos = scrollController.position;
+    hasScrolledTop.value = pos.pixels > 1.0;
+    if (_programmaticScroll && !showJumpToLatest.value) return;
     showJumpToLatest.value = pos.maxScrollExtent - pos.pixels > 120;
     // Following resumes only when a scroll ends near the bottom (idle, below) or on
     // Jump to latest, never mid-drag, so a slow upward drag is not pulled back down.
@@ -271,6 +276,7 @@ class FolioFeedScrollCoordinator {
     final m = notification.metrics;
     _lastViewport = m.viewportDimension;
     _lastMaxExtent = m.maxScrollExtent;
+    hasScrolledTop.value = m.pixels > 1.0;
     if (_pendingAppendFollow && m.maxScrollExtent - m.pixels <= 0.5) {
       _pendingAppendFollow = false;
     }
@@ -489,56 +495,5 @@ class FolioFeedScrollCoordinator {
   void selectBranchIndexAndClamp(String parentKey, int index) {
     controller.selectSiblingBranchIndex(parentKey, index);
     _clampIfPastBottom();
-  }
-}
-
-class _AnchoredFeedScrollController extends ScrollController {
-  _AnchoredFeedScrollController({required this.shouldAnchorToBottom});
-
-  final bool Function(ScrollMetrics oldPosition, ScrollMetrics newPosition)
-  shouldAnchorToBottom;
-
-  @override
-  ScrollPosition createScrollPosition(
-    ScrollPhysics physics,
-    ScrollContext context,
-    ScrollPosition? oldPosition,
-  ) => _AnchoredFeedScrollPosition(
-    physics: physics,
-    context: context,
-    initialPixels: initialScrollOffset,
-    keepScrollOffset: keepScrollOffset,
-    oldPosition: oldPosition,
-    debugLabel: debugLabel,
-    shouldAnchorToBottom: shouldAnchorToBottom,
-  );
-}
-
-class _AnchoredFeedScrollPosition extends ScrollPositionWithSingleContext {
-  _AnchoredFeedScrollPosition({
-    required super.physics,
-    required super.context,
-    super.initialPixels,
-    super.keepScrollOffset,
-    super.oldPosition,
-    super.debugLabel,
-    required this.shouldAnchorToBottom,
-  });
-
-  final bool Function(ScrollMetrics oldPosition, ScrollMetrics newPosition)
-  shouldAnchorToBottom;
-
-  @override
-  bool correctForNewDimensions(
-    ScrollMetrics oldPosition,
-    ScrollMetrics newPosition,
-  ) {
-    if (shouldAnchorToBottom(oldPosition, newPosition) &&
-        !(activity?.isScrolling ?? false) &&
-        newPosition.maxScrollExtent - pixels > 0.5) {
-      correctPixels(newPosition.maxScrollExtent);
-      return false;
-    }
-    return super.correctForNewDimensions(oldPosition, newPosition);
   }
 }

@@ -167,7 +167,13 @@ async fn bench_ipc_mux_boot_snapshot_300() -> TestResult {
         let t0 = Instant::now();
         let snap = engine.boot_snapshot(300).await?;
         boot_us.push(t0.elapsed().as_micros());
-        assert_eq!(snap.active_nodes.len(), 300);
+        assert_eq!(snap.active_nodes.len(), 0);
+        assert_eq!(
+            snap.active_render_projection
+                .as_ref()
+                .map(|p| p.visible_node_count),
+            Some(300)
+        );
     }
     report_ms("boot_snapshot_300", &boot_us);
 

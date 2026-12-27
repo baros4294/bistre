@@ -3939,3 +3939,261 @@ mod tests {
         "expected unrelated *_in_place and #[cfg(test)] to pass, got: {findings:?}"
     );
 }
+
+#[test]
+fn release_prepare_infers_bump_from_conventional_commits() {
+    use crate::version::{ReleaseBump, infer_release_bump};
+
+    let maintenance = vec![
+        "chore(deps): bump serde".to_owned(),
+        "docs: clarify setup".to_owned(),
+        "ci: tighten workflow cache".to_owned(),
+        "test(core): add deterministic proof".to_owned(),
+    ];
+    assert_eq!(infer_release_bump(&maintenance), None);
+
+    let patch_only = vec![
+        "chore: tidy".to_owned(),
+        "perf(core): cache tool schemas".to_owned(),
+        "refactor(protocol): simplify codec".to_owned(),
+        "fix(ui): clamp popover".to_owned(),
+    ];
+    assert_eq!(infer_release_bump(&patch_only), Some(ReleaseBump::Patch));
+
+    let with_feat = vec![
+        "fix(core): race guard".to_owned(),
+        "feat(ui): add release train status".to_owned(),
+        "docs: update guide".to_owned(),
+    ];
+    assert_eq!(infer_release_bump(&with_feat), Some(ReleaseBump::Minor));
+}
+
+#[test]
+fn release_prepare_renders_and_prepends_changelog_without_em_dash() {
+    use crate::version::{prepend_changelog_section, render_changelog_section};
+
+    let em = char::from_u32(0x2014).unwrap_or('-');
+    let subjects = vec![
+        format!("feat(ui): polish composer {em} fast path (#772)"),
+        "fix(core): eliminate auto-resume race (#790)".to_owned(),
+        "perf(dag): zero-clone branch fold (#785)".to_owned(),
+        "refactor(core): split dispatch (#780)".to_owned(),
+        "chore(guards): tighten checks (#793)".to_owned(),
+    ];
+    let section = render_changelog_section("v2.9.0", &subjects);
+    assert!(section.starts_with("## v2.9.0\n"));
+    assert!(section.contains("### Added\n\n- polish composer - fast path (#772)"));
+    assert!(section.contains("### Fixed\n\n- eliminate auto-resume race (#790)"));
+    assert!(
+        section
+            .contains("### Internal\n\n- zero-clone branch fold (#785)\n- split dispatch (#780)")
+    );
+    assert!(!section.contains("tighten checks"));
+    assert!(!section.contains(em));
+
+    let existing = "# Changelog\n\nIntro line.\n\n## v2.8.0\n\n### Added\n\n- Old item\n";
+    let updated = prepend_changelog_section(existing, "v2.9.0", &section);
+    assert!(updated.contains("## v2.9.0"));
+    assert!(updated.contains("## v2.8.0"));
+    assert!(updated.find("## v2.9.0") < updated.find("## v2.8.0"));
+
+    // Re-running with the same tag replaces the section idempotently.
+    let replaced = prepend_changelog_section(&updated, "v2.9.0", &section);
+    assert_eq!(replaced, updated);
+    assert_eq!(replaced.matches("## v2.9.0").count(), 1);
+}
+
+fn write_version_sync_fixture(root: &std::path::Path, version: &str) -> Result<(), String> {
+    crate::io_util::write_string(
+        &root.join("Cargo.toml"),
+        &format!("[workspace.package]\nversion = \"{version}\"\nedition = \"2024\"\n"),
+    )?;
+    crate::io_util::write_string(
+        &root.join("Cargo.lock"),
+        &format!(
+            "[[package]]\nname = \"bistre-core\"\nversion = \"{version}\"\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.210\"\n"
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/pubspec.yaml"),
+        &format!("name: bistre_app\nversion: {version}+32\n"),
+    )?;
+    crate::io_util::write_string(
+        &root.join("packaging/windows/bistre.iss"),
+        &format!("#ifndef MyAppVersion\r\n  #define MyAppVersion \"{version}\"\r\n#endif\r\n"),
+    )?;
+    crate::io_util::write_string(
+        &root.join("packaging/linux/dev.bistre.bistre_app.metainfo.xml"),
+        &format!(
+            concat!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+                "<component type=\"desktop-application\">\n",
+                "  <releases>\n",
+                "    <release version=\"{version}\" date=\"2026-12-24\" />\n",
+                "    <release version=\"2.7.0\" date=\"2026-12-21\" />\n",
+                "  </releases>\n",
+                "</component>\n",
+            ),
+            version = version,
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("README.md"),
+        &format!(
+            concat!(
+                "<a href=\"https://github.com/baros4294/bistre/releases/download/v{v}/bistre-v{v}-linux-x64.AppImage\">Linux</a>\n",
+                "<a href=\"https://github.com/baros4294/bistre/releases/download/v{v}/sha256sums-linux-x64.txt\">SHA-256</a>\n",
+                "<a href=\"CHANGELOG.md\"><img src=\"https://img.shields.io/badge/version-v{v}-9C5D18\" alt=\"Version v{v}\" /></a>\n",
+                "**Platform ABI policy (v{v}):** Supported. **macOS and iOS are unsupported in v{v}.**\n",
+                "- Rust 1.100.0 and Flutter 3.50.1\n",
+            ),
+            v = version,
+        ),
+    )?;
+    Ok(())
+}
+
+#[test]
+fn version_bump_updates_all_surfaces_atomically_and_is_idempotent() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_version_atomic_bump")?;
+    write_version_sync_fixture(&root, "2.8.0")?;
+
+    let current = crate::version::read_app_version(&root)?;
+    let next = current.bumped("minor")?;
+    crate::version::write_app_version_with_date(&root, &next, "2026-12-27")?;
+
+    let mut findings = Vec::new();
+    crate::text_checks::check_version_sync(&root, &mut findings);
+    assert!(
+        findings.is_empty(),
+        "expected clean sync after bump: {findings:?}"
+    );
+
+    let lock = crate::io_util::read_string_opt(&root.join("Cargo.lock")).unwrap_or_default();
+    assert!(lock.contains("name = \"bistre-core\"\nversion = \"2.9.0\""));
+    assert!(lock.contains("name = \"serde\"\nversion = \"1.0.210\""));
+
+    let iss = crate::io_util::read_string_opt(&root.join("packaging/windows/bistre.iss"))
+        .unwrap_or_default();
+    assert!(iss.contains("#define MyAppVersion \"2.9.0\"\r\n"));
+
+    let xml = crate::io_util::read_string_opt(
+        &root.join("packaging/linux/dev.bistre.bistre_app.metainfo.xml"),
+    )
+    .unwrap_or_default();
+    let expected_xml = concat!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+        "<component type=\"desktop-application\">\n",
+        "  <releases>\n",
+        "    <release version=\"2.9.0\" date=\"2026-12-27\" />\n",
+        "    <release version=\"2.8.0\" date=\"2026-12-24\" />\n",
+        "    <release version=\"2.7.0\" date=\"2026-12-21\" />\n",
+        "  </releases>\n",
+        "</component>\n",
+    );
+    assert_eq!(xml, expected_xml);
+
+    let readme = crate::io_util::read_string_opt(&root.join("README.md")).unwrap_or_default();
+    assert!(readme.contains("releases/download/v2.9.0/bistre-v2.9.0-linux-x64.AppImage"));
+    assert!(readme.contains("releases/download/v2.9.0/sha256sums-linux-x64.txt"));
+    assert!(readme.contains("badge/version-v2.9.0-9C5D18\" alt=\"Version v2.9.0\""));
+    assert!(readme.contains("Platform ABI policy (v2.9.0):"));
+    assert!(readme.contains("macOS and iOS are unsupported in v2.9.0."));
+    assert!(readme.contains("Rust 1.100.0 and Flutter 3.50.1"));
+
+    // Re-running with the same version and date must be a byte-for-byte no-op.
+    crate::version::write_app_version_with_date(&root, &next, "2026-12-27")?;
+    let xml_after = crate::io_util::read_string_opt(
+        &root.join("packaging/linux/dev.bistre.bistre_app.metainfo.xml"),
+    )
+    .unwrap_or_default();
+    let readme_after = crate::io_util::read_string_opt(&root.join("README.md")).unwrap_or_default();
+    let _cleanup = std::fs::remove_dir_all(&root);
+    assert_eq!(xml_after, expected_xml);
+    assert_eq!(readme_after, readme);
+    Ok(())
+}
+
+#[test]
+fn version_sync_catches_drift_in_iss_metainfo_and_readme() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_version_sync_drift")?;
+    write_version_sync_fixture(&root, "2.9.0")?;
+
+    crate::io_util::write_string(
+        &root.join("packaging/windows/bistre.iss"),
+        "#ifndef MyAppVersion\r\n  #define MyAppVersion \"2.8.0\"\r\n#endif\r\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("packaging/linux/dev.bistre.bistre_app.metainfo.xml"),
+        concat!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+            "<component type=\"desktop-application\">\n",
+            "  <releases>\n",
+            "    <release version=\"2.8.0\" date=\"2026-12-24\" />\n",
+            "  </releases>\n",
+            "</component>\n",
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join("README.md"),
+        concat!(
+            "<a href=\"https://github.com/baros4294/bistre/releases/download/v2.8.0/bistre-v2.8.0-linux-x64.AppImage\">Linux</a>\n",
+            "<a href=\"https://github.com/baros4294/bistre/releases/download/v2.9.0/sha256sums-linux-x64.txt\">SHA-256</a>\n",
+            "<a href=\"CHANGELOG.md\"><img src=\"https://img.shields.io/badge/version-v2.8.0-9C5D18\" alt=\"Version v2.8.0\" /></a>\n",
+            "**Platform ABI policy (v2.8.0):** Supported. **macOS and iOS are unsupported in v2.8.0.**\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::text_checks::check_version_sync(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.rule == "version-sync" && f.file == "packaging/windows/bistre.iss"),
+        "expected bistre.iss mismatch: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.rule == "version-sync"
+                && f.file == "packaging/linux/dev.bistre.bistre_app.metainfo.xml"
+        }),
+        "expected metainfo.xml mismatch: {findings:?}"
+    );
+    let readme_hits: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "version-sync" && f.file == "README.md")
+        .collect();
+    assert!(
+        readme_hits
+            .iter()
+            .any(|f| f.message.contains("release download tag URL")),
+        "expected README download tag mismatch: {readme_hits:?}"
+    );
+    assert!(
+        readme_hits
+            .iter()
+            .any(|f| f.message.contains("release download asset filename")),
+        "expected README download asset mismatch: {readme_hits:?}"
+    );
+    assert!(
+        readme_hits
+            .iter()
+            .any(|f| f.message.contains("version badge URL")),
+        "expected README badge mismatch: {readme_hits:?}"
+    );
+    assert!(
+        readme_hits
+            .iter()
+            .any(|f| f.message.contains("Platform ABI policy heading")),
+        "expected README ABI policy heading mismatch: {readme_hits:?}"
+    );
+    assert!(
+        readme_hits
+            .iter()
+            .any(|f| f.message.contains("Platform ABI policy unsupported notice")),
+        "expected README ABI policy unsupported mismatch: {readme_hits:?}"
+    );
+    Ok(())
+}

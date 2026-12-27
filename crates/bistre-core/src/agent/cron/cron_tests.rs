@@ -333,8 +333,7 @@ async fn cron_worktree_creation_fails_closed_and_transitions_async_failure_out_o
         else {
             continue;
         };
-        if matches!(ev, Ok(bistre_protocol::EngineEvent::RunFinished { ref thread_id, .. }) if thread_id == &tid)
-        {
+        if matches!(ev, Ok(EngineEvent::RunFinished { ref thread_id, .. }) if thread_id == &tid) {
             break;
         }
     }

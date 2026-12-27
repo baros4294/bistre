@@ -616,6 +616,11 @@ void main() {
           _quillWithLabel(s.t(L10nKey.providerFieldApiKey)),
           findsOneWidget,
         );
+        await pickDropdownOption(
+          t,
+          find.byKey(const ValueKey('budget_quick_cap_dropdown')),
+          s.t(L10nKey.settingsBudgetCustomAmount),
+        );
         expect(
           _quillWithLabel(s.t(L10nKey.settingsBudgetCustomAmount)),
           findsOneWidget,

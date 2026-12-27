@@ -291,7 +291,13 @@ fn boot_snapshot_projection_stays_within_ceilings() -> TestResult {
 
     // Zero-init estimator invariant: no lazy BPE vocabulary table is allocated during boot.
     assert!(bistre_core::tokenizer_is_initialized());
-    assert_eq!(snap.active_nodes.len(), 300);
+    assert_eq!(snap.active_nodes.len(), 0);
+    assert_eq!(
+        snap.active_render_projection
+            .as_ref()
+            .map(|p| p.visible_node_count),
+        Some(300)
+    );
     assert!(!snap.active_has_earlier_nodes);
     assert!(boot_peak < 16 * 1024 * 1024, "boot_peak={boot_peak}");
     assert!(boot_allocs < 60_000, "boot_allocs={boot_allocs}");

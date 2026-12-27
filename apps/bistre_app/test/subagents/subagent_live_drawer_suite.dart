@@ -11,6 +11,7 @@ import 'package:bistre_app/features/chat/feed/folio_feed_nav_rail.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart'
     show ReadingColumn;
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/overlays/diff_review_workbench.dart';
 import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_screen.dart';
@@ -711,10 +712,10 @@ void registerSubagentLiveDrawerTests() {
 
       await t.tap(find.text(l10n.t(L10nKey.subagentConflictOpen)));
       await pumpFrames(t, 6);
-      final conflictDialog = t.widget<BistreModalDialog>(
+      final conflictWorkbench = t.widget<DiffReviewWorkbench>(
         find.descendant(
           of: find.byType(SubagentConflictSheet),
-          matching: find.byType(BistreModalDialog),
+          matching: find.byType(DiffReviewWorkbench),
         ),
       );
       final conflictBackdrop = t.widget<FolioModalBackdrop>(
@@ -723,7 +724,7 @@ void registerSubagentLiveDrawerTests() {
           matching: find.byType(FolioModalBackdrop),
         ),
       );
-      expect(conflictDialog.reduceMotionOverride, isTrue);
+      expect(conflictWorkbench.reduceMotionOverride, isTrue);
       expect(conflictBackdrop.reduceMotionOverride, isTrue);
     },
   );

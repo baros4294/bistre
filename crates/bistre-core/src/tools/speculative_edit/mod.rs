@@ -29,7 +29,7 @@ use crate::tool_spill::err_invalid;
 use crate::tool_spill::{err_not_found, err_tier};
 use crate::tools::secret_paths::{is_forbidden_secret_path, shell_command_targets_secret_path};
 #[cfg(feature = "desktop-host")]
-use crate::tools::secret_paths::{normalize_rel, verify_no_reparse_ancestors};
+use crate::tools::secret_paths::{normalize_rel_display, verify_no_reparse_ancestors};
 use crate::tools::{ReadLedger, ToolExecutionOutput};
 
 /// Canonical JSON schema for the `speculative_edit` built-in tool.
@@ -214,7 +214,7 @@ fn preflight_confinement<'a>(
 fn resolve_confined_path(roots: &[PathBuf], raw: &str) -> BistreResult<(PathBuf, String)> {
     let (root, rel) = crate::agent_context::resolve_workspace_path(roots, raw)
         .ok_or_else(|| err_not_found("no_workspace"))?;
-    let clean = normalize_rel(rel);
+    let clean = normalize_rel_display(rel);
     if clean.is_empty() {
         return Err(err_invalid("speculative_empty_path"));
     }
@@ -222,19 +222,6 @@ fn resolve_confined_path(roots: &[PathBuf], raw: &str) -> BistreResult<(PathBuf,
         return Err(err_tier("tier3_secret_path_blocked"));
     }
     Ok((root.to_path_buf(), clean))
-}
-
-#[cfg(feature = "desktop-host")]
-pub(super) fn snapshot_key(roots: &[PathBuf], root: &Path, rel: &str) -> String {
-    if roots.len() <= 1 || roots.first().is_some_and(|p| p == root) {
-        rel.to_owned()
-    } else {
-        let name = root
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("workspace");
-        format!("{name}/{rel}")
-    }
 }
 
 #[cfg(test)]

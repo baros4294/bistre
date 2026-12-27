@@ -1,0 +1,217 @@
+name: Release Train
+
+# Automated release train: inspects conventional commits since the latest v*.*.* tag on main,
+# bumps versions atomically and updates CHANGELOG.md via `bistre-tool release-prepare`, pushes
+# to a single idempotent `chore/release-train` branch, and opens or updates one PR against main.
+# Once ci-gate passes, automerge.yml squash-merges the PR, main CI runs, and release-tag.yml
+# tags and dispatches release.yml with zero manual gates.
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Compute next version and changelog without pushing or opening a PR"
+        required: false
+        type: boolean
+        default: false
+      min_commits:
+        description: "Minimum user-facing commits required to open a release PR (default 1)"
+        required: false
+        type: string
+        default: "1"
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- checks out refs/heads/main only after verified main CI success; never checks out PR code
+    workflows: ["CI"]
+    types: [completed]
+    branches: ["main"]
+
+permissions: {}
+
+concurrency:
+  group: release-train
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare Release Train PR
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # push chore/release-train branch
+      pull-requests: write # open or update release train PR against main
+      actions: write # dispatch PR-scoped ci.yml when falling back to github.token
+    steps:
+      - name: Checkout main with full tag history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read pinned Rust version
+        id: toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rust_version="$(sed -nE 's/^channel = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' rust-toolchain.toml | head -n 1)"
+          if ! [[ "$rust_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: could not parse Rust channel from rust-toolchain.toml" >&2
+            exit 1
+          fi
+          printf 'rust_version=%s\n' "$rust_version" >> "$GITHUB_OUTPUT"
+      - name: Restore cached bistre-tool binary
+        id: tool-bin-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/release/bistre-tool
+          key: bistre-tool-bin-v1-${{ runner.os }}-${{ steps.toolchain.outputs.rust_version }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
+      - name: Build bistre-tool on cache miss
+        if: steps.tool-bin-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash .github/scripts/install-rust.sh
+          cargo build --locked --release -p bistre-tool
+      - name: Evaluate commits and open or update release train PR
+        shell: bash
+        env:
+          AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }} # zizmor: ignore[secrets-outside-env] -- repo secret so release-train PR pushes trigger pull_request CI directly
+          GITHUB_FALLBACK_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_MIN_COMMITS: ${{ inputs.min_commits }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "${AUTOMERGE_TOKEN:-}" ]; then
+            export GH_TOKEN="$AUTOMERGE_TOKEN"
+            used_custom_token="true"
+          else
+            export GH_TOKEN="$GITHUB_FALLBACK_TOKEN"
+            used_custom_token="false"
+          fi
+          unset AUTOMERGE_TOKEN GITHUB_FALLBACK_TOKEN
+
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            head_sha="$(git rev-parse HEAD)"
+            if [ -n "$WORKFLOW_RUN_SHA" ] && [ "$head_sha" != "$WORKFLOW_RUN_SHA" ]; then
+              echo "main moved past ${WORKFLOW_RUN_SHA} (HEAD is ${head_sha}); skipping stale workflow_run."
+              exit 0
+            fi
+          fi
+
+          chmod 0755 target/release/bistre-tool
+          dry_json="$(./target/release/bistre-tool release-prepare --dry-run --json)"
+          needs_release="$(jq -r '.needs_release' <<<"$dry_json")"
+          base_tag="$(jq -r '.base_tag' <<<"$dry_json")"
+          current_semver="$(jq -r '.current_semver' <<<"$dry_json")"
+          next_semver="$(jq -r '.next_semver // ""' <<<"$dry_json")"
+          bump="$(jq -r '.bump // ""' <<<"$dry_json")"
+          total_commits="$(jq -r '.total_commits' <<<"$dry_json")"
+          user_facing_commits="$(jq -r '.user_facing_commits' <<<"$dry_json")"
+
+          if [ "$needs_release" != "true" ]; then
+            echo "No release needed (current ${current_semver}, ${total_commits} commits since ${base_tag})."
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            min_commits=10
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "${INPUT_MIN_COMMITS:-}" ]; then
+            if ! [[ "$INPUT_MIN_COMMITS" =~ ^[0-9]+$ ]] || [ "$INPUT_MIN_COMMITS" -lt 1 ]; then
+              echo "ERROR: min_commits must be a positive integer (got '${INPUT_MIN_COMMITS}')" >&2
+              exit 1
+            fi
+            min_commits="$INPUT_MIN_COMMITS"
+          else
+            min_commits=1
+          fi
+
+          if [ "$user_facing_commits" -lt "$min_commits" ]; then
+            echo "Found ${user_facing_commits} user-facing commits since ${base_tag} (threshold ${min_commits}); deferring release train PR."
+            exit 0
+          fi
+
+          echo "Release candidate: ${current_semver} -> ${next_semver} (${bump}, ${user_facing_commits} user-facing / ${total_commits} total commits since ${base_tag})."
+          if [ "${INPUT_DRY_RUN:-false}" = "true" ]; then
+            echo "Dry-run enabled; exiting without modifying files or opening a PR."
+            exit 0
+          fi
+
+          ./target/release/bistre-tool release-prepare --json >/dev/null
+          ./target/release/bistre-tool check
+
+          RELEASE_BRANCH="chore/release-train"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- Cargo.toml Cargo.lock apps/bistre_app/pubspec.yaml packaging/windows/bistre.iss packaging/linux/dev.bistre.bistre_app.metainfo.xml README.md CHANGELOG.md
+          commit_title="chore(release): prepare v${next_semver}"
+          git commit -m "$commit_title"
+
+          local_tree="$(git rev-parse 'HEAD^{tree}')"
+          existing_pr_json="$(gh pr list --repo "$REPO" --base main --head "$RELEASE_BRANCH" --state open --json number,url --jq '.[0] // empty')"
+          auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
+
+          if [ -n "$existing_pr_json" ]; then
+            if GIT_CONFIG_COUNT=1 \
+              GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \
+              git fetch --depth=1 origin "refs/heads/${RELEASE_BRANCH}:refs/remotes/origin/${RELEASE_BRANCH}" 2>/dev/null; then
+              remote_tree="$(git rev-parse "refs/remotes/origin/${RELEASE_BRANCH}^{tree}" 2>/dev/null || true)"
+              if [ -n "$remote_tree" ] && [ "$remote_tree" = "$local_tree" ]; then
+                existing_url="$(jq -r '.url // ""' <<<"$existing_pr_json")"
+                echo "Release train PR ${existing_url} already matches prepared tree; skipping push."
+                exit 0
+              fi
+            fi
+          fi
+
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_header}" \
+            git push --force origin "HEAD:refs/heads/${RELEASE_BRANCH}"
+
+          pr_body="$(cat <<EOF
+          Automated release train preparation for \`v${next_semver}\` (${bump} bump from \`${current_semver}\`).
+
+          - Base tag: \`${base_tag}\`
+          - Commits inspected: ${user_facing_commits} user-facing / ${total_commits} total
+          - Updated \`Cargo.toml\`, \`Cargo.lock\`, \`apps/bistre_app/pubspec.yaml\`, \`packaging/windows/bistre.iss\`, \`packaging/linux/dev.bistre.bistre_app.metainfo.xml\`, \`README.md\`, and \`CHANGELOG.md\`.
+          - Verified locally with \`bistre-tool check\`.
+          EOF
+          )"
+
+          if [ -z "$existing_pr_json" ]; then
+            pr_url="$(gh pr create --repo "$REPO" --base main --head "$RELEASE_BRANCH" --title "$commit_title" --body "$pr_body")"
+            pr_number="${pr_url##*/}"
+            echo "Opened release train PR: ${pr_url}"
+          else
+            pr_number="$(jq -r '.number // empty' <<<"$existing_pr_json")"
+            existing_url="$(jq -r '.url // empty' <<<"$existing_pr_json")"
+            gh pr edit "$pr_number" --repo "$REPO" --title "$commit_title" --body "$pr_body" >/dev/null
+            echo "Updated release train PR: ${existing_url}"
+          fi
+
+          if ! [[ "$pr_number" =~ ^[0-9]+$ ]]; then
+            echo "ERROR: could not determine release train PR number (got '${pr_number}')" >&2
+            exit 1
+          fi
+
+          if [ "$used_custom_token" = "true" ]; then
+            echo "Pushed with AUTOMERGE_TOKEN; pull_request event will trigger ci.yml automatically."
+          else
+            # GITHUB_TOKEN pushes do not trigger pull_request workflows; dispatch PR-scoped CI explicitly.
+            gh workflow run ci.yml --repo "$REPO" --ref "$RELEASE_BRANCH" -f "pr_number=${pr_number}" -f "base_ref=main"
+            echo "Dispatched PR-scoped ci.yml on ${RELEASE_BRANCH} for PR #${pr_number}."
+          fi

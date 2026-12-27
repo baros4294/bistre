@@ -123,6 +123,8 @@ class _SchemaEditableRowState extends State<SchemaEditableRow> {
       ? l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {
           'percent': shown,
         })
+      : _c.unitKey == 'settings.appearance.px_unit'
+      ? l10n.t(L10nKey.settingsAppearancePixels, {'px': shown})
       : (widget.auxLabel?.isNotEmpty ?? false)
       ? '$shown ${widget.auxLabel}'
       : '$shown';

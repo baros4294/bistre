@@ -4,6 +4,7 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -206,7 +207,158 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
   }
 }
 
-/// Composer chip `Thinking: Adaptive` that opens a [ThinkingEffortPicker] above itself.
+/// Target normalized heights `[0..1]` for the 4 tiered micro-bars representing reasoning depth.
+List<double> _thinkingDepthLevels(String raw) {
+  final norm = normalizeThinkingValue(raw).toLowerCase();
+  return switch (norm) {
+    'off' => const <double>[0.18, 0.18, 0.18, 0.18],
+    'minimal' || 'low' => const <double>[0.45, 0.20, 0.20, 0.20],
+    'medium' => const <double>[0.45, 0.70, 0.20, 0.20],
+    'high' => const <double>[0.45, 0.70, 0.88, 0.20],
+    'adaptive' => const <double>[0.42, 0.78, 0.56, 0.86],
+    _ => const <double>[0.45, 0.70, 0.88, 1.0],
+  };
+}
+
+/// Number of lit bars for a normalized thinking level (`-1` signals Adaptive balanced mode).
+int _thinkingLitCount(String raw) {
+  final norm = normalizeThinkingValue(raw).toLowerCase();
+  return switch (norm) {
+    'off' => 0,
+    'minimal' || 'low' => 1,
+    'medium' => 2,
+    'high' => 3,
+    'adaptive' => -1,
+    _ => 4,
+  };
+}
+
+/// GPU-composited VSYNC micro-bar depth indicator for [ThinkingControl] (zero `saveLayer`).
+class _ThinkingDepthBars extends StatefulWidget {
+  const _ThinkingDepthBars({
+    required this.value,
+    required this.activeColor,
+    required this.mutedColor,
+    required this.reduceMotionOverride,
+  });
+
+  final String value;
+  final Color activeColor, mutedColor;
+  final bool reduceMotionOverride;
+
+  @override
+  State<_ThinkingDepthBars> createState() => _ThinkingDepthBarsState();
+}
+
+class _ThinkingDepthBarsState extends State<_ThinkingDepthBars>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _anim = AnimationController(
+    vsync: this,
+    duration: BistreMotion.arriving,
+    value: 1.0,
+  );
+  late List<double> _from = _thinkingDepthLevels(widget.value);
+  late List<double> _to = _from;
+
+  @override
+  void didUpdateWidget(covariant _ThinkingDepthBars oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (normalizeThinkingValue(oldWidget.value) ==
+        normalizeThinkingValue(widget.value)) {
+      return;
+    }
+    final next = _thinkingDepthLevels(widget.value);
+    if (BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    )) {
+      _from = _to = next;
+      _anim.value = 1.0;
+      return;
+    }
+    final t = BistreMotion.easeOut.transform(_anim.value);
+    _from = <double>[
+      for (var i = 0; i < 4; i++) _from[i] + (_to[i] - _from[i]) * t,
+    ];
+    _to = next;
+    _anim
+      ..value = 0.0
+      ..forward().ignore();
+  }
+
+  @override
+  void dispose() {
+    _anim.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = iconScaleOf(context);
+    final lit = _thinkingLitCount(widget.value);
+    return CustomPaint(
+      size: Size(18 * scale, 13 * scale),
+      painter: _ThinkingDepthBarsPainter(
+        animation: _anim,
+        from: _from,
+        to: _to,
+        litCount: lit,
+        activeColor: widget.activeColor,
+        mutedColor: widget.mutedColor,
+      ),
+    );
+  }
+}
+
+class _ThinkingDepthBarsPainter extends CustomPainter {
+  _ThinkingDepthBarsPainter({
+    required this.animation,
+    required this.from,
+    required this.to,
+    required this.litCount,
+    required this.activeColor,
+    required this.mutedColor,
+  }) : super(repaint: animation);
+
+  final Animation<double> animation;
+  final List<double> from, to;
+  final int litCount;
+  final Color activeColor, mutedColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.width.isFinite || !size.height.isFinite) return;
+    final t = BistreMotion.easeOut.transform(animation.value);
+    const barCount = 4;
+    final gap = size.width * 0.14;
+    final barW = (size.width - gap * (barCount - 1)) / barCount;
+    final radius = Radius.circular(barW / 2);
+    final activePaint = Paint()..color = activeColor;
+    final mutedPaint = Paint()..color = mutedColor;
+
+    for (var i = 0; i < barCount; i++) {
+      final level = (from[i] + (to[i] - from[i]) * t).clamp(0.16, 1.0);
+      final h = size.height * level;
+      final x = i * (barW + gap);
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(x, size.height - h, barW, h),
+        radius,
+      );
+      final isLit = litCount < 0 ? (i == 1 || i == 3) : i < litCount;
+      canvas.drawRRect(rect, isLit ? activePaint : mutedPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ThinkingDepthBarsPainter old) =>
+      old.litCount != litCount ||
+      old.activeColor != activeColor ||
+      old.mutedColor != mutedColor ||
+      old.to != to;
+}
+
+/// Iconic composer Thinking / Reasoning Depth control with animated micro-bar level
+/// indicator that opens a [ThinkingEffortPicker] popover above itself.
 class ThinkingControl extends StatefulWidget {
   const ThinkingControl({
     super.key,
@@ -220,8 +372,7 @@ class ThinkingControl extends StatefulWidget {
   /// Slider stop keys disabled by the user in Settings > Default Models.
   final Set<String> disabledLevels;
 
-  /// Narrow windows and large text show only the icon and the level; screen readers
-  /// and the hover hint still get the full `Thinking: <level>`.
+  /// Compact hint kept for layout API parity; trigger is always crisp icon + micro-bars.
   final bool compact, reduceMotionOverride;
   final String value;
   final ValueChanged<String> onChanged;
@@ -241,19 +392,35 @@ class _ThinkingControlState extends State<ThinkingControl> {
     final level = thinkingDisplayLabel(l10n, widget.value);
     final full = l10n.t(L10nKey.chatThinkingChip, {'level': level});
     final active = isExplicitThinkingValue(widget.value);
+    final isOff = normalizeThinkingValue(widget.value).toLowerCase() == 'off';
     return anchoredPopoverTrigger(
       controller: _popover,
       link: _link,
       overlayBuilder: _buildPopover,
       builder: (_, isOpen) => ComposerGhostChip(
-        label: widget.compact ? level : full,
+        label: '',
         semanticsLabel: full,
-        active: active,
+        tooltip: full,
+        active: active || isOpen,
         expanded: isOpen,
-        leading: BistreUiIcon.think.glyph(
-          14,
-          active ? theme.accentBrass : theme.inkSecondary,
-        ),
+        leading: bistreRow([
+          BistreUiIcon.think.glyph(
+            15,
+            active || isOpen
+                ? theme.accentBrass
+                : (isOff ? theme.inkMuted : theme.inkSecondary),
+          ),
+          _ThinkingDepthBars(
+            value: widget.value,
+            activeColor: active || isOpen
+                ? theme.accentBrass
+                : theme.inkSecondary,
+            mutedColor: theme.inkMuted.withValues(
+              alpha: theme.reducedEffects ? 0.55 : 0.34,
+            ),
+            reduceMotionOverride: widget.reduceMotionOverride,
+          ),
+        ], spacing: 5),
         onPressed: _popover.toggle,
       ),
     );

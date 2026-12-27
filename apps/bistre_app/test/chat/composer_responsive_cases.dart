@@ -57,11 +57,9 @@ void registerComposerResponsiveCases() {
 
         expect(t.takeException(), isNull);
         final fieldRect = t.getRect(find.byKey(const Key('composer_input')));
-        final stopRect = t.getRect(
-          find.byKey(const ValueKey('composer_stop_phone')),
-        );
+        final stopRect = t.getRect(find.byKey(const ValueKey('composer_stop')));
         final queueRect = t.getRect(
-          find.byKey(const ValueKey('composer_queue_phone')),
+          find.byKey(const ValueKey('composer_queue')),
         );
         expect(fieldRect.width, greaterThan(size.width * 0.65));
         expect(stopRect.top, greaterThanOrEqualTo(fieldRect.bottom - 1));

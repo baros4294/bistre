@@ -33,6 +33,7 @@ impl<'a, 'b> ParentBatchAdapter<'a, 'b> {
     pub(super) fn new(
         ctx: &'a BatchContext<'a, 'b>,
         assistant_node_id: &'a str,
+        initial_parent_id: &str,
         run_step_seq: &'a mut u32,
         prefetched: HashMap<usize, PrefetchedToolCall>,
     ) -> Self {
@@ -42,7 +43,7 @@ impl<'a, 'b> ParentBatchAdapter<'a, 'b> {
             run_step_seq,
             prefetched,
             outcome: ToolBatchOutcome {
-                last_node_id: assistant_node_id.to_owned(),
+                last_node_id: initial_parent_id.to_owned(),
                 any_succeeded: false,
                 all_failed: true,
                 cancelled: false,

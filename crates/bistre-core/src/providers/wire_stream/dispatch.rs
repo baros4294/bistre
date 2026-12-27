@@ -135,6 +135,17 @@ impl StreamState {
         true
     }
 
+    #[cfg(test)]
+    pub(crate) fn handle_payload_without_fast_path<F: FnMut(&str) + Send, T: FnMut(&str) + Send>(
+        &mut self,
+        dialect: ProviderDialect,
+        payload: &str,
+        on_delta: &mut F,
+        on_thinking: &mut T,
+    ) {
+        self.handle_payload_inner(dialect, None, payload, false, on_delta, on_thinking);
+    }
+
     fn handle_payload_with_event<F: FnMut(&str) + Send, T: FnMut(&str) + Send>(
         &mut self,
         dialect: ProviderDialect,
@@ -143,12 +154,27 @@ impl StreamState {
         on_delta: &mut F,
         on_thinking: &mut T,
     ) {
+        self.handle_payload_inner(dialect, sse_event, payload, true, on_delta, on_thinking);
+    }
+
+    fn handle_payload_inner<F: FnMut(&str) + Send, T: FnMut(&str) + Send>(
+        &mut self,
+        dialect: ProviderDialect,
+        sse_event: Option<&str>,
+        payload: &str,
+        allow_fast_path: bool,
+        on_delta: &mut F,
+        on_thinking: &mut T,
+    ) {
         if payload.trim() == "[DONE]" {
             self.terminal.mark_hard();
             return;
         }
         let is_sse_error = sse_event.is_some_and(|e| e.eq_ignore_ascii_case("error"));
-        if !is_sse_error && self.try_handle_fast_delta(dialect, payload, on_delta, on_thinking) {
+        if allow_fast_path
+            && !is_sse_error
+            && self.try_handle_fast_delta(dialect, payload, on_delta, on_thinking)
+        {
             return;
         }
         let Ok(val) = serde_json::from_str::<Value>(payload) else {
