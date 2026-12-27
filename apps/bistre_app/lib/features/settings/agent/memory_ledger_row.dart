@@ -9,11 +9,14 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../chat/feed/content_direction.dart';
+import 'memory_ledger_facets.dart';
 
 /// Formats a compact, tabular-numeral timestamp for a memory ledger row using
-/// system-aware clock time today (defaulting to universal 24-hour `HH:mm`),
-/// localized `Nd` within 7 days, and universal ISO `YYYY-MM-DD` for older
-/// entries. Returns `null` for synthetic test timestamps below epoch 1e9 ms.
+/// system-aware clock time today (respecting [BistreLocalizationController.use24HourClock],
+/// defaulting to universal 24-hour `HH:mm`), localized `Nd` within 7 days, and
+/// universal ISO `YYYY-MM-DD` for older entries. Returns `null` for synthetic
+/// test timestamps below epoch 1e9 ms.
 String? formatMemoryTimestamp(
   int updatedAtMs, {
   required DateTime now,
@@ -25,7 +28,10 @@ String? formatMemoryTimestamp(
   final todayMs = todayStart.millisecondsSinceEpoch;
   final dt = DateTime.fromMillisecondsSinceEpoch(updatedAtMs);
   if (updatedAtMs >= todayMs) {
-    return l10n.formatClockTime(dt, use24Hour: use24Hour);
+    return l10n.formatClockTime(
+      dt,
+      use24Hour: use24Hour ?? l10n.use24HourClock,
+    );
   }
   final weekMs = todayMs - 7 * Duration.millisecondsPerDay;
   if (updatedAtMs >= weekMs) {
@@ -47,9 +53,10 @@ String? formatMemoryTimestamp(
 }
 
 /// Editorial memory ledger row with a directional `2.5 px` start-edge rubric
-/// rail (`accentBrass` when pinned, `accentWax` on active/focus/edit, mirrored
-/// in Arabic RTL), quiet hover/focus-reveal actions via [RestAccessibleActions]
-/// with zero vertical layout jump, and system-aware tabular timestamps.
+/// rail (`accentBrass` when pinned/selected, `accentWax` when editing, mirrored
+/// in Arabic RTL), borderless inline tabular metadata, quiet hover/focus-reveal
+/// desktop actions via [RestAccessibleActions] with zero vertical layout jump,
+/// and `AdaptiveTapTarget` (`>= 48 dp` on mobile).
 class MemoryLedgerRow extends StatelessWidget {
   const MemoryLedgerRow({
     super.key,
@@ -66,6 +73,8 @@ class MemoryLedgerRow extends StatelessWidget {
     required this.onCommitEdit,
     required this.onDelete,
     this.onCopy,
+    this.onSelect,
+    this.selected = false,
     this.recentlySaved = false,
     this.reduceMotionOverride = false,
   });
@@ -73,6 +82,7 @@ class MemoryLedgerRow extends StatelessWidget {
   final EngineMemoryEntry entry;
   final EdgeInsetsGeometry rowPadding;
   final bool isEditing;
+  final bool selected;
   final bool recentlySaved;
   final bool reduceMotionOverride;
   final TextEditingController editController;
@@ -85,8 +95,9 @@ class MemoryLedgerRow extends StatelessWidget {
   final Future<void> Function() onCommitEdit;
   final Future<void> Function() onDelete;
   final VoidCallback? onCopy;
+  final VoidCallback? onSelect;
 
-  static const double _kRailWidth = 2.0;
+  static const double _kRailWidth = 2.5;
   static const double _kRailStartInset = 12.0;
 
   @override
@@ -96,31 +107,40 @@ class MemoryLedgerRow extends StatelessWidget {
     if (isEditing) {
       return _buildEditRow(t, l);
     }
-    final alwaysShowActions = isPhoneWidth(context);
-    final pinnedTint = entry.pinned && !t.reducedEffects
+    final compactPhone = isPhoneWidth(context);
+    final pinnedTint = (entry.pinned || selected) && !t.reducedEffects
         ? BistreHsv.blendOver(
-            t.accentBrass.withValues(alpha: t.isDark ? 0.08 : 0.045),
+            t.accentBrass.withValues(
+              alpha: selected
+                  ? (t.isDark ? 0.11 : 0.065)
+                  : (t.isDark ? 0.075 : 0.04),
+            ),
             t.bgElevated,
           )
         : null;
 
     return BistreActionRow(
-      selected: entry.pinned,
+      selected: entry.pinned || selected,
       builder: (ctx, hovered, hasFocusWithin) {
-        final showActions = alwaysShowActions || hovered || hasFocusWithin;
+        final showActions = compactPhone || hovered || hasFocusWithin;
         final bg = hovered
             ? t.hoverTint
             : hasFocusWithin
             ? t.hoverTint.withValues(alpha: 0.72)
             : pinnedTint;
-        final Color? railColor = hasFocusWithin || entry.pinned
+        final Color? railColor = hasFocusWithin || entry.pinned || selected
             ? (t.reducedEffects ? t.borderControl : t.accentBrass)
             : hovered
             ? (t.reducedEffects
                   ? t.borderControl
                   : t.accentBrass.withValues(alpha: 0.72))
             : null;
-        final body = _buildRestingBody(t, l, showActions: showActions);
+        final body = _buildRestingBody(
+          t,
+          l,
+          compactPhone: compactPhone,
+          showActions: showActions,
+        );
         final framed = Stack(
           children: [
             body,
@@ -148,92 +168,157 @@ class MemoryLedgerRow extends StatelessWidget {
     );
   }
 
+  Widget _buildActions(BistreThemeData t, BistreLocalizationController l) =>
+      bistreRow([
+        if (onCopy != null)
+          AdaptiveTapTarget(
+            compact: true,
+            child: BistreCopyIconButton(
+              key: ValueKey<String>('memory_copy_${entry.id}'),
+              onCopy: onCopy!,
+              size: 14,
+              dimension: 28,
+              color: t.inkMuted,
+              semanticsLabel: l.t(L10nKey.chatActionCopy),
+              copiedSemanticsLabel: l.t(L10nKey.chatActionCopied),
+            ),
+          ),
+        AdaptiveTapTarget(
+          compact: true,
+          child: BistreIconButton(
+            key: ValueKey<String>('memory_pin_${entry.id}'),
+            icon: entry.pinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
+            size: 14,
+            dimension: 28,
+            color: entry.pinned ? t.accentBrass : t.inkMuted,
+            semanticsLabel: l.t(
+              entry.pinned ? L10nKey.memoryUnpin : L10nKey.memoryPin,
+              {'content': entry.content},
+            ),
+            onPressed: () => unawaited(onTogglePin()),
+          ),
+        ),
+        AdaptiveTapTarget(
+          compact: true,
+          child: BistreIconButton(
+            key: ValueKey<String>('memory_edit_${entry.id}'),
+            icon: BistreUiIcon.edit,
+            size: 14,
+            dimension: 28,
+            color: t.inkMuted,
+            semanticsLabel: l.t(L10nKey.memoryEdit, {'content': entry.content}),
+            onPressed: onBeginEdit,
+          ),
+        ),
+        AdaptiveTapTarget(
+          compact: true,
+          child: BistreTwoPressConfirmButton.icon(
+            key: ValueKey<String>('memory_delete_${entry.id}'),
+            semanticsLabel: l.t(L10nKey.memoryDelete, {
+              'content': entry.content,
+            }),
+            confirmLabel: l.t(L10nKey.memoryDeleteConfirm),
+            onConfirmed: () => unawaited(onDelete()),
+          ),
+        ),
+      ], spacing: 2);
+
+  Widget? _buildMetaStrip(BistreThemeData t, BistreLocalizationController l) {
+    final ts = timestampLabel;
+    final scope = entry.scope.trim();
+    final tags = extractLedgerTags(entry.content, key: entry.key);
+    final items = <Widget>[
+      if (entry.pinned)
+        InkText.caption(
+          l.t(L10nKey.memoryPinnedBadge),
+          color: t.reducedEffects ? t.inkPrimary : t.accentBrass,
+          fontWeight: FontWeight.w600,
+        ),
+      if (scope.isNotEmpty)
+        InkText.caption(scope, color: t.inkMuted, singleLine: true),
+      if (tags.isNotEmpty)
+        InkText.caption(
+          tags.first,
+          color: t.inkMuted,
+          tabularFigures: true,
+          singleLine: true,
+        ),
+      if (ts != null && ts.isNotEmpty)
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: InkText.caption(
+            ts,
+            key: ValueKey<String>('memory_ts_${entry.id}'),
+            color: t.inkMuted,
+            tabularFigures: true,
+            textDirection: TextDirection.ltr,
+          ),
+        ),
+      if (recentlySaved)
+        BistreSavedHairlinePulse(
+          key: ValueKey<String>('memory_saved_pulse_${entry.id}'),
+          active: recentlySaved,
+          reduceMotionOverride: reduceMotionOverride,
+        ),
+    ];
+    if (items.isEmpty) return null;
+    return bistreWrap(
+      items,
+      spacing: BistreSpacing.s8,
+      runSpacing: 2,
+      center: true,
+    );
+  }
+
   Widget _buildRestingBody(
     BistreThemeData t,
     BistreLocalizationController l, {
+    required bool compactPhone,
     required bool showActions,
   }) {
-    final ts = timestampLabel;
-    final hasMeta =
-        entry.pinned || recentlySaved || (ts != null && ts.isNotEmpty);
-    final actions = bistreRow([
-      if (onCopy != null)
-        BistreCopyIconButton(
-          key: ValueKey<String>('memory_copy_${entry.id}'),
-          onCopy: onCopy!,
-          size: 14,
-          dimension: 28,
-          color: t.inkMuted,
-          semanticsLabel: l.t(L10nKey.chatActionCopy),
-          copiedSemanticsLabel: l.t(L10nKey.chatActionCopied),
+    final actions = _buildActions(t, l);
+    final meta = _buildMetaStrip(t, l);
+    final prose = OwnDirection(
+      text: entry.content,
+      child: InkText.compact(entry.content, color: t.inkPrimary),
+    );
+    final selectableProse = onSelect == null
+        ? prose
+        : BistreInteractive(
+            key: ValueKey<String>('memory_select_${entry.id}'),
+            onTap: onSelect,
+            selected: selected,
+            semanticsLabel: entry.content,
+            focusBorderRadius: BistreRadius.r6,
+            builder: (_, _, _) => prose,
+          );
+
+    if (compactPhone) {
+      return rowPadding.pad(
+        BistreSpacing.only(s: _kRailStartInset).pad(
+          bistreColumn(
+            [
+              selectableProse,
+              bistreWrap(
+                [if (meta != null) meta, actions],
+                spacing: BistreSpacing.s8,
+                runSpacing: 4,
+                alignment: WrapAlignment.spaceBetween,
+                center: true,
+              ),
+            ],
+            spacing: 6,
+            start: true,
+          ),
         ),
-      BistreIconButton(
-        key: ValueKey<String>('memory_pin_${entry.id}'),
-        icon: entry.pinned ? BistreUiIcon.pinFilled : BistreUiIcon.pin,
-        size: 14,
-        dimension: 28,
-        color: entry.pinned ? t.accentBrass : t.inkMuted,
-        semanticsLabel: l.t(
-          entry.pinned ? L10nKey.memoryUnpin : L10nKey.memoryPin,
-          {'content': entry.content},
-        ),
-        onPressed: () => unawaited(onTogglePin()),
-      ),
-      BistreIconButton(
-        key: ValueKey<String>('memory_edit_${entry.id}'),
-        icon: BistreUiIcon.edit,
-        size: 14,
-        dimension: 28,
-        color: t.inkMuted,
-        semanticsLabel: l.t(L10nKey.memoryEdit, {'content': entry.content}),
-        onPressed: onBeginEdit,
-      ),
-      BistreTwoPressConfirmButton.icon(
-        key: ValueKey<String>('memory_delete_${entry.id}'),
-        semanticsLabel: l.t(L10nKey.memoryDelete, {'content': entry.content}),
-        confirmLabel: l.t(L10nKey.memoryDeleteConfirm),
-        onConfirmed: () => unawaited(onDelete()),
-      ),
-    ], spacing: 2);
+      );
+    }
 
     return rowPadding.pad(
       BistreSpacing.only(s: _kRailStartInset).pad(
         bistreRow([
           bistreColumn(
-            [
-              InkText.compact(entry.content, color: t.inkPrimary),
-              if (hasMeta)
-                bistreWrap(
-                  [
-                    if (entry.pinned)
-                      InkText.caption(
-                        l.t(L10nKey.memoryPinnedBadge),
-                        color: t.accentBrass,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    if (ts != null && ts.isNotEmpty)
-                      Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: InkText.caption(
-                          ts,
-                          key: ValueKey<String>('memory_ts_${entry.id}'),
-                          color: t.inkMuted,
-                          tabularFigures: true,
-                          textDirection: TextDirection.ltr,
-                        ),
-                      ),
-                    if (recentlySaved)
-                      BistreSavedHairlinePulse(
-                        key: ValueKey<String>('memory_saved_pulse_${entry.id}'),
-                        active: recentlySaved,
-                        reduceMotionOverride: reduceMotionOverride,
-                      ),
-                  ],
-                  spacing: BistreSpacing.s8,
-                  runSpacing: 2,
-                  center: true,
-                ),
-            ],
+            [selectableProse, if (meta != null) meta],
             spacing: 4,
             start: true,
           ).exp,
