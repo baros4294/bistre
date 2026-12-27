@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -43,26 +44,111 @@ class MessageNavRail extends StatefulWidget {
   State<MessageNavRail> createState() => _MessageNavRailState();
 }
 
-class _MessageNavRailState extends State<MessageNavRail> {
+class _MessageNavRailState extends State<MessageNavRail>
+    with SingleTickerProviderStateMixin {
   final FolioOverlayController _mapOverlay = FolioOverlayController();
   final LayerLink _mapLink = LayerLink();
   final GlobalKey _railKey = GlobalKey();
   final TextEditingController _filterCtrl = TextEditingController();
   final FocusNode _filterFocus = FocusNode();
   final ScrollController _mapScroll = ScrollController();
+  late final AnimationController _controller;
+  late final CurvedAnimation _curve;
+  late final Animation<Offset> _slide;
   bool _promptsOnly = false, _hasFocus = false;
+  bool _wasDismissed = true, _syncing = false;
   int _selectedRow = 0;
+
+  bool get _showRail =>
+      widget.visible ||
+      (widget.revealOnFocus && _hasFocus) ||
+      _mapOverlay.isShowing;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this, value: _showRail ? 1.0 : 0.0)
+      ..addStatusListener(_handleAnimationStatus);
+    _curve = CurvedAnimation(parent: _controller, curve: BistreMotion.easeOut);
+    _slide = Tween<Offset>(
+      begin: const Offset(1.4, 0),
+      end: Offset.zero,
+    ).animate(_curve);
+    _wasDismissed = _controller.isDismissed;
+    _mapOverlay.openListenable.addListener(_onMapOverlayChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncVisibility(inLifecycle: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant MessageNavRail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncVisibility(inLifecycle: true);
+  }
+
+  void _handleAnimationStatus(AnimationStatus _) {
+    final dismissed = _controller.isDismissed;
+    if (dismissed == _wasDismissed) return;
+    _wasDismissed = dismissed;
+    if (!_syncing && mounted) setState(() {});
+  }
+
+  void _onMapOverlayChanged() {
+    if (!mounted) return;
+    _syncVisibility();
+    setState(() {});
+  }
+
+  void _syncVisibility({bool inLifecycle = false}) {
+    if (!mounted) return;
+    final show = _showRail;
+    final dur = BistreMotion.overlayDuration(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    _syncing = inLifecycle;
+    try {
+      _controller.duration = dur;
+      if (dur == Duration.zero) {
+        if (_controller.isAnimating) _controller.stop();
+        final target = show ? 1.0 : 0.0;
+        if (_controller.value != target) _controller.value = target;
+        _wasDismissed = _controller.isDismissed;
+        return;
+      }
+      if (show) {
+        if (_controller.status != AnimationStatus.forward &&
+            _controller.status != AnimationStatus.completed) {
+          _controller.forward().ignore();
+        }
+      } else if (_controller.status != AnimationStatus.reverse &&
+          _controller.status != AnimationStatus.dismissed) {
+        _controller.reverse().ignore();
+      }
+    } finally {
+      _syncing = false;
+    }
+  }
 
   void _hideMap() => _mapOverlay.hide();
 
   void _handleFocusChange(bool focused) {
     if (_hasFocus == focused) return;
     setState(() => _hasFocus = focused);
+    _syncVisibility();
     widget.onFocusChanged?.call(focused);
   }
 
   @override
   void dispose() {
+    _mapOverlay.openListenable.removeListener(_onMapOverlayChanged);
+    _controller.removeStatusListener(_handleAnimationStatus);
+    _curve.dispose();
+    _controller.dispose();
     _filterCtrl.dispose();
     _filterFocus.dispose();
     _mapScroll.dispose();
@@ -148,44 +234,43 @@ class _MessageNavRailState extends State<MessageNavRail> {
   @override
   Widget build(BuildContext context) {
     if (!_hasAtLeastTwoTurns()) return const SizedBox.shrink();
-    final showRail =
-        widget.visible ||
-        (widget.revealOnFocus && _hasFocus) ||
-        _mapOverlay.isShowing;
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final showRail = _showRail;
+    final dismissed = _controller.isDismissed;
+    final dir = Directionality.of(context);
     return IgnorePointer(
       ignoring: !showRail,
       child: excludeInertSubtree(
         excluding: !showRail && !widget.revealOnFocus,
-        child: AnimatedSlide(
-          offset: showRail ? Offset.zero : Offset(isRtl ? -1.4 : 1.4, 0),
-          duration: BistreMotion.overlayDuration(
-            context,
-            reduceMotionOverride: widget.reduceMotionOverride,
-          ),
-          curve: BistreMotion.easeOut,
-          child: FolioOverlay(
-            controller: _mapOverlay,
-            overlayBuilder: _buildMapPopover,
-            child: Focus(
-              canRequestFocus: false,
-              skipTraversal: true,
-              onFocusChange: _handleFocusChange,
-              child: MouseRegion(
-                onEnter: (_) => widget.onHoverChanged?.call(true),
-                onExit: (_) => widget.onHoverChanged?.call(false),
-                child: CompositedTransformTarget(
-                  key: _railKey,
-                  link: _mapLink,
-                  child: FolioSurface(
-                    tone: FolioTone.elevated,
-                    padding: BistreSpacing.xy(3, 4),
-                    borderRadius: BistreRadius.r12,
-                    boxShadow: BistreTheme.of(context).cardShadow,
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: _railButtons(BistreLocalizations.of(context)),
+        child: _RailPaintGate(
+          omitPaint: dismissed,
+          child: SlideTransition(
+            position: _slide,
+            textDirection: dir,
+            child: FolioOverlay(
+              controller: _mapOverlay,
+              overlayBuilder: _buildMapPopover,
+              child: Focus(
+                canRequestFocus: false,
+                skipTraversal: true,
+                onFocusChange: _handleFocusChange,
+                child: MouseRegion(
+                  onEnter: (_) => widget.onHoverChanged?.call(true),
+                  onExit: (_) => widget.onHoverChanged?.call(false),
+                  child: CompositedTransformTarget(
+                    key: _railKey,
+                    link: _mapLink,
+                    child: FolioSurface(
+                      tone: FolioTone.elevated,
+                      padding: BistreSpacing.xy(3, 4),
+                      borderRadius: BistreRadius.r12,
+                      boxShadow: BistreTheme.of(context).cardShadow,
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: _railButtons(
+                            BistreLocalizations.of(context),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -427,5 +512,41 @@ class _MessageNavRailState extends State<MessageNavRail> {
         ], max: true),
       ),
     );
+  }
+}
+
+class _RailPaintGate extends SingleChildRenderObjectWidget {
+  const _RailPaintGate({required this.omitPaint, super.child});
+  final bool omitPaint;
+
+  @override
+  _RenderRailPaintGate createRenderObject(BuildContext context) =>
+      _RenderRailPaintGate(omitPaint: omitPaint);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderRailPaintGate renderObject,
+  ) => renderObject.omitPaint = omitPaint;
+}
+
+class _RenderRailPaintGate extends RenderProxyBox {
+  _RenderRailPaintGate({required bool omitPaint}) : _omitPaint = omitPaint;
+  bool _omitPaint;
+
+  set omitPaint(bool value) {
+    if (_omitPaint == value) return;
+    _omitPaint = value;
+    markNeedsPaint();
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      !_omitPaint && super.hitTest(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (_omitPaint) return;
+    super.paint(context, offset);
   }
 }

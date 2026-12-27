@@ -195,9 +195,13 @@ Widget buildNavRail(
   ),
 );
 
-bool isNavRailVisible(WidgetTester t) =>
-    t.widget<AnimatedSlide>(_inType<MessageNavRail, AnimatedSlide>()).offset ==
-    Offset.zero;
+bool isNavRailVisible(WidgetTester t) {
+  final rails = find.byType(MessageNavRail);
+  if (rails.evaluate().isEmpty) return false;
+  return !t
+      .widget<IgnorePointer>(_inType<MessageNavRail, IgnorePointer>().first)
+      .ignoring;
+}
 
 ScrollPosition feedScrollPos(WidgetTester t) => t
     .state<ScrollableState>(_inType<FolioMessageFeed, Scrollable>().first)

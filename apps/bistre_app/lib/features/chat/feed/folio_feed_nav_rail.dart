@@ -98,6 +98,14 @@ class FolioFeedNavRail extends StatelessWidget {
     required this.visibleNodes,
   });
 
+  /// Whether the feed pane width has room for the floating `while_scrolling`
+  /// navigation rail beside the reading column.
+  static bool canShowForWidth(BuildContext context, double width) {
+    final readingWidth = BistreTheme.of(context).typography.readingWidthPx
+        .clamp(BistreSpacing.readingWidthMin, BistreSpacing.readingWidthMax);
+    return width >= BistreBreakpoints.phone && width >= readingWidth + 88;
+  }
+
   /// Whether `MessageNavRail` is currently visible on screen (including
   /// `while_scrolling` cooldown state), used to suppress duplicate jump-to-latest
   /// chrome in `FolioMessageFeed`.
@@ -106,6 +114,7 @@ class FolioFeedNavRail extends StatelessWidget {
     required FolioController controller,
     required FolioFeedScrollCoordinator coordinator,
     required List<EngineNode> visibleNodes,
+    double? availableWidth,
   }) {
     if (visibleNodes.length < 2) return false;
     final rows = coordinator.matchingProjection.rows;
@@ -115,8 +124,11 @@ class FolioFeedNavRail extends StatelessWidget {
     if (!hasTwoTurns) return false;
     final vis = controller.messageNavVisibility;
     if (vis == 'always') return true;
+    final hasRoom = availableWidth != null
+        ? canShowForWidth(context, availableWidth)
+        : ViewportLayoutScope.canShowNavRailOf(context);
     return vis == 'while_scrolling' &&
-        ViewportLayoutScope.canShowNavRailOf(context) &&
+        hasRoom &&
         coordinator.navRailCooldown.scrollActive.value;
   }
 
@@ -163,37 +175,41 @@ class FolioFeedNavRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final showNavRail =
-        controller.messageNavVisibility == 'always' ||
-        ViewportLayoutScope.canShowNavRailOf(context);
-    if (!showNavRail) return const SizedBox.shrink();
+    return ClipRect(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final always = controller.messageNavVisibility == 'always';
+          if (!always && !canShowForWidth(context, constraints.maxWidth)) {
+            return const SizedBox.shrink();
+          }
 
-    final cooldown = coordinator.navRailCooldown;
-    final rail = ValueListenableBuilder<bool>(
-      valueListenable: cooldown.scrollActive,
-      builder: (context, railScrollActive, _) {
-        final whileScrolling =
-            controller.messageNavVisibility == 'while_scrolling';
-        return MessageNavRail(
-          nodes: visibleNodes,
-          renderRows: coordinator.matchingProjection.rows,
-          visible:
-              controller.messageNavVisibility == 'always' ||
-              (whileScrolling && railScrollActive),
-          revealOnFocus: whileScrolling,
-          reduceMotionOverride: controller.reduceMotionOverride,
-          onHoverChanged: cooldown.handleHoverChanged,
-          onFocusChanged: cooldown.handleFocusChanged,
-          onJumpTop: _jumpTop,
-          onJumpPrev: _jumpPrev,
-          onJumpNext: _jumpNext,
-          onJumpLatest: _jumpLatest,
-          onJumpToIndex: _jumpToTurnIndex,
-        );
-      },
+          final cooldown = coordinator.navRailCooldown;
+          final rail = ValueListenableBuilder<bool>(
+            valueListenable: cooldown.scrollActive,
+            builder: (context, railScrollActive, _) {
+              final whileScrolling =
+                  controller.messageNavVisibility == 'while_scrolling';
+              return MessageNavRail(
+                nodes: visibleNodes,
+                renderRows: coordinator.matchingProjection.rows,
+                visible: always || (whileScrolling && railScrollActive),
+                revealOnFocus: whileScrolling,
+                reduceMotionOverride: controller.reduceMotionOverride,
+                onHoverChanged: cooldown.handleHoverChanged,
+                onFocusChanged: cooldown.handleFocusChanged,
+                onJumpTop: _jumpTop,
+                onJumpPrev: _jumpPrev,
+                onJumpNext: _jumpNext,
+                onJumpLatest: _jumpLatest,
+                onJumpToIndex: _jumpToTurnIndex,
+              );
+            },
+          );
+          return BistreSpacing.only(e: kFeedTrailingOverlayInset)
+              .pad(rail)
+              .align(AlignmentDirectional.centerEnd);
+        },
+      ),
     );
-    return BistreSpacing.only(e: kFeedTrailingOverlayInset)
-        .pad(rail)
-        .align(AlignmentDirectional.centerEnd);
   }
 }

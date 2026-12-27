@@ -7,8 +7,11 @@ import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/feed/folio_feed_nav_rail.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart'
     show ReadingColumn;
+import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
+import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_screen.dart';
 import 'package:bistre_app/features/studio/runs_dock_panel.dart';
@@ -19,6 +22,7 @@ import 'package:bistre_app/features/subagents/subagent_live_drawer_parts.dart';
 import 'package:bistre_app/features/subagents/subagent_overlay_coordinator.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart' show bidiIsolateLtr;
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -922,4 +926,154 @@ void registerSubagentLiveDrawerTests() {
       expect(fade.opacity.value, 1.0);
     },
   );
+
+  testWidgets(
+    'hidden MessageNavRail omits painting and never bleeds into docked SubagentLiveDrawer during or after slide-in',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final thread = gw.seedThread(title: 'NoBleed', updatedAtMs: 5000);
+      final u = gw.seedNode(
+        threadId: thread.id,
+        role: 'user',
+        content: 'First prompt',
+      );
+      gw.seedNode(
+        threadId: thread.id,
+        parentId: u.id,
+        role: 'assistant',
+        content: 'First reply',
+      );
+      final run = _drawerSubRun(id: 'sub-no-bleed', threadId: thread.id);
+      gw.on<EngineSubagentTranscriptSlice>(
+        'listSubagentTranscript',
+        (_) => _singleStepSlice('sub-no-bleed', 1, 'read'),
+      );
+      final ctrl = await _bootDrawerController(gw, [run]);
+      addTearDown(ctrl.dispose);
+
+      await pumpThemed(
+        t,
+        FolioShellScreen(controller: ctrl),
+        size: const Size(1680, 960),
+      );
+      await pumpFrames(t, 6);
+
+      void expectRailOmitsPaint() {
+        final rails = find.byType(MessageNavRail);
+        if (rails.evaluate().isEmpty) return;
+        final ro = t.renderObject<RenderBox>(rails);
+        final layer = OffsetLayer();
+        final ctx = _TestPaintingContext(
+          layer,
+          const Rect.fromLTWH(0, 0, 1680, 960),
+        );
+        ro.paint(ctx, Offset.zero);
+        ctx.finish();
+        expect(layer.firstChild, isNull);
+        expect(
+          find.descendant(of: rails, matching: find.byType(FadeTransition)),
+          findsNothing,
+        );
+      }
+
+      ctrl.openSubagentDrawer(run);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 64));
+      expect(find.byType(SubagentLiveDrawer), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(FolioFeedNavRail),
+          matching: find.byType(ClipRect),
+        ),
+        findsWidgets,
+      );
+      expectRailOmitsPaint();
+
+      await t.pumpAndSettle();
+      expectRailOmitsPaint();
+
+      await ctrl.applySettingMutation(
+        const EngineSettingMutation.textValue(
+          'message_nav_visibility',
+          'hidden',
+        ),
+        quiet: true,
+      );
+      await t.pumpAndSettle();
+      expectRailOmitsPaint();
+    },
+  );
+
+  testWidgets(
+    'always-visible MessageNavRail stays strictly inside feed pane without overlapping docked SubagentLiveDrawer in LTR and RTL',
+    (t) async {
+      for (final (locale, isRtl) in const [('en', false), ('ar', true)]) {
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        final thread = gw.seedThread(title: 'Inset-$locale', updatedAtMs: 5000);
+        final u = gw.seedNode(
+          threadId: thread.id,
+          role: 'user',
+          content: 'Turn one',
+        );
+        gw.seedNode(
+          threadId: thread.id,
+          parentId: u.id,
+          role: 'assistant',
+          content: 'Turn two',
+        );
+        final run = _drawerSubRun(id: 'sub-inset-$locale', threadId: thread.id);
+        gw.on<EngineSubagentTranscriptSlice>(
+          'listSubagentTranscript',
+          (_) => _singleStepSlice('sub-inset-$locale', 1, 'read'),
+        );
+        final ctrl = await _bootDrawerController(gw, [run]);
+        addTearDown(ctrl.dispose);
+        await ctrl.applySettingMutation(
+          const EngineSettingMutation.textValue(
+            'message_nav_visibility',
+            'always',
+          ),
+          quiet: true,
+        );
+
+        await pumpThemed(
+          t,
+          FolioShellScreen(controller: ctrl),
+          locale: locale,
+          size: const Size(1440, 900),
+        );
+        await pumpFrames(t, 6);
+
+        ctrl.openSubagentDrawer(run);
+        await t.pumpAndSettle();
+
+        final feedRect = t.getRect(find.byType(FolioMessageFeed));
+        final railRect = t.getRect(find.byType(MessageNavRail));
+        final drawerRect = t.getRect(find.byType(SubagentLiveDrawer));
+
+        expect(railRect.left, greaterThanOrEqualTo(feedRect.left));
+        expect(railRect.right, lessThanOrEqualTo(feedRect.right));
+        expect(railRect.overlaps(drawerRect), isFalse);
+        if (isRtl) {
+          expect(railRect.left, greaterThanOrEqualTo(drawerRect.right));
+          expect(
+            railRect.left - feedRect.left,
+            closeTo(kFeedTrailingOverlayInset, 0.5),
+          );
+        } else {
+          expect(railRect.right, lessThanOrEqualTo(drawerRect.left));
+          expect(
+            feedRect.right - railRect.right,
+            closeTo(kFeedTrailingOverlayInset, 0.5),
+          );
+        }
+      }
+    },
+  );
+}
+
+class _TestPaintingContext extends PaintingContext {
+  _TestPaintingContext(super.containerLayer, super.estimatedBounds);
+
+  void finish() => stopRecordingIfNeeded();
 }
