@@ -106,6 +106,7 @@ Widget buildBootStateGate(
       diagnosticKey: boot.$2,
       diagnosticDetail: boot.$3,
       bootDataDir: ctrl.session.bootDataDir,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
       onRetry: () => unawaited(
         ctrl.lifecycleController.retryBootstrap(
           deferPostBoot: deferPostBoot,
@@ -122,26 +123,50 @@ Widget _buildBootLoadingSurface(
   required bool reduceMotionOverride,
 }) {
   final theme = BistreTheme.of(context);
+  final l10n = BistreLocalizations.of(context);
+  final hairline = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
   return ColoredBox(
+    key: const Key('boot_loading_surface'),
     color: theme.bgCanvas,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      spacing: BistreSpacing.s16,
-      children: [
-        const EngravedIcon(
-          assetPath: 'assets/icons/bistre_icon.vec',
-          semanticsLabel: '',
-          size: 32,
+    child: Semantics(
+      liveRegion: true,
+      label: l10n.t(L10nKey.appTitle),
+      child: FolioFadeSlide(
+        beginOffset: const Offset(0, 0.03),
+        fade: true,
+        duration: BistreMotion.arriving,
+        reduceMotionOverride: reduceMotionOverride,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: BistreSpacing.s12,
+          children: [
+            bistreRow([
+              Container(width: 24, height: 1, color: hairline),
+              const EngravedIcon(
+                assetPath: 'assets/icons/bistre_icon.vec',
+                semanticsLabel: '',
+                size: 30,
+              ),
+              Container(width: 24, height: 1, color: hairline),
+            ], spacing: 12),
+            InkText.caption(
+              l10n.t(L10nKey.appTitle),
+              color: theme.inkSecondary,
+              fontWeight: FontWeight.w600,
+            ),
+            SizedBox(
+              width: 132,
+              child: FolioProgressBar(
+                progress: null,
+                reduceMotionOverride: reduceMotionOverride,
+              ),
+            ),
+          ],
         ),
-        SizedBox(
-          width: 120,
-          child: FolioProgressBar(
-            progress: null,
-            reduceMotionOverride: reduceMotionOverride,
-          ),
-        ),
-      ],
-    ).centered,
+      ).centered,
+    ),
   );
 }
 
