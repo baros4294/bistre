@@ -53,6 +53,25 @@ impl WinHttpWsSession {
     }
 }
 
+impl crate::media::live_voice::LiveFrameTransport for WinHttpWsSession {
+    fn spawn_reader(&mut self, tx: mpsc::Sender<WsReaderMsg>) -> Option<tokio::task::AbortHandle> {
+        Some(Self::spawn_reader(self, tx).abort_handle())
+    }
+
+    fn send_text(&mut self, text: String) -> crate::media::live_voice::TransportFut<'_> {
+        Box::pin(Self::send_text(self, text))
+    }
+
+    /// `WinHTTP` answers WebSocket Ping frames natively inside `WinHttpWebSocketReceive`.
+    fn send_pong(&mut self, _payload: Vec<u8>) -> crate::media::live_voice::TransportFut<'_> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn send_close(&mut self) -> crate::media::live_voice::TransportFut<'_> {
+        Box::pin(Self::send_close(self))
+    }
+}
+
 /// Opens a TLS-verified `wss://` WebSocket connection using `WinHttpWebSocketCompleteUpgrade`.
 pub(crate) async fn connect_winhttp_ws(
     target: &LiveTarget,
