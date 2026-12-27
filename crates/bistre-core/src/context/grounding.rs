@@ -12,6 +12,7 @@
 //! Sources are UI data: replay never sends them back to a model (`wire_history` reads only the
 //! fields it needs from the node metadata).
 
+use serde::Serialize;
 use serde_json::Value;
 
 pub(crate) use bistre_protocol::GroundingSource;
@@ -354,9 +355,20 @@ pub(crate) fn bind_sources_to_reply_lines(sources: &mut [GroundingSource], reply
     }
 }
 
+/// Typed borrowed form of stored grounding metadata: `{"v": 1, "sources": [...]}`.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub(crate) struct GroundingMeta<'a> {
+    v: u64,
+    sources: &'a [GroundingSource],
+}
+
 /// The stored form: `{"v": 1, "sources": [...]}`.
-pub(crate) fn grounding_meta(sources: &[GroundingSource]) -> Value {
-    serde_json::json!({ "v": GROUNDING_META_VERSION, "sources": sources })
+#[must_use]
+pub(crate) fn grounding_meta(sources: &[GroundingSource]) -> GroundingMeta<'_> {
+    GroundingMeta {
+        v: GROUNDING_META_VERSION,
+        sources,
+    }
 }
 
 /// Reads the sources stored with a node; another format version reads as none.
