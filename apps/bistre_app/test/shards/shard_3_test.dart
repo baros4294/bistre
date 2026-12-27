@@ -28,6 +28,7 @@ import '../markdown/wave61_diagram_citation_craft_test.dart' as s37;
 import '../settings/settings_full_width_layout_test.dart' as s22;
 import '../settings/settings_providers_test.dart' as s06;
 import '../settings/settings_search_focus_test.dart' as s11;
+import '../settings/unify_theme_onboarding_selectors_test.dart' as s39;
 import '../settings/wave43_editorial_settings_craft_test.dart' as s28;
 import '../settings/wave53_diagnostics_storage_ledger_test.dart' as s31;
 import '../shell/pasted_attachment_privacy_test.dart' as s03;
@@ -81,6 +82,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('studio/wave58_studio_comparison_telemetry_test.dart', s36.main),
   ShardSuite('markdown/wave61_diagram_citation_craft_test.dart', s37.main),
   ShardSuite('design/wave62_day_theme_recessed_well_test.dart', s38.main),
+  ShardSuite('settings/unify_theme_onboarding_selectors_test.dart', s39.main),
 ];
 
 void main() => runShard(shard3Suites);
