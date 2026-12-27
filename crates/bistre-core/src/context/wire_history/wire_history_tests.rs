@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::providers::StreamRequestOptions;
-use crate::replay_policy::{TurnOriginMeta, blake3_short_hash};
+use crate::replay_policy::{ReplayContext, TurnOriginMeta, blake3_short_hash};
 use crate::wire_history_gemini::{
     build_gemini_generate_contents_with_opts, build_gemini_interactions_input_with_opts,
 };
@@ -1087,7 +1087,9 @@ fn mixed_user_and_tool_image_cap_evicts_older_media_across_all_five_dialects()
             ts += 1;
         }
     }
-    let retained = crate::compaction::plan_image_retention(&history, MAX_REPLAYED_IMAGE_TURNS);
+    let parsed = crate::context::parsed_history::ParsedHistory::from_slice(&history);
+    let retained =
+        crate::compaction::plan_image_retention(&history, parsed.metas(), MAX_REPLAYED_IMAGE_TURNS);
     assert_eq!(retained.len(), MAX_REPLAYED_IMAGE_TURNS);
     assert!(!retained.contains("u0") && !retained.contains("t1"));
     assert!(retained.contains("u8") && retained.contains("t9"));

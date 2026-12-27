@@ -15,7 +15,9 @@ pub use bistre_protocol::replay_types::{
     ContinuationSegment, GEMINI_THOUGHT_SIGNATURE_BYPASS, ReasoningBlock, ServerStateMeta,
     StoredToolCall, StoredToolResult, TurnOriginMeta,
 };
-use bistre_protocol::{NodeRecord, NodeRole, ProviderDialect};
+use bistre_protocol::{
+    NodeRecord, NodeRole, ProviderDialect, ResolvedContextItem, StoredAttachment,
+};
 use serde_json::Value;
 
 /// Target request context used to validate whether stored opaque metadata may be replayed.
@@ -69,6 +71,8 @@ pub struct ParsedTurnWireMeta {
     pub thinking_text: Option<String>,
     pub continuation_segments: Vec<ContinuationSegment>,
     pub replay_reasoning_content: bool,
+    pub attachments: Vec<StoredAttachment>,
+    pub context_attachments: Vec<ResolvedContextItem>,
 }
 
 /// Short 16-hex-char lowercase `blake3` fingerprint for prefix hashes and cache keys.
