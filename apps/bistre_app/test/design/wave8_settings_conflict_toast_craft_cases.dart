@@ -269,6 +269,41 @@ void registerWave8SettingsConflictToastCraftCases() {
         ),
         findsOneWidget,
       );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('workbench_header_meta')),
+          matching: find.text('\u00B7'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('workbench_header_utilities')),
+          matching: find.byKey(const Key('subagent_conflict_inspect')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('workbench_header_utilities')),
+          matching: find.byKey(const Key('subagent_conflict_copy_diag')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('workbench_footer_leading')),
+          matching: find.byKey(const Key('subagent_conflict_discard')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('workbench_footer_trailing')),
+          matching: find.byKey(const Key('subagent_conflict_inspect')),
+        ),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
     },
   );

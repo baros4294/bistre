@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
@@ -38,11 +39,74 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
   bool _includeThinking = true, _includeTools = true;
   bool _copying = false, _copied = false;
   Timer? _copiedResetTimer;
+  late final List<FocusNode> _formatFocusNodes = List<FocusNode>.generate(
+    ChatExportFormat.values.length,
+    (i) => FocusNode(
+      debugLabel: 'export_format_${ChatExportFormat.values[i].name}',
+    ),
+  );
 
   @override
   void dispose() {
     _copiedResetTimer?.cancel();
+    for (final node in _formatFocusNodes) {
+      node.dispose();
+    }
     super.dispose();
+  }
+
+  void _selectFormat(ChatExportFormat fmt, {bool focusRow = false}) {
+    if (_format != fmt || _copied) {
+      setState(() {
+        _format = fmt;
+        _copied = false;
+      });
+    }
+    if (focusRow) {
+      _formatFocusNodes[fmt.index].requestFocus();
+    }
+  }
+
+  void _stepFormat(int delta) {
+    const formats = ChatExportFormat.values;
+    final next = (_format.index + delta) % formats.length;
+    _selectFormat(
+      formats[next < 0 ? next + formats.length : next],
+      focusRow: true,
+    );
+  }
+
+  void _confirmExport(BistreLocalizationController l10n) {
+    widget.onClose();
+    _format.run(
+      l10n,
+      widget.controller,
+      branchScope: _branchScope,
+      includeThinking: _includeThinking,
+      includeTools: _includeTools,
+    );
+  }
+
+  KeyEventResult _handleFormatKey(
+    BistreLocalizationController l10n,
+    KeyEvent event,
+  ) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _stepFormat(1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _stepFormat(-1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      _confirmExport(l10n);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   Iterable<EngineNode> _scopedNodes() {
@@ -113,7 +177,9 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
     final meta = l10n.joinMeta(<String>[
       l10n.t(L10nKey.chatContextCatMessages, {'count': stats.messages}),
       l10n.t(L10nKey.chatStatusWordCount, {'count': stats.words}),
-      l10n.formatIsoDateTime(stats.timestamp, use24Hour: use24Hour),
+      l10n.isolate(
+        l10n.formatIsoDateTime(stats.timestamp, use24Hour: use24Hour),
+      ),
     ]);
     return KeyedSubtree(
       key: const ValueKey<String>('export_metadata_summary'),
@@ -121,10 +187,14 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
         bistreRow(
           [
             BistreIcon(_format.icon, size: 14, color: t.accentBrass),
-            InkText.compact(
-              filename,
-              color: t.inkPrimary,
-              singleLine: true,
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: InkText.compact(
+                filename,
+                color: t.inkPrimary,
+                singleLine: true,
+                textDirection: TextDirection.ltr,
+              ),
             ).exp,
           ],
           spacing: BistreSpacing.s8,
@@ -136,6 +206,13 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           tabularFigures: true,
+        ),
+        BistreSavedHairlinePulse(
+          key: const ValueKey<String>('export_copied_pulse'),
+          active: _copied,
+          color: t.statusOk,
+          width: double.infinity,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
         ),
       ], spacing: 4),
     );
@@ -150,21 +227,28 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
   ) {
     final sel = _format == fmt;
     final touchRow = isTouchPlatform || isTouchViewport(context);
+    final fill = sel
+        ? (t.reducedEffects
+              ? t.hoverTint
+              : t.accentBrass.withValues(alpha: t.isDark ? 0.14 : 0.08))
+        : t.hoverTint.withValues(alpha: 0);
     return BistreInteractive(
       key: ValueKey('export_format_${fmt.name}'),
-      onTap: () => setState(() {
-        _format = fmt;
-        _copied = false;
-      }),
+      focusNode: _formatFocusNodes[fmt.index],
+      autofocus: sel,
+      onTap: () => _selectFormat(fmt),
       selected: sel,
       inMutuallyExclusiveGroup: true,
       semanticsLabel: '$title, $hint',
       focusBorderRadius: BistreRadius.r6,
       builder: (_, hov, _) => EaseDecoration(
         decoration: BoxDecoration(
-          color: sel
-              ? t.accentBrass.withValues(alpha: t.isDark ? 0.14 : 0.08)
-              : (hov ? t.hoverTint : t.hoverTint.withValues(alpha: 0)),
+          color: sel ? fill : (hov ? t.hoverTint : fill),
+          border: Border.all(
+            color: sel && t.reducedEffects
+                ? t.borderControl
+                : const Color(0x00000000),
+          ),
           borderRadius: BistreRadius.chip,
         ),
         child: BistreSpacing.xy(8, touchRow ? 12 : 9)
@@ -290,19 +374,11 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
             icon: BistreUiIcon.exportIcon,
             iconColor: t.onAccentWax,
             primary: true,
-            onPressed: () {
-              widget.onClose();
-              _format.run(
-                l10n,
-                widget.controller,
-                branchScope: _branchScope,
-                includeThinking: _includeThinking,
-                includeTools: _includeTools,
-              );
-            },
+            onPressed: () => _confirmExport(l10n),
           ),
         ],
         spacing: BistreSpacing.s8,
+        runSpacing: BistreSpacing.s8,
         alignment: WrapAlignment.end,
       );
 
@@ -311,31 +387,36 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
     BistreThemeData t,
     BistreLocalizationController l10n,
   ) => _sec(l10n.t(L10nKey.chatExportFormat), [
-    bistreColumn([
-      _formatRow(
-        context,
-        t,
-        ChatExportFormat.markdown,
-        l10n.t(L10nKey.chatExportFormatMarkdown),
-        '.md',
-      ),
-      const FolioDivider(),
-      _formatRow(
-        context,
-        t,
-        ChatExportFormat.html,
-        l10n.t(L10nKey.chatExportFormatHtml),
-        l10n.t(L10nKey.chatExportFormatHtmlHint),
-      ),
-      const FolioDivider(),
-      _formatRow(
-        context,
-        t,
-        ChatExportFormat.json,
-        l10n.t(L10nKey.chatExportFormatJson),
-        '.json',
-      ),
-    ]),
+    Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, e) => _handleFormatKey(l10n, e),
+      child: bistreColumn([
+        _formatRow(
+          context,
+          t,
+          ChatExportFormat.markdown,
+          l10n.t(L10nKey.chatExportFormatMarkdown),
+          '.md',
+        ),
+        const FolioDivider(),
+        _formatRow(
+          context,
+          t,
+          ChatExportFormat.html,
+          l10n.t(L10nKey.chatExportFormatHtml),
+          l10n.t(L10nKey.chatExportFormatHtmlHint),
+        ),
+        const FolioDivider(),
+        _formatRow(
+          context,
+          t,
+          ChatExportFormat.json,
+          l10n.t(L10nKey.chatExportFormatJson),
+          '.json',
+        ),
+      ]),
+    ),
   ], BistreSpacing.s4);
 
   @override

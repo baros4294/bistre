@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/layout/vertical_fuzzy_picker.dart';
+import '../../../design/motion/disclosure_reveal.dart'
+    show CriticallyDampedSpringSimulation;
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_selection_controls.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -86,12 +88,13 @@ class LightboxImageStage extends StatefulWidget {
 
 class _LightboxImageStageState extends State<LightboxImageStage>
     with SingleTickerProviderStateMixin {
+  static const double _kZoomSpringStiffness = 340.0;
+
   final TransformationController _transform = TransformationController();
-  late final AnimationController _springCtrl = AnimationController(
+  late final AnimationController _springCtrl = AnimationController.unbounded(
     vsync: this,
-    duration: BistreMotion.arriving,
   );
-  Animation<Matrix4>? _matrixAnim;
+  Matrix4Tween? _matrixTween;
   ImageStream? _dimStream;
   ImageStreamListener? _dimListener;
   Offset _doubleTapPos = Offset.zero;
@@ -130,6 +133,7 @@ class _LightboxImageStageState extends State<LightboxImageStage>
     }
     if (oldWidget.path != widget.path) {
       _springCtrl.stop();
+      _matrixTween = null;
       _transform.value = Matrix4.identity();
       widget.zoomController._updateScale(1.0);
       _resolveDimensions();
@@ -162,8 +166,10 @@ class _LightboxImageStageState extends State<LightboxImageStage>
   }
 
   void _onSpringTick() {
-    final anim = _matrixAnim;
-    if (anim != null) _transform.value = anim.value;
+    final tween = _matrixTween;
+    if (tween != null) {
+      _transform.value = tween.lerp(_springCtrl.value.clamp(0.0, 1.0));
+    }
   }
 
   void _clearDimListener() {
@@ -188,15 +194,22 @@ class _LightboxImageStageState extends State<LightboxImageStage>
     );
     final stream = provider.resolve(ImageConfiguration.empty);
     final listener = ImageStreamListener(
-      (info, _) {
-        if (!mounted) return;
-        widget.onDimensionsResolved?.call((
-          info.image.width,
-          info.image.height,
-        ));
+      (info, syncCall) {
+        final dims = (info.image.width, info.image.height);
+        if (syncCall) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) widget.onDimensionsResolved?.call(dims);
+          });
+        } else if (mounted) {
+          widget.onDimensionsResolved?.call(dims);
+        }
       },
       onError: (_, _) {
-        if (mounted) widget.onDimensionsResolved?.call(null);
+        if (mounted) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) widget.onDimensionsResolved?.call(null);
+          });
+        }
       },
     );
     _dimStream = stream;
@@ -211,16 +224,21 @@ class _LightboxImageStageState extends State<LightboxImageStage>
     );
     if (reduce) {
       _springCtrl.stop();
+      _matrixTween = null;
       _transform.value = target;
       return;
     }
-    _matrixAnim = Matrix4Tween(begin: _transform.value.clone(), end: target)
-        .animate(
-          CurvedAnimation(parent: _springCtrl, curve: BistreMotion.easeOut),
-        );
+    _matrixTween = Matrix4Tween(begin: _transform.value.clone(), end: target);
     _springCtrl
-      ..duration = BistreMotion.arriving
-      ..forward(from: 0.0).ignore();
+      ..stop()
+      ..value = 0.0;
+    final sim = CriticallyDampedSpringSimulation(
+      stiffness: _kZoomSpringStiffness,
+      start: 0.0,
+      end: 1.0,
+      velocity: 0.0,
+    );
+    _springCtrl.animateWith(sim).ignore();
   }
 
   Matrix4 _matrixForScale(double nextScale, Offset focal) {

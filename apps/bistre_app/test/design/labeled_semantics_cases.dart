@@ -342,10 +342,7 @@ void registerLabeledSemanticsTests() {
         await pumpFrames(tester, 4);
         final turnLabels = labelsOf(
           tester,
-          find.ancestor(
-            of: find.text('Refactor parser'),
-            matching: find.byType(BistreInteractive),
-          ),
+          find.byKey(const ValueKey<String>('rewind_collapsed_turn_pill')),
         );
         expect(turnLabels, hasLength(1));
         expect(turnLabels.single, contains('Refactor parser'));

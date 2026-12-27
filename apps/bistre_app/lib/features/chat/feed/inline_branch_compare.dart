@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/action_stream.dart';
@@ -55,6 +56,10 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
     begin: 0.65,
     end: 1.0,
   ).animate(_curved);
+  final FocusNode _canvasFocus = FocusNode(
+    debugLabel: 'branch_compare_canvas',
+    skipTraversal: true,
+  );
   int _swapTurns = 0;
   bool _isSwapTransition = false;
 
@@ -74,6 +79,7 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
 
   @override
   void dispose() {
+    _canvasFocus.dispose();
     _transitionCtrl.dispose();
     super.dispose();
   }
@@ -170,65 +176,88 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
         ? theme.borderControl
         : theme.borderHairline;
 
-    return BistreSpacing.only(t: BistreSpacing.s8, b: BistreSpacing.s16).pad(
-      DecoratedBox(
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          border: Border(
-            top: BorderSide(color: border),
-            bottom: BorderSide(color: border),
-          ),
-        ),
-        child: LayoutBuilder(
-          builder: (ctx, constraints) {
-            final compact =
-                constraints.maxWidth < BistreBreakpoints.compactPane ||
-                textScaleOf(ctx) >= 1.6;
-            final canSplit =
-                constraints.maxWidth >= BistreBreakpoints.splitDiffMin &&
-                textScaleOf(ctx) < 1.6;
-            final effectiveMode =
-                viewMode == BranchCompareViewMode.sideBySide && !canSplit
-                ? BranchCompareViewMode.stacked
-                : viewMode;
-            final animatedBody = _buildAnimatedBody(
-              viewMode: viewMode,
-              canSplit: canSplit,
-              frame: frame,
-              baseNode: siblings[safeBase],
-              compareNode: siblings[safeCompare],
-              baseSummary: frame.siblings[safeBase],
-              compareSummary: frame.siblings[safeCompare],
-            );
-            return bistreColumn([
-              BranchCompareHeader(
-                frame: frame,
-                activeIndex: widget.activeIndex,
-                safeBase: safeBase,
-                safeCompare: safeCompare,
-                viewMode: viewMode,
-                promoteTarget: promoteTarget,
-                compact: compact,
-                reduceMotionOverride: widget.controller.reduceMotionOverride,
-                swapAnimation: _curved,
-                swapTurns: _swapTurns,
-                isSwapTransition: _isSwapTransition,
-                onSelectBase: _handleSelectBase,
-                onSelectCompare: _handleSelectCompare,
-                onSwap: _handleSwap,
-                onSelectMode: _handleModeChange,
-                onPromote: widget.onSelectBranch,
-                onClose: widget.onClose,
-              ),
-              if (effectiveMode == BranchCompareViewMode.diffHighlight)
-                animatedBody
-              else
-                BistreSpacing.xy(
-                  BistreSpacing.s12,
-                  BistreSpacing.s12,
-                ).pad(animatedBody),
-            ]);
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.escape): widget.onClose,
+      },
+      child: Focus(
+        focusNode: _canvasFocus,
+        skipTraversal: true,
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (_) {
+            if (!_canvasFocus.hasFocus) _canvasFocus.requestFocus();
           },
+          child: BistreSpacing.only(t: BistreSpacing.s8, b: BistreSpacing.s16)
+              .pad(
+                DecoratedBox(
+                  key: const ValueKey<String>('branch_compare_canvas_frame'),
+                  decoration: BoxDecoration(
+                    color: theme.bgElevated,
+                    border: BorderDirectional(
+                      start: BorderSide(color: theme.accentBrass, width: 2),
+                      top: BorderSide(color: border),
+                      bottom: BorderSide(color: border),
+                    ),
+                  ),
+                  child: LayoutBuilder(
+                    builder: (ctx, constraints) {
+                      final compact =
+                          constraints.maxWidth <
+                              BistreBreakpoints.compactPane ||
+                          textScaleOf(ctx) >= 1.6;
+                      final canSplit =
+                          constraints.maxWidth >=
+                              BistreBreakpoints.splitDiffMin &&
+                          textScaleOf(ctx) < 1.6;
+                      final effectiveMode =
+                          viewMode == BranchCompareViewMode.sideBySide &&
+                              !canSplit
+                          ? BranchCompareViewMode.stacked
+                          : viewMode;
+                      final animatedBody = _buildAnimatedBody(
+                        viewMode: viewMode,
+                        canSplit: canSplit,
+                        frame: frame,
+                        baseNode: siblings[safeBase],
+                        compareNode: siblings[safeCompare],
+                        baseSummary: frame.siblings[safeBase],
+                        compareSummary: frame.siblings[safeCompare],
+                      );
+                      return bistreColumn([
+                        BranchCompareHeader(
+                          frame: frame,
+                          activeIndex: widget.activeIndex,
+                          safeBase: safeBase,
+                          safeCompare: safeCompare,
+                          viewMode: viewMode,
+                          promoteTarget: promoteTarget,
+                          compact: compact,
+                          reduceMotionOverride:
+                              widget.controller.reduceMotionOverride,
+                          swapAnimation: _curved,
+                          swapTurns: _swapTurns,
+                          isSwapTransition: _isSwapTransition,
+                          onSelectBase: _handleSelectBase,
+                          onSelectCompare: _handleSelectCompare,
+                          onSwap: _handleSwap,
+                          onSelectMode: _handleModeChange,
+                          onPromote: widget.onSelectBranch,
+                          onClose: widget.onClose,
+                        ),
+                        if (effectiveMode ==
+                            BranchCompareViewMode.diffHighlight)
+                          animatedBody
+                        else
+                          BistreSpacing.xy(
+                            BistreSpacing.s12,
+                            BistreSpacing.s12,
+                          ).pad(animatedBody),
+                      ]);
+                    },
+                  ),
+                ),
+              ),
         ),
       ),
     );

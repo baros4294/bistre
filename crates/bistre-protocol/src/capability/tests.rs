@@ -845,3 +845,73 @@ fn capability_production_submodules_stay_within_sloc_budget()
     );
     Ok(())
 }
+
+#[test]
+fn network_host_scope_supports_canonical_ipv6_whatwg_ipv4_and_rejects_invalid_hosts() {
+    assert_eq!(
+        NetworkHostScope::extract_url_host("http://[::1]:8080/mcp").as_deref(),
+        Some("[::1]")
+    );
+    assert_eq!(
+        NetworkHostScope::extract_url_host("https://[0:0:0:0:0:0:0:1]/search").as_deref(),
+        Some("[::1]")
+    );
+    assert_eq!(
+        NetworkHostScope::extract_url_host("https://[2001:DB8::1]/search").as_deref(),
+        Some("[2001:db8::1]")
+    );
+    assert_eq!(
+        NetworkHostScope::extract_url_host("http://0x7f000001/mcp").as_deref(),
+        Some("127.0.0.1")
+    );
+    assert_eq!(
+        NetworkHostScope::normalize_host("0:0:0:0:0:0:0:1").as_deref(),
+        Some("[::1]")
+    );
+    assert_eq!(
+        NetworkHostScope::normalize_host("127.1").as_deref(),
+        Some("127.0.0.1")
+    );
+    for invalid in [
+        "[::1",
+        "::1]",
+        "[[::1]]",
+        "[fe80::1%25eth0]",
+        "[fe80::1%eth0]",
+        "example.com:8080",
+        "user@example.com",
+        "example.com/path",
+        "example.com\n",
+    ] {
+        assert_eq!(
+            NetworkHostScope::normalize_host(invalid),
+            None,
+            "invalid host must be rejected: {invalid:?}"
+        );
+    }
+    let scope = NetworkHostScope::allow_hosts(["[0:0:0:0:0:0:0:1]", "2001:DB8::1", "0x7f000001"]);
+    assert!(scope.allows_host("[::1]"));
+    assert!(scope.allows_host("::1"));
+    assert!(scope.allows_host("[2001:db8::1]"));
+    assert!(scope.allows_host("127.0.0.1"));
+    assert!(!scope.allows_host("[2001:db8::2]"));
+}
+
+#[test]
+fn network_host_scope_subset_and_intersect_canonicalize_ipv6_and_ipv4() {
+    let parent = NetworkHostScope::AllowList(BTreeSet::from([
+        "[0:0:0:0:0:0:0:1]".to_owned(),
+        "[2001:DB8::1]".to_owned(),
+        "0x7f000001".to_owned(),
+    ]));
+    let child = NetworkHostScope::allow_hosts(["::1", "127.1"]);
+    assert!(child.is_subset_of(&parent));
+    assert!(!parent.is_subset_of(&child));
+
+    let other = NetworkHostScope::allow_hosts(["[0:0:0:0:0:0:0:1]", "[2001:db8::2]"]);
+    let inter = parent.intersect(&other);
+    assert_eq!(inter, NetworkHostScope::allow_hosts(["[::1]"]));
+    assert!(inter.allows_host("[::1]"));
+    assert!(!inter.allows_host("[2001:db8::1]"));
+    assert!(!inter.allows_host("[2001:db8::2]"));
+}
