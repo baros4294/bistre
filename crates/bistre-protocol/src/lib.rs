@@ -88,8 +88,8 @@ pub use context_resolve::{
 };
 pub mod dag;
 pub use dag::{
-    DagNode, DagRef, FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan, InMemoryDag, NodeId,
-    NodeKind, NodePayload, PlanScope,
+    DagNode, DagRef, FoldBranchRequest, FoldBudget, FoldOutcome, FoldPlan, FoldProjection,
+    InMemoryDag, NodeId, NodeKind, NodeParents, NodePayload, PlanScope, ProjectedSlots,
 };
 pub mod display_frame;
 pub use display_frame::{
@@ -115,6 +115,8 @@ pub mod dialect;
 pub mod failpoints;
 pub mod fast_delta;
 pub use fast_delta::{FastDeltaKind, FastTextDelta, try_parse_fast_text_delta};
+pub mod json_indent;
+pub use json_indent::{indent_compact_json, indent_compact_json_bytes};
 pub mod mime_sniff;
 pub mod ota_handover;
 #[cfg(windows)]

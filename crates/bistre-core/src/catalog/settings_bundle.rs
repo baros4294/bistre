@@ -143,7 +143,8 @@ pub(crate) fn export_settings_json(storage: &StorageHandle) -> BistreResult<Stri
         memories,
         schedules,
     };
-    serde_json::to_string_pretty(&bundle).map_err(|_| err_internal("export_settings_json"))
+    let compact = serde_json::to_vec(&bundle).map_err(|_| err_internal("export_settings_json"))?;
+    Ok(bistre_protocol::indent_compact_json(&compact))
 }
 
 /// Imports a v2 settings bundle JSON with strict field validation and fail-closed

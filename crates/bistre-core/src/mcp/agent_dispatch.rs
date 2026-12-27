@@ -108,11 +108,11 @@ pub(crate) fn dispatch_mcp_schema(
         .mcp_dispatch
         .get(name)
         .map_or("mcp", |(srv, _)| srv.name.as_str());
-    let pretty = serde_json::to_string_pretty(schema).unwrap_or_else(|_| schema.to_string());
+    let compact = serde_json::to_string(schema).unwrap_or_else(|_| schema.to_string());
     Ok(ToolExecutionOutput::readonly(
         "mcp_schema",
         format!("Loaded schema for {name}"),
-        crate::mcp_era::wrap_mcp_result(server_name, name, &pretty),
+        crate::mcp_era::wrap_mcp_result(server_name, name, &compact),
     )
     .already_framed())
 }

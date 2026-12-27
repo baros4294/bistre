@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/popover_placement.dart';
@@ -17,8 +19,8 @@ import 'inline_title_editor.dart' show buildManageProvidersRow;
 import 'model_picker_metadata.dart';
 import 'model_picker_unconfigured_footer.dart';
 
-/// Cross-provider searchable model picker popover for ready providers, with inline refresh
-/// and a collapsed disclosure footer for unconfigured providers.
+/// Cross-provider searchable model picker popover for ready providers, with
+/// virtualized hairline-separated rows, keyboard navigation, and tabular match counts.
 class ModelPickerPopover extends StatefulWidget {
   const ModelPickerPopover({
     super.key,
@@ -45,10 +47,12 @@ class ModelPickerPopover extends StatefulWidget {
 
 class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   final _queryCtrl = TextEditingController();
-  final _queryFocus = FocusNode();
+  final _queryFocus = FocusNode(debugLabel: 'model_picker_search');
+  final _listScroll = ScrollController();
   String _providerFilter = '', _vendorFilter = '', _openFilterMenu = '';
   String _cachedOptionsKey = '';
-  bool _unconfiguredOpen = false;
+  bool _unconfiguredOpen = false, _keyboardHighlight = false;
+  int _highlightedOptionIdx = 0;
   List<ModelPickerOption> _cachedOptions = const [];
   FuzzySearchIndex<ModelPickerOption>? _cachedIndex;
 
@@ -65,6 +69,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   void dispose() {
     _queryCtrl.dispose();
     _queryFocus.dispose();
+    _listScroll.dispose();
     super.dispose();
   }
 
@@ -134,6 +139,56 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     );
   }
 
+  KeyEventResult _handleKey(
+    KeyEvent event,
+    List<ModelPickerListItem> listItems,
+    List<int> optionItemIndices,
+  ) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (_openFilterMenu.isNotEmpty) {
+        setState(() => _openFilterMenu = '');
+      } else {
+        widget.onDismiss();
+      }
+      return KeyEventResult.handled;
+    }
+    if (_openFilterMenu.isNotEmpty || optionItemIndices.isEmpty) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.enter &&
+        !isImeComposing(_queryCtrl.value)) {
+      final safe = _highlightedOptionIdx.clamp(0, optionItemIndices.length - 1);
+      final item = listItems[optionItemIndices[safe]];
+      if (item is ModelPickerOptionItem) _selectOption(item.option);
+      return KeyEventResult.handled;
+    }
+    final next = BistreListboxStep.nextIndex(
+      event,
+      currentIndex: _highlightedOptionIdx,
+      itemCount: optionItemIndices.length,
+      allowHomeEnd: _queryCtrl.text.isEmpty,
+      allowRepeat: true,
+      composingValue: _queryCtrl.value,
+    );
+    if (next == null) return KeyEventResult.ignored;
+    setState(() {
+      _highlightedOptionIdx = next;
+      _keyboardHighlight = true;
+    });
+    BistreListboxScroll.revealScrollIndex(
+      context,
+      _listScroll,
+      index: optionItemIndices[next],
+      itemCount: listItems.length,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+    );
+    return KeyEventResult.handled;
+  }
+
   Widget _filterButton(String menuId, String label, BistreThemeData theme) =>
       EngravedButton(
         key: ValueKey('model_picker_${menuId}_filter'),
@@ -159,21 +214,26 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
     ValueChanged<(String, String)> onSelected,
   ) {
     if (_openFilterMenu != menuId || !enabled) return const SizedBox.shrink();
-    return SingleChildScrollView(
-      child: BistreSpacing.only(t: 6).pad(
-        VerticalFuzzyPicker<(String, String)>(
-          searchFieldKey: ValueKey('model_picker_${menuId}_search'),
-          items: items,
-          maxHeight: 100,
-          searchPlaceholder: placeholder,
-          labelOf: (item) => item.$2,
-          searchFieldsOf: (item) => <String>[item.$2],
-          isSelected: isSelected,
-          onSelected: onSelected,
-        ),
+    return Padding(
+      padding: BistreSpacing.only(t: 6),
+      child: VerticalFuzzyPicker<(String, String)>(
+        searchFieldKey: ValueKey('model_picker_${menuId}_search'),
+        items: items,
+        maxHeight: 140,
+        searchPlaceholder: placeholder,
+        labelOf: (item) => item.$2,
+        searchFieldsOf: (item) => <String>[item.$2],
+        isSelected: isSelected,
+        onSelected: onSelected,
       ),
     ).flexible;
   }
+
+  void _clearFilters() => setState(() {
+    _queryCtrl.clear();
+    _providerFilter = _vendorFilter = _openFilterMenu = '';
+    _highlightedOptionIdx = 0;
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -243,10 +303,19 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       isActive: isActive,
       l10n: l10n,
     );
-    final firstOption = listItems
-        .whereType<ModelPickerOptionItem>()
-        .firstOrNull
-        ?.option;
+    final optionItemIndices = <int>[
+      for (var i = 0; i < listItems.length; i++)
+        if (listItems[i] is ModelPickerOptionItem) i,
+    ];
+    final safeOptIdx = optionItemIndices.isEmpty
+        ? 0
+        : _highlightedOptionIdx.clamp(0, optionItemIndices.length - 1);
+    final highlightedListIdx = optionItemIndices.isEmpty
+        ? -1
+        : optionItemIndices[safeOptIdx];
+    final highlightedOption = highlightedListIdx >= 0
+        ? (listItems[highlightedListIdx] as ModelPickerOptionItem).option
+        : null;
     final hasActiveFilter =
         _queryCtrl.text.isNotEmpty ||
         _providerFilter.isNotEmpty ||
@@ -277,223 +346,264 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                   ),
           );
 
-    return bistreColumn([
-      if (showSearchRow) ...[
-        bistreRow(
-          [
-            QuillInput(
-              controller: _queryCtrl,
-              focusNode: _queryFocus,
-              placeholder: tr(L10nKey.chatModelSearch),
-              semanticsLabel: tr(L10nKey.chatModelSearch),
-              maxLines: 1,
-              compact: true,
-              submitOnEnter: false,
-              onSubmitted: () {
-                if (firstOption != null) _selectOption(firstOption);
-              },
-              onChanged: (_) => setState(() {}),
-            ).exp,
-            if (hasActiveFilter)
-              bistreCloseButton(
-                tr(L10nKey.settingsClearSearch),
-                () => setState(() {
-                  _queryCtrl.clear();
-                  _providerFilter = _vendorFilter = _openFilterMenu = '';
-                }),
-                dimension: 30,
-              ),
-            ?refreshBtn,
-          ],
-          spacing: 6,
-          max: true,
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (_, event) => _handleKey(event, listItems, optionItemIndices),
+      child: bistreColumn([
+        BistreListboxLiveAnnouncement(
+          announcement: _keyboardHighlight
+              ? (highlightedOption?.modelId ?? '')
+              : '',
         ),
-        const SizedBox(height: BistreSpacing.s8),
-      ] else if (refreshBtn != null && !showFilters) ...[
-        refreshBtn.align(AlignmentDirectional.centerEnd),
-        const SizedBox(height: BistreSpacing.s4),
-      ],
-      if (showFilters) ...[
-        bistreRow([
-          bistreWrap([
-            if (providerNames.length > 1)
-              _filterButton(
-                'provider',
-                tr(L10nKey.modelsFilterProviderLabel, {
-                  'name':
-                      providerNames[_providerFilter] ??
-                      tr(L10nKey.chatModelAllProviders),
+        if (showSearchRow) ...[
+          bistreRow(
+            [
+              QuillInput(
+                controller: _queryCtrl,
+                focusNode: _queryFocus,
+                placeholder: tr(L10nKey.chatModelSearch),
+                semanticsLabel: tr(L10nKey.chatModelSearch),
+                maxLines: 1,
+                compact: true,
+                submitOnEnter: false,
+                leading: BistreUiIcon.search.glyph(13, theme.inkMuted),
+                trailing: allOptions.isNotEmpty
+                    ? Padding(
+                        padding: BistreSpacing.only(e: 4),
+                        child: buildMatchCountReadout(
+                          theme,
+                          matched: matched.length,
+                          total: allOptions.length,
+                          filtered: hasActiveFilter,
+                        ),
+                      )
+                    : null,
+                onSubmitted: () {
+                  if (highlightedOption != null) {
+                    _selectOption(highlightedOption);
+                  }
+                },
+                onChanged: (_) => setState(() {
+                  _highlightedOptionIdx = 0;
+                  _keyboardHighlight = true;
                 }),
-                theme,
-              ),
-            if (vendorCounts.length >= 2)
-              _filterButton(
-                'family',
-                tr(L10nKey.modelsFilterFamilyLabel, {
-                  'name': _vendorFilter.isEmpty
-                      ? tr(L10nKey.chatModelAllFamilies)
-                      : _vendorFilter,
-                }),
-                theme,
-              ),
-          ], spacing: 6).exp,
-          if (!showSearchRow) ?refreshBtn,
-        ], max: true),
-        _filterDrawer(
-          'provider',
-          providerNames.length > 1,
-          [
-            ('', tr(L10nKey.chatModelAllProviders)),
-            for (final e in providerNames.entries) (e.key, e.value),
-          ],
-          tr(L10nKey.modelsSearchProviders),
-          (item) => _providerFilter == item.$1,
-          (item) => setState(() {
-            _providerFilter = item.$1;
-            _vendorFilter = _openFilterMenu = '';
-          }),
-        ),
-        _filterDrawer(
-          'family',
-          vendorCounts.length >= 2,
-          [
-            ('', tr(L10nKey.chatModelAllFamilies)),
-            for (final e in vendorCounts) (e.key, e.key),
-          ],
-          tr(L10nKey.modelsSearchFamilies),
-          (item) => _vendorFilter.toLowerCase() == item.$1.toLowerCase(),
-          (item) => setState(() {
-            _vendorFilter = item.$1;
-            _openFilterMenu = '';
-          }),
-        ),
-        const SizedBox(height: BistreSpacing.s8),
-      ],
-      if (_openFilterMenu.isEmpty) ...[
-        if (listItems.isEmpty)
-          FolioEmptyState.compact(
-            icon: query.isEmpty ? BistreUiIcon.server : BistreUiIcon.search,
-            title: query.isEmpty
-                ? tr(L10nKey.providerStatusNotConnected)
-                : tr(L10nKey.chatModelNoMatches, {'query': query}),
-            actionLabel: hasActiveFilter
-                ? tr(L10nKey.settingsClearSearch)
-                : null,
-            actionKey: hasActiveFilter
-                ? const ValueKey<String>('model_picker_empty_clear')
-                : null,
-            onAction: hasActiveFilter
-                ? () => setState(() {
-                    _queryCtrl.clear();
-                    _providerFilter = _vendorFilter = _openFilterMenu = '';
-                  })
-                : null,
-            announce: true,
-            padding: BistreSpacing.xy(2, 10),
-          )
-        else
-          ScrollEdgeFade(
-            fadeColor: theme.bgElevated,
-            child: ListView.separated(
-              shrinkWrap: listItems.length <= 6,
-              padding: EdgeInsetsDirectional.zero,
-              itemCount: listItems.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 4),
-              itemBuilder: (_, i) => switch (listItems[i]) {
-                ModelPickerSectionItem(:final title, :final sectionKey) =>
-                  buildModelPickerSectionHeader(
-                    theme,
-                    title,
-                    key: ValueKey('model_picker_section_$sectionKey'),
-                  ),
-                ModelPickerOptionItem(:final option) =>
-                  buildModelPickerOptionRow(
-                    theme,
-                    l10n,
-                    provider: option.provider,
-                    modelId: option.modelId,
-                    selected: isActive(option),
-                    showProviderBadge: providerNames.length > 1,
-                    storesReplies:
-                        providerMayStoreReplies(option.provider) &&
-                        option.provider.useServerStateCache,
-                    catalog: option.catalog,
-                    isFavorite: ctrl.catalog.isFavoriteModel(
-                      option.provider.id,
-                      option.modelId,
+              ).exp,
+              if (hasActiveFilter)
+                bistreCloseButton(
+                  tr(L10nKey.settingsClearSearch),
+                  _clearFilters,
+                  dimension: 30,
+                ),
+              ?refreshBtn,
+            ],
+            spacing: 6,
+            max: true,
+          ),
+          const SizedBox(height: BistreSpacing.s8),
+        ] else if (refreshBtn != null && !showFilters) ...[
+          refreshBtn.align(AlignmentDirectional.centerEnd),
+          const SizedBox(height: BistreSpacing.s4),
+        ],
+        if (showFilters) ...[
+          bistreRow(
+            [
+              if (providerNames.length > 1)
+                _filterButton(
+                  'provider',
+                  tr(L10nKey.modelsFilterProviderLabel, {
+                    'name':
+                        providerNames[_providerFilter] ??
+                        tr(L10nKey.chatModelAllProviders),
+                  }),
+                  theme,
+                ).flexible,
+              if (vendorCounts.length >= 2)
+                _filterButton(
+                  'family',
+                  tr(L10nKey.modelsFilterFamilyLabel, {
+                    'name': _vendorFilter.isEmpty
+                        ? tr(L10nKey.chatModelAllFamilies)
+                        : _vendorFilter,
+                  }),
+                  theme,
+                ).flexible,
+              if (!showSearchRow && refreshBtn != null) refreshBtn,
+            ],
+            spacing: 6,
+            max: !showSearchRow && refreshBtn != null,
+          ),
+          _filterDrawer(
+            'provider',
+            providerNames.length > 1,
+            [
+              ('', tr(L10nKey.chatModelAllProviders)),
+              for (final e in providerNames.entries) (e.key, e.value),
+            ],
+            tr(L10nKey.modelsSearchProviders),
+            (item) => _providerFilter == item.$1,
+            (item) => setState(() {
+              _providerFilter = item.$1;
+              _vendorFilter = _openFilterMenu = '';
+              _highlightedOptionIdx = 0;
+            }),
+          ),
+          _filterDrawer(
+            'family',
+            vendorCounts.length >= 2,
+            [
+              ('', tr(L10nKey.chatModelAllFamilies)),
+              for (final e in vendorCounts) (e.key, e.key),
+            ],
+            tr(L10nKey.modelsSearchFamilies),
+            (item) => _vendorFilter.toLowerCase() == item.$1.toLowerCase(),
+            (item) => setState(() {
+              _vendorFilter = item.$1;
+              _openFilterMenu = '';
+              _highlightedOptionIdx = 0;
+            }),
+          ),
+          const SizedBox(height: BistreSpacing.s8),
+        ],
+        if (_openFilterMenu.isEmpty) ...[
+          if (listItems.isEmpty)
+            FolioEmptyState.compact(
+              icon: query.isEmpty ? BistreUiIcon.server : BistreUiIcon.search,
+              title: query.isEmpty
+                  ? tr(L10nKey.providerStatusNotConnected)
+                  : tr(L10nKey.chatModelNoMatches, {'query': query}),
+              actionLabel: hasActiveFilter
+                  ? tr(L10nKey.settingsClearSearch)
+                  : null,
+              actionKey: hasActiveFilter
+                  ? const ValueKey<String>('model_picker_empty_clear')
+                  : null,
+              onAction: hasActiveFilter ? _clearFilters : null,
+              announce: true,
+              padding: BistreSpacing.xy(2, 10),
+            )
+          else
+            ScrollEdgeFade(
+              fadeColor: theme.bgElevated,
+              child: ListView.separated(
+                controller: _listScroll,
+                shrinkWrap: listItems.length <= 6,
+                padding: EdgeInsetsDirectional.zero,
+                itemCount: listItems.length,
+                separatorBuilder: (_, i) =>
+                    listItems[i] is ModelPickerSectionItem
+                    ? const SizedBox.shrink()
+                    : const FolioDivider(),
+                itemBuilder: (_, i) => switch (listItems[i]) {
+                  ModelPickerSectionItem(:final title, :final sectionKey) =>
+                    buildModelPickerSectionHeader(
+                      theme,
+                      title,
+                      key: ValueKey('model_picker_section_$sectionKey'),
                     ),
-                    onToggleFavorite: () => unawaited(
-                      ctrl.modelCatalogController.toggleFavoriteModel(
+                  ModelPickerOptionItem(:final option) =>
+                    buildModelPickerOptionRow(
+                      theme,
+                      l10n,
+                      provider: option.provider,
+                      modelId: option.modelId,
+                      selected: isActive(option),
+                      highlighted:
+                          _keyboardHighlight && i == highlightedListIdx,
+                      showProviderBadge: providerNames.length > 1,
+                      storesReplies:
+                          providerMayStoreReplies(option.provider) &&
+                          option.provider.useServerStateCache,
+                      catalog: option.catalog,
+                      isFavorite: ctrl.catalog.isFavoriteModel(
                         option.provider.id,
                         option.modelId,
                       ),
+                      onHoverChanged: (inside) {
+                        if (!inside) return;
+                        final pos = optionItemIndices.indexOf(i);
+                        if (pos >= 0 &&
+                            (_highlightedOptionIdx != pos ||
+                                _keyboardHighlight)) {
+                          setState(() {
+                            _highlightedOptionIdx = pos;
+                            _keyboardHighlight = false;
+                          });
+                        }
+                      },
+                      onToggleFavorite: () => unawaited(
+                        ctrl.modelCatalogController.toggleFavoriteModel(
+                          option.provider.id,
+                          option.modelId,
+                        ),
+                      ),
+                      onSelect: () => _selectOption(option),
                     ),
-                    onSelect: () => _selectOption(option),
-                  ),
-              },
-            ),
-          ).constrain(maxHeight: 280).flexible,
-        const SizedBox(height: BistreSpacing.s8),
-      ],
-      if (_openFilterMenu.isEmpty &&
-          widget.onModelSelected == null &&
-          (ctrl.catalog.modelInfo == null ||
-              (ctrl.catalog.modelInfo!.writesText &&
-                  ctrl.catalog.modelInfo!.reasoning != false))) ...[
-        const FolioDivider(),
-        const SizedBox(height: 6),
-        KeyedSubtree(
-          key: const Key('model_picker_reasoning_row'),
-          child: bistreRow(
-            [
-              InkText.caption(
-                tr(L10nKey.settingsDefaultModelsThinkingLevelsHeading),
-                color: theme.inkMuted,
-              ).exp,
-              ThinkingControl(
-                value: ctrl.settings.reasoningEffort,
-                compact: true,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                disabledLevels: ctrl.disabledThinkingLevels,
-                onChanged: (v) => unawaited(ctrl.setReasoningEffort(v)),
+                },
               ),
-            ],
-            spacing: 8,
-            max: true,
+            ).constrain(maxHeight: 280).flexible,
+          const SizedBox(height: BistreSpacing.s8),
+        ],
+        if (_openFilterMenu.isEmpty &&
+            widget.onModelSelected == null &&
+            (ctrl.catalog.modelInfo == null ||
+                (ctrl.catalog.modelInfo!.writesText &&
+                    ctrl.catalog.modelInfo!.reasoning != false))) ...[
+          const FolioDivider(),
+          const SizedBox(height: 6),
+          KeyedSubtree(
+            key: const Key('model_picker_reasoning_row'),
+            child: bistreRow(
+              [
+                InkText.caption(
+                  tr(L10nKey.settingsDefaultModelsThinkingLevelsHeading),
+                  color: theme.inkMuted,
+                ).exp,
+                ThinkingControl(
+                  value: ctrl.settings.reasoningEffort,
+                  compact: true,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  disabledLevels: ctrl.disabledThinkingLevels,
+                  onChanged: (v) => unawaited(ctrl.setReasoningEffort(v)),
+                ),
+              ],
+              spacing: 8,
+              max: true,
+            ),
           ),
-        ),
-        const SizedBox(height: 6),
-      ],
-      const FolioDivider(),
-      const SizedBox(height: BistreSpacing.s4),
-      if (unconfigured.isNotEmpty) ...[
-        buildModelPickerUnconfiguredFooter(
+          const SizedBox(height: 6),
+        ],
+        const FolioDivider(),
+        const SizedBox(height: BistreSpacing.s4),
+        if (unconfigured.isNotEmpty) ...[
+          buildModelPickerUnconfiguredFooter(
+            theme,
+            l10n,
+            providers: unconfigured,
+            open: _unconfiguredOpen,
+            onToggle: () =>
+                setState(() => _unconfiguredOpen = !_unconfiguredOpen),
+            onSelectProvider: (p) {
+              widget.onDismiss();
+              ctrl.openSettingsAt(
+                SettingsTab.providers,
+                sectionKey: 'provider',
+                providerId: p.id,
+              );
+            },
+          ),
+          const SizedBox(height: BistreSpacing.s4),
+        ],
+        buildManageProvidersRow(
           theme,
-          l10n,
-          providers: unconfigured,
-          open: _unconfiguredOpen,
-          onToggle: () =>
-              setState(() => _unconfiguredOpen = !_unconfiguredOpen),
-          onSelectProvider: (p) {
+          label: l10n.t(L10nKey.settingsTabProviders),
+          onTap: () {
             widget.onDismiss();
-            ctrl.openSettingsAt(
-              SettingsTab.providers,
-              sectionKey: 'provider',
-              providerId: p.id,
-            );
+            ctrl.openSettings();
           },
         ),
-        const SizedBox(height: BistreSpacing.s4),
-      ],
-      buildManageProvidersRow(
-        theme,
-        label: l10n.t(L10nKey.settingsTabProviders),
-        onTap: () {
-          widget.onDismiss();
-          ctrl.openSettings();
-        },
-      ),
-    ]);
+      ]),
+    );
   }
 }
 

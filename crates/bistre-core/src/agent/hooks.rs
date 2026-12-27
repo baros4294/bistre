@@ -71,15 +71,17 @@ const MAX_HOOKS_FILE_BYTES: u64 = 64 * 1024;
 /// disables hooks.
 pub fn load_workspace_hooks(workspace_root: &Path) -> BistreResult<Option<WorkspaceHooks>> {
     let read_err = || crate::tool_spill::err_invalid("hooks_json_read");
-    let root_dir = cap_std::fs::Dir::open_ambient_dir(workspace_root, cap_std::ambient_authority())
-        .map_err(|_| read_err())?;
-    let rel = Path::new(".bistre/hooks.json");
-    let bytes = match root_dir.metadata(rel) {
-        Ok(meta) if meta.len() > MAX_HOOKS_FILE_BYTES => return Err(read_err()),
-        Ok(_) => root_dir.read(rel).map_err(|_| read_err())?,
+    let (file, _) = match bistre_crypto::fs_confinement::open_confined(
+        workspace_root,
+        Path::new(".bistre/hooks.json"),
+        bistre_crypto::fs_confinement::ConfinedOpen::Read,
+    ) {
+        Ok(opened) => opened,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(read_err()),
     };
+    let bytes = crate::tools::secret_paths::read_open_file_bounded(file, MAX_HOOKS_FILE_BYTES)
+        .map_err(|_| read_err())?;
     let text = std::str::from_utf8(&bytes)
         .map_err(|_| crate::tool_spill::err_invalid("hooks_json_parse"))?;
     let hooks = serde_json::from_str::<Vec<WorkspaceHookConfig>>(text)

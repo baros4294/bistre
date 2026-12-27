@@ -313,7 +313,7 @@ fn handover_linux_appimage(
         state: RollbackState::HandedOver,
     };
     let rollback_bytes =
-        serde_json::to_vec_pretty(&rollback).map_err(|_| io_error("ota_rollback_write"))?;
+        serde_json::to_vec(&rollback).map_err(|_| io_error("ota_rollback_write"))?;
     bistre_protocol::atomic_write_bytes_private(&rollback_path, &rollback_bytes)
         .map_err(|_| io_error("ota_rollback_write"))?;
 
