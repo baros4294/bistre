@@ -13,21 +13,13 @@ use bistre_crypto::fs_confinement::{ConfinedOpen, normalize_windows_verbatim, op
 use bistre_protocol::BackgroundTaskRecord;
 #[cfg(feature = "desktop-host")]
 use bistre_protocol::{
-    BackgroundTaskStatus, BistreError, DiagnosticKey, EngineEvent, ToolRiskTier, lock_or_recover,
+    BackgroundTaskStatus, BistreError, DiagnosticKey, ToolRiskTier, lock_or_recover,
 };
 #[cfg(feature = "desktop-host")]
-use bistre_storage::StorageHandle;
-#[cfg(feature = "desktop-host")]
-use tokio::{
-    io::AsyncReadExt as _,
-    sync::{broadcast, mpsc},
-};
+use tokio::{io::AsyncReadExt as _, sync::mpsc};
 
 #[cfg(feature = "desktop-host")]
-use crate::{
-    events::{emit, note_write},
-    tools::ToolExecutionOutput,
-};
+use crate::tools::ToolExecutionOutput;
 
 /// Maximum UTF-8 bytes kept in the live `output_tail` column and event payload.
 pub(crate) const MAX_TAIL_BYTES: usize = 16 * 1024;
@@ -54,14 +46,21 @@ impl OutputAccumulator {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn expire_throttle(&mut self) {
+        if let Some(past) =
+            Instant::now().checked_sub(PROGRESS_THROTTLE.saturating_add(Duration::from_millis(1)))
+        {
+            self.last_broadcast = past;
+        }
+    }
+
     pub(crate) fn ingest(
         &mut self,
         bytes: &[u8],
         snapshot: &Arc<Mutex<BackgroundTaskRecord>>,
         promoted: &Arc<AtomicBool>,
-        storage: &Arc<StorageHandle>,
-        events_tx: &broadcast::Sender<EngineEvent>,
-    ) {
+    ) -> Option<BackgroundTaskRecord> {
         if self.full_log.len() < MAX_LOG_FILE_BYTES {
             let avail = MAX_LOG_FILE_BYTES.saturating_sub(self.full_log.len());
             let take = bytes.len().min(avail);
@@ -75,20 +74,11 @@ impl OutputAccumulator {
         }
         if promoted.load(Ordering::Relaxed) && self.last_broadcast.elapsed() >= PROGRESS_THROTTLE {
             self.last_broadcast = Instant::now();
-            let updated = {
-                let mut rec = lock_or_recover(snapshot, "bg_task_progress");
-                rec.output_tail.clone_from(&self.ring);
-                rec.clone()
-            };
-            note_write(
-                "bg_task_progress",
-                storage.upsert_background_task(updated.clone()),
-            );
-            emit(
-                events_tx,
-                EngineEvent::BackgroundTaskUpdated { task: updated },
-            );
+            let mut rec = lock_or_recover(snapshot, "bg_task_progress");
+            rec.output_tail.clone_from(&self.ring);
+            return Some(rec.clone());
         }
+        None
     }
 }
 

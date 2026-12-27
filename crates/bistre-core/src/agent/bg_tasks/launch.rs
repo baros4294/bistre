@@ -19,11 +19,13 @@ use tokio::{
 };
 use uuid::Uuid;
 
+#[cfg(test)]
+use super::supervisor::persist_and_emit;
 use super::{
     BackgroundTaskManager, LiveTaskEntry, MAX_ACTIVE_TASKS_PER_THREAD, MAX_SHELL_WAIT_MS,
     STDIN_QUEUE_CAP,
     lifecycle::{CancelReason, TaskLifecycleEvent, TaskLifecycleMachine},
-    supervisor::{SupervisorContext, persist_and_emit, spawn_task_supervisor},
+    supervisor::{SupervisorContext, persist_and_emit_async, spawn_task_supervisor},
 };
 use crate::{
     agent::bg_task_io::{compact_label, format_background_handle_output, format_sync_shell_output},
@@ -43,6 +45,7 @@ struct RegistrationHandles {
     kill_rx: oneshot::Receiver<()>,
     done_tx: watch::Sender<bool>,
     done_rx: watch::Receiver<bool>,
+    initial_persist: Option<BackgroundTaskRecord>,
 }
 
 /// Kill-on-drop guard for synchronous shell waits; disarms on normal completion or promotion.
@@ -111,21 +114,27 @@ pub(super) async fn run_or_background_shell_impl(
         started_at_ms,
         child_stdin,
     );
+    if let Some(record) = handles.initial_persist {
+        persist_and_emit_async(
+            &manager.storage,
+            &manager.events_tx,
+            "bg_task_upsert",
+            record,
+        )
+        .await;
+    }
 
-    let sup_ctx = SupervisorContext {
-        storage: Arc::clone(&manager.storage),
-        events_tx: manager.events_tx.clone(),
-        state: Arc::clone(&manager.state),
-        task_id: task_id.clone(),
-        thread_id: thread_id.to_owned(),
-        thread_epoch: handles.thread_epoch,
+    let sup_ctx = build_supervisor_context(
+        manager,
+        task_id.clone(),
+        thread_id.to_owned(),
+        handles.thread_epoch,
         is_daemon,
         started,
-        snapshot: Arc::clone(&handles.snapshot),
-        promoted: Arc::clone(&handles.promoted),
-        log_dir: manager.data_dir.join("task_logs"),
-        done_tx: handles.done_tx,
-    };
+        Arc::clone(&handles.snapshot),
+        Arc::clone(&handles.promoted),
+        handles.done_tx,
+    );
     spawn_task_supervisor(
         &manager.supervisors,
         sup_ctx,
@@ -243,15 +252,6 @@ fn register_live_task(
         epoch
     };
 
-    if force_background {
-        persist_and_emit(
-            &manager.storage,
-            &manager.events_tx,
-            "bg_task_upsert",
-            initial_record,
-        );
-    }
-
     if let Some(mut stdin) = child_stdin {
         tokio::spawn(async move {
             while let Some(bytes) = stdin_rx.recv().await {
@@ -269,6 +269,38 @@ fn register_live_task(
         kill_rx,
         done_tx,
         done_rx,
+        initial_persist: force_background.then_some(initial_record),
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Assembles SupervisorContext from live registration handles."
+)]
+fn build_supervisor_context(
+    manager: &BackgroundTaskManager,
+    task_id: String,
+    thread_id: String,
+    thread_epoch: u64,
+    is_daemon: bool,
+    started: Instant,
+    snapshot: Arc<Mutex<BackgroundTaskRecord>>,
+    promoted: Arc<AtomicBool>,
+    done_tx: watch::Sender<bool>,
+) -> SupervisorContext {
+    SupervisorContext {
+        storage: Arc::clone(&manager.storage),
+        events_tx: manager.events_tx.clone(),
+        state: Arc::clone(&manager.state),
+        task_id,
+        thread_id,
+        thread_epoch,
+        is_daemon,
+        started,
+        snapshot,
+        promoted,
+        log_dir: manager.data_dir.join("task_logs"),
+        done_tx,
     }
 }
 
@@ -292,21 +324,26 @@ pub(super) fn register_test_supervisor(
         utc_now_unix_ms(),
         None,
     );
+    if let Some(record) = handles.initial_persist {
+        persist_and_emit(
+            &manager.storage,
+            &manager.events_tx,
+            "bg_task_upsert",
+            record,
+        );
+    }
     super::supervisor::DelayedSupervisorHandle {
-        ctx: SupervisorContext {
-            storage: Arc::clone(&manager.storage),
-            events_tx: manager.events_tx.clone(),
-            state: Arc::clone(&manager.state),
-            task_id: task_id.to_owned(),
-            thread_id: thread_id.to_owned(),
-            thread_epoch: handles.thread_epoch,
+        ctx: build_supervisor_context(
+            manager,
+            task_id.to_owned(),
+            thread_id.to_owned(),
+            handles.thread_epoch,
             is_daemon,
-            started: Instant::now(),
-            snapshot: handles.snapshot,
-            promoted: handles.promoted,
-            log_dir: manager.data_dir.join("task_logs"),
-            done_tx: handles.done_tx,
-        },
+            Instant::now(),
+            handles.snapshot,
+            handles.promoted,
+            handles.done_tx,
+        ),
         kill_rx: handles.kill_rx,
     }
 }
@@ -365,12 +402,13 @@ async fn wait_for_sync_window(
         kill_guard.disarm();
         lock_or_recover(snapshot, "bg_task_promote").clone()
     };
-    persist_and_emit(
+    persist_and_emit_async(
         &manager.storage,
         &manager.events_tx,
         "bg_task_promote",
         live_rec,
-    );
+    )
+    .await;
     Ok(None)
 }
 
