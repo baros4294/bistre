@@ -1,5 +1,7 @@
 //! Workspace checkpoints, attachments, memory entries, and schedules (`impl StorageHandle`).
 
+use std::sync::Arc;
+
 use bistre_protocol::{BistreError, DiagnosticKey};
 use rusqlite::{params_from_iter, types::Value};
 
@@ -28,6 +30,7 @@ pub(crate) fn upsert_memory_entry_on(
     conn: &Connection,
     entry: &MemoryEntryRecord,
     conflict: MemorySourceThreadConflict,
+    fts_active: bool,
 ) -> BistreResult<()> {
     let overwrite = i64::from(conflict == MemorySourceThreadConflict::OverwriteSourceThread);
     let rowid: i64 = crate::query_one(
@@ -46,7 +49,7 @@ pub(crate) fn upsert_memory_entry_on(
         ],
         |r| r.get(0),
     )?;
-    crate::search::sync_memory_cjk_upsert(conn, rowid, &entry.key, &entry.content)
+    crate::search::sync_memory_cjk_upsert(conn, rowid, &entry.key, &entry.content, fts_active)
 }
 
 pub(crate) fn upsert_cron_job_on(conn: &Connection, job: &CronJobRecord) -> BistreResult<()> {
@@ -205,6 +208,7 @@ impl StorageHandle {
                 a.workspace_id.map(str::to_owned),
             )
         });
+        let shared = Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
             if let (Some((tid, pid, wid)), Some(existing_id)) = (&owner, &caller_id) {
                 let existing: Option<(String, String)> = crate::query_opt(
@@ -223,6 +227,7 @@ impl StorageHandle {
                 tx,
                 &to_write,
                 MemorySourceThreadConflict::OverwriteSourceThread,
+                shared.fts_active(),
             )
         })?;
         Ok(entry)
@@ -256,6 +261,7 @@ impl StorageHandle {
 
     /// Deletes a memory entry by ID.
     pub fn delete_memory_entry(&self, entry_id: String) -> BistreResult<()> {
+        let shared = Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
             let rowid: Option<i64> = crate::query_opt(
                 tx,
@@ -264,7 +270,7 @@ impl StorageHandle {
                 |r| r.get(0),
             )?;
             if let Some(rowid) = rowid {
-                crate::search::delete_memory_cjk_row(tx, rowid)?;
+                crate::search::delete_memory_cjk_row(tx, rowid, shared.fts_active())?;
             }
             Ok(())
         })
@@ -281,6 +287,7 @@ impl StorageHandle {
         q.bind.push(Value::Text(entry_id));
         append_memory_access(&mut q, "", None, access);
         q.sql.push_str(" RETURNING rowid");
+        let shared = Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
             let rowid: Option<i64> =
                 crate::query_opt(tx, &q.sql, params_from_iter(q.bind.iter()), |r| r.get(0))?;
@@ -290,7 +297,7 @@ impl StorageHandle {
                     "memory_entry_not_found",
                 ));
             };
-            crate::search::delete_memory_cjk_row(tx, rowid)
+            crate::search::delete_memory_cjk_row(tx, rowid, shared.fts_active())
         })
     }
 

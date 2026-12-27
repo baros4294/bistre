@@ -16,9 +16,10 @@ import '../controller/folio_controller.dart';
 import 'palette_modal_frame.dart';
 import 'shortcuts_overlay_parts.dart';
 
-/// Instant keyboard-driven Command Menu across Actions, Chats, and Assistants.
-class CommandPalette extends StatefulWidget {
-  const CommandPalette({
+/// Retains [CommandPalette] through its GPU-composited VSYNC exit animation
+/// (snapping instantly under `reducedEffects` / `MediaQuery.disableAnimations`).
+class CommandPaletteHost extends StatefulWidget {
+  const CommandPaletteHost({
     super.key,
     required this.controller,
     required this.onTriggerFindInChat,
@@ -28,10 +29,94 @@ class CommandPalette extends StatefulWidget {
   });
 
   final FolioController controller;
+  final VoidCallback onTriggerFindInChat, onTriggerSearch, onToggleSidebar;
+  final VoidCallback? onTriggerExport;
+
+  @override
+  State<CommandPaletteHost> createState() => _CommandPaletteHostState();
+}
+
+class _CommandPaletteHostState extends State<CommandPaletteHost> {
+  bool _mounted = false, _visible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _mounted = _visible = widget.controller.commandPaletteOpen;
+    widget.controller.addListener(_sync);
+  }
+
+  @override
+  void didUpdateWidget(covariant CommandPaletteHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_sync);
+      widget.controller.addListener(_sync);
+      _sync();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_sync);
+    super.dispose();
+  }
+
+  void _sync() {
+    final open = widget.controller.commandPaletteOpen;
+    if (open) {
+      if (!_mounted || !_visible) setState(() => _mounted = _visible = true);
+      return;
+    }
+    if (!_mounted) return;
+    final reduced =
+        mounted &&
+        BistreMotion.shouldReduceMotion(
+          context,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+        );
+    setState(() {
+      _visible = false;
+      if (reduced) _mounted = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => !_mounted
+      ? const SizedBox.shrink()
+      : CommandPalette(
+          controller: widget.controller,
+          onTriggerFindInChat: widget.onTriggerFindInChat,
+          onTriggerSearch: widget.onTriggerSearch,
+          onToggleSidebar: widget.onToggleSidebar,
+          onTriggerExport: widget.onTriggerExport,
+          visible: _visible,
+          onExitComplete: () {
+            if (mounted && !_visible) setState(() => _mounted = false);
+          },
+        );
+}
+
+/// Instant keyboard-driven Command Menu across Actions, Chats, Assistants, and Models.
+class CommandPalette extends StatefulWidget {
+  const CommandPalette({
+    super.key,
+    required this.controller,
+    required this.onTriggerFindInChat,
+    required this.onTriggerSearch,
+    required this.onToggleSidebar,
+    this.onTriggerExport,
+    this.visible = true,
+    this.onExitComplete,
+  });
+
+  final FolioController controller;
   final VoidCallback onTriggerFindInChat;
   final VoidCallback onTriggerSearch;
   final VoidCallback onToggleSidebar;
   final VoidCallback? onTriggerExport;
+  final bool visible;
+  final VoidCallback? onExitComplete;
 
   @override
   State<CommandPalette> createState() => _CommandPaletteState();
@@ -51,6 +136,7 @@ class _CommandPaletteState extends State<CommandPalette>
     final actionsSection = l10n.t(L10nKey.paletteSectionActions);
     final chatsSection = l10n.t(L10nKey.paletteSectionFolios);
     final assistantsSection = l10n.t(L10nKey.paletteSectionAssistants);
+    final modelsSection = l10n.t(L10nKey.paletteSectionModels);
     _PaletteEntry act(
       BistreUiIcon icon,
       L10nKey key,
@@ -141,6 +227,9 @@ class _CommandPaletteState extends State<CommandPalette>
             ctrl.assistantCatalogController.selectAssistant(assistant.id),
           ),
         ),
+      for (final p in ctrl.providers)
+        if (p.isReady)
+          ..._modelEntries(ctrl, modelsSection, p.id, p.name, p.defaultModel),
     ];
 
     final byId = <String, _PaletteEntry>{};
@@ -157,7 +246,9 @@ class _CommandPaletteState extends State<CommandPalette>
               ? 'builtin_command'
               : e.section == chatsSection
               ? 'thread'
-              : 'assistant',
+              : e.section == assistantsSection
+              ? 'assistant'
+              : 'builtin_command',
           label: e.label,
           section: e.section,
           shortcut: e.shortcut,
@@ -168,12 +259,44 @@ class _CommandPaletteState extends State<CommandPalette>
     final proj = queryActionStream(
       trigger: 'palette',
       query: _query,
-      limit: all.length.clamp(1, 256),
+      limit: math.max(1, all.length),
       items: inputs,
     );
     return <_PaletteEntry>[
       for (final item in proj.items)
         if (byId[item.id] case final entry?) entry,
+    ];
+  }
+
+  Iterable<_PaletteEntry> _modelEntries(
+    FolioController ctrl,
+    String section,
+    String providerId,
+    String providerName,
+    String defaultModel,
+  ) {
+    final loaded = ctrl.modelsForProvider(providerId);
+    final ids = loaded.isNotEmpty
+        ? loaded.map((m) => m.id)
+        : (defaultModel.trim().isEmpty
+              ? const <String>[]
+              : <String>[defaultModel.trim()]);
+    return [
+      for (final id in ids)
+        (
+          section: section,
+          icon: BistreUiIcon.sliders,
+          label: id,
+          shortcut: providerName,
+          isKeyCombo: false,
+          onRun: () => unawaited(
+            ctrl.providerCatalogController.setActiveProviderAndModel(
+              providerId,
+              id,
+              forOpenChat: true,
+            ),
+          ),
+        ),
     ];
   }
 
@@ -270,8 +393,12 @@ class _CommandPaletteState extends State<CommandPalette>
       final rowLineH = _measureLineHeight(entry.label, rowStyle, scaler, dir);
       final hasKeycaps =
           entry.shortcut.isNotEmpty && entry.isKeyCombo && showKeycaps;
+      final capH = math.max(
+        20.0,
+        kbdLineH + (theme.reducedEffects ? 7.0 : 6.0) + bevelExtra,
+      );
       final contentH = hasKeycaps
-          ? math.max(math.max(14.0, rowLineH), kbdLineH + 5.0 + bevelExtra)
+          ? math.max(math.max(14.0, rowLineH), capH)
           : math.max(14.0, rowLineH);
       final tileH = contentH + 18.0;
       final itemH = headerH + tileH;
@@ -313,6 +440,8 @@ class _CommandPaletteState extends State<CommandPalette>
     final placeholder = l10n.t(L10nKey.palettePlaceholder);
     return PaletteModalFrame(
       onDismiss: ctrl.closeCommandPalette,
+      visible: widget.visible,
+      onExitComplete: widget.onExitComplete,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       topPadding: 68,
       maxWidth: 580,

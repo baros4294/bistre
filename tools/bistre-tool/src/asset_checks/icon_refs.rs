@@ -153,7 +153,7 @@ fn collect_rust_settings_icon_stems(dir: &Path) -> BTreeSet<String> {
             let Some(src) = read_string_opt(&path) else {
                 continue;
             };
-            let prod = src.split("#[cfg(test)]").next().unwrap_or("");
+            let prod = crate::checks::strip_inline_cfg_test(&src);
             extract_double_quoted_literals(prod, &mut stems);
         }
     }
