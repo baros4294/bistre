@@ -2535,17 +2535,20 @@ jobs:
           fail_log="${ci_dir}/failure.log"
           verify_log="${ci_dir}/android-verify.log"
           t0="$(date +%s)"
+          if [ ! -x "./target/release/bistre-tool" ]; then
+            cargo build --locked --release -p bistre-tool
+          fi
           set +e
-          bash .github/scripts/verify-android-apk.sh apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk 2>&1 | tee "$verify_log"
+          ./target/release/bistre-tool verify-apk apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk 2>&1 | tee "$verify_log"
           rc="${PIPESTATUS[0]}"
           set -e
           t1="$(date +%s)"
           dur=$((t1 - t0))
           if [ "$rc" -eq 0 ]; then
             cp -f apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk "${ci_dir}/app-arm64-release.apk"
-            printf 'APK Budgets & 16 KiB ELF\tpass\t%s\tbash .github/scripts/verify-android-apk.sh <apk>\tverified\n' "$dur" >> "$gates_tsv"
+            printf 'APK Budgets & 16 KiB ELF\tpass\t%s\t./target/release/bistre-tool verify-apk <apk>\tverified\n' "$dur" >> "$gates_tsv"
           else
-            printf 'APK Budgets & 16 KiB ELF\tfail\t%s\tbash .github/scripts/verify-android-apk.sh <apk>\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
+            printf 'APK Budgets & 16 KiB ELF\tfail\t%s\t./target/release/bistre-tool verify-apk <apk>\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
             tail -n 60 "$verify_log" > "$fail_log"
             exit "$rc"
           fi

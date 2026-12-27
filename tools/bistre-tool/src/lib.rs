@@ -22,6 +22,7 @@ pub mod settings_checks;
 pub mod size_check;
 pub mod slop_checks;
 pub mod text_checks;
+pub mod verify_apk;
 pub mod version;
 mod version_surfaces;
 mod visitor;

@@ -243,11 +243,6 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
         "guard-and-lint",
         "workflow-security",
     },
-    ".github/scripts/verify-android-apk.sh": {
-        "android-arm64-16kb",
-        "guard-and-lint",
-        "workflow-security",
-    },
     ".github/scripts/run-android-emulator-perf.sh": {
         "android-arm64-16kb",
         "guard-and-lint",
@@ -281,14 +276,6 @@ GITHUB_SCRIPT_JOBS: Dict[str, Set[str]] = {
     },
     ".github/scripts/with-download-retry.sh": set(ALL_JOBS),
     ".github/scripts/install-actionlint.sh": {
-        "guard-and-lint",
-        "workflow-security",
-    },
-    ".github/scripts/render_release_notes.py": {
-        "guard-and-lint",
-        "workflow-security",
-    },
-    ".github/scripts/verify_release_manifest.py": {
         "guard-and-lint",
         "workflow-security",
     },
@@ -1485,7 +1472,6 @@ def plan_single_pr(
                     ".github/scripts/gradle-maven-mirror.init.gradle.kts",
                     ".github/scripts/run-android-emulator-perf.sh",
                     ".github/scripts/android_meminfo_parser.py",
-                    ".github/scripts/verify-android-apk.sh",
                     ".github/scripts/build-android-ffi.sh",
                     ".github/scripts/provision-android-sdk.sh",
                 ):
