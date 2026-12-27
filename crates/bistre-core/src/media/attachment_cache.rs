@@ -14,6 +14,7 @@ use serde_json::Value;
 const REMOTE_CACHE_VERSION: u32 = 1;
 const MAX_REMOTE_CACHE_ENTRIES: usize = 1024;
 const MAX_REMOTE_CACHE_DIRS: usize = 16;
+const MAX_REMOTE_CACHE_FILE_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 struct CachedRemoteRef {
@@ -45,8 +46,17 @@ fn cache_file_path(data_dir: &Path) -> PathBuf {
 }
 
 fn read_disk_remote_cache(data_dir: &Path, now: u64) -> HashMap<String, CachedRemoteRef> {
-    let Ok(raw) = std::fs::read_to_string(cache_file_path(data_dir)) else {
-        return HashMap::new();
+    let raw = match bistre_protocol::read_bounded_to_string(
+        &cache_file_path(data_dir),
+        MAX_REMOTE_CACHE_FILE_BYTES,
+    ) {
+        Ok(raw) => raw,
+        Err(err) => {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                tracing::debug!(error = %err, "remote file cache read failed; rebuilding");
+            }
+            return HashMap::new();
+        }
     };
     let parsed = match serde_json::from_str::<Value>(&raw) {
         Ok(v) => v,
@@ -298,4 +308,19 @@ pub(crate) async fn evict_remote_file_cache_async(
 pub(crate) fn clear_remote_file_cache(data_dir: &Path) {
     lock_or_recover(&REMOTE_FILE_CACHE, "remote_file_cache").remove(&cache_dir_key(data_dir));
     crate::forensic_cleanup::remove_file_if_present(&cache_file_path(data_dir), "remote_cache");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn oversized_remote_cache_file_fails_closed_empty() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let bloated = vec![b' '; MAX_REMOTE_CACHE_FILE_BYTES + 64];
+        bistre_protocol::atomic_write_bytes(&cache_file_path(dir.path()), &bloated)?;
+        let entries = read_disk_remote_cache(dir.path(), 0);
+        assert!(entries.is_empty());
+        Ok(())
+    }
 }

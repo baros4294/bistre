@@ -11,6 +11,7 @@ mod attr_checks;
 mod checks;
 pub mod doc_checks;
 pub mod elf;
+mod fs_read_checks;
 pub mod i18n;
 pub mod io_util;
 pub mod orphan_checks;
