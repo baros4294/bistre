@@ -15,7 +15,7 @@ use crate::client::{
     DAEMON_VERSION_PROBE, DaemonStream, IPC_FRAME_TIMEOUT, IPC_MUX_BOOT, IPC_REPLY_TIMEOUT,
     is_protocol_mismatch_error, open_daemon_stream_probe, read_ipc_frame_within, write_ipc_frame,
 };
-#[cfg(test)]
+#[cfg(all(test, unix))]
 use crate::locks::wait_until_daemon_ready;
 use crate::locks::{
     DAEMON_DOWNGRADE_BLOCKED, DAEMON_START_WAIT, DAEMON_VERSION_UNPARSEABLE, StartupLock,
@@ -318,6 +318,7 @@ pub(crate) async fn ensure_desktop_daemon_mux_boot(
         ));
     };
     let booted = spawn_daemon_until_ready(
+        #[cfg(unix)]
         endpoint,
         dir,
         DAEMON_LOCK_RETRY_WAIT,
@@ -359,7 +360,7 @@ async fn wait_until_mux_boot_ready(
 }
 
 async fn spawn_daemon_until_ready<F, E, W, Fut, T>(
-    endpoint: &str,
+    #[cfg(unix)] endpoint: &str,
     data_dir: &Path,
     lock_retry_wait: Duration,
     mut spawn_fn: F,
@@ -423,7 +424,7 @@ async fn unix_endpoint_is_blocked(endpoint: &str) -> bool {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) async fn spawn_daemon_with_retry<F, E>(
     endpoint: &str,
     data_dir: &Path,

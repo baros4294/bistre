@@ -21,7 +21,7 @@ use crate::client::{
     IPC_REPLY_TIMEOUT, IPC_WORK_REPLY_TIMEOUT, canonical_data_dir, daemon_ipc_endpoint,
 };
 use crate::handshake::ensure_desktop_daemon_mux_boot;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) use crate::handshake::spawn_daemon_with_retry;
 use crate::pool::{IpcMuxPool, MuxCallError};
 use crate::relaunch::{
