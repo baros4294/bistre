@@ -347,9 +347,7 @@ class _CommandPaletteState extends State<CommandPalette>
                           ]),
                         ),
                       );
-                      return snappedHeight == null
-                          ? list
-                          : SizedBox(height: snappedHeight, child: list);
+                      return SizedBox(height: snappedHeight, child: list);
                     },
                   ))
             .flexible,

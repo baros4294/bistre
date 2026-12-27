@@ -23,7 +23,9 @@ void main() {
         await t.pumpAndSettle();
 
         expect(find.byType(CommandPalette), findsOneWidget);
-        expect(find.byType(PaletteSelectionGlide), findsOneWidget);
+        final glideFinder = find.byType(PaletteSelectionGlide);
+        expect(glideFinder, findsOneWidget);
+        final initialGlideState = t.state(glideFinder);
         expect(
           find.byKey(const ValueKey<String>('palette_clear_query')),
           findsNothing,
@@ -46,6 +48,8 @@ void main() {
           ),
           'settings',
         );
+        await t.pump();
+        expect(identical(t.state(glideFinder), initialGlideState), isTrue);
         await t.pumpAndSettle();
 
         final clearBtn = find.byKey(
@@ -54,6 +58,8 @@ void main() {
         expect(clearBtn, findsOneWidget);
 
         await t.tap(clearBtn);
+        await t.pump();
+        expect(identical(t.state(glideFinder), initialGlideState), isTrue);
         await t.pumpAndSettle();
         expect(clearBtn, findsNothing);
 
