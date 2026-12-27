@@ -315,19 +315,11 @@ class _PassageItemState extends State<PassageItem>
                           onOpen: () => widget.onOpenAttachment(a),
                         )
                       else
-                        EngravedButton(
-                          label: l10n.joinMeta(<String>[
-                            middleEllipsis(a.name),
-                            if (a.sizeBytes > 0) l10n.fileSize(a.sizeBytes),
-                          ]),
-                          semanticsLabel: a.name,
-                          compact: true,
-                          leading: BistreIcon(
-                            attachmentIconFor(a.mimeType, a.name),
-                            size: 12,
-                            color: theme.inkSecondary,
-                          ),
-                          onPressed: () => widget.onOpenAttachment(a),
+                        SentAttachmentCard(
+                          name: a.name,
+                          mimeType: a.mimeType,
+                          sizeBytes: a.sizeBytes,
+                          onOpen: () => widget.onOpenAttachment(a),
                         ),
                   ],
                   spacing: BistreSpacing.s8,
@@ -485,6 +477,7 @@ class _PassageItemState extends State<PassageItem>
   Widget _buildContextChip(BistreThemeData theme, EngineContextChip chip) {
     final icon = switch (chip.kind) {
       'file' => BistreUiIcon.document,
+      'folder' || 'mount' => BistreUiIcon.folder,
       'diff' => BistreUiIcon.code,
       'memory' => BistreUiIcon.bookOpen,
       'thread' => BistreUiIcon.chat,
@@ -496,17 +489,21 @@ class _PassageItemState extends State<PassageItem>
       child: bistrePanel(
         theme.bgElevated,
         radius: BistreRadius.chip,
-        border: theme.borderHairline,
+        border: theme.reducedEffects
+            ? theme.borderControl
+            : theme.borderHairline,
         padding: BistreSpacing.xy(7, 3),
         child: bistreRow([
           icon.glyph(11, theme.accentBrass),
-          InkText.caption(
-            chip.displayLabel,
-            color: theme.inkSecondary,
-            singleLine: true,
-            textDirection: TextDirection.ltr,
+          Flexible(
+            child: InkText.caption(
+              chip.displayLabel,
+              color: theme.inkSecondary,
+              singleLine: true,
+              textDirection: TextDirection.ltr,
+            ),
           ),
-        ], spacing: 4),
+        ], spacing: 5),
       ),
     );
   }

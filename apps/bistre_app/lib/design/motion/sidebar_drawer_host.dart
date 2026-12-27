@@ -62,6 +62,7 @@ class _SidebarDockSlotWidget extends ParentDataWidget<_SidebarDockParentData> {
 class _SidebarDockHost extends MultiChildRenderObjectWidget {
   const _SidebarDockHost({
     required this.open,
+    required this.closing,
     required this.trailing,
     required this.isRtl,
     required this.minDockedContentWidth,
@@ -70,6 +71,7 @@ class _SidebarDockHost extends MultiChildRenderObjectWidget {
   });
 
   final bool open;
+  final bool closing;
   final bool trailing;
   final bool isRtl;
   final double minDockedContentWidth;
@@ -79,6 +81,7 @@ class _SidebarDockHost extends MultiChildRenderObjectWidget {
   _RenderSidebarDock createRenderObject(BuildContext context) =>
       _RenderSidebarDock(
         open: open,
+        closing: closing,
         trailing: trailing,
         isRtl: isRtl,
         minDockedContentWidth: minDockedContentWidth,
@@ -92,6 +95,7 @@ class _SidebarDockHost extends MultiChildRenderObjectWidget {
   ) {
     renderObject
       ..open = open
+      ..closing = closing
       ..trailing = trailing
       ..isRtl = isRtl
       ..minDockedContentWidth = minDockedContentWidth
@@ -105,16 +109,19 @@ class _RenderSidebarDock extends RenderBox
         RenderBoxContainerDefaultsMixin<RenderBox, _SidebarDockParentData> {
   _RenderSidebarDock({
     required bool open,
+    required bool closing,
     required bool trailing,
     required bool isRtl,
     required double minDockedContentWidth,
     required this.onLayoutWidth,
   }) : _open = open,
+       _closing = closing,
        _trailing = trailing,
        _isRtl = isRtl,
        _minDockedContentWidth = minDockedContentWidth;
 
   bool _open;
+  bool _closing;
   bool _trailing;
   bool _isRtl;
   double _minDockedContentWidth;
@@ -124,6 +131,12 @@ class _RenderSidebarDock extends RenderBox
   set open(bool value) {
     if (_open == value) return;
     _open = value;
+    markNeedsLayout();
+  }
+
+  set closing(bool value) {
+    if (_closing == value) return;
+    _closing = value;
     markNeedsLayout();
   }
 
@@ -175,17 +188,20 @@ class _RenderSidebarDock extends RenderBox
     final content = _childFor(_SidebarDockSlot.content);
     final scrim = _childFor(_SidebarDockSlot.scrim);
     final panel = _childFor(_SidebarDockSlot.panel);
-    final shouldOverlay = _open && size.width < _minDockedContentWidth + 240.0;
+    final visible = _open || _closing;
+    final narrowOverlay =
+        visible && size.width < _minDockedContentWidth + 240.0;
+    final shouldOverlay = narrowOverlay || (_closing && !_open);
     _lastOverlay = shouldOverlay;
 
-    if (!_open || panel == null) {
+    if (!visible || panel == null) {
       _layoutBox(content, BoxConstraints.tight(size), Offset.zero);
       _layoutBox(scrim, BoxConstraints.tight(Size.zero), Offset.zero);
       return;
     }
 
     const kDockedPanelMaxWidth = 600.0;
-    final panelMaxWidth = shouldOverlay
+    final panelMaxWidth = narrowOverlay
         ? size.width
         : math.min(size.width, kDockedPanelMaxWidth);
     panel.layout(
@@ -201,7 +217,13 @@ class _RenderSidebarDock extends RenderBox
 
     if (shouldOverlay) {
       _layoutBox(content, BoxConstraints.tight(size), Offset.zero);
-      _layoutBox(scrim, BoxConstraints.tight(size), Offset.zero);
+      _layoutBox(
+        scrim,
+        narrowOverlay
+            ? BoxConstraints.tight(size)
+            : BoxConstraints.tight(Size.zero),
+        Offset.zero,
+      );
       panelData.offset = Offset(
         panelOnRight ? size.width - panel.size.width : 0.0,
         0.0,
@@ -277,6 +299,9 @@ class _RenderSidebarDock extends RenderBox
 
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    if (!_open) {
+      return _hitTestBox(result, position, _childFor(_SidebarDockSlot.content));
+    }
     if (!_lastOverlay) {
       return defaultHitTestChildren(result, position: position);
     }
@@ -323,6 +348,7 @@ class _SidebarDockState extends State<SidebarDock>
   ).animate(_unitSlide);
   bool _overlayActive = false;
   bool _overlaySyncScheduled = false;
+  bool _closing = false;
   double? _lastLayoutWidth;
 
   bool get _reduceMotion => BistreMotion.shouldReduceMotion(
@@ -330,19 +356,23 @@ class _SidebarDockState extends State<SidebarDock>
     reduceMotionOverride: widget.reduceMotionOverride,
   );
 
-  void _driveOpenSlide() {
+  bool get _panelVisible => widget.open || _closing;
+
+  void _driveOpenSlide({double? from}) {
+    _closing = false;
     if (_reduceMotion) {
       _slideAnim
         ..stop()
         ..value = 1.0;
       return;
     }
-    _slideAnim.value = 0.0;
+    final start = (from ?? 0.0).clamp(0.0, 1.0);
+    _slideAnim.value = start;
     const desc = BistreMotion.drawerSettleSpring;
     final sim = CriticallyDampedSpringSimulation(
       stiffness: desc.stiffness,
       mass: desc.mass,
-      start: 0.0,
+      start: start,
       end: 1.0,
       velocity: 0.0,
       tolerance: BistreMotion.springTolerance,
@@ -354,8 +384,37 @@ class _SidebarDockState extends State<SidebarDock>
     );
   }
 
+  void _driveCloseSlide() {
+    if (_reduceMotion) {
+      _closing = false;
+      _slideAnim
+        ..stop()
+        ..value = 0.0;
+      return;
+    }
+    _closing = true;
+    const desc = BistreMotion.drawerSettleSpring;
+    final sim = CriticallyDampedSpringSimulation(
+      stiffness: desc.stiffness,
+      mass: desc.mass,
+      start: _slideAnim.value.clamp(0.0, 1.0),
+      end: 0.0,
+      velocity: 0.0,
+      tolerance: BistreMotion.springTolerance,
+    );
+    unawaited(
+      _slideAnim.animateWith(sim).then((_) {
+        if (!mounted || widget.open) return;
+        setState(() {
+          _closing = false;
+          _slideAnim.value = 0.0;
+        });
+      }),
+    );
+  }
+
   bool _shouldOverlayForWidth(double width) =>
-      widget.open && width < widget.minDockedContentWidth + 240.0;
+      _panelVisible && width < widget.minDockedContentWidth + 240.0;
 
   void _syncOverlayTrap(bool active) {
     if (_overlayActive == active) return;
@@ -383,6 +442,7 @@ class _SidebarDockState extends State<SidebarDock>
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_slideAnim.isAnimating && _reduceMotion) {
+      _closing = false;
       _slideAnim
         ..stop()
         ..value = widget.open ? 1.0 : 0.0;
@@ -392,17 +452,15 @@ class _SidebarDockState extends State<SidebarDock>
   @override
   void didUpdateWidget(covariant SidebarDock oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!oldWidget.open && widget.open) {
+      _driveOpenSlide(from: _closing ? _slideAnim.value : 0.0);
+    } else if (oldWidget.open && !widget.open) {
+      _driveCloseSlide();
+    }
     if (!widget.open && _overlayActive) {
       _syncOverlayTrap(false);
     } else if (widget.open && _lastLayoutWidth != null) {
       _syncOverlayTrap(_shouldOverlayForWidth(_lastLayoutWidth!));
-    }
-    if (!oldWidget.open && widget.open) {
-      _driveOpenSlide();
-    } else if (oldWidget.open && !widget.open) {
-      _slideAnim
-        ..stop()
-        ..value = 0.0;
     }
   }
 
@@ -429,14 +487,50 @@ class _SidebarDockState extends State<SidebarDock>
       key: _childBoundaryKey,
       child: widget.child,
     );
-    final panel = widget.open
+    final panel = _panelVisible
         ? (widget.sidebar ?? widget.sidebarBuilder!(context))
         : null;
-    final boundedPanel = panel == null
+    final showEdge = _overlayActive || _closing;
+    final framedPanel = panel == null
         ? null
-        : RepaintBoundary(key: _panelBoundaryKey, child: panel);
+        : DecoratedBox(
+            decoration: showEdge
+                ? BoxDecoration(
+                    border: BorderDirectional(
+                      start: widget.trailing
+                          ? BorderSide(
+                              color: theme.reducedEffects
+                                  ? theme.borderControl
+                                  : theme.borderHairline,
+                            )
+                          : BorderSide.none,
+                      end: widget.trailing
+                          ? BorderSide.none
+                          : BorderSide(
+                              color: theme.reducedEffects
+                                  ? theme.borderControl
+                                  : theme.borderHairline,
+                            ),
+                    ),
+                    boxShadow: theme.reducedEffects
+                        ? null
+                        : theme.floatingShadow,
+                  )
+                : const BoxDecoration(),
+            child: panel,
+          );
+    final boundedPanel = framedPanel == null
+        ? null
+        : RepaintBoundary(key: _panelBoundaryKey, child: framedPanel);
     final animatedPanel = boundedPanel == null
         ? null
+        : _reduceMotion
+        ? boundedPanel
+        : _closing
+        ? SlideTransition(
+            position: panelOnRight ? _slideFromRight : _slideFromLeft,
+            child: boundedPanel,
+          )
         : FadeTransition(
             opacity: _unitSlide,
             alwaysIncludeSemantics: true,
@@ -450,7 +544,7 @@ class _SidebarDockState extends State<SidebarDock>
         : _SidebarDockSlotWidget(
             slot: _SidebarDockSlot.panel,
             child: _overlayTrap.wrapPanel(
-              active: _overlayActive,
+              active: _overlayActive && widget.open,
               onDismiss: widget.onDismissOverlay,
               child: animatedPanel,
             ),
@@ -458,7 +552,7 @@ class _SidebarDockState extends State<SidebarDock>
     final contentSlot = _SidebarDockSlotWidget(
       slot: _SidebarDockSlot.content,
       child: excludeInertSubtree(
-        excluding: _overlayActive,
+        excluding: _overlayActive && widget.open,
         child: boundedChild,
       ),
     );
@@ -469,21 +563,19 @@ class _SidebarDockState extends State<SidebarDock>
             child: overlayDismissBackdrop(
               context,
               onDismiss: dismissOverlay,
-              child: AnimatedBuilder(
-                animation: _slideAnim,
-                builder: (_, _) {
-                  final t = _slideAnim.value.clamp(0.0, 1.0);
-                  return ColoredBox(
-                    color: theme.scrim.withValues(alpha: theme.scrim.a * t),
-                  );
-                },
-              ),
+              child: _reduceMotion
+                  ? ColoredBox(color: theme.scrim)
+                  : FadeTransition(
+                      opacity: _unitSlide,
+                      child: ColoredBox(color: theme.scrim),
+                    ),
             ),
           )
         : null;
 
     return _SidebarDockHost(
       open: widget.open,
+      closing: _closing,
       trailing: widget.trailing,
       isRtl: isRtl,
       minDockedContentWidth: widget.minDockedContentWidth,
@@ -627,6 +719,10 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     value: 0.0,
     duration: BistreMotion.travelling,
   );
+  late final Animation<Offset> _drawerParallax = Tween<Offset>(
+    begin: const Offset(-0.18, 0.0),
+    end: Offset.zero,
+  ).animate(_anim);
 
   bool _isFullyClosed = true, _openState = false, _dragging = false;
   bool _dragAllowed = false;
@@ -735,13 +831,45 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final dir = Directionality.of(context);
+    final rtl = dir == TextDirection.rtl;
+    final reduced = _reduced;
+    final edgeColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    final framedSidebar = DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        border: BorderDirectional(end: BorderSide(color: edgeColor)),
+      ),
+      child: widget.sidebar,
+    );
     final sidebarLayer = _drawerTrap.wrapPanel(
       active: _openState,
       onDismiss: closeInteractive,
-      child: RepaintBoundary(child: widget.sidebar),
+      child: RepaintBoundary(
+        child: reduced
+            ? framedSidebar
+            : SlideTransition(
+                position: _drawerParallax,
+                textDirection: dir,
+                child: framedSidebar,
+              ),
+      ),
     );
     final chatLayer = RepaintBoundary(child: widget.child);
+    final scrimLayer = _isFullyClosed
+        ? const SizedBox.shrink()
+        : overlayDismissBackdrop(
+            context,
+            onDismiss: closeInteractive,
+            child: reduced
+                ? ColoredBox(color: theme.scrim)
+                : FadeTransition(
+                    opacity: _anim,
+                    child: ColoredBox(color: theme.scrim),
+                  ),
+          );
     return LayoutBuilder(
       builder: (context, constraints) {
         final drawerW = math.min(
@@ -815,30 +943,30 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                 ),
                 AnimatedBuilder(
                   animation: _anim,
-                  child: excludeInertSubtree(
-                    excluding: _openState,
-                    child: chatLayer,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      boxShadow: _isFullyClosed || theme.reducedEffects
+                          ? null
+                          : theme.floatingShadow,
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        excludeInertSubtree(
+                          excluding: _openState,
+                          child: chatLayer,
+                        ),
+                        scrimLayer,
+                      ],
+                    ),
                   ),
-                  builder: (_, cachedChat) {
-                    final t = _anim.value;
-                    return Transform.translate(
-                      offset: Offset((rtl ? -1.0 : 1.0) * drawerW * t, 0),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          cachedChat!,
-                          if (t > 0.0)
-                            overlayDismissBackdrop(
-                              context,
-                              onDismiss: closeInteractive,
-                              color: theme.scrim.withValues(
-                                alpha: theme.scrim.a * t,
-                              ),
-                            ),
-                        ],
-                      ),
-                    );
-                  },
+                  builder: (_, cachedChat) => Transform.translate(
+                    offset: Offset(
+                      (rtl ? -1.0 : 1.0) * drawerW * _anim.value,
+                      0,
+                    ),
+                    child: cachedChat,
+                  ),
                 ),
               ],
             ),

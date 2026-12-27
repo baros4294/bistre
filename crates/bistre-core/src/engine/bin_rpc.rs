@@ -1,15 +1,19 @@
-//! Shared binary RPC record dispatch for both desktop daemon IPC (`daemon_serve`) and
+//! Shared binary RPC dispatch for both desktop daemon IPC (`daemon_serve`) and
 //! in-process FFI (`bistre-ffi` `dispatch_in_process_rpc_bin`).
 
 use bistre_protocol::{
     AppSettings, AssistantPatch, AttachmentInput, BinaryRpcPayload, BistreResult,
-    DefaultModelsPrefs, NodeRecord, NodeRole, ProviderDialect, ProviderPatch, ResolvedContextItem,
-    SteeringLane, ThreadMode, ThreadPatch, ThreadSummary, encode_assistant, encode_assistants,
-    encode_background_tasks, encode_checkpoints, encode_default_models, encode_health,
-    encode_opt_background_task, encode_opt_goal, encode_opt_steering_message,
-    encode_projected_node, encode_projected_provider, encode_projected_providers, encode_settings,
+    DefaultModelsPrefs, NodeRecord, NodeRole, ProviderDialect, ProviderPatch,
+    RenderProjectionRequest, ResolvedContextItem, SettingMutation, SteeringLane, ThreadMode,
+    ThreadPatch, ThreadSnapshotRequest, ThreadSummary, UnfoldBranchRequest, encode_assistant,
+    encode_assistants, encode_background_tasks, encode_boot_snapshot_ui, encode_checkpoints,
+    encode_default_models, encode_health, encode_opt_background_task, encode_opt_goal,
+    encode_opt_steering_message, encode_projected_node, encode_projected_nodes,
+    encode_projected_provider, encode_projected_providers, encode_render_projection,
+    encode_setting_mutation_result, encode_settings, encode_settings_projection,
     encode_steering_message, encode_steering_messages, encode_thread_node_summary,
-    encode_thread_summary, encode_todos,
+    encode_thread_snapshot_ui, encode_thread_summaries, encode_thread_summary, encode_todos,
+    encode_tree_outline, encode_unfold_branch_response,
 };
 
 use crate::EngineClient;
@@ -17,6 +21,24 @@ use crate::tool_spill::err_invalid;
 
 fn parse_params<T: serde::de::DeserializeOwned>(params_json: &str) -> BistreResult<T> {
     serde_json::from_str(params_json).map_err(|_| err_invalid("rpc_params"))
+}
+
+macro_rules! parse_or_ret {
+    ($params:expr, $ty:ty) => {
+        match parse_params::<$ty>($params) {
+            Ok(v) => v,
+            Err(e) => return Some(Err(e)),
+        }
+    };
+}
+
+fn encode_bin_slice<T>(
+    items: &[T],
+    encode: fn(&[T], &mut Vec<u8>) -> BistreResult<()>,
+) -> BistreResult<Vec<u8>> {
+    let mut out = Vec::new();
+    encode(items, &mut out)?;
+    Ok(out)
 }
 
 fn encode_one_thread(t: &ThreadSummary) -> BistreResult<BinaryRpcPayload> {
@@ -31,13 +53,16 @@ fn encode_one_node(n: &NodeRecord) -> BistreResult<BinaryRpcPayload> {
     Ok(BinaryRpcPayload::ProjectedNodeBytes(out))
 }
 
-/// Dispatches single-record and list RPCs for binary-backed bridge DTOs.
-/// Returns `None` when `method` is not a binary-backed record RPC.
-pub async fn try_dispatch_binary_record_rpc(
+/// Dispatches all binary-backed projection, snapshot, list, and record RPCs.
+/// Returns `None` when `method` is not a binary-backed RPC.
+pub async fn try_dispatch_binary_rpc(
     engine: &dyn EngineClient,
     method: &str,
     params_json: &str,
 ) -> Option<BistreResult<BinaryRpcPayload>> {
+    if let Some(res) = dispatch_list_and_projection_rpcs(engine, method, params_json).await {
+        return Some(res);
+    }
     if let Some(res) = dispatch_workspace_records(engine, method, params_json).await {
         return Some(res);
     }
@@ -45,6 +70,156 @@ pub async fn try_dispatch_binary_record_rpc(
         return Some(res);
     }
     dispatch_harness_records(engine, method, params_json).await
+}
+
+async fn dispatch_list_and_projection_rpcs(
+    engine: &dyn EngineClient,
+    method: &str,
+    params_json: &str,
+) -> Option<BistreResult<BinaryRpcPayload>> {
+    match method {
+        "list_threads" => {
+            let (workspace_id,) = parse_or_ret!(params_json, (Option<String>,));
+            Some(
+                engine
+                    .list_threads(workspace_id)
+                    .await
+                    .and_then(|t| encode_bin_slice(&t, encode_thread_summaries))
+                    .map(BinaryRpcPayload::ThreadsBytes),
+            )
+        }
+        "list_threads_page" => {
+            let (workspace_id, limit, offset) =
+                parse_or_ret!(params_json, (Option<String>, usize, usize));
+            Some(
+                engine
+                    .list_threads_page(workspace_id, limit, offset)
+                    .await
+                    .and_then(|t| encode_bin_slice(&t, encode_thread_summaries))
+                    .map(BinaryRpcPayload::ThreadsBytes),
+            )
+        }
+        "list_nodes" => {
+            let (thread_id,) = parse_or_ret!(params_json, (String,));
+            Some(
+                engine
+                    .list_nodes(thread_id)
+                    .await
+                    .and_then(|n| encode_bin_slice(&n, encode_projected_nodes))
+                    .map(BinaryRpcPayload::ProjectedNodesBytes),
+            )
+        }
+        "list_nodes_window" => {
+            let (thread_id, before_node_id, limit) =
+                parse_or_ret!(params_json, (String, Option<String>, usize));
+            Some(
+                engine
+                    .list_nodes_window(thread_id, before_node_id, limit)
+                    .await
+                    .and_then(|n| encode_bin_slice(&n, encode_projected_nodes))
+                    .map(BinaryRpcPayload::ProjectedNodesBytes),
+            )
+        }
+        "list_nodes_window_around" => {
+            let (thread_id, anchor_node_id, before, after) =
+                parse_or_ret!(params_json, (String, String, u32, u32));
+            Some(
+                engine
+                    .list_nodes_window_around(thread_id, anchor_node_id, before, after)
+                    .await
+                    .and_then(|n| encode_bin_slice(&n, encode_projected_nodes))
+                    .map(BinaryRpcPayload::ProjectedNodesBytes),
+            )
+        }
+        "list_pinned_nodes" => {
+            let (thread_id,) = parse_or_ret!(params_json, (String,));
+            Some(
+                engine
+                    .list_pinned_nodes(thread_id)
+                    .await
+                    .and_then(|n| encode_bin_slice(&n, encode_projected_nodes))
+                    .map(BinaryRpcPayload::ProjectedNodesBytes),
+            )
+        }
+        "list_tree_outline" => {
+            let (thread_id,) = parse_or_ret!(params_json, (String,));
+            Some(
+                engine
+                    .list_tree_outline(thread_id)
+                    .await
+                    .and_then(|o| encode_bin_slice(&o, encode_tree_outline))
+                    .map(BinaryRpcPayload::TreeOutlineBytes),
+            )
+        }
+        _ => dispatch_projection_and_snapshot_rpcs(engine, method, params_json).await,
+    }
+}
+
+async fn dispatch_projection_and_snapshot_rpcs(
+    engine: &dyn EngineClient,
+    method: &str,
+    params_json: &str,
+) -> Option<BistreResult<BinaryRpcPayload>> {
+    match method {
+        "get_thread_render_projection" => {
+            let (req,) = parse_or_ret!(params_json, (RenderProjectionRequest,));
+            Some(
+                engine
+                    .get_thread_render_projection(req)
+                    .await
+                    .and_then(|proj| encode_render_projection(&proj))
+                    .map(BinaryRpcPayload::RenderProjectionBytes),
+            )
+        }
+        "get_settings_projection" => Some(
+            engine
+                .get_settings_projection()
+                .await
+                .and_then(|proj| encode_settings_projection(&proj))
+                .map(BinaryRpcPayload::SettingsProjectionBytes),
+        ),
+        "apply_setting_mutation" => {
+            let (mutation,) = parse_or_ret!(params_json, (SettingMutation,));
+            Some(
+                engine
+                    .apply_setting_mutation(mutation)
+                    .await
+                    .and_then(|res| encode_setting_mutation_result(&res))
+                    .map(BinaryRpcPayload::SettingMutationResultBytes),
+            )
+        }
+        "boot_snapshot" => {
+            let (node_window_limit,) = parse_or_ret!(params_json, (usize,));
+            Some(
+                engine
+                    .boot_snapshot(node_window_limit)
+                    .await
+                    .and_then(|snap| encode_boot_snapshot_ui(&snap))
+                    .map(BinaryRpcPayload::BootSnapshotBytes),
+            )
+        }
+        "load_thread_snapshot" => {
+            let (req,) = parse_or_ret!(params_json, (ThreadSnapshotRequest,));
+            Some(
+                engine
+                    .load_thread_snapshot(req)
+                    .await
+                    .and_then(|snap| encode_thread_snapshot_ui(&snap))
+                    .map(BinaryRpcPayload::ThreadSnapshotBytes),
+            )
+        }
+        "unfold_branch" => {
+            let (req,) = parse_or_ret!(params_json, (UnfoldBranchRequest,));
+            Some(
+                engine
+                    .unfold_branch(req)
+                    .await
+                    .and_then(|res| encode_unfold_branch_response(&res))
+                    .map(BinaryRpcPayload::UnfoldBranchBytes),
+            )
+        }
+        _ => None,
+    }
 }
 
 async fn dispatch_workspace_records(
@@ -68,10 +243,7 @@ async fn dispatch_workspace_records(
                 .map(BinaryRpcPayload::SettingsBytes),
         ),
         "save_settings" => {
-            let (settings,): (AppSettings,) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (settings,) = parse_or_ret!(params_json, (AppSettings,));
             Some(
                 engine
                     .save_settings(settings)
@@ -81,10 +253,7 @@ async fn dispatch_workspace_records(
             )
         }
         "import_settings_json" => {
-            let (raw, allow): (String, bool) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (raw, allow) = parse_or_ret!(params_json, (String, bool));
             Some(
                 engine
                     .import_settings_json(raw, allow)
@@ -105,8 +274,7 @@ async fn dispatch_workspace_records(
                 .get_kv_meta("settings.default_models".to_owned())
                 .await
                 .and_then(|raw| {
-                    let prefs = DefaultModelsPrefs::from_json(raw.as_deref());
-                    encode_default_models(&prefs)
+                    encode_default_models(&DefaultModelsPrefs::from_json(raw.as_deref()))
                 })
                 .map(BinaryRpcPayload::DefaultModelsBytes),
         ),
@@ -128,18 +296,18 @@ async fn dispatch_provider_and_assistant_records(
                 .map(BinaryRpcPayload::ProvidersBytes),
         ),
         "create_provider" => {
-            let (name, dialect, base_url, default_model, icon_slug, custom_icon_path, api_key): (
-                String,
-                ProviderDialect,
-                String,
-                String,
-                String,
-                String,
-                Option<String>,
-            ) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (name, dialect, base_url, default_model, icon_slug, custom_icon_path, api_key) = parse_or_ret!(
+                params_json,
+                (
+                    String,
+                    ProviderDialect,
+                    String,
+                    String,
+                    String,
+                    String,
+                    Option<String>,
+                )
+            );
             Some(
                 engine
                     .create_provider(
@@ -157,10 +325,7 @@ async fn dispatch_provider_and_assistant_records(
             )
         }
         "update_provider" => {
-            let (id, patch): (String, ProviderPatch) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (id, patch) = parse_or_ret!(params_json, (String, ProviderPatch));
             Some(
                 engine
                     .update_provider(id, patch)
@@ -170,10 +335,7 @@ async fn dispatch_provider_and_assistant_records(
             )
         }
         "set_provider_api_key" => {
-            let (id, key): (String, String) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (id, key) = parse_or_ret!(params_json, (String, String));
             Some(
                 engine
                     .set_provider_api_key(id, key)
@@ -183,10 +345,7 @@ async fn dispatch_provider_and_assistant_records(
             )
         }
         "clear_provider_api_key" => {
-            let (id,): (String,) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (id,) = parse_or_ret!(params_json, (String,));
             Some(
                 engine
                     .clear_provider_api_key(id)
@@ -203,11 +362,8 @@ async fn dispatch_provider_and_assistant_records(
                 .map(BinaryRpcPayload::AssistantsBytes),
         ),
         "create_assistant" => {
-            let (name, sub, prompt, mode, badge): (String, String, String, ThreadMode, String) =
-                match parse_params(params_json) {
-                    Ok(v) => v,
-                    Err(e) => return Some(Err(e)),
-                };
+            let (name, sub, prompt, mode, badge) =
+                parse_or_ret!(params_json, (String, String, String, ThreadMode, String));
             Some(
                 engine
                     .create_assistant(name, sub, prompt, mode, badge)
@@ -217,10 +373,7 @@ async fn dispatch_provider_and_assistant_records(
             )
         }
         "update_assistant" => {
-            let (id, patch): (String, AssistantPatch) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (id, patch) = parse_or_ret!(params_json, (String, AssistantPatch));
             Some(
                 engine
                     .update_assistant(id, patch)
@@ -240,16 +393,16 @@ async fn dispatch_thread_and_node_records(
 ) -> Option<BistreResult<BinaryRpcPayload>> {
     match method {
         "create_thread" => {
-            let (ws, title, mode, topic, asst): (
-                Option<String>,
-                String,
-                ThreadMode,
-                Option<String>,
-                Option<String>,
-            ) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (ws, title, mode, topic, asst) = parse_or_ret!(
+                params_json,
+                (
+                    Option<String>,
+                    String,
+                    ThreadMode,
+                    Option<String>,
+                    Option<String>,
+                )
+            );
             Some(
                 engine
                     .create_thread(ws, title, mode, topic, asst)
@@ -258,10 +411,7 @@ async fn dispatch_thread_and_node_records(
             )
         }
         "update_thread" => {
-            let (id, patch): (String, ThreadPatch) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (id, patch) = parse_or_ret!(params_json, (String, ThreadPatch));
             Some(
                 engine
                     .update_thread(id, patch)
@@ -270,10 +420,7 @@ async fn dispatch_thread_and_node_records(
             )
         }
         "fork_thread" => {
-            let (tid, nid): (String, String) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid, nid) = parse_or_ret!(params_json, (String, String));
             Some(
                 engine
                     .fork_thread(tid, nid)
@@ -282,10 +429,7 @@ async fn dispatch_thread_and_node_records(
             )
         }
         "generate_thread_title" => {
-            let (tid,): (String,) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid,) = parse_or_ret!(params_json, (String,));
             Some(
                 engine
                     .generate_thread_title(tid)
@@ -294,10 +438,7 @@ async fn dispatch_thread_and_node_records(
             )
         }
         "list_thread_summary" => {
-            let (tid,): (String,) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid,) = parse_or_ret!(params_json, (String,));
             Some(
                 engine
                     .list_thread_summary(tid)
@@ -317,16 +458,10 @@ async fn dispatch_node_records(
 ) -> Option<BistreResult<BinaryRpcPayload>> {
     match method {
         "append_node" => {
-            let (tid, pid, role, content, meta): (
-                String,
-                Option<String>,
-                NodeRole,
-                String,
-                Option<String>,
-            ) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid, pid, role, content, meta) = parse_or_ret!(
+                params_json,
+                (String, Option<String>, NodeRole, String, Option<String>)
+            );
             Some(
                 engine
                     .append_node(tid, pid, role, content, meta)
@@ -335,11 +470,7 @@ async fn dispatch_node_records(
             )
         }
         "send_and_stream_reply" => {
-            let (tid, pid, content): (String, Option<String>, String) =
-                match parse_params(params_json) {
-                    Ok(v) => v,
-                    Err(e) => return Some(Err(e)),
-                };
+            let (tid, pid, content) = parse_or_ret!(params_json, (String, Option<String>, String));
             Some(
                 engine
                     .send_and_stream_reply(tid, pid, content)
@@ -348,11 +479,10 @@ async fn dispatch_node_records(
             )
         }
         "send_and_stream_reply_with_attachments" => {
-            let (tid, pid, content, atts): (String, Option<String>, String, Vec<AttachmentInput>) =
-                match parse_params(params_json) {
-                    Ok(v) => v,
-                    Err(e) => return Some(Err(e)),
-                };
+            let (tid, pid, content, atts) = parse_or_ret!(
+                params_json,
+                (String, Option<String>, String, Vec<AttachmentInput>)
+            );
             Some(
                 engine
                     .send_and_stream_reply_with_attachments(tid, pid, content, atts)
@@ -361,16 +491,16 @@ async fn dispatch_node_records(
             )
         }
         "send_and_stream_reply_with_context" => {
-            let (tid, pid, content, atts, ctx): (
-                String,
-                Option<String>,
-                String,
-                Vec<AttachmentInput>,
-                Vec<ResolvedContextItem>,
-            ) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid, pid, content, atts, ctx) = parse_or_ret!(
+                params_json,
+                (
+                    String,
+                    Option<String>,
+                    String,
+                    Vec<AttachmentInput>,
+                    Vec<ResolvedContextItem>,
+                )
+            );
             Some(
                 engine
                     .send_and_stream_reply_with_context(tid, pid, content, atts, ctx)
@@ -379,10 +509,7 @@ async fn dispatch_node_records(
             )
         }
         "edit_user_node_and_stream" => {
-            let (tid, nid, content): (String, String, String) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid, nid, content) = parse_or_ret!(params_json, (String, String, String));
             Some(
                 engine
                     .edit_user_node_and_stream(tid, nid, content)
@@ -391,10 +518,7 @@ async fn dispatch_node_records(
             )
         }
         "edit_reply" => {
-            let (tid, nid, content): (String, String, String) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid, nid, content) = parse_or_ret!(params_json, (String, String, String));
             Some(
                 engine
                     .edit_reply(tid, nid, content)
@@ -403,11 +527,7 @@ async fn dispatch_node_records(
             )
         }
         "translate_node" => {
-            let (tid, nid, lang): (String, String, Option<String>) = match parse_params(params_json)
-            {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid, nid, lang) = parse_or_ret!(params_json, (String, String, Option<String>));
             Some(
                 engine
                     .translate_node(tid, nid, lang)
@@ -426,16 +546,16 @@ async fn dispatch_harness_records(
 ) -> Option<BistreResult<BinaryRpcPayload>> {
     match method {
         "enqueue_steering" => {
-            let (tid, content, lane, atts, ctx): (
-                String,
-                String,
-                SteeringLane,
-                Vec<AttachmentInput>,
-                Vec<ResolvedContextItem>,
-            ) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid, content, lane, atts, ctx) = parse_or_ret!(
+                params_json,
+                (
+                    String,
+                    String,
+                    SteeringLane,
+                    Vec<AttachmentInput>,
+                    Vec<ResolvedContextItem>,
+                )
+            );
             Some(
                 engine
                     .enqueue_steering(tid, content, lane, atts, ctx)
@@ -445,10 +565,7 @@ async fn dispatch_harness_records(
             )
         }
         "list_pending_steering" => {
-            let (tid,): (String,) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid,) = parse_or_ret!(params_json, (String,));
             Some(
                 engine
                     .list_pending_steering(tid)
@@ -458,10 +575,7 @@ async fn dispatch_harness_records(
             )
         }
         "promote_steering" => {
-            let (sid,): (String,) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (sid,) = parse_or_ret!(params_json, (String,));
             Some(
                 engine
                     .promote_steering(sid)
@@ -471,10 +585,7 @@ async fn dispatch_harness_records(
             )
         }
         "take_steering_message" => {
-            let (tid, sid): (String, Option<String>) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid, sid) = parse_or_ret!(params_json, (String, Option<String>));
             Some(
                 engine
                     .take_steering_message(tid, sid)
@@ -484,10 +595,7 @@ async fn dispatch_harness_records(
             )
         }
         "list_checkpoints" => {
-            let (tid, limit): (String, u32) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid, limit) = parse_or_ret!(params_json, (String, u32));
             Some(
                 engine
                     .list_checkpoints(tid, limit)
@@ -497,10 +605,7 @@ async fn dispatch_harness_records(
             )
         }
         "list_todos_for_branch" => {
-            let (tid, head): (String, Option<String>) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid, head) = parse_or_ret!(params_json, (String, Option<String>));
             Some(
                 engine
                     .list_todos_for_branch(tid, head)
@@ -510,10 +615,7 @@ async fn dispatch_harness_records(
             )
         }
         "list_background_tasks" => {
-            let (tid, limit): (Option<String>, u32) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid, limit) = parse_or_ret!(params_json, (Option<String>, u32));
             Some(
                 engine
                     .list_background_tasks(tid, limit)
@@ -523,10 +625,7 @@ async fn dispatch_harness_records(
             )
         }
         "get_background_task_output" => {
-            let (task_id,): (String,) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (task_id,) = parse_or_ret!(params_json, (String,));
             Some(
                 engine
                     .get_background_task_output(task_id)
@@ -536,10 +635,7 @@ async fn dispatch_harness_records(
             )
         }
         "get_thread_goal" => {
-            let (tid,): (String,) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid,) = parse_or_ret!(params_json, (String,));
             Some(
                 engine
                     .get_thread_goal(tid)
@@ -549,10 +645,7 @@ async fn dispatch_harness_records(
             )
         }
         "set_thread_goal" => {
-            let (tid, objective): (String, String) = match parse_params(params_json) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(e)),
-            };
+            let (tid, objective) = parse_or_ret!(params_json, (String, String));
             Some(
                 engine
                     .set_thread_goal(tid, objective)

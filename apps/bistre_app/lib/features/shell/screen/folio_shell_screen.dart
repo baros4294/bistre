@@ -612,7 +612,14 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                         enabled: !s.$1,
                         child: excludeInertSubtree(
                           excluding: s.$1 || s.$2,
-                          child: base!,
+                          child: FolioSwitchTransition(
+                            transitionKey: s.$1,
+                            beginOffset: const Offset(0, -0.012),
+                            beginOpacity: 0.15,
+                            duration: BistreMotion.arriving,
+                            reduceMotionOverride: ctrl.reduceMotionOverride,
+                            child: base!,
+                          ),
                         ),
                       ),
                     ),
@@ -701,11 +708,15 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
         onPressed: _toggleSidebarAdaptive,
       ),
     );
+    final scale = textScaleOf(context);
+    final tightPhone =
+        !isWide && (MediaQuery.sizeOf(context).width <= 360 || scale >= 1.5);
+    final headerSpacing = tightPhone ? 4.0 : 8.0;
     final leadingRow = SidebarDockSlideFollower(
       leadingFactor: 1.0,
       child: bistreRow(
         [sidebarBtn, HeaderTitleRow(active: active, controller: ctrl).exp],
-        spacing: 8,
+        spacing: headerSpacing,
         max: true,
       ),
     );
@@ -726,12 +737,11 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
                   child: trailing,
                 ),
               ], spacing: 4)
-            : Row(spacing: 8, children: [leadingRow.exp, trailing]);
+            : Row(spacing: headerSpacing, children: [leadingRow.exp, trailing]);
       },
     );
-    final scale = textScaleOf(context);
 
-    return BistreSpacing.xy(16, 9).pad(
+    return BistreSpacing.xy(tightPhone ? 10 : 16, 9).pad(
       bistreColumn([
         if (isWide && scale >= kHeaderStackTextScale)
           LayoutBuilder(

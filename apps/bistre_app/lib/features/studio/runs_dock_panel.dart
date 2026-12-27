@@ -40,8 +40,6 @@ class _RunsDockPanelState extends State<RunsDockPanel>
   final Map<String, bool> _sectionOverrides = <String, bool>{};
   bool _nextRequestOpen = false;
   String? _loadedRequestThreadId;
-  WorkbenchTab? _lastWorkbenchTab;
-  double _tabDirection = 1.0;
 
   @override
   Listenable get listenedController => widget.controller;
@@ -157,11 +155,16 @@ class _RunsDockPanelState extends State<RunsDockPanel>
 
     Widget hairlineList(
       int count,
+      BistreUiIcon emptyIcon,
       L10nKey emptyKey,
       Widget Function(int) row,
     ) => count == 0
-        ? BistreSpacing.symV(4)
-              .pad(InkText.compact(l10n.t(emptyKey), color: theme.inkMuted))
+        ? BistreSpacing.symV(6).pad(
+            bistreRow([
+              emptyIcon.glyph(13, theme.inkMuted),
+              InkText.compact(l10n.t(emptyKey), color: theme.inkMuted).exp,
+            ], spacing: 8),
+          )
         : bistreColumn([
             for (var i = 0; i < count; i++) ...[
               if (i > 0) const FolioDivider(),
@@ -183,6 +186,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         l10n.t(L10nKey.studioTabRuns),
         hairlineList(
           runs.length,
+          BistreUiIcon.terminal,
           L10nKey.studioRunsEmpty,
           (i) => buildStudioRunCard(theme, l10n, runs[i], ctrl),
         ),
@@ -194,6 +198,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         l10n.t(L10nKey.studioTabSources),
         hairlineList(
           sources.length,
+          BistreUiIcon.globe,
           L10nKey.studioSourcesEmpty,
           (i) => buildGroundingSourceRow(
             theme,
@@ -243,16 +248,20 @@ class _RunsDockPanelState extends State<RunsDockPanel>
         ctrl.workbenchTab == WorkbenchTab.work &&
         (isAwake || needsBatteryAction);
 
-    final activeTab = ctrl.workbenchTab;
-    if (_lastWorkbenchTab != null && _lastWorkbenchTab != activeTab) {
-      _tabDirection = activeTab == WorkbenchTab.files ? 1.0 : -1.0;
-    }
-    _lastWorkbenchTab = activeTab;
-
-    final body = switch (activeTab) {
-      WorkbenchTab.work => _buildWorkTab(theme, l10n, ctrl),
-      WorkbenchTab.files => ChatFilesTab(controller: ctrl),
-    };
+    final body = FolioSwitchTransition(
+      transitionKey: ctrl.workbenchTab,
+      beginOffset: Offset(
+        ctrl.workbenchTab == WorkbenchTab.files ? 0.03 : -0.03,
+        0,
+      ),
+      beginOpacity: 0.15,
+      duration: BistreMotion.arriving,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+      child: switch (ctrl.workbenchTab) {
+        WorkbenchTab.work => _buildWorkTab(theme, l10n, ctrl),
+        WorkbenchTab.files => ChatFilesTab(controller: ctrl),
+      },
+    );
 
     return ColoredBox(
       color: theme.bgSurface,
@@ -289,14 +298,7 @@ class _RunsDockPanelState extends State<RunsDockPanel>
           ),
         ),
         const FolioDivider(),
-        FolioFadeSlide(
-          key: ValueKey<WorkbenchTab>(activeTab),
-          beginOffset: Offset(0.03 * _tabDirection, 0),
-          fade: true,
-          duration: BistreMotion.travelling,
-          reduceMotionOverride: ctrl.reduceMotionOverride,
-          child: body,
-        ).exp,
+        body.exp,
         if (showFooter) ...[
           const FolioDivider(),
           _keepAwakeFooter(theme, l10n, isAwake, needsBatteryAction, ctrl),

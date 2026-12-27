@@ -77,6 +77,8 @@ class FolioSurface extends StatelessWidget {
     this.borderRadius = BistreRadius.r10,
     this.customBorderRadius,
     this.bordered = true,
+    this.backgroundColor,
+    this.borderColor,
     this.boxShadow,
   });
 
@@ -86,6 +88,7 @@ class FolioSurface extends StatelessWidget {
   final double borderRadius;
   final BorderRadiusGeometry? customBorderRadius;
   final bool bordered;
+  final Color? backgroundColor, borderColor;
   final List<BoxShadow>? boxShadow;
 
   @override
@@ -93,17 +96,21 @@ class FolioSurface extends StatelessWidget {
     final theme = BistreTheme.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: switch (tone) {
-          FolioTone.canvas => theme.bgCanvas,
-          FolioTone.surface => theme.bgSurface,
-          FolioTone.elevated => theme.bgElevated,
-        },
+        color:
+            backgroundColor ??
+            switch (tone) {
+              FolioTone.canvas => theme.bgCanvas,
+              FolioTone.surface => theme.bgSurface,
+              FolioTone.elevated => theme.bgElevated,
+            },
         borderRadius: customBorderRadius ?? BistreRadius.circular(borderRadius),
         border: bordered
             ? Border.all(
-                color: tone == FolioTone.elevated && theme.reducedEffects
-                    ? theme.borderControl
-                    : theme.borderHairline,
+                color:
+                    borderColor ??
+                    (tone == FolioTone.elevated && theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.borderHairline),
               )
             : null,
         boxShadow: boxShadow,

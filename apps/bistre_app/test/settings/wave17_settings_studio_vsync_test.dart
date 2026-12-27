@@ -187,7 +187,7 @@ void main() {
   );
 
   testWidgets(
-    'Studio RunsDockPanel uses FolioFadeSlide tab switching and DisclosureReveal collapsible sections',
+    'Studio RunsDockPanel uses FolioSwitchTransition tab switching and DisclosureReveal collapsible sections',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final thread = gw.seedThread(title: 'Wave 17 Studio', updatedAtMs: 3000);
@@ -229,7 +229,7 @@ void main() {
       );
       expect(find.byType(VSyncDisclosureChevron), findsWidgets);
       expect(find.byType(DisclosureReveal), findsWidgets);
-      expect(find.byType(FolioFadeSlide), findsWidgets);
+      expect(find.byType(FolioSwitchTransition), findsWidgets);
 
       final l10n = BistreLocalizations.of(
         tester.element(find.byType(RunsDockPanel)),

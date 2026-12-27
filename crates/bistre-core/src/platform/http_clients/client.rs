@@ -18,7 +18,7 @@ use crate::url_parse::{Url, UrlParseError};
 
 use super::dns::DnsResolver;
 use super::ota::validate_ota_redirect;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 use super::response::CancelHook;
 use super::response::{HttpResponse, UnpauseHook};
 #[cfg(target_os = "android")]
@@ -43,9 +43,9 @@ impl HttpError {
         }
     }
 
-    pub(super) fn timeout(reason: &'static str) -> Self {
+    pub(super) fn timeout(reason: impl Into<String>) -> Self {
         Self {
-            message: reason.to_owned(),
+            message: reason.into(),
             timeout: true,
         }
     }
@@ -142,7 +142,7 @@ pub(super) struct TransportResponse {
     pub(super) headers: HeaderMap,
     pub(super) body: mpsc::Receiver<Result<Bytes, HttpError>>,
     pub(super) unpause: Option<UnpauseHook>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     pub(super) cancel: Option<CancelHook>,
 }
 
@@ -359,9 +359,9 @@ async fn send_once(
                 .any(|tok| tok.trim().eq_ignore_ascii_case("gzip")),
             Err(_) => false,
         });
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     let cancel = raw_resp.cancel;
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     let cancel = None;
     Ok(HttpResponse::new(
         raw_resp.status,

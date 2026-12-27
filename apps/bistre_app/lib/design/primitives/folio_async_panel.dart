@@ -67,7 +67,15 @@ class FolioAsyncPanel<T> extends StatelessWidget {
       ],
     ], max: true);
     return wrapErrorInSurface
-        ? FolioSurface(tone: FolioTone.elevated, child: body)
+        ? bistrePanel(
+            theme.bgElevated,
+            radius: BistreRadius.surface,
+            border: theme.reducedEffects
+                ? theme.borderControl
+                : theme.borderHairline,
+            padding: BistreSpacing.xy(BistreSpacing.s16, 14),
+            child: body,
+          )
         : BistreSpacing.xy(BistreSpacing.s16, 14).pad(body);
   }
 
@@ -97,11 +105,14 @@ class FolioAsyncPanel<T> extends StatelessWidget {
         loadingText,
         loadingBuilder?.call(context) ??
             BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s16).pad(
-              FolioProgressBar(
-                progress: null,
-                reduceMotionOverride: reduceMotionOverride,
-                semanticsLabel: loadingText,
-              ),
+              bistreColumn([
+                FolioProgressBar(
+                  progress: null,
+                  reduceMotionOverride: reduceMotionOverride,
+                  semanticsLabel: loadingText,
+                ),
+                FolioLoadingShimmer(reduceMotionOverride: reduceMotionOverride),
+              ], spacing: BistreSpacing.s12),
             ),
       ),
       AsyncPanelRefreshing<T>(:final data) => (

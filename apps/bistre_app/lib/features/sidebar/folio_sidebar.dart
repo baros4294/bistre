@@ -7,9 +7,9 @@ import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_controls.dart';
 import '../../design/controls/press_feedback.dart';
 import '../../design/layout/bistre_safe_area.dart';
+import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
-import '../../design/overlays/bistre_modal_dialog.dart';
 import '../../design/overlays/popover_placement.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
@@ -54,6 +54,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
   final KeyedFocusNodes _threadFocusNodes = KeyedFocusNodes('sidebar_thread');
   List<SidebarChatEntry> _dateEntries = const <SidebarChatEntry>[];
   SidebarTab? _lastTab;
+  double _tabSlideDir = 1.0;
   bool? _lastShowDates;
 
   static (BistreTypographyConfig, double, TextDirection, String)? _metricsKey;
@@ -181,6 +182,9 @@ class _FolioSidebarState extends State<FolioSidebar> {
 
   void _recomputeSidebarState() {
     final ctrl = widget.controller;
+    if (_lastTab != null && _lastTab != ctrl.sidebarTab) {
+      _tabSlideDir = ctrl.sidebarTab.index >= _lastTab!.index ? 1.0 : -1.0;
+    }
     _lastTab = ctrl.sidebarTab;
     _lastShowDates = ctrl.uiPrefs.showChatListDates;
     final visibleIds = {for (final t in _visibleThreadsForTab(ctrl)) t.id};
@@ -386,27 +390,38 @@ class _FolioSidebarState extends State<FolioSidebar> {
             // Filter keystrokes rebuild only this list.
             ListenableBuilder(
               listenable: ctrl.sidebarList,
-              builder: (context, _) => ScrollEdgeFade(
-                key: ValueKey<SidebarTab>(ctrl.sidebarTab),
-                fadeColor: theme.bgSurface,
-                child: switch (ctrl.sidebarTab) {
-                  SidebarTab.assistant => SingleChildScrollView(
-                    padding: kSidebarListPadding,
-                    child: _buildAssistantsList(l10n, ctrl),
-                  ),
-                  SidebarTab.chat => _buildGroupedChatsList(theme, l10n, ctrl),
-                  SidebarTab.pinned => SidebarPinnedList(
-                    ctrl: ctrl,
-                    buildThreadRow: (thread) => _buildThreadRow(
+              builder: (context, _) => FolioSwitchTransition(
+                transitionKey: ctrl.sidebarTab,
+                beginOffset: Offset(0.03 * _tabSlideDir, 0),
+                beginOpacity: 0.15,
+                duration: BistreMotion.arriving,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                child: ScrollEdgeFade(
+                  key: ValueKey<SidebarTab>(ctrl.sidebarTab),
+                  fadeColor: theme.bgSurface,
+                  child: switch (ctrl.sidebarTab) {
+                    SidebarTab.assistant => SingleChildScrollView(
+                      padding: kSidebarListPadding,
+                      child: _buildAssistantsList(l10n, ctrl),
+                    ),
+                    SidebarTab.chat => _buildGroupedChatsList(
                       theme,
                       l10n,
                       ctrl,
-                      thread,
-                      subtitle: sidebarAssistantSubtitle(ctrl, thread),
                     ),
-                    onCloseThen: _closeThen,
-                  ),
-                },
+                    SidebarTab.pinned => SidebarPinnedList(
+                      ctrl: ctrl,
+                      buildThreadRow: (thread) => _buildThreadRow(
+                        theme,
+                        l10n,
+                        ctrl,
+                        thread,
+                        subtitle: sidebarAssistantSubtitle(ctrl, thread),
+                      ),
+                      onCloseThen: _closeThen,
+                    ),
+                  },
+                ),
               ),
             ).exp,
             sidebarQuietFooter(
@@ -450,38 +465,46 @@ class _FolioSidebarState extends State<FolioSidebar> {
         ),
         const SizedBox(width: 9),
         InkText.title(l10n.t(L10nKey.appTitle)).exp,
-        bistrePanel(
-          theme.reducedEffects
-              ? theme.bgElevated
-              : BistreHsv.blendOver(
-                  theme.accentWax.withValues(alpha: theme.isDark ? 0.16 : 0.09),
-                  theme.bgSurface,
-                ),
-          radius: const BorderRadius.all(Radius.circular(8)),
-          border: theme.reducedEffects ? theme.borderControl : null,
-          child: BistreIconButton(
-            icon: BistreUiIcon.newChat,
-            size: 15,
-            dimension: 30,
-            color: theme.inkPrimary,
-            semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
-            onPressed: () {
-              ctrl.setSidebarTab(SidebarTab.chat);
-              unawaited(ctrl.createNewFolio());
-              widget.onSelectThreadComplete();
-            },
+        TapTargetExpander(
+          minSize: widget.onCloseSidebar != null ? minTapTarget : 30,
+          child: bistrePanel(
+            theme.reducedEffects
+                ? theme.bgElevated
+                : BistreHsv.blendOver(
+                    theme.accentWax.withValues(
+                      alpha: theme.isDark ? 0.16 : 0.09,
+                    ),
+                    theme.bgSurface,
+                  ),
+            radius: const BorderRadius.all(Radius.circular(8)),
+            border: theme.reducedEffects ? theme.borderControl : null,
+            child: BistreIconButton(
+              icon: BistreUiIcon.newChat,
+              size: 15,
+              dimension: 30,
+              color: theme.inkPrimary,
+              semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
+              onPressed: () {
+                ctrl.setSidebarTab(SidebarTab.chat);
+                unawaited(ctrl.createNewFolio());
+                widget.onSelectThreadComplete();
+              },
+            ),
           ),
         ),
         // The phone drawer has no header behind it, so it keeps its own close button; the
         // docked sidebar is toggled only from the chat header.
         if (widget.onCloseSidebar case final close?) ...[
           const SizedBox(width: 4),
-          BistreIconButton(
-            icon: BistreUiIcon.sidebar,
-            size: 15,
-            dimension: 30,
-            semanticsLabel: l10n.t(L10nKey.sidebarToggle),
-            onPressed: close,
+          TapTargetExpander(
+            minSize: minTapTarget,
+            child: BistreIconButton(
+              icon: BistreUiIcon.sidebar,
+              size: 15,
+              dimension: 30,
+              semanticsLabel: l10n.t(L10nKey.sidebarToggle),
+              onPressed: close,
+            ),
           ),
         ],
       ], max: true),

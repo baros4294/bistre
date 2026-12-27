@@ -319,3 +319,129 @@ class _FolioProgressBarState extends State<FolioProgressBar>
     );
   }
 }
+
+/// Calm GPU-composited loading shimmer bars (zero `saveLayer`, `size.isFinite` guarded).
+/// Freezes cleanly to static warm editorial tonal bars under `reducedEffects` or `disableAnimations`.
+class FolioLoadingShimmer extends StatefulWidget {
+  const FolioLoadingShimmer({
+    super.key,
+    this.lines = 3,
+    this.reduceMotionOverride = false,
+  });
+
+  final int lines;
+  final bool reduceMotionOverride;
+
+  @override
+  State<FolioLoadingShimmer> createState() => _FolioLoadingShimmerState();
+}
+
+class _FolioLoadingShimmerState extends State<FolioLoadingShimmer>
+    with SingleTickerProviderStateMixin, _RepeatingMotionMixin {
+  @override
+  bool get repeatReduceMotionOverride => widget.reduceMotionOverride;
+
+  @override
+  Duration get repeatPeriod => BistreMotion.progressIndeterminate;
+
+  @override
+  double get repeatLowerBound => 0.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final reduced = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    );
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final lineCount = widget.lines.clamp(1, 5);
+    const barH = 10.0;
+    const gap = 10.0;
+    final totalH = lineCount * barH + (lineCount - 1) * gap;
+    final baseColor = theme.inkMuted.withValues(
+      alpha: theme.isDark ? 0.14 : 0.10,
+    );
+    final highlightColor = theme.accentBrass.withValues(
+      alpha: theme.isDark ? 0.22 : 0.16,
+    );
+    return ExcludeSemantics(
+      child: RepaintBoundary(
+        child: SizedBox(
+          width: double.infinity,
+          height: totalH,
+          child: CustomPaint(
+            painter: _ShimmerLinesPainter(
+              animation: _controller,
+              lineCount: lineCount,
+              barHeight: barH,
+              gap: gap,
+              baseColor: baseColor,
+              highlightColor: highlightColor,
+              reduced: reduced,
+              isRtl: isRtl,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ShimmerLinesPainter extends CustomPainter {
+  _ShimmerLinesPainter({
+    required this.animation,
+    required this.lineCount,
+    required this.barHeight,
+    required this.gap,
+    required this.baseColor,
+    required this.highlightColor,
+    required this.reduced,
+    required this.isRtl,
+  }) : super(repaint: animation);
+
+  static const List<double> _widthFractions = <double>[
+    0.72,
+    0.94,
+    0.58,
+    0.84,
+    0.46,
+  ];
+
+  final Animation<double> animation;
+  final int lineCount;
+  final double barHeight, gap;
+  final Color baseColor, highlightColor;
+  final bool reduced, isRtl;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.isFinite || size.isEmpty) return;
+    final t = reduced ? 0.5 : animation.value.clamp(0.0, 1.0);
+    final basePaint = Paint()..color = baseColor;
+    final pulse = reduced ? 0.0 : (0.5 - (t - 0.5).abs()) * 2.0;
+    final glowPaint = Paint()
+      ..color = highlightColor.withValues(alpha: highlightColor.a * pulse);
+    for (var i = 0; i < lineCount; i++) {
+      final w = size.width * _widthFractions[i % _widthFractions.length];
+      final y = i * (barHeight + gap);
+      final left = isRtl ? size.width - w : 0.0;
+      final rrect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(left, y, w, barHeight),
+        const Radius.circular(5),
+      );
+      canvas.drawRRect(rrect, basePaint);
+      if (!reduced && pulse > 0.001) {
+        canvas.drawRRect(rrect, glowPaint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ShimmerLinesPainter oldDelegate) =>
+      oldDelegate.lineCount != lineCount ||
+      oldDelegate.baseColor != baseColor ||
+      oldDelegate.highlightColor != highlightColor ||
+      oldDelegate.reduced != reduced ||
+      oldDelegate.isRtl != isRtl;
+}
