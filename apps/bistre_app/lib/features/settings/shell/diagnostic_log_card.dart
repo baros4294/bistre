@@ -106,12 +106,19 @@ class MobileSettingsCard extends StatelessWidget {
           excludeSemantics: false,
           announcement: matches.map((m) => m.label).join(', '),
           debounce: BistreLiveStatus.defaultDebounce,
-          child: BistreSpacing.steb(6, 0, 6, 12).pad(
-            bistreWrap([
-              for (final match in visibleMatches)
-                _mobileMatchChip(theme, match.label, () => onMatchTap(match)),
-              if (hasOverflow && onToggleExpanded != null)
-                _mobileMatchChip(
+          child: BistreSpacing.steb(52, 0, 6, 10).pad(
+            bistreColumn([
+              for (var i = 0; i < visibleMatches.length; i++) ...[
+                const FolioDivider(),
+                _mobileMatchRow(
+                  theme,
+                  visibleMatches[i].label,
+                  () => onMatchTap(visibleMatches[i]),
+                ),
+              ],
+              if (hasOverflow && onToggleExpanded != null) ...[
+                const FolioDivider(),
+                _mobileMatchRow(
                   theme,
                   settingsSearchOverflowLabel(
                     l10n,
@@ -122,14 +129,15 @@ class MobileSettingsCard extends StatelessWidget {
                   muted: true,
                   expanded: expanded,
                 ),
-            ], spacing: 6),
+              ],
+            ]),
           ),
         ),
     ]);
   }
 }
 
-Widget _mobileMatchChip(
+Widget _mobileMatchRow(
   BistreThemeData theme,
   String label,
   VoidCallback onPressed, {
@@ -141,21 +149,19 @@ Widget _mobileMatchChip(
   child: PressableArea(
     label: label,
     expanded: expanded,
-    borderRadius: BistreRadius.chip,
     onPressed: onPressed,
-    child: bistrePanel(
-      muted
-          ? theme.bgSurface
-          : theme.accentBrass.withValues(alpha: theme.isDark ? 0.16 : 0.1),
-      radius: BistreRadius.chip,
-      border: muted
-          ? theme.borderHairline
-          : theme.accentBrass.withValues(alpha: 0.35),
-      padding: BistreSpacing.xy(9, 5),
-      child: InkText.caption(
-        label,
-        color: muted ? theme.inkSecondary : theme.accentBrass,
-        singleLine: true,
+    child: BistreSpacing.xy(4, 7).pad(
+      bistreRow(
+        [
+          InkText.caption(
+            label,
+            color: muted ? theme.inkSecondary : theme.accentBrass,
+            singleLine: true,
+          ).exp,
+          if (!muted) BistreUiIcon.chevronEnd.glyph(13, theme.inkMuted),
+        ],
+        spacing: 6,
+        max: true,
       ),
     ),
   ),

@@ -13,7 +13,8 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../controller/folio_controller.dart';
-import 'global_search_hit_card.dart';
+import 'palette_modal_frame.dart';
+import 'shortcuts_overlay_parts.dart';
 
 /// Instant keyboard-driven Command Menu across Actions, Chats, and Assistants.
 class CommandPalette extends StatefulWidget {
@@ -176,13 +177,25 @@ class _CommandPaletteState extends State<CommandPalette>
     ];
   }
 
+  void _clearQuery() {
+    queryController.clear();
+    setState(() {
+      _query = '';
+      selectedIndex = 0;
+    });
+    queryFocus.requestFocus();
+  }
+
   void _runEntry(_PaletteEntry entry) {
     widget.controller.closeCommandPalette();
     entry.onRun();
   }
 
-  static const double _kListTopPad = 6;
+  static const double _kListTopPad = 4;
   static const double _kListBottomPad = 8;
+
+  bool _showKeycapsForContext(BuildContext context) =>
+      !(isTouchPlatform && isPhoneWidth(context));
 
   double _measureLineHeight(
     String sample,
@@ -210,12 +223,19 @@ class _CommandPaletteState extends State<CommandPalette>
     required List<_PaletteEntry> entries,
     required TextScaler scaler,
     required TextDirection dir,
+    required bool showKeycaps,
   }) {
     if (!availableHeight.isFinite || availableHeight <= 0 || entries.isEmpty) {
       return null;
     }
     final eyebrowStyle = resolveInkTextStyle(
       InkTextRole.sectionEyebrow,
+      theme,
+      color: theme.inkMuted,
+      boldText: false,
+    );
+    final captionStyle = resolveInkTextStyle(
+      InkTextRole.captionMeta,
       theme,
       color: theme.inkMuted,
       boldText: false,
@@ -232,6 +252,8 @@ class _CommandPaletteState extends State<CommandPalette>
       scaler,
       dir,
     );
+    final captionLineH = _measureLineHeight('9', captionStyle, scaler, dir);
+    const bevelExtra = 0.0;
     var used = _kListTopPad;
     var snapped = 0.0;
     var overflowed = false;
@@ -239,14 +261,17 @@ class _CommandPaletteState extends State<CommandPalette>
       final entry = entries[i];
       final isHeader = i == 0 || entries[i - 1].section != entry.section;
       final headerH = isHeader
-          ? (i == 0 ? 10.0 : 18.0) +
-                _measureLineHeight(entry.section, eyebrowStyle, scaler, dir)
+          ? (i == 0 ? 12.0 : 21.0) +
+                math.max(
+                  _measureLineHeight(entry.section, eyebrowStyle, scaler, dir),
+                  captionLineH,
+                )
           : 0.0;
       final rowLineH = _measureLineHeight(entry.label, rowStyle, scaler, dir);
       final hasKeycaps =
-          entry.shortcut.isNotEmpty && entry.isKeyCombo && !isTouchPlatform;
+          entry.shortcut.isNotEmpty && entry.isKeyCombo && showKeycaps;
       final contentH = hasKeycaps
-          ? math.max(math.max(14.0, rowLineH), kbdLineH + 6.0)
+          ? math.max(math.max(14.0, rowLineH), kbdLineH + 5.0 + bevelExtra)
           : math.max(14.0, rowLineH);
       final tileH = contentH + 18.0;
       final itemH = headerH + tileH;
@@ -262,15 +287,28 @@ class _CommandPaletteState extends State<CommandPalette>
     return math.min(snapped, availableHeight);
   }
 
+  Map<String, int> _sectionCounts(List<_PaletteEntry> entries) {
+    final counts = <String, int>{};
+    for (final e in entries) {
+      counts[e.section] = (counts[e.section] ?? 0) + 1;
+    }
+    return counts;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
     final entries = _buildEntries(l10n, ctrl);
+    final sectionCounts = _sectionCounts(entries);
     final clampedIndex = entries.isEmpty
         ? 0
         : selectedIndex.clamp(0, entries.length - 1);
+    final counter = entries.isEmpty
+        ? '0 / 0'
+        : '${clampedIndex + 1} / ${entries.length}';
+    final showKeycaps = _showKeycapsForContext(context);
 
     final placeholder = l10n.t(L10nKey.palettePlaceholder);
     return PaletteModalFrame(
@@ -279,6 +317,8 @@ class _CommandPaletteState extends State<CommandPalette>
       topPadding: 68,
       maxWidth: 580,
       maxHeight: 454,
+      flushHeader: true,
+      matchCounter: counter,
       queryController: queryController,
       queryFocus: queryFocus,
       placeholder: placeholder,
@@ -296,6 +336,7 @@ class _CommandPaletteState extends State<CommandPalette>
         itemCount: entries.length,
         selectedIndex: clampedIndex,
         onSelect: selectAndReveal,
+        onClearQuery: _clearQuery,
         onActivate: () => _runEntry(entries[clampedIndex]),
       ),
       children: [
@@ -312,16 +353,7 @@ class _CommandPaletteState extends State<CommandPalette>
                     actionKey: _query.trim().isEmpty
                         ? null
                         : const ValueKey<String>('palette_empty_clear_search'),
-                    onAction: _query.trim().isEmpty
-                        ? null
-                        : () {
-                            queryController.clear();
-                            setState(() {
-                              _query = '';
-                              selectedIndex = 0;
-                            });
-                            queryFocus.requestFocus();
-                          },
+                    onAction: _query.trim().isEmpty ? null : _clearQuery,
                     announce: true,
                     padding: BistreSpacing.xy(20, BistreSpacing.s24),
                   )
@@ -333,14 +365,15 @@ class _CommandPaletteState extends State<CommandPalette>
                         entries: entries,
                         scaler: MediaQuery.textScalerOf(context),
                         dir: Directionality.of(context),
+                        showKeycaps: showKeycaps,
                       );
                       final list = ScrollEdgeFade.singleChild(
                         fadeColor: theme.bgElevated,
                         controller: scrollCtrl,
                         padding: BistreSpacing.steb(
-                          8,
+                          0,
                           _kListTopPad,
-                          8,
+                          0,
                           _kListBottomPad,
                         ),
                         child: PaletteSelectionGlide(
@@ -349,13 +382,17 @@ class _CommandPaletteState extends State<CommandPalette>
                             GlobalKey.new,
                           ),
                           reduceMotionOverride: ctrl.reduceMotionOverride,
+                          flush: true,
                           child: bistreColumn([
                             for (var index = 0; index < entries.length; index++)
                               _buildPaletteRow(
+                                context,
                                 theme,
                                 entries,
+                                sectionCounts,
                                 index,
                                 clampedIndex,
+                                showKeycaps: showKeycaps,
                               ),
                           ]),
                         ),
@@ -369,25 +406,28 @@ class _CommandPaletteState extends State<CommandPalette>
   }
 
   Widget _buildPaletteRow(
+    BuildContext context,
     BistreThemeData theme,
     List<_PaletteEntry> entries,
+    Map<String, int> sectionCounts,
     int index,
-    int clampedIndex,
-  ) {
+    int clampedIndex, {
+    required bool showKeycaps,
+  }) {
     final entry = entries[index];
     final isSelected = index == clampedIndex;
+    final showHeader =
+        index == 0 || entries[index - 1].section != entry.section;
     return Column(
       key: itemKeys.putIfAbsent(index, GlobalKey.new),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (index == 0 || entries[index - 1].section != entry.section)
-          BistreSpacing.steb(12, index == 0 ? 6 : 14, 12, 4).pad(
-            InkText(
-              entry.section,
-              role: InkTextRole.sectionEyebrow,
-              color: theme.inkMuted,
-              isHeader: true,
-            ),
+        if (showHeader)
+          buildEditorialSectionHeader(
+            theme: theme,
+            label: entry.section,
+            count: sectionCounts[entry.section] ?? 0,
+            showTopDivider: index > 0,
           ),
         buildPaletteTile(
           tileKey: tileKeys.putIfAbsent(index, GlobalKey.new),
@@ -395,27 +435,28 @@ class _CommandPaletteState extends State<CommandPalette>
           semanticsLabel: joinSemanticsLabel(entry.label, entry.shortcut),
           isSelected: isSelected,
           externalSelectionHighlight: true,
+          flush: true,
           onHoverEnter: () {
             if (selectedIndex != index) setState(() => selectedIndex = index);
           },
           onTap: () => _runEntry(entry),
-          padding: BistreSpacing.xy(12, 9),
+          padding: BistreSpacing.xy(16, 9),
           child: bistreRow([
             entry.icon.glyph(
               14,
               isSelected ? theme.accentWax : theme.inkSecondary,
             ),
             const SizedBox(width: 10),
-            InkText(
-              entry.label,
-              role: InkTextRole.bodyCompact,
-              color: theme.inkPrimary,
-              fontWeight: isSelected ? FontWeight.w600 : null,
-              singleLine: true,
+            buildFuzzyHighlightedLabel(
+              context: context,
+              theme: theme,
+              text: entry.label,
+              query: _query,
+              isSelected: isSelected,
             ).exp,
             if (entry.shortcut.isNotEmpty) ...[
-              const SizedBox(width: 8),
-              if (entry.isKeyCombo && isTouchPlatform)
+              const SizedBox(width: 10),
+              if (entry.isKeyCombo && !showKeycaps)
                 const SizedBox.shrink()
               else if (entry.isKeyCombo)
                 buildPaletteKeycaps(

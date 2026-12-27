@@ -159,6 +159,24 @@ class CiPlannerTests(unittest.TestCase):
         self.assertIn("android-arm64-16kb", main_kt["selected_jobs"])
         self.assertIn("flutter-test-linux", main_kt["selected_jobs"])
 
+    def test_plan_single_pr_android_scripts_select_android_arm64_16kb(self) -> None:
+        for script_path in (
+            ".github/scripts/verify-android-apk.sh",
+            ".github/scripts/build-android-ffi.sh",
+            ".github/scripts/provision-android-sdk.sh",
+        ):
+            pr_plan = ci_planner.plan_single_pr([script_path], NO_FLAGS)
+            self.assertIn(
+                "android-arm64-16kb",
+                pr_plan["selected_jobs"],
+                f"Expected android-arm64-16kb for {script_path}",
+            )
+            self.assertEqual(
+                ci_planner.format_outputs(pr_plan)["android"],
+                "true",
+                f"Expected android=true output for {script_path}",
+            )
+
     def test_ci_workflow_gates_android_apk_verify_on_pull_requests(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         apk_job = ci_text.split("  android-apk-verify:\n", 1)[1].split("  android-emulator-perf:\n", 1)[0]
@@ -680,8 +698,12 @@ strong-leaf = { path = "../strong-leaf", optional = true }
     def test_plan_single_pr_docs_and_github_scripts(self) -> None:
         self.assertEqual(ci_planner.plan_single_pr(["docs/NOTES.md"], NO_FLAGS)["selected_jobs"], [])
         self.assertEqual(
-            ci_planner.plan_single_pr(["docs/CI_AND_RELEASE.md"], NO_FLAGS)["selected_jobs"],
+            ci_planner.plan_single_pr(["docs/ARCHITECTURE.md"], NO_FLAGS)["selected_jobs"],
             ["guard-and-lint"],
+        )
+        self.assertEqual(
+            ci_planner.plan_single_pr(["docs/CI_AND_RELEASE.md"], NO_FLAGS)["selected_jobs"],
+            ["guard-and-lint", "workflow-security"],
         )
 
         test_plan = ci_planner.plan_single_pr([".github/scripts/test_ci_scripts.py"], NO_FLAGS)
@@ -794,6 +816,12 @@ strong-leaf = { path = "../strong-leaf", optional = true }
 
         for script_path in ci_planner.GITHUB_SCRIPT_JOBS:
             self.assertTrue((REPO_ROOT / script_path).is_file(), f"Missing script: {script_path}")
+
+        for trigger_path in ci_planner.WORKFLOW_SECURITY_TRIGGER_FILES:
+            self.assertTrue(
+                (REPO_ROOT / trigger_path).is_file(),
+                f"Missing workflow-security trigger file: {trigger_path}",
+            )
 
         prefixes = ("apps/", "crates/", "packaging/", "tools/", "docs/", "l10n/", ".github/", ".config/", ".cargo/")
         tree = ast.parse((SCRIPTS_DIR / "ci_planner.py").read_text(encoding="utf-8"))
@@ -3788,12 +3816,48 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
             linux_cmake,
         )
 
+    def test_plan_single_pr_selects_workflow_security_for_ci_test_asserted_files(self) -> None:
+        size_check_plan = ci_planner.plan_single_pr(
+            ["tools/bistre-tool/src/size_check.rs"], NO_FLAGS
+        )
+        self.assertIn("workflow-security", size_check_plan["selected_jobs"])
+        self.assertIn("rust-linux", size_check_plan["selected_jobs"])
+        self.assertEqual(ci_planner.format_outputs(size_check_plan)["security"], "true")
+
+        for trigger_path in sorted(ci_planner.WORKFLOW_SECURITY_TRIGGER_FILES):
+            plan = ci_planner.plan_single_pr([trigger_path], NO_FLAGS)
+            self.assertIn(
+                "workflow-security",
+                plan["selected_jobs"],
+                f"Expected workflow-security for {trigger_path}",
+            )
+            self.assertEqual(ci_planner.format_outputs(plan)["security"], "true")
+
+        member_cargo_plan = ci_planner.plan_single_pr(["crates/bistre-ffi/Cargo.toml"], NO_FLAGS)
+        self.assertIn("workflow-security", member_cargo_plan["selected_jobs"])
+
+        test_src = pathlib.Path(__file__).read_text(encoding="utf-8")
+        referenced_files = sorted(
+            {
+                rel
+                for rel in re.findall(r'REPO_ROOT\s*/\s*"([^"]+)"', test_src)
+                if not rel.startswith(".github/") and (REPO_ROOT / rel).is_file()
+            }
+        )
+        self.assertIn("tools/bistre-tool/src/size_check.rs", referenced_files)
+        for rel in referenced_files:
+            plan = ci_planner.plan_single_pr([rel], NO_FLAGS)
+            self.assertIn(
+                "workflow-security",
+                plan["selected_jobs"],
+                f"Non-.github/ file {rel} asserted by test_ci_scripts.py must trigger workflow-security",
+            )
+
     def test_desktop_release_linux_uses_lld_and_calibrated_daemon_ratchets(self) -> None:
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-        size_check_text = (REPO_ROOT / "tools/bistre-tool/src/size_check.rs").read_text(
-            encoding="utf-8"
-        )
+        size_check_path = REPO_ROOT / "tools/bistre-tool/src/size_check.rs"
+        size_check_text = size_check_path.read_text(encoding="utf-8")
         desktop_job = ci_text.split("  flutter-desktop:\n", 1)[1].split("  android-apk-verify:\n", 1)[0]
 
         self.assertIn("xvfb lld", desktop_job)
@@ -3812,10 +3876,24 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
         match = re.search(r"DESKTOP_DAEMON_HARD_FAIL_BYTES:\s*u64\s*=\s*([0-9_]+)\s*\*\s*1024", size_check_text)
         self.assertIsNotNone(match, "Expected DESKTOP_DAEMON_HARD_FAIL_BYTES in size_check.rs")
         hard_fail_bytes = int(match.group(1).replace("_", "")) * 1024
-        ratchets = [int(v) for v in re.findall(r"max_daemon_bytes=(\d+)", desktop_job)]
-        self.assertEqual(ratchets, [7864320, 6815744])
-        for limit in ratchets:
-            self.assertLessEqual(limit, hard_fail_bytes)
+        self.assertEqual(
+            re.findall(r"max_daemon_bytes=\d+", desktop_job),
+            [],
+            "flutter-desktop must derive max_daemon_bytes from size_check.rs instead of hardcoding it",
+        )
+        awk_match = re.search(
+            r"max_daemon_bytes=\"\$\(awk '([^']+)' tools/bistre-tool/src/size_check\.rs\)\"",
+            desktop_job,
+        )
+        self.assertIsNotNone(
+            awk_match,
+            "Expected flutter-desktop to parse DESKTOP_DAEMON_HARD_FAIL_BYTES from tools/bistre-tool/src/size_check.rs",
+        )
+        resolved = subprocess.check_output(
+            ["awk", awk_match.group(1), str(size_check_path)],
+            text=True,
+        ).strip()
+        self.assertEqual(int(resolved), hard_fail_bytes)
         self.assertNotIn("\u2014", desktop_job)
         self.assertNotIn("\u2014", release_text)
 
