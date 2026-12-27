@@ -17,21 +17,13 @@
   <a href="LICENSE">MIT License</a>
 </p>
 
-<p align="center">
-  <video src="docs/assets/bistre-demo-60fps.mp4" width="960" autoplay loop muted playsinline controls>
-    <a href="docs/assets/bistre-demo-60fps.mp4">Desktop demo (1920x1080, 60 fps MP4)</a>
-  </video>
-  <br />
-  <sub>Desktop · 1920x1080 · 60 fps</sub>
-</p>
+[![Bistre desktop 1080p60 walkthrough with pointer interactions: Editorial Welcome, Shared Todo Ledger, @ context mentions, live streaming, LaTeX math, GFM tables, Mermaid diagrams, Studio Workbench, Branch Compare, and Warm Sepia to Warm Dark settings](docs/assets/bistre-demo-desktop.png)](docs/assets/bistre-demo-60fps.mp4)
 
-<p align="center">
-  <video src="docs/assets/bistre-demo-mobile-60fps.mp4" width="300" autoplay loop muted playsinline controls>
-    <a href="docs/assets/bistre-demo-mobile-60fps.mp4">Mobile demo (1080x2340, 60 fps MP4)</a>
-  </video>
-  <br />
-  <sub>Mobile · 1080x2340 · 60 fps</sub>
-</p>
+Desktop (1920x1080, 60 fps): [Watch 1080p60 MP4 demo](docs/assets/bistre-demo-60fps.mp4)
+
+[![Bistre mobile 1080p60 portrait walkthrough with touch tracking: Editorial Welcome, composer dock, sidebar drawer, live streaming, LaTeX math, GFM tables, Mermaid diagrams, and Warm Sepia to Warm Dark settings](docs/assets/bistre-demo-mobile.png)](docs/assets/bistre-demo-mobile-60fps.mp4)
+
+Mobile (1080x2340, 60 fps): [Watch mobile 1080p60 MP4 demo](docs/assets/bistre-demo-mobile-60fps.mp4)
 
 ## Download
 
@@ -82,7 +74,7 @@ cd apps/bistre_app && flutter run -d windows   # or -d linux
 # Run all formatting, guard, lint, i18n, Rust, and Flutter checks
 just check-all
 
-# Regenerate the deterministic 60 fps README walkthrough
+# Regenerate the deterministic 1080p60 README walkthroughs and hero PNGs
 just demo-mp4
 ```
 
