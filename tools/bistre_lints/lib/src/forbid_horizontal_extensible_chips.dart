@@ -8,17 +8,24 @@ import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
 /// Static unlimited-item UI scaling AST rule for `apps/bistre_app/lib/**`:
-/// Rejects horizontal extensible chip/wrap rows and oversized segmented bars:
-/// 1. `SingleChildScrollView` / `ListView` with `scrollDirection: Axis.horizontal`
-///    containing `InkChip`.
-/// 2. `Wrap`, `bistreWrap`, or `Row` containing `> 3` static `InkChip` children,
-///    or dynamic `for (...)` / `.map(...)` `InkChip` generation (unless explicitly
-///    the `else` branch of a bounded `BistreDropdown`/`VerticalFuzzyPicker` switch).
-/// 3. `BistreSegmentedControl` with `> 3` static options.
+/// Rejects horizontal extensible chip/wrap rows, unapproved horizontal scroll
+/// views, and dynamic/oversized segmented controls:
+/// 1. `SingleChildScrollView` or `ListView` (including `.builder`/`.separated`/
+///    `.custom`) with `scrollDirection: Axis.horizontal`, unless on the narrow
+///    non-extensible allowlist (`focusable_horizontal_scroller.dart`,
+///    `global_search_modal.dart`).
+/// 2. `Wrap`, `bistreWrap`, `Row`, or `bistreRow` containing `> 3` static
+///    `InkChip` children, or dynamic `for (...)` / `.map(...)` / `List.generate`
+///    `InkChip` generation (unless on the narrow `media_options_popover.dart`
+///    allowlist as the `else` branch of a `BistreDropdown(searchable: true)` or
+///    `VerticalFuzzyPicker` switch).
+/// 3. `BistreSegmentedControl` with `> 3` static options, or dynamic
+///    `for (...)` / `.map(...)` / `List.generate` options (unless on the narrow
+///    schema-backed `schema_settings_sheet.dart` allowlist).
 class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'bistre_forbid_horizontal_extensible_chips',
-    'Horizontal extensible chip/wrap row or oversized segmented control violates unlimited-item UI scaling.',
+    'Horizontal extensible chip/wrap row, unapproved Axis.horizontal scroller, or dynamic/oversized segmented control violates unlimited-item UI scaling.',
     correctionMessage: 'Use a vertical list or compact vertical searchable dropdown (BistreDropdown(searchable: true) or VerticalFuzzyPicker) backed by FuzzySearchIndex; reserve horizontal chips/segments strictly for fixed 2-3 item enums (see docs/UI_DESIGN.md).',
     severity: DiagnosticSeverity.ERROR,
   );
@@ -29,6 +36,7 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
     'Wrap',
     'bistreWrap',
     'Row',
+    'bistreRow',
   };
 
   static const Set<String> _scrollableContainers = <String>{
@@ -36,10 +44,28 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
     'ListView',
   };
 
+  /// Narrow allowlist for non-extensible `Axis.horizontal` scroll containers:
+  /// - `focusable_horizontal_scroller.dart`: shared wide-content viewport scroller (code/tables/math/mermaid).
+  /// - `global_search_modal.dart`: fixed 2-dropdown filter bar (Role + Date).
+  static const Set<String> _allowedHorizontalScrollFiles = <String>{
+    'apps/bistre_app/lib/design/controls/focusable_horizontal_scroller.dart',
+    'apps/bistre_app/lib/features/shell/chrome/global_search_modal.dart',
+  };
+
+  /// Narrow allowlist for bounded `if (choices.length > 3) BistreDropdown(searchable: true) else bistreWrap(...)`.
+  static const Set<String> _allowedDropdownFallbackFiles = <String>{
+    'apps/bistre_app/lib/features/chat/composer/media_options_popover.dart',
+  };
+
+  /// Narrow allowlist for Rust-schema-validated fixed 2-3 choice `segmented` controls.
+  static const Set<String> _allowedDynamicSegmentedFiles = <String>{
+    'apps/bistre_app/lib/features/settings/shell/schema_settings_sheet.dart',
+  };
+
   ForbidHorizontalExtensibleChipsRule()
     : super(
         name: 'bistre_forbid_horizontal_extensible_chips',
-        description: 'Forbids horizontal extensible chip/wrap rows and oversized segmented controls in apps/bistre_app/lib/**.',
+        description: 'Forbids horizontal extensible chip/wrap rows, unapproved Axis.horizontal scrollers, and dynamic/oversized segmented controls in apps/bistre_app/lib/**.',
       );
 
   @override
@@ -51,7 +77,8 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreAppLib(context)) return;
-    final visitor = _HorizontalChipVisitor(this);
+    final relPath = repoRelativePath(normalizedRulePath(context));
+    final visitor = _HorizontalChipVisitor(this, relPath);
     registry.addInstanceCreationExpression(this, visitor);
     registry.addMethodInvocation(this, visitor);
   }
@@ -61,26 +88,29 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
     AstNode node,
     ArgumentList args, {
     Set<String>? importPrefixes,
+    String? filePath,
   }) {
     final prefixes = importPrefixes ?? collectImportPrefixes(node);
     final target = extractCallTarget(node, prefixes);
     if (target == null) return false;
+    final relPath = filePath == null ? null : repoRelativePath(filePath);
 
     if (_scrollableContainers.contains(target.typeName) &&
         _hasHorizontalScrollDirection(args, prefixes) &&
-        _containsWidgetCall(args, 'InkChip', prefixes)) {
+        !_allowedHorizontalScrollFiles.contains(relPath)) {
       return true;
     }
 
     if (_horizontalChipContainers.contains(target.typeName)) {
-      final children = _extractChildrenList(target.typeName, args);
-      if (children != null && _isExtensibleChipList(node, children, prefixes)) {
+      final childrenExpr = _extractChildrenExpression(target.typeName, args);
+      if (childrenExpr != null &&
+          _isExtensibleChipChildren(node, childrenExpr, prefixes, relPath)) {
         return true;
       }
     }
 
     if (target.typeName == 'BistreSegmentedControl' &&
-        _hasOversizedSegmentedOptions(args)) {
+        _hasOversizedOrDynamicSegmentedOptions(args, relPath)) {
       return true;
     }
 
@@ -104,34 +134,45 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
     return false;
   }
 
-  static ListLiteral? _extractChildrenList(String typeName, ArgumentList args) {
+  static Expression? _extractChildrenExpression(
+    String typeName,
+    ArgumentList args,
+  ) {
     for (final arg in args.arguments) {
       if (arg is NamedArgument && arg.name.lexeme == 'children') {
-        final expr = arg.argumentExpression;
-        return expr is ListLiteral ? expr : null;
+        return arg.argumentExpression;
       }
     }
-    if (typeName == 'bistreWrap' && args.arguments.isNotEmpty) {
+    if ((typeName == 'bistreWrap' || typeName == 'bistreRow') &&
+        args.arguments.isNotEmpty) {
       final first = args.arguments.first;
-      if (first is ListLiteral) return first;
+      if (first is Expression) return first;
     }
     return null;
   }
 
-  static bool _isExtensibleChipList(
+  static bool _isExtensibleChipChildren(
     AstNode containerNode,
-    ListLiteral children,
+    Expression childrenExpr,
     Set<String> prefixes,
+    String? relPath,
   ) {
-    final counts = _ChipListCounts();
-    _inspectElements(children.elements, prefixes, counts);
+    if (childrenExpr is ListLiteral) {
+      final counts = _ChipListCounts();
+      _inspectElements(childrenExpr.elements, prefixes, counts);
 
-    if (counts.staticChips > _maxFixedHorizontalChoices) return true;
-    if (counts.hasDynamicChips &&
-        !_isBoundedDropdownFallbackBranch(containerNode, prefixes)) {
-      return true;
+      if (counts.staticChips > _maxFixedHorizontalChoices) return true;
+      if (counts.hasDynamicChips &&
+          !_isAllowedBoundedDropdownFallback(
+            containerNode,
+            prefixes,
+            relPath,
+          )) {
+        return true;
+      }
+      return false;
     }
-    return false;
+    return _containsWidgetCall(childrenExpr, 'InkChip', prefixes);
   }
 
   static void _inspectElements(
@@ -185,17 +226,15 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
     return false;
   }
 
-  static bool _isBoundedDropdownFallbackBranch(
+  static bool _isAllowedBoundedDropdownFallback(
     AstNode containerNode,
     Set<String> prefixes,
+    String? relPath,
   ) {
+    if (!_allowedDropdownFallbackFiles.contains(relPath)) return false;
     final parent = containerNode.parent;
     if (parent is IfElement && identical(parent.elseElement, containerNode)) {
-      return _containsWidgetCall(
-            parent.thenElement,
-            'BistreDropdown',
-            prefixes,
-          ) ||
+      return _containsSearchableDropdown(parent.thenElement, prefixes) ||
           _containsWidgetCall(
             parent.thenElement,
             'VerticalFuzzyPicker',
@@ -205,7 +244,17 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
     return false;
   }
 
-  static bool _hasOversizedSegmentedOptions(ArgumentList args) {
+  static bool _containsSearchableDropdown(AstNode root, Set<String> prefixes) {
+    final finder = _SearchableDropdownFinder(prefixes);
+    root.accept(finder);
+    return finder.found;
+  }
+
+  static bool _hasOversizedOrDynamicSegmentedOptions(
+    ArgumentList args,
+    String? relPath,
+  ) {
+    final allowDynamic = _allowedDynamicSegmentedFiles.contains(relPath);
     for (final arg in args.arguments) {
       if (arg is NamedArgument && arg.name.lexeme == 'options') {
         final expr = arg.argumentExpression;
@@ -219,6 +268,15 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
                 if (iter.elements.length > _maxFixedHorizontalChoices) {
                   return true;
                 }
+              } else if (!allowDynamic) {
+                return true;
+              }
+            } else if (el is SpreadElement) {
+              final spread = el.expression;
+              if (spread is ListLiteral) {
+                directCount += spread.elements.length;
+              } else if (!allowDynamic) {
+                return true;
               }
             } else {
               directCount++;
@@ -233,10 +291,18 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
               second.elements.length > _maxFixedHorizontalChoices) {
             return true;
           }
+        } else if (!allowDynamic && _isDynamicCollectionExpression(expr)) {
+          return true;
         }
       }
     }
     return false;
+  }
+
+  static bool _isDynamicCollectionExpression(Expression expr) {
+    final finder = _DynamicCollectionFinder();
+    expr.accept(finder);
+    return finder.found;
   }
 
   static bool _containsWidgetCall(
@@ -277,16 +343,72 @@ class _WidgetCallFinder extends RecursiveAstVisitor<void> {
   }
 }
 
+class _SearchableDropdownFinder extends RecursiveAstVisitor<void> {
+  _SearchableDropdownFinder(this.prefixes);
+
+  final Set<String> prefixes;
+  bool found = false;
+
+  void _check(AstNode node, ArgumentList args) {
+    final t = extractCallTarget(node, prefixes);
+    if (t == null || t.typeName != 'BistreDropdown') return;
+    for (final arg in args.arguments) {
+      if (arg is NamedArgument && arg.name.lexeme == 'searchable') {
+        final expr = arg.argumentExpression;
+        if (expr is BooleanLiteral && expr.value) {
+          found = true;
+        }
+      }
+    }
+  }
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    _check(node, node.argumentList);
+    super.visitInstanceCreationExpression(node);
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    _check(node, node.argumentList);
+    super.visitMethodInvocation(node);
+  }
+}
+
+class _DynamicCollectionFinder extends RecursiveAstVisitor<void> {
+  bool found = false;
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final name = node.methodName.name;
+    if (name == 'map' || name == 'generate' || name == 'expand') {
+      found = true;
+    }
+    super.visitMethodInvocation(node);
+  }
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    final name = node.constructorName.name?.name;
+    if (name == 'generate') {
+      found = true;
+    }
+    super.visitInstanceCreationExpression(node);
+  }
+}
+
 class _HorizontalChipVisitor extends SimpleAstVisitor<void> {
-  _HorizontalChipVisitor(this.rule);
+  _HorizontalChipVisitor(this.rule, this.filePath);
 
   final AnalysisRule rule;
+  final String filePath;
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
     if (ForbidHorizontalExtensibleChipsRule.isViolation(
       node,
       node.argumentList,
+      filePath: filePath,
     )) {
       rule.reportAtNode(node);
     }
@@ -297,6 +419,7 @@ class _HorizontalChipVisitor extends SimpleAstVisitor<void> {
     if (ForbidHorizontalExtensibleChipsRule.isViolation(
       node,
       node.argumentList,
+      filePath: filePath,
     )) {
       rule.reportAtNode(node);
     }

@@ -21,12 +21,12 @@ fn is_mandate_parity_doc(rel: &str) -> bool {
 
 fn has_masterpiece_mandate(lower: &str) -> bool {
     let has_masterpiece = lower.contains("masterpiece");
-    let has_bold_replacement = lower.contains("timid")
-        || lower.contains("from-scratch")
+    let rejects_timid = lower.contains("timid");
+    let has_bold_replacement = lower.contains("from-scratch")
         || lower.contains("from scratch")
         || lower.contains("replace weak layers")
         || lower.contains("replace a weak");
-    has_masterpiece && has_bold_replacement
+    has_masterpiece && rejects_timid && has_bold_replacement
 }
 
 fn has_show_dont_tell_mandate(lower: &str) -> bool {
@@ -35,10 +35,10 @@ fn has_show_dont_tell_mandate(lower: &str) -> bool {
 
 fn has_unlimited_scaling_mandate(lower: &str) -> bool {
     let has_unlimited = lower.contains("unlimited");
-    let has_vertical_or_fuzzy =
-        lower.contains("vertical") || lower.contains("searchable") || lower.contains("fuzzy");
+    let has_vertical = lower.contains("vertical");
+    let has_fuzzy = lower.contains("fuzzy");
     let has_horizontal_rejection = lower.contains("horizontal") || lower.contains("chip");
-    has_unlimited && has_vertical_or_fuzzy && has_horizontal_rejection
+    has_unlimited && has_vertical && has_fuzzy && has_horizontal_rejection
 }
 
 /// Checks a single doc or skill body for core mandate alignment.
