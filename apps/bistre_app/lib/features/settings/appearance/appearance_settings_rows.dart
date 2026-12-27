@@ -356,7 +356,7 @@ class ThemePresetChoices extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final effectiveWidth = constraints.maxWidth / textScaleOf(context);
-        final fourCol = constraints.maxWidth >= 760.0 && presets.length == 4;
+        final fourCol = effectiveWidth >= 760.0 && presets.length == 4;
         if (fourCol) {
           return IntrinsicHeight(
             child: Row(

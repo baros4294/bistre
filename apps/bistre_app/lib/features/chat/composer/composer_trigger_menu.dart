@@ -159,7 +159,7 @@ class _ComposerTriggerMenuState extends State<ComposerTriggerMenu> {
                 child: ListView.builder(
                   controller: _scrollCtrl,
                   shrinkWrap: items.length <= visibleRows,
-                  padding: BistreSpacing.xy(6, 6),
+                  padding: BistreSpacing.xy(0, 4),
                   itemCount: items.length,
                   itemBuilder: (_, index) {
                     final item = items[index];
@@ -209,52 +209,67 @@ Widget _triggerRow(
   required bool selected,
   required VoidCallback onHover,
   required VoidCallback onTap,
-}) => BistreInteractive(
-  onTap: onTap,
-  selected: selected,
-  semanticsLabel: item.semanticLabel,
-  onHoverChanged: (inside) {
-    if (inside) onHover();
-  },
-  builder: (_, _, _) => bistrePanel(
-    selected
-        ? BistreHsv.blendOver(
-            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
-            theme.bgElevated,
-          )
-        : null,
-    radius: BistreRadius.control,
-    border: selected
-        ? theme.accentBrass
-        : theme.accentBrass.withValues(alpha: 0),
-    padding: BistreSpacing.xy(10, 8),
-    child: bistreRow([
-      item.icon.glyph(14, selected ? theme.accentBrass : theme.inkSecondary),
-      const SizedBox(width: 10),
-      bistreColumn([
-        InkText.label(
-          item.label,
-          color: selected ? theme.accentBrass : theme.inkPrimary,
-          singleLine: true,
-          textDirection: item.labelDirection,
-        ),
-        if (item.description.isNotEmpty)
-          InkText.caption(
-            item.description,
-            singleLine: true,
-            textDirection: item.descriptionDirection,
+}) {
+  final hcRule = BorderSide(color: theme.borderControl);
+  return BistreInteractive(
+    onTap: onTap,
+    selected: selected,
+    semanticsLabel: item.semanticLabel,
+    onHoverChanged: (inside) {
+      if (inside) onHover();
+    },
+    builder: (_, hovered, _) => DecoratedBox(
+      decoration: BoxDecoration(
+        color: selected
+            ? BistreHsv.blendOver(
+                theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
+                theme.bgElevated,
+              )
+            : (hovered ? theme.hoverTint : null),
+        border: selected
+            ? BorderDirectional(
+                start: BorderSide(
+                  color: theme.accentBrass,
+                  width: kRubricMarkWidth,
+                ),
+                top: theme.reducedEffects ? hcRule : BorderSide.none,
+                bottom: theme.reducedEffects ? hcRule : BorderSide.none,
+              )
+            : null,
+      ),
+      child: BistreSpacing.steb(selected ? 11.5 : 14, 8, 14, 8).pad(
+        bistreRow([
+          item.icon.glyph(
+            14,
+            selected ? theme.accentBrass : theme.inkSecondary,
           ),
-      ], start: true).exp,
-      if (item.badge != null && item.badge!.isNotEmpty) ...[
-        const SizedBox(width: 8),
-        bistrePanel(
-          theme.bgSurface,
-          radius: BistreRadius.chip,
-          border: theme.borderHairline,
-          padding: BistreSpacing.xy(6, 2),
-          child: InkText.caption(item.badge!, color: theme.inkSecondary),
-        ),
-      ],
-    ], max: true),
-  ),
-);
+          const SizedBox(width: 10),
+          bistreColumn([
+            InkText.label(
+              item.label,
+              color: selected ? theme.accentBrass : theme.inkPrimary,
+              singleLine: true,
+              textDirection: item.labelDirection,
+            ),
+            if (item.description.isNotEmpty)
+              InkText.caption(
+                item.description,
+                singleLine: true,
+                textDirection: item.descriptionDirection,
+              ),
+          ], start: true).exp,
+          if (item.badge != null && item.badge!.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            bistrePanel(
+              theme.bgSurface,
+              radius: BistreRadius.chip,
+              border: theme.reducedEffects ? theme.borderControl : null,
+              padding: BistreSpacing.xy(6, 2),
+              child: InkText.caption(item.badge!, color: theme.inkSecondary),
+            ),
+          ],
+        ], max: true),
+      ),
+    ),
+  );
+}

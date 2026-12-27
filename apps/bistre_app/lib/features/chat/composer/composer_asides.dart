@@ -370,9 +370,7 @@ Widget buildComposerAttachments(BuildContext context, FolioController ctrl) {
               child: bistrePanel(
                 theme.bgSurface,
                 radius: BistreRadius.chip,
-                border: theme.reducedEffects
-                    ? theme.borderControl
-                    : theme.borderHairline,
+                border: theme.reducedEffects ? theme.borderControl : null,
                 padding: BistreSpacing.steb(8, 5, 8, 5),
                 child: InkText.caption(
                   l10n.t(L10nKey.viewerMoreAttachments, {'count': overflow}),
