@@ -29,38 +29,50 @@ final class ChatListHeader extends SidebarChatEntry {
     required this.isFirst,
     required this.count,
     this.isPinnedGroup = false,
+    this.isArchivedGroup = false,
   });
 
   final L10nKey labelKey;
   final bool isFirst;
   final int count;
   final bool isPinnedGroup;
+  final bool isArchivedGroup;
 }
 
 final class ChatListThread extends SidebarChatEntry {
-  const ChatListThread(this.thread, {this.inPinnedGroup = false});
+  const ChatListThread(
+    this.thread, {
+    this.inPinnedGroup = false,
+    this.isArchived = false,
+  });
 
   final EngineThread thread;
   final bool inPinnedGroup;
+  final bool isArchived;
 }
 
 /// Groups [threads] into a top Pinned section followed by Today, Yesterday,
-/// Previous 7 days, and Older buckets. When [isFiltering] is true or
+/// Previous 7 days, Older, and Archived buckets. When [isFiltering] is true or
 /// [showDates] is false, preserves ranked/flat order without bucket headers.
 List<SidebarChatEntry> buildSidebarDateEntries(
   List<EngineThread> threads, {
   required DateTime now,
   bool showDates = true,
   bool isFiltering = false,
+  Set<String> archivedThreadIds = const <String>{},
 }) {
   if (threads.isEmpty) return const <SidebarChatEntry>[];
   if (isFiltering || !showDates) {
-    return <SidebarChatEntry>[for (final t in threads) ChatListThread(t)];
+    return <SidebarChatEntry>[
+      for (final t in threads)
+        ChatListThread(t, isArchived: archivedThreadIds.contains(t.id)),
+    ];
   }
   final todayMs = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
   final yesterdayMs = todayMs - Duration.millisecondsPerDay;
   final weekMs = todayMs - 7 * Duration.millisecondsPerDay;
   final pinned = <EngineThread>[];
+  final archived = <EngineThread>[];
   final buckets = <L10nKey, List<EngineThread>>{
     L10nKey.sidebarGroupToday: <EngineThread>[],
     L10nKey.sidebarGroupYesterday: <EngineThread>[],
@@ -68,6 +80,10 @@ List<SidebarChatEntry> buildSidebarDateEntries(
     L10nKey.sidebarGroupOlder: <EngineThread>[],
   };
   for (final t in threads) {
+    if (archivedThreadIds.contains(t.id)) {
+      archived.add(t);
+      continue;
+    }
     if (t.isPinned) {
       pinned.add(t);
       continue;
@@ -104,6 +120,19 @@ List<SidebarChatEntry> buildSidebarDateEntries(
     first = false;
     for (final t in e.value) {
       entries.add(ChatListThread(t));
+    }
+  }
+  if (archived.isNotEmpty) {
+    entries.add(
+      ChatListHeader(
+        L10nKey.sidebarGroupArchived,
+        isFirst: first,
+        count: archived.length,
+        isArchivedGroup: true,
+      ),
+    );
+    for (final t in archived) {
+      entries.add(ChatListThread(t, isArchived: true));
     }
   }
   return entries;
@@ -190,6 +219,7 @@ class SidebarEmptyListState extends StatelessWidget {
     this.actionLabel,
     this.onAction,
     this.actionKey,
+    this.showTopRule = false,
   });
 
   final BistreUiIcon icon;
@@ -197,19 +227,24 @@ class SidebarEmptyListState extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
   final Key? actionKey;
+  final bool showTopRule;
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
     padding: kSidebarListPadding,
-    child: FolioEmptyState(
-      icon: icon,
-      title: emptyText,
-      actionLabel: actionLabel,
-      onAction: onAction,
-      actionKey: actionKey,
-      announce: true,
-      padding: BistreSpacing.sym(10, 20),
-    ),
+    child: bistreColumn([
+      if (showTopRule)
+        BistreSpacing.steb(2, 2, 2, 10).pad(const FolioDivider()),
+      FolioEmptyState(
+        icon: icon,
+        title: emptyText,
+        actionLabel: actionLabel,
+        onAction: onAction,
+        actionKey: actionKey,
+        announce: true,
+        padding: BistreSpacing.sym(10, 20),
+      ),
+    ]),
   );
 }
 

@@ -95,13 +95,14 @@ Future<void> pushBistreModal(
 }
 
 /// Shows an explicit confirmation modal backed by [BistreModalDialog] and
-/// returns `true` only when the user clicks the confirm button.
+/// returns `true` only when the user confirms.
 Future<bool> showBistreConfirmDialog(
   BuildContext context, {
   required String title,
   required String message,
   required String confirmLabel,
   required String cancelLabel,
+  bool destructive = true,
   bool reduceMotionOverride = false,
 }) async {
   final reduce = BistreMotion.shouldReduceMotion(
@@ -111,46 +112,105 @@ Future<bool> showBistreConfirmDialog(
   final result = await Navigator.of(context).push<bool>(
     BistreModalRoute<bool>(
       reduceMotion: reduce,
-      pageBuilder: (routeCtx) {
-        final theme = BistreTheme.of(routeCtx);
-        return BistreModalDialog(
-          title: title,
-          icon: BistreUiIcon.shield,
-          closeLabel: cancelLabel,
-          maxWidth: 420,
-          debugLabel: 'confirm_dialog',
-          reduceMotionOverride: reduceMotionOverride,
-          onClose: () => Navigator.of(routeCtx).pop(false),
-          footer: bistreWrap(
-            [
-              EngravedButton(
-                key: const Key('bistre_confirm_cancel'),
-                label: cancelLabel,
-                compact: true,
-                onPressed: () => Navigator.of(routeCtx).pop(false),
-              ),
-              EngravedButton(
-                key: const Key('bistre_confirm_accept'),
-                label: confirmLabel,
-                compact: true,
-                destructive: true,
-                icon: BistreUiIcon.trash,
-                onPressed: () => Navigator.of(routeCtx).pop(true),
-              ),
-            ],
-            spacing: BistreSpacing.s8,
-            alignment: WrapAlignment.end,
-          ),
-          child: InkText.compact(message, color: theme.inkSecondary),
-        );
-      },
+      pageBuilder: (routeCtx) => _BistreConfirmDialog(
+        title: title,
+        message: message,
+        confirmLabel: confirmLabel,
+        cancelLabel: cancelLabel,
+        destructive: destructive,
+        reduceMotionOverride: reduceMotionOverride,
+        onResult: (confirmed) => Navigator.of(routeCtx).pop(confirmed),
+      ),
     ),
   );
   return result == true;
 }
 
+class _BistreConfirmDialog extends StatefulWidget {
+  const _BistreConfirmDialog({
+    required this.title,
+    required this.message,
+    required this.confirmLabel,
+    required this.cancelLabel,
+    required this.destructive,
+    required this.reduceMotionOverride,
+    required this.onResult,
+  });
+
+  final String title, message, confirmLabel, cancelLabel;
+  final bool destructive, reduceMotionOverride;
+  final ValueChanged<bool> onResult;
+
+  @override
+  State<_BistreConfirmDialog> createState() => _BistreConfirmDialogState();
+}
+
+class _BistreConfirmDialogState extends State<_BistreConfirmDialog> {
+  final FocusNode _cancelFocus = FocusNode(debugLabel: 'confirm_cancel');
+  final FocusNode _confirmFocus = FocusNode(debugLabel: 'confirm_accept');
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_cancelFocus.hasFocus && !_confirmFocus.hasFocus) {
+        _cancelFocus.requestFocus();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _cancelFocus.dispose();
+    _confirmFocus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final accent = widget.destructive ? theme.statusErr : theme.accentBrass;
+    return BistreModalDialog(
+      title: widget.title,
+      icon: BistreUiIcon.shield,
+      iconColor: accent,
+      accentRailColor: widget.destructive ? theme.statusErr : null,
+      closeLabel: widget.cancelLabel,
+      maxWidth: 420,
+      debugLabel: 'confirm_dialog',
+      reduceMotionOverride: widget.reduceMotionOverride,
+      onClose: () => widget.onResult(false),
+      footer: bistreWrap(
+        [
+          EngravedButton(
+            key: const Key('bistre_confirm_cancel'),
+            focusNode: _cancelFocus,
+            label: widget.cancelLabel,
+            compact: true,
+            quiet: true,
+            onPressed: () => widget.onResult(false),
+          ),
+          EngravedButton(
+            key: const Key('bistre_confirm_accept'),
+            focusNode: _confirmFocus,
+            label: widget.confirmLabel,
+            compact: true,
+            destructive: widget.destructive,
+            primary: !widget.destructive,
+            icon: widget.destructive ? BistreUiIcon.trash : null,
+            onPressed: () => widget.onResult(true),
+          ),
+        ],
+        spacing: BistreSpacing.s8,
+        alignment: WrapAlignment.end,
+      ),
+      child: InkText.compact(widget.message, color: theme.inkSecondary),
+    );
+  }
+}
+
 /// Reusable modal dialog shell wrapping [FolioModalBackdrop] + elevated [FolioSurface]
-/// + canonical header and close button.
+/// + canonical header, hairline footer separation, and close button.
 class BistreModalDialog extends StatelessWidget {
   const BistreModalDialog({
     super.key,
@@ -158,11 +218,14 @@ class BistreModalDialog extends StatelessWidget {
     this.subtitle,
     this.singleLineTitle = true,
     this.icon,
+    this.iconColor,
+    this.accentRailColor,
     required this.closeLabel,
     required this.onClose,
     required this.child,
     this.footer,
     this.showDivider = false,
+    this.showFooterDivider = true,
     this.maxWidth = 520,
     this.maxHeight,
     this.headerTrailing,
@@ -177,6 +240,7 @@ class BistreModalDialog extends StatelessWidget {
   final String? subtitle;
   final Widget? headerTrailing, footer;
   final BistreUiIcon? icon;
+  final Color? iconColor, accentRailColor;
   final VoidCallback? onClose;
   final Widget child;
   final double maxWidth, closeIconSize;
@@ -185,6 +249,7 @@ class BistreModalDialog extends StatelessWidget {
   final bool singleLineTitle,
       reduceMotionOverride,
       showDivider,
+      showFooterDivider,
       registerInPopoverRegistry;
 
   @override
@@ -195,7 +260,11 @@ class BistreModalDialog extends StatelessWidget {
       role: InkTextRole.titleMedium,
       singleLine: singleLineTitle,
       subtitle: subtitle,
-      leading: icon == null ? null : BistreIcon.accent(icon!, size: 16),
+      leading: icon == null
+          ? null
+          : iconColor != null
+          ? BistreIcon(icon!, size: 16, color: iconColor)
+          : BistreIcon.accent(icon!, size: 16),
       badge: headerTrailing,
       badgeGap: BistreSpacing.s8,
       trailing: bistreCloseButton(
@@ -219,6 +288,41 @@ class BistreModalDialog extends StatelessWidget {
         child: child,
       );
     }
+    final Widget surface = FolioSurface(
+      tone: FolioTone.elevated,
+      borderRadius: BistreRadius.r14,
+      padding: padding,
+      boxShadow: theme.floatingShadow,
+      child: bistreColumn([
+        header,
+        if (showDivider) const FolioDivider(),
+        child.flexible,
+        if (footer != null) ...[
+          if (showDivider || showFooterDivider) const FolioDivider(),
+          footer!,
+        ],
+      ], spacing: BistreSpacing.s12),
+    );
+    final Widget framed = accentRailColor == null
+        ? surface
+        : ClipRRect(
+            borderRadius: BorderRadius.circular(BistreRadius.r14),
+            child: Stack(
+              children: [
+                surface,
+                PositionedDirectional(
+                  start: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 2.5,
+                  child: ColoredBox(
+                    key: const Key('bistre_modal_accent_rail'),
+                    color: accentRailColor!,
+                  ),
+                ),
+              ],
+            ),
+          );
     return FolioModalBackdrop(
       debugLabel: debugLabel,
       registerInPopoverRegistry: registerInPopoverRegistry,
@@ -229,25 +333,10 @@ class BistreModalDialog extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           excludeFromSemantics: true,
           onTap: () {},
-          child:
-              FolioSurface(
-                tone: FolioTone.elevated,
-                borderRadius: BistreRadius.r14,
-                padding: padding,
-                boxShadow: theme.floatingShadow,
-                child: bistreColumn([
-                  header,
-                  if (showDivider) const FolioDivider(),
-                  child.flexible,
-                  if (footer != null) ...[
-                    if (showDivider) const FolioDivider(),
-                    footer!,
-                  ],
-                ], spacing: BistreSpacing.s12),
-              ).constrain(
-                maxWidth: maxWidth,
-                maxHeight: maxHeight ?? double.infinity,
-              ),
+          child: framed.constrain(
+            maxWidth: maxWidth,
+            maxHeight: maxHeight ?? double.infinity,
+          ),
         ),
       ),
     );

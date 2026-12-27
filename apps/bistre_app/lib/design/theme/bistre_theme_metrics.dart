@@ -12,6 +12,8 @@ export 'bistre_decorations.dart'
         isCompactHeight,
         isCompactViewport,
         isPhoneWidth,
+        isTabletWidth,
+        isTouchViewport,
         kPhoneBreakpoint,
         tonalAccentSurface;
 

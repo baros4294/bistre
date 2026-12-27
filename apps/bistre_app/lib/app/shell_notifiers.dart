@@ -9,8 +9,8 @@ import '../features/shell/chrome/shell_search_coordinator.dart'
     show InlineFindMatch;
 import '../l10n/l10n_keys.g.dart';
 
-/// Semantic tone for a floating pill toast.
-enum ToastTone { info, ok, error }
+/// Semantic tone for an editorial toast bar.
+enum ToastTone { info, ok, warn, error }
 
 /// Standard floating-toast lifetimes.
 enum ToastDuration {
@@ -72,131 +72,261 @@ class ToastMessage {
       );
 }
 
-/// The current toast. Only the toast overlay listens, so showing or dismissing a notice never
-/// rebuilds the shell.
+class _ToastEntry {
+  _ToastEntry({
+    required this.message,
+    required this.totalDuration,
+    required this.remaining,
+  });
+
+  ToastMessage message;
+  Duration totalDuration;
+  Duration remaining;
+  Timer? timer;
+  Timer? warningTimer;
+
+  void cancelTimers() {
+    timer?.cancel();
+    timer = null;
+    warningTimer?.cancel();
+    warningTimer = null;
+  }
+}
+
+/// Bounded stack of active toasts (`maxStackSize = 3`). Only the toast overlay listens,
+/// so showing, stacking, or dismissing notices never rebuilds the shell.
 class ToastNotifier extends ValueNotifier<ToastMessage?> {
   ToastNotifier({Stopwatch? stopwatch})
     : _stopwatch = stopwatch ?? Stopwatch(),
       super(null);
 
+  static const int maxStackSize = 3;
   static const Duration kExpiryWarningLead = Duration(seconds: 5);
 
   final Stopwatch _stopwatch;
+  final List<_ToastEntry> _entries = <_ToastEntry>[];
   int _nextId = 0;
-  Timer? _timer, _warningTimer;
-  Duration _remaining = Duration.zero;
   bool _paused = false;
 
   bool get isPaused => _paused;
   bool get canExtend => value?.canExtend ?? false;
 
-  Duration get remaining {
-    if (value == null) return Duration.zero;
-    if (_paused) return _remaining;
-    final left = _remaining - _stopwatch.elapsed;
+  /// Ordered active toasts from oldest to newest (at most [maxStackSize]).
+  List<ToastMessage> get stack => List<ToastMessage>.unmodifiable([
+    for (final entry in _entries) entry.message,
+  ]);
+
+  Duration get remaining =>
+      _entries.isEmpty ? Duration.zero : remainingFor(_entries.last.message.id);
+
+  Duration remainingFor(int id) {
+    final entry = _findEntry(id);
+    if (entry == null) return Duration.zero;
+    if (_paused) return entry.remaining;
+    final left = entry.remaining - _stopwatch.elapsed;
     return left.isNegative ? Duration.zero : left;
   }
 
+  Duration totalDurationFor(int id) =>
+      _findEntry(id)?.totalDuration ?? Duration.zero;
+
   void show(ToastMessage message, Duration duration) {
-    final superseded = value;
-    _resetState();
-    _remaining = duration.isNegative ? Duration.zero : duration;
-    value = message.id == 0 ? message.copyWith(id: ++_nextId) : message;
-    _scheduleTimers();
-    superseded?.onExpire?.call();
+    if (_entries.isNotEmpty && !_paused) {
+      _foldElapsed();
+    }
+    final expiredCallbacks = <VoidCallback>[];
+    _entries.removeWhere((entry) {
+      if (entry.message.onExpire == null) return false;
+      entry.cancelTimers();
+      expiredCallbacks.add(entry.message.onExpire!);
+      return true;
+    });
+    while (_entries.length >= maxStackSize) {
+      final oldest = _entries.removeAt(0);
+      oldest.cancelTimers();
+      if (oldest.message.onExpire case final cb?) {
+        expiredCallbacks.add(cb);
+      }
+    }
+    final clamped = duration.isNegative ? Duration.zero : duration;
+    final resolved = message.id == 0
+        ? message.copyWith(id: ++_nextId)
+        : message;
+    _entries.add(
+      _ToastEntry(
+        message: resolved,
+        totalDuration: clamped,
+        remaining: clamped,
+      ),
+    );
+    _paused = false;
+    _syncValueAndNotify();
+    _scheduleAllTimers();
+    for (final cb in expiredCallbacks) {
+      cb();
+    }
   }
 
   void setPaused(bool paused) => paused ? pause() : resume();
 
   void pause() {
-    if (value == null || _paused) return;
+    if (_entries.isEmpty || _paused) return;
     _foldElapsed();
-    _cancelTimers();
+    _cancelAllTimers();
     _paused = true;
+    notifyListeners();
   }
 
   void resume() {
-    if (value == null || !_paused) return;
+    if (_entries.isEmpty || !_paused) return;
     _paused = false;
-    if (_remaining <= Duration.zero) {
-      dismiss(triggerExpire: true);
-      return;
+    final expired = <VoidCallback>[];
+    _entries.removeWhere((entry) {
+      if (entry.remaining > Duration.zero) return false;
+      entry.cancelTimers();
+      if (entry.message.onExpire case final cb?) expired.add(cb);
+      return true;
+    });
+    _syncValueAndNotify();
+    if (_entries.isNotEmpty) {
+      _scheduleAllTimers();
+    } else {
+      _stopwatch
+        ..stop()
+        ..reset();
     }
-    _scheduleTimers();
+    for (final cb in expired) {
+      cb();
+    }
   }
 
-  bool extend([Duration? extra]) {
-    final current = value;
-    if (current == null || !current.canExtend) return false;
+  bool extend([Duration? extra]) =>
+      _entries.isEmpty ? false : extendById(_entries.last.message.id, extra);
+
+  bool extendById(int id, [Duration? extra]) {
+    final entry = _findEntry(id);
+    if (entry == null || !entry.message.canExtend) return false;
     if (!_paused) {
       _foldElapsed();
-      _cancelTimers();
+      _cancelAllTimers();
     }
-    _remaining += extra ?? current.extensionDuration;
-    value = current.copyWith(
-      extensionsUsed: current.extensionsUsed + 1,
+    final delta = extra ?? entry.message.extensionDuration;
+    entry.remaining += delta;
+    entry.totalDuration = entry.remaining;
+    entry.message = entry.message.copyWith(
+      extensionsUsed: entry.message.extensionsUsed + 1,
       expiryWarning: false,
     );
-    if (!_paused) _scheduleTimers();
+    _syncValueAndNotify();
+    if (!_paused) _scheduleAllTimers();
     return true;
   }
 
+  void dismissById(int id, {bool triggerExpire = false}) {
+    final index = _entries.indexWhere((e) => e.message.id == id);
+    if (index < 0) return;
+    if (!_paused && _entries.length > 1) {
+      _foldElapsed();
+    }
+    final removed = _entries.removeAt(index);
+    removed.cancelTimers();
+    if (_entries.isEmpty) {
+      _stopwatch
+        ..stop()
+        ..reset();
+      _paused = false;
+    } else if (!_paused) {
+      _scheduleAllTimers();
+    }
+    _syncValueAndNotify();
+    if (triggerExpire) removed.message.onExpire?.call();
+  }
+
   void dismiss({bool triggerExpire = false}) {
-    final previous = value;
-    _resetState();
+    final expired = <VoidCallback>[];
+    for (final entry in _entries) {
+      entry.cancelTimers();
+      if (triggerExpire && entry.message.onExpire != null) {
+        expired.add(entry.message.onExpire!);
+      }
+    }
+    _entries.clear();
+    _stopwatch
+      ..stop()
+      ..reset();
+    _paused = false;
     value = null;
-    if (triggerExpire) previous?.onExpire?.call();
+    for (final cb in expired) {
+      cb();
+    }
+  }
+
+  _ToastEntry? _findEntry(int id) {
+    for (final entry in _entries) {
+      if (entry.message.id == id) return entry;
+    }
+    return null;
+  }
+
+  void _syncValueAndNotify() {
+    final nextTop = _entries.isEmpty ? null : _entries.last.message;
+    if (identical(value, nextTop)) {
+      notifyListeners();
+    } else {
+      value = nextTop;
+    }
   }
 
   void _foldElapsed() {
     _stopwatch.stop();
-    final left = _remaining - _stopwatch.elapsed;
-    _remaining = left.isNegative ? Duration.zero : left;
+    final elapsed = _stopwatch.elapsed;
+    for (final entry in _entries) {
+      final left = entry.remaining - elapsed;
+      entry.remaining = left.isNegative ? Duration.zero : left;
+    }
     _stopwatch.reset();
   }
 
-  void _resetState() {
-    _cancelTimers();
-    _stopwatch
-      ..stop()
-      ..reset();
-    _remaining = Duration.zero;
-    _paused = false;
-  }
-
-  void _scheduleTimers() {
-    _cancelTimers();
-    final current = value;
-    if (current == null) return;
+  void _scheduleAllTimers() {
+    _cancelAllTimers();
+    if (_entries.isEmpty) return;
     _stopwatch
       ..reset()
       ..start();
-    _timer = Timer(_remaining, () => dismiss(triggerExpire: true));
-    if (current.extendable && !current.expiryWarning) {
-      final lead = _remaining - kExpiryWarningLead;
-      if (lead > Duration.zero) {
-        _warningTimer = Timer(lead, _handleExpiryWarning);
+    for (final entry in _entries) {
+      final id = entry.message.id;
+      entry.timer = Timer(
+        entry.remaining,
+        () => dismissById(id, triggerExpire: true),
+      );
+      if (entry.message.extendable && !entry.message.expiryWarning) {
+        final lead = entry.remaining - kExpiryWarningLead;
+        if (lead > Duration.zero) {
+          entry.warningTimer = Timer(lead, () => _handleExpiryWarning(id));
+        }
       }
     }
   }
 
-  void _handleExpiryWarning() {
-    _warningTimer = null;
-    final current = value;
-    if (current == null || !current.extendable || current.expiryWarning) return;
-    value = current.copyWith(expiryWarning: true);
+  void _handleExpiryWarning(int id) {
+    final entry = _findEntry(id);
+    if (entry == null) return;
+    entry.warningTimer = null;
+    if (!entry.message.extendable || entry.message.expiryWarning) return;
+    entry.message = entry.message.copyWith(expiryWarning: true);
+    _syncValueAndNotify();
   }
 
-  void _cancelTimers() {
-    _timer?.cancel();
-    _timer = null;
-    _warningTimer?.cancel();
-    _warningTimer = null;
+  void _cancelAllTimers() {
+    for (final entry in _entries) {
+      entry.cancelTimers();
+    }
   }
 
   @override
   void dispose() {
-    _cancelTimers();
+    _cancelAllTimers();
+    _entries.clear();
     _stopwatch.stop();
     super.dispose();
   }

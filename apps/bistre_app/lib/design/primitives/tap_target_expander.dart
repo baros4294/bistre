@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import '../theme/bistre_decorations.dart';
+
 /// Whether this is a touch-first platform (phone or tablet), where keyboard hints are noise.
 bool get isTouchPlatform =>
     defaultTargetPlatform == TargetPlatform.android ||
@@ -11,6 +13,33 @@ bool get isTouchPlatform =>
 
 /// Smallest tap area for a control: 48 dp on touch screens, 40 px with a pointer.
 double get minTapTarget => isTouchPlatform ? 48 : 40;
+
+/// Ergonomic hit target size for [context]: 48 dp on touch platforms and mobile/tablet
+/// viewports (< 900 dp), >= 44 dp for compact controls, and 40 px on wide desktop pointers.
+double minTapTargetFor(BuildContext context, {bool compact = false}) {
+  if (isTouchPlatform) return 48.0;
+  if (ViewportLayoutScope.isTouchViewportOf(context)) return 48.0;
+  return compact ? 44.0 : 40.0;
+}
+
+/// Wraps [child] in a [TapTargetExpander] whose hit area tracks [minTapTargetFor]
+/// without subscribing parent widgets to viewport width breakpoint crossings.
+class AdaptiveTapTarget extends StatelessWidget {
+  const AdaptiveTapTarget({
+    super.key,
+    required this.child,
+    this.compact = false,
+  });
+
+  final Widget child;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) => TapTargetExpander(
+    minSize: minTapTargetFor(context, compact: compact),
+    child: child,
+  );
+}
 
 /// Accepts taps within a [minSize] square centred on its child, while laying out and painting
 /// at the child's own size, so small icons get a full tap area without growing their rows.
