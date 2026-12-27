@@ -188,15 +188,16 @@ class _FocusableHorizontalScrollerState
         ),
       );
     }
-    if (!_canScroll) {
+    if (!_everOverflowed) {
       return widget.semanticsLabel != null
           ? Semantics(label: widget.semanticsLabel, child: scrollView)
           : scrollView;
     }
     return Semantics(
       label: widget.semanticsLabel,
-      focusable: true,
+      focusable: _canScroll,
       child: FocusableActionDetector(
+        enabled: _canScroll,
         focusNode: _ensureFocusNode(),
         onShowFocusHighlight: (v) {
           if (_focused != v) setState(() => _focused = v);
@@ -204,7 +205,7 @@ class _FocusableHorizontalScrollerState
         shortcuts: _shortcuts,
         actions: _ensureActions(),
         child: BistreFocusWithinRing(
-          hasFocusWithin: _focused,
+          hasFocusWithin: _focused && _canScroll,
           borderRadius: widget.borderRadius ?? BistreRadius.chip,
           child: scrollView,
         ),

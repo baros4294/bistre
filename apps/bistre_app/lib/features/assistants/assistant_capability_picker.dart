@@ -269,10 +269,7 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
   ) {
     final fill = _searchFocused || theme.reducedEffects
         ? theme.bgElevated
-        : BistreHsv.blendOver(
-            theme.inkPrimary.withValues(alpha: theme.isDark ? 0.08 : 0.045),
-            theme.bgSurface,
-          );
+        : theme.recessedSurfaceOn(theme.bgSurface, lightDepth: 0.045);
     final border = _searchFocused
         ? theme.accentBrass
         : (theme.reducedEffects ? theme.borderControl : theme.borderHairline);

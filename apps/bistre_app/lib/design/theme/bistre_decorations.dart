@@ -64,25 +64,25 @@ List<BoxShadow> folioFloatingShadows(
   final tint = theme.isDark ? theme.scrim : theme.inkPrimary;
   return <BoxShadow>[
     BoxShadow(
-      color: tint.withValues(alpha: theme.isDark ? 0.38 : 0.06),
-      blurRadius: 6,
-      offset: const Offset(0, 2),
+      color: tint.withValues(alpha: theme.isDark ? 0.38 : 0.045),
+      blurRadius: theme.isDark ? 6 : 4,
+      offset: Offset(0, theme.isDark ? 2 : 1),
     ),
     BoxShadow(
-      color: tint.withValues(alpha: theme.isDark ? 0.54 : 0.11),
-      blurRadius: 28,
-      spreadRadius: -6,
-      offset: const Offset(0, 14),
+      color: tint.withValues(alpha: theme.isDark ? 0.54 : 0.08),
+      blurRadius: theme.isDark ? 28 : 18,
+      spreadRadius: theme.isDark ? -6 : -4,
+      offset: Offset(0, theme.isDark ? 14 : 8),
     ),
     if (focused) ...<BoxShadow>[
       BoxShadow(
-        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.34 : 0.22),
+        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.34 : 0.20),
         spreadRadius: 2.0,
       ),
       BoxShadow(
-        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.22 : 0.14),
-        blurRadius: 20,
-        offset: const Offset(0, 4),
+        color: theme.accentBrass.withValues(alpha: theme.isDark ? 0.22 : 0.11),
+        blurRadius: theme.isDark ? 20 : 14,
+        offset: Offset(0, theme.isDark ? 4 : 2),
       ),
     ],
   ];
@@ -95,15 +95,15 @@ List<BoxShadow> folioCardShadows(BistreThemeData theme) {
   final tint = theme.isDark ? theme.scrim : theme.inkPrimary;
   return <BoxShadow>[
     BoxShadow(
-      color: tint.withValues(alpha: theme.isDark ? 0.30 : 0.05),
-      blurRadius: 3,
+      color: tint.withValues(alpha: theme.isDark ? 0.30 : 0.04),
+      blurRadius: theme.isDark ? 3 : 2,
       offset: const Offset(0, 1),
     ),
     BoxShadow(
-      color: tint.withValues(alpha: theme.isDark ? 0.36 : 0.07),
-      blurRadius: 12,
-      spreadRadius: -3,
-      offset: const Offset(0, 4),
+      color: tint.withValues(alpha: theme.isDark ? 0.36 : 0.055),
+      blurRadius: theme.isDark ? 12 : 8,
+      spreadRadius: -2,
+      offset: Offset(0, theme.isDark ? 4 : 3),
     ),
   ];
 }
@@ -168,6 +168,7 @@ enum ViewportLayoutAspect {
   isWide,
   canDockInspector,
   isPhone,
+  isTightPhone,
   isTablet,
   isTouchViewport,
   isCompactHeight,
@@ -186,6 +187,7 @@ class ViewportLayoutData {
     required this.isWide,
     required this.canDockInspector,
     required this.isPhone,
+    required this.isTightPhone,
     required this.isTablet,
     required this.isTouchViewport,
     required this.isCompactHeight,
@@ -199,6 +201,7 @@ class ViewportLayoutData {
   final bool isWide;
   final bool canDockInspector;
   final bool isPhone;
+  final bool isTightPhone;
   final bool isTablet;
   final bool isTouchViewport;
   final bool isCompactHeight;
@@ -215,6 +218,7 @@ class ViewportLayoutData {
           other.isWide == isWide &&
           other.canDockInspector == canDockInspector &&
           other.isPhone == isPhone &&
+          other.isTightPhone == isTightPhone &&
           other.isTablet == isTablet &&
           other.isTouchViewport == isTouchViewport &&
           other.isCompactHeight == isCompactHeight &&
@@ -229,6 +233,7 @@ class ViewportLayoutData {
     isWide,
     canDockInspector,
     isPhone,
+    isTightPhone,
     isTablet,
     isTouchViewport,
     isCompactHeight,
@@ -261,6 +266,8 @@ class _ViewportLayoutModel extends InheritedModel<ViewportLayoutAspect> {
         ViewportLayoutAspect.canDockInspector =>
           data.canDockInspector != prev.canDockInspector,
         ViewportLayoutAspect.isPhone => data.isPhone != prev.isPhone,
+        ViewportLayoutAspect.isTightPhone =>
+          data.isTightPhone != prev.isTightPhone,
         ViewportLayoutAspect.isTablet => data.isTablet != prev.isTablet,
         ViewportLayoutAspect.isTouchViewport =>
           data.isTouchViewport != prev.isTouchViewport,
@@ -323,6 +330,12 @@ class ViewportLayoutScope extends StatefulWidget {
     final scoped = maybeOf(context, aspect: ViewportLayoutAspect.isPhone);
     if (scoped != null) return scoped.isPhone;
     return MediaQuery.sizeOf(context).width < BistreBreakpoints.phone;
+  }
+
+  static bool isTightPhoneOf(BuildContext context) {
+    final scoped = maybeOf(context, aspect: ViewportLayoutAspect.isTightPhone);
+    if (scoped != null) return scoped.isTightPhone;
+    return MediaQuery.sizeOf(context).width <= 360.0;
   }
 
   static bool isTabletOf(BuildContext context) {
@@ -419,6 +432,7 @@ class _ViewportLayoutScopeState extends State<ViewportLayoutScope> {
         isWide: isWide,
         canDockInspector: canDockInspector,
         isPhone: isPhone,
+        isTightPhone: size.width <= 360.0,
         isTablet: isTablet,
         isTouchViewport: isTouchViewport,
         isCompactHeight: compactHeight,

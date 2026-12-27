@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:bistre_app/design/controls/bistre_segmented_control.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
-import 'package:bistre_app/design/theme/math_font_gate.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/code_syntax_highlighter.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
@@ -28,16 +28,27 @@ const MethodChannel _desktopHostChannel = MethodChannel('bistre/desktop_host');
 const MethodChannel _phoneUseChannel = MethodChannel('bistre/phone_use');
 
 Future<void> _warmSharedTestAssets() async {
-  final mathFont = File('assets/fonts/noto-sans-math-regular.ttf').existsSync()
-      ? File('assets/fonts/noto-sans-math-regular.ttf')
-      : File('apps/bistre_app/assets/fonts/noto-sans-math-regular.ttf');
-  if (mathFont.existsSync()) {
-    await MathFontGate.ensureLoaded(
-      source: Future<ByteData>.value(
-        ByteData.sublistView(mathFont.readAsBytesSync()),
-      ),
-    );
+  final fontDir = Directory('assets/fonts').existsSync()
+      ? 'assets/fonts'
+      : 'apps/bistre_app/assets/fonts';
+  Future<void> warmFace(LazyFontFace face, List<String> files) async {
+    final sources = <Future<ByteData>>[];
+    for (final name in files) {
+      final file = File('$fontDir/$name');
+      if (!file.existsSync()) return;
+      sources.add(
+        Future<ByteData>.value(ByteData.sublistView(file.readAsBytesSync())),
+      );
+    }
+    await face.ensureLoaded(sources: sources);
   }
+
+  await warmFace(LazyFontGate.math, const ['noto-sans-math-regular.ttf']);
+  await warmFace(LazyFontGate.mono, const [
+    'jetbrains-mono-regular.ttf',
+    'jetbrains-mono-medium.ttf',
+  ]);
+  await warmFace(LazyFontGate.arabic, const ['noto-sans-arabic-regular.ttf']);
   loadShellCatalogs();
 }
 

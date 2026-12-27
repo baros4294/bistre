@@ -115,7 +115,8 @@ INSERT INTO providers (id, name, dialect, base_url, default_model, key_hint, is_
 INSERT INTO kv_meta (key, value) VALUES ('providers_seeded_v1', '1'), ('providers_seeded_openrouter', '1'); \
 INSERT INTO nodes_fts(nodes_fts, rank) VALUES('pgsz', 4096); \
 INSERT INTO nodes_fts_cjk(nodes_fts_cjk, rank) VALUES('pgsz', 4096); \
-INSERT INTO memory_entries_fts(memory_entries_fts, rank) VALUES('secure-delete', 1);";
+INSERT INTO memory_entries_fts(memory_entries_fts, rank) VALUES('secure-delete', 1); \
+INSERT INTO memory_entries_fts_cjk(memory_entries_fts_cjk, rank) VALUES('secure-delete', 1);";
     let now = now_unix_ms();
     exec_cached(
         tx,

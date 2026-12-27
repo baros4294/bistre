@@ -204,6 +204,7 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
     let mut needs_cron_poll = true;
     let mut wake_epoch = (ctx.cron_epoch)();
     let mut last_cron_poll = tokio::time::Instant::now();
+    let mut last_reclaimed_activity_ms: Option<i64> = None;
     loop {
         let now_ms = unix_now_ms();
         if needs_cron_poll {
@@ -211,6 +212,18 @@ async fn run_housekeeping_loop(mut ctx: HousekeepingLoop) {
             cached_next_cron_ms = run_due_cron_jobs(&ctx.engine, &ctx.data_dir, now_ms).await;
             last_cron_poll = tokio::time::Instant::now();
             needs_cron_poll = false;
+        }
+        let activity_ms = ctx.apps.last_activity_ms();
+        if last_reclaimed_activity_ms != Some(activity_ms) && ctx.engine.active_work_count() == 0 {
+            if let Err(err) =
+                bistre_core::EngineClient::reclaim_idle_memory(ctx.engine.as_ref()).await
+            {
+                tracing::debug!(
+                    key = err.key.as_key(),
+                    "daemon quiescence memory reclaim skipped"
+                );
+            }
+            last_reclaimed_activity_ms = Some(activity_ms);
         }
         let until_cron = cached_next_cron_ms.map_or(MAX_SCHEDULE_SLEEP, |due| {
             Duration::from_millis(u64::try_from(due.saturating_sub(now_ms)).unwrap_or(0))

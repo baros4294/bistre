@@ -265,7 +265,11 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
                               ),
                               border: theme.cardShadow.isEmpty
                                   ? theme.borderControl
-                                  : theme.borderControl.withValues(alpha: 0),
+                                  : (theme.isDark
+                                        ? theme.borderHairline
+                                        : theme.borderControl.withValues(
+                                            alpha: 0,
+                                          )),
                               boxShadow: theme.cardShadow,
                             ),
                           ),
@@ -355,12 +359,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
           builder: (context, constraints) => bistrePanel(
             theme.reducedEffects
                 ? theme.bgSurface
-                : BistreHsv.blendOver(
-                    theme.inkPrimary.withValues(
-                      alpha: theme.isDark ? 0.11 : 0.065,
-                    ),
-                    theme.bgSurface,
-                  ),
+                : theme.recessedSurfaceOn(theme.bgSurface, lightDepth: 0.065),
             radius: const BorderRadius.all(Radius.circular(10)),
             border: theme.reducedEffects
                 ? theme.borderControl
@@ -409,7 +408,9 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
             radius: const BorderRadius.all(Radius.circular(8)),
             border: showRestingPill && theme.cardShadow.isEmpty
                 ? theme.borderControl
-                : theme.borderControl.withValues(alpha: 0),
+                : (showRestingPill && theme.isDark
+                      ? theme.borderHairline
+                      : theme.borderControl.withValues(alpha: 0)),
             boxShadow: showRestingPill ? theme.cardShadow : null,
             padding: BistreSpacing.xy(padH, 4),
             child: Row(

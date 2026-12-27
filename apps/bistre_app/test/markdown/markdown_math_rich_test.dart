@@ -5,7 +5,7 @@ import 'package:bistre_app/design/overlays/context_menu.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/design/theme/math_font_gate.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/feed/content_direction.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/plain_preview.dart';
@@ -35,10 +35,10 @@ Future<void> _ensureMathFont(WidgetTester tester) async {
     final file = File('assets/fonts/noto-sans-math-regular.ttf').existsSync()
         ? File('assets/fonts/noto-sans-math-regular.ttf')
         : File('apps/bistre_app/assets/fonts/noto-sans-math-regular.ttf');
-    await MathFontGate.ensureLoaded(
-      source: Future<ByteData>.value(
-        ByteData.sublistView(file.readAsBytesSync()),
-      ),
+    await LazyFontGate.math.ensureLoaded(
+      sources: [
+        Future<ByteData>.value(ByteData.sublistView(file.readAsBytesSync())),
+      ],
     );
     await Future<void>.delayed(Duration.zero);
   });

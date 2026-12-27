@@ -7,7 +7,7 @@ import 'package:bistre_app/design/controls/focusable_horizontal_scroller.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/design/theme/math_font_gate.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/markdown/code_wrap_scope.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
@@ -214,10 +214,12 @@ sequenceDiagram
               File('assets/fonts/noto-sans-math-regular.ttf').existsSync()
               ? File('assets/fonts/noto-sans-math-regular.ttf')
               : File('apps/bistre_app/assets/fonts/noto-sans-math-regular.ttf');
-          await MathFontGate.ensureLoaded(
-            source: Future<ByteData>.value(
-              ByteData.sublistView(file.readAsBytesSync()),
-            ),
+          await LazyFontGate.math.ensureLoaded(
+            sources: [
+              Future<ByteData>.value(
+                ByteData.sublistView(file.readAsBytesSync()),
+              ),
+            ],
           );
           await Future<void>.delayed(Duration.zero);
         });
@@ -537,10 +539,12 @@ flowchart TD
               File('assets/fonts/noto-sans-math-regular.ttf').existsSync()
               ? File('assets/fonts/noto-sans-math-regular.ttf')
               : File('apps/bistre_app/assets/fonts/noto-sans-math-regular.ttf');
-          await MathFontGate.ensureLoaded(
-            source: Future<ByteData>.value(
-              ByteData.sublistView(file.readAsBytesSync()),
-            ),
+          await LazyFontGate.math.ensureLoaded(
+            sources: [
+              Future<ByteData>.value(
+                ByteData.sublistView(file.readAsBytesSync()),
+              ),
+            ],
           );
           await Future<void>.delayed(Duration.zero);
         });

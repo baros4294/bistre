@@ -2885,6 +2885,13 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "chat.mermaid.expand": {
+      "message": "Mở rộng sơ đồ",
+      "context": "Action button to open a rendered diagram or SVG in the fullscreen viewer",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "chat.mermaid.kind_er": {
       "message": "Quan hệ thực thể",
       "context": "Diagram type label: entity-relationship diagram",
@@ -10071,6 +10078,41 @@
       "context": "Accessible name of the x button that removes an attached file or a queued message",
       "tone": "calm_editorial",
       "max_chars": 18,
+      "placeholders": {}
+    },
+    "shell.resize_drawer": {
+      "message": "Chỉnh chiều rộng ngăn tác tử phụ",
+      "context": "Accessible label for the resizable split-pane divider on the docked subagent drawer",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "shell.resize_hint": {
+      "message": "Kéo hoặc dùng phím mũi tên trái và phải để chỉnh, Enter hoặc nhấp đúp để đặt lại",
+      "context": "Accessible hint for a resizable split-pane divider",
+      "tone": "calm_editorial",
+      "max_chars": 120,
+      "placeholders": {}
+    },
+    "shell.resize_settings_nav": {
+      "message": "Chỉnh chiều rộng mục cài đặt",
+      "context": "Accessible label for the resizable split-pane divider on the Settings navigation rail",
+      "tone": "calm_editorial",
+      "max_chars": 40,
+      "placeholders": {}
+    },
+    "shell.resize_sidebar": {
+      "message": "Chỉnh chiều rộng thanh bên",
+      "context": "Accessible label for the resizable split-pane divider on the chat sidebar",
+      "tone": "calm_editorial",
+      "max_chars": 32,
+      "placeholders": {}
+    },
+    "shell.resize_workbench": {
+      "message": "Chỉnh chiều rộng bảng Studio",
+      "context": "Accessible label for the resizable split-pane divider on the docked Studio workbench",
+      "tone": "calm_editorial",
+      "max_chars": 40,
       "placeholders": {}
     },
     "shell.role.assistant": {

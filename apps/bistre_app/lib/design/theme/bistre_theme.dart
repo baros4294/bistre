@@ -107,11 +107,11 @@ class BistreAccentOption {
 
   static final List<BistreAccentOption> presets =
       List<BistreAccentOption>.unmodifiable(<BistreAccentOption>[
-        BistreAccentOption._p('wax', 'FF8B281A,FF6F3F0D,FFE06E5B,FFE5AF65'),
-        BistreAccentOption._p('brass', 'FF6F3F0D,FF683B0B,FFDE9151,FFE5AF65'),
-        BistreAccentOption._p('pine', 'FF1C4E35,FF1F5339,FF6EC291,FF88D1A6'),
-        BistreAccentOption._p('cobalt', 'FF1F4275,FF21467B,FF76A7E6,FF92BBEE'),
-        BistreAccentOption._p('plum', 'FF632D57,FF68305B,FFD48BC3,FFE1A4D3'),
+        BistreAccentOption._p('wax', 'FF8B281A,FF6F3F0D,FFE87F6D,FFECB86E'),
+        BistreAccentOption._p('brass', 'FF6F3F0D,FF683B0B,FFE5965A,FFECB86E'),
+        BistreAccentOption._p('pine', 'FF1C4E35,FF1F5339,FF75CC98,FF8FD9AD'),
+        BistreAccentOption._p('cobalt', 'FF1F4275,FF21467B,FF7FB0EE,FF9AC3F5'),
+        BistreAccentOption._p('plum', 'FF632D57,FF68305B,FFDA93CA,FFE7ACDA'),
       ]);
 
   static BistreAccentOption byId(String id) =>
@@ -437,48 +437,48 @@ class BistreThemeData {
 
   static const BistreThemeData warmSepia = BistreThemeData(
     isDark: false,
-    bgCanvas: Color(0xFFF6EFE2),
-    bgSurface: Color(0xFFEFE3CF),
-    bgElevated: Color(0xFFFFFDF8),
-    inkPrimary: Color(0xFF24160E),
-    inkSecondary: Color(0xFF594030),
-    inkMuted: Color(0xFF674D3C),
-    accentWax: Color(0xFF7C4300),
-    onAccentWax: Color(0xFFFFFDF8),
-    accentBrass: Color(0xFF7E4B10),
-    statusOk: Color(0xFF235739),
-    statusWarn: Color(0xFF7A4809),
-    statusErr: Color(0xFF942316),
-    borderHairline: Color(0x2E6B4B32),
-    borderControl: Color(0xFF836F5B),
-    selectionFill: Color(0x42DA8F3D),
-    hoverTint: Color(0x146B4B32),
-    scrim: Color(0x5224160E),
-    windowBorder: Color(0xFFD8C8B2),
-    codeBg: Color(0xFFEBE4D8),
+    bgCanvas: Color(0xFFFAF8F4),
+    bgSurface: Color(0xFFF1EDE6),
+    bgElevated: Color(0xFFFFFFFF),
+    inkPrimary: Color(0xFF1C1917),
+    inkSecondary: Color(0xFF4D453E),
+    inkMuted: Color(0xFF63594F),
+    accentWax: Color(0xFF842D14),
+    onAccentWax: Color(0xFFFFFFFF),
+    accentBrass: Color(0xFF78450B),
+    statusOk: Color(0xFF1E5938),
+    statusWarn: Color(0xFF784608),
+    statusErr: Color(0xFF9B2216),
+    borderHairline: Color(0x241C1917),
+    borderControl: Color(0xFF766D63),
+    selectionFill: Color(0x38C98A36),
+    hoverTint: Color(0x121C1917),
+    scrim: Color(0x4D1C1917),
+    windowBorder: Color(0xFFDDD6CC),
+    codeBg: Color(0xFFEAE5DC),
   );
 
   static const BistreThemeData warmDark = BistreThemeData(
     isDark: true,
-    bgCanvas: Color(0xFF161514),
-    bgSurface: Color(0xFF1E1D1B),
-    bgElevated: Color(0xFF272522),
-    inkPrimary: Color(0xFFEFECE7),
-    inkSecondary: Color(0xFFBDB6AC),
-    inkMuted: Color(0xFF9E968B),
-    accentWax: Color(0xFFDE9151),
+    bgCanvas: Color(0xFF1E1D1B),
+    bgSurface: Color(0xFF262523),
+    bgElevated: Color(0xFF31302D),
+    inkPrimary: Color(0xFFF4F1EC),
+    inkSecondary: Color(0xFFC8C3BA),
+    inkMuted: Color(0xFFA6A096),
+    accentWax: Color(0xFFE5965A),
     onAccentWax: Color(0xFF161514),
-    accentBrass: Color(0xFFE5AF65),
-    statusOk: Color(0xFF6EC291),
-    statusWarn: Color(0xFFE5A952),
-    statusErr: Color(0xFFEC786A),
-    borderHairline: Color(0x24EFECE7),
-    borderControl: Color(0xFF837C73),
-    selectionFill: Color(0x3DE5AF65),
-    hoverTint: Color(0x14EFECE7),
-    scrim: Color(0x990A0908),
-    windowBorder: Color(0xFF34312D),
-    codeBg: Color(0xFF1B1A18),
+    accentBrass: Color(0xFFECB86E),
+    statusOk: Color(0xFF75CC98),
+    statusWarn: Color(0xFFEDB25B),
+    statusErr: Color(0xFFF28274),
+    borderHairline: Color(0x24F4F1EC),
+    borderControl: Color(0xFF938D84),
+    selectionFill: Color(0x3DECB86E),
+    hoverTint: Color(0x14F4F1EC),
+    scrim: Color(0xA60B0A09),
+    windowBorder: Color(0xFF403E3A),
+    codeBg: Color(0xFF161514),
   );
 
   /// Canonical distinct color for a context breakdown segment (`messages`, `system_prompt`, ...).
@@ -486,7 +486,23 @@ class BistreThemeData {
       Color(BistreContrast.contextSegmentArgb(kind, isDark: isDark));
 
   /// Recessed cool-slate unfilled track for the radial context gauge ring.
-  Color get contextRingTrack => Color(isDark ? 0xFF3D4552 : 0xFFC5CDD9);
+  Color get contextRingTrack => Color(isDark ? 0xFF444C5A : 0xFFC5CDD9);
+
+  /// Semantic recessed well fill derived from [hostSurface]: strictly darker
+  /// than [hostSurface] in both Light (shaded toward [inkPrimary]) and Dark /
+  /// Pure Black presets (shaded toward opaque [scrim]), eliminating inverted
+  /// bright washes in dark themes.
+  Color recessedSurfaceOn(
+    Color hostSurface, {
+    double lightDepth = 0.055,
+    double darkDepth = 0.42,
+  }) {
+    final target = isDark ? scrim.withValues(alpha: 1.0) : inkPrimary;
+    return Color.lerp(hostSurface, target, isDark ? darkDepth : lightDepth)!;
+  }
+
+  /// Default recessed surface recessed below [bgSurface].
+  Color get bgRecessed => recessedSurfaceOn(bgSurface);
 
   /// Code card body surface: uses OKLab-harmonized [codeBg] when no explicit syntax
   /// palette is selected, and the selected palette surface otherwise.
@@ -556,7 +572,7 @@ class BistreThemePreset {
         _p(
           'pure_black',
           true,
-          'FF060606,FF131211,FF1D1C1A,FFF2EFEA,FFC2BBB0,FF9F988D,FFE09454,FF060606,FFE7B36A,FF6EC291,FFE5A952,FFEC786A,2EF2EFEA,FF857E75,42E7B36A,1AF2EFEA,AD000000,FF2D2B28,FF0F0E0D',
+          'FF060606,FF121211,FF1F1E1C,FFF6F3EE,FFCAC5BC,FFA6A096,FFE6995E,FF060606,FFEEBC74,FF75CC98,FFEDB25B,FFF28274,2EF6F3EE,FF8E887F,42EEBC74,1AF6F3EE,AD000000,FF302F2C,FF0E0E0D',
         ),
       ]);
 
@@ -636,7 +652,7 @@ class BistreSyntaxPalette {
   );
   static final BistreSyntaxPalette espressoAmber = BistreSyntaxPalette._p(
     'espresso_amber',
-    'FF191816,FFEDEAE4,FF9A9288,FF7CC896,FFE8875E,FFE4B762,FF88B5EA',
+    'FF141312,FFF1EEE8,FF9E978D,FF7ED09B,FFEE8D63,FFECC06A,FF8CBDF2',
   );
   static final BistreSyntaxPalette slateDark = BistreSyntaxPalette._p(
     'slate_dark',
