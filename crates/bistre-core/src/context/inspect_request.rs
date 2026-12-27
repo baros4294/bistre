@@ -176,7 +176,10 @@ fn build_inspected_request(
     );
     let body_json = wire.body.map_or_else(
         || "{}".to_owned(),
-        |v| serde_json::to_string_pretty(&v).unwrap_or_else(|_| v.to_string()),
+        |b| {
+            let v = b.to_value();
+            serde_json::to_string_pretty(&v).unwrap_or_else(|_| v.to_string())
+        },
     );
     Ok(InspectedRequest {
         method: wire.method.as_str().to_owned(),

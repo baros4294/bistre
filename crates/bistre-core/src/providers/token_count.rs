@@ -99,14 +99,14 @@ pub(crate) fn build_count_wire_request(
         ),
         ProviderDialect::CustomOpenAi | ProviderDialect::Unknown => return None,
     };
-    let count_body = build_count_tokens_body(provider.dialect, model, &raw_body)?;
+    let count_body = build_count_tokens_body(provider.dialect, model, &raw_body.to_value())?;
     let key = TokenCountCacheKey::from_request(provider.dialect, &provider.id, model, &count_body);
     let wire = WireRequest {
         dialect: provider.dialect,
         method: Method::POST,
         url,
         headers: count_headers(provider.dialect, options),
-        body: Some(count_body),
+        body: Some(crate::privacy_policy::WireBody::JsonValue(count_body)),
         auth: options.auth_mode,
         allow_insecure_http: options.allow_insecure_http,
     };

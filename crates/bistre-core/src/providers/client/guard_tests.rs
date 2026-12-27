@@ -170,11 +170,7 @@ fn current_thread_stream_wire_prep_offloads_attachment_io_without_starving_worke
             &base64::engine::general_purpose::STANDARD,
             b"offloaded stream attachment payload",
         );
-        assert!(
-            wire.body
-                .as_ref()
-                .is_some_and(|b| b.to_string().contains(&expected_b64))
-        );
+        assert!(wire.body_value().to_string().contains(&expected_b64));
         Ok(())
     })
 }
@@ -470,11 +466,6 @@ fn current_thread_lazy_fallback_builder_offloads_attachment_io_without_starving_
 
     let expected_b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, payload);
     assert!(fallback.url.contains(":streamGenerateContent"));
-    assert!(
-        fallback
-            .body
-            .as_ref()
-            .is_some_and(|b| b.to_string().contains(&expected_b64))
-    );
+    assert!(fallback.body_value().to_string().contains(&expected_b64));
     Ok(())
 }

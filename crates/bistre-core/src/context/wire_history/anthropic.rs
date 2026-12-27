@@ -1,14 +1,15 @@
-//! Anthropic Messages API wire-history builder.
+//! Anthropic Messages API typed wire-history builder.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 
-use bistre_protocol::{NodeRecord, NodeRole, StoredAttachment};
-use serde_json::{Value, json};
+use bistre_protocol::{NodeRole, StoredAttachment};
+use serde::Serialize;
 
 use super::{
-    encode_tool_media_output, format_plain_tool_result, prepare_tool_result_media,
-    replay_tool_input, user_message_with_parts,
+    ToolInputWire, format_plain_tool_result, prepare_tool_result_media,
+    prepare_user_turn_attachments, replay_tool_input,
 };
 use crate::attachments::{
     attachment_not_sent_note, read_attachment_as_text_block, read_attachment_base64_for_dialect,
@@ -17,61 +18,126 @@ use crate::context::parsed_history::{WireHistoryPrep, assistant_text_with_calls}
 use crate::replay_policy::{
     ReasoningBlock, ReplayContext, StoredToolCall, safe_reasoning_blocks_for_target,
 };
-use crate::tool_call_ids::MAX_TOOL_CALL_ID_LEN;
 
-fn anthropic_content_blocks(content: Value) -> Vec<Value> {
+#[derive(Debug, Serialize)]
+#[serde(tag = "type")]
+pub(crate) enum AnthropicMediaSource<'a> {
+    #[serde(rename = "file")]
+    File { file_id: &'a str },
+    #[serde(rename = "base64")]
+    Base64 {
+        media_type: Cow<'a, str>,
+        data: Cow<'a, str>,
+    },
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum AnthropicContent<'a> {
+    Text(Cow<'a, str>),
+    Blocks(Vec<AnthropicBlock<'a>>),
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum AnthropicBlock<'a> {
+    Text {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        text: Cow<'a, str>,
+    },
+    Media {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        source: AnthropicMediaSource<'a>,
+    },
+    Thinking {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        thinking: String,
+        signature: String,
+    },
+    RedactedThinking {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        data: String,
+    },
+    Compaction {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        content: String,
+    },
+    ToolUse {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        id: &'a str,
+        name: &'a str,
+        input: ToolInputWire<'a>,
+    },
+    ToolResult {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        tool_use_id: &'a str,
+        content: AnthropicContent<'a>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        is_error: bool,
+    },
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct AnthropicMessage<'a> {
+    pub(crate) role: &'static str,
+    pub(crate) content: AnthropicContent<'a>,
+}
+
+fn into_blocks(content: AnthropicContent<'_>) -> Vec<AnthropicBlock<'_>> {
     match content {
-        Value::Array(arr) => arr,
-        Value::String(s) if s.is_empty() => Vec::new(),
-        Value::String(s) => vec![json!({ "type": "text", "text": s })],
-        other => vec![other],
+        AnthropicContent::Blocks(blocks) => blocks,
+        AnthropicContent::Text(s) if s.is_empty() => Vec::new(),
+        AnthropicContent::Text(s) => vec![AnthropicBlock::Text {
+            kind: "text",
+            text: s,
+        }],
     }
 }
 
-fn push_anthropic_message(out: &mut Vec<Value>, mut msg: Value) {
-    let role = msg.get("role").and_then(Value::as_str);
-    let same_role = role.is_some()
-        && out
-            .last()
-            .and_then(|p| p.get("role"))
-            .and_then(Value::as_str)
-            == role;
+fn push_anthropic_message<'a>(out: &mut Vec<AnthropicMessage<'a>>, msg: AnthropicMessage<'a>) {
+    let same_role = out.last().is_some_and(|prev| prev.role == msg.role);
     if !same_role {
         out.push(msg);
         return;
     }
-    let is_assistant = role == Some("assistant");
-    let Some(next_content) = msg.as_object_mut().and_then(|o| o.remove("content")) else {
-        return;
-    };
-    let mut next_blocks = anthropic_content_blocks(next_content);
+    let is_assistant = msg.role == "assistant";
+    let mut next_blocks = into_blocks(msg.content);
     if is_assistant {
         next_blocks.retain(|b| {
             !matches!(
-                b.get("type").and_then(Value::as_str),
-                Some("thinking" | "redacted_thinking")
+                b,
+                AnthropicBlock::Thinking { .. } | AnthropicBlock::RedactedThinking { .. }
             )
         });
     }
     if next_blocks.is_empty() {
         return;
     }
-    if let Some(prev_content) = out.last_mut().and_then(|p| p.get_mut("content")) {
-        let mut merged = anthropic_content_blocks(prev_content.take());
+    if let Some(prev) = out.last_mut() {
+        let prev_content =
+            core::mem::replace(&mut prev.content, AnthropicContent::Blocks(Vec::new()));
+        let mut merged = into_blocks(prev_content);
         merged.extend(next_blocks);
-        *prev_content = Value::Array(merged);
+        prev.content = AnthropicContent::Blocks(merged);
     }
 }
 
-fn anthropic_tool_result_message(
-    prep: &WireHistoryPrep<'_>,
+fn anthropic_tool_result_message<'a>(
+    prep: &'a WireHistoryPrep<'a>,
     start: usize,
     reads: Option<crate::registry::ModalitySet>,
     data_dir: Option<&Path>,
     has_tools: bool,
-) -> (usize, Option<Value>) {
+) -> (usize, Option<AnthropicMessage<'a>>) {
     let history = prep.history.as_ref();
-    let mut result_blocks: Vec<Value> = Vec::new();
+    let mut result_blocks: Vec<AnthropicBlock<'a>> = Vec::new();
     let mut plain_lines: Vec<String> = Vec::new();
     let mut i = start;
     while let Some(tnode) = history.get(i).filter(|n| n.role == NodeRole::Tool) {
@@ -90,59 +156,73 @@ fn anthropic_tool_result_message(
                     reads,
                     data_dir,
                 );
-                let content_val = encode_tool_media_output(
-                    data_dir,
-                    &text,
-                    "text",
-                    &media,
-                    encode_anthropic_attachments_with_refs,
-                );
-                let mut block = json!({ "type": "tool_result", "tool_use_id": wire_id, "content": content_val });
-                if res.is_error
-                    && let Some(obj) = block.as_object_mut()
-                {
-                    obj.insert("is_error".to_owned(), Value::Bool(true));
-                }
-                result_blocks.push(block);
+                let content = match data_dir.filter(|_| !media.is_empty()) {
+                    None => AnthropicContent::Text(text),
+                    Some(dir) => {
+                        let mut blocks = vec![AnthropicBlock::Text { kind: "text", text }];
+                        blocks.extend(encode_anthropic_attachments_with_refs::<
+                            std::collections::hash_map::RandomState,
+                        >(dir, None, &media));
+                        AnthropicContent::Blocks(blocks)
+                    }
+                };
+                result_blocks.push(AnthropicBlock::ToolResult {
+                    kind: "tool_result",
+                    tool_use_id: wire_id,
+                    content,
+                    is_error: res.is_error,
+                });
             }
         }
         i += 1;
     }
     let msg = if !plain_lines.is_empty() {
-        Some(json!({ "role": "user", "content": plain_lines.join("\n\n") }))
+        Some(AnthropicMessage {
+            role: "user",
+            content: AnthropicContent::Text(Cow::Owned(plain_lines.join("\n\n"))),
+        })
     } else if !result_blocks.is_empty() {
-        Some(json!({ "role": "user", "content": result_blocks }))
+        Some(AnthropicMessage {
+            role: "user",
+            content: AnthropicContent::Blocks(result_blocks),
+        })
     } else {
         None
     };
     (i, msg)
 }
 
-fn build_anthropic_assistant_message(
-    prep: &WireHistoryPrep<'_>,
+fn build_anthropic_assistant_message<'a>(
+    prep: &'a WireHistoryPrep<'a>,
     idx: usize,
     replay_ctx: Option<&ReplayContext>,
     has_tools: bool,
-) -> Option<Value> {
+) -> Option<AnthropicMessage<'a>> {
     let (node, meta) = prep.turn(idx)?;
     let stale = prep.is_stale(idx, node);
-    let mut blocks: Vec<Value> = Vec::new();
+    let mut blocks: Vec<AnthropicBlock<'a>> = Vec::new();
     if let Some(ctx) = replay_ctx {
         for blk in safe_reasoning_blocks_for_target(meta, ctx, stale) {
             match blk {
                 ReasoningBlock::AnthropicThinking {
                     thinking,
                     signature,
-                } => {
-                    blocks.push(
-                        json!({ "type": "thinking", "thinking": thinking, "signature": signature }),
-                    );
-                }
+                } => blocks.push(AnthropicBlock::Thinking {
+                    kind: "thinking",
+                    thinking,
+                    signature,
+                }),
                 ReasoningBlock::AnthropicRedactedThinking { data } => {
-                    blocks.push(json!({ "type": "redacted_thinking", "data": data }));
+                    blocks.push(AnthropicBlock::RedactedThinking {
+                        kind: "redacted_thinking",
+                        data,
+                    });
                 }
                 ReasoningBlock::AnthropicCompaction { content } => {
-                    blocks.push(json!({ "type": "compaction", "content": content }));
+                    blocks.push(AnthropicBlock::Compaction {
+                        kind: "compaction",
+                        content,
+                    });
                 }
                 _ => {}
             }
@@ -155,7 +235,7 @@ fn build_anthropic_assistant_message(
         prep.last_asst == Some(idx),
         has_tools,
     );
-    let active_calls: Vec<(&StoredToolCall, &str)> = if has_tools {
+    let active_calls: Vec<(&'a StoredToolCall, &'a str)> = if has_tools {
         meta.tool_calls
             .iter()
             .filter_map(|c| prep.ids.call(idx, &c.call_id).map(|w| (c, w)))
@@ -164,43 +244,51 @@ fn build_anthropic_assistant_message(
         Vec::new()
     };
     if blocks.is_empty() && active_calls.is_empty() {
-        return Some(json!({ "role": "assistant", "content": text }));
+        return Some(AnthropicMessage {
+            role: "assistant",
+            content: AnthropicContent::Text(text),
+        });
     }
     if !text.is_empty() {
-        blocks.push(json!({ "type": "text", "text": text }));
+        blocks.push(AnthropicBlock::Text { kind: "text", text });
     }
     for (call, wire_id) in active_calls {
-        blocks.push(json!({ "type": "tool_use", "id": wire_id, "name": call.name, "input": replay_tool_input(&call.arguments_json) }));
+        blocks.push(AnthropicBlock::ToolUse {
+            kind: "tool_use",
+            id: wire_id,
+            name: &call.name,
+            input: replay_tool_input(&call.arguments_json),
+        });
     }
-    if blocks.is_empty() {
-        None
-    } else {
-        Some(json!({ "role": "assistant", "content": blocks }))
-    }
+    (!blocks.is_empty()).then_some(AnthropicMessage {
+        role: "assistant",
+        content: AnthropicContent::Blocks(blocks),
+    })
 }
 
-/// Builds Anthropic Messages API `messages` with modality gating and non-tool history fallback.
-pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
-    history: &[NodeRecord],
+/// Builds Anthropic Messages API `messages` directly from `prep`.
+pub(crate) fn build_anthropic_messages<'a, S: std::hash::BuildHasher>(
+    prep: &'a WireHistoryPrep<'a>,
     data_dir: Option<&Path>,
-    remote_refs: &HashMap<String, String, S>,
+    remote_refs: &'a HashMap<String, String, S>,
     replay_ctx: Option<&ReplayContext>,
     reads: Option<crate::registry::ModalitySet>,
     has_tools: bool,
-) -> Vec<Value> {
-    let prep = WireHistoryPrep::new(history, 0, replay_ctx, MAX_TOOL_CALL_ID_LEN);
-    let mut out: Vec<Value> = Vec::with_capacity(prep.history.len());
-
+) -> Vec<AnthropicMessage<'a>> {
+    let mut out = Vec::with_capacity(prep.history.len());
     let mut i = 0_usize;
     while let Some((node, meta)) = prep.turn(i) {
         match node.role {
             NodeRole::System if crate::replay_policy::is_branch_fold_record(node) => {
                 push_anthropic_message(
                     &mut out,
-                    json!({
-                        "role": "user",
-                        "content": [{ "type": "text", "text": node.content }],
-                    }),
+                    AnthropicMessage {
+                        role: "user",
+                        content: AnthropicContent::Blocks(vec![AnthropicBlock::Text {
+                            kind: "text",
+                            text: Cow::Borrowed(&node.content),
+                        }]),
+                    },
                 );
                 i += 1;
             }
@@ -208,22 +296,36 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
                 i += 1;
             }
             NodeRole::User => {
+                let (text, atts) = prepare_user_turn_attachments(
+                    node,
+                    meta,
+                    &prep.retained_images,
+                    reads,
+                    data_dir,
+                    None,
+                );
+                let content = match data_dir.filter(|_| !atts.is_empty()) {
+                    None => AnthropicContent::Text(text),
+                    Some(dir) => {
+                        let mut blocks =
+                            encode_anthropic_attachments_with_refs(dir, Some(remote_refs), &atts);
+                        if !text.is_empty() {
+                            blocks.push(AnthropicBlock::Text { kind: "text", text });
+                        }
+                        AnthropicContent::Blocks(blocks)
+                    }
+                };
                 push_anthropic_message(
                     &mut out,
-                    user_message_with_parts(
-                        (node, meta),
-                        &prep.retained_images,
-                        reads,
-                        data_dir,
-                        "text",
-                        |dir, atts| encode_anthropic_attachments_with_refs(dir, remote_refs, atts),
-                    ),
+                    AnthropicMessage {
+                        role: "user",
+                        content,
+                    },
                 );
                 i += 1;
             }
             NodeRole::Assistant => {
-                if let Some(msg) =
-                    build_anthropic_assistant_message(&prep, i, replay_ctx, has_tools)
+                if let Some(msg) = build_anthropic_assistant_message(prep, i, replay_ctx, has_tools)
                 {
                     push_anthropic_message(&mut out, msg);
                 }
@@ -231,7 +333,7 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
             }
             NodeRole::Tool => {
                 let (next_i, msg) =
-                    anthropic_tool_result_message(&prep, i, reads, data_dir, has_tools);
+                    anthropic_tool_result_message(prep, i, reads, data_dir, has_tools);
                 if let Some(val) = msg {
                     push_anthropic_message(&mut out, val);
                 }
@@ -242,35 +344,108 @@ pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
     out
 }
 
-fn encode_anthropic_attachments_with_refs<S: std::hash::BuildHasher>(
+pub(crate) fn append_anthropic_transient_images<'a>(
+    items: &mut Vec<AnthropicMessage<'a>>,
+    shots: &'a [String],
+) {
+    if shots.is_empty() {
+        return;
+    }
+    let mut blocks = Vec::with_capacity(shots.len().saturating_add(1));
+    blocks.push(AnthropicBlock::Text {
+        kind: "text",
+        text: Cow::Borrowed(crate::computer_use::TRANSIENT_SCREENSHOT_LABEL),
+    });
+    for b64 in shots {
+        blocks.push(AnthropicBlock::Media {
+            kind: "image",
+            source: AnthropicMediaSource::Base64 {
+                media_type: Cow::Borrowed("image/png"),
+                data: Cow::Borrowed(b64),
+            },
+        });
+    }
+    if let Some(last) = items.last_mut()
+        && last.role == "user"
+        && let AnthropicContent::Blocks(arr) = &mut last.content
+    {
+        arr.extend(blocks);
+    } else {
+        items.push(AnthropicMessage {
+            role: "user",
+            content: AnthropicContent::Blocks(blocks),
+        });
+    }
+}
+
+fn encode_anthropic_attachments_with_refs<'a, S: std::hash::BuildHasher>(
     dir: &Path,
-    remote_refs: &HashMap<String, String, S>,
+    remote_refs: Option<&'a HashMap<String, String, S>>,
     atts: &[StoredAttachment],
-) -> Vec<Value> {
-    let mut blocks = Vec::new();
+) -> Vec<AnthropicBlock<'a>> {
+    let mut blocks = Vec::with_capacity(atts.len());
     for att in atts {
         let before = blocks.len();
         let is_img = att.mime_type.starts_with("image/");
         let is_pdf = att.mime_type == "application/pdf";
         let kind = if is_img { "image" } else { "document" };
-        if let Some(file_id) = remote_refs.get(&att.blake3_hex) {
-            blocks.push(json!({ "type": kind, "source": { "type": "file", "file_id": file_id } }));
+        if let Some(file_id) =
+            remote_refs.and_then(|refs| refs.get(&att.blake3_hex).map(String::as_str))
+        {
+            blocks.push(AnthropicBlock::Media {
+                kind,
+                source: AnthropicMediaSource::File { file_id },
+            });
         } else if is_img || is_pdf {
             if let Ok(b64) = read_attachment_base64_for_dialect(
                 dir,
                 att,
                 bistre_protocol::ProviderDialect::Anthropic,
             ) {
-                blocks.push(json!({ "type": kind, "source": { "type": "base64", "media_type": att.mime_type, "data": b64 } }));
+                blocks.push(AnthropicBlock::Media {
+                    kind,
+                    source: AnthropicMediaSource::Base64 {
+                        media_type: Cow::Owned(att.mime_type.clone()),
+                        data: Cow::Owned(b64),
+                    },
+                });
             }
         } else if let Some(block) = read_attachment_as_text_block(dir, att) {
-            blocks.push(json!({ "type": "text", "text": block }));
+            blocks.push(AnthropicBlock::Text {
+                kind: "text",
+                text: Cow::Owned(block),
+            });
         } else {
-            blocks.push(json!({ "type": "text", "text": format!("[Attachment: {} ({})]", att.name, att.mime_type) }));
+            blocks.push(AnthropicBlock::Text {
+                kind: "text",
+                text: Cow::Owned(format!("[Attachment: {} ({})]", att.name, att.mime_type)),
+            });
         }
         if blocks.len() == before {
-            blocks.push(json!({ "type": "text", "text": attachment_not_sent_note(att) }));
+            blocks.push(AnthropicBlock::Text {
+                kind: "text",
+                text: Cow::Owned(attachment_not_sent_note(att)),
+            });
         }
     }
     blocks
+}
+
+#[cfg(test)]
+pub(crate) fn build_anthropic_messages_with_opts<S: std::hash::BuildHasher>(
+    history: &[bistre_protocol::NodeRecord],
+    data_dir: Option<&Path>,
+    remote_refs: &HashMap<String, String, S>,
+    replay_ctx: Option<&ReplayContext>,
+    reads: Option<crate::registry::ModalitySet>,
+    has_tools: bool,
+) -> Vec<serde_json::Value> {
+    let prep = WireHistoryPrep::new(
+        history,
+        0,
+        replay_ctx,
+        crate::tool_call_ids::MAX_TOOL_CALL_ID_LEN,
+    );
+    let msgs = build_anthropic_messages(&prep, data_dir, remote_refs, replay_ctx, reads, has_tools);
+    super::serialize_items_to_values(&msgs)
 }

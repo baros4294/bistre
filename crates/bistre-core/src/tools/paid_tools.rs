@@ -5,7 +5,8 @@
 //! (Spec 06).
 
 use bistre_protocol::ProviderDialect;
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 /// The provider's tools billed per call that a request sends.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -51,36 +52,52 @@ pub(crate) fn paid_tools(
 
 /// Anthropic server-side Web Search tool version (verified against published Feb 2026 Messages API
 /// dynamic-filtering specification) and maximum searches permitted per request.
-const ANTHROPIC_WEB_SEARCH: &str = "web_search_20260209";
 const MAX_PROVIDER_SEARCHES: u32 = 5;
 
-/// `tools` with the paid tools `paid` names: each takes the place of Bistre's tool of the
-/// same job (a request holds a tool name once, and one search tool keeps the model's choice
-/// plain), first so a cache mark stays on the last of Bistre's.
-pub(crate) fn with_paid_tools(
+#[derive(Debug, Clone, Copy, Serialize)]
+pub(crate) struct CodeInterpreterContainer {
+    #[serde(rename = "type")]
+    pub(crate) kind: &'static str,
+}
+
+/// Typed wire representation of a paid provider tool (zero DOM allocation).
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(tag = "type")]
+pub(crate) enum PaidToolWire {
+    #[serde(rename = "web_search_20260209")]
+    AnthropicWebSearch { name: &'static str, max_uses: u32 },
+    #[serde(rename = "google_search")]
+    GeminiSearch,
+    #[serde(rename = "web_search")]
+    OpenAiSearch,
+    #[serde(rename = "code_interpreter")]
+    OpenAiCodeInterpreter { container: CodeInterpreterContainer },
+}
+
+/// Returns up to two paid provider tool wire entries for `(dialect, paid)` without heap allocation.
+#[must_use]
+pub(crate) fn paid_tool_wires(
     dialect: ProviderDialect,
     paid: PaidTools,
-    tools: Vec<Value>,
-) -> Vec<Value> {
-    let mut out = Vec::new();
-    if paid.search {
-        out.push(match dialect {
-            ProviderDialect::Anthropic => json!({
-                "type": ANTHROPIC_WEB_SEARCH,
-                "name": "web_search",
-                "max_uses": MAX_PROVIDER_SEARCHES,
-            }),
-            ProviderDialect::GoogleGemini => json!({ "type": "google_search" }),
-            _ => json!({ "type": "web_search" }),
-        });
-    }
-    if paid.code {
-        out.push(json!({ "type": "code_interpreter", "container": { "type": "auto" } }));
-    }
-    let replaced =
-        |t: &Value| paid.search && t.get("name").and_then(Value::as_str) == Some("web_search");
-    out.extend(tools.into_iter().filter(|t| !replaced(t)));
-    out
+) -> [Option<PaidToolWire>; 2] {
+    let search = paid.search.then_some(match dialect {
+        ProviderDialect::Anthropic => PaidToolWire::AnthropicWebSearch {
+            name: "web_search",
+            max_uses: MAX_PROVIDER_SEARCHES,
+        },
+        ProviderDialect::GoogleGemini => PaidToolWire::GeminiSearch,
+        _ => PaidToolWire::OpenAiSearch,
+    });
+    let code = paid.code.then_some(PaidToolWire::OpenAiCodeInterpreter {
+        container: CodeInterpreterContainer { kind: "auto" },
+    });
+    [search, code]
+}
+
+/// Returns `true` when `tool` is Bistre's `web_search` and replaced by a paid provider search tool.
+#[must_use]
+pub(crate) fn is_replaced_by_paid_search(paid: PaidTools, tool: &Value) -> bool {
+    paid.search && tool.get("name").and_then(Value::as_str) == Some("web_search")
 }
 
 #[cfg(test)]
@@ -90,6 +107,7 @@ mod tests {
     use crate::providers::StreamRequestOptions;
     use crate::registry::ModelRates;
     use bistre_protocol::{GenerationParams, MoneyMicros, UsageMetrics};
+    use serde_json::json;
     use std::collections::HashMap;
 
     fn priced() -> ModelRates {
@@ -184,9 +202,8 @@ mod tests {
             &options,
         );
         let interactions_tools = req
-            .body
-            .as_ref()
-            .and_then(|b| b.get("tools"))
+            .body_value()
+            .get("tools")
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
@@ -214,8 +231,7 @@ mod tests {
                 options: &options,
             },
         )
-        .and_then(|f| f.body)
-        .unwrap_or(Value::Null);
+        .map_or(Value::Null, |f| f.body_value());
         let gc_tools = gc_body
             .get("tools")
             .and_then(Value::as_array)
@@ -271,8 +287,7 @@ mod tests {
             &HashMap::<String, String>::new(),
             &options,
         )
-        .body
-        .unwrap_or(Value::Null);
+        .body_value();
         body.get("tools")
             .and_then(Value::as_array)
             .into_iter()

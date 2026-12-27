@@ -5,9 +5,16 @@ mod generate_content;
 mod interactions;
 
 pub(crate) use generate_content::{
-    build_gemini_generate_contents_with_opts, gemini_generate_content_tools,
+    GeminiContent, GeminiGcTool, append_gemini_gc_transient_images, build_gemini_generate_contents,
+    gemini_generate_content_tools,
 };
 pub(crate) use interactions::{
-    build_gemini_interactions_input_with_opts, convert_gemini_step_list_to_turn_list,
+    GeminiInteractionStep, append_gemini_interactions_transient_images,
+    build_gemini_interactions_input, convert_gemini_step_list_to_turn_list,
     convert_gemini_turn_list_to_step_list,
 };
+
+#[cfg(test)]
+pub(crate) use generate_content::build_gemini_generate_contents_with_opts;
+#[cfg(test)]
+pub(crate) use interactions::build_gemini_interactions_input_with_opts;
