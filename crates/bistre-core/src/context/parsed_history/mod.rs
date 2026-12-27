@@ -350,26 +350,26 @@ impl<'a> WireHistoryPrep<'a> {
 
 /// Applies cross-provider reasoning handoff and plain-text tool-call fallback for assistant text.
 #[must_use]
-pub(crate) fn assistant_text_with_calls(
-    node_content: &str,
+pub(crate) fn assistant_text_with_calls<'a>(
+    node_content: &'a str,
     meta: &ParsedTurnWireMeta,
     replay_ctx: Option<&ReplayContext>,
     is_last_assistant: bool,
     has_tools: bool,
-) -> String {
-    let mut text = node_content.to_owned();
+) -> Cow<'a, str> {
+    let mut text = Cow::Borrowed(node_content);
     if let Some(ctx) = replay_ctx
         && let Some(handoff) =
             cross_provider_reasoning_handoff_for_node(meta, ctx, is_last_assistant)
     {
-        text = format!("[Prior reasoning summary]\n{handoff}\n\n{text}");
+        text = Cow::Owned(format!("[Prior reasoning summary]\n{handoff}\n\n{text}"));
     }
     if !has_tools && !meta.tool_calls.is_empty() {
         let calls_txt = format_plain_tool_calls(&meta.tool_calls);
         text = if text.is_empty() {
-            calls_txt
+            Cow::Owned(calls_txt)
         } else {
-            format!("{text}\n\n{calls_txt}")
+            Cow::Owned(format!("{text}\n\n{calls_txt}"))
         };
     }
     text

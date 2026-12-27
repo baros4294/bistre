@@ -7,6 +7,7 @@ use crate::wire_history_gemini::{
     build_gemini_generate_contents_with_opts, build_gemini_interactions_input_with_opts,
 };
 use bistre_protocol::ProviderDialect;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 
 pub(crate) fn build_gemini_interactions_input_with_ctx<S: std::hash::BuildHasher>(

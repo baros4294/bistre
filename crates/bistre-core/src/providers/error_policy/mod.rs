@@ -142,7 +142,11 @@ pub(crate) fn try_apply_wire_heal_step<S: BuildHasher>(
     pending_speculative: &mut Option<String>,
     notices: &mut Vec<(DiagnosticKey, String)>,
 ) -> bool {
-    let Some(body) = wire.body.as_mut() else {
+    let Some(body) = wire
+        .body
+        .as_mut()
+        .and_then(crate::privacy_policy::WireBody::as_value_mut)
+    else {
         return false;
     };
     let Some((heal, is_speculative)) =
@@ -201,7 +205,12 @@ pub(crate) fn try_heal_header_error(
             stripped_ctx = strip_anthropic_beta_prefixes(&mut wire.headers, &[]);
         }
         if stripped_ctx {
-            if let Some(obj) = wire.body.as_mut().and_then(Value::as_object_mut) {
+            if let Some(obj) = wire
+                .body
+                .as_mut()
+                .and_then(crate::privacy_policy::WireBody::as_value_mut)
+                .and_then(Value::as_object_mut)
+            {
                 obj.remove("context_management");
             }
             applied_heals.push(Http400Heal::StripContextManagement.code().to_owned());

@@ -1,40 +1,47 @@
-//! Anthropic Messages API request body builder, token budget resolution, and tool wiring.
+//! Anthropic Messages API typed request body builder, token budget resolution, and tool wiring.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 
-use bistre_protocol::{GenerationParams, NodeRecord, ProviderDialect, ReasoningEffort};
-use serde_json::{Value, json};
+use bistre_protocol::{GenerationParams, NodeRecord, ReasoningEffort};
+use serde::Serialize;
+use serde::ser::SerializeMap as _;
+use serde_json::{Map, Value};
 
-use super::{append_reply_prefill, insert_sampling_params, put};
+use super::{MilliNumber, encode_typed_body, needs_dom_finalization, trimmed_reply_prefill};
+use crate::context::parsed_history::WireHistoryPrep;
+use crate::context::wire_history::{
+    AnthropicContent, AnthropicMessage, append_anthropic_transient_images, build_anthropic_messages,
+};
+use crate::paid_tools::is_replaced_by_paid_search;
+use crate::privacy_policy::WireBody;
 use crate::providers::StreamRequestOptions;
+use crate::tool_call_ids::MAX_TOOL_CALL_ID_LEN;
 
 /// Anthropic's verified production link reader and code runner tool versions.
 pub(crate) const ANTHROPIC_WEB_FETCH: &str = "web_fetch_20250910";
 pub(crate) const ANTHROPIC_CODE_EXECUTION: &str = "code_execution_20250825";
+const ANTHROPIC_WEB_SEARCH: &str = "web_search_20260209";
 
 /// Most links Anthropic's `web_fetch` reads in one request, and the most tokens each one
 /// adds.
 pub(super) const MAX_PROVIDER_FETCHES: u32 = 5;
 const MAX_PROVIDER_FETCH_TOKENS: u32 = 20_000;
+const MAX_PROVIDER_SEARCHES: u32 = 5;
 
-pub(super) fn anthropic_provider_tools() -> Vec<Value> {
-    vec![
-        json!({
-            "type": ANTHROPIC_WEB_FETCH,
-            "name": "web_fetch",
-            "max_uses": MAX_PROVIDER_FETCHES,
-            "max_content_tokens": MAX_PROVIDER_FETCH_TOKENS,
-        }),
-        json!({ "type": ANTHROPIC_CODE_EXECUTION, "name": "code_execution" }),
-    ]
+#[derive(Debug, Clone, Copy, Serialize)]
+struct AnthropicCacheControl {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ttl: Option<&'static str>,
 }
 
-pub(crate) fn anthropic_cache_control(cache_1h: bool) -> Value {
-    if cache_1h {
-        json!({ "type": "ephemeral", "ttl": "1h" })
-    } else {
-        json!({ "type": "ephemeral" })
+fn cache_control_wire(cache_1h: bool) -> AnthropicCacheControl {
+    AnthropicCacheControl {
+        kind: "ephemeral",
+        ttl: cache_1h.then_some("1h"),
     }
 }
 
@@ -69,45 +76,194 @@ pub(crate) fn resolve_anthropic_token_budget(
     (max_tokens, effective_budget)
 }
 
-fn build_anthropic_tools(
-    base_tools: &[Value],
+/// Streams a borrowed JSON tool object plus `"cache_control"` without cloning the schema map.
+struct AnthropicCachedBaseTool<'a> {
+    map: &'a Map<String, Value>,
+    cache_control: AnthropicCacheControl,
+}
+
+impl Serialize for AnthropicCachedBaseTool<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let extra = usize::from(!self.map.contains_key("cache_control"));
+        let mut map = serializer.serialize_map(Some(self.map.len().saturating_add(extra)))?;
+        for (k, v) in self.map {
+            if k != "cache_control" {
+                map.serialize_entry(k, v)?;
+            }
+        }
+        map.serialize_entry("cache_control", &self.cache_control)?;
+        map.end()
+    }
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum AnthropicToolEntry<'a> {
+    WebFetch {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        name: &'static str,
+        max_uses: u32,
+        max_content_tokens: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cache_control: Option<AnthropicCacheControl>,
+    },
+    CodeExecution {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        name: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cache_control: Option<AnthropicCacheControl>,
+    },
+    PaidWebSearch {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        name: &'static str,
+        max_uses: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cache_control: Option<AnthropicCacheControl>,
+    },
+    Base(&'a Value),
+    BaseCached(AnthropicCachedBaseTool<'a>),
+}
+
+impl AnthropicToolEntry<'_> {
+    fn is_deferred(&self) -> bool {
+        match self {
+            Self::Base(v) => v.get("defer_loading").and_then(Value::as_bool) == Some(true),
+            _ => false,
+        }
+    }
+
+    fn set_cache_control(&mut self, cc: AnthropicCacheControl) {
+        match self {
+            Self::WebFetch { cache_control, .. }
+            | Self::CodeExecution { cache_control, .. }
+            | Self::PaidWebSearch { cache_control, .. } => *cache_control = Some(cc),
+            Self::Base(v) => {
+                if let Some(map) = v.as_object() {
+                    *self = Self::BaseCached(AnthropicCachedBaseTool {
+                        map,
+                        cache_control: cc,
+                    });
+                }
+            }
+            Self::BaseCached(cached) => cached.cache_control = cc,
+        }
+    }
+}
+
+fn build_anthropic_tools<'a>(
+    base_tools: &'a [Value],
     options: &StreamRequestOptions<'_>,
-    cc: &Value,
-) -> Option<Vec<Value>> {
-    // The provider's `web_fetch` takes the name of Bistre's, which a request may hold
-    // once; its tools go first so the cache mark stays on the last of Bistre's.
-    let mut t_arr = if options.provider_tools {
-        anthropic_provider_tools()
-    } else {
-        Vec::new()
-    };
-    t_arr.extend(crate::paid_tools::with_paid_tools(
-        ProviderDialect::Anthropic,
-        options.paid_tools,
-        base_tools
-            .iter()
-            .filter(|t| {
-                !options.provider_tools
-                    || t.get("name").and_then(Value::as_str) != Some("web_fetch")
-            })
-            .cloned()
-            .collect(),
-    ));
+    cc: AnthropicCacheControl,
+) -> Option<Vec<AnthropicToolEntry<'a>>> {
+    let mut t_arr = Vec::with_capacity(base_tools.len().saturating_add(3));
+    if options.provider_tools {
+        t_arr.push(AnthropicToolEntry::WebFetch {
+            kind: ANTHROPIC_WEB_FETCH,
+            name: "web_fetch",
+            max_uses: MAX_PROVIDER_FETCHES,
+            max_content_tokens: MAX_PROVIDER_FETCH_TOKENS,
+            cache_control: None,
+        });
+        t_arr.push(AnthropicToolEntry::CodeExecution {
+            kind: ANTHROPIC_CODE_EXECUTION,
+            name: "code_execution",
+            cache_control: None,
+        });
+    }
+    if options.paid_tools.search {
+        t_arr.push(AnthropicToolEntry::PaidWebSearch {
+            kind: ANTHROPIC_WEB_SEARCH,
+            name: "web_search",
+            max_uses: MAX_PROVIDER_SEARCHES,
+            cache_control: None,
+        });
+    }
+    for tool in base_tools {
+        if options.provider_tools && tool.get("name").and_then(Value::as_str) == Some("web_fetch") {
+            continue;
+        }
+        if is_replaced_by_paid_search(options.paid_tools, tool) {
+            continue;
+        }
+        t_arr.push(AnthropicToolEntry::Base(tool));
+    }
     if t_arr.is_empty() {
         return None;
     }
     // Place `cache_control` strictly on the last non-deferred tool so deferred MCP
     // schemas never break the cached prefix (`4B-3`).
     if !options.disable_prompt_cache
-        && let Some(last_non_deferred) = t_arr
-            .iter_mut()
-            .rev()
-            .find(|t| t.get("defer_loading").and_then(Value::as_bool) != Some(true))
-            .and_then(Value::as_object_mut)
+        && let Some(last_non_deferred) = t_arr.iter_mut().rev().find(|t| !t.is_deferred())
     {
-        last_non_deferred.insert("cache_control".to_owned(), cc.clone());
+        last_non_deferred.set_cache_control(cc);
     }
     Some(t_arr)
+}
+
+#[derive(Serialize)]
+struct AnthropicSystemBlock<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    text: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache_control: Option<AnthropicCacheControl>,
+}
+
+#[derive(Serialize)]
+struct AnthropicContextEdit {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    exclude_tools: [&'static str; 1],
+}
+
+#[derive(Serialize)]
+struct AnthropicContextManagement {
+    edits: [AnthropicContextEdit; 1],
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type")]
+enum AnthropicThinking {
+    #[serde(rename = "adaptive")]
+    Adaptive { display: &'static str },
+    #[serde(rename = "enabled")]
+    Enabled { budget_tokens: u32 },
+}
+
+#[derive(Serialize)]
+struct AnthropicOutputConfig<'a> {
+    effort: &'a str,
+}
+
+#[derive(Serialize)]
+struct AnthropicMessagesBody<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<Vec<AnthropicToolEntry<'a>>>,
+    model: &'a str,
+    max_tokens: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cache_control: Option<AnthropicCacheControl>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    system: Option<[AnthropicSystemBlock<'a>; 1]>,
+    messages: Vec<AnthropicMessage<'a>>,
+    stream: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    context_management: Option<AnthropicContextManagement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking: Option<AnthropicThinking>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output_config: Option<AnthropicOutputConfig<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<MilliNumber>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    top_p: Option<MilliNumber>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    service_tier: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    speed: Option<&'static str>,
 }
 
 pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
@@ -118,24 +274,26 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
     data_dir: Option<&Path>,
     remote_refs: &HashMap<String, String, S>,
     options: &StreamRequestOptions<'_>,
-) -> Value {
+) -> WireBody {
     let base_tools = options.tools_wire.unwrap_or(&[]);
     let has_tools = !base_tools.is_empty() || options.provider_tools || options.paid_tools.any();
     let keep_wire_tools = !options.flatten_tool_history || has_tools;
-    let mut messages = crate::wire_history::build_anthropic_messages_with_opts(
-        history,
+    let prep = WireHistoryPrep::new(history, 0, options.replay_ctx, MAX_TOOL_CALL_ID_LEN);
+    let mut messages = build_anthropic_messages(
+        &prep,
         data_dir,
         remote_refs,
         options.replay_ctx,
         options.reads,
         keep_wire_tools,
     );
-    crate::wire_history::append_transient_images(
-        ProviderDialect::Anthropic,
-        &mut messages,
-        options.transient_images_b64,
-    );
-    append_reply_prefill(&mut messages, options.reply_prefill.as_deref());
+    append_anthropic_transient_images(&mut messages, options.transient_images_b64);
+    if let Some(prefill) = trimmed_reply_prefill(options.reply_prefill.as_deref()) {
+        messages.push(AnthropicMessage {
+            role: "assistant",
+            content: AnthropicContent::Text(Cow::Borrowed(prefill)),
+        });
+    }
     let thinking_active = match &gen_params.reasoning_effort {
         ReasoningEffort::Off => false,
         ReasoningEffort::Adaptive => options.model_supports_reasoning != Some(false),
@@ -143,80 +301,73 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
     };
     let (max_tokens, effective_budget) =
         resolve_anthropic_token_budget(gen_params, thinking_active, options.model_max_output);
-    let cc = anthropic_cache_control(options.anthropic_cache_1h);
-
-    let mut obj = serde_json::Map::new();
-    if has_tools && let Some(t_arr) = build_anthropic_tools(base_tools, options, &cc) {
-        obj.insert("tools".to_owned(), Value::Array(t_arr));
-    }
-    put(&mut obj, "model", model);
-    put(&mut obj, "max_tokens", max_tokens);
-    // Default 5-minute ephemeral prompt caching (1.25x write / 0.1x read); omitted on one-off
-    // utility calls and automatically downgraded/stripped if a proxy rejects top-level `cache_control`.
-    if !options.disable_prompt_cache {
-        put(&mut obj, "cache_control", cc.clone());
-    }
-    if !system_prompt.trim().is_empty() {
-        let sys_block = if options.disable_prompt_cache {
-            json!([{ "type": "text", "text": system_prompt }])
-        } else {
-            json!([{ "type": "text", "text": system_prompt, "cache_control": cc }])
-        };
-        put(&mut obj, "system", sys_block);
-    }
-    put(&mut obj, "messages", messages);
-    put(&mut obj, "stream", true);
-    if options.anthropic_server_compaction {
-        put(
-            &mut obj,
-            "context_management",
-            json!({ "edits": [{ "type": "clear_tool_uses_20250919", "exclude_tools": ["tool_search"] }] }),
-        );
-    }
-    apply_anthropic_thinking_and_tier(&mut obj, gen_params, effective_budget, options);
-    Value::Object(obj)
-}
-
-fn apply_anthropic_thinking_and_tier(
-    obj: &mut serde_json::Map<String, Value>,
-    gen_params: &GenerationParams,
-    effective_budget: Option<u32>,
-    options: &StreamRequestOptions<'_>,
-) {
-    let adaptive = json!({ "type": "adaptive", "display": "summarized" });
-    let emitted_thinking = match &gen_params.reasoning_effort {
-        // Omit `thinking` for `Off` instead of sending `{"type":"disabled"}` (rejected with 400
-        // on newer always-thinking models).
-        ReasoningEffort::Off => false,
-        ReasoningEffort::Adaptive if options.model_supports_reasoning == Some(false) => false,
-        ReasoningEffort::Adaptive => {
-            put(obj, "thinking", adaptive);
-            true
+    let cc = cache_control_wire(options.anthropic_cache_1h);
+    let (thinking, output_config) = match &gen_params.reasoning_effort {
+        ReasoningEffort::Off => (None, None),
+        ReasoningEffort::Adaptive if options.model_supports_reasoning == Some(false) => {
+            (None, None)
         }
-        effort if effort.budget_tokens().is_some() => effective_budget.is_some_and(|budget| {
-            put(
-                obj,
-                "thinking",
-                json!({ "type": "enabled", "budget_tokens": budget }),
-            );
-            true
-        }),
-        effort => {
-            put(obj, "thinking", adaptive);
-            put(obj, "output_config", json!({ "effort": effort.as_str() }));
-            true
+        ReasoningEffort::Adaptive => (
+            Some(AnthropicThinking::Adaptive {
+                display: "summarized",
+            }),
+            None,
+        ),
+        effort if effort.budget_tokens().is_some() => (
+            effective_budget.map(|budget_tokens| AnthropicThinking::Enabled { budget_tokens }),
+            None,
+        ),
+        effort => (
+            Some(AnthropicThinking::Adaptive {
+                display: "summarized",
+            }),
+            Some(AnthropicOutputConfig {
+                effort: effort.as_str(),
+            }),
+        ),
+    };
+    let emitted_thinking = thinking.is_some();
+    let (service_tier, speed) = match options.service_tier {
+        bistre_protocol::ServiceTier::Auto | bistre_protocol::ServiceTier::Flex => (None, None),
+        bistre_protocol::ServiceTier::Standard => (Some("standard_only"), None),
+        bistre_protocol::ServiceTier::Priority | bistre_protocol::ServiceTier::Fast => {
+            (Some("auto"), Some("fast"))
         }
     };
-    // Unconditionally honor valid Anthropic sampling parameters whenever thinking is off.
-    if !emitted_thinking {
-        insert_sampling_params(obj, gen_params, None, "top_p");
-    }
-    match options.service_tier {
-        bistre_protocol::ServiceTier::Auto | bistre_protocol::ServiceTier::Flex => {}
-        bistre_protocol::ServiceTier::Standard => put(obj, "service_tier", "standard_only"),
-        bistre_protocol::ServiceTier::Priority | bistre_protocol::ServiceTier::Fast => {
-            put(obj, "service_tier", "auto");
-            put(obj, "speed", "fast");
-        }
-    }
+    let body = AnthropicMessagesBody {
+        tools: has_tools
+            .then(|| build_anthropic_tools(base_tools, options, cc))
+            .flatten(),
+        model,
+        max_tokens,
+        cache_control: (!options.disable_prompt_cache).then_some(cc),
+        system: (!system_prompt.trim().is_empty()).then(|| {
+            [AnthropicSystemBlock {
+                kind: "text",
+                text: system_prompt,
+                cache_control: (!options.disable_prompt_cache).then_some(cc),
+            }]
+        }),
+        messages,
+        stream: true,
+        context_management: options.anthropic_server_compaction.then_some(
+            AnthropicContextManagement {
+                edits: [AnthropicContextEdit {
+                    kind: "clear_tool_uses_20250919",
+                    exclude_tools: ["tool_search"],
+                }],
+            },
+        ),
+        thinking,
+        output_config,
+        temperature: (!emitted_thinking)
+            .then_some(gen_params.temperature_milli.map(MilliNumber))
+            .flatten(),
+        top_p: (!emitted_thinking)
+            .then_some(gen_params.top_p_milli.map(MilliNumber))
+            .flatten(),
+        service_tier,
+        speed,
+    };
+    encode_typed_body(&body, needs_dom_finalization(options))
 }

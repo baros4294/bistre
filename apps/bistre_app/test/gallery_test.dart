@@ -1,3 +1,7 @@
+/// Static Linux gallery golden suite (`just test-goldens`).
+///
+/// UI/UX, layout, and motion changes must audit the full 60 fps animated WebP walkthrough
+/// (`16 ms` VSYNC steps) alongside these static screenshots and Linux gallery goldens.
 @Tags(<String>['gallery'])
 library;
 

@@ -33,4 +33,4 @@ writes:
 ## Exit Check
 
 - Every file in the plan has an evidence-backed reason to change and every caller of modified signatures is listed.
-- An executable verification command (`just check-all`, plus `just test-goldens` for UI edits) is named before implementation starts.
+- An executable verification command (`just check-all`, plus `just test-goldens`, static screenshots, and a full 60 fps animated WebP walkthrough audit at `16 ms` VSYNC steps for UI/UX, layout, or motion edits) is named before implementation starts.

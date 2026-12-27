@@ -204,7 +204,8 @@ pub struct InProcessEngine {
     pending_approvals: agent_tools::PendingApprovalMap,
     /// Thread-scoped auto-approved tool names granted via `ApproveForThread`.
     thread_auto_approvals: agent_tools::ThreadAutoApprovals,
-    unpriced_allowed: engine_runs::UnpricedAllowances,
+    /// Threads granted one upcoming run of unpriced requests via `allow_unpriced_once`.
+    unpriced_allowed: Mutex<std::collections::HashSet<String>>,
     power: Arc<PowerCoordinator>,
     events_tx: broadcast::Sender<EngineEvent>,
     active_runs: Arc<AtomicU32>,
@@ -359,7 +360,7 @@ impl InProcessEngine {
             broker: Arc::new(approval::ToolApprovalBroker::try_new()?),
             pending_approvals: Arc::new(Mutex::new(HashMap::new())),
             thread_auto_approvals: Arc::new(Mutex::new(agent_tools::ApprovalMemory::default())),
-            unpriced_allowed: Arc::new(Mutex::new(std::collections::HashSet::new())),
+            unpriced_allowed: Mutex::new(std::collections::HashSet::new()),
             power,
             events_tx,
             active_runs: Arc::new(AtomicU32::new(0)),

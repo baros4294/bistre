@@ -158,8 +158,7 @@ pub(crate) async fn reserve_paid_request(
         let scaled = (i128::from(cost.as_micros()).saturating_mul(tier_bps) + 9_999) / 10_000;
         MoneyMicros::from_micros(i64::try_from(scaled).unwrap_or(i64::MAX))
     });
-    let estimate =
-        estimate.or_else(|| unpriced_allowed(services, thread_id).then_some(MoneyMicros::ZERO));
+    let estimate = estimate.or_else(|| services.unpriced_allowed.then_some(MoneyMicros::ZERO));
     let reservation = wallet::SpendReservation::reserve_capped(
         storage,
         Some(thread_id),
@@ -198,10 +197,4 @@ pub(crate) fn spending_capped(storage: &StorageHandle, thread_id: &str) -> bool 
             true
         }
     }
-}
-
-/// Whether the user allowed this chat's current run to send requests whose price is unknown.
-pub(crate) fn unpriced_allowed(services: &StreamServices, thread_id: &str) -> bool {
-    bistre_protocol::lock_or_recover(&services.unpriced_allowed, "unpriced_allowed")
-        .contains(thread_id)
 }

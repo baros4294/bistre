@@ -1,7 +1,9 @@
-//! Unit tests for `media_wire.rs`.
+//! Unit tests for `media_wire.rs`, `media_wire_gen.rs`, and `media_pick.rs`.
+
+use serde_json::{Value, json};
 
 use super::*;
-use crate::media_pick::{AudioPick, VideoPick};
+use crate::media_pick::{AudioPick, VideoPick, VideoWireFields};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nimage";
 
@@ -13,15 +15,33 @@ fn png_data_url() -> String {
     format!("data:image/png;base64,{}", b64(PNG))
 }
 
+fn to_val<T: Serialize>(v: &T) -> Value {
+    match serde_json::to_value(v) {
+        Ok(val) => val,
+        Err(err) => Value::String(format!("encode_err:{err}")),
+    }
+}
+
+fn from_val<T: for<'de> Deserialize<'de> + Default>(v: &Value) -> T {
+    match serde_json::from_str(&v.to_string()) {
+        Ok(val) => val,
+        Err(err) => {
+            assert_eq!(err.to_string(), "", "test fixture failed to deserialize");
+            T::default()
+        }
+    }
+}
+
 #[test]
 fn chat_frames_yield_images_and_spoken_audio_with_its_transcript() {
     let mut media = MediaCollector::default();
-    let image = json!({"choices": [{"delta": {"images": [{"type": "image_url", "image_url": {"url": png_data_url()}}]}}]});
+    let image = json!({"choices": [{"delta": {"images": [{"type": "image_url", "image_url": {"url": png_data_url()}}]}}]}).to_string();
     assert_eq!(media.absorb(ProviderDialect::CustomOpenAi, &image), None);
     let pcm = [1_u8, 0, 2, 0];
-    let a = json!({"choices": [{"delta": {"audio": {"id": "a1", "data": b64(&pcm[..2]), "transcript": "Hel"}}}]});
+    let a = json!({"choices": [{"delta": {"audio": {"id": "a1", "data": b64(&pcm[..2]), "transcript": "Hel"}}}]}).to_string();
     let b =
-        json!({"choices": [{"delta": {"audio": {"data": b64(&pcm[2..]), "transcript": "lo"}}}]});
+        json!({"choices": [{"delta": {"audio": {"data": b64(&pcm[2..]), "transcript": "lo"}}}]})
+            .to_string();
     assert_eq!(
         media.absorb(ProviderDialect::CustomOpenAi, &a).as_deref(),
         Some("Hel")
@@ -51,9 +71,10 @@ fn gemini_media_parts_are_kept_and_thought_parts_never() {
         {"thought": true, "inlineData": {"mimeType": "image/png", "data": b64(b"draft")}},
         {"inlineData": {"mimeType": "image/png", "data": b64(PNG)}},
         {"inlineData": {"mimeType": "application/pdf", "data": b64(b"%PDF-")}}
-    ]}}]});
+    ]}}]})
+    .to_string();
     media.absorb(ProviderDialect::GoogleGemini, &frame);
-    let delta = json!({"event_type": "step.delta", "delta": {"type": "image", "mime_type": "image/jpeg", "data": b64(b"\xff\xd8\xffjpeg")}});
+    let delta = json!({"event_type": "step.delta", "delta": {"type": "image", "mime_type": "image/jpeg", "data": b64(b"\xff\xd8\xffjpeg")}}).to_string();
     media.absorb(ProviderDialect::GoogleGemini, &delta);
     let kinds: Vec<_> = media.finish().into_iter().map(|m| m.mime_type).collect();
     assert_eq!(kinds, vec!["image/png", "image/jpeg"]);
@@ -62,7 +83,8 @@ fn gemini_media_parts_are_kept_and_thought_parts_never() {
 #[test]
 fn a_reply_keeps_at_most_the_bounded_number_of_files() {
     let mut media = MediaCollector::default();
-    let one = json!({"choices": [{"delta": {"images": [{"image_url": {"url": png_data_url()}}]}}]});
+    let one = json!({"choices": [{"delta": {"images": [{"image_url": {"url": png_data_url()}}]}}]})
+        .to_string();
     for _ in 0..=MAX_MEDIA_ITEMS {
         media.absorb(ProviderDialect::CustomOpenAi, &one);
     }
@@ -72,44 +94,51 @@ fn a_reply_keeps_at_most_the_bounded_number_of_files() {
 
 #[test]
 fn chat_requests_ask_for_the_extra_output_kinds_only() {
-    let none = chat_output_fields(ModalitySet::default(), true, None);
-    assert_eq!(none, Vec::new());
+    assert_eq!(chat_output_fields(ModalitySet::default(), true, None), None);
     let image = chat_output_fields(ModalitySet::of(&[Modality::Image]), true, None);
-    assert_eq!(image, vec![("modalities", json!(["image", "text"]))]);
+    assert_eq!(
+        image.as_ref().map(to_val),
+        Some(json!({"modalities": ["image", "text"]}))
+    );
     let only_image = chat_output_fields(ModalitySet::of(&[Modality::Image]), false, None);
-    assert_eq!(only_image, vec![("modalities", json!(["image"]))]);
+    assert_eq!(
+        only_image.as_ref().map(to_val),
+        Some(json!({"modalities": ["image"]}))
+    );
     let audio = chat_output_fields(ModalitySet::of(&[Modality::Audio]), true, Some("verse"));
     assert_eq!(
-        audio,
-        vec![
-            ("modalities", json!(["audio", "text"])),
-            ("audio", json!({"voice": "verse", "format": "pcm16"}))
-        ]
+        audio.as_ref().map(to_val),
+        Some(json!({
+            "modalities": ["audio", "text"],
+            "audio": {"voice": "verse", "format": "pcm16"}
+        }))
     );
 }
 
 #[test]
 fn image_requests_and_replies_cover_both_shapes() {
-    let (path, body) = image_request(ImageApi::OpenRouter, "m", "a fox", &[png_data_url()]);
+    let refs = [png_data_url()];
+    let (path, req) = image_request(ImageApi::OpenRouter, "m", "a fox", &refs, None, None);
+    let body = to_val(&req);
     assert_eq!(path, "/images");
     assert_eq!(
         body.pointer("/input_references/0/image_url/url"),
         Some(&json!(png_data_url()))
     );
-    let (path, body) = image_request(ImageApi::OpenAi, "m", "a fox", &[]);
+    let (path, req) = image_request(ImageApi::OpenAi, "m", "a fox", &[], None, None);
     assert_eq!(
-        (path, body),
+        (path, to_val(&req)),
         (
             "/images/generations",
             json!({"model": "m", "prompt": "a fox", "n": 1})
         )
     );
 
-    let reply = json!({"data": [
+    let reply: ImageReply = from_val(&json!({"data": [
         {"b64_json": b64(PNG)},
         {"url": "https://cdn.example.com/x.jpeg", "media_type": "image/jpeg"},
         {"url": "file:///etc/passwd"}
-    ]});
+    ]}));
     assert_eq!(
         image_reply_media(&reply),
         vec![
@@ -127,11 +156,10 @@ fn image_requests_and_replies_cover_both_shapes() {
 
 #[test]
 fn video_jobs_read_every_status_shape() {
-    let (path, body) = VideoApi::Videos.submit(
-        "m",
-        "waves",
-        &["data:image/png;base64,AA==", "data:image/png;base64,BB=="],
-    );
+    let frames = ["data:image/png;base64,AA==", "data:image/png;base64,BB=="];
+    let (path, req) =
+        VideoApi::Videos.submit("m", "waves", &frames, VideoWireFields::default(), None);
+    let body = to_val(&req);
     assert_eq!(path, "/videos");
     assert_eq!(
         body.pointer("/frame_images/0/frame_type"),
@@ -141,17 +169,16 @@ fn video_jobs_read_every_status_shape() {
         body.pointer("/frame_images/1/frame_type"),
         Some(&json!("last_frame"))
     );
-    let (path, body) = VideoApi::Tasks.submit("m", "waves", &[]);
+    let (path, req) = VideoApi::Tasks.submit("m", "waves", &[], VideoWireFields::default(), None);
+    let body = to_val(&req);
     assert_eq!(path, "/contents/generations/tasks");
     assert_eq!(
         body.get("content"),
         Some(&json!([{"type": "text", "text": "waves"}]))
     );
-    let (_, task_two) = VideoApi::Tasks.submit(
-        "m",
-        "waves",
-        &["data:image/png;base64,AA==", "data:image/png;base64,BB=="],
-    );
+    let (_, req_two) =
+        VideoApi::Tasks.submit("m", "waves", &frames, VideoWireFields::default(), None);
+    let task_two = to_val(&req_two);
     assert_eq!(
         task_two.pointer("/content/1/role"),
         Some(&json!("first_frame"))
@@ -171,23 +198,26 @@ fn video_jobs_read_every_status_shape() {
     assert_eq!(VideoApi::Tasks.content_path("t1"), None);
 
     assert_eq!(
-        job_id(&json!({"id": "abc-123", "status": "pending"})).as_deref(),
+        job_id(&from_val(&json!({"id": "abc-123", "status": "pending"}))).as_deref(),
         Some("abc-123")
     );
     assert_eq!(
-        job_id(&json!({"id": "../x"})),
+        job_id(&from_val(&json!({"id": "../x"}))),
         None,
         "an id never becomes a path"
     );
     assert_eq!(
-        job_state(&json!({"status": "in_progress"})),
+        job_state(&from_val(&json!({"status": "in_progress"}))),
         JobState::Pending
     );
-    assert_eq!(job_state(&json!({"status": "queued"})), JobState::Pending);
     assert_eq!(
-        job_state(
+        job_state(&from_val(&json!({"status": "queued"}))),
+        JobState::Pending
+    );
+    assert_eq!(
+        job_state(&from_val(
             &json!({"status": "completed", "unsigned_urls": ["https://openrouter.ai/api/v1/videos/j/content?index=0"], "usage": {"cost": 0.25}})
-        ),
+        )),
         JobState::Done {
             media: vec![MediaRef::Url {
                 url: "https://openrouter.ai/api/v1/videos/j/content?index=0".to_owned(),
@@ -197,9 +227,9 @@ fn video_jobs_read_every_status_shape() {
         }
     );
     assert_eq!(
-        job_state(
+        job_state(&from_val(
             &json!({"status": "succeeded", "content": {"video_url": "https://cdn.example.com/v.mp4"}})
-        ),
+        )),
         JobState::Done {
             media: vec![MediaRef::Url {
                 url: "https://cdn.example.com/v.mp4".to_owned(),
@@ -209,21 +239,23 @@ fn video_jobs_read_every_status_shape() {
         }
     );
     assert_eq!(
-        job_state(&json!({"status": "failed", "error": {"code": "x", "message": "policy"}})),
+        job_state(&from_val(
+            &json!({"status": "failed", "error": {"code": "x", "message": "policy"}})
+        )),
         JobState::Failed("policy".to_owned())
     );
     assert_eq!(
-        job_state(&json!({"status": "expired"})),
+        job_state(&from_val(&json!({"status": "expired"}))),
         JobState::Failed("expired".to_owned())
     );
 }
 
 #[test]
 fn gemini_video_replies_skip_thought_steps() {
-    let reply = json!({"steps": [
+    let reply: GeminiInteractionReply = from_val(&json!({"steps": [
         {"type": "thought", "content": [{"type": "image", "mime_type": "image/png", "data": b64(b"draft")}]},
         {"type": "model_output", "content": [{"type": "video", "mime_type": "video/mp4", "data": b64(b"mp4")}]}
-    ]});
+    ]}));
     assert_eq!(
         gemini_interaction_media(&reply),
         vec![MediaRef::Inline(GeneratedMedia {
@@ -231,7 +263,13 @@ fn gemini_video_replies_skip_thought_steps() {
             bytes: b"mp4".to_vec()
         })]
     );
-    let body = gemini_video_request("models/omni", "waves", &[]);
+    let body = to_val(&gemini_video_request(
+        "models/omni",
+        "waves",
+        &[],
+        VideoWireFields::default(),
+        false,
+    ));
     assert_eq!(
         body,
         json!({"model": "omni", "input": "waves", "response_format": {"type": "video"}})
@@ -246,7 +284,13 @@ fn gemini_video_replies_skip_thought_steps() {
             bytes: PNG.to_vec(),
         },
     ];
-    let with_frames = gemini_video_request("models/omni", "morph", &two_frames);
+    let with_frames = to_val(&gemini_video_request(
+        "models/omni",
+        "morph",
+        &two_frames,
+        VideoWireFields::default(),
+        true,
+    ));
     assert_eq!(
         with_frames
             .get("input")
@@ -254,6 +298,7 @@ fn gemini_video_replies_skip_thought_steps() {
             .map(Vec::len),
         Some(3)
     );
+    assert_eq!(with_frames.get("store"), Some(&json!(false)));
 }
 
 fn node(id: &str, role: NodeRole, content: &str, files: &[(&str, &str)]) -> NodeRecord {
@@ -366,12 +411,7 @@ fn sample_scoped_pick() -> MediaPick {
 #[test]
 fn media_pick_applies_image_wires_and_edits_multipart() {
     let pick = sample_scoped_pick();
-    let applied = |wire| {
-        let mut body = json!({"model": "m"});
-        pick.apply(wire, &mut body);
-        body
-    };
-    let oai = applied(PickWire::OpenAiImages);
+    let oai = to_val(&pick.image_wire_fields(PickWire::OpenAiImages));
     assert_eq!(oai.get("size"), Some(&json!("2K")));
     assert_eq!(oai.get("quality"), Some(&json!("high")));
     assert_eq!(oai.get("output_format"), Some(&json!("png")));
@@ -380,7 +420,7 @@ fn media_pick_applies_image_wires_and_edits_multipart() {
     assert_eq!(oai.get("n"), Some(&json!(3)));
     assert!(oai.get("aspect_ratio").is_none());
 
-    let compat = applied(PickWire::CompatImages);
+    let compat = to_val(&pick.image_wire_fields(PickWire::CompatImages));
     assert_eq!(compat.get("size"), Some(&json!("2K")));
     assert_eq!(compat.get("aspect_ratio"), Some(&json!("5:4")));
     assert_eq!(compat.get("seed"), Some(&json!(42)));
@@ -418,12 +458,7 @@ fn media_pick_applies_video_wires_and_ignores_flat_keys() -> Result<(), Box<dyn 
     assert_eq!(scoped.video.duration_s, Some(8));
 
     let pick = sample_scoped_pick();
-    let applied = |wire| {
-        let mut body = json!({"model": "m"});
-        pick.apply(wire, &mut body);
-        body
-    };
-    let videos = applied(PickWire::Videos);
+    let videos = to_val(&pick.video_wire_fields(PickWire::Videos));
     assert_eq!(videos.get("aspect_ratio"), Some(&json!("21:9")));
     assert_eq!(videos.get("duration"), Some(&json!(12)));
     assert_eq!(videos.get("generate_audio"), Some(&json!(true)));
@@ -431,23 +466,55 @@ fn media_pick_applies_video_wires_and_ignores_flat_keys() -> Result<(), Box<dyn 
     assert_eq!(videos.get("fps"), Some(&json!(30)));
     assert!(videos.get("quality").is_none());
 
-    let tasks = applied(PickWire::Tasks);
+    let tasks = to_val(&pick.video_wire_fields(PickWire::Tasks));
     assert_eq!(tasks.get("ratio"), Some(&json!("21:9")));
     assert_eq!(tasks.get("resolution"), Some(&json!("1080p")));
     assert_eq!(tasks.get("duration"), Some(&json!(12)));
     assert_eq!(tasks.get("watermark"), Some(&json!(false)));
 
-    let mut video = gemini_video_request("omni", "waves", &[]);
-    pick.apply(PickWire::GeminiVideo, &mut video);
+    let video = to_val(&gemini_video_request(
+        "omni",
+        "waves",
+        &[],
+        pick.video_wire_fields(PickWire::GeminiVideo),
+        false,
+    ));
     let fmt = video.get("response_format").ok_or("missing")?;
     assert_eq!(fmt.get("duration"), Some(&json!("12s")));
     assert_eq!(fmt.get("generate_audio"), Some(&json!(true)));
 
-    let mut untouched = json!({"model": "m"});
-    MediaPick::default().apply(PickWire::GeminiImage, &mut untouched);
-    assert_eq!(untouched, json!({"model": "m"}));
+    assert!(
+        MediaPick::default()
+            .image_wire_fields(PickWire::GeminiImage)
+            .is_none()
+    );
     assert_eq!(extension_for("audio/flac"), "flac");
     assert_eq!(extension_for("audio/aac"), "aac");
     assert_eq!(extension_for("audio/opus"), "opus");
     Ok(())
+}
+
+#[test]
+fn zero_dom_media_codecs_have_no_value_dom_or_em_dash() {
+    let files = [
+        ("live_voice_wire.rs", include_str!("live_voice_wire.rs")),
+        ("live_voice_codec.rs", include_str!("live_voice_codec.rs")),
+        ("live_voice.rs", include_str!("live_voice.rs")),
+        ("media_wire.rs", include_str!("media_wire.rs")),
+        ("media_wire_gen.rs", include_str!("media_wire_gen.rs")),
+        ("media_wire_video.rs", include_str!("media_wire_video.rs")),
+        ("media_pick.rs", include_str!("media_pick.rs")),
+        ("media_gen_http.rs", include_str!("media_gen_http.rs")),
+        ("media_stt_http.rs", include_str!("media_stt_http.rs")),
+    ];
+    for (name, src) in files {
+        assert!(
+            !src.contains("serde_json::Value") && !src.contains("json!("),
+            "{name} must not construct serde_json::Value DOM trees"
+        );
+        assert!(
+            !src.contains('\u{2014}'),
+            "{name} must not contain U+2014 em dashes"
+        );
+    }
 }

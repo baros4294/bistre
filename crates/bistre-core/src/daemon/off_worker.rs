@@ -313,44 +313,6 @@ mod tests {
     }
 
     #[test]
-    fn offloaded_prompt_rpcs_keep_worker_responsive() -> TestResult {
-        use bistre_protocol::{PromptLibraryCommand as Cmd, PromptScope, PromptTemplateRecord};
-
-        run_with_single_blocking_thread(|| async {
-            let dir = tempfile::tempdir()?;
-            let engine = crate::InProcessEngine::open(dir.path(), None)?;
-            let prompt = PromptTemplateRecord {
-                id: String::new(),
-                title: "Worker check".to_owned(),
-                body: "Body".to_owned(),
-                tags: Vec::new(),
-                scope: PromptScope::User,
-                is_builtin: false,
-                is_hidden: false,
-                usage_count: 0,
-                created_at_ms: 0,
-                updated_at_ms: 0,
-            };
-            let prompts = assert_future_runs_on_blocking_pool(
-                engine.list_prompt_templates(Some(PromptScope::User), true),
-            )
-            .await??;
-            let cmd = assert_future_runs_on_blocking_pool(
-                engine.prompt_library_command(Cmd::Save { prompt }),
-            )
-            .await??;
-
-            let bistre_protocol::PromptLibraryResult::Saved { prompt: saved } = cmd else {
-                return Err("expected Saved prompt library result".into());
-            };
-            assert_eq!(saved.title, "Worker check");
-            assert_eq!(prompts, Vec::new());
-            engine.shutdown().await?;
-            Ok(())
-        })
-    }
-
-    #[test]
     fn workspace_hooks_rpcs_keep_current_thread_worker_responsive() -> TestResult {
         use std::io::Write as _;
 

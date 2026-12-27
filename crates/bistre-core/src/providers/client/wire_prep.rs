@@ -234,7 +234,7 @@ pub(super) async fn build_and_record_wire(
     .await?;
 
     if let (Some(id), Some(body)) = (req.options.raw_request_id, &wire.body) {
-        crate::raw_exchange::record_request_if_allowed(
+        crate::raw_exchange::record_wire_body_if_allowed(
             id,
             &wire.url,
             body,

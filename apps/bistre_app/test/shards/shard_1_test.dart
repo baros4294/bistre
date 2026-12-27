@@ -6,7 +6,6 @@ import '../chat/chat_composer_options_test.dart' as s05;
 import '../chat/chat_inline_edit_menu_test.dart' as s10;
 import '../chat/composer_popover_anchor_test.dart' as s24;
 import '../chat/ime_bidi_l10n_test.dart' as s09;
-import '../chat/prompt_keyboard_nav_suite.dart' as s14;
 import '../chat/turn_rewind_test.dart' as s15;
 import '../design/design_inputs_access_test.dart' as s06;
 import '../design/design_theme_motion_test.dart' as s01;
@@ -43,7 +42,6 @@ const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('chat/chat_inline_edit_menu_test.dart', s10.main),
   ShardSuite('design/overlay_focus_trap_test.dart', s11.main),
   ShardSuite('design/design_tokens_docs_suite.dart', s13.main),
-  ShardSuite('chat/prompt_keyboard_nav_suite.dart', s14.main),
   ShardSuite('chat/turn_rewind_test.dart', s15.main),
   ShardSuite('settings/settings_ui_parity_test.dart', s16.main),
   ShardSuite('settings/settings_editorial_surfaces_test.dart', s27.main),

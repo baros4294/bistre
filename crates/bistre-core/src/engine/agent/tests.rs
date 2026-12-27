@@ -921,6 +921,175 @@ async fn suspend_preserves_active_backoff_wait_cooldown() -> Result<(), Box<dyn 
     Ok(())
 }
 
+#[tokio::test]
+async fn run_finished_event_observes_cleaned_runtime_state()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+
+    for via_drop in [false, true] {
+        let mut events_rx = engine.subscribe_events();
+        let label = if via_drop { "order-drop" } else { "order-fin" };
+        let (thread_id, _run_id, guard) = setup_guard_test_run(&engine, label, label)?;
+        let mut done_rx = engine
+            .run_registry
+            .done_receiver(&thread_id)
+            .ok_or("missing done_rx")?;
+        let (obs_tx, obs_rx) = tokio::sync::oneshot::channel();
+        let eng = std::sync::Arc::clone(&engine);
+        let tid = thread_id.clone();
+        let observer = crate::task_spawn::spawn_erased(async move {
+            let snapshot = loop {
+                match events_rx.recv().await {
+                    Ok(EngineEvent::RunFinished { thread_id: t, .. }) if t == tid => {
+                        break (
+                            eng.run_registry.is_active(&tid),
+                            eng.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+                            eng.maintenance_barrier.try_write().is_ok(),
+                        );
+                    }
+                    Ok(_) => {}
+                    Err(_) => break (true, u32::MAX, false),
+                }
+            };
+            if obs_tx.send(snapshot).is_err() {
+                tracing::debug!("observer receiver dropped early");
+            }
+        });
+        if via_drop {
+            drop(guard);
+        } else {
+            (*guard)
+                .finish(crate::engine_runs::RunExitOutcome::new(
+                    label.to_owned(),
+                    false,
+                    false,
+                ))
+                .await;
+        }
+        observer.await?;
+        let (is_active, active_runs, maintenance_unlocked) = obs_rx.await?;
+        assert!(!is_active, "{label}: slot still active on RunFinished");
+        assert_eq!(active_runs, 0, "{label}: active_runs not decremented");
+        assert!(
+            maintenance_unlocked,
+            "{label}: maintenance_permit still held on RunFinished"
+        );
+        done_rx.wait_for(|d| *d).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn displaced_run_teardown_preserves_subsequent_unpriced_allowance()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let (thread_id, _run1_id, guard1) = setup_guard_test_run(&engine, "unpriced-race", "node-1")?;
+    assert!(
+        !guard1
+            .state()
+            .ok_or("missing guard1")?
+            .services
+            .unpriced_allowed
+    );
+    let mut done1_rx = engine
+        .run_registry
+        .done_receiver(&thread_id)
+        .ok_or("missing done1_rx")?;
+
+    let acquire_next = |node: &str| -> Result<Box<ActiveRunGuard>, Box<dyn std::error::Error>> {
+        let run = engine
+            .storage
+            .create_agent_run(crate::CreateAgentRunParams {
+                thread_id: thread_id.clone(),
+                parent_run_id: None,
+                root_node_id: None,
+                mode: bistre_protocol::ThreadMode::Act,
+                max_steps: 4,
+                unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+                worktree_path: None,
+            })?;
+        let permit = engine.try_acquire_maintenance_read("test_unpriced")?;
+        Ok(engine.acquire_active_run_guard(
+            (&thread_id, "unpriced-race"),
+            run,
+            node.to_owned(),
+            permit,
+        )?)
+    };
+
+    engine.allow_unpriced_once(thread_id.clone()).await?;
+    let guard2 = acquire_next("node-2")?;
+    assert!(
+        guard2
+            .state()
+            .ok_or("missing guard2")?
+            .services
+            .unpriced_allowed
+    );
+
+    // Queue a grant for Run 3 while displaced Run 1 is still alive and about to tear down.
+    engine.allow_unpriced_once(thread_id.clone()).await?;
+    drop(guard1);
+    done1_rx.wait_for(|d| *d).await?;
+    assert!(
+        guard2
+            .state()
+            .ok_or("missing guard2")?
+            .services
+            .unpriced_allowed
+    );
+
+    (*guard2)
+        .finish(crate::engine_runs::RunExitOutcome::new(
+            "node-2".to_owned(),
+            false,
+            false,
+        ))
+        .await;
+
+    let guard3 = acquire_next("node-3")?;
+    assert!(
+        guard3
+            .state()
+            .ok_or("missing guard3")?
+            .services
+            .unpriced_allowed
+    );
+    (*guard3)
+        .finish(crate::engine_runs::RunExitOutcome::new(
+            "node-3".to_owned(),
+            false,
+            false,
+        ))
+        .await;
+
+    let guard4 = acquire_next("node-4")?;
+    assert!(
+        !guard4
+            .state()
+            .ok_or("missing guard4")?
+            .services
+            .unpriced_allowed
+    );
+    (*guard4)
+        .finish(crate::engine_runs::RunExitOutcome::new(
+            "node-4".to_owned(),
+            false,
+            false,
+        ))
+        .await;
+    assert!(engine.run_registry.is_empty());
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    Ok(())
+}
+
 fn count_prod_sloc(source: &str) -> usize {
     let mut sloc = 0usize;
     let mut in_block_comment = false;

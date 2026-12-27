@@ -1057,6 +1057,24 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertNotEqual(exhausted_proc.returncode, 0)
         self.assertEqual(sum(1 for c in exhausted_calls if c["args"][:1] == ["api"] and "/pulls/42" in c["args"][1]), 3)
 
+    def test_automerge_retries_go_net_http_timeouts(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+        io_timeout = 'Get "https://api.github.com/repos/baros4294/bistre/pulls/42": dial tcp 20.29.134.17:443: i/o timeout'
+        tls_timeout = 'Get "https://api.github.com/repos/baros4294/bistre/commits/abc1234/check-runs": net/http: TLS handshake timeout'
+        dns_err = 'Post "https://api.github.com/graphql": dial tcp: lookup api.github.com: temporary failure in name resolution'
+
+        ok_proc, ok_calls = _run_automerge_with_stub_gh(
+            script, "ghp_custom_token", "ghs_fallback_token",
+            api_pull_outcomes=[(1, io_timeout), (0, "")],
+            api_checks_outcomes=[(1, tls_timeout), (0, "")],
+            merge_outcomes=[(1, dns_err), (0, "")],
+        )
+        self.assertEqual(ok_proc.returncode, 0, ok_proc.stderr)
+        self.assertEqual(sum(1 for c in ok_calls if c["args"][:1] == ["api"] and "/pulls/42" in c["args"][1]), 2)
+        self.assertEqual(sum(1 for c in ok_calls if c["args"][:1] == ["api"] and "/check-runs" in c["args"][1]), 2)
+        self.assertEqual(sum(1 for c in ok_calls if c["args"][:2] == ["pr", "merge"]), 2)
+
     def test_automerge_fails_fast_on_non_transient_http_4xx(self) -> None:
         workflow_text = (REPO_ROOT / ".github/workflows/automerge.yml").read_text(encoding="utf-8")
         script = _extract_automerge_run_script(workflow_text)
@@ -1277,7 +1295,160 @@ class AutomergeWorkflowTests(unittest.TestCase):
         self.assertIn("packaging/linux/dev.bistre.bistre_app.metainfo.xml", train_text)
         self.assertIn("README.md", train_text)
         self.assertIn("AUTOMERGE_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}", train_text)
-        self.assertIn("gh workflow run ci.yml", train_text)
+        self.assertIn("gh_retry pr list", train_text)
+        self.assertIn("gh_retry pr create", train_text)
+        self.assertIn("gh_retry pr edit", train_text)
+        self.assertIn("gh_retry workflow run ci.yml", train_text)
+        self.assertIn("i/o timeout", train_text)
+        self.assertIn("tls handshake timeout", train_text)
+        self.assertIn("temporary failure in name resolution", train_text)
+
+
+def _run_release_tag_with_stub_gh(
+    script: str,
+    *,
+    main_sha: str = "a" * 40,
+    tested_sha: str = "a" * 40,
+    event_name: str = "workflow_run",
+    cargo_version: str = "2.9.0",
+    commits_outcomes: list[tuple[int, str]] | None = None,
+    ci_runs_outcomes: list[tuple[int, str]] | None = None,
+    cargo_outcomes: list[tuple[int, str]] | None = None,
+    tag_get_outcomes: list[tuple[int, str]] | None = None,
+    tag_create_outcomes: list[tuple[int, str]] | None = None,
+    workflow_run_outcomes: list[tuple[int, str]] | None = None,
+    check: bool = True,
+) -> tuple[subprocess.CompletedProcess[str], list[dict[str, object]]]:
+    import base64
+
+    cargo_b64 = base64.b64encode(f'[workspace.package]\nversion = "{cargo_version}"\n'.encode("utf-8")).decode("ascii")
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td)
+        log_path = root / "gh_calls.jsonl"
+        outcomes_path = root / "gh_outcomes.json"
+        outcomes_path.write_text(
+            json.dumps({
+                "commits": commits_outcomes or [],
+                "ci_runs": ci_runs_outcomes or [],
+                "cargo": cargo_outcomes or [],
+                "tag_get": tag_get_outcomes or [],
+                "tag_create": tag_create_outcomes or [],
+                "workflow_run": workflow_run_outcomes or [],
+            }),
+            encoding="utf-8",
+        )
+        stub_gh = root / "gh"
+        stub_gh.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, pathlib, sys\n"
+            f"log = pathlib.Path({str(log_path)!r})\n"
+            f"outcomes_path = pathlib.Path({str(outcomes_path)!r})\n"
+            "args = sys.argv[1:]\n"
+            "with log.open('a', encoding='utf-8') as f:\n"
+            "    f.write(json.dumps({'args': args}) + '\\n')\n"
+            "def pop_outcome(key):\n"
+            "    data = json.loads(outcomes_path.read_text(encoding='utf-8'))\n"
+            "    queue = data.get(key, [])\n"
+            "    if not queue:\n"
+            "        return\n"
+            "    rc, msg = queue.pop(0)\n"
+            "    data[key] = queue\n"
+            "    outcomes_path.write_text(json.dumps(data), encoding='utf-8')\n"
+            "    if msg:\n"
+            "        (sys.stderr if rc else sys.stdout).write(msg + '\\n')\n"
+            "    if rc:\n"
+            "        sys.exit(rc)\n"
+            "api_path = next((a for a in args[1:] if not a.startswith('-')), '') if args[:1] == ['api'] else ''\n"
+            "if args[:1] == ['api'] and api_path.endswith('/commits/main'):\n"
+            "    pop_outcome('commits')\n"
+            f"    print({main_sha!r})\n"
+            "elif args[:1] == ['api'] and '/actions/workflows/ci.yml/runs' in api_path:\n"
+            "    pop_outcome('ci_runs')\n"
+            "    print(json.dumps({'workflow_runs': [{'event': 'push', 'status': 'completed', 'conclusion': 'success'}]}))\n"
+            "elif args[:1] == ['api'] and '/contents/Cargo.toml' in api_path:\n"
+            "    pop_outcome('cargo')\n"
+            f"    print({cargo_b64!r})\n"
+            "elif args[:1] == ['api'] and '/git/ref/tags/' in api_path:\n"
+            "    pop_outcome('tag_get')\n"
+            "elif args[:1] == ['api'] and api_path.endswith('/git/refs'):\n"
+            "    pop_outcome('tag_create')\n"
+            "elif args[:2] == ['workflow', 'run']:\n"
+            "    pop_outcome('workflow_run')\n",
+            encoding="utf-8",
+        )
+        os.chmod(stub_gh, stat.S_IRWXU)
+        env = {
+            **os.environ,
+            "PATH": f"{root}{os.pathsep}{os.environ.get('PATH', '')}",
+            "GH_TOKEN": "ghs_test_token",
+            "REPO": "baros4294/bistre",
+            "EVENT_NAME": event_name,
+            "WORKFLOW_RUN_SHA": tested_sha,
+            "INPUT_TESTED_SHA": "",
+            "RELEASE_TAG_RETRY_DELAY_SECONDS": "0",
+            "RELEASE_TAG_CI_POLL_DELAY_SECONDS": "0",
+            "RELEASE_TAG_DISPATCH_DELAY_SECONDS": "0",
+        }
+        proc = subprocess.run(["bash", "-c", script], env=env, check=check, capture_output=True, text=True)
+        calls = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()]
+        return proc, calls
+
+
+class ReleaseTagWorkflowTests(unittest.TestCase):
+    def test_release_tag_preserves_zero_checkout_and_retries_go_io_timeout(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/release-tag.yml").read_text(encoding="utf-8")
+        self.assertIn("permissions: {}", workflow_text)
+        self.assertNotIn("actions/checkout", workflow_text)
+        self.assertNotIn("\u2014", workflow_text)
+
+        script = _extract_automerge_run_script(workflow_text)
+        io_timeout = 'Get "https://api.github.com/repos/baros4294/bistre/commits/main": dial tcp 20.29.134.17:443: i/o timeout'
+        tls_timeout = 'Get "https://api.github.com/repos/baros4294/bistre/contents/Cargo.toml": net/http: TLS handshake timeout'
+
+        proc, calls = _run_release_tag_with_stub_gh(
+            script,
+            commits_outcomes=[(1, io_timeout), (0, "")],
+            cargo_outcomes=[(1, tls_timeout), (0, "")],
+            tag_get_outcomes=[(1, io_timeout), (1, "gh: Not Found (HTTP 404)")],
+            tag_create_outcomes=[(1, io_timeout), (0, "")],
+            workflow_run_outcomes=[(1, io_timeout), (0, "")],
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(sum(1 for c in calls if c["args"][:1] == ["api"] and c["args"][1].endswith("/commits/main")), 2)
+        self.assertEqual(sum(1 for c in calls if c["args"][:1] == ["api"] and "/contents/Cargo.toml" in c["args"][1]), 2)
+        self.assertEqual(sum(1 for c in calls if c["args"][:1] == ["api"] and "/git/ref/tags/v2.9.0" in c["args"][1]), 2)
+        self.assertEqual(sum(1 for c in calls if c["args"][:1] == ["api"] and c["args"][1].endswith("/git/refs")), 2)
+        self.assertEqual(sum(1 for c in calls if c["args"][:2] == ["workflow", "run"]), 2)
+
+    def test_release_tag_distinguishes_200_404_and_fails_closed_on_non_404_lookup_error(self) -> None:
+        workflow_text = (REPO_ROOT / ".github/workflows/release-tag.yml").read_text(encoding="utf-8")
+        script = _extract_automerge_run_script(workflow_text)
+
+        exists_proc, exists_calls = _run_release_tag_with_stub_gh(script, tag_get_outcomes=[(0, "")])
+        self.assertEqual(exists_proc.returncode, 0, exists_proc.stderr)
+        self.assertIn("v2.9.0 already exists", exists_proc.stdout)
+        self.assertFalse(any(c["args"][:1] == ["api"] and c["args"][1].endswith("/git/refs") for c in exists_calls))
+
+        io_timeout = 'Get "https://api.github.com/repos/baros4294/bistre/git/ref/tags/v2.9.0": dial tcp 20.29.134.17:443: i/o timeout'
+        timeout_proc, timeout_calls = _run_release_tag_with_stub_gh(
+            script,
+            tag_get_outcomes=[(1, io_timeout), (1, io_timeout), (1, io_timeout)],
+            check=False,
+        )
+        self.assertNotEqual(timeout_proc.returncode, 0)
+        self.assertEqual(sum(1 for c in timeout_calls if c["args"][:1] == ["api"] and "/git/ref/tags/v2.9.0" in c["args"][1]), 3)
+        self.assertFalse(any(c["args"][:1] == ["api"] and c["args"][1].endswith("/git/refs") for c in timeout_calls))
+        self.assertFalse(any(c["args"][:2] == ["workflow", "run"] for c in timeout_calls))
+
+        forbidden_proc, forbidden_calls = _run_release_tag_with_stub_gh(
+            script,
+            tag_get_outcomes=[(1, "gh: Resource not accessible by integration (HTTP 403)")],
+            check=False,
+        )
+        self.assertNotEqual(forbidden_proc.returncode, 0)
+        self.assertEqual(sum(1 for c in forbidden_calls if c["args"][:1] == ["api"] and "/git/ref/tags/v2.9.0" in c["args"][1]), 1)
+        self.assertFalse(any(c["args"][:1] == ["api"] and c["args"][1].endswith("/git/refs") for c in forbidden_calls))
+        self.assertFalse(any(c["args"][:2] == ["workflow", "run"] for c in forbidden_calls))
 
 
 class AndroidEmulatorPerfTests(unittest.TestCase):

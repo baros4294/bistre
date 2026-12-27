@@ -1,12 +1,11 @@
 /// Interactive UI surface gallery scenes covering Document mode, subagent drawers
 /// and conflict sheets, rewind/session-tree/search/tab-switcher overlays, composer
-/// prompts and trigger menus, QuickAskScreen, toast banners, and split view.
+/// trigger menus, QuickAskScreen, toast banners, and split view.
 library;
 
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
-import 'package:bistre_app/features/chat/composer/composer_prompts_control.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/gestures.dart';
@@ -79,14 +78,6 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'surface-composer-prompts-popover',
-    fixtures: _seedPromptTemplates,
-    prepare: (s) async {
-      await s.ctrl.libraryController.ensureLibraryLoaded();
-      await s.tap(find.byType(ComposerPromptsControl));
-    },
-  );
-  await g.shoot(
     'surface-sidebar-assistant-tab',
     theme: 'day',
     prepare: (s) async {
@@ -102,17 +93,8 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'surface-prompt-editor-dialog',
-    fixtures: _seedPromptTemplates,
-    prepare: (s) async {
-      await s.ctrl.libraryController.ensureLibraryLoaded();
-      await s.tap(find.byType(ComposerPromptsControl));
-      await s.tap(find.text(s.t(L10nKey.composerPromptsNew)));
-    },
-  );
-  await g.shoot(
     'surface-composer-trigger-slash',
-    fixtures: _seedPromptTemplates,
+    fixtures: seedContextAndSkills,
     prepare: (s) async {
       await s.ctrl.libraryController.ensureLibraryLoaded();
       final field = find.descendant(
@@ -486,32 +468,5 @@ void _seedCheckpoints(GalleryGateway gw) {
           ),
       ],
     ),
-  );
-}
-
-void _seedPromptTemplates(GalleryGateway gw) {
-  final now = galleryClock().millisecondsSinceEpoch;
-  gw.on<List<EnginePromptTemplate>>(
-    'listPromptTemplates',
-    (_) => <EnginePromptTemplate>[
-      EnginePromptTemplate(
-        id: 'pt-1',
-        title: 'WAL Checkpoint Audit',
-        body: 'Review {{file}} for SQLite WAL lock contention and reader starvation.',
-        tags: const <String>['rust', 'storage'],
-        usageCount: 12,
-        createdAtMs: now - 900000,
-        updatedAtMs: now - 300000,
-      ),
-      EnginePromptTemplate(
-        id: 'pt-2',
-        title: 'Concise Release Summary',
-        body: 'Summarize the key user-facing changes in 3 bullet points.',
-        tags: const <String>['release'],
-        usageCount: 5,
-        createdAtMs: now - 600000,
-        updatedAtMs: now - 200000,
-      ),
-    ],
   );
 }

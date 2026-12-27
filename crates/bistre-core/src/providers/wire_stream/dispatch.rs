@@ -228,7 +228,7 @@ impl StreamState {
         }) {
             self.emit_thinking_delta(&thought, on_thinking);
         }
-        let spoken = self.media.absorb(dialect, &val);
+        let spoken = self.media.absorb(dialect, payload);
         let text_delta = decoded.text.and_then(|d| {
             if dialect == ProviderDialect::GoogleGemini {
                 dedup_gemini_delta(&mut self.gemini_streamed_text, d, decoded.is_gemini_summary)

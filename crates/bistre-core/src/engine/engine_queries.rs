@@ -336,7 +336,7 @@ impl InProcessEngine {
             pending_approvals: Arc::clone(&self.pending_approvals),
             thread_auto_approvals: Arc::clone(&self.thread_auto_approvals),
             power: Arc::clone(&self.power),
-            unpriced_allowed: Arc::clone(&self.unpriced_allowed),
+            unpriced_allowed: false,
             host_actions: Arc::clone(self.host_actions()),
             bg_tasks: Arc::clone(&self.bg_tasks),
             exact_token_cache: self.exact_token_cache.clone(),

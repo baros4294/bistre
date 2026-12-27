@@ -1,12 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/primitives/bistre_live_status.dart';
-import 'package:bistre_app/features/chat/composer/composer_prompts_control.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
-import 'package:bistre_app/features/chat/composer/prompt_library_ops.dart';
 import 'package:bistre_app/features/chat/composer/shared_todo_ledger_bar.dart';
 import 'package:bistre_app/features/chat/markdown/math_fraction_layout.dart';
 import 'package:bistre_app/features/chat/markdown/math_spoken_semantics.dart';
@@ -24,7 +21,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../subagents/subagent_labels_cases.dart';
 import '../support/shell_harness.dart';
-import '../support/test_helpers.dart';
 
 void main() {
   group(
@@ -284,112 +280,6 @@ void main() {
           expect(find.textContaining('CustomEvent'), findsNothing);
         },
       );
-
-      testWidgets(
-        'ComposerPromptsControl uses domain-specific delete label and export/delete toasts',
-        (t) async {
-          final tmpDir = Directory.systemTemp.createTempSync('bistre_prompts_');
-          final exportPath = '${tmpDir.path}/prompts.json';
-          addTearDown(() {
-            if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
-          });
-          mockHostChannel(
-            t,
-            (call) => call.method == 'saveLocalFile' ? exportPath : null,
-          );
-
-          const prompt = EnginePromptTemplate(
-            id: 'p-1',
-            title: 'Release notes draft',
-            body: 'Draft release notes',
-            tags: ['writing'],
-          );
-          final gw = RecordingStubGateway(seedConnectedOpenAi: true)
-            ..on<List<EnginePromptTemplate>>(
-              'listPromptTemplates',
-              (_) => const [prompt],
-            );
-          final ctrl = FolioController(
-            gateway: gw,
-            defaultThreadTitle: 'Untitled',
-          );
-          addTearDown(() async {
-            ctrl.dispose();
-            await gw.shutdown();
-          });
-          await ctrl.lifecycleController.bootstrap('memory');
-          await ctrl.ensurePromptsLoaded();
-
-          final l10n = await pumpThemed(
-            t,
-            Overlay(
-              initialEntries: [
-                OverlayEntry(
-                  builder: (_) => Center(
-                    child: ComposerPromptsControl(
-                      controller: ctrl,
-                      currentDraftText: () => '',
-                      onSelectPrompt: (_) {},
-                      onOpenEditor: ({editing, initialBody = ''}) {},
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            size: const Size(800, 760),
-          );
-          await pumpFrames(t, 4);
-
-          await t.tap(
-            find.bySemanticsLabel(l10n.t(L10nKey.composerPromptsButton)),
-          );
-          await pumpFrames(t, 4);
-
-          expect(
-            find.bySemanticsLabel(l10n.t(L10nKey.composerPromptsDelete)),
-            findsOneWidget,
-          );
-          expect(
-            find.bySemanticsLabel(l10n.t(L10nKey.threadDelete)),
-            findsNothing,
-          );
-
-          await t.tap(
-            find.bySemanticsLabel(l10n.t(L10nKey.composerPromptsDelete)),
-          );
-          await t.pump();
-          await t.tap(find.text(l10n.t(L10nKey.composerPromptsDeleteConfirm)));
-          await pumpFrames(t, 4);
-          expect(ctrl.toast.value?.key, L10nKey.toastPromptDeleted);
-
-          final wrote = await runAndAwaitFileWrite(
-            t,
-            filesByPath: <String, File>{exportPath: File(exportPath)},
-            trigger: () =>
-                t.tap(find.byKey(const Key('composer_prompts_export_btn'))),
-          );
-          expect(wrote, isTrue);
-          expect(ctrl.toast.value?.key, L10nKey.toastPromptsExported);
-        },
-      );
-
-      test('domain prompt l10n keys are translated in en, ar, and vi', () {
-        for (final locale in const ['en', 'ar', 'vi']) {
-          final l10n = loadShellCatalogs()..setLocale(locale);
-          expect(
-            l10n.t(L10nKey.composerPromptsDelete),
-            isNot(l10n.t(L10nKey.threadDelete)),
-          );
-          expect(
-            l10n.t(L10nKey.toastPromptDeleted),
-            isNot(l10n.t(L10nKey.toastDeleted)),
-          );
-          expect(
-            l10n.t(L10nKey.toastPromptsExported),
-            isNot(l10n.t(L10nKey.toastExported)),
-          );
-        }
-      });
 
       test('confirmation dialogs, todo ledger, mentions, and effort labels localize in en, ar, and vi', () {
         final en = loadShellCatalogs()..setLocale('en');

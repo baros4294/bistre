@@ -174,8 +174,7 @@ mod tests {
             &HashMap::<String, String>::new(),
             opts,
         )
-        .body
-        .unwrap_or_default()
+        .body_value()
     }
 
     #[test]

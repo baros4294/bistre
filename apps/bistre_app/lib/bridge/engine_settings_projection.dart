@@ -338,7 +338,6 @@ EngineSettings _readAppSettings(BinReader r) => EngineSettings(
   userAvatarPath: r.readString(),
   androidKeepReady: r.readBool(),
   disabledThinkingLevels: r.readStrings(),
-  promptPresetsJson: r.readString(),
   maskWindowTitleAndNotifications: r.readBool(),
 );
 

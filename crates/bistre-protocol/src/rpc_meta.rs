@@ -102,7 +102,6 @@ const IDEMPOTENT_RPCS: &[&str] = &[
     "daemon_version_probe",
     "boot_snapshot",
     "load_thread_snapshot",
-    "list_prompt_templates",
     "list_providers",
     "get_provider_api_keys",
     "lookup_model_catalog_info",

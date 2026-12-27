@@ -1,15 +1,27 @@
-//! Google Gemini Interactions and `generateContent` request body builders.
+//! Google Gemini Interactions and `generateContent` typed request body builders.
 
 use std::collections::HashMap;
 use std::path::Path;
 
 use bistre_protocol::{GenerationParams, NodeRecord, ProviderDialect, ReasoningEffort};
+use serde::Serialize;
 use serde_json::Value;
 
-use super::{chain_skip, insert_sampling_params, provider_tools, put, service_tier_wire};
+use super::{
+    MilliNumber, chain_skip, encode_typed_body, needs_dom_finalization, service_tier_wire,
+};
+use crate::context::parsed_history::WireHistoryPrep;
+use crate::context::wire_history_gemini::{
+    GeminiContent, GeminiGcTool, GeminiInteractionStep, append_gemini_gc_transient_images,
+    append_gemini_interactions_transient_images, build_gemini_generate_contents,
+    build_gemini_interactions_input, gemini_generate_content_tools,
+};
 use crate::media_wire::PickWire;
+use crate::paid_tools::{PaidToolWire, is_replaced_by_paid_search, paid_tool_wires};
+use crate::privacy_policy::WireBody;
 use crate::providers::StreamRequestOptions;
 use crate::registry::Modality;
+use crate::tool_call_ids::MAX_TOOL_CALL_ID_LEN;
 
 /// Gemini thinking configuration: either a dynamic summary request, a level string, or an
 /// integer token budget.
@@ -42,24 +54,81 @@ pub(super) fn gemini_generate_content_url(base: &str, model: &str) -> String {
     format!("{base}/v1beta/models/{clean}:streamGenerateContent?alt=sse")
 }
 
-fn build_gemini_interactions_gen_config(
-    gen_params: &GenerationParams,
-    model_supports_reasoning: Option<bool>,
-) -> serde_json::Map<String, Value> {
-    let mut gen_cfg = serde_json::Map::new();
-    insert_sampling_params(&mut gen_cfg, gen_params, Some("max_output_tokens"), "top_p");
-    match gemini_thinking(&gen_params.reasoning_effort, model_supports_reasoning) {
-        GeminiThinking::Omit => {}
-        mode => {
-            if let GeminiThinking::Level(level) = mode {
-                put(&mut gen_cfg, "thinking_level", level);
-            } else if let GeminiThinking::Budget(budget) = mode {
-                put(&mut gen_cfg, "thinking_budget", budget);
-            }
-            put(&mut gen_cfg, "thinking_summaries", "auto");
-        }
+#[derive(Serialize)]
+#[serde(untagged)]
+enum GeminiInteractionsTool<'a> {
+    Paid(PaidToolWire),
+    Builtin {
+        #[serde(rename = "type")]
+        kind: &'static str,
+    },
+    Borrowed(&'a Value),
+}
+
+#[derive(Serialize)]
+struct GeminiInteractionsGenConfig<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<MilliNumber>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_output_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    top_p: Option<MilliNumber>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking_level: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking_budget: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking_summaries: Option<&'static str>,
+}
+
+impl<'a> GeminiInteractionsGenConfig<'a> {
+    fn build(
+        gen_params: &'a GenerationParams,
+        model_supports_reasoning: Option<bool>,
+    ) -> Option<Self> {
+        let (thinking_level, thinking_budget, thinking_summaries) =
+            match gemini_thinking(&gen_params.reasoning_effort, model_supports_reasoning) {
+                GeminiThinking::Omit => (None, None, None),
+                GeminiThinking::Dynamic => (None, None, Some("auto")),
+                GeminiThinking::Level(level) => (Some(level), None, Some("auto")),
+                GeminiThinking::Budget(budget) => (None, Some(budget), Some("auto")),
+            };
+        let cfg = Self {
+            temperature: gen_params.temperature_milli.map(MilliNumber),
+            max_output_tokens: gen_params.max_output_tokens,
+            top_p: gen_params.top_p_milli.map(MilliNumber),
+            thinking_level,
+            thinking_budget,
+            thinking_summaries,
+        };
+        let has_any = cfg.temperature.is_some()
+            || cfg.max_output_tokens.is_some()
+            || cfg.top_p.is_some()
+            || cfg.thinking_summaries.is_some();
+        has_any.then_some(cfg)
     }
-    gen_cfg
+}
+
+#[derive(Serialize)]
+struct GeminiInteractionsBody<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<Vec<GeminiInteractionsTool<'a>>>,
+    model: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    system_instruction: Option<&'a str>,
+    input: Vec<GeminiInteractionStep<'a>>,
+    stream: bool,
+    store: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    previous_interaction_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    service_tier: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    generation_config: Option<GeminiInteractionsGenConfig<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    response_format: Option<crate::media_pick::ImageWireFields<'a>>,
 }
 
 #[expect(
@@ -75,69 +144,121 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
     data_dir: Option<&Path>,
     gemini_uris: &HashMap<String, String, S>,
     options: &StreamRequestOptions<'_>,
-) -> Value {
+) -> WireBody {
     let base_tools = options.tools_wire.unwrap_or(&[]);
     let has_tools = !base_tools.is_empty() || options.provider_tools || options.paid_tools.any();
     let keep_wire_tools =
         !options.flatten_tool_history || has_tools || options.previous_server_id.is_some();
-    let mut turns = crate::wire_history_gemini::build_gemini_interactions_input_with_opts(
+    let prep = WireHistoryPrep::new(
         history,
-        data_dir,
-        gemini_uris,
         chain_skip(store, options),
-        keep_wire_tools,
-        options,
+        options.replay_ctx,
+        MAX_TOOL_CALL_ID_LEN,
     );
-    crate::wire_history::append_transient_images(
-        ProviderDialect::GoogleGemini,
-        &mut turns,
-        options.transient_images_b64,
-    );
-    let mut obj = serde_json::Map::new();
-    if has_tools {
-        let mut all = crate::paid_tools::with_paid_tools(
-            ProviderDialect::GoogleGemini,
-            options.paid_tools,
-            base_tools.to_vec(),
-        );
-        if options.provider_tools {
-            all.extend(provider_tools(ProviderDialect::GoogleGemini));
-        }
-        if !all.is_empty() {
-            put(&mut obj, "tools", all);
-        }
-    }
-    put(
-        &mut obj,
-        "model",
-        model.strip_prefix("models/").unwrap_or(model),
-    );
+    let mut turns =
+        build_gemini_interactions_input(&prep, data_dir, gemini_uris, keep_wire_tools, options);
+    append_gemini_interactions_transient_images(&mut turns, options.transient_images_b64);
+    let tools = has_tools
+        .then(|| {
+            let mut all = Vec::with_capacity(base_tools.len().saturating_add(4));
+            for paid in paid_tool_wires(ProviderDialect::GoogleGemini, options.paid_tools)
+                .into_iter()
+                .flatten()
+            {
+                all.push(GeminiInteractionsTool::Paid(paid));
+            }
+            for tool in base_tools {
+                if !is_replaced_by_paid_search(options.paid_tools, tool) {
+                    all.push(GeminiInteractionsTool::Borrowed(tool));
+                }
+            }
+            if options.provider_tools {
+                all.push(GeminiInteractionsTool::Builtin {
+                    kind: "url_context",
+                });
+                all.push(GeminiInteractionsTool::Builtin {
+                    kind: "code_execution",
+                });
+            }
+            all
+        })
+        .filter(|t| !t.is_empty());
     let chained = store && options.previous_server_id.is_some();
-    if !system_prompt.trim().is_empty() && !chained {
-        put(&mut obj, "system_instruction", system_prompt);
-    }
-    put(&mut obj, "input", turns);
-    put(&mut obj, "stream", true);
-    put(&mut obj, "store", store);
-    if store && let Some(prev_id) = options.previous_server_id {
-        put(&mut obj, "previous_interaction_id", prev_id);
-    }
-    if store && options.background_long_decode {
-        put(&mut obj, "background", true);
-    }
-    if let Some(tier_str) = service_tier_wire(options.service_tier, "standard") {
-        put(&mut obj, "service_tier", tier_str);
-    }
-    let gen_cfg =
-        build_gemini_interactions_gen_config(gen_params, options.model_supports_reasoning);
-    if !gen_cfg.is_empty() {
-        put(&mut obj, "generation_config", Value::Object(gen_cfg));
-    }
-    let mut body = Value::Object(obj);
-    if options.media_out.contains(Modality::Image) {
-        options.media_pick.apply(PickWire::GeminiImage, &mut body);
-    }
-    body
+    let effective_store = store && !options.private_requests;
+    let body = GeminiInteractionsBody {
+        tools,
+        model: model.strip_prefix("models/").unwrap_or(model),
+        system_instruction: (!system_prompt.trim().is_empty() && !chained).then_some(system_prompt),
+        input: turns,
+        stream: true,
+        store: effective_store,
+        previous_interaction_id: effective_store
+            .then_some(options.previous_server_id)
+            .flatten(),
+        background: (effective_store && options.background_long_decode).then_some(true),
+        service_tier: service_tier_wire(options.service_tier, "standard"),
+        generation_config: GeminiInteractionsGenConfig::build(
+            gen_params,
+            options.model_supports_reasoning,
+        ),
+        response_format: options
+            .media_out
+            .contains(Modality::Image)
+            .then(|| options.media_pick.image_wire_fields(PickWire::GeminiImage))
+            .flatten(),
+    };
+    encode_typed_body(&body, needs_dom_finalization(options))
+}
+
+#[derive(Serialize)]
+struct GeminiSystemPart<'a> {
+    text: &'a str,
+}
+
+#[derive(Serialize)]
+struct GeminiSystemInstruction<'a> {
+    parts: [GeminiSystemPart<'a>; 1],
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiGcThinkingConfig {
+    include_thoughts: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking_level: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking_budget: Option<u32>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiGcGenConfig<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temperature: Option<MilliNumber>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_output_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    top_p: Option<MilliNumber>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thinking_config: Option<GeminiGcThinkingConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image_config: Option<crate::media_pick::ImageWireFields<'a>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiGenerateContentBody<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cached_content: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<Vec<GeminiGcTool<'a>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    system_instruction: Option<GeminiSystemInstruction<'a>>,
+    contents: Vec<GeminiContent<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    service_tier: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    generation_config: Option<GeminiGcGenConfig<'a>>,
 }
 
 pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
@@ -147,60 +268,96 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
     data_dir: Option<&Path>,
     gemini_uris: &HashMap<String, String, S>,
     options: &StreamRequestOptions<'_>,
-) -> Value {
+) -> WireBody {
     let base_tools = options.tools_wire.unwrap_or(&[]);
     let has_tools = !base_tools.is_empty() || options.provider_tools || options.paid_tools.any();
     let keep_wire_tools = !options.flatten_tool_history || has_tools;
-    let mut contents = crate::wire_history_gemini::build_gemini_generate_contents_with_opts(
-        history,
+    let prep = WireHistoryPrep::new(history, 0, options.replay_ctx, MAX_TOOL_CALL_ID_LEN);
+    let mut contents = build_gemini_generate_contents(
+        &prep,
         data_dir,
         gemini_uris,
         options.replay_ctx,
         options.reads,
         keep_wire_tools,
     );
-    crate::wire_history::append_transient_images_gemini_gc(
-        &mut contents,
-        options.transient_images_b64,
-    );
-    let mut obj = serde_json::Map::new();
-    crate::providers::privacy_policy::apply_gemini_gc_prefix(
-        &mut obj,
-        system_prompt,
-        base_tools,
-        has_tools,
-        options,
-    );
-    put(&mut obj, "contents", contents);
-    let mut gen_cfg = serde_json::Map::new();
-    insert_sampling_params(&mut gen_cfg, gen_params, Some("maxOutputTokens"), "topP");
-    match gemini_thinking(
+    append_gemini_gc_transient_images(&mut contents, options.transient_images_b64);
+    let cached_content = (!options.disable_prompt_cache)
+        .then(|| {
+            options
+                .gemini_cached_content
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
+        .flatten();
+    let (tools, system_instruction) = if cached_content.is_some() {
+        (None, None)
+    } else {
+        let tools = has_tools
+            .then(|| {
+                gemini_generate_content_tools(
+                    base_tools,
+                    options.paid_tools.search,
+                    options.provider_tools,
+                )
+            })
+            .filter(|t| !t.is_empty());
+        let sys = (!system_prompt.trim().is_empty()).then_some(GeminiSystemInstruction {
+            parts: [GeminiSystemPart {
+                text: system_prompt,
+            }],
+        });
+        (tools, sys)
+    };
+    let thinking_config = match gemini_thinking(
         &gen_params.reasoning_effort,
         options.model_supports_reasoning,
     ) {
-        GeminiThinking::Omit => {}
-        mode => {
-            let mut tc = serde_json::Map::new();
-            put(&mut tc, "includeThoughts", true);
-            if let GeminiThinking::Level(level) = mode {
-                put(&mut tc, "thinkingLevel", level.to_ascii_uppercase());
-            } else if let GeminiThinking::Budget(budget) = mode {
-                put(&mut tc, "thinkingBudget", budget);
-            }
-            put(&mut gen_cfg, "thinkingConfig", Value::Object(tc));
-        }
-    }
-    if let Some(tier_str) = service_tier_wire(options.service_tier, "standard") {
-        put(&mut obj, "serviceTier", tier_str);
-    }
-    if !gen_cfg.is_empty() {
-        put(&mut obj, "generationConfig", Value::Object(gen_cfg));
-    }
-    let mut body = Value::Object(obj);
-    if options.media_out.contains(Modality::Image) {
-        options
-            .media_pick
-            .apply(PickWire::GeminiContentImage, &mut body);
-    }
-    body
+        GeminiThinking::Omit => None,
+        GeminiThinking::Dynamic => Some(GeminiGcThinkingConfig {
+            include_thoughts: true,
+            thinking_level: None,
+            thinking_budget: None,
+        }),
+        GeminiThinking::Level(level) => Some(GeminiGcThinkingConfig {
+            include_thoughts: true,
+            thinking_level: Some(level.to_ascii_uppercase()),
+            thinking_budget: None,
+        }),
+        GeminiThinking::Budget(budget) => Some(GeminiGcThinkingConfig {
+            include_thoughts: true,
+            thinking_level: None,
+            thinking_budget: Some(budget),
+        }),
+    };
+    let image_config = options
+        .media_out
+        .contains(Modality::Image)
+        .then(|| {
+            options
+                .media_pick
+                .image_wire_fields(PickWire::GeminiContentImage)
+        })
+        .flatten();
+    let gen_cfg = GeminiGcGenConfig {
+        temperature: gen_params.temperature_milli.map(MilliNumber),
+        max_output_tokens: gen_params.max_output_tokens,
+        top_p: gen_params.top_p_milli.map(MilliNumber),
+        thinking_config,
+        image_config,
+    };
+    let has_gen_cfg = gen_cfg.temperature.is_some()
+        || gen_cfg.max_output_tokens.is_some()
+        || gen_cfg.top_p.is_some()
+        || gen_cfg.thinking_config.is_some()
+        || gen_cfg.image_config.is_some();
+    let body = GeminiGenerateContentBody {
+        cached_content,
+        tools,
+        system_instruction,
+        contents,
+        service_tier: service_tier_wire(options.service_tier, "standard"),
+        generation_config: has_gen_cfg.then_some(gen_cfg),
+    };
+    encode_typed_body(&body, needs_dom_finalization(options))
 }
