@@ -313,15 +313,21 @@ Widget buildPassageSpeakButton(
   valueListenable: listenable ?? _nullSpeakingNode,
   builder: (context, id, _) {
     final s = listenable != null ? id == nodeId : isSpeaking;
-    return BistreIconButton(
-      icon: s ? BistreUiIcon.stop : BistreUiIcon.volume,
-      size: 14,
-      dimension: 28,
-      active: s,
-      color: s ? BistreTheme.of(context).accentWax : null,
-      semanticsLabel: BistreLocalizations.of(context)
-          .t(s ? L10nKey.chatActionStop : L10nKey.chatActionListen),
-      onPressed: onSpeak,
+    final theme = BistreTheme.of(context);
+    final activeColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.accentBrass;
+    return AdaptiveTapTarget(
+      child: BistreIconButton(
+        icon: s ? BistreUiIcon.stop : BistreUiIcon.volume,
+        size: 14,
+        dimension: 28,
+        active: s,
+        color: s ? activeColor : null,
+        semanticsLabel: BistreLocalizations.of(context)
+            .t(s ? L10nKey.chatActionStop : L10nKey.chatActionListen),
+        onPressed: onSpeak,
+      ),
     );
   },
 );
