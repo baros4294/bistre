@@ -30,11 +30,13 @@ const WRITE_SCHEMA_JSON: [&str; 1] = [
     r#"{"name":"shell","description":"Run a shell command in the workspace. Pass `timeout_secs` (1-3600) to wait synchronously, or `background: true` for async wakeup.","parameters":{"type":"object","properties":{"command":{"type":"string"},"timeout_secs":{"type":"integer"},"background":{"type":"boolean"},"is_daemon":{"type":"boolean"}},"required":["command"]}}"#,
 ];
 
+#[cfg(feature = "desktop-host")]
 const TASK_CONTROL_SCHEMA_JSON: &str = r#"{"name":"task_control","description":"List, inspect, send stdin to, or kill background shell tasks in this chat.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","status","send_input","kill"]},"task_id":{"type":"string"},"input":{"type":"string"}},"required":["action"]}}"#;
 
 static READONLY_BUILTIN_SCHEMAS: LazyLock<Vec<Value>> =
     LazyLock::new(|| build_builtin_schemas(false));
 static WRITE_BUILTIN_SCHEMAS: LazyLock<Vec<Value>> = LazyLock::new(|| build_builtin_schemas(true));
+#[cfg(feature = "desktop-host")]
 static TASK_CONTROL_SCHEMA: LazyLock<Value> =
     LazyLock::new(|| parse_schema(TASK_CONTROL_SCHEMA_JSON));
 
@@ -67,6 +69,7 @@ pub(crate) fn builtin_tool_schemas(include_write_tools: bool) -> Vec<Value> {
 }
 
 /// Conditional `task_control` schema offered only when the chat has background tasks.
+#[cfg(feature = "desktop-host")]
 pub(crate) fn task_control_schema() -> Value {
     TASK_CONTROL_SCHEMA.clone()
 }

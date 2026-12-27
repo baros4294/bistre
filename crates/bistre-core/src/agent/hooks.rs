@@ -1,10 +1,12 @@
 //! Local workspace lifecycle hooks (`PreToolUse`, `PostToolUse`, `RunFinished`, `RunFailed`)
 //! loaded from `.bistre/hooks.json` with strict timeout and environment secret stripping.
 
+#[cfg(feature = "desktop-host")]
 use std::path::Path;
 #[cfg(feature = "desktop-host")]
 use std::time::Duration;
 
+#[cfg(feature = "desktop-host")]
 use bistre_protocol::BistreResult;
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +39,7 @@ const fn default_hook_timeout_secs() -> u64 {
 }
 
 /// Execution outcome of a single workspace lifecycle hook.
+#[cfg(feature = "desktop-host")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HookExecutionResult {
     pub event: HookEventKind,
@@ -47,6 +50,7 @@ pub struct HookExecutionResult {
 }
 
 /// The hooks file of a workspace with its content digest.
+#[cfg(feature = "desktop-host")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceHooks {
     pub hooks: Vec<WorkspaceHookConfig>,
@@ -64,11 +68,13 @@ pub struct WorkspaceHooksStatus {
 }
 
 /// Largest hooks file read (64 KiB).
+#[cfg(feature = "desktop-host")]
 const MAX_HOOKS_FILE_BYTES: u64 = 64 * 1024;
 
 /// Reads `.bistre/hooks.json` from `workspace_root`. A missing file means no hooks (`None`);
 /// an unreadable, oversized, or malformed one is an error, so a broken config never silently
 /// disables hooks.
+#[cfg(feature = "desktop-host")]
 pub fn load_workspace_hooks(workspace_root: &Path) -> BistreResult<Option<WorkspaceHooks>> {
     let read_err = || crate::tool_spill::err_invalid("hooks_json_read");
     let (file, _) = match bistre_crypto::fs_confinement::open_confined(
@@ -94,6 +100,7 @@ pub fn load_workspace_hooks(workspace_root: &Path) -> BistreResult<Option<Worksp
 
 /// Reads `.bistre/hooks.json` from `workspace_root` on Tokio's blocking pool so disk I/O,
 /// JSON parsing, and `blake3` hashing never stall async worker threads.
+#[cfg(feature = "desktop-host")]
 pub async fn load_workspace_hooks_async(
     workspace_root: &Path,
 ) -> BistreResult<Option<WorkspaceHooks>> {
@@ -102,6 +109,7 @@ pub async fn load_workspace_hooks_async(
 }
 
 /// `kv_meta` key holding the approved hooks digest for one workspace root.
+#[cfg(feature = "desktop-host")]
 pub fn hooks_approval_key(workspace_root: &Path) -> String {
     let root = workspace_root.to_string_lossy();
     format!(
@@ -111,6 +119,7 @@ pub fn hooks_approval_key(workspace_root: &Path) -> String {
 }
 
 /// What running the hooks of one event did.
+#[cfg(feature = "desktop-host")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HookRun {
     /// No hook matches this event and tool.
@@ -123,6 +132,7 @@ pub enum HookRun {
 
 /// Runs the hooks matching `event`/`tool_name` with `kill_on_drop(true)` and stripped
 /// provider keys, but only when `approved_digest` equals the current file's digest.
+#[cfg(feature = "desktop-host")]
 pub async fn run_lifecycle_hooks(
     workspace_root: &Path,
     event: HookEventKind,
@@ -150,52 +160,44 @@ pub async fn run_lifecycle_hooks(
     if approved_digest != Some(file.digest.as_str()) {
         return Ok(HookRun::NotApproved);
     }
-    #[cfg(not(feature = "desktop-host"))]
-    {
-        drop(matching);
-        std::future::ready(Err(crate::tool_spill::err_invalid("desktop_host_required"))).await
-    }
-    #[cfg(feature = "desktop-host")]
-    {
-        let mut results = Vec::with_capacity(matching.len());
-        for hook in matching {
-            let timeout = Duration::from_secs(hook.timeout_secs.clamp(1, 60));
-            let shell = preferred_shell();
-            let mut cmd = shell_command(shell, &hook.command, workspace_root);
-            cmd.env("BISTRE_HOOK_EVENT", format!("{event:?}"));
-            if let Some(tn) = tool_name {
-                cmd.env("BISTRE_TOOL_NAME", tn);
-            }
-
-            let output = run_bounded(cmd, timeout).await.map_err(|err| {
-                if err.detail_code.as_deref() == Some("process_timeout") {
-                    crate::tool_spill::err_provider("hook_timeout")
-                } else {
-                    crate::tool_spill::err_internal("hook_spawn")
-                }
-            })?;
-
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let raw_stderr = String::from_utf8_lossy(&output.stderr);
-            let stderr = if shell.is_powershell() {
-                decode_clixml(&raw_stderr)
-            } else {
-                raw_stderr.into_owned()
-            };
-            let combined = format!("{stdout}{stderr}").trim().to_owned();
-            results.push(HookExecutionResult {
-                event,
-                command: hook.command,
-                ok: output.status.success(),
-                exit_code: output.status.code().unwrap_or(-1),
-                output: combined,
-            });
+    let mut results = Vec::with_capacity(matching.len());
+    for hook in matching {
+        let timeout = Duration::from_secs(hook.timeout_secs.clamp(1, 60));
+        let shell = preferred_shell();
+        let mut cmd = shell_command(shell, &hook.command, workspace_root);
+        cmd.env("BISTRE_HOOK_EVENT", format!("{event:?}"));
+        if let Some(tn) = tool_name {
+            cmd.env("BISTRE_TOOL_NAME", tn);
         }
 
-        Ok(HookRun::Ran(results))
+        let output = run_bounded(cmd, timeout).await.map_err(|err| {
+            if err.detail_code.as_deref() == Some("process_timeout") {
+                crate::tool_spill::err_provider("hook_timeout")
+            } else {
+                crate::tool_spill::err_internal("hook_spawn")
+            }
+        })?;
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let raw_stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = if shell.is_powershell() {
+            decode_clixml(&raw_stderr)
+        } else {
+            raw_stderr.into_owned()
+        };
+        let combined = format!("{stdout}{stderr}").trim().to_owned();
+        results.push(HookExecutionResult {
+            event,
+            command: hook.command,
+            ok: output.status.success(),
+            exit_code: output.status.code().unwrap_or(-1),
+            output: combined,
+        });
     }
+
+    Ok(HookRun::Ran(results))
 }
-#[cfg(test)]
+#[cfg(all(test, feature = "desktop-host"))]
 mod tests {
     use super::*;
     use tempfile::tempdir;

@@ -62,7 +62,7 @@ impl FrozenPrefixState {
     pub(crate) fn build_step_tool_catalog(
         &mut self,
         storage: &StorageHandle,
-        bg_tasks: &crate::bg_tasks::BackgroundTaskManager,
+        #[cfg(feature = "desktop-host")] bg_tasks: &crate::bg_tasks::BackgroundTaskManager,
         thread_id: &str,
         model: &str,
         mode: ThreadMode,
@@ -92,6 +92,7 @@ impl FrozenPrefixState {
         let schemas_before = catalog.canonical_schemas.len();
         notices.extend(crate::agent_tools::offer_dynamic_turn_tools(
             &mut catalog,
+            #[cfg(feature = "desktop-host")]
             bg_tasks,
             thread_id,
             mode,

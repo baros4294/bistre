@@ -66,6 +66,7 @@ pub(crate) struct StreamServices {
     pub(crate) reasoning_unsupported:
         Arc<std::sync::Mutex<std::collections::HashSet<(String, String)>>>,
     pub(crate) provider_backoff: Arc<crate::provider_backoff::ProviderBackoff>,
+    #[cfg(feature = "desktop-host")]
     pub(crate) read_ledger: Arc<crate::tools::ReadLedger>,
     pub(crate) broker: Arc<crate::approval::ToolApprovalBroker>,
     pub(crate) pending_approvals: crate::agent_tools::PendingApprovalMap,
@@ -77,6 +78,7 @@ pub(crate) struct StreamServices {
     /// Host-bridge action coordinator and ephemeral screenshot buffer (`computer_use`).
     pub(crate) host_actions: Arc<crate::computer_use::HostActionBroker>,
     /// Event-driven background shell coordinator.
+    #[cfg(feature = "desktop-host")]
     pub(crate) bg_tasks: Arc<crate::bg_tasks::BackgroundTaskManager>,
     /// Bounded TTL/LRU cache for exact pre-send provider token counts.
     pub(crate) exact_token_cache: bistre_protocol::token_count_wire::ExactTokenCountCache,

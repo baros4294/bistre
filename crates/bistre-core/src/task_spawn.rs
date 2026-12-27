@@ -160,6 +160,29 @@ impl<T> ErasedJoinSet<T> {
     }
 }
 
+/// Drains `set` up to `timeout`, aborting and briefly awaiting stragglers on expiry.
+pub(crate) async fn drain_join_set(
+    set: &mut ErasedJoinSet<()>,
+    timeout: std::time::Duration,
+    label: &'static str,
+) -> bool {
+    let drain = async { while set.join_next().await.is_some() {} };
+    if tokio::time::timeout(timeout, drain).await.is_ok() {
+        return true;
+    }
+    tracing::warn!(
+        remaining = set.len(),
+        "{label} did not stop in time; aborting"
+    );
+    if tokio::time::timeout(std::time::Duration::from_millis(100), set.shutdown())
+        .await
+        .is_err()
+    {
+        tracing::debug!("aborted {label} did not yield promptly");
+    }
+    false
+}
+
 impl<T: Send + 'static> ErasedJoinSet<T> {
     /// Spawns `fut` onto the set through the centralized type-erased boundary.
     pub fn spawn<F>(&mut self, fut: F) -> tokio::task::AbortHandle

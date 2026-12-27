@@ -446,6 +446,7 @@ impl InProcessEngine {
             data_dir: self.data_dir.clone(),
             reasoning_unsupported: Arc::clone(&self.reasoning_unsupported),
             provider_backoff: Arc::clone(&self.provider_backoff),
+            #[cfg(feature = "desktop-host")]
             read_ledger: Arc::clone(&self.read_ledger),
             broker: Arc::clone(&self.broker),
             pending_approvals: Arc::clone(&self.pending_approvals),
@@ -453,6 +454,7 @@ impl InProcessEngine {
             power: Arc::clone(&self.power),
             unpriced_allowed: false,
             host_actions: Arc::clone(self.host_actions()),
+            #[cfg(feature = "desktop-host")]
             bg_tasks: Arc::clone(self.bg_tasks()),
             exact_token_cache: self.exact_token_cache.clone(),
             clock: self.replay.clock.clone(),
@@ -474,7 +476,17 @@ impl InProcessEngine {
         self.list_pinned_nodes(thread_id: String) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_pinned_nodes(&thread_id)).await;
         self.list_tree_outline(thread_id: String) -> Vec<TreeOutlineNode> => off_worker(&self.storage, move |s| s.list_tree_outline(&thread_id)).await;
         self.list_nodes_window_around(thread_id: String, anchor_node_id: String, before: u32, after: u32) -> Vec<NodeRecord> => off_worker(&self.storage, move |s| s.list_nodes_window_around(&thread_id, &anchor_node_id, before, after)).await;
-        self.get_background_task_output(task_id: String) -> Option<BackgroundTaskRecord> => { let bg_tasks = Arc::clone(self.bg_tasks()); blocking(move || bg_tasks.read_task_output(&task_id)).await };
+        self.get_background_task_output(task_id: String) -> Option<BackgroundTaskRecord> => {
+            #[cfg(feature = "desktop-host")]
+            {
+                let bg_tasks = Arc::clone(self.bg_tasks());
+                blocking(move || bg_tasks.read_task_output(&task_id)).await
+            }
+            #[cfg(not(feature = "desktop-host"))]
+            {
+                off_worker(&self.storage, move |s| s.get_background_task(&task_id)).await
+            }
+        };
         self.export_wallet_ledger(since_unix_ms: i64, format: String) -> String => off_worker(&self.storage, move |s| s.export_wallet_ledger(since_unix_ms, &format)).await;
         self.search_nodes_filtered(query: String, thread_id: Option<String>, limit: u32, filter: SearchNodesFilter) -> Vec<SearchHit> => off_worker(&self.storage, move |s| s.search_nodes_filtered(&query, thread_id.as_deref(), limit, &filter)).await;
     }

@@ -7,7 +7,9 @@ use bistre_protocol::{NodeRecord, ThreadMode, TrustPreset};
 use bistre_storage::{MemoryAccessScope, StorageHandle};
 use serde_json::Value;
 
-use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
+use crate::agent_tools::ActiveToolCatalog;
+#[cfg(feature = "desktop-host")]
+use crate::agent_tools::ToolPermission;
 
 const MAX_SAVED_MEMORY_BYTES: usize = 4 * 1024;
 
@@ -115,36 +117,41 @@ pub(crate) fn offer_turn_tools_frozen(
 )]
 pub(crate) fn offer_dynamic_turn_tools_impl(
     catalog: &mut ActiveToolCatalog,
-    bg_tasks: &crate::bg_tasks::BackgroundTaskManager,
-    thread_id: &str,
+    #[cfg(feature = "desktop-host")] bg_tasks: &crate::bg_tasks::BackgroundTaskManager,
+    #[cfg(feature = "desktop-host")] thread_id: &str,
+    #[cfg(not(feature = "desktop-host"))] _thread_id: &str,
     mode: ThreadMode,
     estimated_tokens: u64,
     ctx_window: Option<u64>,
-    task_control_offered: &mut bool,
+    #[cfg(feature = "desktop-host")] task_control_offered: &mut bool,
+    #[cfg(not(feature = "desktop-host"))] _task_control_offered: &mut bool,
     prune_offered: &mut bool,
 ) -> Vec<String> {
     let mut notices = Vec::new();
     if catalog.trust_preset == TrustPreset::Off {
         return notices;
     }
-    let want_tc = (*task_control_offered || bg_tasks.has_any_tasks(thread_id))
-        && !catalog.read_only
-        && catalog.permissions.get("task_control") != Some(&ToolPermission::Off);
-    if want_tc {
-        let has_tc = catalog
-            .canonical_schemas
-            .iter()
-            .any(|s| s.get("name").and_then(Value::as_str) == Some("task_control"));
-        if !has_tc {
-            if catalog.manifest_frozen {
-                notices.push("[Tool note] Background tasks are active; `task_control` is relevant (manifest frozen for cache stability).".to_owned());
-            } else {
-                catalog
-                    .canonical_schemas
-                    .push(crate::tools::task_control_schema());
+    #[cfg(feature = "desktop-host")]
+    {
+        let want_tc = (*task_control_offered || bg_tasks.has_any_tasks(thread_id))
+            && !catalog.read_only
+            && catalog.permissions.get("task_control") != Some(&ToolPermission::Off);
+        if want_tc {
+            let has_tc = catalog
+                .canonical_schemas
+                .iter()
+                .any(|s| s.get("name").and_then(Value::as_str) == Some("task_control"));
+            if !has_tc {
+                if catalog.manifest_frozen {
+                    notices.push("[Tool note] Background tasks are active; `task_control` is relevant (manifest frozen for cache stability).".to_owned());
+                } else {
+                    catalog
+                        .canonical_schemas
+                        .push(crate::tools::task_control_schema());
+                }
             }
+            *task_control_offered = true;
         }
-        *task_control_offered = true;
     }
     let frozen = catalog.manifest_frozen;
     let mut probe;

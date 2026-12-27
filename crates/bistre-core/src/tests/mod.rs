@@ -3,6 +3,7 @@ mod agent_memory_scope_tests;
 mod attachment_send_tests;
 mod core_tests;
 mod daemon_ipc_tests;
+mod desktop_host_gating_tests;
 pub(crate) mod egress_tests;
 mod engine;
 mod gemini_signature_tests;

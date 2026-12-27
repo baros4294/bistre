@@ -1,39 +1,28 @@
 //! Checkpoint-verified speculative edits: pre-edit BLAKE3 snapshots, confined multi-file apply,
 //! explicit verification command execution, and automatic rollback with checkpoint pruning.
 
-#[cfg(feature = "desktop-host")]
 mod apply;
-#[cfg(feature = "desktop-host")]
 mod rollback;
-#[cfg(feature = "desktop-host")]
 mod session;
-#[cfg(feature = "desktop-host")]
 mod verify;
 
-#[cfg(feature = "desktop-host")]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-#[cfg(feature = "desktop-host")]
 use std::time::Instant;
 
-use bistre_protocol::BistreResult;
-#[cfg(feature = "desktop-host")]
-use bistre_protocol::{SpeculativeEditRequest, validate_speculative_request};
+use bistre_protocol::{BistreResult, SpeculativeEditRequest, validate_speculative_request};
 use bistre_storage::StorageHandle;
 use serde_json::Value;
 
 use crate::mcp::mcp_cancel::CancellationToken;
-use crate::tool_spill::err_invalid;
-#[cfg(feature = "desktop-host")]
-use crate::tool_spill::{err_not_found, err_tier};
-use crate::tools::secret_paths::{is_forbidden_secret_path, shell_command_targets_secret_path};
-#[cfg(feature = "desktop-host")]
-use crate::tools::secret_paths::{normalize_rel_display, verify_no_reparse_ancestors};
+use crate::tool_spill::{err_invalid, err_not_found, err_tier};
+use crate::tools::secret_paths::{
+    is_forbidden_secret_path, normalize_rel_display, shell_command_targets_secret_path,
+    verify_no_reparse_ancestors,
+};
 use crate::tools::{ReadLedger, ToolExecutionOutput};
 
 /// Canonical JSON schema for the `speculative_edit` built-in tool.
-#[cfg(feature = "desktop-host")]
 pub(crate) fn speculative_edit_schema() -> Value {
     crate::tools::dispatch::parse_schema(
         r#"{"name":"speculative_edit","description":"Apply multi-file edits with pre-edit checkpoints, run explicit verify commands, and auto-rollback on failure.","parameters":{"type":"object","properties":{"operations":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["edit","write","delete"]},"path":{"type":"string"},"target":{"type":"string"},"replacement":{"type":"string"},"replace_all":{"type":"boolean"},"content":{"type":"string"}},"required":["op","path"]}},"verify":{"type":"array","items":{"type":"object","properties":{"command":{"type":"string"},"label":{"type":"string"},"timeout_secs":{"type":"integer"}},"required":["command"]}}},"required":["operations","verify"]}}"#,
@@ -73,19 +62,6 @@ pub(crate) fn has_forbidden_speculative_args(args: &Value) -> bool {
 /// 3. Runs each explicit verification command against the speculative workspace.
 /// 4. Commits on pass, or automatically rolls back disk + prunes speculative checkpoints on error,
 ///    verification failure, or cancellation.
-#[cfg(not(feature = "desktop-host"))]
-pub(crate) async fn run_speculative_edit(
-    _storage: &Arc<StorageHandle>,
-    _read_ledger: &Arc<ReadLedger>,
-    _roots: &[PathBuf],
-    _ids: (&str, Option<&str>, Option<&str>),
-    _args: &Value,
-    _cancel: &CancellationToken,
-) -> BistreResult<ToolExecutionOutput> {
-    std::future::ready(Err(err_invalid("desktop_host_required"))).await
-}
-
-#[cfg(feature = "desktop-host")]
 enum StageOutcome {
     ReadyToVerify {
         primary: PathBuf,
@@ -94,7 +70,6 @@ enum StageOutcome {
     RolledBack(ToolExecutionOutput),
 }
 
-#[cfg(feature = "desktop-host")]
 pub(crate) async fn run_speculative_edit(
     storage: &Arc<StorageHandle>,
     read_ledger: &Arc<ReadLedger>,
@@ -153,7 +128,6 @@ pub(crate) async fn run_speculative_edit(
     }
 }
 
-#[cfg(feature = "desktop-host")]
 async fn stage_and_apply_blocking(
     storage: Arc<StorageHandle>,
     read_ledger: Arc<ReadLedger>,
@@ -184,7 +158,6 @@ async fn stage_and_apply_blocking(
     .await
 }
 
-#[cfg(feature = "desktop-host")]
 fn preflight_confinement<'a>(
     roots: &'a [PathBuf],
     req: &SpeculativeEditRequest,
@@ -211,7 +184,6 @@ fn preflight_confinement<'a>(
     Ok((primary, resolved))
 }
 
-#[cfg(feature = "desktop-host")]
 fn resolve_confined_path(roots: &[PathBuf], raw: &str) -> BistreResult<(PathBuf, String)> {
     let (root, rel) = crate::agent_context::resolve_workspace_path(roots, raw)
         .ok_or_else(|| err_not_found("no_workspace"))?;
