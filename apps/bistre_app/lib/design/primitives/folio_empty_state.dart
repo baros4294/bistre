@@ -1,0 +1,178 @@
+import 'package:flutter/widgets.dart';
+
+import '../theme/bistre_theme.dart';
+import 'bistre_icons.dart';
+import 'bistre_live_status.dart';
+import 'engraved_button.dart';
+import 'ink_text.dart';
+import 'ink_text_style.dart';
+
+/// Visual density for [FolioEmptyState].
+enum FolioEmptyStateDensity {
+  /// Full pane or modal empty state (sidebar, global search, command palette, pinned modal).
+  editorial,
+
+  /// Inline section or popover empty state (Studio Workbench sections, dropdowns, model picker).
+  compact,
+}
+
+/// Architectural hairline-anchored empty state shared across Bistre surfaces.
+///
+/// Communicates empty or zero-match states with a directional start-edge rubric hairline,
+/// an unboxed `.vec` glyph, concise copy, and an optional direct recovery action.
+class FolioEmptyState extends StatelessWidget {
+  const FolioEmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.cue,
+    this.actionLabel,
+    this.onAction,
+    this.actionKey,
+    this.density = FolioEmptyStateDensity.editorial,
+    this.emphasizeRail = false,
+    this.padding,
+    this.announce = false,
+    this.announceDebounce = BistreLiveStatus.defaultDebounce,
+  });
+
+  const FolioEmptyState.compact({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.cue,
+    this.actionLabel,
+    this.onAction,
+    this.actionKey,
+    this.emphasizeRail = false,
+    this.padding,
+    this.announce = false,
+    this.announceDebounce = BistreLiveStatus.defaultDebounce,
+  }) : density = FolioEmptyStateDensity.compact;
+
+  final BistreUiIcon icon;
+  final String title;
+  final String? cue;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final Key? actionKey;
+  final FolioEmptyStateDensity density;
+  final bool emphasizeRail;
+  final EdgeInsetsGeometry? padding;
+  final bool announce;
+  final Duration announceDebounce;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final isCompact = density == FolioEmptyStateDensity.compact;
+    final hasCue = cue != null && cue!.trim().isNotEmpty;
+    final hasAction =
+        actionLabel != null &&
+        actionLabel!.trim().isNotEmpty &&
+        onAction != null;
+    final railColor = theme.reducedEffects
+        ? theme.borderControl
+        : emphasizeRail || hasAction
+        ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.52 : 0.44)
+        : theme.borderHairline;
+    final iconColor = emphasizeRail || hasAction
+        ? theme.accentBrass
+        : theme.inkSecondary;
+
+    final body = DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(
+          start: BorderSide(color: railColor, width: isCompact ? 1.5 : 2.0),
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsetsDirectional.only(
+          start: isCompact ? 10 : BistreSpacing.s12,
+          top: isCompact ? 2 : 3,
+          bottom: isCompact ? 2 : 3,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: isCompact ? 6 : BistreSpacing.s8,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: BistreSpacing.s8,
+              children: [
+                Padding(
+                  padding: EdgeInsetsDirectional.only(top: isCompact ? 2 : 3),
+                  child: icon.glyph(isCompact ? 13 : 15, iconColor),
+                ),
+                Expanded(
+                  child: InkText(
+                    title,
+                    role: isCompact
+                        ? InkTextRole.bodyCompact
+                        : InkTextRole.labelStrong,
+                    color: isCompact ? theme.inkSecondary : theme.inkPrimary,
+                  ),
+                ),
+              ],
+            ),
+            if (hasCue)
+              Padding(
+                padding: EdgeInsetsDirectional.only(start: isCompact ? 21 : 23),
+                child: InkText.caption(cue!, color: theme.inkMuted),
+              ),
+            if (hasAction)
+              Padding(
+                padding: EdgeInsetsDirectional.only(
+                  start: isCompact ? 21 : 23,
+                  top: 2,
+                ),
+                child: EngravedButton(
+                  key: actionKey,
+                  label: actionLabel!,
+                  compact: true,
+                  tonal: !isCompact,
+                  onPressed: onAction,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    final effectivePadding =
+        padding ??
+        (isCompact
+            ? const EdgeInsetsDirectional.symmetric(vertical: 6)
+            : const EdgeInsetsDirectional.symmetric(
+                horizontal: BistreSpacing.s16,
+                vertical: 20,
+              ));
+    final framed = Padding(
+      padding: effectivePadding,
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        heightFactor: 1,
+        child: body,
+      ),
+    );
+    final content = !announce
+        ? framed
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              BistreLiveStatus.announcer(
+                announcement: hasCue ? '$title. ${cue!.trim()}' : title,
+                debounce: announceDebounce,
+              ),
+              framed,
+            ],
+          );
+    return LayoutBuilder(
+      builder: (_, constraints) => constraints.hasBoundedHeight
+          ? SingleChildScrollView(child: content)
+          : content,
+    );
+  }
+}

@@ -36,14 +36,15 @@ def _valid_stream() -> dict[str, object]:
     return {
         "codec_type": "video",
         "codec_name": "h264",
-        "profile": "High 4:4:4 Predictive",
-        "pix_fmt": "yuv444p",
+        "profile": "High",
+        "level": 42,
+        "pix_fmt": "yuv420p",
         "avg_frame_rate": "60/1",
         "r_frame_rate": "60/1",
         "color_space": "bt709",
         "color_primaries": "bt709",
         "color_transfer": "bt709",
-        "color_range": "pc",
+        "color_range": "tv",
         "nb_frames": "12",
     }
 
@@ -65,10 +66,11 @@ def _write_synthetic_png(path: Path, *, blank: bool, width: int = 32, height: in
 
 
 class CommandConstructionTests(unittest.TestCase):
-    def test_build_encode_command_modern_fps_mode_and_lossless_full_range_flags(self) -> None:
+    def test_build_encode_command_modern_fps_mode_and_required_flags(self) -> None:
         cmd = mod.build_encode_command(
             Path("/tmp/frames"),
             Path("/tmp/out.mp4"),
+            crf=14,
             supports_fps_mode=True,
             start_number=1,
             ffmpeg_bin="/usr/bin/ffmpeg",
@@ -77,41 +79,43 @@ class CommandConstructionTests(unittest.TestCase):
         self.assertIn("-fps_mode", cmd)
         self.assertEqual(cmd[cmd.index("-fps_mode") + 1], "cfr")
         self.assertNotIn("-vsync", cmd)
-        self.assertNotIn("-level", cmd)
-        self.assertNotIn("-maxrate", cmd)
-        self.assertNotIn("-bufsize", cmd)
         expected_pairs = [
             ("-framerate", "60"),
             ("-start_number", "1"),
             ("-i", str(Path("/tmp/frames") / "frame_%04d.png")),
+            ("-vf", "scale=in_color_matrix=auto:out_color_matrix=bt709"),
             ("-c:v", "libx264"),
-            ("-profile:v", "high444"),
-            ("-pix_fmt", "yuv444p"),
-            ("-vf", "scale=in_range=full:out_color_matrix=bt709:out_range=full"),
+            ("-profile:v", "high"),
+            ("-level", "4.2"),
+            ("-pix_fmt", "yuv420p"),
             ("-colorspace", "bt709"),
             ("-color_primaries", "bt709"),
             ("-color_trc", "bt709"),
-            ("-color_range", "pc"),
+            ("-color_range", "tv"),
             ("-r", "60"),
             ("-preset", "slow"),
-            ("-crf", "0"),
+            ("-crf", "14"),
+            ("-maxrate", "20M"),
+            ("-bufsize", "40M"),
             ("-movflags", "+faststart"),
         ]
         for flag, value in expected_pairs:
             idx = cmd.index(flag)
             self.assertEqual(cmd[idx + 1], value, f"mismatch for {flag}")
+        self.assertIn("-an", cmd)
         self.assertEqual(cmd[-1], str(Path("/tmp/out.mp4")))
 
     def test_build_encode_command_legacy_vsync_fallback(self) -> None:
         cmd = mod.build_encode_command(
             Path("/tmp/frames"),
             Path("/tmp/out.mp4"),
+            crf=15,
             supports_fps_mode=False,
         )
         self.assertIn("-vsync", cmd)
         self.assertEqual(cmd[cmd.index("-vsync") + 1], "cfr")
         self.assertNotIn("-fps_mode", cmd)
-        self.assertEqual(cmd[cmd.index("-crf") + 1], "0")
+        self.assertEqual(cmd[cmd.index("-crf") + 1], "15")
 
     def test_detect_fps_mode_support_parses_ffmpeg_help(self) -> None:
         modern = subprocess.CompletedProcess(
@@ -139,7 +143,7 @@ class FrameDiscoveryAndSizeCapTests(unittest.TestCase):
                 mod.discover_frame_sequence(root)
             self.assertIn("Non-contiguous", str(ctx.exception))
 
-    def test_encode_mp4_uses_lossless_crf_0_and_enforces_size_cap(self) -> None:
+    def test_encode_mp4_retries_at_crf_15_when_crf_14_exceeds_cap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             frames = root / "frames"
@@ -151,17 +155,19 @@ class FrameDiscoveryAndSizeCapTests(unittest.TestCase):
             def fake_run(cmd: list[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[str]:
                 if "-h" in cmd:
                     return subprocess.CompletedProcess(cmd, 0, stdout="  -fps_mode cfr\n", stderr="")
-                seen_crfs.append(cmd[cmd.index("-crf") + 1])
-                out_mp4.write_bytes(b"\x00" * 512)
+                crf = cmd[cmd.index("-crf") + 1]
+                seen_crfs.append(crf)
+                payload_size = 2048 if crf == "14" else 512
+                out_mp4.write_bytes(b"\x00" * payload_size)
                 return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
             with mock.patch.object(mod, "_run_tool", side_effect=fake_run):
                 final_crf, size_bytes = mod.encode_mp4(frames, out_mp4, max_bytes=1024)
-            self.assertEqual(seen_crfs, ["0"])
-            self.assertEqual(final_crf, 0)
+            self.assertEqual(seen_crfs, ["14", "15"])
+            self.assertEqual(final_crf, 15)
             self.assertEqual(size_bytes, 512)
 
-    def test_encode_mp4_fails_hard_when_lossless_exceeds_cap(self) -> None:
+    def test_encode_mp4_fails_hard_when_fallback_still_exceeds_cap(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             frames = root / "frames"
@@ -178,8 +184,34 @@ class FrameDiscoveryAndSizeCapTests(unittest.TestCase):
             with mock.patch.object(mod, "_run_tool", side_effect=fake_run):
                 with self.assertRaises(mod.DemoMp4Error) as ctx:
                     mod.encode_mp4(frames, out_mp4, max_bytes=1024)
-            self.assertIn("CRF 0", str(ctx.exception))
+            self.assertIn("CRF 15", str(ctx.exception))
             self.assertIn("exceeding cap", str(ctx.exception))
+
+    def test_encode_mp4_steps_crf_by_one_until_under_cap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            frames = root / "frames"
+            frames.mkdir()
+            (frames / "frame_0000.png").write_bytes(b"png")
+            out_mp4 = root / "walkthrough.mp4"
+            seen_crfs: list[str] = []
+
+            def fake_run(cmd: list[str], *, binary_stdout: bool = False) -> subprocess.CompletedProcess[str]:
+                if "-h" in cmd:
+                    return subprocess.CompletedProcess(cmd, 0, stdout="  -fps_mode cfr\n", stderr="")
+                crf = cmd[cmd.index("-crf") + 1]
+                seen_crfs.append(crf)
+                payload_size = 2048 if int(crf) < 16 else 768
+                out_mp4.write_bytes(b"\x00" * payload_size)
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            with mock.patch.object(mod, "_run_tool", side_effect=fake_run):
+                final_crf, size_bytes = mod.encode_mp4(
+                    frames, out_mp4, max_bytes=1024, start_crf=14, max_crf=18
+                )
+            self.assertEqual(seen_crfs, ["14", "15", "16"])
+            self.assertEqual(final_crf, 16)
+            self.assertEqual(size_bytes, 768)
 
 
 class Mp4AtomAndFaststartTests(unittest.TestCase):
@@ -236,25 +268,21 @@ class Mp4AtomAndFaststartTests(unittest.TestCase):
 
 class FfprobeAndKeyframeAuditTests(unittest.TestCase):
     def test_validate_ffprobe_metadata_passes_valid_stream(self) -> None:
-        for pix_fmt in ("yuv444p", "yuvj444p"):
-            stream = _valid_stream()
-            stream["pix_fmt"] = pix_fmt
-            violations = mod.validate_ffprobe_metadata(stream, size_bytes=1024 * 1024)
-            self.assertEqual(violations, [], f"unexpected violations for {pix_fmt}")
+        violations = mod.validate_ffprobe_metadata(_valid_stream(), size_bytes=1024 * 1024)
+        self.assertEqual(violations, [])
 
     def test_validate_ffprobe_metadata_flags_each_contract_violation(self) -> None:
         bad_cases = [
             ("codec_name", "hevc"),
-            ("profile", "High"),
             ("profile", "Main"),
-            ("pix_fmt", "yuv420p"),
-            ("pix_fmt", "yuvj420p"),
+            ("level", 41),
+            ("pix_fmt", "yuv444p"),
             ("avg_frame_rate", "30/1"),
             ("r_frame_rate", "120/1"),
             ("color_space", "unknown"),
             ("color_primaries", "bt470bg"),
             ("color_transfer", "iec61966-2-1"),
-            ("color_range", "tv"),
+            ("color_range", "pc"),
         ]
         for field, bad_value in bad_cases:
             stream = _valid_stream()
@@ -270,7 +298,8 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
         )
         self.assertTrue(any("exceeds cap" in v for v in over_cap))
 
-    def test_validate_ffprobe_metadata_enforces_resolution_presets(self) -> None:
+    def test_validate_ffprobe_metadata_enforces_desktop_and_mobile_resolution_guards(self) -> None:
+        # Exact desktop 1920x1080 and exact mobile presets
         for preset_name, (width, height) in (
             ("desktop-1080p", (1920, 1080)),
             ("mobile-1080x2340", (1080, 2340)),
@@ -289,15 +318,45 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
                 f"preset {preset_name} should pass for {width}x{height}",
             )
 
-        mobile = _valid_stream()
-        mobile["width"] = 1080
-        mobile["height"] = 2340
+        # Desktop preset rejects non-1920x1080
+        wrong_desktop = _valid_stream()
+        wrong_desktop["width"] = 1280
+        wrong_desktop["height"] = 720
         mismatch = mod.validate_ffprobe_metadata(
-            mobile,
+            wrong_desktop,
             size_bytes=1024,
-            expected_resolution=mod.RESOLUTION_PRESETS["desktop-1080p"],
+            expected_resolution=mod.DESKTOP_PRESET.expected_resolution,
         )
-        self.assertTrue(any("resolution=1080x2340 (expected 1920x1080)" in v for v in mismatch))
+        self.assertTrue(any("resolution=1280x720 (expected 1920x1080)" in v for v in mismatch))
+
+        # Mobile min_resolution (>= 1080x1920) passes 1080x2340 and 1080x1920
+        for valid_w, valid_h in ((1080, 2340), (1080, 1920)):
+            stream = _valid_stream()
+            stream["width"] = valid_w
+            stream["height"] = valid_h
+            self.assertEqual(
+                mod.validate_ffprobe_metadata(
+                    stream,
+                    size_bytes=1024,
+                    min_resolution=mod.MOBILE_PRESET.min_resolution,
+                ),
+                [],
+            )
+
+        # Mobile min_resolution rejects sub-Full-HD captures (780x1688, 720x1560, 390x844)
+        for bad_w, bad_h in ((780, 1688), (720, 1560), (390, 844), (1080, 1919)):
+            stream = _valid_stream()
+            stream["width"] = bad_w
+            stream["height"] = bad_h
+            violations = mod.validate_ffprobe_metadata(
+                stream,
+                size_bytes=1024,
+                min_resolution=mod.MOBILE_PRESET.min_resolution,
+            )
+            self.assertTrue(
+                any(f"resolution={bad_w}x{bad_h} (expected >= 1080x1920)" in v for v in violations),
+                f"expected mobile min-resolution violation for {bad_w}x{bad_h}, got {violations}",
+            )
 
     def test_audit_only_cli_passes_with_mocked_ffprobe(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -313,7 +372,18 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
             payload = json.dumps({"streams": [stream], "format": {"duration": "0.2"}})
             proc = subprocess.CompletedProcess(["ffprobe"], 0, stdout=payload, stderr="")
             with mock.patch.object(mod, "_run_tool", return_value=proc):
-                rc = mod.main(["--audit-only", str(mp4), "--preset", "mobile-1080x2340"])
+                rc = mod.main(
+                    [
+                        "--audit-only",
+                        str(mp4),
+                        "--preset",
+                        "mobile-1080x2340",
+                        "--min-width",
+                        "1080",
+                        "--min-height",
+                        "1920",
+                    ]
+                )
             self.assertEqual(rc, 0)
             with mock.patch.object(mod, "_run_tool", return_value=proc):
                 rc_bad = mod.main(["--audit-only", str(mp4), "--preset", "desktop-1080p"])
@@ -354,40 +424,6 @@ class FfprobeAndKeyframeAuditTests(unittest.TestCase):
                     )
             self.assertIn("blank keyframe", str(ctx.exception))
             self.assertIn("keyframe_mid.png", str(ctx.exception))
-
-    def test_extract_and_audit_keyframes_fails_closed_on_color_washout(self) -> None:
-        if mod.Image is None:
-            self.skipTest("Pillow is required for color fidelity fixture")
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            frames = root / "frames"
-            frames.mkdir()
-            for idx in range(6):
-                _write_synthetic_png(frames / f"frame_{idx:04d}.png", blank=False)
-            mp4 = root / "demo.mp4"
-            mp4.write_bytes(b"mp4")
-            kf_dir = root / "keyframes"
-
-            def fake_washed_out_extract(
-                cmd: list[str], *, binary_stdout: bool = False
-            ) -> subprocess.CompletedProcess[str]:
-                out_path = Path(cmd[-1])
-                img = mod.Image.open(frames / "frame_0000.png").convert("RGB")
-                # Simulate limited-range TV washout (+18 lift on darks, -18 clamp on highlights).
-                washed = img.point(lambda p: max(16, min(235, int(16 + p * 219 / 255))))
-                washed.save(out_path, format="PNG")
-                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-
-            with mock.patch.object(mod, "_run_tool", side_effect=fake_washed_out_extract):
-                with self.assertRaises(mod.DemoMp4Error) as ctx:
-                    mod.extract_and_audit_keyframes(
-                        mp4,
-                        kf_dir,
-                        total_frames=6,
-                        source_frames_dir=frames,
-                        supports_fps_mode=True,
-                    )
-            self.assertIn("color fidelity check failed", str(ctx.exception))
 
     def test_rgb24_stddev_fallback_and_duration_frame_count_estimation(self) -> None:
         blank_raw = bytes([200, 190, 180] * 16)
@@ -430,6 +466,37 @@ class EndToEndFfmpegTests(unittest.TestCase):
             self.assertTrue(out_mp4.is_file())
             for label in ("start", "mid", "settled"):
                 self.assertTrue((keyframes / f"keyframe_{label}.png").is_file())
+
+    def test_end_to_end_audit_rejects_blank_frame_and_loop_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            frames = root / "frames"
+            frames.mkdir()
+            for idx in range(6):
+                _write_synthetic_png(
+                    frames / f"frame_{idx:04d}.png", blank=(idx == 3), width=64, height=64
+                )
+            out_mp4 = root / "with_blank.mp4"
+            mod.encode_mp4(frames, out_mp4)
+            with self.assertRaises(mod.DemoMp4Error) as ctx:
+                mod.audit_mp4(out_mp4, verify_frames=True, check_loop_wrap=True)
+            self.assertIn("blank frame", str(ctx.exception))
+
+            frames2 = root / "frames_mismatch"
+            frames2.mkdir()
+            for idx in range(6):
+                img = mod.Image.new("RGB", (64, 64), (20, 20, 20) if idx < 5 else (235, 235, 235))
+                pixels = img.load()
+                assert pixels is not None
+                for y in range(0, 64, 4):
+                    for x in range(0, 64, 4):
+                        pixels[x, y] = (200, 120, 60) if idx < 5 else (40, 30, 20)
+                img.save(frames2 / f"frame_{idx:04d}.png", format="PNG")
+            out_mp4_2 = root / "mismatch.mp4"
+            mod.encode_mp4(frames2, out_mp4_2)
+            with self.assertRaises(mod.DemoMp4Error) as ctx2:
+                mod.audit_mp4(out_mp4_2, verify_frames=True, check_loop_wrap=True)
+            self.assertIn("loop_wrap_diff_mean", str(ctx2.exception))
 
 
 if __name__ == "__main__":

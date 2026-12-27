@@ -658,6 +658,17 @@ void FlutterWindow::HandleDesktopHostCall(
     return;
   }
 
+  if (method == "isSystemQuiet") {
+    QUERY_USER_NOTIFICATION_STATE state = QUNS_ACCEPTS_NOTIFICATIONS;
+    const bool quiet = SUCCEEDED(SHQueryUserNotificationState(&state)) &&
+                       (state == QUNS_BUSY ||
+                        state == QUNS_RUNNING_D3D_FULL_SCREEN ||
+                        state == QUNS_PRESENTATION_MODE ||
+                        state == QUNS_QUIET_TIME);
+    result->Success(flutter::EncodableValue(quiet));
+    return;
+  }
+
   if (method == "showNotification" && args != nullptr) {
     const bool critical = GetStringArg(*args, "urgency") == "critical";
     last_notification_thread_id_ = GetStringArg(*args, "threadId");

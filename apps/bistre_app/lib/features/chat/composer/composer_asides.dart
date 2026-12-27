@@ -305,22 +305,31 @@ class _SideAnswerCard extends StatelessWidget {
       const SizedBox(height: BistreSpacing.s8),
       if (compact) liveAnswer else liveAnswer.flexible,
     ]);
-    return bistrePanel(
-      theme.bgElevated,
-      radius: BistreRadius.card,
-      border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
-      padding: BistreSpacing.steb(
-        BistreSpacing.s12,
-        compact ? 4 : 8,
-        6,
-        compact ? 4 : 10,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.bgElevated,
+        border: theme.reducedEffects
+            ? Border.all(color: theme.borderControl)
+            : BorderDirectional(
+                start: BorderSide(color: theme.accentBrass, width: 2.5),
+                top: BorderSide(color: theme.borderHairline),
+                bottom: BorderSide(color: theme.borderHairline),
+              ),
       ),
-      child: compact
-          ? ScrollEdgeFade.singleChild(
-              fadeColor: theme.bgElevated,
-              child: content,
-            )
-          : content,
+      child:
+          BistreSpacing.steb(
+            BistreSpacing.s12,
+            compact ? 4 : 8,
+            6,
+            compact ? 4 : 10,
+          ).pad(
+            compact
+                ? ScrollEdgeFade.singleChild(
+                    fadeColor: theme.bgElevated,
+                    child: content,
+                  )
+                : content,
+          ),
     ).constrain(maxHeight: viewportCap);
   }
 }
@@ -357,8 +366,8 @@ Widget buildComposerAttachments(BuildContext context, FolioController ctrl) {
 }
 
 /// Editorial removable attachment chip shown above the composer text input.
-/// Pairs a tonal file-type icon medallion, middle-ellipsized filename, tabular
-/// file-size metadata, crisp 1 px hairline border, and a quiet remove control.
+/// Pairs a direct file-type glyph, middle-ellipsized filename, hairline-separated
+/// tabular size metadata, and a quiet remove control on a borderless tonal tile.
 Widget buildComposerAttachmentChip(
   BistreThemeData theme,
   BistreLocalizationController l10n,
@@ -369,9 +378,9 @@ Widget buildComposerAttachmentChip(
   final sizeText = att.sizeBytes > 0 ? l10n.fileSize(att.sizeBytes) : '';
   return bistrePanel(
     theme.bgSurface,
-    radius: BistreRadius.control,
-    border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
-    padding: BistreSpacing.steb(4, 3, 4, 3),
+    radius: BistreRadius.chip,
+    border: theme.reducedEffects ? theme.borderControl : null,
+    padding: BistreSpacing.steb(6, 3, 4, 3),
     child: bistreRow([
       TapTargetExpander(
         minSize: minTapTarget,
@@ -380,36 +389,30 @@ Widget buildComposerAttachmentChip(
           borderRadius: BistreRadius.chip,
           onPressed: () =>
               ctrl.threadTransferController.openAttachmentPreview(att),
-          child: BistreSpacing.steb(4, 2, 4, 2).pad(
+          child: BistreSpacing.steb(2, 2, 4, 2).pad(
             bistreRow([
-              bistrePanel(
-                theme.bgElevated,
-                radius: BistreRadius.tiny,
-                border: theme.reducedEffects
-                    ? theme.borderControl
-                    : theme.borderHairline,
-                padding: const EdgeInsetsDirectional.all(4),
-                child: icon.glyph(11, theme.accentBrass),
-              ),
-              bistreColumn(
-                [
-                  InkText.caption(
-                    middleEllipsis(att.name, max: 24),
-                    color: theme.inkPrimary,
-                    fontWeight: FontWeight.w500,
-                    singleLine: true,
-                  ),
-                  if (sizeText.isNotEmpty)
-                    InkText.caption(
-                      sizeText,
-                      color: theme.inkMuted,
-                      singleLine: true,
-                      tabularFigures: true,
-                    ),
-                ],
-                spacing: 0,
-                start: true,
+              icon.glyph(13, theme.accentBrass),
+              InkText.caption(
+                middleEllipsis(att.name, max: 24),
+                color: theme.inkPrimary,
+                fontWeight: FontWeight.w500,
+                singleLine: true,
               ).flexible,
+              if (sizeText.isNotEmpty) ...[
+                Container(
+                  width: 1,
+                  height: 11,
+                  color: theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.borderHairline,
+                ),
+                InkText.caption(
+                  sizeText,
+                  color: theme.inkMuted,
+                  singleLine: true,
+                  tabularFigures: true,
+                ),
+              ],
             ], spacing: 6),
           ),
         ).constrain(minWidth: 24, minHeight: 24),
