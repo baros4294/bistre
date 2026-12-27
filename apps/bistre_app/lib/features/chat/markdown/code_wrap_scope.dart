@@ -10,6 +10,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'svg_preview_painter.dart';
+import 'syntax_specimen.dart';
 
 /// Display math exactly as the model wrote it (math rendering off).
 String typedMath(String latex) => '\$\$$latex\$\$';
@@ -100,14 +101,15 @@ class CodeWrapScope extends InheritedNotifier<CodeWrapOverrides> {
       super.updateShouldNotify(oldWidget);
 }
 
-enum CodeBodyAspect { label, completed, tail, activeLine, svg }
+enum CodeBodyAspect { label, lineCount, completed, tail, activeLine, svg }
 
-/// Fine-grained `InheritedModel` isolating header label, completed chunks,
+/// Fine-grained `InheritedModel` isolating header label, line count, completed chunks,
 /// pending/closed tail lines, active typing line, and SVG preview.
 class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
   const CodeBodyScope({
     super.key,
     required this.langLabel,
+    this.lineCount = 1,
     required this.completedVersion,
     required this.resetVersion,
     required this.completedChunks,
@@ -121,13 +123,18 @@ class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
   });
 
   final String langLabel, svgCode;
-  final int completedVersion, resetVersion, tailVersion, activeLineVersion;
+  final int lineCount,
+      completedVersion,
+      resetVersion,
+      tailVersion,
+      activeLineVersion;
   final List<Widget> completedChunks, pendingLines;
   final Widget? tailWidget, activeLineWidget;
 
   @override
   bool updateShouldNotify(CodeBodyScope oldWidget) =>
       langLabel != oldWidget.langLabel ||
+      lineCount != oldWidget.lineCount ||
       completedVersion != oldWidget.completedVersion ||
       resetVersion != oldWidget.resetVersion ||
       tailVersion != oldWidget.tailVersion ||
@@ -141,6 +148,8 @@ class CodeBodyScope extends InheritedModel<CodeBodyAspect> {
   ) =>
       (dependencies.contains(CodeBodyAspect.label) &&
           langLabel != oldWidget.langLabel) ||
+      (dependencies.contains(CodeBodyAspect.lineCount) &&
+          lineCount != oldWidget.lineCount) ||
       (dependencies.contains(CodeBodyAspect.completed) &&
           (completedVersion != oldWidget.completedVersion ||
               resetVersion != oldWidget.resetVersion)) ||
@@ -164,9 +173,28 @@ class CodeLangLabel extends StatelessWidget {
     final label = CodeBodyScope.of(context, CodeBodyAspect.label).langLabel;
     return InkText.caption(
       label,
-      color: theme.inkSecondary,
+      color: theme.inkPrimary,
+      fontWeight: FontWeight.w500,
       singleLine: true,
       tabularFigures: true,
+    );
+  }
+}
+
+class CodeLineNumberGutterSlot extends StatelessWidget {
+  const CodeLineNumberGutterSlot({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final lineCount = CodeBodyScope.of(
+      context,
+      CodeBodyAspect.lineCount,
+    ).lineCount;
+    return CodeLineNumberGutter(
+      lineCount: lineCount,
+      verticalPadding: 12,
+      surfaceColor: theme.codeCardSurface,
     );
   }
 }

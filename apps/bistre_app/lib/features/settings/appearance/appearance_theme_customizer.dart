@@ -14,12 +14,9 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import '../../chat/markdown/markdown_folio_view.dart';
+import '../../chat/markdown/syntax_specimen.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shell/settings_rows.dart';
-
-const String _kSyntaxSample =
-    'fn greet(name: &str) -> String { format!("Hello, {name}!") }';
 
 /// Code block syntax theme row displayed inside Custom surface colors.
 Widget buildSyntaxThemeRow(BuildContext context, FolioController ctrl) {
@@ -56,19 +53,9 @@ Widget buildSyntaxThemeRow(BuildContext context, FolioController ctrl) {
         ('slate_dark', L10nKey.settingsPrefsSyntaxThemeSlateDark),
       ]),
     ),
-    bottom: bistrePanel(
-      theme.codeCardSurface,
-      radius: BistreRadius.control,
-      border: theme.borderHairline,
-      padding: const EdgeInsetsDirectional.all(10),
-      child: Text.rich(
-        highlightCodeSpans(
-          _kSyntaxSample,
-          theme,
-          syntaxThemeIdOverride: activeSyntaxId,
-        ),
-        textDirection: TextDirection.ltr,
-      ),
+    bottom: BistreSyntaxSpecimen(
+      key: const ValueKey<String>('prefs_syntax_specimen'),
+      syntaxThemeIdOverride: activeSyntaxId,
     ),
   );
 }
