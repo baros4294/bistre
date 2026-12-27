@@ -7,9 +7,10 @@ use crate::{
 };
 
 use super::{
-    BinaryIpcFrame, BinaryRpcPayload, FrameKind, decode_node_records, decode_thread_summaries,
-    decode_tree_outline, encode_node_records, encode_rpc_request_parts, encode_thread_summaries,
-    encode_tree_outline,
+    BinaryIpcFrame, BinaryRpcPayload, FrameKind, decode_linux_clipboard, decode_node_records,
+    decode_opt_raw_bytes, decode_thread_summaries, decode_tree_outline, encode_linux_clipboard,
+    encode_node_records, encode_opt_raw_bytes, encode_rpc_request_bin_parts,
+    encode_rpc_request_parts, encode_thread_summaries, encode_tree_outline,
 };
 
 fn sample_node(idx: i64) -> NodeRecord {
@@ -35,6 +36,7 @@ fn rpc_request_and_response_variants_roundtrip() -> Result<(), Box<dyn std::erro
         request_id: 42,
         method: "list_nodes_window".to_owned(),
         params: serde_json::value::RawValue::from_string(r#"["t1",null,50]"#.to_owned())?,
+        binary_body: None,
     };
     let mut wire = Vec::new();
     req.encode_binary(&mut wire)?;
@@ -84,8 +86,11 @@ fn rpc_request_and_response_variants_roundtrip() -> Result<(), Box<dyn std::erro
         .collect();
     assert_eq!(roundtripped, sample_nodes);
     assert_eq!(
-        decoded_nodes.into_payload_json()?,
-        serde_json::to_string(&super::decode_projected_nodes(&nodes_bytes)?)?
+        decoded_nodes
+            .into_payload_json()
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("rpc_bin_required".to_owned())
     );
 
     let mut threads_bytes = Vec::new();
@@ -109,14 +114,18 @@ fn rpc_request_and_response_variants_roundtrip() -> Result<(), Box<dyn std::erro
     }];
     encode_thread_summaries(&sample_threads, &mut threads_bytes)?;
     let bin_threads =
-        DaemonRpcResponse::ok_binary(44, BinaryRpcPayload::ThreadsBytes(threads_bytes));
+        DaemonRpcResponse::ok_binary(44, BinaryRpcPayload::ThreadsBytes(threads_bytes.clone()));
     wire.clear();
     bin_threads.encode_binary(&mut wire)?;
     let decoded_threads = DaemonRpcResponse::decode_binary(&wire)?;
     assert_eq!(decoded_threads, bin_threads);
+    assert_eq!(decode_thread_summaries(&threads_bytes)?, sample_threads);
     assert_eq!(
-        decoded_threads.into_payload_json()?,
-        serde_json::to_string(&sample_threads)?
+        decoded_threads
+            .into_payload_json()
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("rpc_bin_required".to_owned())
     );
 
     let mut outline_bytes = Vec::new();
@@ -128,15 +137,21 @@ fn rpc_request_and_response_variants_roundtrip() -> Result<(), Box<dyn std::erro
         created_at_ms: 10,
     }];
     encode_tree_outline(&sample_outline, &mut outline_bytes)?;
-    let bin_outline =
-        DaemonRpcResponse::ok_binary(45, BinaryRpcPayload::TreeOutlineBytes(outline_bytes));
+    let bin_outline = DaemonRpcResponse::ok_binary(
+        45,
+        BinaryRpcPayload::TreeOutlineBytes(outline_bytes.clone()),
+    );
     wire.clear();
     bin_outline.encode_binary(&mut wire)?;
     let decoded_outline = DaemonRpcResponse::decode_binary(&wire)?;
     assert_eq!(decoded_outline, bin_outline);
+    assert_eq!(decode_tree_outline(&outline_bytes)?, sample_outline);
     assert_eq!(
-        decoded_outline.into_payload_json()?,
-        serde_json::to_string(&sample_outline)?
+        decoded_outline
+            .into_payload_json()
+            .err()
+            .and_then(|e| e.detail_code),
+        Some("rpc_bin_required".to_owned())
     );
     Ok(())
 }
@@ -390,19 +405,19 @@ fn projection_binary_rpc_payloads_roundtrip_and_convert_to_json()
 
     let cases = [
         (
-            BinaryRpcPayload::RenderProjectionBytes(render_bytes),
+            BinaryRpcPayload::RenderProjectionBytes(render_bytes.clone()),
             expected_render_json,
         ),
         (
-            BinaryRpcPayload::UnfoldBranchBytes(unfold_bytes),
+            BinaryRpcPayload::UnfoldBranchBytes(unfold_bytes.clone()),
             expected_unfold_json,
         ),
         (
-            BinaryRpcPayload::SettingsProjectionBytes(settings_bytes),
+            BinaryRpcPayload::SettingsProjectionBytes(settings_bytes.clone()),
             serde_json::to_string(&settings_proj)?,
         ),
         (
-            BinaryRpcPayload::SettingMutationResultBytes(mutation_bytes),
+            BinaryRpcPayload::SettingMutationResultBytes(mutation_bytes.clone()),
             serde_json::to_string(&mutation_res)?,
         ),
     ];
@@ -414,7 +429,30 @@ fn projection_binary_rpc_payloads_roundtrip_and_convert_to_json()
         resp.encode_binary(&mut wire)?;
         let decoded = DaemonRpcResponse::decode_binary(&wire)?;
         assert_eq!(decoded, resp);
-        assert_eq!(decoded.into_payload_json()?, expected_json);
+        assert_eq!(
+            decoded
+                .clone()
+                .into_payload_json()
+                .err()
+                .and_then(|e| e.detail_code),
+            Some("rpc_bin_required".to_owned())
+        );
+        let decoded_json = match decoded.binary_payload {
+            Some(BinaryRpcPayload::RenderProjectionBytes(b)) => {
+                serde_json::to_string(&crate::decode_render_projection(&b)?)?
+            }
+            Some(BinaryRpcPayload::UnfoldBranchBytes(b)) => {
+                serde_json::to_string(&crate::decode_unfold_branch_response(&b)?)?
+            }
+            Some(BinaryRpcPayload::SettingsProjectionBytes(b)) => {
+                serde_json::to_string(&crate::decode_settings_projection(&b)?)?
+            }
+            Some(BinaryRpcPayload::SettingMutationResultBytes(b)) => {
+                serde_json::to_string(&crate::decode_setting_mutation_result(&b)?)?
+            }
+            _ => return Err("unexpected binary payload variant".into()),
+        };
+        assert_eq!(decoded_json, expected_json);
 
         let mut trailing = wire.clone();
         trailing.push(0xFF);
@@ -553,5 +591,67 @@ fn projected_nodes_roundtrip_and_reject_malformed_bytes() -> Result<(), Box<dyn 
         *last = 2;
     }
     assert!(decode_projected_nodes(&bad_bool).is_err());
+    Ok(())
+}
+
+#[test]
+fn rpc_request_bin_and_raw_blob_payloads_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+    let raw_wav = vec![0x52, 0x49, 0x46, 0x46, 0x00, 0xFF, 0x80, 0x01];
+    let req = DaemonRpcRequest {
+        protocol_version: IPC_PROTOCOL_VERSION,
+        request_id: 99,
+        method: "transcribe_dictation_audio".to_owned(),
+        params: serde_json::value::RawValue::from_string("null".to_owned())?,
+        binary_body: Some(raw_wav.clone()),
+    };
+    let mut wire = Vec::new();
+    req.encode_binary(&mut wire)?;
+    assert_eq!(wire.first().copied(), Some(FrameKind::RpcRequestBin as u8));
+    assert_eq!(DaemonRpcRequest::decode_binary(&wire)?, req);
+
+    let mut fast_wire = Vec::new();
+    encode_rpc_request_bin_parts(
+        &mut fast_wire,
+        IPC_PROTOCOL_VERSION,
+        99,
+        "transcribe_dictation_audio",
+        "null",
+        &raw_wav,
+    )?;
+    assert_eq!(fast_wire, wire);
+    assert!(DaemonEventFrame::decode_binary(&wire).is_err());
+
+    let raw_resp = DaemonRpcResponse::ok_binary(10, BinaryRpcPayload::RawBytes(raw_wav.clone()));
+    wire.clear();
+    raw_resp.encode_binary(&mut wire)?;
+    let decoded_raw = DaemonRpcResponse::decode_binary(&wire)?;
+    assert_eq!(decoded_raw, raw_resp);
+    assert!(decoded_raw.into_payload_json().is_err());
+
+    let opt_some = encode_opt_raw_bytes(Some(&raw_wav))?;
+    let opt_none = encode_opt_raw_bytes(None)?;
+    assert_eq!(decode_opt_raw_bytes(&opt_some)?, Some(raw_wav.clone()));
+    assert_eq!(decode_opt_raw_bytes(&opt_none)?, None);
+    let opt_resp = DaemonRpcResponse::ok_binary(11, BinaryRpcPayload::OptRawBytes(opt_some));
+    wire.clear();
+    opt_resp.encode_binary(&mut wire)?;
+    assert_eq!(DaemonRpcResponse::decode_binary(&wire)?, opt_resp);
+
+    let clip_with_png = encode_linux_clipboard(&["/tmp/a.txt".to_owned()], Some(&raw_wav))?;
+    let clip_no_png = encode_linux_clipboard(&[], None)?;
+    assert_eq!(
+        decode_linux_clipboard(&clip_with_png)?,
+        (vec!["/tmp/a.txt".to_owned()], Some(raw_wav))
+    );
+    assert_eq!(decode_linux_clipboard(&clip_no_png)?, (Vec::new(), None));
+    let clip_resp =
+        DaemonRpcResponse::ok_binary(12, BinaryRpcPayload::LinuxClipboardBytes(clip_with_png));
+    wire.clear();
+    clip_resp.encode_binary(&mut wire)?;
+    assert_eq!(DaemonRpcResponse::decode_binary(&wire)?, clip_resp);
+
+    assert!(decode_opt_raw_bytes(&[2]).is_err());
+    assert!(decode_opt_raw_bytes(&[0, 0]).is_err());
+    assert!(decode_linux_clipboard(&[]).is_err());
     Ok(())
 }

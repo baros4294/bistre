@@ -3,7 +3,7 @@ import 'dart:async' show unawaited;
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/display_frame.dart';
-import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -91,18 +91,22 @@ void _appendRunSpan(
             theme.inkPrimary,
             config: theme.typography,
           ).copyWith(
-            fontSize: (baseSize * 0.90).clamp(10.0, 26.0),
+            fontSize: (baseSize * 0.88).clamp(10.0, 26.0),
+            letterSpacing: -0.15,
             backgroundColor: theme.reducedEffects
                 ? theme.bgSurface
                 : BistreHsv.blendOver(
                     theme.bgSurface.withValues(
-                      alpha: theme.isDark ? 0.72 : 0.80,
+                      alpha: theme.isDark ? 0.56 : 0.64,
                     ),
                     theme.bgCanvas,
                   ),
           );
       spans.add(
-        TextSpan(text: ' ${_isolateLtr(l10n, run.text)} ', style: codeStyle),
+        TextSpan(
+          text: '\u2009${_isolateLtr(l10n, run.text)}\u2009',
+          style: codeStyle,
+        ),
       );
     case 'latex':
       spans.add(_buildLatexSpan(run, style, l10n, renderMath: renderMath));
@@ -154,6 +158,8 @@ InlineSpan _buildLatexSpan(
   );
 }
 
+final RegExp _kCitationLabelPattern = RegExp(r'^\[?\^?(\d{1,3})\]?$');
+
 InlineSpan _buildLinkRunSpan(
   DisplayRun run, {
   required TextStyle style,
@@ -164,11 +170,23 @@ InlineSpan _buildLinkRunSpan(
   required ValueChanged<String> onOpenLink,
 }) {
   final url = run.url ?? run.text;
-  final linkStyle = style.copyWith(
-    color: theme.accentBrass,
-    decoration: TextDecoration.underline,
-    decorationColor: theme.accentBrass,
-  );
+  final trimmed = run.text.trim();
+  final citationMatch = _kCitationLabelPattern.firstMatch(trimmed);
+  if (citationMatch != null && highlightCursor == null) {
+    final badgeNumber = citationMatch.group(1)!;
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.baseline,
+      baseline: TextBaseline.alphabetic,
+      child: _EditorialCitationChip(
+        numberLabel: badgeNumber,
+        url: url,
+        semanticsLabel: trimmed,
+        baseFontSize: style.fontSize ?? theme.typography.baseFontSizePx,
+        onOpenLink: onOpenLink,
+      ),
+    );
+  }
+  final linkStyle = style.copyWith(color: theme.accentBrass);
   final isUrlLabel =
       run.text.startsWith('http://') || run.text.startsWith('https://');
   final label = isUrlLabel
@@ -176,12 +194,16 @@ InlineSpan _buildLinkRunSpan(
       : (isRtl ? _isolate(l10n, run.text) : run.text);
   final childSpans = <InlineSpan>[];
   _appendTextOrHighlight(childSpans, label, linkStyle, theme, highlightCursor);
-  return _buildLinkSpan(
-    url: url,
-    semanticsLabel: run.text.trim().isNotEmpty ? run.text : url,
-    linkStyle: linkStyle,
-    childSpans: childSpans,
-    onOpenLink: onOpenLink,
+  return WidgetSpan(
+    alignment: PlaceholderAlignment.baseline,
+    baseline: TextBaseline.alphabetic,
+    child: _EditorialInlineLink(
+      url: url,
+      semanticsLabel: trimmed.isNotEmpty ? run.text : url,
+      linkStyle: linkStyle,
+      childSpans: childSpans,
+      onOpenLink: onOpenLink,
+    ),
   );
 }
 
@@ -196,12 +218,22 @@ InlineSpan _buildImageRunSpan(
   final url = (run.url ?? '').trim();
   final label = alt.isNotEmpty ? _isolate(l10n, alt) : _isolateLtr(l10n, url);
   final imgStyle = style.copyWith(color: theme.inkMuted);
-  return _buildLinkSpan(
-    url: url,
-    semanticsLabel: alt.isNotEmpty ? alt : url,
-    linkStyle: imgStyle,
-    childSpans: [TextSpan(text: '[$label]', style: imgStyle)],
-    onOpenLink: onOpenLink,
+  return WidgetSpan(
+    alignment: PlaceholderAlignment.baseline,
+    baseline: TextBaseline.alphabetic,
+    child: PressableArea(
+      link: true,
+      label: alt.isNotEmpty ? alt : url,
+      excludeSemantics: true,
+      borderRadius: BistreRadius.tiny,
+      onPressed: () => onOpenLink(url),
+      child: Text.rich(
+        TextSpan(
+          style: imgStyle,
+          children: [TextSpan(text: '[$label]', style: imgStyle)],
+        ),
+      ),
+    ),
   );
 }
 
@@ -220,24 +252,183 @@ TextStyle _applyRunStyle(TextStyle base, DisplayRun run) {
   );
 }
 
-InlineSpan _buildLinkSpan({
-  required String url,
-  required String semanticsLabel,
-  required TextStyle linkStyle,
-  required List<InlineSpan> childSpans,
-  required ValueChanged<String> onOpenLink,
-}) => WidgetSpan(
-  alignment: PlaceholderAlignment.baseline,
-  baseline: TextBaseline.alphabetic,
-  child: PressableArea(
-    link: true,
-    label: semanticsLabel,
-    excludeSemantics: true,
-    borderRadius: BistreRadius.tiny,
-    onPressed: () => onOpenLink(url),
-    child: Text.rich(TextSpan(style: linkStyle, children: childSpans)),
-  ),
-);
+class _EditorialInlineLink extends StatefulWidget {
+  const _EditorialInlineLink({
+    required this.url,
+    required this.semanticsLabel,
+    required this.linkStyle,
+    required this.childSpans,
+    required this.onOpenLink,
+  });
+
+  final String url, semanticsLabel;
+  final TextStyle linkStyle;
+  final List<InlineSpan> childSpans;
+  final ValueChanged<String> onOpenLink;
+
+  @override
+  State<_EditorialInlineLink> createState() => _EditorialInlineLinkState();
+}
+
+class _EditorialInlineLinkState extends State<_EditorialInlineLink> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final active = _hovered || _focused;
+    final underlineColor = active
+        ? theme.accentWax
+        : (theme.reducedEffects
+              ? theme.accentBrass
+              : theme.accentBrass.withValues(
+                  alpha: theme.isDark ? 0.48 : 0.40,
+                ));
+    final textStyle = active
+        ? widget.linkStyle.copyWith(color: theme.accentWax)
+        : widget.linkStyle;
+    final spans = active
+        ? [
+            for (final span in widget.childSpans)
+              if (span is TextSpan)
+                TextSpan(
+                  text: span.text,
+                  style: span.style?.copyWith(color: theme.accentWax),
+                  children: span.children,
+                )
+              else
+                span,
+          ]
+        : widget.childSpans;
+
+    return MouseRegion(
+      onEnter: (_) {
+        if (!_hovered) setState(() => _hovered = true);
+      },
+      onExit: (_) {
+        if (_hovered) setState(() => _hovered = false);
+      },
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (value) {
+          if (_focused != value) setState(() => _focused = value);
+        },
+        child: PressableArea(
+          link: true,
+          label: widget.semanticsLabel,
+          excludeSemantics: true,
+          borderRadius: BistreRadius.tiny,
+          onPressed: () => widget.onOpenLink(widget.url),
+          child: EaseDecoration(
+            decoration: BoxDecoration(
+              color: active ? theme.hoverTint : null,
+              border: Border(
+                bottom: BorderSide(
+                  color: underlineColor,
+                  width: active ? 1.4 : 1.0,
+                ),
+              ),
+            ),
+            child: Text.rich(TextSpan(style: textStyle, children: spans)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EditorialCitationChip extends StatefulWidget {
+  const _EditorialCitationChip({
+    required this.numberLabel,
+    required this.url,
+    required this.semanticsLabel,
+    required this.baseFontSize,
+    required this.onOpenLink,
+  });
+
+  final String numberLabel, url, semanticsLabel;
+  final double baseFontSize;
+  final ValueChanged<String> onOpenLink;
+
+  @override
+  State<_EditorialCitationChip> createState() => _EditorialCitationChipState();
+}
+
+class _EditorialCitationChipState extends State<_EditorialCitationChip> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final active = _hovered || _focused;
+    final chipFontSize = (widget.baseFontSize * 0.74).clamp(10.0, 18.0);
+    final fill = theme.reducedEffects
+        ? (active ? theme.bgElevated : theme.bgSurface)
+        : theme.accentBrass.withValues(
+            alpha: active
+                ? (theme.isDark ? 0.28 : 0.20)
+                : (theme.isDark ? 0.16 : 0.11),
+          );
+    return Transform.translate(
+      offset: Offset(0, -widget.baseFontSize * 0.22),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 1.5),
+        child: MouseRegion(
+          onEnter: (_) {
+            if (!_hovered) setState(() => _hovered = true);
+          },
+          onExit: (_) {
+            if (_hovered) setState(() => _hovered = false);
+          },
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onFocusChange: (value) {
+              if (_focused != value) setState(() => _focused = value);
+            },
+            child: PressableArea(
+              link: true,
+              label: widget.semanticsLabel,
+              excludeSemantics: true,
+              borderRadius: BistreRadius.tiny,
+              onPressed: () => widget.onOpenLink(widget.url),
+              child: EaseDecoration(
+                decoration: BoxDecoration(
+                  color: fill,
+                  borderRadius: BistreRadius.tiny,
+                ),
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 4.5,
+                    vertical: 1.0,
+                  ),
+                  child: Text(
+                    widget.numberLabel,
+                    style:
+                        BistreTypography.bodyCompact(
+                          active ? theme.accentWax : theme.accentBrass,
+                          config: theme.typography,
+                        ).copyWith(
+                          fontSize: chipFontSize,
+                          fontWeight: FontWeight.w600,
+                          height: 1.15,
+                          fontFeatures: const <FontFeature>[
+                            FontFeature.tabularFigures(),
+                          ],
+                        ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 void _appendTextOrHighlight(
   List<InlineSpan> spans,

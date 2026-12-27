@@ -99,6 +99,22 @@ fn reconstruct_pending_tool_batch(
 
 /// Cancels any non-live parked active runs (`SleepPaused`, `BackoffWait`, `IndeterminateHalt`),
 /// clearing `retry_after_ms` and transitioning unfinished tool intents to `ToolIntentState::Failed`.
+pub(super) async fn cancel_parked_runs_for_thread_async(
+    storage: &Arc<StorageHandle>,
+    events_tx: &broadcast::Sender<EngineEvent>,
+    thread_id: &str,
+    now_ms: i64,
+) -> BistreResult<bool> {
+    let events_tx = events_tx.clone();
+    let thread_id = thread_id.to_owned();
+    crate::off_worker::off_worker(storage, move |st| {
+        cancel_parked_runs_for_thread(st, &events_tx, &thread_id, now_ms)
+    })
+    .await
+}
+
+/// Cancels any non-live parked active runs (`SleepPaused`, `BackoffWait`, `IndeterminateHalt`),
+/// clearing `retry_after_ms` and transitioning unfinished tool intents to `ToolIntentState::Failed`.
 pub(super) fn cancel_parked_runs_for_thread(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,

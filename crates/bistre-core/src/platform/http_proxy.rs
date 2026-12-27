@@ -11,12 +11,21 @@ use crate::url_parse::Url;
 
 #[derive(Debug, Clone)]
 pub(crate) struct ProxyTarget {
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) scheme: String,
     pub(crate) host: String,
     pub(crate) port: u16,
     #[cfg(any(windows, test))]
     pub(crate) basic_auth: Option<String>,
     #[cfg(any(target_os = "linux", test))]
     pub(crate) userpwd: Option<String>,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl ProxyTarget {
+    pub(crate) fn curl_url(&self) -> String {
+        format!("{}://{}:{}", self.scheme, self.host, self.port)
+    }
 }
 
 /// Resolves the proxy for `uri` from `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` env vars.
@@ -67,7 +76,9 @@ pub(crate) fn parse_proxy_url(raw: &str) -> Option<ProxyTarget> {
     if !matches!(parsed.scheme(), "http" | "https") {
         return None;
     }
-    let host = parsed.host_str()?.trim_matches(['[', ']']).to_owned();
+    #[cfg(any(target_os = "linux", test))]
+    let scheme = parsed.scheme().to_owned();
+    let host = parsed.host_str()?.to_owned();
     let port = parsed.port_or_known_default().unwrap_or(80);
     #[cfg(any(windows, test, target_os = "linux"))]
     let creds = (!parsed.username().is_empty() || parsed.password().is_some())
@@ -80,6 +91,8 @@ pub(crate) fn parse_proxy_url(raw: &str) -> Option<ProxyTarget> {
         )
     });
     Some(ProxyTarget {
+        #[cfg(any(target_os = "linux", test))]
+        scheme,
         host,
         port,
         #[cfg(any(windows, test))]
@@ -174,6 +187,45 @@ mod tests {
             assert_eq!(p.port, 8080);
             assert_eq!(p.basic_auth.as_deref(), Some("Basic dXNlcjpwYXNz"));
             assert_eq!(p.userpwd.as_deref(), Some("user:pass"));
+        }
+    }
+
+    #[test]
+    fn proxy_url_preserves_scheme_and_ipv6_brackets() {
+        let plain_v6 = parse_proxy_url("http://[::1]:8080");
+        assert!(plain_v6.is_some());
+        if let Some(p) = plain_v6 {
+            assert_eq!(p.scheme, "http");
+            assert_eq!(p.host, "[::1]");
+            assert_eq!(p.port, 8080);
+            assert_eq!(p.curl_url(), "http://[::1]:8080");
+        }
+
+        let tls_v6 = parse_proxy_url("https://[::1]:8443");
+        assert!(tls_v6.is_some());
+        if let Some(p) = tls_v6 {
+            assert_eq!(p.scheme, "https");
+            assert_eq!(p.host, "[::1]");
+            assert_eq!(p.port, 8443);
+            assert_eq!(p.curl_url(), "https://[::1]:8443");
+        }
+
+        let tls_default = parse_proxy_url("https://proxy.corp");
+        assert!(tls_default.is_some());
+        if let Some(p) = tls_default {
+            assert_eq!(p.scheme, "https");
+            assert_eq!(p.host, "proxy.corp");
+            assert_eq!(p.port, 443);
+            assert_eq!(p.curl_url(), "https://proxy.corp:443");
+        }
+
+        let bare_v6 = parse_proxy_url("[::1]:3128");
+        assert!(bare_v6.is_some());
+        if let Some(p) = bare_v6 {
+            assert_eq!(p.scheme, "http");
+            assert_eq!(p.host, "[::1]");
+            assert_eq!(p.port, 3128);
+            assert_eq!(p.curl_url(), "http://[::1]:3128");
         }
     }
 }

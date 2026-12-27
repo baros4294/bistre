@@ -144,6 +144,7 @@ mod unix_bench {
             request_id: 1,
             method: "bench_warmup".to_owned(),
             params: serde_json::value::RawValue::from_string(r#"{"data":"ok"}"#.to_owned())?,
+            binary_body: None,
         };
         let warmup_resp = pool
             .call(warmup, Duration::from_secs(10), &coordinator, None, None)
@@ -158,6 +159,7 @@ mod unix_bench {
                 request_id: u64::try_from(i + 2)?,
                 method: "bench_payload".to_owned(),
                 params: serde_json::value::to_raw_value(&serde_json::json!({ "blob": data }))?,
+                binary_body: None,
             };
             let t0 = Instant::now();
             let resp = pool
@@ -262,6 +264,7 @@ mod unix_bench {
                 request_id: id,
                 method: "list_threads".to_owned(),
                 params,
+                binary_body: None,
             };
             let resp = pool
                 .call(req, Duration::from_secs(10), &coordinator, None, None)
@@ -289,7 +292,10 @@ mod unix_bench {
                 )
                 .await
                 .map_err(|e| format!("raw_json call failed: {e:?}"))?;
-            let encoded = resp.into_payload_json()?;
+            let encoded = resp.binary_payload.map_or_else(
+                || resp.payload.get().as_bytes().to_vec(),
+                |b| b.into_bytes(),
+            );
             raw_us.push(t0.elapsed().as_micros());
             assert!(encoded.len() > 10_000);
         }

@@ -181,6 +181,7 @@ pub async fn subscribe_events(
         request_id: 0,
         method: SUBSCRIBE_EVENTS.to_owned(),
         params: EventStreamCursor::encode_subscribe_params(after),
+        binary_body: None,
     };
     write_ipc_frame(&mut stream, &request).await?;
     Ok(stream)

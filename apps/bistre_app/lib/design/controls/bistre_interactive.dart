@@ -63,7 +63,7 @@ class BistreInteractive extends StatefulWidget {
 }
 
 class _BistreInteractiveState extends State<BistreInteractive> {
-  bool _hovered = false, _focused = false;
+  bool _hovered = false, _focused = false, _everFocused = false;
   late final Map<Type, Action<Intent>> _actions = <Type, Action<Intent>>{
     ActivateIntent: CallbackAction<ActivateIntent>(
       onInvoke: (_) => _activate(),
@@ -81,7 +81,12 @@ class _BistreInteractiveState extends State<BistreInteractive> {
   }
 
   void _onFocus(bool value) {
-    if (_focused != value) setState(() => _focused = value);
+    if (_focused != value) {
+      setState(() {
+        _focused = value;
+        if (value) _everFocused = true;
+      });
+    }
   }
 
   @override
@@ -89,13 +94,15 @@ class _BistreInteractiveState extends State<BistreInteractive> {
     final active = widget.enabled && widget.onTap != null;
     final focused = _focused && active;
     Widget content = widget.builder(context, _hovered && active, focused);
-    if (focused && widget.showDefaultFocusRing) {
+    if (widget.showDefaultFocusRing && (_everFocused || focused)) {
       final theme = BistreTheme.of(context);
-      content = DecoratedBox(
+      content = EaseDecoration(
         position: DecorationPosition.foreground,
         decoration: bistreBox(
           radius: BistreRadius.circular(widget.focusBorderRadius),
-          borderColor: theme.accentBrass,
+          borderColor: focused
+              ? theme.accentBrass
+              : theme.accentBrass.withValues(alpha: 0),
           borderWidth: 2,
         ),
         child: content,

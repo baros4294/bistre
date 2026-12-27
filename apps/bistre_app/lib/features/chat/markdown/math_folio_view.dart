@@ -1,17 +1,14 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/focusable_horizontal_scroller.dart';
-import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../design/theme/math_font_gate.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'markdown_code_card.dart'
-    show buildArtifactHeaderStrip, buildMarkdownCardFrame;
 import 'math_fraction_layout.dart';
 import 'math_spoken_semantics.dart';
 
@@ -82,39 +79,63 @@ class MathFolioView extends StatelessWidget {
 
         if (!displayMode) return rendered;
 
-        final sheetBg = theme.isDark ? theme.bgCanvas : theme.bgElevated;
-        return buildMarkdownCardFrame(
-          theme,
-          surfaceColor: sheetBg,
-          children: [
-            buildArtifactHeaderStrip(
-              theme,
-              sheetSurface: sheetBg,
-              icon: BistreUiIcon.bookOpen,
-              label: InkText.caption(
-                'LaTeX',
-                color: theme.inkSecondary,
-                singleLine: true,
+        final plateBg = theme.reducedEffects
+            ? theme.bgSurface
+            : BistreHsv.blendOver(
+                theme.bgSurface.withValues(alpha: theme.isDark ? 0.32 : 0.36),
+                theme.bgCanvas,
+              );
+        final ruleColor = theme.reducedEffects
+            ? theme.borderControl
+            : theme.borderHairline;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: plateBg,
+            border: Border(
+              top: BorderSide(color: ruleColor),
+              bottom: BorderSide(color: ruleColor),
+            ),
+          ),
+          child: Stack(
+            children: [
+              LayoutBuilder(
+                builder: (_, constraints) {
+                  final minInnerWidth = constraints.maxWidth.isFinite
+                      ? math.max(0.0, constraints.maxWidth - 40.0)
+                      : 0.0;
+                  return FocusableHorizontalScroller(
+                    fadeColor: plateBg,
+                    borderRadius: BistreRadius.tiny,
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      20,
+                      22,
+                      20,
+                      22,
+                    ),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minWidth: minInnerWidth),
+                      child: Center(child: rendered),
+                    ),
+                  );
+                },
               ),
-              actions: [
-                BistreCopyIconButton(
-                  dimension: 26,
-                  color: theme.inkSecondary,
-                  copiedColor: theme.statusOk,
-                  deferChrome: true,
-                  semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
-                  copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                  onCopy: () => onCopyLatex(latex),
+              PositionedDirectional(
+                top: 6,
+                end: 6,
+                child: SelectionContainer.disabled(
+                  child: BistreCopyIconButton(
+                    dimension: 26,
+                    color: theme.inkMuted,
+                    copiedColor: theme.statusOk,
+                    deferChrome: true,
+                    semanticsLabel: l10n.t(L10nKey.chatMathCopyLatex),
+                    copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                    onCopy: () => onCopyLatex(latex),
+                  ),
                 ),
-              ],
-            ),
-            const FolioDivider(),
-            FocusableHorizontalScroller(
-              fadeColor: sheetBg,
-              padding: const EdgeInsetsDirectional.fromSTEB(18, 16, 18, 16),
-              child: rendered,
-            ),
-          ],
+              ),
+            ],
+          ),
         );
       },
     );
@@ -151,6 +172,8 @@ Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
     MathFracNode(:final num, :final den) => BistreSpacing.sym(4).pad(
       MathFractionBox(
         barColor: hairlineColor,
+        barHeight: 1.15,
+        gap: 3.0,
         numerator: child(num, 0.84),
         denominator: child(den, 0.84),
       ),
@@ -164,21 +187,24 @@ Widget _buildMathNode(MathNode node, TextStyle style, Color hairlineColor) {
         child: BistreSpacing.steb(2, 1, 3, 0).pad(child(body, 0.94)),
       ),
     ]),
-    MathScriptNode(:final base, :final sup, :final sub) => bistreRow([
-      _buildMathNode(base, style, hairlineColor),
-      bistreColumn([
-        if (sup != null)
-          Transform.translate(
-            offset: Offset(0, -fontSize * 0.18),
-            child: child(sup, 0.68),
-          ),
-        if (sub != null)
-          Transform.translate(
-            offset: Offset(0, fontSize * 0.14),
-            child: child(sub, 0.68),
-          ),
-      ], start: true),
-    ]),
+    MathScriptNode(:final base, :final sup, :final sub) => Padding(
+      padding: EdgeInsetsDirectional.symmetric(vertical: fontSize * 0.16),
+      child: bistreRow([
+        _buildMathNode(base, style, hairlineColor),
+        bistreColumn([
+          if (sup != null)
+            Transform.translate(
+              offset: Offset(0, -fontSize * 0.18),
+              child: child(sup, 0.68),
+            ),
+          if (sub != null)
+            Transform.translate(
+              offset: Offset(0, fontSize * 0.14),
+              child: child(sub, 0.68),
+            ),
+        ], start: true),
+      ]),
+    ),
     MathMatrixNode(:final rows) => bistreRow([
       glyph('[', 1.45),
       BistreSpacing.sym(4).pad(

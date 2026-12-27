@@ -46,6 +46,25 @@ const List<(SettingsTab, L10nKey, BistreUiIcon)> kSettingsTabs =
       (SettingsTab.data, L10nKey.settingsTabData, BistreUiIcon.server),
     ];
 
+/// Localized 1-line summary for each top-level Settings tab (shared by desktop nav & phone list).
+String settingsTabSummary(
+  BistreLocalizationController l10n,
+  FolioController ctrl,
+  SettingsTab tab,
+) => switch (tab) {
+  SettingsTab.general => l10n.t(L10nKey.settingsSubGeneral),
+  SettingsTab.appearance => l10n.t(L10nKey.settingsSubAppearance),
+  SettingsTab.providers => l10n.joinMeta([
+    if (ctrl.activeProvider?.name.isNotEmpty ?? false)
+      ctrl.activeProvider!.name,
+    l10n.t(L10nKey.settingsSubProviders, {'count': ctrl.providers.length}),
+  ]),
+  SettingsTab.defaultModels => l10n.t(L10nKey.settingsSubDefaultModels),
+  SettingsTab.trust => l10n.t(L10nKey.settingsSubTrust),
+  SettingsTab.agent => l10n.t(L10nKey.settingsSubAgent),
+  SettingsTab.data => l10n.t(L10nKey.settingsSubUpdates),
+};
+
 /// Full-window Studio Atelier Settings Workspace replacing the cramped modal popup.
 /// Provides generous breathing room for Providers, Appearance/Fonts,
 /// Safety & Unlimited Budget, Updates & Local Storage, Language, and Custom Shortcuts.
@@ -147,10 +166,13 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                     BistreBreakpoints.phone;
             wideLayout = isWide;
             if (!isWide) return buildMobile(context);
+            final baseNav = (constraints.maxWidth * 0.22).clamp(248.0, 340.0);
             final navWidth = math.min(
-              textScaledWidth(context, 256),
-              math.min(268.0, constraints.maxWidth * 0.36),
+              baseNav * math.min(textScaleOf(context), 1.35),
+              constraints.maxWidth * 0.36,
             );
+            final showSummaries =
+                navWidth >= 280.0 && textScaleOf(context) < 1.5;
             return bistreColumn([
               _buildTopBar(theme, l10n, ctrl),
               const FolioDivider(),
@@ -172,6 +194,9 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                           projection: ctrl.settingsProjection,
                           highlightedAnchorKey: ctrl.highlightedSettingKey,
                           reduceMotionOverride: ctrl.reduceMotionOverride,
+                          summaryFor: showSummaries
+                              ? (tab) => settingsTabSummary(l10n, ctrl, tab)
+                              : null,
                           onSelected: (tab, [match]) {
                             ctrl.openSettingsAt(
                               match?.entry.tab ?? tab,
@@ -271,6 +296,7 @@ class _SearchableSettingsNav extends StatefulWidget {
     required this.selected,
     required this.projection,
     required this.onSelected,
+    this.summaryFor,
     this.highlightedAnchorKey,
     this.reduceMotionOverride = false,
   });
@@ -278,6 +304,7 @@ class _SearchableSettingsNav extends StatefulWidget {
   final List<(SettingsTab, L10nKey, BistreUiIcon)> tabs;
   final SettingsTab selected;
   final EngineSettingsProjection projection;
+  final String Function(SettingsTab tab)? summaryFor;
   final String? highlightedAnchorKey;
   final bool reduceMotionOverride;
   final void Function(SettingsTab tab, [SettingsSearchMatch? match]) onSelected;
@@ -345,7 +372,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
       fadeColor: theme.bgSurface,
       child: ListView(
         primary: false,
-        padding: BistreSpacing.steb(12, 16, 12, 20),
+        padding: BistreSpacing.steb(16, 18, 16, 20),
         children: [
           buildSettingsSearchField(
             l10n,
@@ -376,7 +403,7 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
                   : null,
               itemIds: [for (final t in visible) t.$1],
               reduceMotionOverride: widget.reduceMotionOverride,
-              barStartInset: 11,
+              barStartInset: 12,
               builder: (_, keyFor, gliding) => bistreColumn([
                 for (final t in visible) ...[
                   KeyedSubtree(
@@ -385,12 +412,13 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
                       theme,
                       t.$3,
                       l10n.t(t.$2),
+                      widget.summaryFor?.call(t.$1),
                       widget.selected == t.$1,
                       () => widget.onSelected(t.$1),
                       suppressActiveChrome: gliding && widget.selected == t.$1,
                     ),
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 4),
                   ...() {
                     final matches = settingsMatchingEntries(
                       l10n,
@@ -451,11 +479,13 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
     BistreThemeData theme,
     BistreUiIcon icon,
     String label,
+    String? summary,
     bool selected,
     VoidCallback onTap, {
     bool suppressActiveChrome = false,
   }) {
     final showResting = selected && !suppressActiveChrome;
+    final hasSummary = summary != null && summary.isNotEmpty;
     return buildSettingsHoverTile(
       label: label,
       selected: selected,
@@ -469,19 +499,33 @@ class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
         border: showResting && theme.reducedEffects
             ? theme.borderControl
             : null,
-        padding: BistreSpacing.xy(11, 8.5),
+        padding: BistreSpacing.xy(12, hasSummary ? 10 : 9),
         child: bistreRow([
           if (showResting)
-            const RubricMark.bar(height: 16)
+            RubricMark.bar(height: hasSummary ? 22 : 16)
           else if (selected)
             const SizedBox(width: kRubricMarkWidth + BistreSpacing.s8),
-          icon.glyph(15, selected ? theme.accentBrass : theme.inkSecondary),
-          const SizedBox(width: 10),
-          InkText(
-            label,
-            role: selected ? InkTextRole.labelStrong : InkTextRole.bodyCompact,
-            color: selected ? theme.inkPrimary : theme.inkSecondary,
-            singleLine: true,
+          icon.glyph(16, selected ? theme.accentBrass : theme.inkSecondary),
+          const SizedBox(width: 11),
+          bistreColumn(
+            [
+              InkText(
+                label,
+                role: selected
+                    ? InkTextRole.labelStrong
+                    : InkTextRole.bodyCompact,
+                color: selected ? theme.inkPrimary : theme.inkSecondary,
+                singleLine: true,
+              ),
+              if (hasSummary)
+                InkText.caption(
+                  summary,
+                  color: selected ? theme.inkSecondary : theme.inkMuted,
+                  singleLine: true,
+                ),
+            ],
+            spacing: 1,
+            start: true,
           ).exp,
         ], max: true),
       ),

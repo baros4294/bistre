@@ -52,6 +52,7 @@ pub(super) const CURLOPT_RESOLVE: c_int = 10_203;
 pub(super) const CURLOPT_TCP_KEEPALIVE: c_int = 213;
 pub(super) const CURLOPT_TCP_KEEPIDLE: c_int = 214;
 pub(super) const CURLOPT_TCP_KEEPINTVL: c_int = 215;
+pub(super) const CURLOPT_SUPPRESS_CONNECT_HEADERS: c_int = 265;
 pub(super) const CURLOPT_MAXAGE_CONN: c_int = 288;
 pub(super) const CURLOPT_POSTFIELDSIZE_LARGE: c_int = 30_120;
 pub(super) const CURLOPT_WRITEFUNCTION: c_int = 20_011;

@@ -68,7 +68,10 @@ class AccentSwatchPill extends StatelessWidget {
   }
 }
 
-/// Live Theme Preview displayed above the fold in Appearance Settings.
+/// Live Theme Preview band displayed above the fold in Appearance Settings.
+///
+/// Uses a flat, borderless tonal surface bounded by crisp hairline rules (zero
+/// nested rounded boxes) and arranges prose and code side-by-side on wide desktop.
 class AppearancePreviewCard extends StatelessWidget {
   const AppearancePreviewCard({super.key});
 
@@ -80,53 +83,70 @@ class AppearancePreviewCard extends StatelessWidget {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     final compact = textScaleOf(context) >= 1.5;
-    final ruleColor = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.bgElevated,
-        border: BorderDirectional(
-          start: BorderSide(color: theme.accentBrass, width: 3),
-          top: BorderSide(color: ruleColor),
-          bottom: BorderSide(color: ruleColor),
+    final prose = bistreColumn([
+      bistreRow([
+        bistreDot(theme.accentBrass, 7),
+        InkText.caption(
+          l10n.t(L10nKey.settingsAppearancePreviewTitle),
+          color: theme.accentBrass,
+          fontWeight: FontWeight.w600,
+        ).flexible,
+      ], spacing: 7),
+      SizedBox(height: compact ? 4 : 8),
+      InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
+    ], start: true);
+    final codeStrip = ColoredBox(
+      color: theme.codeCardSurface,
+      child: BistreSpacing.sym(14, compact ? 8 : 11).pad(
+        InkText(
+          _kPreviewCode,
+          role: InkTextRole.codeBlock,
+          color: theme.inkPrimary,
         ),
       ),
-      child:
-          (compact
-                  ? BistreSpacing.steb(12, 10, 12, 10)
-                  : BistreSpacing.steb(16, 16, 16, 16))
-              .pad(
-                bistreColumn([
-                  bistreRow([
-                    bistreDot(theme.accentBrass, 6),
-                    InkText.caption(
-                      l10n.t(L10nKey.settingsAppearancePreviewTitle),
-                      color: theme.accentBrass,
-                      fontWeight: FontWeight.w600,
-                    ).flexible,
-                  ], spacing: 7),
-                  SizedBox(height: compact ? 4 : 8),
-                  InkText(l10n.t(L10nKey.settingsAppearancePreviewBody)),
-                  SizedBox(height: compact ? 6 : 12),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.codeCardSurface,
-                      border: BorderDirectional(
-                        start: BorderSide(color: ruleColor, width: 2),
-                      ),
-                    ),
-                    child: BistreSpacing.sym(12, compact ? 7 : 9).pad(
-                      InkText(
-                        _kPreviewCode,
-                        role: InkTextRole.codeBlock,
-                        color: theme.inkPrimary,
-                      ),
-                    ),
-                  ),
-                ], start: true),
-              ),
     );
+    return bistreColumn([
+      const FolioDivider(),
+      ColoredBox(
+        color: theme.bgElevated,
+        child:
+            (compact
+                    ? BistreSpacing.xy(12, 10)
+                    : BistreSpacing.xy(BistreSpacing.s16, 16))
+                .pad(
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final wide =
+                          constraints.maxWidth / textScaleOf(context) >= 720.0;
+                      if (wide) {
+                        return IntrinsicHeight(
+                          child: Row(
+                            children: [
+                              Expanded(flex: 5, child: prose),
+                              BistreSpacing.xy(BistreSpacing.s16, 0).pad(
+                                SizedBox(
+                                  width: 1,
+                                  child: ColoredBox(
+                                    color: theme.borderHairline,
+                                  ),
+                                ),
+                              ),
+                              Expanded(flex: 6, child: codeStrip),
+                            ],
+                          ),
+                        );
+                      }
+                      return bistreColumn([
+                        prose,
+                        SizedBox(height: compact ? 6 : 12),
+                        codeStrip,
+                      ], start: true);
+                    },
+                  ),
+                ),
+      ),
+      const FolioDivider(),
+    ]);
   }
 }
 

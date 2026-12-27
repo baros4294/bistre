@@ -230,3 +230,77 @@ async fn pending_wipe_clears_vault_before_reopen() -> TestResult {
     assert!(provider.has_api_key);
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn corrupt_local_key_recovers_after_confirmed_reset() -> TestResult {
+    for (label, corrupt_bytes) in [
+        ("empty_key", &b""[..]),
+        ("short_key", &b"too-short-key"[..]),
+    ] {
+        let dir = TempDir::new()?;
+        let key_path = dir.path().join("bistre_vault.key");
+
+        // Seed a vault sealed with a valid local key, then corrupt the key file.
+        {
+            let key = bistre_core::vault_key::resolve_vault_key(dir.path()).await;
+            let engine = InProcessEngine::open(dir.path(), key)?;
+            create_test_provider(
+                &engine,
+                "BeforeCorrupt",
+                "https://api.openai.com/v1",
+                "sk-before-corrupt",
+            )
+            .await?;
+        }
+        atomic_write_bytes(&key_path, corrupt_bytes)?;
+
+        // Reopening with a corrupt key file resolves None and leaves the vault Locked.
+        let startup_key = bistre_core::vault_key::resolve_vault_key(dir.path()).await;
+        assert!(
+            startup_key.is_none(),
+            "case {label} should fail to resolve corrupt local key"
+        );
+        let engine = InProcessEngine::open(dir.path(), startup_key)?;
+        assert_eq!(
+            engine.health().await?.vault_state,
+            VaultState::Locked,
+            "case {label} should open Locked"
+        );
+
+        // Confirmed reset archives the old vault, deletes the corrupt key, and unlocks.
+        assert_eq!(
+            engine.reset_vault(true, None).await?,
+            VaultState::Unlocked,
+            "case {label} should unlock after confirmed reset"
+        );
+        assert_eq!(
+            engine.health().await?.vault_state,
+            VaultState::Unlocked,
+            "case {label} health should report Unlocked after reset"
+        );
+        assert_eq!(
+            std::fs::read(&key_path)?.len(),
+            32,
+            "case {label} should regenerate a 32-byte local key"
+        );
+
+        let provider = create_test_provider(
+            &engine,
+            "AfterReset",
+            "https://api.openai.com/v1",
+            "sk-after-reset-secret",
+        )
+        .await?;
+        assert!(provider.has_api_key);
+        drop(engine);
+
+        // Reopen with the regenerated local key and verify secret round-trip persistence.
+        let reopened_key = bistre_core::vault_key::resolve_vault_key(dir.path()).await;
+        let reopened = InProcessEngine::open(dir.path(), reopened_key)?;
+        assert_eq!(reopened.health().await?.vault_state, VaultState::Unlocked);
+        let keys = reopened.get_provider_api_keys(provider.id).await?;
+        assert_eq!(keys, vec!["sk-after-reset-secret".to_string()]);
+    }
+    Ok(())
+}

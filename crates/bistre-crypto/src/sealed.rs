@@ -36,6 +36,7 @@ const MAX_ARGON2_P_COST: u32 = 16;
 const NONCE_LEN: usize = 24;
 const SALT_LEN: usize = 16;
 const SALT_HEADER_V1_PREFIX: &str = "v1:argon2id:";
+const MAX_SALT_FILE_BYTES: usize = 256;
 
 /// Salt file kept beside the vault for passphrase-derived keys (not secret, `0600`).
 pub const PASSPHRASE_SALT_FILE: &str = "bistre_vault.salt";
@@ -263,7 +264,7 @@ fn format_salt_file(params: Argon2Params, salt: &[u8; SALT_LEN]) -> String {
 
 fn load_or_create_salt(data_dir: &Path) -> BistreResult<(Argon2Params, [u8; SALT_LEN])> {
     let path = data_dir.join(PASSPHRASE_SALT_FILE);
-    match std::fs::read_to_string(&path) {
+    match bistre_protocol::read_bounded_to_string(&path, MAX_SALT_FILE_BYTES) {
         Ok(raw) => parse_salt_file(&raw),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             if crate::local_vault_exists(data_dir) {
@@ -275,6 +276,9 @@ fn load_or_create_salt(data_dir: &Path) -> BistreResult<(Argon2Params, [u8; SALT
             let encoded = format_salt_file(params, &salt);
             crate::write_atomic_restricted(&path, encoded.as_bytes())?;
             Ok((params, salt))
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::InvalidData => {
+            Err(vault_err("vault_salt_corrupt"))
         }
         Err(_) => Err(vault_err("vault_salt_unreadable")),
     }
@@ -312,6 +316,20 @@ mod tests {
         }
         assert!(passphrase_vault_key(dir.path(), b"").is_err());
         assert!(VaultKey::from_slice(&[0_u8; 31]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn oversized_salt_file_fails_closed_as_corrupt() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let salt_path = dir.path().join(PASSPHRASE_SALT_FILE);
+        let bloated = vec![b'a'; MAX_SALT_FILE_BYTES + 32];
+        bistre_protocol::atomic_write_bytes(&salt_path, &bloated)?;
+        let err = passphrase_vault_key(dir.path(), b"correct horse").err();
+        assert_eq!(
+            err.and_then(|e| e.detail_code),
+            Some("vault_salt_corrupt".to_owned())
+        );
         Ok(())
     }
 

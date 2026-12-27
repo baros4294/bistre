@@ -479,14 +479,13 @@ async fn spawn_slow_sse_server(
     ticks_per_attempt: usize,
     tick_interval: Duration,
 ) -> std::io::Result<(String, tokio::task::JoinHandle<()>)> {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::AsyncWriteExt;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let handle = crate::task_spawn::spawn_erased(async move {
         // First connection answers modern server/discover.
         if let Ok((mut sock, _)) = listener.accept().await {
-            let mut buf = [0_u8; 2048];
-            if sock.read(&mut buf).await.is_err() {
+            if read_http_req(&mut sock).await.is_none() {
                 return;
             }
             let body = json!({
@@ -510,8 +509,7 @@ async fn spawn_slow_sse_server(
             let Ok((mut sock, _)) = listener.accept().await else {
                 break;
             };
-            let mut buf = [0_u8; 2048];
-            if sock.read(&mut buf).await.is_err() {
+            if read_http_req(&mut sock).await.is_none() {
                 break;
             }
             let hdr =
