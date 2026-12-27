@@ -4082,6 +4082,190 @@ fn release_prepare_renders_and_prepends_changelog_without_em_dash() {
     assert_eq!(replaced.matches("## v2.9.0").count(), 1);
 }
 
+#[test]
+fn release_prepare_infers_major_bump_from_breaking_commits() {
+    use crate::version::{ReleaseBump, infer_release_bump};
+
+    assert_eq!(ReleaseBump::Major.as_str(), "major");
+    assert_eq!(ReleaseBump::parse("major"), Ok(ReleaseBump::Major));
+    assert_eq!(ReleaseBump::parse("minor"), Ok(ReleaseBump::Minor));
+    assert_eq!(ReleaseBump::parse("patch"), Ok(ReleaseBump::Patch));
+    assert!(ReleaseBump::parse("auto").is_err());
+
+    let bang_feat = vec!["feat!: drop legacy protocol".to_owned()];
+    assert_eq!(infer_release_bump(&bang_feat), Some(ReleaseBump::Major));
+
+    let bang_scoped_fix = vec![
+        "feat(ui): add palette".to_owned(),
+        "fix(api)!: tighten response framing".to_owned(),
+    ];
+    assert_eq!(
+        infer_release_bump(&bang_scoped_fix),
+        Some(ReleaseBump::Major)
+    );
+
+    let footer_breaking = vec![
+        "fix(core): race guard".to_owned(),
+        "feat(core): new rpc\n\nBREAKING CHANGE: removes v1 endpoint".to_owned(),
+    ];
+    assert_eq!(
+        infer_release_bump(&footer_breaking),
+        Some(ReleaseBump::Major)
+    );
+
+    let hyphen_footer =
+        vec!["chore(config): migrate\n\nBREAKING-CHANGE: renames config key".to_owned()];
+    assert_eq!(infer_release_bump(&hyphen_footer), Some(ReleaseBump::Major));
+
+    let feat_then_fix = vec![
+        "feat(ui): add sidebar".to_owned(),
+        "fix(ui): clamp tooltip".to_owned(),
+    ];
+    assert_eq!(infer_release_bump(&feat_then_fix), Some(ReleaseBump::Minor));
+}
+
+#[test]
+fn release_prepare_renders_breaking_changes_before_added_without_em_dash() {
+    use crate::version::render_changelog_section;
+
+    let em = char::from_u32(0x2014).unwrap_or('-');
+    let commits = vec![
+        format!("feat!: drop legacy rpc {em} v1 (#801)"),
+        "fix(api)!: tighten auth header (#802)".to_owned(),
+        "refactor(core): rewrite bus\n\nBREAKING CHANGE: removes v1 events".to_owned(),
+        "feat(ui): add dark theme (#803)".to_owned(),
+        "fix(ui): clamp menu (#804)".to_owned(),
+    ];
+    let section = render_changelog_section("v3.0.0", &commits);
+    assert!(section.starts_with("## v3.0.0\n"));
+    assert!(section.contains(
+        "### Breaking Changes\n\n- drop legacy rpc - v1 (#801)\n- tighten auth header (#802)\n- rewrite bus"
+    ));
+    assert!(section.contains("### Added\n\n- add dark theme (#803)"));
+    assert!(section.contains("### Fixed\n\n- clamp menu (#804)"));
+    assert!(section.find("### Breaking Changes") < section.find("### Added"));
+    assert!(!section.contains(em));
+}
+
+#[test]
+fn release_prepare_supports_bump_and_version_overrides_and_mutual_exclusion() -> Result<(), String>
+{
+    use crate::io_util::{create_scratch_dir, run_cmd};
+    use crate::version::{ReleaseBump, ReleasePrepareOptions, prepare_release};
+
+    let root = create_scratch_dir("bistre_release_prepare_overrides")?;
+    let git = |args: &[&str]| -> Result<(), String> {
+        let out = run_cmd("git", args, &root)?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(format!(
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            ))
+        }
+    };
+
+    git(&["init"])?;
+    git(&["config", "user.name", "Test User"])?;
+    git(&["config", "user.email", "test@example.com"])?;
+    write_version_sync_fixture(&root, "2.8.0")?;
+    git(&["add", "."])?;
+    git(&["commit", "-m", "chore: initial 2.8.0"])?;
+    git(&["tag", "v2.8.0"])?;
+    crate::io_util::write_string(&root.join("README.md"), "updated\n")?;
+    git(&["add", "README.md"])?;
+    git(&["commit", "-m", "feat(ui): add release train view"])?;
+
+    let bump_major = prepare_release(
+        &root,
+        &ReleasePrepareOptions {
+            dry_run: true,
+            to_ref: None,
+            bump_override: Some(ReleaseBump::Major),
+            version_override: None,
+        },
+    )?;
+    assert!(bump_major.needs_release);
+    assert_eq!(bump_major.next_semver.as_deref(), Some("3.0.0"));
+    assert_eq!(bump_major.bump, Some(ReleaseBump::Major));
+
+    let explicit_ver = prepare_release(
+        &root,
+        &ReleasePrepareOptions {
+            dry_run: true,
+            to_ref: None,
+            bump_override: None,
+            version_override: Some("3.0.0".to_owned()),
+        },
+    )?;
+    assert!(explicit_ver.needs_release);
+    assert_eq!(explicit_ver.next_semver.as_deref(), Some("3.0.0"));
+    assert_eq!(explicit_ver.bump, Some(ReleaseBump::Major));
+
+    let both_err = prepare_release(
+        &root,
+        &ReleasePrepareOptions {
+            dry_run: true,
+            to_ref: None,
+            bump_override: Some(ReleaseBump::Major),
+            version_override: Some("3.0.0".to_owned()),
+        },
+    );
+    assert!(both_err.is_err());
+
+    let equal_ver_err = prepare_release(
+        &root,
+        &ReleasePrepareOptions {
+            dry_run: true,
+            to_ref: None,
+            bump_override: None,
+            version_override: Some("2.8.0".to_owned()),
+        },
+    );
+    assert!(equal_ver_err.is_err());
+
+    let keyword_ver_err = prepare_release(
+        &root,
+        &ReleasePrepareOptions {
+            dry_run: true,
+            to_ref: None,
+            bump_override: None,
+            version_override: Some("major".to_owned()),
+        },
+    );
+    assert!(keyword_ver_err.is_err());
+
+    // When Cargo.toml already exceeds latest tag, default stays needs_release=false,
+    // while an explicit higher --version still prepares a release.
+    write_version_sync_fixture(&root, "2.9.0")?;
+    let already_ahead = prepare_release(
+        &root,
+        &ReleasePrepareOptions {
+            dry_run: true,
+            to_ref: None,
+            bump_override: None,
+            version_override: None,
+        },
+    )?;
+    assert!(!already_ahead.needs_release);
+
+    let ahead_with_override = prepare_release(
+        &root,
+        &ReleasePrepareOptions {
+            dry_run: true,
+            to_ref: None,
+            bump_override: None,
+            version_override: Some("3.0.0".to_owned()),
+        },
+    )?;
+    let _cleanup = std::fs::remove_dir_all(&root);
+    assert!(ahead_with_override.needs_release);
+    assert_eq!(ahead_with_override.next_semver.as_deref(), Some("3.0.0"));
+    Ok(())
+}
+
 fn write_version_sync_fixture(root: &std::path::Path, version: &str) -> Result<(), String> {
     crate::io_util::write_string(
         &root.join("Cargo.toml"),
@@ -4573,4 +4757,166 @@ pub fn parse_dom(raw: &str, bytes: &[u8]) {
             .collect();
         assert_eq!(hits.len(), 3, "{path}: expected 3 hits, got: {hits:?}");
     }
+}
+
+#[test]
+fn strip_inline_cfg_test_preserves_early_decls_and_slices_inline_mod_blocks() {
+    let src = concat!(
+        "#[cfg(test)]\nmod tests;\n",
+        "#[cfg(test)]\nuse std::path::Path;\n",
+        "#[cfg(all(test, unix))]\nfn unix_helper() {}\n",
+        "#[cfg(all(not(test), unix))]\nmod prod_unix {\n    pub fn keep() {}\n}\n",
+        "// #[cfg(test)] mod comment_fake {\n",
+        "const LITERAL: &str = \"#[cfg(test)] mod string_fake {\";\n",
+        "pub fn prod_after_early_cfg() {}\n",
+        "#[cfg(test)]\n#[expect(unused)]\nmod inline_tests {\n",
+        "    fn hidden() {}\n",
+        "}\n",
+    );
+    let prod = crate::checks::strip_inline_cfg_test(src);
+    assert!(prod.contains("pub fn prod_after_early_cfg() {}"));
+    assert!(prod.contains("pub fn keep() {}"));
+    assert!(prod.contains("const LITERAL"));
+    assert!(!prod.contains("mod inline_tests"));
+    assert!(!prod.contains("fn hidden()"));
+
+    let all_test_inline = concat!(
+        "pub fn before_all_test() {}\n",
+        "#[cfg(all(test, unix))]\nmod unix_tests {\n    fn hidden_unix() {}\n}\n",
+    );
+    let sliced_unix = crate::checks::strip_inline_cfg_test(all_test_inline);
+    assert!(sliced_unix.contains("pub fn before_all_test() {}"));
+    assert!(!sliced_unix.contains("hidden_unix"));
+
+    let all_test_reversed = concat!(
+        "pub fn before_rev() {}\n",
+        "#[cfg(all(unix, test))]\nmod rev_tests {\n    fn hidden_rev() {}\n}\n",
+    );
+    let sliced_rev = crate::checks::strip_inline_cfg_test(all_test_reversed);
+    assert!(sliced_rev.contains("pub fn before_rev() {}"));
+    assert!(!sliced_rev.contains("hidden_rev"));
+}
+
+#[test]
+fn slop_checks_scans_after_early_cfg_test_and_skips_inline_test_mod() {
+    let src = concat!(
+        "#[cfg(test)]\n",                                // 1
+        "mod tests;\n",                                  // 2
+        "#[cfg(all(test, unix))]\n",                     // 3
+        "use std::fs;\n",                                // 4
+        "// Here we narrate the obvious\n",              // 5
+        "#[deprecated]\n",                               // 6
+        "/// Gets the name.\n",                          // 7
+        "pub fn get_name() -> &'static str { \"x\" }\n", // 8
+        "#[cfg(test)]\n",                                // 9
+        "#[expect(unused)]\n",                           // 10
+        "mod inline_tests {\n",                          // 11
+        "    // Here we test things\n",                  // 12
+        "    #[deprecated]\n",                           // 13
+        "    /// Gets the value.\n",                     // 14
+        "    fn get_value() {}\n",                       // 15
+        "}\n",                                           // 16
+    );
+    let mut findings = Vec::new();
+    crate::slop_checks::scan_slop_file("crates/bistre-core/src/sample.rs", src, &mut findings);
+
+    let narration: Vec<usize> = findings
+        .iter()
+        .filter(|f| f.rule == "no-llm-narration-comment")
+        .map(|f| f.line)
+        .collect();
+    let compat: Vec<usize> = findings
+        .iter()
+        .filter(|f| f.rule == "no-dead-compat-shim")
+        .map(|f| f.line)
+        .collect();
+    let parrot: Vec<usize> = findings
+        .iter()
+        .filter(|f| f.rule == "no-parrot-docstring")
+        .map(|f| f.line)
+        .collect();
+    assert_eq!(narration, vec![5], "got: {findings:?}");
+    assert_eq!(compat, vec![6], "got: {findings:?}");
+    assert_eq!(parrot, vec![7], "got: {findings:?}");
+}
+
+#[test]
+fn text_checks_pretty_json_scans_after_early_cfg_test_and_skips_inline_test_mod() {
+    let src = concat!(
+        "#[cfg(test)]\n",                                            // 1
+        "mod tests;\n",                                              // 2
+        "#[cfg(all(test, unix))]\n",                                 // 3
+        "fn helper() {}\n",                                          // 4
+        "pub fn encode(v: &u32) -> String {\n",                      // 5
+        "    serde_json::to_string_pretty(v).unwrap_or_default()\n", // 6
+        "}\n",                                                       // 7
+        "#[cfg(all(test, unix))]\n",                                 // 8
+        "mod inline_tests {\n",                                      // 9
+        "    fn t() { let _ = serde_json::to_vec_pretty(&1); }\n",   // 10
+        "}\n",                                                       // 11
+    );
+    let mut findings = Vec::new();
+    crate::text_checks::scan_text_file("crates/bistre-core/src/sample.rs", src, &mut findings);
+    let pretty_lines: Vec<usize> = findings
+        .iter()
+        .filter(|f| f.rule == "no-pretty-json")
+        .map(|f| f.line)
+        .collect();
+    assert_eq!(pretty_lines, vec![6], "got: {findings:?}");
+}
+
+#[test]
+fn icon_refs_scans_after_early_cfg_test_and_skips_inline_test_mod() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_icon_refs_cfg_test")?;
+    let app = root.join("apps/bistre_app");
+    let rust_ui = root.join("crates/bistre-protocol/src/settings_ui");
+    for rel in [
+        "lib/design/primitives",
+        "assets/icons/ui",
+        "assets/icons/labs",
+    ] {
+        std::fs::create_dir_all(app.join(rel)).map_err(|e| e.to_string())?;
+    }
+    std::fs::create_dir_all(&rust_ui).map_err(|e| e.to_string())?;
+
+    crate::io_util::write_string(
+        &app.join("lib/design/primitives/bistre_icons.dart"),
+        concat!(
+            "enum BistreUiIcon {\n",
+            "  sun('sun'),\n",
+            "  testOnly('test_only');\n",
+            "}\n",
+        ),
+    )?;
+    for stem in ["sun", "test_only"] {
+        crate::io_util::write_string(&app.join(format!("assets/icons/ui/{stem}.vec")), "vec")?;
+    }
+    crate::io_util::write_string(
+        &rust_ui.join("project.rs"),
+        concat!(
+            "#[cfg(test)]\nmod tests;\n",
+            "pub const ICON: &str = \"sun\";\n",
+            "#[cfg(test)]\nmod inline_tests {\n",
+            "    const TEST_ICON: &str = \"test_only\";\n",
+            "}\n",
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::asset_checks::check_flutter_assets(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    let unused: Vec<&str> = findings
+        .iter()
+        .filter(|f| f.rule == "flutter-icon-unused")
+        .map(|f| f.message.as_str())
+        .collect();
+    assert_eq!(unused.len(), 1, "expected 1 unused icon, got: {findings:?}");
+    assert!(
+        unused
+            .first()
+            .is_some_and(|m| m.contains("BistreUiIcon.testOnly")),
+        "expected only testOnly to be unused, got: {unused:?}"
+    );
+    Ok(())
 }
