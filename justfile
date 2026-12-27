@@ -53,25 +53,19 @@ test-rust:
 test-flutter:
     cd apps/bistre_app && flutter test --no-pub --exclude-tags ffi test/shards/
 
-# Run developer tooling unit tests (bistre-tool + bistre_lints + Python tools).
+# Run developer tooling unit tests (bistre-tool + bistre_lints).
 test-tools:
     cargo test -p bistre-tool
     dart test tools/bistre_lints
-    python3 -B -m unittest discover -s tools -p "test_*.py" -v
 
 # Run Flutter UI gallery golden tests.
 test-goldens:
     cd apps/bistre_app && BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
 
-# Regenerate the deterministic 60 fps desktop and mobile animated WebP walkthroughs for README.md.
-demo-webp:
+# Regenerate the deterministic 60 fps desktop and mobile H.264 MP4 walkthroughs for README.md.
+demo-mp4:
     cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub test/demo_capture.dart
-    python3 tools/assemble_demo_webp.py --all
-
-# Capture, encode, and audit a deterministic 60 fps H.264 MP4 walkthrough.
-demo-mp4 *flags:
-    cd apps/bistre_app && BISTRE_CAPTURE_DEMO=1 flutter test --no-pub test/demo_capture.dart
-    python3 tools/assemble_demo_mp4.py {{flags}}
+    python3 tools/assemble_demo_mp4.py --all
 
 # Run desktop binary size and performance ratchets through bistre-tool.
 perf *flags: tool-build
