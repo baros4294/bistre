@@ -483,6 +483,19 @@ fn parses_live_models_payloads_without_hardcoding() {
     let ollama = json!({ "models": [{ "name": TEST_LOCAL_MODEL }] });
     let o = crate::providers::parse_models_payload(ProviderDialect::CustomOpenAi, &ollama);
     assert_eq!(o.first().map(|m| m.id.as_str()), Some(TEST_LOCAL_MODEL));
+
+    let malformed = crate::wire_parse::parse_models_payload_str(ProviderDialect::OpenAi, "{bad");
+    assert!(malformed.is_err());
+    let fallback = crate::wire_parse::parse_models_payload_str(
+        ProviderDialect::CustomOpenAi,
+        r#"{"data":"not-array","models":["skip",{"id":"fallback-m"}]}"#,
+    );
+    assert!(
+        fallback.is_ok_and(|v| v.first().map(|m| m.id.as_str()) == Some("fallback-m")),
+        "expected fallback-m from Ollama models array"
+    );
+    let non_obj = crate::wire_parse::parse_models_payload_str(ProviderDialect::GoogleGemini, "[]");
+    assert!(non_obj.is_ok_and(|v| v.is_empty()));
 }
 
 #[test]

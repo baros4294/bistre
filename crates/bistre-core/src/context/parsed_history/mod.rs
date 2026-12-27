@@ -5,7 +5,7 @@ mod bool_flag;
 #[cfg(test)]
 mod parsed_history_tests;
 
-pub(crate) use bool_flag::json_has_true_bool_flag;
+pub(crate) use bool_flag::{json_has_true_bool_flag, json_is_human_user_turn_meta};
 
 use std::borrow::Cow;
 use std::collections::HashSet;
