@@ -235,7 +235,7 @@ Future<void> _recordShowcase(
   await rec.animate(16);
   await _scrollFeedSmoothly(tester, rec, targetFraction: 0.0, steps: 2);
   await rec.hold(78);
-  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 105);
+  await _scrollFeedSmoothly(tester, rec, targetFraction: 1.0, steps: 75);
   await rec.hold(102);
 
   // Beat 6: Studio Workbench (Work + Files tabs) & full-width Diff Review.
