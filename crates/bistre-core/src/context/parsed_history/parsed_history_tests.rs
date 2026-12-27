@@ -597,3 +597,51 @@ fn single_pass_wire_builders_preserve_attachments_context_prefix_and_image_reten
     }
     Ok(())
 }
+
+#[test]
+fn zero_dom_human_user_turn_and_attachment_parsers_handle_edge_cases() {
+    let human_cases = [
+        (r#"{"origin":"human"}"#, true),
+        (r#"{"origin":"human","extra":{"nested":[1,2]}}"#, true),
+        (r#"{"origin":"goal_reminder"}"#, false),
+        (r"{}", true),
+        (r#"{"attachments":[{"id":"a1"}]}"#, true),
+        (r#"{"attachments":[],"other":1}"#, false),
+        (r#"{"origin":123}"#, false),
+        (r#"{"origin":null,"attachments":[]}"#, false),
+        (r#"{"origin":"human","origin":"synthetic"}"#, false),
+        (r"[1,2]", false),
+        (r"null", false),
+        (r"{invalid", false),
+        (r#"{"origin":"human"} trailing"#, false),
+    ];
+    for (raw, expected) in human_cases {
+        assert_eq!(
+            super::json_is_human_user_turn_meta(
+                raw,
+                crate::goal::TURN_ORIGIN_KEY,
+                crate::goal::ORIGIN_HUMAN,
+            ),
+            expected,
+            "human_user_turn_meta mismatch for {raw}"
+        );
+    }
+
+    for empty_case in [
+        None,
+        Some(r#"{"origin":"human"}"#),
+        Some(r"{malformed"),
+        Some(r#"{"attachments":null}"#),
+        Some(r#"{"attachments":"bad"}"#),
+    ] {
+        assert_eq!(
+            crate::attachments::parse_node_attachments(empty_case).len(),
+            0,
+            "expected empty attachments for {empty_case:?}"
+        );
+    }
+    let valid_att = r#"{"extra":42,"attachments":[{"id":"att_1","name":"a.txt","mime_type":"text/plain","blob_rel_path":"attachments/abc.txt","size_bytes":5,"blake3_hex":"abc"}]}"#;
+    let parsed = crate::attachments::parse_node_attachments(Some(valid_att));
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(parsed.first().map(|a| a.id.as_str()), Some("att_1"));
+}

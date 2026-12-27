@@ -1,58 +1,258 @@
 //! Provider `/models` catalog parsing, shared JSON/usage helpers, and thin stateless frame
 //! inspection entry points backed by the single-pass dialect decoders.
 
+use std::fmt;
+use std::marker::PhantomData;
+
 use bistre_protocol::{ProviderDialect, ProviderModelInfo, UsageMetrics};
+use serde::Deserialize;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 
 #[cfg(test)]
 use crate::wire_stream::StreamState;
 
-/// Parses live `/models` JSON across Big 3 + `OpenAI`-compatible/Ollama endpoints.
-pub(crate) fn parse_models_payload(
+#[derive(Default)]
+struct LenientOptStr(Option<String>);
+
+impl<'de> Deserialize<'de> for LenientOptStr {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct StrVisitor;
+        impl<'de> Visitor<'de> for StrVisitor {
+            type Value = LenientOptStr;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(LenientOptStr(Some(v.to_owned())))
+            }
+            fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+                Ok(LenientOptStr(Some(v)))
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(LenientOptStr(None))
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(LenientOptStr(None))
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(LenientOptStr(None))
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(LenientOptStr(None))
+            }
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(LenientOptStr(None))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(LenientOptStr(None))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(LenientOptStr(None))
+            }
+        }
+        deserializer.deserialize_any(StrVisitor)
+    }
+}
+
+struct LenientObject<T>(Option<T>);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for LenientObject<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ObjVisitor<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for ObjVisitor<T> {
+            type Value = LenientObject<T>;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+                T::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+                    .map(|v| LenientObject(Some(v)))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(LenientObject(None))
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(LenientObject(None))
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(LenientObject(None))
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(LenientObject(None))
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(LenientObject(None))
+            }
+            fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(LenientObject(None))
+            }
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(LenientObject(None))
+            }
+        }
+        deserializer.deserialize_any(ObjVisitor(PhantomData))
+    }
+}
+
+struct LenientObjectArray<T>(Option<Vec<T>>);
+
+impl<T> Default for LenientObjectArray<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for LenientObjectArray<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ArrVisitor<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for ArrVisitor<T> {
+            type Value = LenientObjectArray<T>;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut out = Vec::new();
+                while let Some(LenientObject(item)) = seq.next_element::<LenientObject<T>>()? {
+                    if let Some(val) = item {
+                        out.push(val);
+                    }
+                }
+                Ok(LenientObjectArray(Some(out)))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(LenientObjectArray(None))
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(LenientObjectArray(None))
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(LenientObjectArray(None))
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(LenientObjectArray(None))
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(LenientObjectArray(None))
+            }
+            fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(LenientObjectArray(None))
+            }
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(LenientObjectArray(None))
+            }
+        }
+        deserializer.deserialize_any(ArrVisitor(PhantomData))
+    }
+}
+
+#[derive(Deserialize)]
+struct GeminiModelsEnvelope {
+    #[serde(default)]
+    models: LenientObjectArray<GeminiModelItem>,
+}
+
+#[derive(Deserialize)]
+struct GeminiModelItem {
+    #[serde(default)]
+    name: LenientOptStr,
+    #[serde(default, rename = "displayName")]
+    display_name: LenientOptStr,
+}
+
+#[derive(Deserialize)]
+struct StandardModelsEnvelope {
+    #[serde(default)]
+    data: LenientObjectArray<DataModelItem>,
+    #[serde(default)]
+    models: LenientObjectArray<FallbackModelItem>,
+}
+
+#[derive(Deserialize)]
+struct DataModelItem {
+    #[serde(default)]
+    id: LenientOptStr,
+    #[serde(default)]
+    display_name: LenientOptStr,
+}
+
+#[derive(Deserialize)]
+struct FallbackModelItem {
+    #[serde(default)]
+    name: LenientOptStr,
+    #[serde(default)]
+    id: LenientOptStr,
+}
+
+/// Parses live `/models` JSON directly from `&str` across Big 3 + `OpenAI`-compatible/Ollama
+/// endpoints without allocating a `serde_json::Value` DOM tree.
+pub(crate) fn parse_models_payload_str(
     dialect: ProviderDialect,
-    body: &Value,
-) -> Vec<ProviderModelInfo> {
+    raw: &str,
+) -> Result<Vec<ProviderModelInfo>, serde_json::Error> {
     let mut out = Vec::new();
     match dialect {
         ProviderDialect::GoogleGemini => {
-            if let Some(items) = body.get("models").and_then(Value::as_array) {
+            if let LenientObject(Some(env)) =
+                serde_json::from_str::<LenientObject<GeminiModelsEnvelope>>(raw)?
+                && let Some(items) = env.models.0
+            {
                 for item in items {
-                    let Some(raw_name) = opt_str(item, "name") else {
+                    let Some(raw_name) = item.name.0 else {
                         continue;
                     };
-                    let id = raw_name.strip_prefix("models/").unwrap_or(raw_name);
-                    let display = opt_str(item, "displayName").unwrap_or(id);
-                    out.push(ProviderModelInfo::basic(id.to_owned(), display.to_owned()));
+                    let id = raw_name.strip_prefix("models/").unwrap_or(&raw_name);
+                    let display = item.display_name.0.unwrap_or_else(|| id.to_owned());
+                    out.push(ProviderModelInfo::basic(id.to_owned(), display));
                 }
             }
         }
         ProviderDialect::OpenAi | ProviderDialect::Anthropic | ProviderDialect::CustomOpenAi => {
-            if let Some(items) = body.get("data").and_then(Value::as_array) {
-                for item in items {
-                    let Some(id) = opt_str(item, "id") else {
-                        continue;
-                    };
-                    let display = opt_str(item, "display_name").unwrap_or(id);
-                    out.push(ProviderModelInfo::basic(id.to_owned(), display.to_owned()));
-                }
-            } else if let Some(items) = body.get("models").and_then(Value::as_array) {
-                for item in items {
-                    let Some(id) = item
-                        .get("name")
-                        .or_else(|| item.get("id"))
-                        .and_then(Value::as_str)
-                    else {
-                        continue;
-                    };
-                    out.push(ProviderModelInfo::basic(id.to_owned(), id.to_owned()));
+            if let LenientObject(Some(env)) =
+                serde_json::from_str::<LenientObject<StandardModelsEnvelope>>(raw)?
+            {
+                if let Some(items) = env.data.0 {
+                    for item in items {
+                        let Some(id) = item.id.0 else {
+                            continue;
+                        };
+                        let display = item.display_name.0.unwrap_or_else(|| id.clone());
+                        out.push(ProviderModelInfo::basic(id, display));
+                    }
+                } else if let Some(items) = env.models.0 {
+                    for item in items {
+                        let Some(id) = item.name.0.or(item.id.0) else {
+                            continue;
+                        };
+                        out.push(ProviderModelInfo::basic(id.clone(), id));
+                    }
                 }
             }
         }
-        ProviderDialect::Unknown => {}
+        ProviderDialect::Unknown => {
+            let _ignored: IgnoredAny = serde_json::from_str(raw)?;
+        }
     }
     bistre_protocol::sort_by_thin(&mut out, &mut |a, b| a.id.cmp(&b.id));
     out.dedup_by(|a, b| a.id == b.id);
-    out
+    Ok(out)
+}
+
+/// Parses live `/models` JSON from a `serde_json::Value` in tests via [`parse_models_payload_str`].
+#[cfg(test)]
+pub(crate) fn parse_models_payload(
+    dialect: ProviderDialect,
+    body: &Value,
+) -> Vec<ProviderModelInfo> {
+    let raw = body.to_string();
+    let Ok(models) = parse_models_payload_str(dialect, &raw) else {
+        return Vec::new();
+    };
+    models
 }
 
 pub(super) fn opt_str<'a>(val: &'a Value, key: &str) -> Option<&'a str> {
