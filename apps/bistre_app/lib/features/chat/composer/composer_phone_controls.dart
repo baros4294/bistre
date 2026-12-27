@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -15,7 +14,9 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 
-/// Sculpted floating editorial composer dock used by [FolioComposer].
+/// Editorial architectural composer dock used by [FolioComposer].
+/// Anchored by a crisp 1 px hairline at rest (`borderControl` in High Contrast)
+/// and a 2 px `accentBrass` keyboard focus frame with zero heavy drop shadows or glow.
 Widget bistreComposerSheet(
   BistreThemeData theme, {
   Key? key,
@@ -33,9 +34,9 @@ Widget bistreComposerSheet(
       borderRadius: outerRadius,
       border: Border.all(
         color: focused ? theme.accentBrass : idleBorder,
-        width: focused ? (theme.reducedEffects ? 2.0 : 1.5) : 1.0,
+        width: focused ? 2.0 : 1.0,
       ),
-      boxShadow: folioFloatingShadows(theme, focused: focused),
+      boxShadow: const <BoxShadow>[],
     ),
     child: child,
   );
@@ -346,9 +347,82 @@ Widget composerVoiceIconButton(
   onPressed: onPressed,
 );
 
+/// Critically damped GPU-composited VSYNC optical state morph wrapper for the
+/// composer Send/Stop CTA. Pulses smoothly on state transitions while keeping
+/// child identity stable, and resolves instantaneously under reduced motion.
+class _ComposerActionMorph extends StatefulWidget {
+  const _ComposerActionMorph({
+    required this.stateToken,
+    required this.reduceMotionOverride,
+    required this.child,
+  });
+
+  final Object stateToken;
+  final bool reduceMotionOverride;
+  final Widget child;
+
+  @override
+  State<_ComposerActionMorph> createState() => _ComposerActionMorphState();
+}
+
+class _ComposerActionMorphState extends State<_ComposerActionMorph>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: BistreMotion.arriving,
+    value: 1.0,
+  );
+  late final Animation<double> _scale = TweenSequence<double>([
+    TweenSequenceItem(
+      tween: Tween(
+        begin: 1.0,
+        end: 0.90,
+      ).chain(CurveTween(curve: Curves.easeInCubic)),
+      weight: 28,
+    ),
+    TweenSequenceItem(
+      tween: Tween(
+        begin: 0.90,
+        end: 1.0,
+      ).chain(CurveTween(curve: BistreMotion.easeOut)),
+      weight: 72,
+    ),
+  ]).animate(_ctrl);
+
+  @override
+  void didUpdateWidget(covariant _ComposerActionMorph oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stateToken == widget.stateToken) return;
+    if (BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    )) {
+      _ctrl.value = 1.0;
+      return;
+    }
+    _ctrl.forward(from: 0.0).ignore();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.reduceMotionOverride,
+    )) {
+      return widget.child;
+    }
+    return ScaleTransition(scale: _scale, child: widget.child);
+  }
+}
+
 /// Desktop composer trailing actions: icon-only Mic, icon-only Live voice, and circular
-/// Send button (`accentWax` circle when ready, quiet circle when empty); while streaming,
-/// shows circular Stop alone until follow-up text or attachments are entered.
+/// Send/Stop CTA that morphs smoothly between idle, ready (`accentWax`), and stop (`statusErr`).
 class ComposerDesktopTrailingActions extends StatelessWidget {
   const ComposerDesktopTrailingActions({
     super.key,
@@ -386,6 +460,23 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
       valueListenable: textController,
       builder: (context, value, _) {
         final ready = value.text.trim().isNotEmpty || hasAttachments;
+        final cta = _ComposerActionMorph(
+          stateToken: streaming ? 'stop' : (ready ? 'ready' : 'idle'),
+          reduceMotionOverride: reduceMotionOverride,
+          child: ComposerCircleAction(
+            key: ValueKey(streaming ? 'composer_stop' : 'composer_send'),
+            icon: streaming ? BistreUiIcon.stop : BistreUiIcon.send,
+            primary: !streaming && ready,
+            muted: !streaming && !ready,
+            danger: streaming,
+            size: 34,
+            iconSize: streaming ? 13 : 15,
+            semanticsLabel: l10n.t(
+              streaming ? L10nKey.chatActionStop : L10nKey.shellComposerSend,
+            ),
+            onPressed: streaming ? onStop : onSend,
+          ),
+        );
         if (streaming) {
           return bistreWrap(
             [
@@ -406,23 +497,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
                   onPressed: onSteerNow,
                 ),
               ],
-              FolioFadeSlide(
-                key: const ValueKey('composer_stop_motion'),
-                beginOffset: Offset.zero,
-                beginScale: 0.88,
-                fade: true,
-                duration: BistreMotion.arriving,
-                reduceMotionOverride: reduceMotionOverride,
-                child: ComposerCircleAction(
-                  key: const ValueKey('composer_stop'),
-                  icon: BistreUiIcon.stop,
-                  danger: true,
-                  size: 34,
-                  iconSize: 13,
-                  semanticsLabel: l10n.t(L10nKey.chatActionStop),
-                  onPressed: onStop,
-                ),
-              ),
+              cta,
             ],
             spacing: 6,
             runSpacing: 6,
@@ -449,23 +524,7 @@ class ComposerDesktopTrailingActions extends StatelessWidget {
               onToggleLive,
               compact: compact,
             ),
-          FolioFadeSlide(
-            key: ValueKey('composer_send_motion_$ready'),
-            beginOffset: Offset.zero,
-            beginScale: 0.88,
-            fade: true,
-            duration: BistreMotion.arriving,
-            reduceMotionOverride: reduceMotionOverride,
-            child: ComposerCircleAction(
-              icon: BistreUiIcon.send,
-              primary: ready,
-              muted: !ready,
-              size: 34,
-              iconSize: 15,
-              semanticsLabel: l10n.t(L10nKey.shellComposerSend),
-              onPressed: onSend,
-            ),
-          ),
+          cta,
         ], spacing: compact ? 2 : 4);
       },
     );
