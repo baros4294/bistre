@@ -134,27 +134,51 @@ pub fn is_forbidden_secret_path(raw: &str) -> bool {
     false
 }
 
+#[derive(Debug, Default, serde::Deserialize)]
+struct ToolPathProbe {
+    slug: Option<String>,
+    path: Option<String>,
+    file_path: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    rel_path: Option<String>,
+    subpath: Option<String>,
+}
+
 /// Returns `true` when any path-bearing argument (including `rel_path` and `skill_resource`
-/// `slug`) targets a forbidden secret or traversal path.
+/// `slug`) targets a forbidden secret or traversal path, or when arguments fail typed probing.
 #[must_use]
 pub(crate) fn has_forbidden_tool_path(tool_name: &str, args: &serde_json::Value) -> bool {
-    let str_arg = |key| args.get(key).and_then(serde_json::Value::as_str);
+    let Ok(probe) = bistre_protocol::from_json_value::<ToolPathProbe>(args) else {
+        return true;
+    };
     let blocked_slug = tool_name == "skill_resource"
-        && str_arg("slug").is_some_and(|s| match s.trim().split_once(':') {
-            Some((p, short)) => is_forbidden_secret_path(p) || is_forbidden_secret_path(short),
-            None => is_forbidden_secret_path(s),
-        });
+        && probe
+            .slug
+            .as_deref()
+            .is_some_and(|s| match s.trim().split_once(':') {
+                Some((p, short)) => is_forbidden_secret_path(p) || is_forbidden_secret_path(short),
+                None => is_forbidden_secret_path(s),
+            });
     #[cfg(feature = "desktop-host")]
     let blocked_speculative = tool_name == "speculative_edit"
         && crate::tools::speculative_edit::has_forbidden_speculative_args(args);
     #[cfg(not(feature = "desktop-host"))]
     let blocked_speculative = tool_name == "speculative_edit";
+    let candidate_paths = [
+        probe.path.as_deref(),
+        probe.file_path.as_deref(),
+        probe.from.as_deref(),
+        probe.to.as_deref(),
+        probe.rel_path.as_deref(),
+        probe.subpath.as_deref(),
+    ];
     blocked_slug
         || blocked_speculative
         || (tool_name != "skill_load"
-            && ["path", "file_path", "from", "to", "rel_path", "subpath"]
+            && candidate_paths
                 .into_iter()
-                .filter_map(str_arg)
+                .flatten()
                 .any(is_forbidden_secret_path))
 }
 

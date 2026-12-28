@@ -111,6 +111,15 @@ pub(crate) fn build_skills_index_section(
     )
 }
 
+#[cfg(feature = "desktop-host")]
+#[derive(Debug, Default, serde::Deserialize)]
+struct SkillLoadArgs {
+    slug: Option<String>,
+    name: Option<String>,
+    skill: Option<String>,
+    path: Option<String>,
+}
+
 /// Dispatches `skill_load` against workspace and user-global markdown skill folders,
 /// wrapping the returned skill body in a randomized-nonce `wrap_untrusted` envelope.
 #[cfg(feature = "desktop-host")]
@@ -120,20 +129,21 @@ pub(crate) fn dispatch_skill_load(
     thread_id: Option<&str>,
     args: &serde_json::Value,
 ) -> BistreResult<crate::ToolExecutionOutput> {
-    let requested = args
-        .get("slug")
-        .or_else(|| args.get("name"))
-        .or_else(|| args.get("skill"))
-        .or_else(|| args.get("path"))
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
+    let parsed: SkillLoadArgs = bistre_protocol::from_json_value(args)
+        .map_err(|_| crate::tool_spill::err_invalid("missing_skill_name"))?;
+    let requested = parsed
+        .slug
+        .or(parsed.name)
+        .or(parsed.skill)
+        .or(parsed.path)
+        .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .ok_or_else(|| crate::tool_spill::err_invalid("missing_skill_name"))?;
 
     let entries = discover_all_skills_entries(storage, workspace_roots);
     let found = entries
         .into_iter()
-        .find(|e| e.name.eq_ignore_ascii_case(requested) || e.path == requested)
+        .find(|e| e.name.eq_ignore_ascii_case(&requested) || e.path == requested)
         .ok_or_else(|| crate::tool_spill::err_not_found("skill_not_found"))?;
 
     let disabled = load_effective_disabled_skill_slugs(storage, thread_id);
