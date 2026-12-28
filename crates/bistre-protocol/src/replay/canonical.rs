@@ -23,6 +23,17 @@ fn hash_len_prefixed(hasher: &mut blake3::Hasher, bytes: &[u8]) {
     hasher.update(bytes);
 }
 
+fn write_canonical_json_slice(items: &[Value], out: &mut String) {
+    out.push('[');
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        write_canonical_json(item, out);
+    }
+    out.push(']');
+}
+
 fn write_canonical_json(value: &Value, out: &mut String) {
     match value {
         Value::Null => out.push_str("null"),
@@ -33,16 +44,7 @@ fn write_canonical_json(value: &Value, out: &mut String) {
                 out.push_str(&encoded);
             }
         }
-        Value::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                write_canonical_json(item, out);
-            }
-            out.push(']');
-        }
+        Value::Array(items) => write_canonical_json_slice(items, out),
         Value::Object(map) => {
             let mut keys: Vec<&String> = map.keys().collect();
             keys.sort_unstable();
@@ -76,10 +78,17 @@ pub fn canonicalize_json_value(value: &Value) -> String {
 #[must_use]
 pub fn digest_canonical_json(value: &Value) -> String {
     let canonical = canonicalize_json_value(value);
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(REPLAY_ARGS_DOMAIN_TAG);
-    hash_len_prefixed(&mut hasher, canonical.as_bytes());
-    hasher.finalize().to_hex().to_string()
+    blake3_hex(REPLAY_ARGS_DOMAIN_TAG, canonical.as_bytes())
+}
+
+/// Computes a 64-character lowercase hex BLAKE3 digest of a JSON value slice serialized as a
+/// canonical JSON array, matching `digest_canonical_json(&Value::Array(items.to_vec()))`
+/// without cloning the slice.
+#[must_use]
+pub fn digest_canonical_json_slice(items: &[Value]) -> String {
+    let mut canonical = String::with_capacity(128);
+    write_canonical_json_slice(items, &mut canonical);
+    blake3_hex(REPLAY_ARGS_DOMAIN_TAG, canonical.as_bytes())
 }
 
 fn blake3_hex(tag: &[u8], payload: &[u8]) -> String {

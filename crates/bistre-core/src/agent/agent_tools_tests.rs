@@ -1524,3 +1524,19 @@ fn load_tool_permissions_skips_non_strings_and_fails_closed_on_non_objects()
     }
     Ok(())
 }
+
+#[test]
+fn canonical_json_matches_value_array_bit_for_bit() {
+    let empty = ActiveToolCatalog::default();
+    assert_eq!(empty.canonical_json(), "");
+
+    let schemas = vec![
+        json!({"name": "read", "description": "Read a file", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}}}),
+        json!({"name": "write", "description": "Write a file", "parameters": {"type": "object", "required": ["path", "content"]}}),
+    ];
+    let catalog = ActiveToolCatalog {
+        canonical_schemas: schemas.clone(),
+        ..ActiveToolCatalog::default()
+    };
+    assert_eq!(catalog.canonical_json(), Value::Array(schemas).to_string());
+}
