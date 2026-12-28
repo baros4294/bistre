@@ -23,7 +23,8 @@ import '../shared/settings_error_banner.dart';
 import '../shared/settings_helpers.dart' show disposeNotifiers;
 import '../shared/settings_rows.dart' show buildSettingsSearchField;
 import '../shared/settings_search.dart';
-import 'diagnostic_log_card.dart' show MobileSettingsCard;
+import 'settings_mobile_card.dart';
+import 'settings_nav_rail.dart';
 import 'settings_workspace.dart';
 import 'updates_storage_settings_view.dart';
 
@@ -253,35 +254,10 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
             )
           : ScrollEdgeFade(
               fadeColor: theme.bgCanvas,
-              child: ListView.separated(
+              child: ListView(
                 primary: false,
                 padding: listPad,
-                itemCount: visible.length,
-                separatorBuilder: (_, _) => const FolioDivider(),
-                itemBuilder: (_, i) {
-                  final t = visible[i];
-                  final matches = settingsMatchingEntries(
-                    l10n,
-                    ctrl.settingsProjection,
-                    t.$1,
-                    q,
-                  );
-                  return MobileSettingsCard(
-                    icon: t.$3,
-                    label: l10n.t(t.$2),
-                    summary: _summary(l10n, t.$1),
-                    matches: matches,
-                    focusNode: _mobileCardFocusNodes[t.$1],
-                    expanded: _expandedMobileSearchTabs.contains(t.$1),
-                    onToggleExpanded: () => setState(() {
-                      if (!_expandedMobileSearchTabs.add(t.$1)) {
-                        _expandedMobileSearchTabs.remove(t.$1);
-                      }
-                    }),
-                    onMatchTap: _openMobileMatch,
-                    onTap: () => _openMobilePage(t.$1),
-                  );
-                },
+                children: _buildMobileRootRows(theme, l10n, ctrl, visible, q),
               ),
             );
     }
@@ -336,6 +312,63 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
   void _resetDrag() {
     _dragDx = 0;
     _backSwipeAllowed = false;
+  }
+
+  List<Widget> _buildMobileRootRows(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    List<(SettingsTab, L10nKey, BistreUiIcon)> visible,
+    String query,
+  ) {
+    final rows = <Widget>[];
+    SettingsNavGroup? prevGroup;
+    for (final t in visible) {
+      final group = settingsNavGroupFor(t.$1);
+      if (group != prevGroup) {
+        rows.add(
+          buildSettingsNavGroupHeader(
+            theme,
+            settingsNavGroupLabel(l10n, group),
+            showTopDivider: prevGroup != null,
+            padding: EdgeInsetsDirectional.fromSTEB(
+              6,
+              prevGroup != null ? 10 : 2,
+              6,
+              4,
+            ),
+          ),
+        );
+        prevGroup = group;
+      } else {
+        rows.add(const FolioDivider());
+      }
+      final matches = settingsMatchingEntries(
+        l10n,
+        ctrl.settingsProjection,
+        t.$1,
+        query,
+      );
+      rows.add(
+        MobileSettingsCard(
+          icon: t.$3,
+          label: l10n.t(t.$2),
+          summary: _summary(l10n, t.$1),
+          matches: matches,
+          selected: _lastOpenedMobileTab == t.$1,
+          focusNode: _mobileCardFocusNodes[t.$1],
+          expanded: _expandedMobileSearchTabs.contains(t.$1),
+          onToggleExpanded: () => setState(() {
+            if (!_expandedMobileSearchTabs.add(t.$1)) {
+              _expandedMobileSearchTabs.remove(t.$1);
+            }
+          }),
+          onMatchTap: _openMobileMatch,
+          onTap: () => _openMobilePage(t.$1),
+        ),
+      );
+    }
+    return rows;
   }
 
   Widget _pageTitle(
