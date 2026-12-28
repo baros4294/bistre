@@ -10,24 +10,28 @@ use serde_json::Value;
 use crate::agent_context::agent_memory_schema;
 #[cfg(feature = "desktop-host")]
 use crate::agent_context::{req_str, skill_load_schema, workspace_has_any_skills};
-use crate::agent_tools::{ToolPermission as Perm, permission_key};
+use crate::agent_tools::{ToolPermission as Perm, WireFunctionDef, permission_key};
 use crate::computer_use::{computer_use_schema, is_computer_use_enabled};
 use crate::tool_spill::err_invalid;
 #[cfg(feature = "desktop-host")]
 use crate::tools::compute_unified_diff;
-use crate::tools::{ToolExecutionOutput as Out, builtin_tool_schemas, parse_schema};
+use crate::tools::{ToolExecutionOutput as Out, builtin_tool_schemas, parse_tool_def};
 
 const MAX_OPTION_CHARS: usize = 120;
 
-static ASK_USER_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    parse_schema(
-        r#"{"name":"ask_user","description":"Ask the user one blocking question (up to 4 short options) and wait for their reply.","parameters":{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}},"required":["question"]}}"#,
+static ASK_USER_SCHEMA: LazyLock<WireFunctionDef> = LazyLock::new(|| {
+    parse_tool_def(
+        "ask_user",
+        "Ask the user one blocking question (up to 4 short options) and wait for their reply.",
+        r#"{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}},"required":["question"]}"#,
     )
 });
 
-static EXIT_PLAN_MODE_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    parse_schema(
-        r#"{"name":"exit_plan_mode","description":"Present the completed plan summary to the user for approval before switching to Act mode.","parameters":{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string"}},"required":["summary"]}}"#,
+static EXIT_PLAN_MODE_SCHEMA: LazyLock<WireFunctionDef> = LazyLock::new(|| {
+    parse_tool_def(
+        "exit_plan_mode",
+        "Present the completed plan summary to the user for approval before switching to Act mode.",
+        r#"{"type":"object","properties":{"title":{"type":"string"},"summary":{"type":"string"}},"required":["summary"]}"#,
     )
 });
 
@@ -48,7 +52,7 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
     web_search_on: bool,
     policy_unreadable: bool,
     permissions: &HashMap<String, Perm, S>,
-) -> Vec<Value> {
+) -> Vec<WireFunctionDef> {
     let is_android = cfg!(target_os = "android");
     let can_mutate = thread_mode != ThreadMode::Plan && !policy_unreadable;
     let termux_shell_on = is_android
@@ -59,19 +63,17 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
     let include_write_tools = (has_workspace || termux_shell_on) && can_mutate;
     let allow_perm = |k: &str| permissions.get(k) != Some(&Perm::Off);
     let explicit_perm = |k: &str| matches!(permissions.get(k), Some(Perm::Allow | Perm::Ask));
-    let tool_name: fn(&Value) -> Option<&str> = |v| v.get("name").and_then(Value::as_str);
 
     let mut schemas = builtin_tool_schemas(include_write_tools);
     schemas.retain(|tool| {
-        tool_name(tool).is_some_and(|name| {
-            allow_perm(permission_key(name))
-                && match name {
-                    "web_search" => web_search_on,
-                    "web_fetch" => web_search_on || explicit_perm("web_fetch"),
-                    "shell" if is_android => termux_shell_on,
-                    _ => has_workspace,
-                }
-        })
+        let name = tool.name.as_ref();
+        allow_perm(permission_key(name))
+            && match name {
+                "web_search" => web_search_on,
+                "web_fetch" => web_search_on || explicit_perm("web_fetch"),
+                "shell" if is_android => termux_shell_on,
+                _ => has_workspace,
+            }
     });
     // On platforms without shell (or when explicitly enabled), offer `fs_move` / `fs_delete`.
     #[cfg(feature = "desktop-host")]
@@ -79,8 +81,8 @@ pub(crate) fn collect_builtin_schemas<S: std::hash::BuildHasher>(
         let no_shell = is_android && !termux_shell_on;
         let mut extra = crate::fs_tools::extra_manage_schemas();
         extra.retain(|t| {
-            tool_name(t)
-                .is_some_and(|n| (no_shell || explicit_perm(n)) && allow_perm(permission_key(n)))
+            let n = t.name.as_ref();
+            (no_shell || explicit_perm(n)) && allow_perm(permission_key(n))
         });
         schemas.extend(extra);
         if !is_android

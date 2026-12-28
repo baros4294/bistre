@@ -18,6 +18,7 @@ use cap_std::fs::Dir;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::agent_tools::WireFunctionDef;
 use crate::tools::secret_paths::read_workspace_file_confined;
 use crate::tools::{
     MAX_READ_FILE_BYTES, ReadLedger, ToolExecutionOutput, bytes_blake3, is_forbidden_secret_path,
@@ -33,20 +34,27 @@ const MAX_MULTI_EDITS: usize = 32;
 /// Extra `fs_*` manage tool names this module runs.
 pub(crate) const FS_TOOL_NAMES: [&str; 2] = ["fs_delete", "fs_move"];
 
-static WRITE_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    crate::tools::parse_schema(
-        r#"{"name":"write","description":"Create or overwrite a workspace file (creates parent folders, saves rewind checkpoint).","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}"#,
+static WRITE_SCHEMA: LazyLock<WireFunctionDef> = LazyLock::new(|| {
+    crate::tools::parse_tool_def(
+        "write",
+        "Create or overwrite a workspace file (creates parent folders, saves rewind checkpoint).",
+        r#"{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}"#,
     )
 });
 
-static EXTRA_MANAGE_SCHEMAS: LazyLock<Vec<Value>> = LazyLock::new(|| {
-    [
-        r#"{"name":"fs_delete","description":"Delete one workspace file (saves rewind checkpoint).","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}"#,
-        r#"{"name":"fs_move","description":"Move or rename one workspace file without overwriting.","parameters":{"type":"object","properties":{"from":{"type":"string"},"to":{"type":"string"}},"required":["from","to"]}}"#,
+static EXTRA_MANAGE_SCHEMAS: LazyLock<Vec<WireFunctionDef>> = LazyLock::new(|| {
+    vec![
+        crate::tools::parse_tool_def(
+            "fs_delete",
+            "Delete one workspace file (saves rewind checkpoint).",
+            r#"{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"#,
+        ),
+        crate::tools::parse_tool_def(
+            "fs_move",
+            "Move or rename one workspace file without overwriting.",
+            r#"{"type":"object","properties":{"from":{"type":"string"},"to":{"type":"string"}},"required":["from","to"]}"#,
+        ),
     ]
-    .into_iter()
-    .map(crate::tools::parse_schema)
-    .collect()
 });
 
 #[derive(Debug, Deserialize)]
@@ -79,7 +87,7 @@ struct FsDeleteArgs {
 }
 
 /// Exposes `write` when writes are enabled.
-pub(crate) fn schemas(include_write_tools: bool) -> Vec<Value> {
+pub(crate) fn schemas(include_write_tools: bool) -> Vec<WireFunctionDef> {
     if !include_write_tools {
         return Vec::new();
     }
@@ -87,7 +95,7 @@ pub(crate) fn schemas(include_write_tools: bool) -> Vec<Value> {
 }
 
 /// Optional `fs_move` and `fs_delete` schemas for environments without shell or explicit opt-in.
-pub(crate) fn extra_manage_schemas() -> Vec<Value> {
+pub(crate) fn extra_manage_schemas() -> Vec<WireFunctionDef> {
     EXTRA_MANAGE_SCHEMAS.clone()
 }
 

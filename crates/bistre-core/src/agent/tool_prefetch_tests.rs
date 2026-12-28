@@ -76,7 +76,11 @@ impl PrefetchTestEnv {
         let wake = Arc::new(tokio::sync::Notify::new());
         let services = engine.stream_services(&wake)?;
         let mut catalog = ActiveToolCatalog {
-            canonical_schemas: vec![serde_json::json!({"name": "read"})],
+            canonical_schemas: vec![crate::WireFunctionDef::new(
+                "read",
+                "",
+                crate::WireSchema::default_object(),
+            )],
             trust_preset: TrustPreset::GuidedCraft,
             workspace_root: Some(ws.clone()),
             workspace_roots: vec![ws],
@@ -123,8 +127,8 @@ async fn non_idempotent_web_tools_are_excluded_from_speculative_prefetch() -> Te
     let services = engine.stream_services(&wake)?;
     let mut catalog = ActiveToolCatalog {
         canonical_schemas: vec![
-            serde_json::json!({"name": "read"}),
-            serde_json::json!({"name": "glob"}),
+            crate::WireFunctionDef::new("read", "", crate::WireSchema::default_object()),
+            crate::WireFunctionDef::new("glob", "", crate::WireSchema::default_object()),
         ],
         trust_preset: TrustPreset::GuidedCraft,
         workspace_roots: vec![PathBuf::from(dir.path())],

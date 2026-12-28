@@ -104,8 +104,7 @@ pub(crate) fn offer_turn_tools_frozen(
     crate::history_recall::offer(&mut probe, history);
     crate::goal::offer(&mut probe, storage, thread_id, mode);
     probe.canonical_schemas.get(before..).unwrap_or_default().iter()
-        .filter_map(|s| s.get("name").and_then(Value::as_str))
-        .map(|name| format!("[Tool note] `{name}` is now relevant for this chat (manifest frozen for cache stability)."))
+        .map(|s| format!("[Tool note] `{}` is now relevant for this chat (manifest frozen for cache stability).", s.name))
         .collect()
 }
 
@@ -140,7 +139,7 @@ pub(crate) fn offer_dynamic_turn_tools_impl(
             let has_tc = catalog
                 .canonical_schemas
                 .iter()
-                .any(|s| s.get("name").and_then(Value::as_str) == Some("task_control"));
+                .any(|s| s.name.as_ref() == "task_control");
             if !has_tc {
                 if catalog.manifest_frozen {
                     notices.push("[Tool note] Background tasks are active; `task_control` is relevant (manifest frozen for cache stability).".to_owned());

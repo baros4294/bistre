@@ -1,5 +1,6 @@
 use super::*;
 use bistre_protocol::{ThreadMode, ToolRiskTier};
+use serde_json::json;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -134,13 +135,13 @@ fn history_recall_offers_unfolds_folded_masked() -> TestResult {
         cat_fold
             .canonical_schemas
             .iter()
-            .any(|s| s.get("name").and_then(Value::as_str) == Some(SEARCH))
+            .any(|s| s.name.as_ref() == SEARCH)
     );
     assert!(
         cat_fold
             .canonical_schemas
             .iter()
-            .any(|s| s.get("name").and_then(Value::as_str) == Some(OPEN))
+            .any(|s| s.name.as_ref() == OPEN)
     );
 
     let mut cat_mask = crate::agent_tools::resolve_active_tool_catalog(
@@ -153,7 +154,7 @@ fn history_recall_offers_unfolds_folded_masked() -> TestResult {
         cat_mask
             .canonical_schemas
             .iter()
-            .any(|s| s.get("name").and_then(Value::as_str) == Some(OPEN))
+            .any(|s| s.name.as_ref() == OPEN)
     );
 
     let found = dispatch(&storage, &thread.id, SEARCH, &json!({ "query": "cobalt" }))?;

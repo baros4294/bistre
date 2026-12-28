@@ -150,7 +150,7 @@ pub(crate) fn offer(
     if catalog
         .canonical_schemas
         .iter()
-        .any(|s| s.get("name").and_then(Value::as_str) == Some(CONTEXT_PRUNE))
+        .any(|s| s.name.as_ref() == CONTEXT_PRUNE)
     {
         return true;
     }
@@ -159,13 +159,15 @@ pub(crate) fn offer(
     true
 }
 
-static CONTEXT_PRUNE_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    crate::tools::parse_schema(
-        r#"{"name":"context_prune","description":"Reversibly shrink working context: `mask` drops stale tool outputs or turns by node_id while preserving full history for recall.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["mask"]},"node_ids":{"type":"array","items":{"type":"string"}}},"required":["action"]}}"#,
+static CONTEXT_PRUNE_SCHEMA: LazyLock<crate::agent_tools::WireFunctionDef> = LazyLock::new(|| {
+    crate::tools::parse_tool_def(
+        "context_prune",
+        "Reversibly shrink working context: `mask` drops stale tool outputs or turns by node_id while preserving full history for recall.",
+        r#"{"type":"object","properties":{"action":{"type":"string","enum":["mask"]},"node_ids":{"type":"array","items":{"type":"string"}}},"required":["action"]}"#,
     )
 });
 
-fn schema() -> Value {
+fn schema() -> crate::agent_tools::WireFunctionDef {
     CONTEXT_PRUNE_SCHEMA.clone()
 }
 

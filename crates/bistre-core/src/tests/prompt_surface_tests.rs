@@ -179,8 +179,8 @@ fn default_and_minimal_shell_static_prefixes_stay_within_token_budgets()
     );
     assert!(
         !std_cat.canonical_schemas.iter().any(|s| matches!(
-            s.get("name").and_then(Value::as_str),
-            Some("diff" | "fs_list" | "fs_multi_edit" | "todo_write" | "task_control")
+            s.name.as_ref(),
+            "diff" | "fs_list" | "fs_multi_edit" | "todo_write" | "task_control"
         )),
         "legacy/conditional tools leaked into default catalog: {:?}",
         std_cat.canonical_schemas

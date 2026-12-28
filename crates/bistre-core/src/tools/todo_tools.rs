@@ -13,11 +13,14 @@ use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::agent_tools::WireFunctionDef;
 use crate::tools::ToolExecutionOutput;
 
-static TODO_TOOL_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    crate::tools::parse_schema(
-        r#"{"name":"todo","description":"Manage the branch-aware shared todo ledger for this thread. Actions: list, create, update, complete, delete.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","create","update","complete","delete"],"description":"Operation to perform on the shared todo ledger."},"id":{"type":"string","description":"Todo item ID (required for update, complete, delete)."},"title":{"type":"string","description":"Short task title (required for create)."},"details":{"type":"string","description":"Optional task details or acceptance notes."},"status":{"type":"string","enum":["pending","in_progress","completed","cancelled"],"description":"Task lifecycle status."},"priority":{"type":"integer","description":"Priority 0..255 (higher is more urgent)."},"proof_links":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["node","file","command","url","note"]},"target":{"type":"string"},"label":{"type":"string"}},"required":["kind","target"]},"description":"Structured proof-of-done links attached to the todo."}},"required":["action"]}}"#,
+static TODO_TOOL_SCHEMA: LazyLock<WireFunctionDef> = LazyLock::new(|| {
+    crate::tools::parse_tool_def(
+        "todo",
+        "Manage the branch-aware shared todo ledger for this thread. Actions: list, create, update, complete, delete.",
+        r#"{"type":"object","properties":{"action":{"type":"string","enum":["list","create","update","complete","delete"],"description":"Operation to perform on the shared todo ledger."},"id":{"type":"string","description":"Todo item ID (required for update, complete, delete)."},"title":{"type":"string","description":"Short task title (required for create)."},"details":{"type":"string","description":"Optional task details or acceptance notes."},"status":{"type":"string","enum":["pending","in_progress","completed","cancelled"],"description":"Task lifecycle status."},"priority":{"type":"integer","description":"Priority 0..255 (higher is more urgent)."},"proof_links":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["node","file","command","url","note"]},"target":{"type":"string"},"label":{"type":"string"}},"required":["kind","target"]},"description":"Structured proof-of-done links attached to the todo."}},"required":["action"]}"#,
     )
 });
 
@@ -45,9 +48,9 @@ struct DeletedTodoPayload<'a> {
     deleted: bool,
 }
 
-/// Canonical JSON tool schema for the unified `todo` ledger tool.
+/// Canonical tool definition for the unified `todo` ledger tool.
 #[must_use]
-pub(crate) fn todo_tool_schema() -> Value {
+pub(crate) fn todo_tool_schema() -> WireFunctionDef {
     TODO_TOOL_SCHEMA.clone()
 }
 
@@ -490,7 +493,7 @@ mod tests {
         assert_eq!(bad.err().map(|e| e.key), Some(DiagnosticKey::InvalidInput));
 
         let schema = todo_tool_schema();
-        assert_eq!(schema.get("name").and_then(Value::as_str), Some("todo"));
+        assert_eq!(schema.name.as_ref(), "todo");
         Ok(())
     }
 }

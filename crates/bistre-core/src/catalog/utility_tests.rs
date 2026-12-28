@@ -5,7 +5,7 @@ use bistre_protocol::{
     DiagnosticKey, NodeRole, ProviderDialect, ThreadMode, ThreadPatch, ToolRiskTier,
 };
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::{
     DEFAULT_TITLE_PROMPT, TITLE_MAX_OUTPUT_TOKENS, sanitize_generated_title, title_prompt,
@@ -237,10 +237,7 @@ fn exit_plan_mode_validates_plan_only() -> TestResult {
     let perms = HashMap::new();
     let act = collect_builtin_schemas(&db, ThreadMode::Act, true, false, false, &perms);
     let plan = collect_builtin_schemas(&db, ThreadMode::Plan, true, false, false, &perms);
-    let has = |l: &[Value], n: &str| {
-        l.iter()
-            .any(|s| s.get("name").and_then(Value::as_str) == Some(n))
-    };
+    let has = |l: &[crate::WireFunctionDef], n: &str| l.iter().any(|s| s.name.as_ref() == n);
     assert!(!has(&act, "exit_plan_mode"));
     assert!(has(&plan, "exit_plan_mode"));
     assert!(!has(&plan, "edit"));

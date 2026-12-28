@@ -33,7 +33,7 @@ pub(crate) use crate::tools::read_edit::{apply_replacement_with_mode, run_worksp
 pub(crate) use crate::tools::rewind::rewind_single_checkpoint as tool_rewind_checkpoint;
 #[cfg(feature = "desktop-host")]
 pub(crate) use crate::tools::schemas::task_control_schema;
-pub(crate) use crate::tools::schemas::{builtin_tool_schemas, parse_schema};
+pub(crate) use crate::tools::schemas::{builtin_tool_schemas, parse_tool_def, parse_wire_schema};
 #[cfg(feature = "desktop-host")]
 pub use crate::tools::search::{tool_glob, tool_grep};
 #[cfg(all(test, feature = "desktop-host"))]

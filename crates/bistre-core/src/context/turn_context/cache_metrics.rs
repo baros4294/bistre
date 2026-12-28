@@ -184,21 +184,21 @@ mod tests {
             ..crate::agent_tools::ActiveToolCatalog::default()
         };
         for name in ["mcp_search", "mcp_schema", "mcp_call"] {
-            catalog.canonical_schemas.push(json!({
-                "name": name,
-                "description": format!("Meta tool {name}"),
-                "parameters": { "type": "object", "properties": {} }
-            }));
+            catalog.canonical_schemas.push(crate::WireFunctionDef::new(
+                name,
+                format!("Meta tool {name}"),
+                crate::WireSchema::default_object(),
+            ));
         }
         for idx in 0..deferred_mcp_count {
             let name = format!("mcp__srv__tool_{idx}");
             catalog.deferred_mcp_schemas.insert(
                 name.clone(),
-                json!({
-                    "name": name,
-                    "description": format!("Deferred MCP tool {idx}"),
-                    "parameters": { "type": "object", "properties": {} }
-                }),
+                crate::WireFunctionDef::new(
+                    name,
+                    format!("Deferred MCP tool {idx}"),
+                    crate::WireSchema::default_object(),
+                ),
             );
         }
         catalog.wire_tools_for_dialect(dialect)

@@ -375,29 +375,25 @@ mod tests {
     }
 
     #[test]
-    fn skill_load_and_agent_memory_schemas_are_cached_and_well_formed() {
+    fn skill_load_and_agent_memory_schemas_are_cached_and_well_formed()
+    -> Result<(), serde_json::Error> {
         #[cfg(feature = "desktop-host")]
         {
             let skill_first = skill_load_schema();
             assert_eq!(skill_first, skill_load_schema());
-            assert_eq!(
-                skill_first.get("name").and_then(Value::as_str),
-                Some("skill_load")
-            );
-            assert!(skill_first.pointer("/parameters/properties/slug").is_some());
+            assert_eq!(skill_first.name.as_ref(), "skill_load");
+            let skill_params: Value = serde_json::from_str(skill_first.parameters.as_str())?;
+            assert!(skill_params.pointer("/properties/slug").is_some());
         }
 
         let mem_first = agent_memory_schema();
         assert_eq!(mem_first, agent_memory_schema());
+        assert_eq!(mem_first.name.as_ref(), "agent_memory");
+        let mem_params: Value = serde_json::from_str(mem_first.parameters.as_str())?;
         assert_eq!(
-            mem_first.get("name").and_then(Value::as_str),
-            Some("agent_memory")
-        );
-        assert_eq!(
-            mem_first
-                .pointer("/parameters/required/0")
-                .and_then(Value::as_str),
+            mem_params.pointer("/required/0").and_then(Value::as_str),
             Some("action")
         );
+        Ok(())
     }
 }

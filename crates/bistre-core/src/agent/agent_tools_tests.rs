@@ -46,26 +46,26 @@ fn mcp_schema_deferral_activates_past_six_tools() -> Result<(), Box<dyn std::err
         catalog
             .canonical_schemas
             .iter()
-            .any(|s| s.get("name").and_then(Value::as_str) == Some("mcp_search"))
+            .any(|s| s.name.as_ref() == "mcp_search")
     );
     assert!(
         catalog
             .canonical_schemas
             .iter()
-            .any(|s| s.get("name").and_then(Value::as_str) == Some("mcp_schema"))
+            .any(|s| s.name.as_ref() == "mcp_schema")
     );
     assert!(
         catalog
             .canonical_schemas
             .iter()
-            .any(|s| s.get("name").and_then(Value::as_str) == Some("mcp_call"))
+            .any(|s| s.name.as_ref() == "mcp_call")
     );
     // 6 direct MCP tools + `mcp_search` + `mcp_schema` + `mcp_call` + `todo` = 10 schemas.
     assert!(
         catalog
             .canonical_schemas
             .iter()
-            .any(|s| s.get("name").and_then(Value::as_str) == Some("todo"))
+            .any(|s| s.name.as_ref() == "todo")
     );
     assert_eq!(catalog.canonical_schemas.len(), 10);
     Ok(())
@@ -224,20 +224,16 @@ fn mcp_catalog_sanitizes_input_schema_and_avoids_uuidv7_id_collisions()
 
     let catalog = resolve_active_tool_catalog(&storage, None, ThreadMode::Act)?;
     assert_eq!(catalog.mcp_dispatch.len(), 2);
-    let mcp_schemas: Vec<&Value> = catalog
+    let mcp_schemas: Vec<&WireFunctionDef> = catalog
         .canonical_schemas
         .iter()
-        .filter(|s| {
-            s.get("name")
-                .and_then(Value::as_str)
-                .is_some_and(|n| n.starts_with("mcp__"))
-        })
+        .filter(|s| s.name.starts_with("mcp__"))
         .collect();
     assert_eq!(mcp_schemas.len(), 2);
     for schema in mcp_schemas {
-        let name = schema.get("name").and_then(Value::as_str).unwrap_or("");
+        let name = schema.name.as_ref();
         assert!(name.starts_with("mcp__") && name.len() <= 64, "{name}");
-        let params = schema.get("parameters").ok_or("missing parameters")?;
+        let params: Value = serde_json::from_str(schema.parameters.as_str())?;
         assert_eq!(params.get("type").and_then(Value::as_str), Some("object"));
         assert!(params.get("$schema").is_none() && params.get("$defs").is_none());
         assert!(params.get("patternProperties").is_none());
@@ -255,11 +251,14 @@ fn mcp_catalog_sanitizes_input_schema_and_avoids_uuidv7_id_collisions()
 #[test]
 fn wire_tool_formatting_matches_all_four_dialects() -> Result<(), serde_json::Error> {
     let cat = ActiveToolCatalog {
-        canonical_schemas: vec![json!({
-            "name": "read",
-            "description": "Read a file",
-            "parameters": { "type": "object", "properties": { "path": { "type": "string" } } }
-        })],
+        canonical_schemas: vec![WireFunctionDef::new(
+            "read",
+            "Read a file",
+            WireSchema::from_value(&json!({
+                "type": "object",
+                "properties": { "path": { "type": "string" } }
+            })),
+        )],
         ..ActiveToolCatalog::default()
     };
     let oai = cat.wire_tools_for_dialect(ProviderDialect::OpenAi);
@@ -699,7 +698,10 @@ fn speculative_edit_compound_policy_and_advertised_schema_gate_fail_closed()
 
     // Hidden speculative_edit (not in canonical_schemas) is blocked even when shell=Allow.
     let mut hidden_cat = ActiveToolCatalog {
-        canonical_schemas: vec![json!({"name": "shell"}), json!({"name": "edit"})],
+        canonical_schemas: vec![
+            WireFunctionDef::new("shell", "", WireSchema::default_object()),
+            WireFunctionDef::new("edit", "", WireSchema::default_object()),
+        ],
         trust_preset: TrustPreset::GuidedCraft,
         workspace_root: Some(ws.clone()),
         workspace_roots: vec![ws.clone()],
@@ -1015,11 +1017,15 @@ fn dispatch_single_tool_offloads_storage_and_skill_handlers()
     let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
     let mut catalog = ActiveToolCatalog {
         canonical_schemas: vec![
-            json!({"name": "skill_load"}),
-            json!({"name": "agent_memory"}),
-            json!({"name": "history_search"}),
-            json!({"name": crate::context_prune::CONTEXT_PRUNE}),
-            json!({"name": crate::goal::GOAL_COMPLETE}),
+            WireFunctionDef::new("skill_load", "", WireSchema::default_object()),
+            WireFunctionDef::new("agent_memory", "", WireSchema::default_object()),
+            WireFunctionDef::new("history_search", "", WireSchema::default_object()),
+            WireFunctionDef::new(
+                crate::context_prune::CONTEXT_PRUNE,
+                "",
+                WireSchema::default_object(),
+            ),
+            WireFunctionDef::new(crate::goal::GOAL_COMPLETE, "", WireSchema::default_object()),
         ],
         trust_preset: TrustPreset::GuidedCraft,
         workspace_root: Some(ws.clone()),
@@ -1098,8 +1104,8 @@ fn dispatch_with_progress_and_android_shell_offload_sqlite_io()
     )));
     let mut catalog = ActiveToolCatalog {
         canonical_schemas: vec![
-            json!({"name": "todo"}),
-            json!({"name": crate::goal::GOAL_COMPLETE}),
+            WireFunctionDef::new("todo", "", WireSchema::default_object()),
+            WireFunctionDef::new(crate::goal::GOAL_COMPLETE, "", WireSchema::default_object()),
         ],
         trust_preset: TrustPreset::GuidedCraft,
         permissions: HashMap::from([
@@ -1257,7 +1263,11 @@ async fn dispatch_with_progress_shell_uses_verified_narrowed_root_and_fails_clos
     let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
     let now_ms = services.now_unix_ms();
     let mut catalog = ActiveToolCatalog {
-        canonical_schemas: vec![json!({"name": "shell"})],
+        canonical_schemas: vec![WireFunctionDef::new(
+            "shell",
+            "",
+            WireSchema::default_object(),
+        )],
         trust_preset: TrustPreset::GuidedCraft,
         workspace_root: Some(parent_ws.clone()),
         workspace_roots: vec![parent_ws],
@@ -1380,7 +1390,11 @@ async fn dispatch_android_shell_uses_verified_narrowed_root_and_fails_closed_whe
     let services = engine.stream_services(&Arc::new(tokio::sync::Notify::new()))?;
     let now_ms = services.now_unix_ms();
     let catalog = ActiveToolCatalog {
-        canonical_schemas: vec![json!({"name": "shell"})],
+        canonical_schemas: vec![WireFunctionDef::new(
+            "shell",
+            "",
+            WireSchema::default_object(),
+        )],
         trust_preset: TrustPreset::GuidedCraft,
         workspace_root: Some(parent_ws.clone()),
         workspace_roots: vec![parent_ws],
@@ -1532,13 +1546,27 @@ fn canonical_json_matches_value_array_bit_for_bit() {
     let empty = ActiveToolCatalog::default();
     assert_eq!(empty.canonical_json(), "");
 
-    let schemas = vec![
-        json!({"name": "read", "description": "Read a file", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}}}),
-        json!({"name": "write", "description": "Write a file", "parameters": {"type": "object", "required": ["path", "content"]}}),
+    let read_params = json!({"type": "object", "properties": {"path": {"type": "string"}}});
+    let write_params = json!({"type": "object", "required": ["path", "content"]});
+    let expected_values = vec![
+        json!({"name": "read", "description": "Read a file", "parameters": read_params}),
+        json!({"name": "write", "description": "Write a file", "parameters": write_params}),
     ];
     let catalog = ActiveToolCatalog {
-        canonical_schemas: schemas.clone(),
+        canonical_schemas: vec![
+            WireFunctionDef::new("read", "Read a file", WireSchema::from_value(&read_params)),
+            WireFunctionDef::new(
+                "write",
+                "Write a file",
+                WireSchema::from_value(&write_params),
+            ),
+        ],
         ..ActiveToolCatalog::default()
     };
-    assert_eq!(catalog.canonical_json(), Value::Array(schemas).to_string());
+    let canonical = catalog.canonical_json();
+    assert_eq!(canonical, Value::Array(expected_values.clone()).to_string());
+    assert_eq!(
+        bistre_protocol::replay::digest_canonical_json_bytes(canonical.as_bytes()),
+        bistre_protocol::replay::digest_canonical_json_slice(&expected_values)
+    );
 }
