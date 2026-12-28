@@ -27,7 +27,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 try:
     from PIL import Image, ImageChops, ImageStat
@@ -84,7 +84,21 @@ BANNED_CAPTION_BUZZWORDS: tuple[str, ...] = (
 OUTDATED_CAPTION_TERMS: tuple[str, ...] = (
     "warm sepia",
     "warm dark",
+    "warm paper",
+    "warm charcoal",
     "runs, tools",
+)
+
+THEME_SCENE_PLACEHOLDERS: dict[str, tuple[str, ...]] = {
+    "settings_appearance": ("{dayTheme}", "{nightTheme}"),
+    "dark_chat": ("{nightTheme}",),
+}
+
+DEFAULT_EN_L10N_CATALOG = (
+    Path(__file__).resolve().parent.parent
+    / "l10n"
+    / "catalog"
+    / "en.bistre-l10n.json"
 )
 
 ACTIVE_CAPTION_VERBS = frozenset(
@@ -405,6 +419,40 @@ def extract_demo_captions(
     return declared, invoked
 
 
+def load_theme_l10n_labels(catalog_path: Path) -> dict[str, str]:
+    """Load English theme display names (`dayTheme`, `nightTheme`) from the app l10n catalog."""
+    payload = json.loads(catalog_path.read_text(encoding="utf-8"))
+    entries = payload.get("entries", payload)
+    if not isinstance(entries, dict):
+        raise DemoMp4Error(f"{catalog_path}: unexpected l10n catalog structure")
+
+    def _msg(key: str) -> str:
+        entry = entries.get(key)
+        if not isinstance(entry, dict) or not isinstance(entry.get("message"), str):
+            raise DemoMp4Error(f"{catalog_path}: missing string message for {key!r}")
+        value = entry["message"].strip()
+        if not value:
+            raise DemoMp4Error(f"{catalog_path}: empty message for {key!r}")
+        return value
+
+    return {
+        "dayTheme": _msg("shell.theme.day"),
+        "nightTheme": _msg("shell.theme.night"),
+    }
+
+
+def resolve_caption_template(
+    text: str, theme_labels: Mapping[str, str] | None = None
+) -> str:
+    """Resolve `{dayTheme}` and `{nightTheme}` placeholders using app l10n labels."""
+    if not theme_labels:
+        return text
+    resolved = text
+    for key, value in theme_labels.items():
+        resolved = resolved.replace("{" + key + "}", value)
+    return resolved
+
+
 def validate_caption_text(
     text: str, *, label: str = "caption"
 ) -> list[str]:
@@ -415,6 +463,8 @@ def validate_caption_text(
         return [f"{label}: caption text is empty"]
     if stripped != text or "\n" in text or "\r" in text:
         violations.append(f"{label}: caption must be single-line without outer whitespace")
+    if "{" in stripped or "}" in stripped:
+        violations.append(f"{label}: unresolved template placeholder in {stripped!r}")
     if len(stripped) > MAX_CAPTION_CHARS:
         violations.append(
             f"{label}: length {len(stripped)} exceeds {MAX_CAPTION_CHARS}-char 36 dp bar budget ({stripped!r})"
@@ -439,10 +489,23 @@ def validate_caption_text(
 
 
 def validate_demo_captions(
-    dart_source: str, overlay_source: str | None = None
+    dart_source: str,
+    overlay_source: str | None = None,
+    *,
+    l10n_catalog: Path | None = None,
+    theme_labels: Mapping[str, str] | None = None,
 ) -> list[str]:
-    """Validate all desktop and mobile demo subtitles, scene ordering, and 36 dp caption bar config."""
+    """Validate all desktop and mobile demo subtitles, scene ordering, l10n theme sync, and 36 dp bar config."""
     violations: list[str] = []
+    resolved_theme_labels: dict[str, str] | None = (
+        dict(theme_labels) if theme_labels is not None else None
+    )
+    if resolved_theme_labels is None and l10n_catalog is not None:
+        try:
+            resolved_theme_labels = load_theme_l10n_labels(l10n_catalog)
+        except (OSError, json.JSONDecodeError, DemoMp4Error) as exc:
+            violations.append(f"l10n_catalog: {exc}")
+
     declared, invoked = extract_demo_captions(dart_source)
 
     for list_name in ("kDesktopDemoCaptions", "kMobileDemoCaptions"):
@@ -458,8 +521,20 @@ def validate_demo_captions(
                 violations.append(f"{list_name}: duplicate scene_id {scene_id!r}")
             seen_ids.add(scene_id)
             declared_ids.append(scene_id)
+
+            required_placeholders = THEME_SCENE_PLACEHOLDERS.get(scene_id, ())
+            for placeholder in required_placeholders:
+                if placeholder not in text:
+                    violations.append(
+                        f"{list_name}[{scene_id}]: must source theme label via "
+                        f"{placeholder} placeholder instead of hardcoding ({text!r})"
+                    )
+
+            resolved_text = resolve_caption_template(text, resolved_theme_labels)
             violations.extend(
-                validate_caption_text(text, label=f"{list_name}[{scene_id}]")
+                validate_caption_text(
+                    resolved_text, label=f"{list_name}[{scene_id}]"
+                )
             )
 
         actual_order = _dedupe_consecutive(invoked.get(list_name, []))
@@ -486,10 +561,23 @@ def validate_demo_captions(
 
 
 def validate_caption_manifest(
-    manifest_path: Path, *, expected_frame_count: int | None = None
+    manifest_path: Path,
+    *,
+    expected_frame_count: int | None = None,
+    l10n_catalog: Path | None = None,
+    theme_labels: Mapping[str, str] | None = None,
 ) -> list[str]:
-    """Validate a captured captions.json timeline manifest for monotonic non-overlapping spans."""
+    """Validate a captured captions.json timeline manifest for monotonic spans and l10n theme sync."""
     violations: list[str] = []
+    resolved_theme_labels: dict[str, str] | None = (
+        dict(theme_labels) if theme_labels is not None else None
+    )
+    if resolved_theme_labels is None and l10n_catalog is not None:
+        try:
+            resolved_theme_labels = load_theme_l10n_labels(l10n_catalog)
+        except (OSError, json.JSONDecodeError, DemoMp4Error) as exc:
+            violations.append(f"l10n_catalog: {exc}")
+
     try:
         payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -520,6 +608,14 @@ def validate_caption_manifest(
         violations.extend(
             validate_caption_text(text, label=f"{manifest_path.name}[{scene_id}]")
         )
+        if resolved_theme_labels is not None:
+            for placeholder in THEME_SCENE_PLACEHOLDERS.get(scene_id, ()):
+                expected_label = resolved_theme_labels[placeholder.strip("{}")]
+                if expected_label not in text:
+                    violations.append(
+                        f"{manifest_path.name}[{scene_id}]: theme label drift, expected "
+                        f"{expected_label!r} from app l10n in {text!r}"
+                    )
         if not isinstance(start_f, int) or not isinstance(end_f, int):
             violations.append(
                 f"{manifest_path.name}[{scene_id}]: start_frame/end_frame must be integers"
@@ -593,8 +689,11 @@ def audit_source_frames(
 
     manifest_path = frames_dir / "captions.json"
     if manifest_path.is_file():
+        catalog = DEFAULT_EN_L10N_CATALOG if DEFAULT_EN_L10N_CATALOG.is_file() else None
         manifest_violations = validate_caption_manifest(
-            manifest_path, expected_frame_count=frame_count
+            manifest_path,
+            expected_frame_count=frame_count,
+            l10n_catalog=catalog,
         )
         if manifest_violations:
             raise DemoMp4Error(
@@ -1126,7 +1225,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--frames-dir",
         type=Path,
         default=DESKTOP_PRESET.frames_dir,
-        help="Directory containing contiguous frame_%04d.png files.",
+        help="Directory containing contiguous frame_%%04d.png files.",
     )
     parser.add_argument(
         "--output",

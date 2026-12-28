@@ -6,18 +6,20 @@ use quote::ToTokens;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, Expr, ExprCall, ExprMacro, ExprMethodCall, ItemFn, ItemMod, ItemStatic, ItemStruct,
-    Stmt,
+    Attribute, Expr, ExprCall, ExprMacro, ExprMethodCall, ItemEnum, ItemFn, ItemMod, ItemStatic,
+    ItemStruct, Stmt,
 };
 
 use crate::Finding;
 use crate::async_blocking::{
     check_async_blocking_call, check_async_blocking_fn, check_async_blocking_use,
 };
-use crate::attr_checks::{check_attribute, collect_lazylock_only_helpers};
+use crate::attr_checks::{
+    check_attribute, check_enum_item, check_struct_item, collect_lazylock_only_helpers,
+};
 use crate::checks::{
-    derives_debug, find_banned_brand, has_cfg_test, has_literal_store_true, is_bare_wildcard_pat,
-    is_debug_assert_macro, is_direct_critical_call, is_hardcoded_model_literal, is_secret_field,
+    find_banned_brand, has_cfg_test, has_literal_store_true, is_bare_wildcard_pat,
+    is_debug_assert_macro, is_direct_critical_call, is_hardcoded_model_literal,
     is_without_rowid_large_table, path_to_string, tokens_contain_ffi_path,
 };
 use crate::fs_read_checks::{check_unbounded_fs_read_call, check_unbounded_fs_read_use};
@@ -146,25 +148,22 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
         if has_cfg_test(&node.attrs) {
             self.scope = ScopeKind::Test;
         }
-        if self.is_prod() && derives_debug(&node.attrs) {
-            for field in &node.fields {
-                if let Some(ident) = &field.ident {
-                    let fname = ident.to_string();
-                    if is_secret_field(&fname, &field.ty) {
-                        self.push(
-                            ident.span().start().line,
-                            "rust-secret-derive-debug",
-                            format!(
-                                "`#[derive(Debug)]` on struct `{}` exposes secret-bearing field `{fname}`.",
-                                node.ident
-                            ),
-                            "Implement `fmt::Debug` manually and redact secret fields with `\"[REDACTED]\"`.",
-                        );
-                    }
-                }
-            }
+        if self.is_prod() {
+            check_struct_item(self.rel, node, self.findings);
         }
         visit::visit_item_struct(self, node);
+        self.scope = prev_scope;
+    }
+
+    fn visit_item_enum(&mut self, node: &'ast ItemEnum) {
+        let prev_scope = self.scope;
+        if has_cfg_test(&node.attrs) {
+            self.scope = ScopeKind::Test;
+        }
+        if self.is_prod() {
+            check_enum_item(self.rel, node, self.findings);
+        }
+        visit::visit_item_enum(self, node);
         self.scope = prev_scope;
     }
 

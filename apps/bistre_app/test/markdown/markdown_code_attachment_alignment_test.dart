@@ -55,6 +55,8 @@ Widget _wrapHost({
 }
 
 void main() {
+  setUpAll(loadBundledFonts);
+
   testWidgets(
     'alignment: CodeBlockSurface header actions stay centered at 200% and flush in LTR/RTL',
     (tester) async {
@@ -104,6 +106,7 @@ void main() {
         }
         expect(tester.takeException(), isNull);
       }
+      await tester.pump();
     },
   );
 

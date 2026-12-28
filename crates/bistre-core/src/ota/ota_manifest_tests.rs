@@ -259,3 +259,48 @@ fn windows_install_in_requires_regular_uninstaller() -> Result<(), Box<dyn std::
     );
     Ok(())
 }
+
+#[test]
+fn expiry_value_visitor_handles_ints_borrowed_and_escaped_strings_and_rejects_invalid_types()
+-> Result<(), Box<dyn std::error::Error>> {
+    let manifest_with = |expiry_field: &str| {
+        format!(
+            r#"{{"format":2,"semver":"1.2.3","track":"track_b",{expiry_field},"targets":{{"linux-x64":{{"url":"https://x.invalid/a","sha256":"{Z}","size_bytes":1}}}}}}"#
+        )
+    };
+
+    let int_m =
+        OtaManifestV2::parse(manifest_with(r#""expires_at_unix_ms":1700000000000"#).as_bytes())?;
+    assert_eq!(int_m.expires_at_unix_ms, Some(1_700_000_000_000));
+
+    let escaped_m = OtaManifestV2::parse(
+        manifest_with(r#""expires_at":"2030-06-15T12:00:00\u005a""#).as_bytes(),
+    )?;
+    assert_eq!(
+        escaped_m.expires_at_unix_ms,
+        crate::ota::semver_util::parse_rfc3339_utc_ms("2030-06-15T12:00:00Z")
+    );
+
+    let null_m = OtaManifestV2::parse(manifest_with(r#""expires_at":null"#).as_bytes())?;
+    assert_eq!(null_m.expires_at_unix_ms, None);
+
+    for bad_field in [
+        r#""expires_at_unix_ms":18446744073709551615"#,
+        r#""expires_at_unix_ms":1.5"#,
+        r#""expires_at":true"#,
+        r#""expires_at":[1]"#,
+        r#""expires_at":{}"#,
+    ] {
+        assert_eq!(
+            OtaManifestV2::parse(manifest_with(bad_field).as_bytes())
+                .err()
+                .map(|e| (e.key, e.detail_code)),
+            Some((
+                DiagnosticKey::OtaCheckFailed,
+                Some("manifest_fields".to_owned())
+            )),
+            "expected {bad_field} to fail manifest_fields"
+        );
+    }
+    Ok(())
+}

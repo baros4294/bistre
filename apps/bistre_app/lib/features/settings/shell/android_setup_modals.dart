@@ -213,6 +213,7 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
             ],
             spacing: BistreSpacing.s8,
             alignment: WrapAlignment.end,
+            center: true,
           ),
         );
       },

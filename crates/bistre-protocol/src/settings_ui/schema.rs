@@ -21,8 +21,11 @@ pub const KV_UI_PREFS_KEY: &str = "settings.ui_prefs";
 pub const ACCENT_PRESET_CHOICES: &[(&str, &str)] = &[
     ("brass", "settings.appearance.accent_brass"),
     ("wax", "settings.appearance.accent_wax"),
+    ("umber", "settings.appearance.accent_umber"),
+    ("ochre", "settings.appearance.accent_ochre"),
     ("pine", "settings.appearance.accent_pine"),
     ("cobalt", "settings.appearance.accent_cobalt"),
+    ("slate", "settings.appearance.accent_slate"),
     ("plum", "settings.appearance.accent_plum"),
     ("custom", "settings.appearance.custom_accent_hex"),
 ];
