@@ -1165,9 +1165,17 @@ fn perf_evaluates_thresholds_and_vm_service_memory() -> Result<(), String> {
 #[test]
 fn size_check_enforces_budgets_and_fails_on_oversized_artifacts() -> Result<(), String> {
     use crate::size_check::{
-        DESKTOP_DAEMON_BUDGET_BYTES, DESKTOP_DAEMON_HARD_FAIL_BYTES, SizeStatus, TargetPlatform,
-        desktop_budgets, evaluate_size, run_size_check,
+        DESKTOP_APP_SO_BUDGET_BYTES, DESKTOP_APP_SO_HARD_FAIL_BYTES, DESKTOP_DAEMON_BUDGET_BYTES,
+        DESKTOP_DAEMON_HARD_FAIL_BYTES, DESKTOP_FFI_BUDGET_BYTES, DESKTOP_FFI_HARD_FAIL_BYTES,
+        SizeStatus, TargetPlatform, desktop_budgets, evaluate_size, run_size_check,
     };
+
+    assert_eq!(DESKTOP_DAEMON_BUDGET_BYTES, 6_144 * 1024);
+    assert_eq!(DESKTOP_DAEMON_HARD_FAIL_BYTES, 6_656 * 1024);
+    assert_eq!(DESKTOP_FFI_BUDGET_BYTES, 2_048 * 1024);
+    assert_eq!(DESKTOP_FFI_HARD_FAIL_BYTES, 2_560 * 1024);
+    assert_eq!(DESKTOP_APP_SO_BUDGET_BYTES, 8_192 * 1024);
+    assert_eq!(DESKTOP_APP_SO_HARD_FAIL_BYTES, 8_704 * 1024);
 
     let linux_budgets = desktop_budgets(TargetPlatform::Linux);
     let daemon_budget = linux_budgets
