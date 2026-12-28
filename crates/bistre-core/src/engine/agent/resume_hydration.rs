@@ -12,20 +12,24 @@ use crate::engine::run_machine::interpreter::{RunMachineHydration, RunResumeTarg
 use crate::replay_policy::{StoredToolCall, parse_turn_wire_meta};
 use crate::{AgentRunRecord, BistreResult, EngineEvent, NodeRecord};
 
-pub(super) fn prepare_auto_resume_blocking(
-    deps: &ExecutionTargetDeps,
-    run_id: &str,
-    thread_id: &str,
-) -> BistreResult<(
+pub(super) type PreparedAutoResume = (
     crate::engine::engine_queries::PreparedTurn,
     AgentRunRecord,
     String,
     RunMachineHydration,
-)> {
-    let durable_run = deps
-        .storage
-        .get_agent_run(run_id)?
-        .ok_or_else(|| crate::BistreError::new(crate::DiagnosticKey::StorageNotFound))?;
+);
+
+pub(super) fn prepare_auto_resume_blocking(
+    deps: &ExecutionTargetDeps,
+    run_id: &str,
+    thread_id: &str,
+) -> BistreResult<Option<PreparedAutoResume>> {
+    let Some(durable_run) = deps.storage.get_agent_run(run_id)? else {
+        return Ok(None);
+    };
+    if !durable_run.status.is_resumable() {
+        return Ok(None);
+    }
     let turn = deps.prepare_thread_turn(thread_id, (None, None))?;
     let nodes = deps.storage.list_nodes(thread_id)?;
     let parent_node_id = resolve_latest_branch_node(&nodes, durable_run.root_node_id.as_deref())
@@ -33,7 +37,7 @@ pub(super) fn prepare_auto_resume_blocking(
     let resume_target = build_resume_target(&deps.storage, &durable_run, &nodes)?;
     let hydration =
         RunMachineHydration::from_run_with_target(&deps.storage, &durable_run, resume_target)?;
-    Ok((turn, durable_run, parent_node_id, hydration))
+    Ok(Some((turn, durable_run, parent_node_id, hydration)))
 }
 
 fn build_resume_target(
@@ -97,8 +101,9 @@ fn reconstruct_pending_tool_batch(
     None
 }
 
-/// Cancels any non-live parked active runs (`SleepPaused`, `BackoffWait`, `IndeterminateHalt`),
-/// clearing `retry_after_ms` and transitioning unfinished tool intents to `ToolIntentState::Failed`.
+/// Cancels any non-live parked active runs (`WaitingApproval`, `SleepPaused`, `BackoffWait`,
+/// `IndeterminateHalt`), clearing `retry_after_ms` and transitioning unfinished tool intents to
+/// `ToolIntentState::Failed`.
 pub(super) async fn cancel_parked_runs_for_thread_async(
     storage: &Arc<StorageHandle>,
     events_tx: &broadcast::Sender<EngineEvent>,
@@ -113,8 +118,9 @@ pub(super) async fn cancel_parked_runs_for_thread_async(
     .await
 }
 
-/// Cancels any non-live parked active runs (`SleepPaused`, `BackoffWait`, `IndeterminateHalt`),
-/// clearing `retry_after_ms` and transitioning unfinished tool intents to `ToolIntentState::Failed`.
+/// Cancels any non-live parked active runs (`WaitingApproval`, `SleepPaused`, `BackoffWait`,
+/// `IndeterminateHalt`), clearing `retry_after_ms` and transitioning unfinished tool intents to
+/// `ToolIntentState::Failed`.
 pub(super) fn cancel_parked_runs_for_thread(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
@@ -123,10 +129,7 @@ pub(super) fn cancel_parked_runs_for_thread(
 ) -> BistreResult<bool> {
     let mut cancelled_any = false;
     for run in storage.list_agent_runs(Some(thread_id), true, 10)? {
-        if !matches!(
-            run.status,
-            RunStatus::SleepPaused | RunStatus::BackoffWait | RunStatus::IndeterminateHalt
-        ) {
+        if !run.status.is_parked_cancellable() {
             continue;
         }
         crate::run_machine::transitions::transition_agent_run_emitting(
@@ -211,7 +214,7 @@ pub(super) fn fail_auto_resume_with(
     thread_id: &str,
     err: &crate::BistreError,
 ) {
-    if let Err(tx_err) = crate::run_machine::transitions::transition_agent_run_emitting(
+    if let Err(tx_err) = crate::run_machine::transitions::transition_non_terminal_run_emitting(
         storage,
         events_tx,
         Some(thread_id.to_owned()),

@@ -30,14 +30,22 @@ pub(crate) use agent_run_select_sql;
 
 macro_rules! active_run_status_sql {
     () => {
-        "status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')"
+        concat!(
+            "status IN (",
+            bistre_protocol::active_run_status_sql_list!(),
+            ")"
+        )
     };
 }
 pub(crate) use active_run_status_sql;
 
 macro_rules! daemon_keep_alive_run_status_sql {
     () => {
-        "status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused')"
+        concat!(
+            "status IN (",
+            bistre_protocol::daemon_keep_alive_run_status_sql_list!(),
+            ")"
+        )
     };
 }
 pub(crate) use daemon_keep_alive_run_status_sql;
@@ -138,22 +146,26 @@ impl StorageHandle {
         self.write_tx(move |tx| {
             let existing = load_agent_run(tx, &run_id)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            apply_validated_agent_run_update(tx, existing, patch, now)
+        })
+    }
 
-            let clear_chunks = patch.partial_text_buffer.as_deref() == Some("")
-                || matches!(
-                    patch.status,
-                    Some(RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled)
-                );
-            let touch_buffers =
-                patch.partial_text_buffer.is_some() || patch.partial_thinking_buffer.is_some();
-            let updated = crate::harness_recovery::apply_agent_run_patch(existing, patch, now);
-            crate::harness_recovery::write_agent_run_update(
-                tx,
-                &updated,
-                touch_buffers,
-                clear_chunks,
-            )?;
-            Ok(updated)
+    /// Validates and persists `patch` in one `write_tx` unless `run_id` is missing or already in a
+    /// terminal [`RunStatus`], returning `Ok(None)` without modifying SQLite in that case.
+    pub fn update_non_terminal_agent_run(
+        &self,
+        run_id: String,
+        patch: AgentRunUpdate,
+    ) -> BistreResult<Option<AgentRunRecord>> {
+        let now = now_unix_ms();
+        self.write_tx(move |tx| {
+            let Some(existing) = load_agent_run(tx, &run_id)? else {
+                return Ok(None);
+            };
+            if existing.status.is_terminal() {
+                return Ok(None);
+            }
+            apply_validated_agent_run_update(tx, existing, patch, now).map(Some)
         })
     }
 
@@ -381,6 +393,37 @@ impl StorageHandle {
             std::hint::spin_loop();
         }
     }
+}
+
+fn apply_validated_agent_run_update(
+    tx: &rusqlite::Transaction<'_>,
+    existing: AgentRunRecord,
+    patch: AgentRunUpdate,
+    now: i64,
+) -> BistreResult<AgentRunRecord> {
+    if let Some(target) = patch.status {
+        bistre_protocol::run_machine::transitions::validate_run_status_transition(
+            &existing.id,
+            existing.status,
+            target,
+        )
+        .map_err(|err| {
+            tracing::warn!(
+                run_id = %err.run_id,
+                from = err.from.as_str(),
+                to = err.to.as_str(),
+                "rejected illegal agent run status transition"
+            );
+            BistreError::from(err)
+        })?;
+    }
+    let clear_chunks = patch.partial_text_buffer.as_deref() == Some("")
+        || patch.status.is_some_and(RunStatus::is_terminal);
+    let touch_buffers =
+        patch.partial_text_buffer.is_some() || patch.partial_thinking_buffer.is_some();
+    let updated = crate::harness_recovery::apply_agent_run_patch(existing, patch, now);
+    crate::harness_recovery::write_agent_run_update(tx, &updated, touch_buffers, clear_chunks)?;
+    Ok(updated)
 }
 
 fn load_agent_run(conn: &Connection, id: &str) -> BistreResult<Option<AgentRunRecord>> {

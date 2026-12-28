@@ -774,3 +774,98 @@ async fn live_task_count_tracks_non_terminal_tasks_and_pending_wakeups() -> Test
     storage.shutdown()?;
     Ok(())
 }
+
+#[cfg(feature = "desktop-host")]
+#[tokio::test]
+async fn dropping_run_or_background_shell_during_initial_persist_cleans_up_task_and_child()
+-> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = Arc::new(StorageHandle::open(dir.path().join("launch_drop.sqlite"))?);
+    let thread = storage.create_thread(
+        None,
+        "LaunchDrop",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let (events_tx, _events_rx) = broadcast::channel(16);
+    let mgr = Arc::new(BackgroundTaskManager::new(
+        dir.path().to_path_buf(),
+        Arc::clone(&storage),
+        events_tx,
+    ));
+    let cancel = Arc::new(AtomicStopSignal::new());
+
+    // Block SQLite writes so `persist_initial_and_emit_async` parks after `register_live_task`.
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let st_barrier = Arc::clone(&storage);
+    let barrier_thread = std::thread::spawn(move || {
+        st_barrier.hold_write_barrier_for_test(
+            move || {
+                if entered_tx.send(()).is_err() {
+                    tracing::debug!("launch drop barrier entered receiver dropped");
+                }
+            },
+            move || {
+                if release_rx.recv().is_err() {
+                    tracing::debug!("launch drop barrier release sender dropped");
+                }
+            },
+        )
+    });
+    entered_rx.recv()?;
+
+    let mgr_task = Arc::clone(&mgr);
+    let root = dir.path().to_path_buf();
+    let tid = thread.id.clone();
+    let cancel_task = Arc::clone(&cancel);
+    let launch_handle = crate::task_spawn::spawn_erased(async move {
+        let res = mgr_task
+            .run_or_background_shell(
+                &root,
+                &tid,
+                "run-drop-1",
+                long_sleep_cmd(),
+                Some("Drop during persist"),
+                0,
+                true,
+                false,
+                &cancel_task,
+            )
+            .await;
+        assert!(res.is_ok(), "unexpected launch error before abort: {res:?}");
+    });
+
+    // Wait until `register_live_task` has inserted the Running entry and parked on SQLite persist.
+    for _ in 0..200 {
+        if mgr.active_task_count() == 1 {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(mgr.active_task_count(), 1);
+
+    // Abort (drop) the in-flight launch future before `persist_initial_and_emit_async` completes.
+    launch_handle.abort();
+    assert!(launch_handle.await.is_err());
+
+    // Immediately after drop, zero Running entries remain in `manager.state.tasks`.
+    assert_eq!(mgr.active_task_count(), 0);
+    assert!(!mgr.has_active_non_daemon_tasks(&thread.id));
+
+    // Release the SQLite write barrier and confirm no stuck Running row was committed.
+    release_tx.send(())?;
+    barrier_thread
+        .join()
+        .map_err(|_| "barrier thread panicked")??;
+    let persisted = storage.list_background_tasks(Some(&thread.id), 10)?;
+    assert!(
+        persisted
+            .iter()
+            .all(|task| task.status != BackgroundTaskStatus::Running),
+        "no background task row may remain Running after launch abort: {persisted:?}"
+    );
+    storage.shutdown()?;
+    Ok(())
+}
