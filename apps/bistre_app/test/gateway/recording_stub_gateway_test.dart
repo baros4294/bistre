@@ -373,74 +373,22 @@ void main() {
   );
 
   testWidgets(
-    'mobile clipboard thread export scrubs volatile provider metadata with sanitize_portable_meta parity',
+    'thread export and clipboard copy pass through gateway payload verbatim without Dart JSON re-encoding',
     (tester) async {
       final writes = mockClipboard(tester);
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
-      final dirtyMeta = jsonEncode(<String, Object?>{
-        'thinking_text': 'portable_thought',
-        'usage': <String, int>{'input_tokens': 12},
-        'server_state': 'opaque_state',
-        'reasoning_blocks': <Object?>['raw'],
-        'signature': 'opaque_sig_123',
-        'encrypted_content': 'opaque_enc_456',
-        'thought_signature': 'top_sig',
-        'redacted_thinking': 'redacted_blob',
-        'response_id': 'resp_001',
-        'interaction_id': 'inter_002',
-        'tool_calls': <Map<String, Object?>>[
-          <String, Object?>{
-            'call_id': 'c1',
-            'thought_signature': 'call_sig_789',
-          },
-        ],
-      });
-      final dirtyExport = jsonEncode(<String, Object?>{
-        'thread': <String, Object?>{'id': 't-1', 'title': 'Export'},
-        'nodes': <Map<String, Object?>>[
-          <String, Object?>{
-            'id': 'n-1',
-            'role': 'assistant',
-            'content': 'Reply',
-            'provider_meta_json': dirtyMeta,
-          },
-          <String, Object?>{
-            'id': 'n-2',
-            'role': 'assistant',
-            'content': 'Volatile only',
-            'provider_meta_json': jsonEncode(<String, Object?>{
-              'signature': 'only_sig',
-            }),
-          },
-        ],
-      });
-      gw.on<String>('exportThread', (_) => dirtyExport);
+      const compactExport =
+          '{"format_version":2,"threads":[{"title":"Export","nodes":[{"id":"n-1","role":"assistant","content":"Reply","provider_meta_json":"{\\"thinking_text\\":\\"portable_thought\\"}"}]}]}';
+      gw.on<String>('exportThread', (_) => compactExport);
       final shell = await ShellHarness.pump(tester, gateway: gw);
 
       final exported = await shell.controller.threadTransferController
           .exportActiveThread('json');
-      expect(exported, isNotNull);
+      expect(exported, compactExport);
       await shell.controller.threadTransferController
-          .copyExportedThreadToClipboard(dirtyExport, 'json');
-      expect(writes, isNotEmpty);
-      final clipped = writes.last;
-      expect(clipped, contains('portable_thought'));
-      expect(clipped, contains('c1'));
-      for (final secret in const <String>[
-        'opaque_state',
-        'opaque_sig_123',
-        'opaque_enc_456',
-        'top_sig',
-        'redacted_blob',
-        'resp_001',
-        'inter_002',
-        'call_sig_789',
-        'only_sig',
-      ]) {
-        expect(clipped, isNot(contains(secret)));
-      }
-      expect(sanitizePortableMetaJson('{"signature":"x"}'), isNull);
-      expect(sanitizePortableMetaJson('{not json'), isNull);
+          .copyExportedThreadToClipboard(exported!);
+      expect(writes, hasLength(1));
+      expect(writes.single, compactExport);
       await shell.dispose();
     },
   );

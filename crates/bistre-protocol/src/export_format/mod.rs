@@ -385,30 +385,51 @@ mod tests {
     #[test]
     fn sanitize_and_filter_meta_handles_nested_segments_tool_calls_escaped_keys_and_non_objects()
     -> TestResult {
-        use super::{sanitize_portable_meta, scrub_portable_meta_json};
+        use super::{
+            VOLATILE_PORTABLE_META_KEYS, sanitize_portable_meta, scrub_portable_meta_json,
+        };
         use crate::export::{ThreadExportOptions, filter_portable_meta_json};
 
         let raw = r#"{
+            "server_state": "opaque-state",
+            "reasoning_blocks": ["raw"],
+            "reasoning_details": [{"id": "rd-1"}],
             "\u0073ignature": "drop-escaped",
+            "encrypted_content": "opaque-enc",
+            "thought_signature": "top-sig",
+            "redacted_thinking": "redacted-blob",
+            "response_id": "resp-001",
+            "interaction_id": "inter-002",
+            "provider_response_id": "prov-resp-003",
             "thinking_text": "reason",
             "tool_calls": [
                 {"name": "read", "thought_signature": "drop", "signature": "drop2", "encrypted_content": "drop3"},
                 "non-object-kept"
             ],
             "continuation_segments": [
-                {"thinking_text": "nested-think", "tool_calls": [{"name": "grep", "signature": "x"}], "model_id": "m1"},
+                {"thinking_text": "nested-think", "server_state": "drop-seg", "tool_calls": [{"name": "grep", "signature": "x"}], "model_id": "m1"},
                 {"signature": "only-volatile"},
                 42
             ]
         }"#;
         let sanitized = sanitize_portable_meta(Some(raw)).ok_or("expected sanitized meta")?;
         let parsed: serde_json::Value = serde_json::from_str(&sanitized)?;
-        assert!(parsed.get("signature").is_none());
+        for key in VOLATILE_PORTABLE_META_KEYS {
+            assert!(
+                parsed.get(key).is_none(),
+                "expected volatile key {key} to be stripped"
+            );
+        }
         assert_eq!(
             parsed.pointer("/tool_calls/0/name"),
             Some(&serde_json::json!("read"))
         );
-        assert!(parsed.pointer("/tool_calls/0/thought_signature").is_none());
+        for key in ["thought_signature", "signature", "encrypted_content"] {
+            assert!(
+                parsed.pointer(&format!("/tool_calls/0/{key}")).is_none(),
+                "expected nested tool_call key {key} to be stripped"
+            );
+        }
         assert_eq!(
             parsed.pointer("/tool_calls/1"),
             Some(&serde_json::json!("non-object-kept"))
@@ -416,6 +437,16 @@ mod tests {
         assert_eq!(
             parsed.pointer("/continuation_segments/0/model_id"),
             Some(&serde_json::json!("m1"))
+        );
+        assert!(
+            parsed
+                .pointer("/continuation_segments/0/server_state")
+                .is_none()
+        );
+        assert!(
+            parsed
+                .pointer("/continuation_segments/0/tool_calls/0/signature")
+                .is_none()
         );
         assert_eq!(
             parsed
