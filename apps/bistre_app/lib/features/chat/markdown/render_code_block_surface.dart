@@ -81,6 +81,8 @@ class RenderCodeBlockSurface extends RenderBox
 
   bool _lastOverflow = false, _hasBoundedWidth = true, _disposed = false;
   double _codeLeftX = 16.0, _scrollOffsetX = 0.0, _maxScrollExtentX = 0.0;
+  double _lastLabelMaxW = double.nan;
+  bool _lastLabelIsOpen = true;
   CodeActionKind? _hoveredAction;
   Offset? _dragStart;
   double _dragStartScrollX = 0.0;
@@ -88,6 +90,21 @@ class RenderCodeBlockSurface extends RenderBox
 
   @visibleForTesting
   int debugPerformLayoutCount = 0;
+
+  @visibleForTesting
+  int debugLastPaintedCodeBands = 0;
+
+  @visibleForTesting
+  int debugLastPaintedGutterBands = 0;
+
+  @visibleForTesting
+  int get debugHeaderLabelLayoutCount => _chrome.headerLabelLayoutCount;
+
+  @visibleForTesting
+  int get debugGutterBandLayoutCount => _chrome.gutterBandLayoutCount;
+
+  @visibleForTesting
+  int debugGutterBandCount() => _chrome.gutterBands.length;
 
   @visibleForTesting
   int get debugPainterDisposeCount => _bandStore.painterDisposeCount;
@@ -391,8 +408,10 @@ class RenderCodeBlockSurface extends RenderBox
     final outerMaxW = _hasBoundedWidth ? constraints.maxWidth : double.infinity;
     final iconSize = StreamingCodeMetrics.iconBase * env.iconScale;
     final actionDim = StreamingCodeMetrics.actionBase * env.iconScale;
+    final cachedLabelH = _chrome.labelPainter?.height ?? 0.0;
     _chrome.headerHeight =
-        StreamingCodeMetrics.padV * 2.0 + math.max(actionDim, iconSize);
+        StreamingCodeMetrics.padV * 2.0 +
+        math.max(actionDim, math.max(iconSize, cachedLabelH));
     final actionsW = _layoutHeaderActions(outerMaxW);
     final labelMaxW = _hasBoundedWidth
         ? math.max(
@@ -406,10 +425,15 @@ class RenderCodeBlockSurface extends RenderBox
                 (actionsW > 0 ? 6.0 : 0.0),
           )
         : double.infinity;
-    if (_chrome.labelDirty ||
+    final labelWidthChanged = _lastLabelMaxW != labelMaxW;
+    final labelNeedsLayout =
+        _chrome.labelDirty ||
         _chrome.labelPainter == null ||
         _bandStore.bandsNeedRelayout ||
-        _bandStore.gutterDirty) {
+        labelWidthChanged ||
+        _lastLabelIsOpen != _controller.isOpen ||
+        (!_controller.isOpen && _bandStore.gutterDirty);
+    if (labelNeedsLayout) {
       _chrome.layoutHeaderLabel(
         env: env,
         language: _controller.language,
@@ -417,6 +441,8 @@ class RenderCodeBlockSurface extends RenderBox
         isOpen: _controller.isOpen,
         maxLabelWidth: labelMaxW,
       );
+      _lastLabelMaxW = labelMaxW;
+      _lastLabelIsOpen = _controller.isOpen;
       if (actionsW > 0) _layoutHeaderActions(outerMaxW);
     }
     if (_hasExternalBody || (_folded && _foldProgress <= 0.001)) {
@@ -436,9 +462,10 @@ class RenderCodeBlockSurface extends RenderBox
 
     _chrome.layoutGutter(
       env: env,
-      lineCount: _bandStore.totalLineCount,
+      codeBands: _bandStore.bands,
+      totalLineCount: _bandStore.totalLineCount,
       visible: !_wrap && !_folded && !_hasExternalBody,
-      dirty: _bandStore.gutterDirty,
+      forceRelayout: _bandStore.bandsNeedRelayout,
     );
     _bandStore.gutterDirty = false;
     final padL = _wrap
@@ -509,12 +536,13 @@ class RenderCodeBlockSurface extends RenderBox
   void paint(PaintingContext context, Offset offset) {
     final env = _effectiveEnv;
     final icon = codeLanguageIcon(_controller.language);
-    paintCodeBlockSurface(
+    final painted = paintCodeBlockSurface(
       context.canvas,
       offset,
       size,
       fillPaint: _fillPaint,
       theme: env.theme,
+      chromeColors: _chrome.resolveColors(env.theme),
       textDirection: env.textDirection,
       iconScale: env.iconScale,
       textScale: env.textScaler.scale(1.0),
@@ -535,18 +563,22 @@ class RenderCodeBlockSurface extends RenderBox
       actionPictures: _pictures,
       svgTogglePainter: _chrome.svgTogglePainter,
       gutterWidth: _chrome.gutterWidth,
-      gutterPainter: _chrome.gutterPainter,
+      gutterBands: _chrome.gutterBands,
+      activeGutterPainter: _chrome.activeGutterPainter,
+      hasActiveGutter: _chrome.hasActiveGutter,
+      activeGutterHeight: _chrome.activeGutterHeight,
       codeLeftX: _codeLeftX,
       scrollOffsetX: _scrollOffsetX,
       maxScrollExtentX: _maxScrollExtentX,
       selectionRects: _selection.computeSelectionRects(),
       selectionColor: env.selectionColor,
-      bands: _bandStore.bands.map(
-        (b) => (painter: b.painter, height: b.height),
-      ),
+      bands: _bandStore.bands,
       activePainter: _bandStore.activePainter,
       hasActiveLine: _bandStore.activeLineText.isNotEmpty,
+      activeHeight: _bandStore.activeHeight,
     );
+    debugLastPaintedCodeBands = painted.codeBands;
+    debugLastPaintedGutterBands = painted.gutterBands;
   }
 
   @override

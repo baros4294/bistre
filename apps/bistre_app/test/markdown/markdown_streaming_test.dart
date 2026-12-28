@@ -115,7 +115,7 @@ void main() {
       tester,
     ) async {
       final buf = StringBuffer();
-      for (var i = 0; i < 12; i++) {
+      for (var i = 0; i < kCodeBandMaxLines; i++) {
         buf.write('let v$i = $i;\n');
       }
       await tester.pumpWidget(host(codeOf(buf.toString())));
@@ -127,11 +127,11 @@ void main() {
       final roAfter = surfaceOf(tester);
       expect(identical(roBefore, roAfter), isTrue);
       expect(roAfter.debugPainterDisposeCount, 0);
-      expect(roAfter.debugBandCount(), greaterThan(bandsBefore));
-      expect(roAfter.debugLineCount(), 13);
+      expect(roAfter.debugBandCount(), bandsBefore + 1);
+      expect(roAfter.debugLineCount(), kCodeBandMaxLines + 1);
     });
 
-    test('CodeBandStore.syncFromController performs zero resets across 220 monotonic rope deltas', () {
+    test('CodeBandStore.syncFromController coalesces bounded bands with zero resets across 220 monotonic rope deltas', () {
       const theme = BistreThemeData.warmSepia;
       final env = testEnv(theme);
       final acc = ChunkedTextAccumulator();
@@ -167,7 +167,13 @@ void main() {
         }
       }
       expect(store.painterDisposeCount, 0);
-      expect(store.bands.length, 220);
+      expect(store.completedLineCount, 440);
+      expect(
+        store.bands.length,
+        (440 + kCodeBandMaxLines - 1) ~/ kCodeBandMaxLines,
+      );
+      expect(store.bands.first.sealed, isTrue);
+      expect(store.bands.first.lineCount, kCodeBandMaxLines);
       expect(identical(store.bands.first, firstBand), isTrue);
       expect(firstRope!.sameSource(otherAcc.snapshot()), isFalse);
       expect(firstRope.sameSource(null), isFalse);
@@ -920,4 +926,174 @@ fn main() {
     expect(identical(store.bands.first, bandBefore), isTrue);
     expect(store.bands.map((b) => b.text).join('\n'), tail);
   });
+
+  testWidgets(
+    'banded gutter, decoupled header layout, clip culling, and prefix meta short-circuit hold across 200-line stream',
+    (tester) async {
+      final acc = ChunkedTextAccumulator();
+      for (var i = 0; i < 10; i++) {
+        acc.append('let line_$i = compute_value($i);\n');
+      }
+      final ctrl = CodeBlockController(
+        language: 'rust',
+        sourceRope: acc.snapshot(),
+        codeEnd: acc.snapshot().length,
+        isOpen: true,
+      );
+      addTearDown(ctrl.dispose);
+      CodeBlockSurface.debugHeadMetaResolveCount = 0;
+
+      await tester.pumpWidget(
+        BistreLocalizations(
+          controller: l10n,
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: BistreTheme(
+              data: BistreThemeData.warmSepia,
+              child: CodeWrapScope(
+                wrapByDefault: false,
+                overrides: overrides,
+                child: SizedBox(
+                  width: 640,
+                  height: 260,
+                  child: SingleChildScrollView(
+                    child: CodeBlockSurface(
+                      controller: ctrl,
+                      language: 'rust',
+                      isOpen: true,
+                      onCopyCode: (_) {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final ro = surfaceOf(tester);
+      final headerLayoutsInitial = ro.debugHeaderLabelLayoutCount;
+      final headMetaInitial = CodeBlockSurface.debugHeadMetaResolveCount;
+      final gutterWidthBefore100 = ro.debugGutterWidth();
+
+      // Stream lines 10..98 (crossing multiple bands without crossing 100 digits).
+      for (var i = 10; i < 99; i++) {
+        acc.append('let line_$i = compute_value($i);\n');
+        final snap = acc.snapshot();
+        ctrl.update(
+          language: 'rust',
+          sourceRope: snap,
+          codeEnd: snap.length,
+          isOpen: true,
+        );
+        await tester.pump();
+      }
+
+      expect(ro.debugHeaderLabelLayoutCount, headerLayoutsInitial);
+      expect(CodeBlockSurface.debugHeadMetaResolveCount, headMetaInitial);
+      expect(ro.debugPainterDisposeCount, 0);
+
+      // Cross digit threshold 99 -> 100 and continue to 200 lines.
+      for (var i = 99; i < 200; i++) {
+        acc.append('let line_$i = compute_value($i);\n');
+        final snap = acc.snapshot();
+        ctrl.update(
+          language: 'rust',
+          sourceRope: snap,
+          codeEnd: snap.length,
+          isOpen: true,
+        );
+        await tester.pump();
+      }
+
+      expect(ro.debugGutterWidth(), greaterThan(gutterWidthBefore100));
+      expect(ro.debugBandCount(), lessThanOrEqualTo(13));
+      expect(ro.debugGutterBandCount(), ro.debugBandCount());
+      expect(ro.debugHeaderLabelLayoutCount, headerLayoutsInitial);
+
+      // Verify _paintBody culls offscreen bands under a clipped viewport.
+      final topLayer = ContainerLayer();
+      final topCtx = _ClippedTestPaintingContext(
+        topLayer,
+        const Rect.fromLTWH(0, 0, 640, 260),
+      );
+      topCtx.canvas.clipRect(const Rect.fromLTWH(0, 0, 640, 260));
+      ro.paint(topCtx, Offset.zero);
+      topCtx.finish();
+      topLayer.dispose();
+      expect(ro.debugLastPaintedCodeBands, greaterThan(0));
+      expect(ro.debugLastPaintedCodeBands, lessThan(ro.debugBandCount()));
+      expect(ro.debugLastPaintedGutterBands, greaterThan(0));
+      expect(
+        ro.debugLastPaintedGutterBands,
+        lessThan(ro.debugGutterBandCount()),
+      );
+
+      // Closing the fence triggers header label layout with the final line count.
+      final finalSnap = acc.snapshot();
+      ctrl.update(
+        language: 'rust',
+        sourceRope: finalSnap,
+        codeEnd: finalSnap.length,
+        isOpen: false,
+      );
+      await tester.pump();
+      expect(ro.debugHeaderLabelLayoutCount, headerLayoutsInitial + 1);
+      expect(ro.debugHeaderLabel(), codeHeader('rust', 200));
+    },
+  );
+
+  testWidgets(
+    'MarkdownStreamingBody reuses identical CodeSurfaceEnv across consecutive live ticks',
+    (tester) async {
+      final acc = ChunkedTextAccumulator()
+        ..append('```rust\nlet line_0 = 0;\n');
+      Widget buildStream(LiveTextRope rope, int version) => BistreLocalizations(
+        controller: l10n,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: BistreTheme(
+            data: BistreThemeData.warmSepia,
+            child: CodeWrapScope(
+              wrapByDefault: false,
+              overrides: overrides,
+              child: SingleChildScrollView(
+                child: MarkdownFolioView(
+                  markdown: '',
+                  streamRope: rope,
+                  streamId: 'env-cache-test',
+                  streamVersion: version,
+                  isStreaming: true,
+                  onCopyCode: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(buildStream(acc.snapshot(), 1));
+      final firstEnv = tester
+          .widget<CodeBlockSurface>(find.byType(CodeBlockSurface))
+          .controller!
+          .env;
+      expect(firstEnv, isNotNull);
+
+      for (var tick = 2; tick <= 6; tick++) {
+        acc.append('let line_$tick = $tick;\n');
+        await tester.pumpWidget(buildStream(acc.snapshot(), tick));
+        final nextEnv = tester
+            .widget<CodeBlockSurface>(find.byType(CodeBlockSurface))
+            .controller!
+            .env;
+        expect(identical(nextEnv, firstEnv), isTrue);
+      }
+    },
+  );
+}
+
+final class _ClippedTestPaintingContext extends PaintingContext {
+  _ClippedTestPaintingContext(super.containerLayer, super.estimatedBounds);
+
+  void finish() => stopRecordingIfNeeded();
 }
