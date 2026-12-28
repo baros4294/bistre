@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/fuzzy_search.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -14,15 +15,18 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/mcp_permission_helpers.dart';
+import '../shared/settings_helpers.dart' show SettingsEntityTile;
 import '../shared/settings_ledger_widgets.dart' show SettingsLedgerSearchField;
+import '../shared/settings_rows.dart' show SettingsSubpageHeader;
 import 'mcp_import_dialog.dart';
 import 'mcp_registry_browser.dart';
 import 'mcp_server_row.dart';
 
 /// Full-width single-column MCP server directory and tool inspector workspace.
 ///
-/// Flows as one continuous hairline-separated vertical list with built-in
-/// fuzzy search and single-expand per-server disclosures on desktop and mobile.
+/// Renders a clean single-column list of configured MCP servers with built-in
+/// fuzzy search; tapping any server drills down into a full-width single-column
+/// server configuration subpage (`Agent > MCP > <Server name>`) with a Back header.
 class McpDirectoryWorkspace extends StatefulWidget {
   const McpDirectoryWorkspace({
     super.key,
@@ -35,6 +39,7 @@ class McpDirectoryWorkspace extends StatefulWidget {
     required this.onToggleRegistry,
     required this.onDiscoverServer,
     this.checkedAtMs = const <String, int>{},
+    this.onRegisterBackHandler,
   });
 
   final FolioController controller;
@@ -44,6 +49,7 @@ class McpDirectoryWorkspace extends StatefulWidget {
   final FocusNode addBtnFocus;
   final VoidCallback onOpenAdd, onToggleRegistry;
   final ValueChanged<EngineMcpServerConfig> onDiscoverServer;
+  final void Function(bool Function()? handler)? onRegisterBackHandler;
 
   @override
   State<McpDirectoryWorkspace> createState() => _McpDirectoryWorkspaceState();
@@ -53,14 +59,37 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   String _query = '';
+  String? _selectedServerId;
   FuzzySearchIndex<EngineMcpServerConfig>? _serverIndex;
   int _serverIndexSig = 0;
 
   @override
+  void initState() {
+    super.initState();
+    widget.onRegisterBackHandler?.call(_handleSubpageBack);
+  }
+
+  @override
+  void didUpdateWidget(covariant McpDirectoryWorkspace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
+      oldWidget.onRegisterBackHandler?.call(null);
+      widget.onRegisterBackHandler?.call(_handleSubpageBack);
+    }
+  }
+
+  @override
   void dispose() {
+    widget.onRegisterBackHandler?.call(null);
     _searchCtrl.dispose();
     _searchFocus.dispose();
     super.dispose();
+  }
+
+  bool _handleSubpageBack() {
+    if (!mounted || _selectedServerId == null) return false;
+    setState(() => _selectedServerId = null);
+    return true;
   }
 
   List<EngineMcpServerConfig> _filterServers(
@@ -95,28 +124,95 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
     return _serverIndex!.search(_query);
   }
 
-  Widget _buildSingleColumnList(List<EngineMcpServerConfig> filtered) {
+  Widget _buildServerListRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    EngineMcpServerConfig server,
+  ) {
     final ctrl = widget.controller;
-    return bistreColumn([
-      const FolioDivider(),
-      for (var i = 0; i < filtered.length; i++) ...[
-        if (i > 0) const FolioDivider(),
-        BistreSpacing.xy(0, BistreSpacing.s12).pad(
+    final outcome = widget.outcomes[server.id];
+    final rawStatus = outcome?.failure != null
+        ? theme.statusErr
+        : (server.enabled ? theme.statusOk : theme.inkMuted);
+    final statusInk = BistreAccentOption.readableInk(
+      rawStatus,
+      <Color>[theme.bgElevated, theme.bgCanvas],
+      theme.inkPrimary,
+      minRatio: theme.reducedEffects ? 7.0 : 4.5,
+    );
+    final endpoint = server.transport == 'http'
+        ? server.url.trim()
+        : <String>[
+            server.command.trim(),
+            ...server.args,
+          ].where((p) => p.isNotEmpty).join(' ');
+    final subtitle = endpoint.isNotEmpty
+        ? '${server.transport.toUpperCase()} · $endpoint'
+        : server.transport.toUpperCase();
+    final toolCount =
+        outcome?.report?.toolNames.length ??
+        cachedMcpToolsFor(ctrl, server.id).length;
+    return SettingsEntityTile(
+      key: ValueKey<String>('mcp_row_${server.id}'),
+      label: server.name,
+      subtitle: subtitle,
+      muted: !server.enabled,
+      selected: false,
+      cardRow: true,
+      leading: bistreDot(statusInk, 7),
+      trailing: (outcome?.report != null || toolCount > 0)
+          ? InkText.caption(
+              l10n.t(L10nKey.settingsAgentMcpToolsCount, {'count': toolCount}),
+              color: theme.inkMuted,
+              singleLine: true,
+              tabularFigures: true,
+            )
+          : null,
+      onTap: () => setState(() => _selectedServerId = server.id),
+    );
+  }
+
+  Widget _buildSingleColumnList(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    List<EngineMcpServerConfig> filtered,
+  ) => BistreSettingsSection(
+    children: [
+      for (final server in filtered) _buildServerListRow(theme, l10n, server),
+    ],
+  );
+
+  Widget _buildServerSubpage(
+    BistreLocalizationController l10n,
+    EngineMcpServerConfig server,
+  ) {
+    final ctrl = widget.controller;
+    return RepaintBoundary(
+      child: FolioFadeSlide(
+        key: ValueKey<String>('mcp_subpage_${server.id}'),
+        beginOffset: const Offset(0, 0.014),
+        fade: true,
+        duration: BistreMotion.travelling,
+        reduceMotionOverride: ctrl.reduceMotionOverride,
+        child: bistreColumn([
+          SettingsSubpageHeader(
+            onBack: () => setState(() => _selectedServerId = null),
+            backLabel: l10n.t(L10nKey.settingsSubtabAgentMcp),
+          ),
           McpServerRow(
-            key: ValueKey<String>('mcp_row_${filtered[i].id}'),
+            key: ValueKey<String>('mcp_row_${server.id}'),
             controller: ctrl,
-            server: filtered[i],
-            report: widget.outcomes[filtered[i].id]?.report,
-            failure: widget.outcomes[filtered[i].id]?.failure,
-            checkedAtMs: widget.checkedAtMs[filtered[i].id],
+            server: server,
+            report: widget.outcomes[server.id]?.report,
+            failure: widget.outcomes[server.id]?.failure,
+            checkedAtMs: widget.checkedAtMs[server.id],
             onDiscover: widget.discoveringBusy
                 ? null
-                : () => widget.onDiscoverServer(filtered[i]),
+                : () => widget.onDiscoverServer(server),
           ),
-        ),
-      ],
-      const FolioDivider(),
-    ]);
+        ], spacing: BistreSpacing.s16),
+      ),
+    );
   }
 
   Widget _buildEmptyState(
@@ -139,6 +235,16 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
     final tr = l10n.t;
     final ctrl = widget.controller;
     final servers = ctrl.mcpServers;
+    final selected = _selectedServerId == null
+        ? null
+        : servers.where((s) => s.id == _selectedServerId).firstOrNull;
+    if (selected != null) {
+      return BistreSettingAnchor(
+        anchorKey: 'agent.mcp',
+        borderRadius: BistreRadius.surface,
+        child: _buildServerSubpage(l10n, selected),
+      );
+    }
     final filtered = _filterServers(ctrl, servers);
 
     return BistreSettingAnchor(
@@ -215,7 +321,7 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
               const FolioDivider(),
             ])
           else
-            _buildSingleColumnList(filtered),
+            _buildSingleColumnList(theme, l10n, filtered),
         ] else if (!widget.registryOpen)
           _buildEmptyState(theme, l10n),
         DisclosureReveal(

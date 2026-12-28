@@ -162,6 +162,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey<String>('mcp_row_srv_fs')));
+        await tester.pumpAndSettle();
 
         expect(
           find.byKey(const ValueKey<String>('mcp_server_rail_srv_fs')),
@@ -306,6 +308,8 @@ void main() {
             ),
           ),
         );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey<String>('mcp_row_srv_fs')));
         await tester.pumpAndSettle();
 
         final rowScope = find.byKey(const ValueKey<String>('mcp_row_srv_fs'));
@@ -712,6 +716,8 @@ Future<void> _assertMcpDropdownAndHeaderAlignment(
         ),
       ),
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('mcp_row_srv_fs')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('mcp_tools_toggle_srv_fs')));
     await tester.pumpAndSettle();

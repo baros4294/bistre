@@ -248,6 +248,12 @@ void main() {
           ('schedules', L10nKey.automationsDelete, 'name', 'Morning brief'),
         ]) {
           await openSettingsTab(t, c, SettingsTab.agent, sectionKey: sec);
+          if (sec == 'mcp') {
+            await tapScrolled(
+              t,
+              find.byKey(const ValueKey('mcp_row_mcp_docs')),
+            );
+          }
           final btn = iconButtonByLabel(lbl(k, p, v));
           await scrollSettingsTo(t, btn.first);
           expect(btn, findsWidgets);

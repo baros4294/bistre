@@ -1,5 +1,9 @@
+import 'package:bistre_app/bridge/bistre_engine.dart'
+    show EngineMcpServerConfig;
 import 'package:bistre_app/design/controls/bistre_settings_section.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart'
+    show EngravedButton;
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
 import 'package:bistre_app/features/settings/shared/settings_helpers.dart'
@@ -178,6 +182,15 @@ void main() {
             .length;
         expect(openAfterBg, 1);
 
+        await s.controller.addMcpServer(
+          const EngineMcpServerConfig(
+            id: 'srv_drilldown',
+            name: 'Local Files',
+            transport: 'stdio',
+            command: 'npx',
+            args: <String>['-y', '@modelcontextprotocol/server-filesystem'],
+          ),
+        );
         s.controller.openSettingsAt(SettingsTab.agent, sectionKey: 'mcp');
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('mcp_master_detail_split')), findsNothing);
@@ -188,6 +201,26 @@ void main() {
             .where((w) => w.expanded)
             .length;
         expect(openAfterMcp, 1);
+
+        // Agent > MCP > <Server name> uses clean single-column drill-down subpage.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('mcp_row_srv_drilldown')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsSubpageHeader), findsOneWidget);
+        expect(
+          find.byType(SlidingRubricSelectionRail<SettingsTab>),
+          findsOneWidget,
+          reason: 'MCP server subpage keeps exactly one Settings sidebar rail',
+        );
+        await tester.tap(
+          find.descendant(
+            of: find.byType(SettingsSubpageHeader),
+            matching: find.byType(EngravedButton),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsSubpageHeader), findsNothing);
         expect(tester.takeException(), isNull);
       });
     },

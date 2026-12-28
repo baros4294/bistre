@@ -12,6 +12,8 @@ import 'package:bistre_app/features/settings/agent/mcp_token_row.dart';
 import 'package:bistre_app/features/settings/agent/web_search_settings_card.dart';
 import 'package:bistre_app/features/settings/shared/settings_layout_surface.dart';
 import 'package:bistre_app/features/settings/shared/settings_ledger_widgets.dart';
+import 'package:bistre_app/features/settings/shared/settings_rows.dart'
+    show SettingsSubpageHeader;
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/widgets.dart';
@@ -72,6 +74,9 @@ void main() {
 
         expect(find.byType(McpDirectoryWorkspace), findsOneWidget);
         expect(find.byKey(const Key('mcp_master_detail_split')), findsNothing);
+        // Drill down into HTTP server subpage to verify searchable auth dropdown.
+        await tester.tap(find.byKey(const ValueKey<String>('mcp_row_srv_0')));
+        await tester.pumpAndSettle();
         // Zero horizontal InkChip auth bars inside McpTokenRow.
         expect(
           find.descendant(
@@ -84,6 +89,13 @@ void main() {
           find.byKey(const ValueKey<String>('mcp_auth_mode_srv_0')),
           findsOneWidget,
         );
+        await tester.tap(
+          find.descendant(
+            of: find.byType(SettingsSubpageHeader),
+            matching: find.byType(EngravedButton),
+          ),
+        );
+        await tester.pumpAndSettle();
 
         // Diacritic-tolerant fuzzy search across 26 servers.
         await tester.enterText(
@@ -93,11 +105,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Café Research Hub'), findsWidgets);
 
-        // Search stdio server to verify McpEnvEditor chevron + DisclosureReveal.
+        // Search stdio server and drill down to verify McpEnvEditor chevron + DisclosureReveal.
         await tester.enterText(
           find.byKey(const Key('mcp_server_search_input')),
           'MCP Server 1',
         );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey<String>('mcp_row_srv_1')));
         await tester.pumpAndSettle();
         expect(find.byType(McpEnvEditor), findsWidgets);
         expect(
