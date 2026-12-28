@@ -5404,7 +5404,7 @@ fn bistre_palette_critical_red_allows_canonical_palettes_and_rejects_aggressive_
         "  statusErr: Color(0xFFDC2626),\n",
         ");\n",
         "final a = BistreAccentOption._p('wax', 'FF8E291A,FF75480E,FFE87F6D,FFECB86E');\n",
-        "final p = _p('deep_sepia', false, 'FFEFE2CA,FFE4D3B5,FFFBF4E7,FF21160F,FF4E3929,FF5C4635,FF7D2D1B,FFFFFDF8,FF6A420E,FF1F5134,FF704108,FFDC2626,30523D2B,FF75604A,3DA87028,1421160F,5221160F,FFCBB795,FFE6D7BC');\n",
+        "final p = _p('sepia', false, 'FFEFE2CA,FFE4D3B5,FFFBF4E7,FF21160F,FF4E3929,FF5C4635,FF7D2D1B,FFFFFDF8,FF6A420E,FF1F5134,FF704108,FFDC2626,30523D2B,FF75604A,3DA87028,1421160F,5221160F,FFCBB795,FFE6D7BC');\n",
     );
     crate::io_util::write_string(&root.join("docs/tokens/sepia_palettes.json"), clean_json)?;
     crate::io_util::write_string(
