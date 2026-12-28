@@ -7,7 +7,8 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use bistre_protocol::{BistreResult, lock_or_recover};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::mcp::mcp_support::{
@@ -16,6 +17,10 @@ use crate::mcp::mcp_support::{
     verify_idle_liveness,
 };
 pub(crate) use crate::mcp::mcp_support::{record_stdio_start, reset_stdio_restart_budget};
+use crate::mcp::mcp_wire::{
+    InitParams, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, ListenParams, SessionParams,
+    ToolCallParams, WithModernMeta,
+};
 pub(crate) use crate::mcp::sanitize::McpToolCallOutput;
 #[cfg(test)]
 use crate::mcp::sanitize::parse_mcp_call_result;
@@ -23,20 +28,17 @@ pub(crate) use crate::mcp::stdio_io::STDIO_SHUTDOWN_GRACE;
 use crate::mcp::stdio_io::{StdioTransport, stdio_err};
 use crate::mcp::{MCP_CALL_TIMEOUT, MCP_PROTOCOL_2026, McpDiscoveryReport, McpServerConfig};
 use crate::mcp_era::{
-    MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, ToolsPaginator, init_params, parse_init_version,
-    probe_verdict, with_modern_meta,
+    MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, ToolsPaginator, parse_init_version, probe_verdict,
 };
 
 async fn open_listen(transport: &StdioTransport) -> BistreResult<()> {
     let id = transport.next_request_id();
-    transport
-        .send_line(&json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": "subscriptions/listen",
-            "params": with_modern_meta(json!({ "notifications": { "toolsListChanged": true } })),
-        }))
-        .await
+    let req = JsonRpcRequest::new(
+        id,
+        "subscriptions/listen",
+        WithModernMeta::new(ListenParams::tools_list_changed()),
+    );
+    transport.send_line(&req).await
 }
 
 async fn handshake(
@@ -51,7 +53,7 @@ async fn handshake(
         let probe = transport
             .rpc(
                 "server/discover",
-                with_modern_meta(json!({})),
+                &WithModernMeta::empty(),
                 MCP_DISCOVER_PROBE_TIMEOUT,
                 cancel,
             )
@@ -64,7 +66,12 @@ async fn handshake(
         return Ok(MCP_PROTOCOL_2026.to_owned());
     }
     let resp = match transport
-        .rpc("initialize", init_params(), MCP_CALL_TIMEOUT, cancel)
+        .rpc(
+            "initialize",
+            &InitParams::legacy(),
+            MCP_CALL_TIMEOUT,
+            cancel,
+        )
         .await
     {
         Ok(r) => r,
@@ -77,7 +84,7 @@ async fn handshake(
     };
     let negotiated = parse_init_version(&resp)?;
     transport
-        .send_line(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
+        .send_line(&JsonRpcNotification::bare("notifications/initialized"))
         .await?;
     Ok(negotiated)
 }
@@ -290,25 +297,21 @@ pub(crate) fn mark_stdio_session_idle_for_test(server_id: &str) {
     }
 }
 
-pub(crate) async fn session_rpc(
+pub(crate) async fn session_rpc<P: Serialize + ?Sized>(
     server: &McpServerConfig,
     resolved_env: &BTreeMap<String, String>,
     method: &str,
-    params: Value,
+    params: &P,
     timeout: Duration,
     cancel: &CancellationToken,
-) -> BistreResult<(Value, String, Vec<String>)> {
+) -> BistreResult<(JsonRpcResponse, String, Vec<String>)> {
     let mut retried = false;
     loop {
         let (slot, session, reused) = get_or_spawn_session(server, resolved_env, cancel).await?;
-        let payload = if session.negotiated == MCP_PROTOCOL_2026 {
-            with_modern_meta(params.clone())
-        } else {
-            params.clone()
-        };
+        let payload = SessionParams::new(session.negotiated == MCP_PROTOCOL_2026, params);
         match session
             .transport
-            .rpc(method, payload, timeout, cancel)
+            .rpc(method, &payload, timeout, cancel)
             .await
         {
             Ok(resp) => {
@@ -346,7 +349,17 @@ pub(crate) async fn ping_stdio_session(
     timeout: Duration,
 ) -> BistreResult<()> {
     let cancel = CancellationToken::new();
-    drop(session_rpc(server, resolved_env, "ping", json!({}), timeout, &cancel).await?);
+    drop(
+        session_rpc(
+            server,
+            resolved_env,
+            "ping",
+            &crate::mcp::mcp_wire::EmptyObject,
+            timeout,
+            &cancel,
+        )
+        .await?,
+    );
     Ok(())
 }
 
@@ -371,7 +384,7 @@ pub(crate) async fn discover_stdio_mcp_server_with_env(
             server,
             resolved_env,
             "tools/list",
-            params,
+            &params,
             MCP_CALL_TIMEOUT,
             &cancel,
         )
@@ -408,12 +421,15 @@ pub(crate) async fn call_stdio_mcp_tool_with_env(
     data_dir: Option<&Path>,
     cancel: &CancellationToken,
 ) -> BistreResult<McpToolCallOutput> {
-    let args = json!({ "name": tool_name, "arguments": arguments });
+    let args = ToolCallParams {
+        name: tool_name,
+        arguments,
+    };
     let (resp, _negotiated, _quarantined) = session_rpc(
         server,
         resolved_env,
         "tools/call",
-        args,
+        &args,
         MCP_CALL_TIMEOUT,
         cancel,
     )
@@ -429,6 +445,7 @@ pub(crate) async fn call_stdio_mcp_tool_with_env(
 mod tests {
     use super::*;
     use base64::Engine as _;
+    use serde_json::json;
     use std::time::Instant;
     use tempfile::tempdir;
 

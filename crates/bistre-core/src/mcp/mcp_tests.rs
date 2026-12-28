@@ -3,6 +3,7 @@
 use super::*;
 use crate::mcp_era::cached_http_era;
 use bistre_protocol::DiagnosticKey;
+use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -73,22 +74,20 @@ fn tools_sort_deterministically_and_skip_nameless_entries() {
 /// `ttlMs` and `cacheScope` sit on each `tools/list` result: the shortest `ttlMs` over the
 /// pages holds, and one private page makes the list private.
 #[test]
-fn the_list_cache_fields_come_from_every_page() {
+fn the_list_cache_fields_come_from_every_page() -> TestResult {
     let mut cache = crate::mcp_era::ListCache::default();
     let mut tools = Vec::new();
-    let next = crate::mcp_era::take_tools_page(
-        &json!({"tools": [{"name": "a"}], "nextCursor": "p2", "ttlMs": 60000, "cacheScope": "public"}),
-        None,
-        &mut tools,
-        &mut cache,
-    );
+    let page1 = serde_json::value::RawValue::from_string(
+        r#"{"tools": [{"name": "a"}], "nextCursor": "p2", "ttlMs": 60000, "cacheScope": "public"}"#
+            .to_owned(),
+    )?;
+    let next = crate::mcp_era::take_tools_page(&page1, None, &mut tools, &mut cache);
     assert_eq!(next.as_deref(), Some("p2"));
-    crate::mcp_era::take_tools_page(
-        &json!({"tools": [{"name": "b", "ttlMs": 1}], "ttlMs": 5000, "cacheScope": "private"}),
-        next.as_deref(),
-        &mut tools,
-        &mut cache,
-    );
+    let page2 = serde_json::value::RawValue::from_string(
+        r#"{"tools": [{"name": "b", "ttlMs": 1}], "ttlMs": 5000, "cacheScope": "private"}"#
+            .to_owned(),
+    )?;
+    crate::mcp_era::take_tools_page(&page2, next.as_deref(), &mut tools, &mut cache);
     let listed = canonicalize_tools("srv1", &tools, cache);
     assert_eq!(listed.len(), 2);
     assert!(
@@ -96,6 +95,7 @@ fn the_list_cache_fields_come_from_every_page() {
             .iter()
             .all(|t| t.cache_ttl_ms == Some(5000) && t.cache_private)
     );
+    Ok(())
 }
 
 #[tokio::test]
