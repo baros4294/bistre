@@ -168,20 +168,22 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
         l10n = BistreLocalizations.of(context),
         keys = _configuredKeys,
         reduceMotion = widget.controller.reduceMotionOverride;
+    final label = l10n.t(L10nKey.settingsAgentMcpEnvEdit);
     return bistreColumn([
       bistreWrap(
         [
           AdaptiveTapTarget(
             compact: true,
             child: EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentMcpEnvEdit),
+              key: ValueKey<String>('mcp_env_toggle_${widget.server.id}'),
+              label: label,
               compact: true,
               borderless: true,
               quiet: true,
+              padding: BistreSpacing.xy(0, 6),
               expanded: _editing,
-              trailing: VSyncDisclosureChevron(
+              leading: VSyncDisclosureChevron(
                 open: _editing,
-                vertical: true,
                 size: 11,
                 color: _editing ? theme.accentBrass : theme.inkSecondary,
                 reduceMotionOverride: reduceMotion,
