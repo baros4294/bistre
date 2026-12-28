@@ -454,8 +454,9 @@ class BranchFoldBannerCard extends StatelessWidget {
         ? null
         : EngravedButton(
             label: l10n.t(L10nKey.chatBranchFoldUnfold),
-            leading: VSyncDisclosureChevron(
+            trailing: VSyncDisclosureChevron(
               open: unfolding,
+              vertical: true,
               size: 12,
               color: theme.inkSecondary,
             ),

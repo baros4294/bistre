@@ -396,13 +396,6 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               ),
               const SizedBox(width: 8),
             ] else ...[
-              VSyncDisclosureChevron(
-                open: open,
-                size: 11,
-                color: open ? _t.inkSecondary : _t.inkMuted,
-                reduceMotionOverride: widget.reduceMotionOverride,
-              ),
-              const SizedBox(width: 6),
               BistreSpacing.only(e: 6).pad(statusGlyph),
             ],
             _hasPendingApproval
@@ -427,6 +420,16 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
               BistreUiIcon.shield.glyph(11, _t.inkMuted),
               const SizedBox(width: 3),
               metaText(_l.t(L10nKey.chatPeekSignatureVerified)),
+            ],
+            if (!_hasPendingApproval) ...[
+              const SizedBox(width: 6),
+              VSyncDisclosureChevron(
+                open: open,
+                vertical: true,
+                size: 11,
+                color: open ? _t.inkSecondary : _t.inkMuted,
+                reduceMotionOverride: widget.reduceMotionOverride,
+              ),
             ],
           ], max: true),
         ),

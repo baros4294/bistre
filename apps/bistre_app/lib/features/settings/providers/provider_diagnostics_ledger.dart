@@ -146,6 +146,7 @@ class _ProviderDiagnosticsLedgerState extends State<ProviderDiagnosticsLedger> {
           key: const Key('provider_diagnostics_ledger'),
           rubricKey: const Key('provider_diagnostics_rubric'),
           rubricColor: rubricColor,
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 4, 8),
           child: bistreColumn([
             bistreRow([
               bistreWrap(

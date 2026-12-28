@@ -175,6 +175,7 @@ class StorageFootprintLedger extends StatelessWidget {
                   ],
                   spacing: 8,
                   runSpacing: 2,
+                  center: true,
                 );
                 final label = InkText.caption(
                   l10n.t(segments[i].$2),

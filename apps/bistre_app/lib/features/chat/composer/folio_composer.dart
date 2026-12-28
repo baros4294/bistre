@@ -538,18 +538,14 @@ class _FolioComposerState extends State<FolioComposer> {
             ),
           ], spacing: 6);
         }
-        return bistreRow(
-          [
-            trayToggle,
-            if (showGauge)
-              BistreSpacing.only(s: 8)
-                  .pad(SizedBox(height: rowH, child: _gauge(true).centered)),
-            BistreSpacing.only(s: 8, e: 4).pad(keyedField).exp,
-            actions,
-          ],
-          max: true,
-          crossAxisAlignment: CrossAxisAlignment.end,
-        );
+        return bistreRow([
+          trayToggle,
+          if (showGauge)
+            BistreSpacing.only(s: 8)
+                .pad(SizedBox(height: rowH, child: _gauge(true).centered)),
+          BistreSpacing.only(s: 8, e: 4).pad(keyedField).exp,
+          actions,
+        ], max: true);
       },
     );
   }
@@ -792,13 +788,13 @@ class _FolioComposerState extends State<FolioComposer> {
                   runSpacing: 4,
                   center: true,
                 ).exp,
-                SizedBox(width: 34, child: _gauge(true).centered),
+                SizedBox(width: 36, child: _gauge(true).centered),
               ],
               spacing: 4,
               max: true,
             ),
           ),
-          BistreSpacing.steb(7, 2, 10, 8).pad(
+          BistreSpacing.steb(8, 2, 10, 8).pad(
             ComposerToolbarLayout(
               gap: 0,
               trailingGap: 4,

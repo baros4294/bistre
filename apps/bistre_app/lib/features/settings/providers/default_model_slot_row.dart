@@ -66,6 +66,7 @@ Widget buildDefaultModelSlotRow(
         : BistreDropdown(
             key: dropdownKey,
             semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
+            minTriggerWidth: kSettingsTrailingDropdownWidth,
             searchable: true,
             reduceMotionOverride: controller.reduceMotionOverride,
             selected: effectiveSelected,
