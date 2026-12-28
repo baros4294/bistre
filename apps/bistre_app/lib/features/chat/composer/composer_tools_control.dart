@@ -24,8 +24,7 @@ import '../../shell/controller/mcp_permission_helpers.dart'
 import '../../shell/controller/mcp_permission_helpers.dart'
     show updateMcpServerConfig;
 import '../feed/content_direction.dart';
-import '../model_picker/model_picker_metadata.dart'
-    show editorialActiveRailDecoration;
+import '../model_picker/model_picker_metadata.dart' show activeRailDecoration;
 import 'composer_phone_controls.dart';
 import 'composer_popover_anchor.dart';
 
@@ -368,7 +367,7 @@ class _ComposerMcpServersSectionState
         }
       },
       builder: (_, hovered, _) => DecoratedBox(
-        decoration: editorialActiveRailDecoration(
+        decoration: activeRailDecoration(
           theme,
           selected: active,
           hovered: hovered,

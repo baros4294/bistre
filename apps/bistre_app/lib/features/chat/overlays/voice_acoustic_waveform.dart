@@ -10,7 +10,7 @@ import '../../../design/theme/bistre_theme.dart';
 /// Acoustic visual phase rendered by [VoiceAcousticWaveform].
 enum VoiceAcousticPhase { connecting, listening, transcribing, paused, error }
 
-/// Precision 60 fps VSYNC editorial acoustic waveform instrument.
+/// Precision 60 fps VSYNC acoustic waveform canvas.
 ///
 /// Renders a centered hairline axis with symmetric rounded acoustic bars driven
 /// via `CustomPainter(repaint: ...)` inside a [RepaintBoundary] (zero `saveLayer`,
@@ -286,7 +286,7 @@ class VoiceAcousticWaveformPainter extends CustomPainter {
     final count = _barCountFor(size.width);
     final midY = size.height * 0.5;
 
-    // 1 px editorial center baseline axis.
+    // 1 px center baseline axis.
     final axisPaint = Paint()
       ..color = axisColor.withValues(alpha: highContrast ? 0.42 : 0.22)
       ..strokeWidth = 1.0;

@@ -27,7 +27,7 @@ export 'attachment_lightbox_stage.dart'
 /// Most bytes of a text file the viewer reads and lays out.
 const int kMaxViewerTextBytes = 256 * 1024;
 
-/// Bespoke editorial lightbox and file inspector for images, code/text files,
+/// Lightbox and file inspector for images, code/text files,
 /// PDFs, audio/video, and multi-attachment message sets.
 class AttachmentViewerModal extends StatefulWidget {
   const AttachmentViewerModal({

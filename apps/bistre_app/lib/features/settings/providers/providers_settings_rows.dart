@@ -100,7 +100,7 @@ class SelectableModelRow extends StatelessWidget {
       selected: selected,
       repaintBoundary: true,
       builder: (context, hovered, hasFocusWithin) => EaseDecoration(
-        decoration: editorialActiveRailDecoration(
+        decoration: activeRailDecoration(
           theme,
           selected: selected,
           hovered: hovered,

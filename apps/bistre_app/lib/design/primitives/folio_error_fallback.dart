@@ -39,7 +39,7 @@ String formatFolioTimestamp(
   return '${local.year}-${two(local.month)}-${two(local.day)} $time';
 }
 
-/// Architectural editorial error fallback surface for unrecoverable widget build errors
+/// Hairline-framed error fallback surface for unrecoverable widget build errors
 /// (`ErrorWidget.builder`) and inline recovery boundaries.
 ///
 /// Safe to mount even when [BistreTheme] or [BistreLocalizations] is absent above it.

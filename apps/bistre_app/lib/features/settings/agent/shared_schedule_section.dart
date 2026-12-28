@@ -34,7 +34,7 @@ abstract final class ScheduleLedgerFilter {
   static const String custom = 'custom';
 }
 
-/// Shared editorial scheduled-task ledger with modal creation used by
+/// Shared scheduled-task ledger with modal creation used by
 /// Settings > Agent > Schedules.
 class SharedScheduleList extends StatefulWidget {
   const SharedScheduleList({

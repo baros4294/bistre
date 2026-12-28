@@ -12,7 +12,7 @@ import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import 'folio_sidebar_thread_tile.dart' show SidebarPinMark;
 
-/// Editorial `16 x 16` inline bulk-selection checkbox that reveals smoothly
+/// `16 x 16` inline bulk-selection checkbox that reveals smoothly
 /// via GPU-composited VSYNC transitions (`0 ms` snap under reduced motion).
 class SidebarBulkCheckbox extends StatefulWidget {
   const SidebarBulkCheckbox({

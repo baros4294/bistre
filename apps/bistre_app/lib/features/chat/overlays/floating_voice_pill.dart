@@ -17,7 +17,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../markdown/markdown_code_card.dart' show CopiedFeedbackMixin;
 import 'voice_acoustic_waveform.dart';
 
-/// Sculpted editorial acoustic dock for OS dictation and Live Voice sessions.
+/// Floating acoustic dock for OS dictation and Live Voice sessions.
 ///
 /// Pairs a directional 2.5 px start-edge acoustic rail, 60 fps VSYNC
 /// [VoiceAcousticWaveform] reactive to microphone PCM RMS amplitude, live

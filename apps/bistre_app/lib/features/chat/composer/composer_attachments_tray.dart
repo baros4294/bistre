@@ -359,7 +359,7 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
   }
 }
 
-/// Editorial hairline-separated attachment row shown inside [ComposerAttachmentsTray].
+/// Hairline-separated attachment row shown inside [ComposerAttachmentsTray].
 /// Pairs a 1 px hairline-framed micro-thumbnail (for local images) or file-type glyph,
 /// middle-ellipsized filename, flat typographic file-type badge, aligned tabular file
 /// size metadata, directional hover/focus rubric bar, and a quiet remove control.

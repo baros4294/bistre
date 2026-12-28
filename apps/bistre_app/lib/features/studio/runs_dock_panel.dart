@@ -25,7 +25,7 @@ import 'studio_tool_inspector.dart';
 
 export 'studio_run_card.dart' show buildGroundingSourceRow;
 
-/// Unified right-side editorial Workbench (`320 px` docked rail, expanding up to `560 px`
+/// Unified right-side Studio Workbench (`320 px` docked rail, expanding up to `560 px`
 /// on desktop when comparing runs, or `320 dp`-safe overlay below `960 dp`).
 /// Switches between `Work` (background tasks, runs, comparison ledger, tool/MCP calls,
 /// sources, prompt inspector) and `Files` (grouped changesets and chat files).

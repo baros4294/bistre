@@ -14,7 +14,7 @@ import 'palette_modal_frame.dart';
 
 export 'palette_modal_frame.dart';
 
-/// Editorial hairline-separated result row rendered inside `GlobalSearchModal`
+/// Hairline-separated result row rendered inside `GlobalSearchModal`
 /// displaying the chat title, quiet speaker role, relative timestamp, and
 /// typographically highlighted snippet.
 class GlobalSearchHitCard extends StatelessWidget {

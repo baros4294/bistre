@@ -353,7 +353,7 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
   return (ink: theme.inkPrimary, wash: theme.bgSurface.withValues(alpha: 0.35));
 }
 
-/// Renders an editorial row label with diacritic-tolerant fuzzy match highlight spans
+/// Renders a row label with diacritic-tolerant fuzzy match highlight spans
 /// (and underline emphasis under `theme.reducedEffects` / High Contrast).
 Widget buildFuzzyHighlightedLabel({
   required BuildContext context,

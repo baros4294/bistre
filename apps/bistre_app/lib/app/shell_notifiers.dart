@@ -9,7 +9,7 @@ import '../features/shell/controller/shell_search_coordinator.dart'
     show InlineFindMatch;
 import '../l10n/l10n_keys.g.dart';
 
-/// Semantic tone for an editorial toast bar.
+/// Semantic tone for a toast bar.
 enum ToastTone { info, ok, warn, error }
 
 /// Standard floating-toast lifetimes.

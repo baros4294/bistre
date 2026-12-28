@@ -7,7 +7,7 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import 'studio_telemetry_widgets.dart';
 
-/// Editorial section heading with trailing tabular-figures count for Studio overview groups.
+/// Section heading with trailing tabular-figures count for Studio overview groups.
 Widget studioSectionHeader(
   BistreThemeData theme,
   String title,

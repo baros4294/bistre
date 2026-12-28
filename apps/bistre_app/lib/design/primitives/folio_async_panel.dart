@@ -35,7 +35,7 @@ class FolioAsyncPanel<T> extends StatelessWidget {
     this.errorAnnouncement,
     this.reduceMotionOverride = false,
     this.wrapErrorInSurface = false,
-    this.skeletonVariant = FolioSkeletonVariant.editorial,
+    this.skeletonVariant = FolioSkeletonVariant.prose,
     this.skeletonLines = 3,
   });
 

@@ -425,7 +425,7 @@ Widget buildCompactSectionFilter({
   ],
 );
 
-/// Single editorial shortcut row with flush hairline styling, fuzzy match highlight,
+/// Single shortcut row with flush hairline styling, fuzzy match highlight,
 /// and live engraved keycap highlight.
 Widget buildShortcutDirectoryRow({
   required BuildContext context,

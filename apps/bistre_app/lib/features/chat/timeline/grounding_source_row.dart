@@ -11,7 +11,7 @@ import '../feed/content_direction.dart';
 
 const double _kGroundingRubricWidth = 2.5;
 
-/// Editorial grounding source row: fixed-width `[index]`, title, host, optional `Turn N`,
+/// Grounding source row: fixed-width `[index]`, title, host, optional `Turn N`,
 /// cited excerpt with hairline quote rule, Open, and Copy link.
 Widget buildGroundingSourceRow(
   BistreThemeData theme,

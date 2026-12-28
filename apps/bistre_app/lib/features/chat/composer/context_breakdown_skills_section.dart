@@ -9,7 +9,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 
 /// Displays skills that were disabled or excluded from automatic model invocation
-/// using the editorial hairline ledger grammar shared with `ContextBreakdownPanel`.
+/// using the hairline ledger layout shared with `ContextBreakdownPanel`.
 ///
 /// Automatically provides an instant fuzzy search input when skipped skills grow
 /// (`>= 4` entries) so unlimited skill catalogs stay scannable without chip soup.

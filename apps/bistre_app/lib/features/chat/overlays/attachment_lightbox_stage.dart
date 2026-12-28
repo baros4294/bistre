@@ -359,7 +359,7 @@ String languageHintForAttachment(String name) {
   return _kExtToLang[lower.substring(dot)] ?? '';
 }
 
-/// Full-bleed editorial text and code inspector stage (zero nested rounded boxes),
+/// Full-bleed text and code inspector stage (zero nested rounded boxes),
 /// with LTR-isolated [FocusableHorizontalScroller] for long code/JSON lines.
 class LightboxTextStage extends StatelessWidget {
   const LightboxTextStage({
