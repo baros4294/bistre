@@ -172,65 +172,66 @@ class _AppearancePreviewCardState extends State<AppearancePreviewCard>
               Color.lerp(_fromSurface, _toSurface, t) ?? theme.bgElevated;
           final codeColor =
               Color.lerp(_fromCode, _toCode, t) ?? theme.codeCardSurface;
-          final codeStrip = ColoredBox(
-            color: codeColor,
-            child: ScrollEdgeFade.singleChild(
-              axis: Axis.horizontal,
-              fadeColor: codeColor,
-              padding: BistreSpacing.sym(14, compact ? 8 : 11),
-              child: InkText(
-                AppearancePreviewCard._kPreviewCode,
-                role: InkTextRole.codeBlock,
-                color: theme.inkPrimary,
-                softWrap: false,
+          final cardBorder = theme.reducedEffects
+              ? theme.borderControl
+              : theme.borderHairline;
+          final codeStrip = ClipRRect(
+            borderRadius: BistreRadius.control,
+            child: DecoratedBox(
+              decoration: bistreBox(
+                color: codeColor,
+                radius: BistreRadius.control,
+                borderColor: theme.reducedEffects ? theme.borderControl : null,
+              ),
+              child: ScrollEdgeFade.singleChild(
+                axis: Axis.horizontal,
+                fadeColor: codeColor,
+                padding: BistreSpacing.sym(14, compact ? 8 : 11),
+                child: InkText(
+                  AppearancePreviewCard._kPreviewCode,
+                  role: InkTextRole.codeBlock,
+                  color: theme.inkPrimary,
+                  softWrap: false,
+                ),
               ),
             ),
           );
-          return bistreColumn([
-            const FolioDivider(),
-            ColoredBox(
-              key: const ValueKey<String>('appearance_preview_surface'),
-              color: surfaceColor,
-              child:
-                  (compact
-                          ? BistreSpacing.xy(12, 10)
-                          : BistreSpacing.xy(BistreSpacing.s16, 16))
-                      .pad(
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            final effectiveWidth =
-                                constraints.maxWidth / textScaleOf(context);
-                            if (effectiveWidth >= 640.0) {
-                              return IntrinsicHeight(
-                                child: Row(
-                                  children: [
-                                    Expanded(flex: 5, child: prose),
-                                    BistreSpacing.xy(BistreSpacing.s16, 0).pad(
-                                      SizedBox(
-                                        width: 1,
-                                        child: ColoredBox(
-                                          color: theme.reducedEffects
-                                              ? theme.borderControl
-                                              : theme.borderHairline,
-                                        ),
-                                      ),
-                                    ),
-                                    Expanded(flex: 6, child: codeStrip),
-                                  ],
-                                ),
-                              );
-                            }
-                            return bistreColumn([
-                              prose,
-                              SizedBox(height: compact ? 6 : 12),
-                              codeStrip,
-                            ], start: true);
-                          },
+          return bistrePanel(
+            surfaceColor,
+            key: const ValueKey<String>('appearance_preview_surface'),
+            radius: BistreRadius.card,
+            border: cardBorder,
+            padding: compact
+                ? BistreSpacing.xy(12, 10)
+                : BistreSpacing.xy(BistreSpacing.s16, 16),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final effectiveWidth =
+                    constraints.maxWidth / textScaleOf(context);
+                if (effectiveWidth >= 640.0) {
+                  return IntrinsicHeight(
+                    child: Row(
+                      children: [
+                        Expanded(flex: 5, child: prose),
+                        BistreSpacing.xy(BistreSpacing.s16, 0).pad(
+                          SizedBox(
+                            width: 1,
+                            child: ColoredBox(color: cardBorder),
+                          ),
                         ),
-                      ),
+                        Expanded(flex: 6, child: codeStrip),
+                      ],
+                    ),
+                  );
+                }
+                return bistreColumn([
+                  prose,
+                  SizedBox(height: compact ? 6 : 12),
+                  codeStrip,
+                ], start: true);
+              },
             ),
-            const FolioDivider(),
-          ]);
+          );
         },
       ),
     );

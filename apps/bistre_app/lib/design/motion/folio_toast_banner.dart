@@ -419,7 +419,7 @@ class _FolioToastBannerState extends State<FolioToastBanner>
             tone: FolioTone.elevated,
             backgroundColor: theme.bgElevated,
             borderColor: borderColor,
-            padding: BistreSpacing.steb(14, 8, 8, hasCountdown ? 9 : 8),
+            padding: BistreSpacing.steb(12, 8, 8, hasCountdown ? 9 : 8),
             child: _buildBody(
               context,
               theme,
@@ -428,19 +428,9 @@ class _FolioToastBannerState extends State<FolioToastBanner>
               hasExtend: hasExtend,
             ),
           ),
-          PositionedDirectional(
-            start: 0,
-            top: 0,
-            bottom: 0,
-            width: 2.5,
-            child: ColoredBox(
-              key: const Key('folio_toast_accent_rail'),
-              color: accent,
-            ),
-          ),
           if (hasCountdown)
             PositionedDirectional(
-              start: 2.5,
+              start: 0,
               end: 0,
               bottom: 0,
               height: 1.5,

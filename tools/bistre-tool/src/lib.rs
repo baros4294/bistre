@@ -21,6 +21,7 @@ pub mod perf;
 pub mod release_prepare;
 pub mod settings_checks;
 pub mod size_check;
+mod slop_blockquote;
 pub mod slop_checks;
 mod slop_parrot;
 pub mod text_checks;

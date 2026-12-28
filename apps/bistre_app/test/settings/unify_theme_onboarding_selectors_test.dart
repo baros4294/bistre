@@ -80,7 +80,7 @@ void main() {
         (const Size(1280, 820), 1.5, false),
         (const Size(390, 844), 2.0, false),
       ];
-      for (final (size, scale, expectDesktopRoster) in cases) {
+      for (final (size, scale, _) in cases) {
         final gw = RecordingStubGateway();
         await withShell(
           tester,
@@ -108,11 +108,11 @@ void main() {
 
             expect(
               find.byKey(const Key('onboarding_provider_roster')),
-              expectDesktopRoster ? findsOneWidget : findsNothing,
+              findsNothing,
             );
             expect(
               find.byKey(const Key('quick_setup_provider_dropdown')),
-              expectDesktopRoster ? findsNothing : findsOneWidget,
+              findsOneWidget,
             );
             expect(tester.takeException(), isNull);
           },

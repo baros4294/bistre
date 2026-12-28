@@ -178,15 +178,14 @@ class SettingsLtrMetricText extends StatelessWidget {
   }
 }
 
-/// Hairline row with a directional 2.5 px start-edge rail (`PositionedDirectional`)
-/// and zero nested boxes or drop shadows.
+/// Flush hairline ledger row with clean vertical rhythm and zero vertical accent bars.
 class SettingsRubricRow extends StatelessWidget {
   const SettingsRubricRow({
     super.key,
     required this.rubricColor,
     required this.child,
     this.rubricKey,
-    this.padding = const EdgeInsetsDirectional.fromSTEB(12, 8, 0, 8),
+    this.padding = const EdgeInsetsDirectional.fromSTEB(0, 8, 0, 8),
     this.rubricInset = 6.0,
   });
 
@@ -197,21 +196,12 @@ class SettingsRubricRow extends StatelessWidget {
   final double rubricInset;
 
   @override
-  Widget build(BuildContext context) => Stack(
-    children: [
-      Padding(padding: padding, child: child),
-      PositionedDirectional(
-        start: 0,
-        top: rubricInset,
-        bottom: rubricInset,
-        width: kSettingsLedgerRubricWidth,
-        child: DecoratedBox(
-          key: rubricKey,
-          decoration: BoxDecoration(color: rubricColor),
-        ),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final content = Padding(padding: padding, child: child);
+    return rubricKey == null
+        ? content
+        : KeyedSubtree(key: rubricKey, child: content);
+  }
 }
 
 /// GPU-composited indeterminate hairline activity rule for live probes and

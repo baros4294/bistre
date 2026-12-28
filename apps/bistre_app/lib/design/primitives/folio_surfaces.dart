@@ -86,6 +86,20 @@ class FolioSurface extends StatelessWidget {
     this.boxShadow,
   });
 
+  /// Restrained rounded-rectangle container for callouts, blockquotes, banners,
+  /// and info panels with a 1px hairline border and zero left-edge accent bars.
+  const FolioSurface.callout({
+    super.key,
+    required this.child,
+    this.tone = FolioTone.surface,
+    this.padding = const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 10),
+    this.borderRadius = BistreRadius.r10,
+    this.customBorderRadius,
+    this.backgroundColor,
+    this.borderColor,
+    this.boxShadow,
+  }) : bordered = true;
+
   final Widget child;
   final FolioTone tone;
   final EdgeInsetsGeometry padding;
@@ -112,7 +126,7 @@ class FolioSurface extends StatelessWidget {
             ? Border.all(
                 color:
                     borderColor ??
-                    (tone == FolioTone.elevated && theme.reducedEffects
+                    (theme.reducedEffects
                         ? theme.borderControl
                         : theme.borderHairline),
               )

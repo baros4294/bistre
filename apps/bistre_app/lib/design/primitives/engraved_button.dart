@@ -202,7 +202,7 @@ class _EngravedButtonState extends State<EngravedButton> {
                     ? theme.borderControl
                     : theme.borderHairline)
               : const Color(0x00000000))
-        : (widget.tonal || widget.pill) && !theme.reducedEffects
+        : !theme.reducedEffects
         ? (hovered || _pressed ? theme.borderControl : theme.borderHairline)
         : theme.borderControl;
     return (bg: bg, fg: fg, outline: outline);

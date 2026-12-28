@@ -49,7 +49,7 @@ DiffLinePalette resolveFencedDiffPalette(
   final divider = theme.reducedEffects
       ? theme.borderControl
       : theme.borderHairline;
-  final stripeWidth = theme.reducedEffects ? 3.0 : 2.0;
+  const stripeWidth = 1.5;
 
   Color solveAaa(Color bg, Color fg) => Color(
     BistreContrast.solveSyntaxToken(

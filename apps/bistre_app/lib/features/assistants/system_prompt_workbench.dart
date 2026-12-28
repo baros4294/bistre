@@ -148,11 +148,6 @@ class _SystemPromptWorkbenchState extends State<SystemPromptWorkbench> {
     final hasContent = charCount > 0;
     final isModified = trimmed != widget.initialPrompt.trim();
     final canRevert = widget.initialPrompt.trim().isNotEmpty && isModified;
-    final railColor = theme.reducedEffects
-        ? theme.borderControl
-        : (_focused || hasContent)
-        ? theme.accentBrass
-        : theme.borderHairline;
     final metricsText = l10n.t(L10nKey.settingsAssistantsPromptMetrics, {
       'tokens': tokenEst,
       'chars': charCount,
@@ -160,126 +155,91 @@ class _SystemPromptWorkbenchState extends State<SystemPromptWorkbench> {
 
     return RepaintBoundary(
       key: const Key('assistant_prompt_workbench'),
-      child: Stack(
-        children: [
-          PositionedDirectional(
-            start: 0,
-            top: 2,
-            bottom: 2,
-            width: 2,
-            child: widget.reduceMotionOverride
-                ? DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: railColor,
-                      borderRadius: BorderRadius.circular(1),
+      child: bistreColumn([
+        SizedBox(
+          width: double.infinity,
+          child: bistreWrap(
+            [
+              InkText(
+                l10n.t(L10nKey.settingsAssistantsInstructionsLabel),
+                role: InkTextRole.sectionEyebrow,
+                color: theme.inkMuted,
+                isHeader: true,
+                singleLine: true,
+              ),
+              bistreWrap(
+                [
+                  BistreDropdown<String>(
+                    key: const Key('assistant_prompt_template_dropdown'),
+                    quiet: true,
+                    searchable: true,
+                    semanticsLabel: l10n.t(
+                      L10nKey.settingsAssistantsTemplatesLabel,
                     ),
-                    child: const SizedBox.expand(),
-                  )
-                : EaseDecoration(
-                    decoration: BoxDecoration(
-                      color: railColor,
-                      borderRadius: BorderRadius.circular(1),
-                    ),
-                    child: const SizedBox.expand(),
+                    options: _templateOptions(l10n),
+                    selected: '',
+                    reduceMotionOverride: widget.reduceMotionOverride,
+                    onSelected: (body) {
+                      if (body.isNotEmpty) _applyText(body);
+                    },
                   ),
+                  if (canRevert)
+                    _quietAction(
+                      theme,
+                      key: const Key('assistant_prompt_revert_btn'),
+                      label: l10n.t(L10nKey.settingsAssistantsPromptRevert),
+                      icon: BistreUiIcon.rewind,
+                      onTap: () => _applyText(widget.initialPrompt),
+                    ),
+                  if (hasContent)
+                    _quietAction(
+                      theme,
+                      key: const Key('assistant_prompt_clear_btn'),
+                      label: l10n.t(L10nKey.settingsAssistantsPromptClear),
+                      icon: BistreUiIcon.close,
+                      onTap: () => _applyText(''),
+                    ),
+                ],
+                spacing: BistreSpacing.s4,
+                runSpacing: BistreSpacing.s4,
+                center: true,
+              ),
+            ],
+            spacing: BistreSpacing.s8,
+            runSpacing: BistreSpacing.s4,
+            alignment: WrapAlignment.spaceBetween,
+            center: true,
           ),
-          BistreSpacing.only(s: BistreSpacing.s12).pad(
-            bistreColumn([
-              SizedBox(
-                width: double.infinity,
-                child: bistreWrap(
-                  [
-                    InkText(
-                      l10n.t(L10nKey.settingsAssistantsInstructionsLabel),
-                      role: InkTextRole.sectionEyebrow,
-                      color: theme.inkMuted,
-                      isHeader: true,
-                      singleLine: true,
-                    ),
-                    bistreWrap(
-                      [
-                        BistreDropdown<String>(
-                          key: const Key('assistant_prompt_template_dropdown'),
-                          quiet: true,
-                          searchable: true,
-                          semanticsLabel: l10n.t(
-                            L10nKey.settingsAssistantsTemplatesLabel,
-                          ),
-                          options: _templateOptions(l10n),
-                          selected: '',
-                          reduceMotionOverride: widget.reduceMotionOverride,
-                          onSelected: (body) {
-                            if (body.isNotEmpty) _applyText(body);
-                          },
-                        ),
-                        if (canRevert)
-                          _quietAction(
-                            theme,
-                            key: const Key('assistant_prompt_revert_btn'),
-                            label: l10n.t(
-                              L10nKey.settingsAssistantsPromptRevert,
-                            ),
-                            icon: BistreUiIcon.rewind,
-                            onTap: () => _applyText(widget.initialPrompt),
-                          ),
-                        if (hasContent)
-                          _quietAction(
-                            theme,
-                            key: const Key('assistant_prompt_clear_btn'),
-                            label: l10n.t(
-                              L10nKey.settingsAssistantsPromptClear,
-                            ),
-                            icon: BistreUiIcon.close,
-                            onTap: () => _applyText(''),
-                          ),
-                      ],
-                      spacing: BistreSpacing.s4,
-                      runSpacing: BistreSpacing.s4,
-                      center: true,
-                    ),
-                  ],
-                  spacing: BistreSpacing.s8,
-                  runSpacing: BistreSpacing.s4,
-                  alignment: WrapAlignment.spaceBetween,
-                  center: true,
-                ),
+        ),
+        QuillInput(
+          key: const Key('assistant_editor_prompt_input'),
+          controller: widget.controller,
+          focusNode: widget.focusNode,
+          minLines: widget.wideSplit ? 10 : 4,
+          maxLines: widget.wideSplit ? 16 : 8,
+          submitOnEnter: false,
+          semanticsLabel: l10n.t(L10nKey.settingsAssistantsInstructionsLabel),
+          placeholder: l10n.t(L10nKey.settingsAssistantsPromptPlaceholder),
+          onChanged: (_) => widget.onChanged(),
+          onSubmitted: () {},
+        ),
+        SizedBox(
+          width: double.infinity,
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: InkText.caption(
+                metricsText,
+                key: const Key('assistant_prompt_metrics'),
+                color: hasContent ? theme.inkSecondary : theme.inkMuted,
+                tabularFigures: true,
+                singleLine: true,
               ),
-              QuillInput(
-                key: const Key('assistant_editor_prompt_input'),
-                controller: widget.controller,
-                focusNode: widget.focusNode,
-                minLines: widget.wideSplit ? 10 : 4,
-                maxLines: widget.wideSplit ? 16 : 8,
-                submitOnEnter: false,
-                semanticsLabel: l10n.t(
-                  L10nKey.settingsAssistantsInstructionsLabel,
-                ),
-                placeholder: l10n.t(
-                  L10nKey.settingsAssistantsPromptPlaceholder,
-                ),
-                onChanged: (_) => widget.onChanged(),
-                onSubmitted: () {},
-              ),
-              SizedBox(
-                width: double.infinity,
-                child: Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: InkText.caption(
-                      metricsText,
-                      key: const Key('assistant_prompt_metrics'),
-                      color: hasContent ? theme.inkSecondary : theme.inkMuted,
-                      tabularFigures: true,
-                      singleLine: true,
-                    ),
-                  ),
-                ),
-              ),
-            ], spacing: 6),
+            ),
           ),
-        ],
-      ),
+        ),
+      ], spacing: 6),
     );
   }
 }

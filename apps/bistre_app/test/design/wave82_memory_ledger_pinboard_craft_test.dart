@@ -1,6 +1,5 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
-import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -9,7 +8,6 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/overlays/pinned_replies_ledger.dart';
-import 'package:bistre_app/features/settings/agent/memory_detail_pane.dart';
 import 'package:bistre_app/features/settings/agent/memory_ledger_facets.dart';
 import 'package:bistre_app/features/settings/agent/shared_memory_section.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -76,7 +74,7 @@ BistreThemeData _presetTheme(String preset, {bool highContrast = false}) =>
 
 void main() {
   testWidgets(
-    'Wave 82 SharedMemoryList renders desktop master-detail split, 2.5px rail, vertical searchable filter, and zero AI-slop chrome',
+    'Wave 82 SharedMemoryList renders single-column desktop ledger, 2.5px rail, vertical searchable filter, and zero AI-slop chrome',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final ctrl = FolioController(
@@ -104,21 +102,16 @@ void main() {
         settle: true,
       );
 
-      expect(
-        find.byKey(const Key('memory_master_detail_split')),
-        findsOneWidget,
-      );
-      expect(find.byType(MemoryDetailPane), findsOneWidget);
-      expect(find.byType(FolioSwitchTransition), findsWidgets);
+      expect(find.byKey(const Key('memory_master_detail_split')), findsNothing);
       expect(find.byKey(const Key('memory_filter_dropdown')), findsOneWidget);
       expect(find.byType(WaxSealBadge), findsNothing);
       expect(find.byType(FolioSurface), findsNothing);
       expect(find.byType(AdaptiveTapTarget), findsWidgets);
 
-      final railRect = tester.getRect(
+      expect(
         find.byKey(const ValueKey<String>('memory_rail_m1')),
+        findsNothing,
       );
-      expect(railRect.width, closeTo(2.5, 0.1));
 
       // Unlimited vertical searchable dropdown filters by scope/tag cleanly.
       final options = buildMemoryFilterOptions(
@@ -215,7 +208,7 @@ void main() {
   );
 
   testWidgets(
-    'Wave 82 PinnedRepliesModal renders recessed header, vertical filter, desktop split, and DisclosureReveal',
+    'Wave 82 PinnedRepliesModal renders recessed header, vertical filter, single-column layout, and DisclosureReveal',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final th = gw.seedThread(title: 'Pinboard Thread');
@@ -248,11 +241,8 @@ void main() {
         settle: true,
       );
 
-      expect(
-        find.byKey(const Key('pinned_master_detail_split')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const Key('pinned_detail_pane')), findsOneWidget);
+      expect(find.byKey(const Key('pinned_master_detail_split')), findsNothing);
+      expect(find.byKey(const Key('pinned_detail_pane')), findsNothing);
       expect(find.byKey(const Key('pinned_filter_dropdown')), findsOneWidget);
       expect(find.byType(FolioSurface), findsOneWidget);
       expect(find.byType(DisclosureReveal), findsWidgets);
@@ -341,13 +331,14 @@ void main() {
         );
         expect(find.byType(BistreDropdown<String>), findsOneWidget);
         if (locale == 'ar') {
-          final rowRect = tester.getRect(
+          expect(
             find.byKey(const ValueKey<String>('memory_pinned_row_m1')),
+            findsOneWidget,
           );
-          final railRect = tester.getRect(
+          expect(
             find.byKey(const ValueKey<String>('memory_rail_m1')),
+            findsNothing,
           );
-          expect(railRect.right, closeTo(rowRect.right, 1.0));
         }
         expect(tester.takeException(), isNull);
       }

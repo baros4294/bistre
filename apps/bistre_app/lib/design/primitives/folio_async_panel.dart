@@ -121,28 +121,10 @@ class FolioAsyncPanel<T> extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: bg,
-        border: wrapErrorInSurface
-            ? Border.all(color: hairline)
-            : Border(
-                top: BorderSide(color: hairline),
-                bottom: BorderSide(color: hairline),
-              ),
+        borderRadius: BistreRadius.card,
+        border: Border.all(color: hairline),
       ),
-      child: Stack(
-        children: [
-          PositionedDirectional(
-            start: 0,
-            top: 0,
-            bottom: 0,
-            width: 2.5,
-            child: ColoredBox(
-              key: const ValueKey<String>('async_panel_error_rail'),
-              color: theme.statusErr,
-            ),
-          ),
-          BistreSpacing.steb(16, 12, 14, 12).pad(body),
-        ],
-      ),
+      child: BistreSpacing.steb(14, 12, 14, 12).pad(body),
     );
   }
 

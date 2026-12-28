@@ -108,15 +108,14 @@ class StudioLtrMetricText extends StatelessWidget {
   }
 }
 
-/// Flush hairline ledger row with a directional `2.5 px` start-edge
-/// semantic rubric rail (`PositionedDirectional`), zero nested boxes or shadows.
+/// Flush hairline ledger row with clean spacing and zero vertical accent bars.
 class StudioRubricRow extends StatelessWidget {
   const StudioRubricRow({
     super.key,
     required this.rubricColor,
     required this.child,
     this.rubricKey,
-    this.padding = const EdgeInsetsDirectional.fromSTEB(11, 7, 4, 7),
+    this.padding = const EdgeInsetsDirectional.fromSTEB(4, 7, 4, 7),
     this.rubricInset = 5.0,
     this.rubricVisible = true,
   });
@@ -129,22 +128,12 @@ class StudioRubricRow extends StatelessWidget {
   final bool rubricVisible;
 
   @override
-  Widget build(BuildContext context) => Stack(
-    children: [
-      Padding(padding: padding, child: child),
-      if (rubricVisible)
-        PositionedDirectional(
-          start: 0,
-          top: rubricInset,
-          bottom: rubricInset,
-          width: kStudioRubricWidth,
-          child: DecoratedBox(
-            key: rubricKey,
-            decoration: BoxDecoration(color: rubricColor),
-          ),
-        ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final content = Padding(padding: padding, child: child);
+    return rubricKey == null
+        ? content
+        : KeyedSubtree(key: rubricKey, child: content);
+  }
 }
 
 /// Right-aligned tabular telemetry row pairing a concise label with an LTR-pinned

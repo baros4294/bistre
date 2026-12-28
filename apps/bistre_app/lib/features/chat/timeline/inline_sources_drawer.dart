@@ -83,11 +83,6 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
     final label = l10n.t(L10nKey.chatSourcesDrawerLabel, {
       'count': widget.sources.length,
     });
-    final railColor = theme.reducedEffects
-        ? theme.borderControl
-        : (_open
-              ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.45 : 0.36)
-              : theme.borderHairline);
     final iconInk = theme.reducedEffects
         ? theme.inkPrimary
         : BistreAccentOption.readableInk(theme.accentBrass, [
@@ -121,32 +116,47 @@ class _InlineSourcesDrawerState extends State<InlineSourcesDrawer> {
         DisclosureReveal(
           open: _open,
           reduceMotionOverride: widget.reduceMotionOverride,
-          child: const EdgeInsetsDirectional.only(start: 6, top: 6).pad(
+          child: const EdgeInsetsDirectional.only(top: 6).pad(
             DecoratedBox(
               decoration: BoxDecoration(
-                border: BorderDirectional(
-                  start: BorderSide(color: railColor, width: 1.5),
+                color: theme.reducedEffects
+                    ? theme.bgSurface
+                    : BistreHsv.blendOver(
+                        theme.bgSurface.withValues(
+                          alpha: theme.isDark ? 0.48 : 0.42,
+                        ),
+                        theme.bgCanvas,
+                      ),
+                borderRadius: BistreRadius.card,
+                border: Border.all(
+                  color: theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.borderHairline,
                 ),
               ),
-              child: const EdgeInsetsDirectional.only(start: 12).pad(
-                bistreColumn([
-                  for (var i = 0; i < widget.sources.length; i++) ...[
-                    if (i > 0) const FolioDivider(),
-                    buildGroundingSourceRow(
-                      theme,
-                      l10n,
-                      source: widget.sources[i],
-                      citationIndex: i + 1,
-                      quietDesktopActions: true,
-                      reduceMotionOverride: widget.reduceMotionOverride,
-                      onOpenLink: () =>
-                          widget.onOpenLink(widget.sources[i].url),
-                      onCopyLink: () =>
-                          widget.onCopyLink(widget.sources[i].url),
-                    ),
-                  ],
-                ]),
-              ),
+              child:
+                  const EdgeInsetsDirectional.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ).pad(
+                    bistreColumn([
+                      for (var i = 0; i < widget.sources.length; i++) ...[
+                        if (i > 0) const FolioDivider(),
+                        buildGroundingSourceRow(
+                          theme,
+                          l10n,
+                          source: widget.sources[i],
+                          citationIndex: i + 1,
+                          quietDesktopActions: true,
+                          reduceMotionOverride: widget.reduceMotionOverride,
+                          onOpenLink: () =>
+                              widget.onOpenLink(widget.sources[i].url),
+                          onCopyLink: () =>
+                              widget.onCopyLink(widget.sources[i].url),
+                        ),
+                      ],
+                    ]),
+                  ),
             ),
           ),
         ),

@@ -456,18 +456,6 @@ class _SidebarPinnedNodeRow extends StatelessWidget {
                   max: true,
                 ),
               ),
-              if (active)
-                PositionedDirectional(
-                  start: 0,
-                  top: 6,
-                  bottom: 6,
-                  width: 2.5,
-                  child: ColoredBox(
-                    color: theme.reducedEffects
-                        ? theme.borderControl
-                        : theme.accentBrass,
-                  ),
-                ),
             ],
           ),
         );

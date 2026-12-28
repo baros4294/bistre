@@ -56,11 +56,8 @@ Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
 Finder _txt(String s) => find.text(s);
 Finder _sem(String s) => find.bySemanticsLabel(s);
 Finder _btn(String l) => find.widgetWithText(EngravedButton, l);
-ScrollPosition _scrollPos(WidgetTester t) => t
-    .state<ScrollableState>(
-      _in(find.byType(ListView).first, find.byType(Scrollable)).first,
-    )
-    .position;
+ScrollPosition _scrollPos(WidgetTester t) =>
+    t.state<ScrollableState>(find.byType(Scrollable).first).position;
 
 void main() {
   testWidgets(
@@ -149,7 +146,6 @@ void main() {
         final c = s.controller;
         await pumpAct(t, c.openSettings);
         await tapSettled(t, f(L10nKey.settingsTabProviders));
-        await tapSettled(t, _txt(c.providers.first.name).first);
         final adv = f(L10nKey.settingsProviderAdvancedTitle);
         await t.scrollUntilVisible(
           adv,
@@ -161,11 +157,8 @@ void main() {
 
         await popRoute(t);
         expect(find.byType(ProviderAdvancedSubpage), findsNothing);
-        expect((c.settingsOpen, exits), (true, 0));
-
-        await popRoute(t);
         expect(_txt(c.providers.first.name), findsWidgets);
-        expect(c.settingsOpen, isTrue);
+        expect((c.settingsOpen, exits), (true, 0));
 
         await popRoute(t);
         expect(f(L10nKey.settingsTabAppearance), findsOne);
@@ -319,7 +312,6 @@ void main() {
 
       final (ctrl, gw, providersTab) = await pumpMobileSettingsWorkspace(t);
       await tapSettled(t, _txt(providersTab));
-      await tapSettled(t, _txt(ctrl.providers.first.name).first);
 
       _scrollPos(t).jumpTo(260);
       await t.pumpAndSettle();
@@ -386,15 +378,12 @@ void main() {
 
       await withShell(t, layout: ShellLayout.phone, (s) async {
         Finder f(L10nKey k) => _txt(s.t(k));
-        final c = s.controller;
         final keyIn = find.byKey(const Key('provider_api_key_input'));
         await openSettingsOn(s, SettingsTab.providers);
         expect(f(L10nKey.settingsTabProviders), findsAtLeastNWidgets(1));
         expect(f(L10nKey.settingsSubAppearance), findsNothing);
-        expect(keyIn, findsNothing);
-        await tapSettled(t, _txt(c.providers.first.name).first);
         expect(keyIn, findsOne);
-        await tapSettled(t, _btn(s.t(L10nKey.settingsTabProviders)));
+        await popRoute(t);
         expect(keyIn, findsNothing);
       });
     },

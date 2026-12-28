@@ -7,12 +7,10 @@ import '../../design/layout/fuzzy_search.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
-import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
-import 'assistant_detail_pane.dart';
 import 'folio_sidebar_rows.dart';
 import 'folio_sidebar_sections.dart';
 
@@ -20,8 +18,8 @@ import 'folio_sidebar_sections.dart';
 ///
 /// Features built-in diacritic-tolerant fuzzy search, tabular item counts,
 /// `1 px` hairline row rules, `2.5 px` start-edge `accentBrass` active rail,
-/// quiet borderless actions at rest, virtualized `ListView.separated`, and a
-/// responsive wide-desktop master-detail pane (`>= 820 dp`).
+/// quiet borderless actions at rest, and a virtualized single-column
+/// `ListView.separated`.
 class AssistantDirectoryPane extends StatefulWidget {
   const AssistantDirectoryPane({
     super.key,
@@ -43,13 +41,10 @@ class AssistantDirectoryPane extends StatefulWidget {
 }
 
 class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
-  static const double _kMasterDetailBreakpoint = 820.0;
-
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   bool _searchFocused = false;
   String _query = '';
-  String? _inspectedId;
   List<EngineAssistant> _indexedSource = const <EngineAssistant>[];
   FuzzySearchIndex<EngineAssistant> _index = FuzzySearchIndex<EngineAssistant>(
     const <EngineAssistant>[],
@@ -101,45 +96,25 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
   Widget _buildHeader(
     BistreThemeData theme,
     BistreLocalizationController l10n,
+  ) => BistreSpacing.steb(12, 2, 12, 6).pad(
+    Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: _buildAddAssistantAction(
+        theme,
+        l10n.t(L10nKey.settingsAssistantsCreateAction),
+      ),
+    ),
+  );
+
+  Widget _buildSearchBar(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
     int visibleCount,
     int totalCount,
   ) {
     final countText = _query.trim().isEmpty
         ? '$totalCount'
         : '$visibleCount / $totalCount';
-    return BistreSpacing.steb(12, 2, 12, 8).pad(
-      SizedBox(
-        width: double.infinity,
-        child: bistreWrap(
-          [
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: InkText.caption(
-                countText,
-                key: const Key('sidebar_assistant_count'),
-                color: theme.inkMuted,
-                tabularFigures: true,
-                singleLine: true,
-              ),
-            ),
-            _buildAddAssistantAction(
-              theme,
-              l10n.t(L10nKey.settingsAssistantsCreateAction),
-            ),
-          ],
-          spacing: 8,
-          runSpacing: 6,
-          alignment: WrapAlignment.spaceBetween,
-          center: true,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSearchBar(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) {
     final fill = _searchFocused || theme.reducedEffects
         ? theme.bgElevated
         : theme.recessedSurfaceOn(theme.bgSurface, lightDepth: 0.05);
@@ -178,34 +153,33 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
                 onSubmitted: () {},
                 onChanged: (v) => setState(() => _query = v),
               ).exp,
-              if (_query.isNotEmpty)
+              if (totalCount > 0) ...[
+                const SizedBox(width: 6),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: InkText.caption(
+                    countText,
+                    key: const Key('sidebar_assistant_count'),
+                    color: theme.inkMuted,
+                    tabularFigures: true,
+                    singleLine: true,
+                  ),
+                ),
+              ],
+              if (_query.isNotEmpty) ...[
+                const SizedBox(width: 4),
                 bistreCloseButton(
                   l10n.t(L10nKey.settingsClearSearch),
                   _clearSearch,
                   size: 12,
                   dimension: 24,
                 ),
+              ],
             ], max: true),
           ),
         ),
       ),
     );
-  }
-
-  EngineAssistant? _resolveInspected(
-    List<EngineAssistant> filtered,
-    String activeId,
-  ) {
-    if (filtered.isEmpty) return null;
-    if (_inspectedId != null) {
-      for (final a in filtered) {
-        if (a.id == _inspectedId) return a;
-      }
-    }
-    for (final a in filtered) {
-      if (a.id == activeId) return a;
-    }
-    return filtered.first;
   }
 
   Widget _buildRosterPane(
@@ -215,11 +189,9 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
     List<EngineAssistant> all,
     List<EngineAssistant> filtered, {
     required bool canDelete,
-    required bool wideSplit,
-    required String? inspectedId,
   }) => bistreColumn([
-    _buildHeader(theme, l10n, filtered.length, all.length),
-    _buildSearchBar(theme, l10n),
+    _buildHeader(theme, l10n),
+    _buildSearchBar(theme, l10n, filtered.length, all.length),
     BistreSpacing.xy(12, 0).pad(const FolioDivider()),
     if (filtered.isEmpty)
       FolioEmptyState(
@@ -265,9 +237,7 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
               final hasOverrides = ctrl.assistantCatalogController
                   .assistantToolsFor(assistant.id)
                   .hasCustomOverrides;
-              final isSelected = wideSplit
-                  ? inspectedId == assistant.id
-                  : ctrl.activeAssistantId == assistant.id;
+              final isSelected = ctrl.activeAssistantId == assistant.id;
               return AssistantListTile(
                 key: ValueKey<String>('assistant_tile_${assistant.id}'),
                 assistant: assistant,
@@ -275,10 +245,7 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
                 hasToolOverrides: hasOverrides,
                 canDelete: canDelete,
                 reduceMotionOverride: ctrl.reduceMotionOverride,
-                onTap: () {
-                  if (wideSplit) setState(() => _inspectedId = assistant.id);
-                  widget.onSelectAssistant(assistant);
-                },
+                onTap: () => widget.onSelectAssistant(assistant),
                 onEdit: () => widget.onEditAssistant(assistant),
                 onDelete: canDelete
                     ? () => widget.onDeleteAssistant(assistant)
@@ -300,64 +267,13 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
     final filtered = _query.trim().isEmpty ? all : _index.search(_query);
     final canDelete = all.length > 1;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final effectiveW = constraints.maxWidth / textScaleOf(context);
-        final wideSplit =
-            effectiveW >= _kMasterDetailBreakpoint &&
-            !isPhoneWidth(context) &&
-            filtered.isNotEmpty;
-        final inspected = wideSplit
-            ? _resolveInspected(filtered, ctrl.activeAssistantId)
-            : null;
-        final roster = _buildRosterPane(
-          theme,
-          l10n,
-          ctrl,
-          all,
-          filtered,
-          canDelete: canDelete,
-          wideSplit: wideSplit,
-          inspectedId: inspected?.id,
-        );
-        if (!wideSplit || inspected == null) return roster;
-        final dividerColor = theme.reducedEffects
-            ? theme.borderControl
-            : theme.borderHairline;
-        return Row(
-          key: const Key('assistant_studio_master_detail'),
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(flex: 5, child: roster),
-            Expanded(
-              flex: 7,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: BorderDirectional(
-                    start: BorderSide(color: dividerColor),
-                  ),
-                ),
-                child: FolioSwitchTransition(
-                  transitionKey: inspected.id,
-                  beginOffset: const Offset(0, 0.015),
-                  beginOpacity: 0.25,
-                  duration: BistreMotion.micro,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  child: AssistantDetailPane(
-                    controller: ctrl,
-                    assistant: inspected,
-                    canDelete: canDelete,
-                    onEdit: () => widget.onEditAssistant(inspected),
-                    onDelete: canDelete
-                        ? () => widget.onDeleteAssistant(inspected)
-                        : null,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+    return _buildRosterPane(
+      theme,
+      l10n,
+      ctrl,
+      all,
+      filtered,
+      canDelete: canDelete,
     );
   }
 

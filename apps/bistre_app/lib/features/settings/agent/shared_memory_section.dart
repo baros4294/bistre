@@ -16,7 +16,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_rows.dart' show buildSettingsLedgerFilter;
-import 'memory_detail_pane.dart';
+import 'add_memory_dialog.dart';
 import 'memory_ledger_facets.dart';
 import 'memory_ledger_row.dart';
 
@@ -24,10 +24,10 @@ export 'memory_ledger_row.dart' show MemoryLedgerRow, formatMemoryTimestamp;
 
 /// Shared memory add/edit/pin/delete ledger used by Settings > Agent > Memory.
 ///
-/// Scales cleanly to unlimited memory entries with instant [FuzzySearchIndex] filtering,
-/// an unlimited vertical searchable scope/tag/entity [BistreDropdown], directional
-/// `2.5 px` start-edge rubric rails, responsive desktop master-detail inspection,
-/// and system-aware 24-hour / ISO date timestamps.
+/// Scales cleanly to unlimited memory entries in a single continuous vertical
+/// column with instant [FuzzySearchIndex] filtering, an unlimited vertical
+/// searchable scope/tag/entity [BistreDropdown], directional `2.5 px` start-edge
+/// rubric rails, and system-aware 24-hour / ISO date timestamps.
 class SharedMemoryList extends StatefulWidget {
   const SharedMemoryList({
     super.key,
@@ -58,7 +58,6 @@ class SharedMemoryList extends StatefulWidget {
 class _SharedMemoryListState extends State<SharedMemoryList> {
   static const int _kSearchThreshold = 2;
   static const int _kVirtualizeThreshold = 12;
-  static const double _kMasterDetailBreakpoint = 1040.0;
 
   final TextEditingController _editCtrl = TextEditingController();
   final TextEditingController _searchCtrl = TextEditingController();
@@ -66,7 +65,6 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
   final FocusNode _editFocus = FocusNode();
   final FocusNode _searchFocus = FocusNode(debugLabel: 'memory_search');
   String? _editingId;
-  String? _selectedId;
   String? _recentlySavedId;
   Timer? _savedPulseTimer;
   String _query = '';
@@ -143,7 +141,6 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
   void _beginEdit(EngineMemoryEntry mem) {
     setState(() {
       _editingId = mem.id;
-      _selectedId = mem.id;
       _editCtrl.text = mem.content;
     });
     restoreFocusNextFrame(_editFocus);
@@ -345,9 +342,6 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     editFocus: _editFocus,
     placeholder: widget.placeholder,
     timestampLabel: formatMemoryTimestamp(entry.updatedAtMs, now: now, l10n: l),
-    onSelect: masterDetail
-        ? () => setState(() => _selectedId = entry.id)
-        : null,
     onCopy: () => unawaited(widget.controller.copyText(entry.content)),
     onTogglePin: () =>
         widget.controller.memoryCronController.toggleMemoryPinned(entry),
@@ -427,13 +421,6 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
               .where((e) => matchesMemoryFilter(e, activeFilter))
               .toList(growable: false);
 
-    final selectedEntry = visible.isEmpty
-        ? null
-        : visible.firstWhere(
-            (e) => e.id == _selectedId,
-            orElse: () => visible.first,
-          );
-
     return bistreColumn([
       _buildHeader(
         t,
@@ -459,67 +446,13 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
           padding: BistreSpacing.xy(BistreSpacing.s16, 20),
         )
       else
-        LayoutBuilder(
-          builder: (ctx, constraints) {
-            final textScale = MediaQuery.textScalerOf(ctx).scale(1.0);
-            final effectiveW = constraints.maxWidth / textScale;
-            final masterDetail =
-                effectiveW >= _kMasterDetailBreakpoint &&
-                _ordered.length >= 2 &&
-                selectedEntry != null;
-            final list = _buildLedgerList(
-              t,
-              l,
-              visible,
-              now,
-              selectedId: selectedEntry?.id,
-              masterDetail: masterDetail,
-            );
-            if (!masterDetail) return list;
-            return Row(
-              key: const Key('memory_master_detail_split'),
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 3, child: list),
-                Expanded(
-                  flex: 2,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: BorderDirectional(
-                        start: BorderSide(
-                          color: t.reducedEffects
-                              ? t.borderControl
-                              : t.borderHairline,
-                        ),
-                      ),
-                    ),
-                    child: BistreSpacing.only(s: 12).pad(
-                      MemoryDetailPane(
-                        entry: selectedEntry,
-                        timestampLabel: formatMemoryTimestamp(
-                          selectedEntry.updatedAtMs,
-                          now: now,
-                          l10n: l,
-                        ),
-                        reduceMotionOverride:
-                            widget.controller.reduceMotionOverride,
-                        onCopy: () => unawaited(
-                          widget.controller.copyText(selectedEntry.content),
-                        ),
-                        onTogglePin: () => widget
-                            .controller
-                            .memoryCronController
-                            .toggleMemoryPinned(selectedEntry),
-                        onBeginEdit: () => _beginEdit(selectedEntry),
-                        onDelete: () => widget.controller.memoryCronController
-                            .deleteMemoryEntry(selectedEntry.id),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
+        _buildLedgerList(
+          t,
+          l,
+          visible,
+          now,
+          selectedId: null,
+          masterDetail: false,
         ),
     ]);
   }

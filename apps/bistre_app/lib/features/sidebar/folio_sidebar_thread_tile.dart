@@ -25,7 +25,6 @@ import '../shell/controller/folio_controller.dart';
 import 'folio_sidebar_bulk_bar.dart';
 import 'folio_sidebar_rows.dart';
 
-const double _kActiveThreadRailWidth = 2.5;
 const Map<ShortcutActivator, Intent> _kThreadEnterShortcut = {
   SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
 };
@@ -311,17 +310,6 @@ class _ThreadListTileState extends State<ThreadListTile> {
                       theme.bgSurface,
                     );
               final rowHighlighted = widget.isBulkSelected || widget.isSelected;
-              final railActive = widget.isBulkSelected || widget.isSelected;
-              final railColor = widget.isBulkSelected
-                  ? (theme.reducedEffects
-                        ? theme.borderControl
-                        : theme.accentWax)
-                  : theme.accentBrass;
-              final railKey = widget.isBulkSelected
-                  ? const ValueKey<String>('bulk_selected_thread_rail')
-                  : (widget.isSelected
-                        ? const ValueKey<String>('active_thread_rail')
-                        : null);
               return BistreFocusWithinRing(
                 hasFocusWithin: hasFocusWithin,
                 borderRadius: BistreRadius.control,
@@ -338,74 +326,53 @@ class _ThreadListTileState extends State<ThreadListTile> {
                         ? theme.borderControl
                         : null,
                   ),
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      PositionedDirectional(
-                        start: 0,
-                        top: 6,
-                        bottom: 6,
-                        width: _kActiveThreadRailWidth,
-                        child: _ActiveThreadRail(
-                          active: railActive,
-                          color: railColor,
-                          railKey: railKey,
-                          reduceMotionOverride: widget.reduceMotionOverride,
-                        ),
-                      ),
-                      BistreSpacing.steb(11, 5, 6, 5).pad(
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 24),
-                          child: bistreRow([
-                            if (widget.selectionMode)
-                              SidebarBulkCheckbox(
-                                visible: true,
-                                checked: widget.isBulkSelected,
-                                semanticsLabel: joinSemanticsLabel(
-                                  l10n.t(L10nKey.threadSelect),
-                                  title,
-                                ),
-                                reduceMotionOverride:
-                                    widget.reduceMotionOverride,
-                                onTap:
-                                    widget.onToggleBulkSelect ?? widget.onTap,
-                              ),
-                            BistreInteractive(
-                              focusNode: widget.focusNode,
-                              selected: rowHighlighted,
-                              showDefaultFocusRing: false,
-                              semanticsLabel: joinSemanticsLabel(
-                                title,
-                                widget.subtitle,
-                              ),
-                              shortcuts: _kThreadEnterShortcut,
-                              onTap: widget.onTap,
-                              builder: (_, _, _) => _buildLeading(theme),
-                            ).exp,
-                            if (widget.runState != ThreadRunState.idle)
-                              _ThreadRunMark(
-                                state: widget.runState,
-                                reduceMotionOverride:
-                                    widget.reduceMotionOverride,
-                              ),
-                            if (!widget.selectionMode)
-                              RestAccessibleActions(
-                                visible: showActions,
-                                child: showActions
-                                    ? _QuietActionReveal(
-                                        visible: true,
-                                        reduceMotionOverride:
-                                            widget.reduceMotionOverride,
-                                        child: _buildActions(theme, l10n, true),
-                                      )
-                                    : _buildActions(theme, l10n, false),
-                              ),
-                            if (!showActions && restingMeta != null)
-                              restingMeta,
-                          ], max: true),
-                        ),
-                      ),
-                    ],
+                  child: BistreSpacing.steb(10, 5, 6, 5).pad(
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 24),
+                      child: bistreRow([
+                        if (widget.selectionMode)
+                          SidebarBulkCheckbox(
+                            visible: true,
+                            checked: widget.isBulkSelected,
+                            semanticsLabel: joinSemanticsLabel(
+                              l10n.t(L10nKey.threadSelect),
+                              title,
+                            ),
+                            reduceMotionOverride: widget.reduceMotionOverride,
+                            onTap: widget.onToggleBulkSelect ?? widget.onTap,
+                          ),
+                        BistreInteractive(
+                          focusNode: widget.focusNode,
+                          selected: rowHighlighted,
+                          showDefaultFocusRing: false,
+                          semanticsLabel: joinSemanticsLabel(
+                            title,
+                            widget.subtitle,
+                          ),
+                          shortcuts: _kThreadEnterShortcut,
+                          onTap: widget.onTap,
+                          builder: (_, _, _) => _buildLeading(theme),
+                        ).exp,
+                        if (widget.runState != ThreadRunState.idle)
+                          _ThreadRunMark(
+                            state: widget.runState,
+                            reduceMotionOverride: widget.reduceMotionOverride,
+                          ),
+                        if (!widget.selectionMode)
+                          RestAccessibleActions(
+                            visible: showActions,
+                            child: showActions
+                                ? _QuietActionReveal(
+                                    visible: true,
+                                    reduceMotionOverride:
+                                        widget.reduceMotionOverride,
+                                    child: _buildActions(theme, l10n, true),
+                                  )
+                                : _buildActions(theme, l10n, false),
+                          ),
+                        if (!showActions && restingMeta != null) restingMeta,
+                      ], max: true),
+                    ),
                   ),
                 ),
               );
@@ -413,122 +380,6 @@ class _ThreadListTileState extends State<ThreadListTile> {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// GPU-composited `2.5 px` start-edge `accentBrass` rail with VSYNC scale+fade
-/// activation and zero idle tickers (instant under reduced motion).
-class _ActiveThreadRail extends StatefulWidget {
-  const _ActiveThreadRail({
-    required this.active,
-    required this.color,
-    required this.reduceMotionOverride,
-    this.railKey,
-  });
-
-  final bool active, reduceMotionOverride;
-  final Color color;
-  final Key? railKey;
-
-  @override
-  State<_ActiveThreadRail> createState() => _ActiveThreadRailState();
-}
-
-class _ActiveThreadRailState extends State<_ActiveThreadRail>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _ctrl;
-  CurvedAnimation? _curved;
-
-  void _sync({required bool animate}) {
-    final target = widget.active ? 1.0 : 0.0;
-    final reduced = BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    );
-    if (!animate || reduced) {
-      if (_ctrl != null) {
-        _ctrl!.stop();
-        _ctrl!.value = target;
-      }
-      return;
-    }
-    var ctrl = _ctrl;
-    if (ctrl == null) {
-      ctrl = _ctrl = AnimationController(
-        vsync: this,
-        value: widget.active ? 0.0 : 1.0,
-      );
-      _curved = CurvedAnimation(
-        parent: ctrl,
-        curve: BistreMotion.easeOut,
-        reverseCurve: BistreMotion.easeIn,
-      );
-    }
-    ctrl
-      ..duration = BistreMotion.micro
-      ..reverseDuration = BistreMotion.leaving;
-    unawaited(widget.active ? ctrl.forward() : ctrl.reverse());
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_ctrl != null &&
-        _ctrl!.isAnimating &&
-        BistreMotion.shouldReduceMotion(
-          context,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        )) {
-      _ctrl!.value = widget.active ? 1.0 : 0.0;
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant _ActiveThreadRail oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.active != widget.active) _sync(animate: true);
-  }
-
-  @override
-  void dispose() {
-    _curved?.dispose();
-    _ctrl?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ctrl = _ctrl;
-    final bar = DecoratedBox(
-      key: widget.active ? widget.railKey : null,
-      decoration: BoxDecoration(
-        color: widget.color,
-        borderRadius: const BorderRadius.all(Radius.circular(2)),
-      ),
-    );
-    if (ctrl == null) {
-      return widget.active ? bar : const SizedBox.shrink();
-    }
-    return AnimatedBuilder(
-      animation: ctrl,
-      child: bar,
-      builder: (_, child) {
-        if (!widget.active && ctrl.value == 0.0) {
-          return const SizedBox.shrink();
-        }
-        if (widget.active && ctrl.value == 1.0) return child!;
-        final anim = _curved!;
-        return RepaintBoundary(
-          child: FadeTransition(
-            opacity: anim,
-            child: Transform.scale(
-              scaleY: 0.4 + 0.6 * anim.value,
-              child: child,
-            ),
-          ),
-        );
-      },
     );
   }
 }

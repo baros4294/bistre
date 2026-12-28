@@ -5,9 +5,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_settings_section.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -16,10 +14,10 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'settings_layout_surface.dart';
-import 'settings_rows.dart' show SettingsDrilldownRow, SettingsSubpageHeader;
+import 'settings_master_detail.dart' show SettingsExpandableSection;
 
 export 'settings_master_detail.dart'
-    show SettingsEntityTile, SettingsMasterDetailPane, buildSettingsHoverTile;
+    show SettingsEntityTile, SettingsExpandableSection, buildSettingsHoverTile;
 
 const int _kMaxShareCodeBytes = 16 * 1024;
 int _uniqueIdCounter = 0;
@@ -358,11 +356,12 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
   final ScrollController hubScroll = ScrollController();
   final FocusNode subpageHeadingFocus = FocusNode();
   P? activeSubpage;
+  bool _collapsedExplicitly = false;
   int _hubNavSeq = -1;
   int _hubTransitionGen = 0;
   bool _hubNavBack = false;
 
-  /// Horizontal slide offset for GPU-composited subpage transitions (zero on initial mount).
+  /// Horizontal slide offset for GPU-composited transitions (zero on initial mount).
   Offset get hubTransitionOffset => _hubTransitionGen == 0
       ? Offset.zero
       : (_hubNavBack ? const Offset(-0.04, 0) : const Offset(0.04, 0));
@@ -374,31 +373,42 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
   P? resolveHubPage(String? sec, String? anc);
 
   @override
-  bool Function()? get registeredBackHandler => () {
-    if (!mounted || activeSubpage == null) return false;
-    closeSubpage();
-    return true;
-  };
+  bool Function()? get registeredBackHandler => null;
 
   void openSubpage(P page) {
-    if (activeSubpage == page) return;
+    if (activeSubpage == page && !_collapsedExplicitly) return;
     setState(() {
+      _collapsedExplicitly = false;
       _hubNavBack = false;
       _hubTransitionGen++;
       activeSubpage = page;
     });
-    scrollHubTop();
-    restoreFocusNextFrame(subpageHeadingFocus);
+  }
+
+  void toggleSubpage(P page, {required P defaultExpanded}) {
+    final current = _collapsedExplicitly
+        ? null
+        : (activeSubpage ?? defaultExpanded);
+    setState(() {
+      _hubTransitionGen++;
+      if (current == page) {
+        _collapsedExplicitly = true;
+        activeSubpage = null;
+      } else {
+        _collapsedExplicitly = false;
+        activeSubpage = page;
+      }
+    });
   }
 
   void closeSubpage() {
-    if (activeSubpage == null) return;
+    if (activeSubpage == null && _collapsedExplicitly) return;
     setState(() {
+      _collapsedExplicitly = true;
       _hubNavBack = true;
       _hubTransitionGen++;
       activeSubpage = null;
     });
-    scrollHubTop();
   }
 
   void scrollHubTop() {
@@ -419,9 +429,11 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
     if (sec != null) c.clearPendingSettingsSectionKey();
     if (next == null || next == activeSubpage) return;
     if (fromInit) {
+      _collapsedExplicitly = false;
       activeSubpage = next;
     } else if (mounted) {
       setState(() {
+        _collapsedExplicitly = false;
         _hubNavBack = false;
         _hubTransitionGen++;
         activeSubpage = next;
@@ -465,49 +477,48 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
     required List<Widget> Function(P page) buildPage,
     double bottom = 36,
   }) {
-    final l10n = BistreLocalizations.of(context), page = activeSubpage;
+    final l10n = BistreLocalizations.of(context);
     final spacing = isPhoneWidth(context) || textScaleOf(context) >= 1.5
         ? 14.0
         : 20.0;
-    final pageChildren = page == null
-        ? [
-            BistreSettingsSection(
-              title: l10n.t(hubTitle),
-              children: [
-                for (final (k, icon, label, hint, target) in items)
-                  SettingsDrilldownRow(
-                    key: ValueKey<String>(k),
-                    icon: icon,
-                    label: l10n.t(label),
-                    description: l10n.t(hint),
-                    onTap: () => openSubpage(target),
-                  ),
-              ],
-            ),
-          ]
-        : [
-            SettingsSubpageHeader(
-              title: l10n.t(items.firstWhere((e) => e.$5 == page).$3),
-              onBack: closeSubpage,
-              headingFocusNode: subpageHeadingFocus,
-            ),
-            ...buildPage(page),
-          ];
+    final defaultExpanded = items.first.$5;
+    final expandedPage = _collapsedExplicitly
+        ? null
+        : (activeSubpage ?? defaultExpanded);
     return buildHubScrollView(
       context,
       bottom: bottom,
       children: [
-        FolioFadeSlide(
-          key: ValueKey<(SettingsTab, P?, int)>((
-            hubTab,
-            page,
-            _hubTransitionGen,
-          )),
-          beginOffset: hubTransitionOffset,
-          fade: _hubTransitionGen > 0,
-          reduceMotionOverride: hubController.reduceMotionOverride,
-          child: bistreColumn(pageChildren, spacing: spacing, max: true),
+        InkText(
+          l10n.t(hubTitle),
+          role: InkTextRole.sectionEyebrow,
+          color: BistreTheme.of(context).inkMuted,
         ),
+        bistreColumn([
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const FolioDivider(),
+            SettingsExpandableSection(
+              headerKey: ValueKey<String>(items[i].$1),
+              icon: items[i].$2,
+              label: l10n.t(items[i].$3),
+              description: l10n.t(items[i].$4),
+              expanded: expandedPage == items[i].$5,
+              reduceMotionOverride: hubController.reduceMotionOverride,
+              onToggle: () =>
+                  toggleSubpage(items[i].$5, defaultExpanded: defaultExpanded),
+              child: expandedPage == items[i].$5
+                  ? Padding(
+                      padding: BistreSpacing.steb(0, 12, 0, 16),
+                      child: bistreColumn(
+                        buildPage(items[i].$5),
+                        spacing: spacing,
+                        max: true,
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ],
+        ], max: true),
       ],
     );
   }

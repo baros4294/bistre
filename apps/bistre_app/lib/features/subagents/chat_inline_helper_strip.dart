@@ -47,35 +47,36 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
                   ReadingColumn(
                     child: KeyedSubtree(
                       key: const ValueKey<String>('chat_inline_helper_strip'),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: theme.bgElevated,
-                          border: theme.reducedEffects
-                              ? Border.all(color: theme.borderControl)
-                              : Border(
-                                  top: BorderSide(color: theme.borderHairline),
-                                  bottom: BorderSide(
-                                    color: theme.borderHairline,
-                                  ),
-                                ),
-                        ),
-                        child: bistreColumn([
-                          _buildHeader(ctx, theme, l10n, runs.length),
-                          if (_open)
-                            FolioFadeSlide(
-                              beginOffset: const Offset(0, -0.06),
-                              fade: true,
-                              reduceMotionOverride:
-                                  widget.controller.reduceMotionOverride,
-                              child: bistreColumn([
-                                const FolioDivider(),
-                                for (var i = 0; i < runs.length; i++) ...[
-                                  if (i > 0) const FolioDivider(),
-                                  _buildHelperRow(ctx, theme, l10n, runs[i]),
-                                ],
-                              ]),
+                      child: ClipRRect(
+                        borderRadius: BistreRadius.card,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: theme.bgElevated,
+                            borderRadius: BistreRadius.card,
+                            border: Border.all(
+                              color: theme.reducedEffects
+                                  ? theme.borderControl
+                                  : theme.borderHairline,
                             ),
-                        ]),
+                          ),
+                          child: bistreColumn([
+                            _buildHeader(ctx, theme, l10n, runs.length),
+                            if (_open)
+                              FolioFadeSlide(
+                                beginOffset: const Offset(0, -0.06),
+                                fade: true,
+                                reduceMotionOverride:
+                                    widget.controller.reduceMotionOverride,
+                                child: bistreColumn([
+                                  const FolioDivider(),
+                                  for (var i = 0; i < runs.length; i++) ...[
+                                    if (i > 0) const FolioDivider(),
+                                    _buildHelperRow(ctx, theme, l10n, runs[i]),
+                                  ],
+                                ]),
+                              ),
+                          ]),
+                        ),
                       ),
                     ),
                   ),
@@ -275,13 +276,15 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
       ]),
     );
     if (!needsAttention) return rowContent;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: BorderDirectional(
-          start: BorderSide(color: theme.statusWarn, width: 2.5),
-        ),
-      ),
-      child: rowContent,
-    );
+    final attentionFill = theme.reducedEffects
+        ? theme.bgSurface
+        : theme.surfaceWash(
+            theme.statusWarn,
+            darkAlpha: 0.08,
+            lightAlpha: 0.045,
+            blendOver: theme.bgElevated,
+            highContrastSurface: theme.bgSurface,
+          );
+    return ColoredBox(color: attentionFill, child: rowContent);
   }
 }

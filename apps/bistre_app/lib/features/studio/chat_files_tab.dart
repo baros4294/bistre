@@ -444,14 +444,15 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             childBuilder: (_) => BistreSpacing.only(t: 4, b: 4).pad(
               DecoratedBox(
                 decoration: BoxDecoration(
-                  border: BorderDirectional(
-                    start: BorderSide(
-                      color: theme.accentBrass,
-                      width: kStudioRubricWidth,
-                    ),
+                  color: theme.bgSurface,
+                  borderRadius: BistreRadius.chip,
+                  border: Border.all(
+                    color: theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.borderHairline,
                   ),
                 ),
-                child: BistreSpacing.only(s: 8).pad(
+                child: BistreSpacing.xy(8, 6).pad(
                   ToolDiffViewer(
                     diffText: group.combinedDiff,
                     callId: cp.id,

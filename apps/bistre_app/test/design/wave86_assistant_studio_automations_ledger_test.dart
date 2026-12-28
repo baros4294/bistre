@@ -167,23 +167,10 @@ void main() {
 
         expect(
           find.byKey(const Key('assistant_studio_master_detail')),
-          findsOneWidget,
+          findsNothing,
         );
-        expect(find.byKey(const Key('assistant_detail_pane')), findsOneWidget);
-        final editRect = t.getRect(
-          find.byKey(
-            const ValueKey<String>('assistant_detail_edit_ast_archivist'),
-          ),
-        );
-        final deleteRect = t.getRect(
-          find.byKey(
-            const ValueKey<String>('assistant_detail_delete_ast_archivist'),
-          ),
-        );
-        expect(
-          (editRect.center.dy - deleteRect.center.dy).abs(),
-          lessThanOrEqualTo(1.5),
-        );
+        expect(find.byKey(const Key('assistant_detail_pane')), findsNothing);
+        expect(find.byKey(const Key('sidebar_assistant_list')), findsOneWidget);
 
         await t.pumpWidget(
           _wrapSurface(
@@ -281,13 +268,10 @@ void main() {
           lessThanOrEqualTo(1.5),
         );
 
-        final railBox = t.widget<ColoredBox>(
-          find.descendant(
-            of: find.byKey(const ValueKey<String>('schedule_rail_cron_failed')),
-            matching: find.byType(ColoredBox),
-          ),
+        expect(
+          find.byKey(const ValueKey<String>('schedule_rail_cron_failed')),
+          findsNothing,
         );
-        expect(railBox.color, BistreThemeData.warmSepia.statusErr);
 
         await t.tap(
           find.byKey(const ValueKey<String>('schedule_run_now_cron_active')),

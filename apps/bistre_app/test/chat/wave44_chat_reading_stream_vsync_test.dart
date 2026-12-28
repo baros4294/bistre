@@ -90,13 +90,8 @@ void main() {
         if (dec is BoxDecoration) {
           expect(dec.boxShadow, isNull);
           final border = dec.border;
-          if (border is BorderDirectional &&
-              border.start.width == 2.5 &&
-              border.top == BorderSide.none &&
-              border.end == BorderSide.none &&
-              border.bottom == BorderSide.none) {
+          if (border is Border && dec.borderRadius == BistreRadius.card) {
             foundStartRail = true;
-            expect(dec.borderRadius, isNull);
           }
         }
       }
@@ -214,11 +209,9 @@ void main() {
         railBoxes.any(
           (b) =>
               b.decoration is BoxDecoration &&
-              (b.decoration as BoxDecoration).border is BorderDirectional &&
-              ((b.decoration as BoxDecoration).border! as BorderDirectional)
-                      .start
-                      .width ==
-                  1.5,
+              (b.decoration as BoxDecoration).borderRadius ==
+                  BistreRadius.card &&
+              (b.decoration as BoxDecoration).border is Border,
         ),
         isTrue,
       );

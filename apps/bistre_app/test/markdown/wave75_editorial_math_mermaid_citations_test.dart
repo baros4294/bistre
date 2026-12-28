@@ -85,7 +85,7 @@ void main() {
         find.byKey(const Key('math_display_plate')),
       );
       final dec = plateBox.decoration as BoxDecoration;
-      expect(dec.borderRadius, isNull);
+      expect(dec.borderRadius, BistreRadius.card);
       expect(
         dec.color,
         BistreThemeData.warmSepia.recessedSurfaceOn(

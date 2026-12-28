@@ -88,11 +88,6 @@ class FolioEmptyState extends StatelessWidget {
         secondaryActionLabel != null &&
         secondaryActionLabel!.trim().isNotEmpty &&
         onSecondaryAction != null;
-    final railColor = theme.reducedEffects
-        ? theme.borderControl
-        : emphasizeRail || hasAction
-        ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.56 : 0.48)
-        : theme.borderHairline;
     final iconColor = emphasizeRail || hasAction
         ? BistreAccentOption.readableInk(
             theme.accentBrass,
@@ -122,17 +117,28 @@ class FolioEmptyState extends StatelessWidget {
     );
     final contentIndent = scaledIconSize + BistreSpacing.s8;
 
+    final fill = theme.reducedEffects
+        ? theme.bgSurface
+        : BistreHsv.blendOver(
+            theme.bgSurface.withValues(alpha: theme.isDark ? 0.55 : 0.48),
+            theme.bgCanvas,
+          );
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+
     final body = DecoratedBox(
       decoration: BoxDecoration(
-        border: BorderDirectional(
-          start: BorderSide(color: railColor, width: isCompact ? 1.5 : 2.5),
-        ),
+        color: fill,
+        borderRadius: isCompact ? BistreRadius.chip : BistreRadius.card,
+        border: Border.all(color: hairline),
       ),
       child: Padding(
-        padding: EdgeInsetsDirectional.only(
-          start: isCompact ? 10 : BistreSpacing.s12,
-          top: isCompact ? 2 : 3,
-          bottom: isCompact ? 2 : 3,
+        padding: EdgeInsetsDirectional.fromSTEB(
+          isCompact ? 10 : BistreSpacing.s12,
+          isCompact ? 8 : 10,
+          isCompact ? 10 : BistreSpacing.s12,
+          isCompact ? 8 : 10,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,

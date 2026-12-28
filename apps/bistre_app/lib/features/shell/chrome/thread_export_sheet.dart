@@ -184,56 +184,52 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
     ]);
     return KeyedSubtree(
       key: const ValueKey<String>('export_metadata_summary'),
-      child: ColoredBox(
-        color: t.recessedSurfaceOn(
-          t.bgElevated,
-          lightDepth: 0.028,
-          darkDepth: 0.12,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: t.recessedSurfaceOn(
+            t.bgElevated,
+            lightDepth: 0.028,
+            darkDepth: 0.12,
+          ),
+          borderRadius: BistreRadius.card,
+          border: Border.all(
+            color: t.reducedEffects ? t.borderControl : t.borderHairline,
+          ),
         ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: BorderDirectional(
-              start: BorderSide(
-                color: t.reducedEffects ? t.borderControl : t.accentBrass,
-                width: 2,
-              ),
-            ),
-          ),
-          child: BistreSpacing.steb(12, 9, 12, 9).pad(
-            bistreColumn([
-              bistreRow(
-                [
-                  BistreIcon(_format.icon, size: 14, color: t.accentBrass),
-                  Directionality(
+        child: BistreSpacing.steb(12, 9, 12, 9).pad(
+          bistreColumn([
+            bistreRow(
+              [
+                BistreIcon(_format.icon, size: 14, color: t.accentBrass),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: InkText.compact(
+                    filename,
+                    color: t.inkPrimary,
+                    fontWeight: FontWeight.w600,
+                    singleLine: true,
                     textDirection: TextDirection.ltr,
-                    child: InkText.compact(
-                      filename,
-                      color: t.inkPrimary,
-                      fontWeight: FontWeight.w600,
-                      singleLine: true,
-                      textDirection: TextDirection.ltr,
-                    ),
-                  ).exp,
-                ],
-                spacing: BistreSpacing.s8,
-                max: true,
-              ),
-              InkText.caption(
-                meta,
-                color: t.inkMuted,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                tabularFigures: true,
-              ),
-              BistreSavedHairlinePulse(
-                key: const ValueKey<String>('export_copied_pulse'),
-                active: _copied,
-                color: t.statusOk,
-                width: double.infinity,
-                reduceMotionOverride: widget.controller.reduceMotionOverride,
-              ),
-            ], spacing: 4),
-          ),
+                  ),
+                ).exp,
+              ],
+              spacing: BistreSpacing.s8,
+              max: true,
+            ),
+            InkText.caption(
+              meta,
+              color: t.inkMuted,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              tabularFigures: true,
+            ),
+            BistreSavedHairlinePulse(
+              key: const ValueKey<String>('export_copied_pulse'),
+              active: _copied,
+              color: t.statusOk,
+              width: double.infinity,
+              reduceMotionOverride: widget.controller.reduceMotionOverride,
+            ),
+          ], spacing: 4),
         ),
       ),
     );

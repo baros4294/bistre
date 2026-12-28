@@ -196,16 +196,8 @@ class _BranchCompareCanvasState extends State<BranchCompareCanvas>
                   key: const ValueKey<String>('branch_compare_canvas_frame'),
                   decoration: BoxDecoration(
                     color: theme.bgElevated,
-                    border: BorderDirectional(
-                      start: BorderSide(
-                        color: theme.reducedEffects
-                            ? theme.borderControl
-                            : theme.accentBrass,
-                        width: 2,
-                      ),
-                      top: BorderSide(color: border),
-                      bottom: BorderSide(color: border),
-                    ),
+                    borderRadius: BistreRadius.card,
+                    border: Border.all(color: border),
                   ),
                   child: LayoutBuilder(
                     builder: (ctx, constraints) {

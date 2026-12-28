@@ -283,14 +283,16 @@ class _VerticalFuzzyPickerState<T> extends State<VerticalFuzzyPicker<T>> {
           color: selected
               ? selectedFill
               : (highlighted ? theme.hoverTint : null),
+          borderRadius: BistreRadius.chip,
           border: highlighted
               ? Border.all(color: theme.accentBrass, width: 2)
-              : BorderDirectional(
-                  start: BorderSide(
-                    color: selected ? theme.accentWax : const Color(0x00000000),
-                    width: 2.5,
-                  ),
-                ),
+              : (selected
+                    ? Border.all(
+                        color: theme.reducedEffects
+                            ? theme.borderControl
+                            : theme.borderHairline,
+                      )
+                    : null),
         ),
         child: Padding(
           padding: BistreSpacing.xy(10, 7),

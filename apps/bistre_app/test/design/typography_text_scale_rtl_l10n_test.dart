@@ -163,11 +163,8 @@ void main() {
       );
       await tester.pump();
       expect(tester.takeException(), isNull);
-      final cardRect = tester.getRect(find.byType(FolioErrorFallback));
-      final railRect = tester.getRect(
-        find.byKey(const Key('folio_error_fallback_rail')),
-      );
-      expect(railRect.right, greaterThanOrEqualTo(cardRect.right - 2.0));
+      expect(find.byType(FolioErrorFallback), findsOneWidget);
+      expect(find.byKey(const Key('folio_error_fallback_rail')), findsNothing);
       expect(find.text(arL10n.t(L10nKey.appErrorViewRenderFailed)), findsOne);
     },
   );

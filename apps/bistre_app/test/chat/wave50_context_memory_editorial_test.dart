@@ -352,12 +352,14 @@ void main() {
         size: const Size(1024, 720),
       );
 
-      final railLtr = find.byKey(const ValueKey<String>('memory_rail_m1'));
-      expect(railLtr, findsOneWidget);
-      final rowBox = t.getRect(
-        find.byKey(const ValueKey<String>('memory_pinned_row_m1')),
+      expect(
+        find.byKey(const ValueKey<String>('memory_rail_m1')),
+        findsNothing,
       );
-      expect(t.getRect(railLtr).left, closeTo(rowBox.left, 1.0));
+      expect(
+        find.byKey(const ValueKey<String>('memory_pinned_row_m1')),
+        findsOneWidget,
+      );
 
       final unpinnedFinder = find.text(
         'Use universal 24-hour timestamps in ledgers',
@@ -372,7 +374,7 @@ void main() {
       expect(heightAfter, closeTo(heightBefore, 0.5));
       expect(
         find.byKey(const ValueKey<String>('memory_rail_m2')),
-        findsOneWidget,
+        findsNothing,
       );
 
       final search = find.byKey(const Key('memory_search_input'));
@@ -403,13 +405,14 @@ void main() {
         textScale: 2.0,
         locale: 'ar',
       );
-      final rtlRow = t.getRect(
+      expect(
         find.byKey(const ValueKey<String>('memory_pinned_row_m1')),
+        findsOneWidget,
       );
-      final rtlRail = t.getRect(
+      expect(
         find.byKey(const ValueKey<String>('memory_rail_m1')),
+        findsNothing,
       );
-      expect(rtlRail.right, closeTo(rtlRow.right, 1.0));
       expect(t.takeException(), isNull);
     },
   );

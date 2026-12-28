@@ -137,7 +137,7 @@ DiffLinePalette resolveDiffLinePalette(
         codeColor: solveFg(bg, theme.inkPrimary),
         dividerColor: divider,
         stripe: solveFg(bg, theme.statusOk),
-        stripeWidth: theme.reducedEffects ? 3.0 : 2.5,
+        stripeWidth: 1.5,
       );
     }(),
     DiffLineKind.removed => () {
@@ -160,7 +160,7 @@ DiffLinePalette resolveDiffLinePalette(
         codeColor: solveFg(bg, theme.inkPrimary),
         dividerColor: divider,
         stripe: solveFg(bg, theme.statusErr),
-        stripeWidth: theme.reducedEffects ? 3.0 : 2.5,
+        stripeWidth: 1.5,
       );
     }(),
     DiffLineKind.hunk => () {
@@ -185,7 +185,7 @@ DiffLinePalette resolveDiffLinePalette(
         stripe: focusedHunk || theme.reducedEffects
             ? solvedAccent
             : solvedAccent.withValues(alpha: 0.65),
-        stripeWidth: focusedHunk || theme.reducedEffects ? 3.0 : 2.0,
+        stripeWidth: 1.5,
       );
     }(),
     DiffLineKind.header ||

@@ -485,9 +485,6 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       child: const SizedBox.square(dimension: 8),
     );
     final isHighlighted = r.barIndex != null && _hoveredBarIndex == r.barIndex;
-    final rubricColor = theme.reducedEffects
-        ? theme.borderControl
-        : (r.brd ? theme.inkMuted : r.d);
     final content = BistreSpacing.symV(6).pad(
       LabelControlLayout(
         gap: 6,
@@ -522,22 +519,10 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       'percent': r.p,
     });
     if (r.tap == null) {
-      Widget staticRow = Stack(
-        children: [
-          bistrePanel(
-            isHighlighted ? theme.hoverTint : null,
-            radius: BistreRadius.tiny,
-            child: content,
-          ),
-          if (isHighlighted)
-            PositionedDirectional(
-              start: 0,
-              top: 5,
-              bottom: 5,
-              width: 2,
-              child: ColoredBox(color: rubricColor),
-            ),
-        ],
+      Widget staticRow = bistrePanel(
+        isHighlighted ? theme.hoverTint : null,
+        radius: BistreRadius.control,
+        child: content,
       );
       if (r.barIndex case final barIdx?) {
         staticRow = MouseRegion(
@@ -568,22 +553,10 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         }
       },
       semanticsLabel: rowLabel,
-      builder: (_, hovered, _) => Stack(
-        children: [
-          bistrePanel(
-            hovered ? theme.hoverTint : null,
-            radius: BistreRadius.tiny,
-            child: content.constrain(minHeight: 40),
-          ),
-          if (hovered)
-            PositionedDirectional(
-              start: 0,
-              top: 6,
-              bottom: 6,
-              width: 2,
-              child: ColoredBox(color: rubricColor),
-            ),
-        ],
+      builder: (_, hovered, _) => bistrePanel(
+        hovered ? theme.hoverTint : null,
+        radius: BistreRadius.control,
+        child: content.constrain(minHeight: 40),
       ),
     );
   }

@@ -232,11 +232,6 @@ Widget buildSubagentApprovalCard(
     theme.inkPrimary,
     minRatio: theme.reducedEffects ? 7.0 : 4.5,
   );
-  final railColor = resolveToolApprovalRiskRailColor(
-    theme,
-    ap,
-    standardColor: theme.statusWarn,
-  );
   final hairline = theme.reducedEffects
       ? theme.borderControl
       : theme.borderHairline;
@@ -246,13 +241,10 @@ Widget buildSubagentApprovalCard(
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: theme.bgElevated,
-          border: BorderDirectional(
-            start: BorderSide(color: railColor, width: 2.5),
-            top: BorderSide(color: hairline),
-            bottom: BorderSide(color: hairline),
-          ),
+          borderRadius: BistreRadius.card,
+          border: Border.all(color: hairline),
         ),
-        child: BistreSpacing.steb(14, 10, 12, 10).pad(
+        child: BistreSpacing.steb(14, 10, 14, 10).pad(
           bistreColumn([
             bistreRow(
               [

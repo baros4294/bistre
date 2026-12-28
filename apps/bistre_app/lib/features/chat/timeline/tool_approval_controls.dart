@@ -520,18 +520,8 @@ Widget toolMonoScrollBox(
   return DecoratedBox(
     decoration: BoxDecoration(
       color: bg,
-      border: BorderDirectional(
-        start: startRailColor == null
-            ? BorderSide.none
-            : BorderSide(
-                color: theme.reducedEffects
-                    ? theme.borderControl
-                    : startRailColor,
-                width: 2.5,
-              ),
-        top: BorderSide(color: div),
-        bottom: BorderSide(color: div),
-      ),
+      borderRadius: BistreRadius.chip,
+      border: Border.all(color: div),
     ),
     child: content,
   );

@@ -1,14 +1,10 @@
-import 'dart:math' as math;
-
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/overlays/popover_placement.dart';
+import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 
 /// Vertical drill-down row inside a [BistreSettingsSection]: optional leading icon,
@@ -45,18 +41,8 @@ class SettingsDrilldownRow extends StatelessWidget {
           [
             if (icon case final lead?)
               SizedBox.square(
-                dimension: 32,
-                child: bistrePanel(
-                  BistreHsv.blendOver(
-                    theme.accentBrass.withValues(
-                      alpha: theme.isDark ? 0.14 : 0.08,
-                    ),
-                    theme.bgSurface,
-                  ),
-                  radius: BistreRadius.control,
-                  border: theme.reducedEffects ? theme.borderControl : null,
-                  child: lead.glyph(15, theme.accentBrass).centered,
-                ),
+                dimension: 20,
+                child: lead.glyph(16, theme.inkSecondary).centered,
               ),
             bistreColumn(
               [
@@ -216,25 +202,19 @@ class SettingsEntityTile extends StatelessWidget {
     return BoxDecoration(
       color: fill,
       borderRadius: cardRow ? BorderRadius.zero : BistreRadius.card,
-      border: showCardChrome && theme.reducedEffects
-          ? Border.all(color: theme.borderControl)
+      border: showCardChrome
+          ? Border.all(
+              color: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline,
+            )
           : null,
     );
   }
 
   Widget _buildRow(BistreThemeData theme) {
     final strong = selected || cardRow;
-    final showRubric = !cardRow && selected && !suppressActiveChrome;
     return bistreRow([
-      if (showRubric) ...[
-        SizedBox(
-          width: 2.5,
-          height: 18,
-          child: bistrePanel(theme.accentBrass, radius: BistreRadius.tiny),
-        ),
-        const SizedBox(width: 8.5),
-      ] else if (!cardRow && selected)
-        const SizedBox(width: 11),
       leading,
       const SizedBox(width: 10),
       bistreColumn([
@@ -277,231 +257,106 @@ class SettingsEntityTile extends StatelessWidget {
   }
 }
 
-/// Settings master-detail shell that collapses nested rails cleanly at narrow effective
-/// widths / 200% text-scale zoom and wraps both scroll panes in [ScrollEdgeFade].
-class SettingsMasterDetailPane extends StatefulWidget {
-  const SettingsMasterDetailPane({
+/// Inline collapsible section for single-expand continuous scrolling Settings menus.
+/// Renders a hairline-separated header row with a rotating [VSyncDisclosureChevron]
+/// and reveals [child] in place via [DisclosureReveal] without nested Back subpages.
+class SettingsExpandableSection extends StatelessWidget {
+  const SettingsExpandableSection({
     super.key,
-    required this.masterChildrenBuilder,
-    required this.detailChildrenBuilder,
-    required this.showingDetail,
-    this.onWideChanged,
-    this.desktopRailWidth = 248,
-    this.masterScrollController,
-    this.detailScrollController,
-    this.mobileBackLabel,
-    this.onMobileBack,
+    this.headerKey,
+    required this.label,
+    required this.expanded,
+    required this.onToggle,
+    required this.child,
+    this.description,
+    this.icon,
+    this.anchorKey,
+    this.reduceMotionOverride = false,
   });
 
-  final List<Widget> Function(BuildContext context, bool wide)
-  masterChildrenBuilder;
-  final List<Widget> Function(BuildContext context, bool wide)
-  detailChildrenBuilder;
-  final bool showingDetail;
-  final ValueChanged<bool>? onWideChanged;
-  final double desktopRailWidth;
-  final ScrollController? masterScrollController, detailScrollController;
-  final String? mobileBackLabel;
-  final VoidCallback? onMobileBack;
-
-  @override
-  State<SettingsMasterDetailPane> createState() =>
-      _SettingsMasterDetailPaneState();
-}
-
-class _SettingsMasterDetailPaneState extends State<SettingsMasterDetailPane> {
-  final FocusNode _masterPaneFocus = FocusNode(
-    debugLabel: 'settings_master_pane',
-  );
-  final FocusNode _detailPaneFocus = FocusNode(
-    debugLabel: 'settings_detail_pane',
-  );
-  FocusNode? _masterReturnFocus;
-  ScrollController? _ownedMaster, _ownedDetail;
-  SettingsAnchorScopeState? _anchorScope;
-  bool _lastWide = true;
-
-  ScrollController get _masterCtrl =>
-      widget.masterScrollController ?? (_ownedMaster ??= ScrollController());
-
-  ScrollController get _detailCtrl =>
-      widget.detailScrollController ?? (_ownedDetail ??= ScrollController());
-
-  ScrollController? _activeScrollController() =>
-      _lastWide || widget.showingDetail ? _detailCtrl : _masterCtrl;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final nextScope = SettingsAnchorScope.maybeOf(context, listen: false);
-    if (!identical(_anchorScope, nextScope)) {
-      _anchorScope?.unregisterScrollController(_activeScrollController);
-      _anchorScope = nextScope;
-      _anchorScope?.registerScrollController(_activeScrollController);
-    }
-  }
-
-  int _transitionGen = 0;
-
-  @override
-  void didUpdateWidget(covariant SettingsMasterDetailPane oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (_lastWide || oldWidget.showingDetail == widget.showingDetail) return;
-    _transitionGen++;
-    if (widget.showingDetail) {
-      _masterReturnFocus = FocusManager.instance.primaryFocus;
-      restoreFocusNextFrame(_detailPaneFocus);
-    } else {
-      final backTarget = _masterReturnFocus;
-      _masterReturnFocus = null;
-      restoreFocusNextFrame(backTarget ?? _masterPaneFocus);
-    }
-  }
-
-  @override
-  void dispose() {
-    _anchorScope?.unregisterScrollController(_activeScrollController);
-    _ownedMaster?.dispose();
-    _ownedDetail?.dispose();
-    _masterPaneFocus.dispose();
-    _detailPaneFocus.dispose();
-    super.dispose();
-  }
-
-  static Widget _mutedOffstage({
-    required bool offstage,
-    required Widget child,
-  }) => ExcludeFocus(
-    excluding: offstage,
-    child: ExcludeSemantics(
-      excluding: offstage,
-      child: IgnorePointer(
-        ignoring: offstage,
-        child: TickerMode(
-          enabled: !offstage,
-          child: Offstage(offstage: offstage, child: child),
-        ),
-      ),
-    ),
-  );
-
-  Widget _scrollPane(
-    BuildContext context, {
-    required ScrollController controller,
-    required EdgeInsetsGeometry padding,
-    required List<Widget> children,
-  }) => ScrollEdgeFade(
-    fadeColor: BistreTheme.of(context).bgCanvas,
-    child: ListView(
-      controller: controller,
-      padding: padding,
-      children: children,
-    ),
-  );
+  final Key? headerKey;
+  final String label;
+  final String? description, anchorKey;
+  final BistreUiIcon? icon;
+  final bool expanded, reduceMotionOverride;
+  final VoidCallback onToggle;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final effectiveWidth = constraints.maxWidth / textScaleOf(context);
-        final wide = effectiveWidth >= BistreBreakpoints.phone;
-        _lastWide = wide;
-        widget.onWideChanged?.call(wide);
-        final master = Focus(
-          focusNode: _masterPaneFocus,
-          skipTraversal: true,
-          child: _scrollPane(
-            context,
-            controller: _masterCtrl,
-            padding: wide
-                ? BistreSpacing.steb(16, 18, 12, 24)
-                : const EdgeInsetsDirectional.all(BistreSpacing.s16),
-            children: widget.masterChildrenBuilder(context, wide),
-          ),
-        );
-        final backLabel = widget.mobileBackLabel;
-        final detail = Focus(
-          focusNode: _detailPaneFocus,
-          skipTraversal: true,
-          child: _scrollPane(
-            context,
-            controller: _detailCtrl,
-            padding: wide
-                ? settingsPagePadding(context, top: 22, bottom: 36)
-                : const EdgeInsetsDirectional.all(BistreSpacing.s16),
-            children: [
-              if (!wide &&
-                  backLabel != null &&
-                  widget.onMobileBack != null) ...[
-                EngravedButton(
-                  label: backLabel,
-                  compact: true,
-                  icon: BistreUiIcon.arrowBack,
-                  iconColor: theme.inkPrimary,
-                  onPressed: widget.onMobileBack,
-                ).align(AlignmentDirectional.centerStart),
-                const SizedBox(height: BistreSpacing.s12),
-              ],
-              ...widget.detailChildrenBuilder(context, wide),
-            ],
-          ),
-        );
-        if (wide) {
-          final railW = math.min(
-            textScaledWidth(
-              context,
-              (constraints.maxWidth * 0.25).clamp(
-                widget.desktopRailWidth,
-                312.0,
+    final railColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.accentBrass;
+    final header = buildSettingsHoverTile(
+      key: headerKey,
+      label: label,
+      selected: expanded,
+      excludeSemantics: false,
+      onTap: onToggle,
+      builder: (_, hovered) => bistrePanel(
+        hovered
+            ? theme.hoverTint
+            : (expanded
+                  ? theme.accentBrass.withValues(
+                      alpha: theme.isDark ? 0.08 : 0.05,
+                    )
+                  : null),
+        radius: BistreRadius.control,
+        border: expanded && theme.reducedEffects ? theme.borderControl : null,
+        padding: BistreSpacing.xy(
+          icon == null ? BistreSpacing.s4 : BistreSpacing.s12,
+          13,
+        ),
+        child: bistreRow(
+          [
+            if (icon case final lead?)
+              SizedBox.square(
+                dimension: 20,
+                child: lead
+                    .glyph(16, expanded ? railColor : theme.inkSecondary)
+                    .centered,
               ),
-            ),
-            constraints.maxWidth * 0.36,
-          );
-          return bistreRow(
-            [
-              SizedBox(width: railW, child: master),
-              const FolioDivider(vertical: true),
-              detail.exp,
-            ],
-            max: true,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-          );
-        }
-        final animatedMaster = _transitionGen > 0 && !widget.showingDetail
-            ? RepaintBoundary(
-                child: FolioFadeSlide(
-                  key: ValueKey<int>(_transitionGen),
-                  beginOffset: const Offset(-0.04, 0),
-                  fade: true,
-                  child: master,
+            bistreColumn(
+              [
+                InkText.compact(
+                  label,
+                  color: theme.inkPrimary,
+                  fontWeight: FontWeight.w600,
+                  isHeader: true,
                 ),
-              )
-            : master;
-        final animatedDetail = _transitionGen > 0 && widget.showingDetail
-            ? RepaintBoundary(
-                child: FolioFadeSlide(
-                  key: ValueKey<int>(_transitionGen),
-                  beginOffset: const Offset(0.04, 0),
-                  fade: true,
-                  child: detail,
-                ),
-              )
-            : detail;
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            _mutedOffstage(
-              offstage: widget.showingDetail,
-              child: animatedMaster,
-            ),
-            _mutedOffstage(
-              offstage: !widget.showingDetail,
-              child: animatedDetail,
+                if (description != null && description!.isNotEmpty)
+                  InkText.caption(description!, color: theme.inkMuted),
+              ],
+              spacing: 2,
+              start: true,
+            ).exp,
+            VSyncDisclosureChevron(
+              open: expanded,
+              vertical: true,
+              size: 14,
+              color: expanded ? railColor : theme.inkMuted,
+              reduceMotionOverride: reduceMotionOverride,
             ),
           ],
-        );
-      },
+          spacing: BistreSpacing.s12,
+          max: true,
+        ),
+      ).constrain(minHeight: minTapTarget),
     );
+    final section = bistreColumn([
+      header,
+      DisclosureReveal(
+        open: expanded,
+        reduceMotionOverride: reduceMotionOverride,
+        childBuilder: (_) => Padding(
+          padding: const EdgeInsetsDirectional.only(top: 12, bottom: 16),
+          child: child,
+        ),
+      ),
+    ], max: true);
+    return anchorKey == null
+        ? section
+        : BistreSettingAnchor(anchorKey: anchorKey!, child: section);
   }
 }

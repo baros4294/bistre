@@ -498,13 +498,10 @@ class BranchFoldBannerCard extends StatelessWidget {
         key: const ValueKey<String>('branch_fold_banner'),
         decoration: BoxDecoration(
           color: fill,
-          border: BorderDirectional(
-            start: BorderSide(color: railColor, width: 2.5),
-            top: BorderSide(color: ruleColor),
-            bottom: BorderSide(color: ruleColor),
-          ),
+          borderRadius: BistreRadius.card,
+          border: Border.all(color: ruleColor),
         ),
-        child: BistreSpacing.steb(14, 10, 12, 10).pad(
+        child: BistreSpacing.steb(14, 10, 14, 10).pad(
           bistreColumn([
             SizedBox(
               width: double.infinity,

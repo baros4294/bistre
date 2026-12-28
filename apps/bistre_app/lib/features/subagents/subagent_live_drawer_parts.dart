@@ -515,7 +515,7 @@ class SubagentStepRow extends StatelessWidget {
         DisclosureReveal(
           open: open,
           reduceMotionOverride: reduceMotionOverride,
-          child: _buildDisclosureBody(t, l, sColor),
+          child: _buildDisclosureBody(t, l),
         ),
       ]),
     );
@@ -524,14 +524,12 @@ class SubagentStepRow extends StatelessWidget {
   Widget _buildDisclosureBody(
     BistreThemeData t,
     BistreLocalizationController l,
-    Color accentColor,
   ) => BistreSpacing.steb(20, 2, 16, 12).pad(
     DecoratedBox(
       decoration: BoxDecoration(
         border: BorderDirectional(
           start: BorderSide(
-            color: accentColor.withValues(alpha: t.reducedEffects ? 0.8 : 0.36),
-            width: 1.5,
+            color: t.reducedEffects ? t.borderControl : t.borderHairline,
           ),
         ),
       ),

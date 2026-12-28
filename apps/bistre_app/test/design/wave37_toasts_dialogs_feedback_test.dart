@@ -74,15 +74,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 180));
 
-      final surfaceRect = tester.getRect(
-        find.byKey(const Key('folio_toast_surface')),
-      );
-      final railRect = tester.getRect(
-        find.byKey(const Key('folio_toast_accent_rail')),
-      );
-      expect(railRect.width, closeTo(2.5, 0.01));
-      // In Arabic RTL, PositionedDirectional(start: 0) anchors to the right edge.
-      expect(railRect.right, closeTo(surfaceRect.right, 1.0));
+      expect(find.byKey(const Key('folio_toast_accent_rail')), findsNothing);
       expect(
         find.byKey(const Key('folio_toast_countdown_rail')),
         findsOneWidget,

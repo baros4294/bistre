@@ -486,12 +486,10 @@ void main() {
     },
   );
 
-  testWidgets('Narrow SettingsMasterDetailPane transfers and restores focus', (
+  testWidgets('SettingsExpandableSection expands and collapses in place', (
     tester,
   ) async {
-    final rowFocus = FocusNode(debugLabel: 'master_item_row');
-    addTearDown(rowFocus.dispose);
-    var showingDetail = false;
+    var expanded = false;
     late StateSetter setHostState;
 
     await pumpFresh(
@@ -499,19 +497,11 @@ void main() {
       StatefulBuilder(
         builder: (context, setState) {
           setHostState = setState;
-          return SettingsMasterDetailPane(
-            showingDetail: showingDetail,
-            masterChildrenBuilder: (_, _) => <Widget>[
-              PressableArea(
-                label: 'Open item',
-                focusNode: rowFocus,
-                onPressed: () => setState(() => showingDetail = true),
-                child: const InkText('Item 1'),
-              ),
-            ],
-            detailChildrenBuilder: (_, _) => const <Widget>[
-              SettingsPageHeader(title: 'Item detail'),
-            ],
+          return SettingsExpandableSection(
+            label: 'Item 1',
+            expanded: expanded,
+            onToggle: () => setState(() => expanded = !expanded),
+            child: const InkText('Item detail body'),
           );
         },
       ),
@@ -519,20 +509,14 @@ void main() {
       settle: true,
     );
 
-    rowFocus.requestFocus();
-    await tester.pump();
-    expect(rowFocus.hasPrimaryFocus, isTrue);
-
-    setHostState(() => showingDetail = true);
+    expect(find.text('Item detail body'), findsNothing);
+    setHostState(() => expanded = true);
     await tester.pumpAndSettle();
-    expect(
-      FocusManager.instance.primaryFocus?.debugLabel,
-      'settings_detail_pane',
-    );
+    expect(find.text('Item detail body'), findsOneWidget);
 
-    setHostState(() => showingDetail = false);
+    setHostState(() => expanded = false);
     await tester.pumpAndSettle();
-    expect(rowFocus.hasPrimaryFocus, isTrue);
+    expect(find.text('Item detail body'), findsNothing);
   });
 
   testWidgets(
@@ -704,14 +688,14 @@ void main() {
       await withShell(t, (s) async {
         final c = s.controller;
         Future<void> go(L10nKey k, Finder yes, [Finder? no]) async {
-          await tapSettled(t, find.text(s.t(k)));
+          await tapVisible(t, find.text(s.t(k)).first);
           expect(yes, findsOneWidget);
           if (no != null) expect(no, findsNothing);
         }
 
         await openSettingsTab(t, c, SettingsTab.agent);
         expect(
-          find.text(s.t(L10nKey.settingsSubtabAgentWorkspaceTools)),
+          find.byKey(const ValueKey<String>('agent_hub_workspace')),
           findsOneWidget,
         );
         expect(_anchorFinder('agent.mcp'), findsNothing);
@@ -720,7 +704,6 @@ void main() {
           _anchorFinder('agent.mcp'),
           _anchorFinder('agent.persistent_mode'),
         );
-        await tapSettled(t, find.text(s.t(L10nKey.settingsBack)));
         await go(
           L10nKey.settingsSubtabAgentMemory,
           find.byType(MemorySkillsSettingsView),
@@ -742,15 +725,15 @@ void main() {
         );
         await openSettingsTab(t, c, SettingsTab.data);
         expect(
-          find.text(s.t(L10nKey.settingsSubtabUpdatesStorageBackup)),
+          find.byKey(const ValueKey<String>('data_hub_storage')),
           findsOneWidget,
         );
-        expect(_anchorFinder('updates.data_dir'), findsNothing);
+        expect(_anchorFinder('updates.data_dir'), findsOneWidget);
         await go(
-          L10nKey.settingsSubtabUpdatesStorageBackup,
+          L10nKey.settingsSubtabUpdatesUpdates,
+          _anchorFinder('updates.auto_check'),
           _anchorFinder('updates.data_dir'),
         );
-        await tapSettled(t, find.text(s.t(L10nKey.settingsBack)));
       });
     },
   );
@@ -789,14 +772,14 @@ void main() {
 
         await openSettingsTab(t, c, SettingsTab.agent);
         for (final key in const [
-          L10nKey.settingsSubtabAgentWorkspaceTools,
-          L10nKey.settingsSubtabAgentMcp,
-          L10nKey.settingsSubtabAgentBackground,
-          L10nKey.settingsSubtabAgentMemory,
-          L10nKey.settingsSubtabAgentSchedules,
-          L10nKey.skillsHubTitle,
+          'agent_hub_workspace',
+          'agent_hub_mcp',
+          'agent_hub_background',
+          'agent_hub_memory',
+          'agent_hub_schedules',
+          'agent_hub_skills',
         ]) {
-          expect(find.text(s.t(key)), findsOneWidget);
+          expect(find.byKey(ValueKey<String>(key)), findsOneWidget);
         }
         expect(
           find.byKey(const ValueKey<String>('agent_hub_device')),

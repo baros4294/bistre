@@ -149,7 +149,7 @@ class StorageFootprintLedger extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 8),
-      // Hairline-ruled breakdown table with directional 2.5 px category rubrics.
+      // Hairline-ruled breakdown table with crisp category swatches.
       for (var i = 0; i < segments.length; i++)
         if (segments[i].$3 > 0 || i == 0) ...[
           if (i > 0) const FolioDivider(),
@@ -158,10 +158,19 @@ class StorageFootprintLedger extends StatelessWidget {
             rubricColor: theme.reducedEffects
                 ? theme.borderControl
                 : segments[i].$4,
-            padding: const EdgeInsetsDirectional.fromSTEB(10, 5, 0, 5),
+            padding: const EdgeInsetsDirectional.fromSTEB(0, 6, 0, 6),
             rubricInset: 4,
             child: LayoutBuilder(
               builder: (context, box) {
+                final swatch = DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: theme.reducedEffects
+                        ? theme.borderControl
+                        : segments[i].$4,
+                    borderRadius: BistreRadius.tiny,
+                  ),
+                  child: const SizedBox.square(dimension: 8),
+                );
                 final metrics = bistreWrap(
                   [
                     SettingsLtrMetricText(
@@ -179,12 +188,16 @@ class StorageFootprintLedger extends StatelessWidget {
                   runSpacing: 2,
                   center: true,
                 );
-                final label = InkText.caption(
-                  l10n.t(segments[i].$2),
-                  color: theme.inkSecondary,
-                  singleLine: true,
-                  overflow: TextOverflow.ellipsis,
-                );
+                final label = bistreRow([
+                  swatch,
+                  const SizedBox(width: 8),
+                  InkText.caption(
+                    l10n.t(segments[i].$2),
+                    color: theme.inkSecondary,
+                    singleLine: true,
+                    overflow: TextOverflow.ellipsis,
+                  ).exp,
+                ], max: true);
                 if (box.maxWidth / textScaleOf(context) < 180) {
                   return bistreColumn(
                     [label, metrics],
@@ -204,7 +217,7 @@ class StorageFootprintLedger extends StatelessWidget {
       if (total > breakdown.databaseBytes) ...[
         const FolioDivider(),
         Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 0, 2),
+          padding: const EdgeInsetsDirectional.fromSTEB(0, 6, 0, 2),
           child: LayoutBuilder(
             builder: (context, box) {
               final label = InkText.caption(

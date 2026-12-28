@@ -187,6 +187,18 @@ fn has_technical_writing_mandate(lower: &str) -> bool {
     has_tech_writing && has_minimal_md && has_em_dash && has_buzzword
 }
 
+fn is_blockquote_ban_mandate_doc(rel: &str) -> bool {
+    matches!(rel, "SOUL.md" | "AGENTS.md" | "docs/UI_DESIGN.md")
+}
+
+fn has_colorized_blockquote_ban_mandate(lower: &str) -> bool {
+    let mentions_blockquote_or_callout = lower.contains("blockquote")
+        && (lower.contains("left-border") || lower.contains("callout"));
+    let mentions_ban = lower.contains("ban") || lower.contains("forbid");
+    let mentions_rounded = lower.contains("rounded-rectangle") && lower.contains("hairline");
+    mentions_blockquote_or_callout && mentions_ban && mentions_rounded
+}
+
 /// Checks a single doc or skill body for core mandate alignment.
 pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     if !is_mandate_parity_doc(rel) {
@@ -283,6 +295,15 @@ pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<
             MANDATE_PARITY_RULE,
             "Document is missing the UI verification mandate (60 fps MP4 walkthroughs at 16 ms VSYNC steps alongside static PNG screenshots and Linux gallery goldens).",
             "Align this document with the UI and motion verification standard in `SOUL.md`, `AGENTS.md` invariant 6, and `docs/UI_DESIGN.md`.",
+        ));
+    }
+    if is_blockquote_ban_mandate_doc(rel) && !has_colorized_blockquote_ban_mandate(&lower) {
+        findings.push(Finding::error(
+            rel,
+            1,
+            MANDATE_PARITY_RULE,
+            "Document is missing the colorized left-border blockquote/callout ban (require rounded-rectangle containers with uniform 1px hairline borders).",
+            "Document the colorized left-border blockquote/callout ban in `SOUL.md`, `AGENTS.md`, and `docs/UI_DESIGN.md`.",
         ));
     }
     if is_technical_writing_mandate_doc(rel) && !has_technical_writing_mandate(&lower) {

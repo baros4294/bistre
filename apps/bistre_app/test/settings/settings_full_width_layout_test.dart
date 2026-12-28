@@ -2,6 +2,10 @@ import 'package:bistre_app/design/controls/bistre_settings_section.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
+import 'package:bistre_app/features/settings/shared/settings_helpers.dart'
+    show SettingsExpandableSection;
+import 'package:bistre_app/features/settings/shared/settings_rows.dart'
+    show SettingsSubpageHeader;
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -99,6 +103,69 @@ void main() {
   );
 
   testWidgets(
+    'Settings enforces one sidebar, zero nested Back subpages, and single-expand continuous scrolling',
+    (tester) async {
+      await withShell(tester, (s) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        for (final tab in const <SettingsTab>[
+          SettingsTab.general,
+          SettingsTab.appearance,
+          SettingsTab.providers,
+          SettingsTab.defaultModels,
+          SettingsTab.trust,
+          SettingsTab.agent,
+          SettingsTab.data,
+        ]) {
+          await openSettingsTab(tester, s.controller, tab);
+          expect(
+            find.byType(SlidingRubricSelectionRail<SettingsTab>),
+            findsOneWidget,
+            reason: 'Exactly one Settings sidebar rail on $tab',
+          );
+          expect(
+            find.byType(SettingsSubpageHeader),
+            findsNothing,
+            reason: 'No nested Back subpage header on root $tab',
+          );
+        }
+
+        // Agent hub uses single-expand inline sections (opening one closes prior).
+        s.controller.openSettingsAt(
+          SettingsTab.agent,
+          sectionKey: 'background',
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsSubpageHeader), findsNothing);
+        expect(find.byType(SettingsExpandableSection), findsWidgets);
+        final openAfterBg = tester
+            .widgetList<SettingsExpandableSection>(
+              find.byType(SettingsExpandableSection),
+            )
+            .where((w) => w.expanded)
+            .length;
+        expect(openAfterBg, 1);
+
+        s.controller.openSettingsAt(SettingsTab.agent, sectionKey: 'mcp');
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsSubpageHeader), findsNothing);
+        expect(find.byKey(const Key('mcp_master_detail_split')), findsNothing);
+        final openAfterMcp = tester
+            .widgetList<SettingsExpandableSection>(
+              find.byType(SettingsExpandableSection),
+            )
+            .where((w) => w.expanded)
+            .length;
+        expect(openAfterMcp, 1);
+        expect(tester.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
     'AppearancePreviewCard fills desktop width with zero nested bordered rounded boxes',
     (tester) async {
       await withShell(tester, (s) async {
@@ -119,8 +186,13 @@ void main() {
             .where((d) {
               final dec = d.decoration;
               return dec is BoxDecoration && dec.border != null;
-            });
-        expect(borderedBoxes, isEmpty);
+            })
+            .toList();
+        expect(borderedBoxes, hasLength(1));
+        expect(
+          borderedBoxes.single.key,
+          const Key('appearance_preview_surface'),
+        );
         expect(tester.takeException(), isNull);
       });
     },

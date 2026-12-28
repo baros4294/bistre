@@ -202,39 +202,34 @@ class _BistreKeycapState extends State<BistreKeycap>
       final ratio = BistreAccentOption.contrastRatio(theme.accentBrass, fill);
       ink = ratio >= 4.5 ? theme.accentBrass : theme.inkPrimary;
     } else {
-      fill = BistreHsv.blendOver(
-        theme.bgSurface.withValues(alpha: theme.isDark ? 0.64 : 0.54),
+      fill = theme.recessedSurfaceOn(
         theme.bgElevated,
+        lightDepth: 0.04,
+        darkDepth: 0.24,
       );
       border = theme.borderHairline;
-      ink = theme.inkPrimary;
+      ink = BistreAccentOption.contrastRatio(theme.inkSecondary, fill) >= 4.5
+          ? theme.inkSecondary
+          : theme.inkPrimary;
     }
 
     final pad = widget.compact
-        ? EdgeInsetsDirectional.fromSTEB(
-            6.5,
-            reduced ? 2.0 : 1.5,
-            6.5,
-            reduced ? 2.0 : 2.5,
-          )
-        : EdgeInsetsDirectional.fromSTEB(
-            8.0,
-            reduced ? 2.5 : 2.0,
-            8.0,
-            reduced ? 2.5 : 3.0,
-          );
+        ? const EdgeInsetsDirectional.symmetric(horizontal: 5.5, vertical: 1.5)
+        : const EdgeInsetsDirectional.symmetric(horizontal: 7.0, vertical: 2.0);
 
     final cap = ConstrainedBox(
       constraints: BoxConstraints(
-        minWidth: widget.compact ? 22 : 26,
-        minHeight: widget.compact ? 20 : 24,
+        minWidth: widget.compact ? 20 : 24,
+        minHeight: widget.compact ? 20 : 22,
       ),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: fill,
-          borderRadius: BistreRadius.chip,
+          borderRadius: BistreRadius.tiny,
           border: Border.all(color: border, width: reduced ? 1.5 : 1.0),
-          boxShadow: keycapBevelShadows(theme, highlighted: hi),
+          boxShadow: hi
+              ? keycapBevelShadows(theme, highlighted: true)
+              : const <BoxShadow>[],
         ),
         child: Padding(
           padding: pad,

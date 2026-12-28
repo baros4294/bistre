@@ -3816,6 +3816,7 @@ fn doc_mandate_parity_flags_missing_mandates_and_passes_complete_docs() -> Resul
         "Unlimited-item scaling: use vertical lists or fuzzy-searchable dropdowns instead of horizontal chip rows.\n",
         "UI verification: 60 fps MP4 walkthroughs (16 ms VSYNC steps), static PNG screenshots, and Linux gallery goldens.\n",
         "Strict technical writing: minimal markdown, zero U+2014 em dashes, and zero buzzwords.\n",
+        "Ban colorized left-border blockquote and callout styles; use rounded-rectangle containers with uniform 1px hairline borders.\n",
     );
     crate::io_util::write_string(&root.join("SOUL.md"), complete)?;
     crate::io_util::write_string(
@@ -5337,8 +5338,9 @@ fn doc_mandate_parity_enforces_psychology_and_bistre_pigment_critical_red() -> R
     let ui_verify = "UI verification: 60 fps MP4 walkthroughs at 16 ms VSYNC steps with PNG screenshots and Linux gallery goldens.\n";
     let tech_writing =
         "Strict technical writing: minimal markdown, zero U+2014 em dashes, and zero buzzwords.\n";
+    let blockquote_ban = "Ban colorized left-border blockquote and callout styles; use rounded-rectangle containers with uniform 1px hairline borders.\n";
     let full = format!(
-        "{base}{anti_me_too}{ui_verify}{tech_writing}Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\nPreserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\nUI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\nOusterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\nRust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n"
+        "{base}{anti_me_too}{ui_verify}{tech_writing}{blockquote_ban}Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\nPreserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\nUI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\nOusterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\nRust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n"
     );
 
     crate::io_util::write_string(&root.join("SOUL.md"), &full)?;
@@ -6251,7 +6253,10 @@ fn doc_mandate_parity_enforces_ui_design_spec_anchors() -> Result<(), String> {
         "60 fps MP4 walkthroughs (16 ms VSYNC steps), static PNG screenshots, and Linux gallery goldens.\n",
         "Strict technical writing: minimal markdown, zero U+2014 em dashes, zero buzzwords.\n",
     );
-    let ui_spec = "UI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\n";
+    let ui_spec = concat!(
+        "UI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\n",
+        "Ban colorized left-border blockquote and callout styles; use rounded-rectangle containers with uniform 1px hairline borders.\n",
+    );
 
     crate::io_util::write_string(
         &root.join("docs/UI_DESIGN.md"),
@@ -6279,4 +6284,74 @@ fn doc_mandate_parity_enforces_ui_design_spec_anchors() -> Result<(), String> {
         "missing UI/UX Design Specification anchors must fail parity: {findings:?}"
     );
     Ok(())
+}
+
+#[test]
+fn slop_check_bans_colorized_left_border_blockquote_styles() {
+    let bad_src = r"
+Widget badQuote(dynamic theme, bool hc) {
+  return Column(children: [
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(left: BorderSide(color: theme.borderHairline, width: 3)),
+      ),
+    ),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(
+          start: BorderSide(color: theme.accentBrass.withValues(alpha: 0.7)),
+        ),
+      ),
+    ),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(
+          start: BorderSide(color: theme.statusWarn, width: hc ? 3 : 1.5),
+        ),
+      ),
+    ),
+  ]);
+}
+";
+    let mut bad_findings = Vec::new();
+    crate::slop_checks::scan_slop_file(
+        "apps/bistre_app/lib/features/chat/bad_quote.dart",
+        bad_src,
+        &mut bad_findings,
+    );
+    let hits: Vec<_> = bad_findings
+        .iter()
+        .filter(|f| f.rule == "no-colorized-blockquote-border")
+        .collect();
+    assert_eq!(hits.len(), 3, "expected 3 blockquote border hits: {hits:?}");
+
+    let good_src = r"
+Widget goodCallout(dynamic theme) {
+  return Column(children: [
+    DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BistreRadius.card,
+        border: Border.all(color: theme.borderHairline),
+      ),
+    ),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(start: BorderSide(color: theme.borderHairline)),
+      ),
+    ),
+  ]);
+}
+";
+    let mut good_findings = Vec::new();
+    crate::slop_checks::scan_slop_file(
+        "apps/bistre_app/lib/features/chat/good_callout.dart",
+        good_src,
+        &mut good_findings,
+    );
+    assert!(
+        good_findings
+            .iter()
+            .all(|f| f.rule != "no-colorized-blockquote-border"),
+        "clean rounded-rectangle and neutral hairline containers must pass: {good_findings:?}"
+    );
 }

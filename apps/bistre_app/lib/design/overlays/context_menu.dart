@@ -199,8 +199,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
         restoreFocus: false,
         child: FolioSurface(
           tone: FolioTone.elevated,
-          borderRadius: BistreRadius.r12,
-          padding: const EdgeInsetsDirectional.all(6),
+          padding: const EdgeInsetsDirectional.all(4),
           boxShadow: theme.floatingShadow,
           child: ScrollEdgeFade(
             child: contextMenuEntryList(
@@ -659,7 +658,8 @@ class _BistreOverflowMenuButtonState extends State<BistreOverflowMenuButton> {
         alignStart: false,
         preferBelow: true,
         reduceMotionOverride: widget.reduceMotionOverride,
-        padding: const EdgeInsetsDirectional.all(6),
+        padding: const EdgeInsetsDirectional.all(4),
+        borderRadius: BistreRadius.r10,
         child: ScrollEdgeFade(
           fadeColor: BistreTheme.of(ctx).bgElevated,
           child: widget.menuBuilder(

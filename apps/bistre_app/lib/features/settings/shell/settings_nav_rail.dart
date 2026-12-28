@@ -209,14 +209,6 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
                         isSelected: active,
                       ),
               ),
-              if (active)
-                PositionedDirectional(
-                  start: 0,
-                  top: 4,
-                  bottom: 4,
-                  width: 2,
-                  child: ColoredBox(color: railColor),
-                ),
             ],
           ),
         ),
@@ -250,59 +242,44 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
       label: label,
       selected: selected,
       onTap: onTap,
-      builder: (_, hovered) => Stack(
-        children: [
-          bistrePanel(
-            showResting
-                ? activeFill
-                : (!selected && hovered ? theme.hoverTint : null),
-            radius: BistreRadius.control,
-            border: showResting && theme.reducedEffects
-                ? theme.borderControl
-                : null,
-            padding: BistreSpacing.steb(
-              14,
-              hasSummary ? 9 : 8,
-              12,
-              hasSummary ? 9 : 8,
-            ),
-            child: bistreRow([
-              icon.glyph(15, selected ? railColor : theme.inkSecondary),
-              const SizedBox(width: 10),
-              bistreColumn(
-                [
-                  InkText(
-                    label,
-                    role: selected
-                        ? InkTextRole.labelStrong
-                        : InkTextRole.bodyCompact,
-                    color: selected ? theme.inkPrimary : theme.inkSecondary,
-                    singleLine: true,
-                  ),
-                  if (hasSummary)
-                    InkText.caption(
-                      summary,
-                      color: selected ? theme.inkSecondary : theme.inkMuted,
-                      singleLine: true,
-                    ),
-                ],
-                spacing: 1,
-                start: true,
-              ).exp,
-            ], max: true),
-          ),
-          if (showResting)
-            PositionedDirectional(
-              start: 0,
-              top: 6,
-              bottom: 6,
-              width: 2,
-              child: ColoredBox(
-                key: const ValueKey<String>('settings_nav_active_rubric'),
-                color: railColor,
+      builder: (_, hovered) => bistrePanel(
+        showResting
+            ? activeFill
+            : (!selected && hovered ? theme.hoverTint : null),
+        radius: BistreRadius.control,
+        border: showResting && theme.reducedEffects
+            ? theme.borderControl
+            : null,
+        padding: BistreSpacing.steb(
+          12,
+          hasSummary ? 9 : 8,
+          12,
+          hasSummary ? 9 : 8,
+        ),
+        child: bistreRow([
+          icon.glyph(15, selected ? railColor : theme.inkSecondary),
+          const SizedBox(width: 10),
+          bistreColumn(
+            [
+              InkText(
+                label,
+                role: selected
+                    ? InkTextRole.labelStrong
+                    : InkTextRole.bodyCompact,
+                color: selected ? theme.inkPrimary : theme.inkSecondary,
+                singleLine: true,
               ),
-            ),
-        ],
+              if (hasSummary)
+                InkText.caption(
+                  summary,
+                  color: selected ? theme.inkSecondary : theme.inkMuted,
+                  singleLine: true,
+                ),
+            ],
+            spacing: 1,
+            start: true,
+          ).exp,
+        ], max: true),
       ),
     );
   }

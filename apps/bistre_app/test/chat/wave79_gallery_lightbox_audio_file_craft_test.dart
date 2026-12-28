@@ -258,19 +258,13 @@ void main() {
       );
       await tester.pump();
 
-      final railPos = tester.widget<PositionedDirectional>(
-        find.ancestor(
-          of: find.byKey(const Key('audio_playback_rail')),
-          matching: find.byType(PositionedDirectional),
-        ),
-      );
-      expect(railPos.start, 0.0);
-      expect(railPos.width, 2.0);
+      expect(find.byKey(const Key('audio_playback_rail')), findsNothing);
       final cardBox = tester.widget<DecoratedBox>(
         find.byKey(const Key('audio_playback_card')),
       );
       final dec = cardBox.decoration as BoxDecoration;
       expect(dec.color, hcTheme.bgSurface);
+      expect(dec.borderRadius, BistreRadius.surface);
       expect((dec.border! as Border).top.color, hcTheme.borderControl);
 
       final timecodeEl = tester.element(

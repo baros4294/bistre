@@ -126,14 +126,8 @@ void main() {
         findsOneWidget,
       );
 
-      final stripRect = tester.getRect(
-        find.byKey(const Key('floating_voice_strip')),
-      );
-      final railRect = tester.getRect(
-        find.byKey(const Key('voice_acoustic_rail')),
-      );
-      expect(railRect.width, closeTo(2.0, 0.2));
-      expect((railRect.left - stripRect.left).abs(), lessThanOrEqualTo(0.5));
+      expect(find.byKey(const Key('floating_voice_strip')), findsOneWidget);
+      expect(find.byKey(const Key('voice_acoustic_rail')), findsNothing);
 
       var fourSided = 0;
       for (final d in tester.widgetList<DecoratedBox>(

@@ -232,19 +232,17 @@ class _BistreSearchableDropdownBodyState<T>
                   ? SingleChildScrollView(
                       controller: _scrollCtrl,
                       child: bistreColumn([
-                        for (var i = 0; i < filtered.length; i++) ...[
-                          if (i > 0) const FolioDivider(),
+                        for (var i = 0; i < filtered.length; i++)
                           _buildOptionRow(theme, filtered[i], i, safeIdx),
-                        ],
-                      ]),
+                      ], spacing: 2),
                     )
-                  : ListView.separated(
+                  : ListView.builder(
                       controller: _scrollCtrl,
                       padding: EdgeInsetsDirectional.zero,
                       itemCount: filtered.length,
-                      separatorBuilder: (_, _) => const FolioDivider(),
-                      itemBuilder: (_, i) =>
-                          _buildOptionRow(theme, filtered[i], i, safeIdx),
+                      itemBuilder: (_, i) => BistreSpacing.only(
+                        t: i > 0 ? 2 : 0,
+                      ).pad(_buildOptionRow(theme, filtered[i], i, safeIdx)),
                     ),
             ).constrain(maxHeight: widget.listMaxHeight),
           ),
@@ -268,11 +266,6 @@ class _BistreSearchableDropdownBodyState<T>
     final selectedFill = theme.reducedEffects
         ? theme.hoverTint
         : theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08);
-    final railColor = selected
-        ? theme.accentBrass
-        : showKeyCue
-        ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.55 : 0.45)
-        : const Color(0x00000000);
     return BistreInteractive(
       onTap: () => widget.onSelected(option),
       selected: selected,
@@ -295,11 +288,9 @@ class _BistreSearchableDropdownBodyState<T>
             color: selected
                 ? selectedFill
                 : (highlighted || hovered || focused ? theme.hoverTint : null),
-            border: BorderDirectional(
-              start: BorderSide(color: railColor, width: 2.5),
-            ),
+            borderRadius: BistreRadius.chip,
           ),
-          child: BistreSpacing.xy(10, 8).pad(
+          child: BistreSpacing.xy(10, 7).pad(
             bistreRow(
               [
                 if (option.leading != null) option.leading!,

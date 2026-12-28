@@ -118,7 +118,6 @@ class FolioErrorFallback extends StatelessWidget {
       theme.inkPrimary,
       minRatio: theme.reducedEffects ? 7.0 : 4.5,
     );
-    final railColor = theme.reducedEffects ? theme.borderControl : accent;
     final stamp = formatFolioTimestamp(context, occurredAt ?? DateTime.now());
     final copyLabel = l10n?.t(L10nKey.chatFixCopyDetails) ?? 'Copy details';
     final copiedLabel = l10n?.t(L10nKey.bootCopied) ?? 'Copied';
@@ -129,97 +128,84 @@ class FolioErrorFallback extends StatelessWidget {
     final body = DecoratedBox(
       decoration: BoxDecoration(
         color: theme.bgElevated,
+        borderRadius: BistreRadius.card,
         border: Border.all(color: hairline),
       ),
-      child: Stack(
-        children: [
-          PositionedDirectional(
-            start: 0,
-            top: 0,
-            bottom: 0,
-            width: 2,
-            child: ColoredBox(
-              key: const Key('folio_error_fallback_rail'),
-              color: railColor,
-            ),
-          ),
-          BistreSpacing.steb(16, 12, 12, 12).pad(
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: BistreSpacing.s8,
-              children: [
-                bistreRow(
-                  [
-                    BistreUiIcon.shield.glyph(14, accent),
-                    LabelControlLayout(
-                      gap: BistreSpacing.s8,
-                      stackGap: BistreSpacing.s4,
-                      minLabelWidth: 80,
-                      scaleMinLabelWidth: false,
-                      label: Semantics(
-                        liveRegion: true,
-                        child: InkText.label(
-                          effectiveTitle,
-                          color: theme.inkPrimary,
-                        ),
-                      ),
-                      control: Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: InkText.caption(
-                          stamp,
-                          key: const Key('folio_error_fallback_timestamp'),
-                          color: theme.inkMuted,
-                          tabularFigures: true,
-                          singleLine: true,
-                        ),
-                      ),
-                    ).exp,
-                    BistreCopyIconButton(
-                      key: const Key('folio_error_fallback_copy'),
-                      semanticsLabel: copyLabel,
-                      copiedSemanticsLabel: copiedLabel,
-                      color: theme.inkSecondary,
-                      onCopy: () => unawaited(_copyDiagnostics(effectiveTitle)),
-                    ),
-                  ],
-                  spacing: BistreSpacing.s8,
-                  max: true,
-                ),
-                if (cleanDetail != null && cleanDetail.isNotEmpty)
-                  LabelControlLayout(
-                    gap: BistreSpacing.s12,
-                    label: InkText.caption(
-                      cleanDetail,
-                      color: theme.inkSecondary,
-                      maxLines: 4,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    control: onRetry != null
-                        ? EngravedButton(
-                            key: const Key('folio_error_fallback_retry'),
-                            label: effectiveRetry,
-                            primary: true,
-                            compact: true,
-                            onPressed: onRetry,
-                          )
-                        : const SizedBox.shrink(),
-                  )
-                else if (onRetry != null)
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: EngravedButton(
-                      key: const Key('folio_error_fallback_retry'),
-                      label: effectiveRetry,
-                      primary: true,
-                      compact: true,
-                      onPressed: onRetry,
+      child: BistreSpacing.steb(14, 12, 12, 12).pad(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: BistreSpacing.s8,
+          children: [
+            bistreRow(
+              [
+                BistreUiIcon.shield.glyph(14, accent),
+                LabelControlLayout(
+                  gap: BistreSpacing.s8,
+                  stackGap: BistreSpacing.s4,
+                  minLabelWidth: 80,
+                  scaleMinLabelWidth: false,
+                  label: Semantics(
+                    liveRegion: true,
+                    child: InkText.label(
+                      effectiveTitle,
+                      color: theme.inkPrimary,
                     ),
                   ),
+                  control: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: InkText.caption(
+                      stamp,
+                      key: const Key('folio_error_fallback_timestamp'),
+                      color: theme.inkMuted,
+                      tabularFigures: true,
+                      singleLine: true,
+                    ),
+                  ),
+                ).exp,
+                BistreCopyIconButton(
+                  key: const Key('folio_error_fallback_copy'),
+                  semanticsLabel: copyLabel,
+                  copiedSemanticsLabel: copiedLabel,
+                  color: theme.inkSecondary,
+                  onCopy: () => unawaited(_copyDiagnostics(effectiveTitle)),
+                ),
               ],
+              spacing: BistreSpacing.s8,
+              max: true,
             ),
-          ),
-        ],
+            if (cleanDetail != null && cleanDetail.isNotEmpty)
+              LabelControlLayout(
+                gap: BistreSpacing.s12,
+                label: InkText.caption(
+                  cleanDetail,
+                  color: theme.inkSecondary,
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                control: onRetry != null
+                    ? EngravedButton(
+                        key: const Key('folio_error_fallback_retry'),
+                        label: effectiveRetry,
+                        primary: true,
+                        compact: true,
+                        onPressed: onRetry,
+                      )
+                    : const SizedBox.shrink(),
+              )
+            else if (onRetry != null)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: EngravedButton(
+                  key: const Key('folio_error_fallback_retry'),
+                  label: effectiveRetry,
+                  primary: true,
+                  compact: true,
+                  onPressed: onRetry,
+                ),
+              ),
+          ],
+        ),
       ),
     );
 

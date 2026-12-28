@@ -137,7 +137,7 @@ class _ComposerCircleActionState extends State<ComposerCircleAction> {
           );
           final decoration = BoxDecoration(
             color: bg,
-            shape: BoxShape.circle,
+            borderRadius: BistreRadius.control,
             border: isDanger
                 ? Border.all(
                     color: theme.statusErr.withValues(

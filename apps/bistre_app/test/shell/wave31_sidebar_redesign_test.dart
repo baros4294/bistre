@@ -255,15 +255,8 @@ void main() {
           of: tileFinder,
           matching: find.byKey(const ValueKey('active_thread_rail')),
         );
-        expect(railFinder, findsOneWidget);
-        final tileRect = t.getRect(tileFinder);
-        final railRect = t.getRect(railFinder);
-        expect(railRect.width, closeTo(2.5, 0.2));
-        if (rtl) {
-          expect(railRect.right, closeTo(tileRect.right, 1.0));
-        } else {
-          expect(railRect.left, closeTo(tileRect.left, 1.0));
-        }
+        expect(railFinder, findsNothing);
+        expect(t.getRect(tileFinder).width, greaterThan(0));
         expect(t.takeException(), isNull);
       });
     }

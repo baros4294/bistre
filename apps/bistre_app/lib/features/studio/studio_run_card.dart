@@ -463,19 +463,24 @@ Widget _buildIndeterminateHaltStrip(
     ),
   ).exp;
 
-  return BistreSpacing.steb(19, 2, 4, 10).pad(
+  return BistreSpacing.steb(12, 2, 4, 10).pad(
     DecoratedBox(
       decoration: BoxDecoration(
-        border: BorderDirectional(
-          start: BorderSide(
-            color: theme.statusErr.withValues(
-              alpha: theme.reducedEffects ? 0.85 : 0.65,
-            ),
-            width: kStudioRubricWidth,
-          ),
+        color: theme.surfaceWash(
+          theme.statusErr,
+          darkAlpha: 0.08,
+          lightAlpha: 0.045,
+          blendOver: theme.bgSurface,
+          highContrastSurface: theme.bgElevated,
+        ),
+        borderRadius: BistreRadius.chip,
+        border: Border.all(
+          color: theme.reducedEffects
+              ? theme.borderControl
+              : theme.borderHairline,
         ),
       ),
-      child: BistreSpacing.only(s: 10).pad(
+      child: BistreSpacing.xy(10, 8).pad(
         bistreColumn(
           [
             InkText.caption(

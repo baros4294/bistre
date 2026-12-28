@@ -7,7 +7,6 @@ import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_color_picker.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
-import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -19,7 +18,11 @@ import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/schema_settings_sheet.dart';
 import '../shared/settings_helpers.dart'
-    show SettingsControllerListenerMixin, SettingsHubMixin, SettingsTextFields;
+    show
+        SettingsControllerListenerMixin,
+        SettingsExpandableSection,
+        SettingsHubMixin,
+        SettingsTextFields;
 import '../shared/settings_rows.dart';
 import 'appearance_font_picker_row.dart';
 import 'appearance_settings_rows.dart';
@@ -168,41 +171,11 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
-    final subpage = activeSubpage == true;
-    final pageChildren = subpage
-        ? [
-            SettingsSubpageHeader(
-              title: l10n.t(L10nKey.settingsAppearanceCustomizeSurfaces),
-              onBack: closeSubpage,
-              headingFocusNode: subpageHeadingFocus,
-            ),
-            AppearanceThemeCustomizer(controller: ctrl),
-            BistreSettingsSection(
-              children: [buildSyntaxThemeRow(context, ctrl)],
-            ),
-          ]
-        : _buildAppearanceRoot(context, theme, l10n, ctrl);
     return buildHubScrollView(
       context,
       top: textScaleOf(context) >= 1.5 ? 10 : 18,
       bottom: (36.0 * textScaleOf(context)).clamp(48.0, 64.0),
-      children: [
-        RepaintBoundary(
-          child: FolioFadeSlide(
-            key: ValueKey<bool>(subpage),
-            beginOffset: hubTransitionOffset,
-            fade: true,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-            child: bistreColumn(
-              pageChildren,
-              spacing: isPhoneWidth(context) || textScaleOf(context) >= 1.5
-                  ? 14.0
-                  : 20.0,
-              max: true,
-            ),
-          ),
-        ),
-      ],
+      children: _buildAppearanceRoot(context, theme, l10n, ctrl),
     );
   }
 
@@ -379,11 +352,24 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
             ),
           ),
         ),
-        SettingsDrilldownRow(
-          key: const ValueKey<String>('appearance_customize_surfaces_toggle'),
+        SettingsExpandableSection(
+          headerKey: const ValueKey<String>(
+            'appearance_customize_surfaces_toggle',
+          ),
           anchorKey: 'appearance.custom_surfaces',
           label: tr(L10nKey.settingsAppearanceCustomizeSurfaces),
-          onTap: () => openSubpage(true),
+          expanded: activeSubpage == true,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          onToggle: () =>
+              activeSubpage == true ? closeSubpage() : openSubpage(true),
+          child: activeSubpage == true
+              ? bistreColumn([
+                  AppearanceThemeCustomizer(controller: ctrl),
+                  BistreSettingsSection(
+                    children: [buildSyntaxThemeRow(context, ctrl)],
+                  ),
+                ], spacing: 14)
+              : const SizedBox.shrink(),
         ),
       ],
     );

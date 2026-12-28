@@ -322,9 +322,6 @@ class _CitationSourcePreviewContent extends StatelessWidget {
     final indexInk = BistreAccentOption.readableInk(theme.accentBrass, [
       theme.bgElevated,
     ], theme.inkPrimary);
-    final railColor = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
 
     return bistreColumn([
       bistreRow(
@@ -361,12 +358,16 @@ class _CitationSourcePreviewContent extends StatelessWidget {
         const SizedBox(height: 6),
         DecoratedBox(
           decoration: BoxDecoration(
-            border: BorderDirectional(
-              start: BorderSide(color: railColor, width: 1.5),
+            color: theme.recessedSurfaceOn(theme.bgElevated),
+            borderRadius: BistreRadius.chip,
+            border: Border.all(
+              color: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline,
             ),
           ),
           child: Padding(
-            padding: const EdgeInsetsDirectional.only(start: 8),
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 10, 6),
             child: OwnDirection(
               text: excerpt,
               child: InkText.caption(

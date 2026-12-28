@@ -135,7 +135,7 @@ void main() {
         await t.pumpAndSettle();
         expect(
           find.byKey(const ValueKey<String>('assistant_rail_ast_42')),
-          findsOneWidget,
+          findsNothing,
         );
         await mouse.removePointer();
         await t.pump();
@@ -172,7 +172,7 @@ void main() {
         );
         expect(
           find.byKey(const ValueKey<String>('memory_rail_m0')),
-          findsOneWidget,
+          findsNothing,
         );
 
         await t.enterText(

@@ -224,8 +224,8 @@ void main() {
           DiffLineKind.removed,
           surface,
         );
-        expect(added.stripeWidth, 2.0);
-        expect(removed.stripeWidth, 2.0);
+        expect(added.stripeWidth, 1.5);
+        expect(removed.stripeWidth, 1.5);
         expect(
           BistreContrast.contrastRatio(
             added.bg.toARGB32(),
@@ -249,7 +249,7 @@ void main() {
           DiffLineKind.added,
           surface,
         );
-        expect(hcAdded.stripeWidth, 3.0);
+        expect(hcAdded.stripeWidth, 1.5);
       }
 
       await pumpThemed(

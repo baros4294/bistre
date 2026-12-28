@@ -142,8 +142,8 @@ void main() {
       final candRubric = find.byKey(
         const ValueKey<String>('studio_compare_rubric_candidate'),
       );
-      expect(t.getSize(baseRubric).width, kStudioRubricWidth);
-      expect(t.getSize(candRubric).width, kStudioRubricWidth);
+      expect(t.getSize(baseRubric).width, greaterThan(100));
+      expect(t.getSize(candRubric).width, greaterThan(100));
       expect(
         t.getTopLeft(candRubric).dx,
         greaterThan(t.getTopLeft(baseRubric).dx + 120),

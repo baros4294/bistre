@@ -281,16 +281,8 @@ Widget _architecturalCodeSlab(
   return DecoratedBox(
     decoration: BoxDecoration(
       color: theme.codeCardSurface,
-      border: BorderDirectional(
-        start: BorderSide(
-          color: theme.reducedEffects
-              ? theme.borderControl
-              : ruleColor.withValues(alpha: 0.65),
-          width: kStudioRubricWidth,
-        ),
-        top: BorderSide(color: hairline),
-        bottom: BorderSide(color: hairline),
-      ),
+      borderRadius: BistreRadius.chip,
+      border: Border.all(color: hairline),
     ),
     child: BistreActionRow(
       builder: (_, hovered, focused) => bistreColumn([

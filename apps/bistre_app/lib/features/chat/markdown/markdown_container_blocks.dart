@@ -11,8 +11,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'markdown_streaming_body.dart' show MarkdownBlockBuilder;
 
-/// Builds a Markdown blockquote or localized GFM callout block with a
-/// directional 2.5 px start-edge rule and open vertical spacing.
+/// Builds a Markdown blockquote or localized GFM callout block inside a
+/// restrained rounded-rectangle container with a 1px hairline border.
 Widget buildMarkdownBlockQuote(
   BuildContext context,
   BistreThemeData theme,
@@ -49,91 +49,73 @@ Widget buildMarkdownBlockQuote(
     CalloutKind.note || CalloutKind.important => BistreUiIcon.info,
     CalloutKind.unknown || null => null,
   };
-  final calloutWash = isCallout
+  final surfaceFill = isCallout
       ? theme.surfaceWash(
           accent,
-          darkAlpha: 0.09,
-          lightAlpha: 0.05,
+          darkAlpha: 0.08,
+          lightAlpha: 0.045,
           blendOver: theme.bgCanvas,
           highContrastSurface: theme.bgSurface,
         )
-      : null;
+      : (theme.reducedEffects
+            ? theme.bgSurface
+            : BistreHsv.blendOver(
+                theme.bgSurface.withValues(alpha: theme.isDark ? 0.56 : 0.50),
+                theme.bgCanvas,
+              ));
   final calloutInk = isCallout
       ? BistreAccentOption.readableInk(
           accent,
-          <Color>[calloutWash!],
+          <Color>[surfaceFill],
           theme.inkPrimary,
           minRatio: theme.reducedEffects ? 7.0 : 4.5,
         )
       : accent;
-  final railColor = isCallout
-      ? calloutInk
-      : (theme.reducedEffects
-            ? theme.borderControl
-            : theme.accentBrass.withValues(alpha: theme.isDark ? 0.64 : 0.54));
+  final hairline = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
 
-  Widget content = Padding(
-    padding: isCallout
-        ? const EdgeInsetsDirectional.fromSTEB(18, 10, 12, 10)
-        : const EdgeInsetsDirectional.fromSTEB(18, 3, 4, 3),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      spacing: isCallout ? 7 : 8,
-      children: [
-        if (calloutKey != null)
-          bistreRow([
-            if (calloutIcon != null) calloutIcon.glyph(13, calloutInk),
-            Text(
-              l10n?.t(calloutKey) ?? '#${calloutKey.index}',
-              style:
-                  BistreTypography.labelStrong(
-                    calloutInk,
-                    config: theme.typography,
-                    isRtl: Directionality.maybeOf(context) == TextDirection.rtl,
-                  ).copyWith(
-                    letterSpacing:
-                        Directionality.maybeOf(context) == TextDirection.rtl
-                        ? 0.0
-                        : 0.35,
-                  ),
-            ).flexible,
-          ], spacing: 6),
-        for (final child in blocks)
-          if (blockBuilder(context, theme, l10n, child, quoteStyle, gap: gap)
-              case final w?)
-            w,
-      ],
+  return DecoratedBox(
+    decoration: BoxDecoration(
+      color: surfaceFill,
+      borderRadius: BistreRadius.card,
+      border: Border.all(color: hairline),
     ),
-  );
-  if (calloutWash != null) {
-    final hcRule = BorderSide(color: theme.borderControl);
-    content = DecoratedBox(
-      decoration: BoxDecoration(
-        color: calloutWash,
-        border: theme.reducedEffects
-            ? Border(top: hcRule, bottom: hcRule)
-            : null,
+    child: Padding(
+      padding: isCallout
+          ? const EdgeInsetsDirectional.fromSTEB(14, 10, 14, 10)
+          : const EdgeInsetsDirectional.fromSTEB(14, 9, 14, 9),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        spacing: isCallout ? 7 : 8,
+        children: [
+          if (calloutKey != null)
+            bistreRow([
+              if (calloutIcon != null) calloutIcon.glyph(13, calloutInk),
+              Text(
+                l10n?.t(calloutKey) ?? '#${calloutKey.index}',
+                style:
+                    BistreTypography.labelStrong(
+                      calloutInk,
+                      config: theme.typography,
+                      isRtl:
+                          Directionality.maybeOf(context) == TextDirection.rtl,
+                    ).copyWith(
+                      letterSpacing:
+                          Directionality.maybeOf(context) == TextDirection.rtl
+                          ? 0.0
+                          : 0.35,
+                    ),
+              ).flexible,
+            ], spacing: 6),
+          for (final child in blocks)
+            if (blockBuilder(context, theme, l10n, child, quoteStyle, gap: gap)
+                case final w?)
+              w,
+        ],
       ),
-      child: content,
-    );
-  }
-  return Stack(
-    children: [
-      content,
-      PositionedDirectional(
-        start: 0,
-        top: isCallout ? 0 : 2,
-        bottom: isCallout ? 0 : 2,
-        width: 2.5,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: railColor,
-            borderRadius: BorderRadius.circular(1.25),
-          ),
-        ),
-      ),
-    ],
+    ),
   );
 }
 

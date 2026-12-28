@@ -249,7 +249,6 @@ class _BootFailedPageState extends State<BootFailedPage> {
       theme.inkPrimary,
       minRatio: theme.reducedEffects ? 7.0 : 4.5,
     );
-    final railColor = theme.reducedEffects ? theme.borderControl : readableErr;
 
     return ColoredBox(
       color: theme.bgCanvas,
@@ -282,93 +281,79 @@ class _BootFailedPageState extends State<BootFailedPage> {
                               key: const Key('boot_failed_surface'),
                               decoration: BoxDecoration(
                                 color: theme.bgElevated,
+                                borderRadius: BistreRadius.card,
                                 border: Border.all(color: hairline),
                               ),
-                              child: Stack(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  PositionedDirectional(
-                                    start: 0,
-                                    top: 0,
-                                    bottom: 0,
-                                    width: 2,
-                                    child: ColoredBox(
-                                      key: const Key('boot_failed_accent_rail'),
-                                      color: railColor,
+                                  _buildHeaderStrip(
+                                    context,
+                                    theme,
+                                    l10n,
+                                    diagCode,
+                                    readableErr,
+                                    reduced,
+                                  ),
+                                  const FolioDivider(),
+                                  BistreSpacing.steb(
+                                    BistreSpacing.s24,
+                                    20,
+                                    BistreSpacing.s24,
+                                    20,
+                                  ).pad(
+                                    Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Semantics(
+                                          liveRegion: true,
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            spacing: BistreSpacing.s8,
+                                            children: [
+                                              InkText.title(
+                                                l10n.t(L10nKey.bootFailed),
+                                              ),
+                                              if (detail != null)
+                                                InkText.compact(
+                                                  detail,
+                                                  color: theme.inkSecondary,
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(
+                                          height: BistreSpacing.s16,
+                                        ),
+                                        _buildActions(l10n, dataDir),
+                                      ],
                                     ),
                                   ),
-                                  Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      _buildHeaderStrip(
-                                        context,
-                                        theme,
-                                        l10n,
-                                        diagCode,
-                                        readableErr,
-                                        reduced,
-                                      ),
-                                      const FolioDivider(),
-                                      BistreSpacing.steb(
-                                        BistreSpacing.s24,
-                                        20,
-                                        BistreSpacing.s24,
-                                        20,
-                                      ).pad(
-                                        Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Semantics(
-                                              liveRegion: true,
-                                              child: Column(
-                                                mainAxisSize: MainAxisSize.min,
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                spacing: BistreSpacing.s8,
-                                                children: [
-                                                  InkText.title(
-                                                    l10n.t(L10nKey.bootFailed),
-                                                  ),
-                                                  if (detail != null)
-                                                    InkText.compact(
-                                                      detail,
-                                                      color: theme.inkSecondary,
-                                                    ),
-                                                ],
-                                              ),
-                                            ),
-                                            const SizedBox(
-                                              height: BistreSpacing.s16,
-                                            ),
-                                            _buildActions(l10n, dataDir),
-                                          ],
+                                  const FolioDivider(),
+                                  BistreSpacing.steb(
+                                    BistreSpacing.s24,
+                                    12,
+                                    BistreSpacing.s24,
+                                    12,
+                                  ).pad(
+                                    bistreWrap(
+                                      [
+                                        InkText.caption(
+                                          l10n.t(L10nKey.bootSupportHint),
+                                          color: theme.inkSecondary,
                                         ),
-                                      ),
-                                      const FolioDivider(),
-                                      BistreSpacing.steb(
-                                        BistreSpacing.s24,
-                                        12,
-                                        BistreSpacing.s24,
-                                        12,
-                                      ).pad(
-                                        bistreWrap(
-                                          [
-                                            InkText.caption(
-                                              l10n.t(L10nKey.bootSupportHint),
-                                              color: theme.inkSecondary,
-                                            ),
-                                            _buildSupportLink(theme, l10n),
-                                          ],
-                                          spacing: BistreSpacing.s8,
-                                          runSpacing: BistreSpacing.s4,
-                                          alignment: WrapAlignment.spaceBetween,
-                                          center: true,
-                                        ),
-                                      ),
-                                    ],
+                                        _buildSupportLink(theme, l10n),
+                                      ],
+                                      spacing: BistreSpacing.s8,
+                                      runSpacing: BistreSpacing.s4,
+                                      alignment: WrapAlignment.spaceBetween,
+                                      center: true,
+                                    ),
                                   ),
                                 ],
                               ),

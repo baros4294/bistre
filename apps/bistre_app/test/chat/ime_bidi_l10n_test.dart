@@ -464,7 +464,7 @@ void main() {
               .descendant(of: moreRow.first, matching: find.byType(BistreIcon))
               .last,
         );
-        expect(moreChevron.icon, BistreUiIcon.chevronEnd);
+        expect(moreChevron.icon, BistreUiIcon.chevronDown);
 
         await pumpFresh(
           tester,

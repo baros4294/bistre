@@ -50,6 +50,7 @@ class FolioTopBanner extends StatelessWidget {
   Widget _buildAction() => EngravedButton(
     label: actionLabel!,
     primary: actionPrimary,
+    tonal: !actionPrimary,
     compact: true,
     pill: true,
     onPressed: actionEnabled ? onAction : null,
@@ -118,82 +119,62 @@ class FolioTopBanner extends StatelessWidget {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 680),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(BistreRadius.r6),
+                    borderRadius: BorderRadius.circular(BistreRadius.r10),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: stripFill,
-                        borderRadius: BorderRadius.circular(BistreRadius.r6),
+                        borderRadius: BorderRadius.circular(BistreRadius.r10),
                         border: Border.all(color: stripBorder),
                       ),
-                      child: Stack(
-                        children: [
-                          PositionedDirectional(
-                            start: 0,
-                            top: 0,
-                            bottom: 0,
-                            width: 2.5,
-                            child: ColoredBox(
-                              key: const Key('folio_top_banner_rail'),
-                              color: theme.reducedEffects
-                                  ? theme.borderControl
-                                  : readableAccent,
-                            ),
-                          ),
-                          bistreColumn([
-                            BistreSpacing.steb(
-                              12,
-                              isCompact ? 2 : 3,
-                              onDismiss != null ? 6 : 12,
-                              isCompact ? 2 : 3,
-                            ).pad(
-                              bistreRow([
-                                if (livePulse) ...[
-                                  StreamingPulseDot(
-                                    color: readableAccent,
-                                    size: 5,
-                                    reduceMotionOverride: reduceMotionOverride,
-                                  ),
-                                  const SizedBox(width: 5),
-                                ],
-                                BistreIcon(
-                                  icon,
-                                  size: 14,
-                                  color: readableAccent,
-                                ),
-                                const SizedBox(width: 7),
-                                (hasAction
-                                        ? LabelControlLayout(
-                                            gap: isCompact ? 6 : 10,
-                                            stackGap: 4,
-                                            minLabelWidth: isCompact ? 64 : 80,
-                                            scaleMinLabelWidth: false,
-                                            label: msg,
-                                            control: _buildAction(),
-                                          )
-                                        : msg)
-                                    .exp,
-                                if (onDismiss != null) ...[
-                                  const SizedBox(width: 4),
-                                  bistreCloseButton(
-                                    dismissLabel ?? message,
-                                    onDismiss,
-                                    size: 11,
-                                    dimension: 24,
-                                  ),
-                                ],
-                              ], max: true),
-                            ),
-                            if (progress != null)
-                              FolioProgressBar(
-                                progress: progress,
-                                color: accent,
-                                height: 2.0,
-                                borderless: true,
+                      child: bistreColumn([
+                        BistreSpacing.steb(
+                          12,
+                          isCompact ? 2 : 3,
+                          onDismiss != null ? 6 : 12,
+                          isCompact ? 2 : 3,
+                        ).pad(
+                          bistreRow([
+                            if (livePulse) ...[
+                              StreamingPulseDot(
+                                color: readableAccent,
+                                size: 5,
                                 reduceMotionOverride: reduceMotionOverride,
                               ),
-                          ]),
-                        ],
-                      ),
+                              const SizedBox(width: 5),
+                            ],
+                            BistreIcon(icon, size: 14, color: readableAccent),
+                            const SizedBox(width: 7),
+                            (hasAction
+                                    ? LabelControlLayout(
+                                        gap: isCompact ? 6 : 10,
+                                        stackGap: 4,
+                                        minLabelWidth: isCompact ? 64 : 80,
+                                        scaleMinLabelWidth: false,
+                                        label: msg,
+                                        control: _buildAction(),
+                                      )
+                                    : msg)
+                                .exp,
+                            if (onDismiss != null) ...[
+                              const SizedBox(width: 4),
+                              bistreCloseButton(
+                                dismissLabel ?? message,
+                                onDismiss,
+                                size: 11,
+                                dimension: 24,
+                              ),
+                            ],
+                          ], max: true),
+                        ),
+                        if (progress != null)
+                          FolioProgressBar(
+                            progress: progress,
+                            color: accent,
+                            height: 2.0,
+                            borderless: true,
+                            reduceMotionOverride: reduceMotionOverride,
+                          ),
+                      ]),
                     ),
                   ),
                 ),

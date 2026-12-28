@@ -2,7 +2,6 @@ import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/motion/folio_activity_indicators.dart'
     show FolioProgressBar;
-import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
@@ -65,7 +64,7 @@ int _maxNestedBorderedCardDepth(WidgetTester tester, Finder root) {
 
 void main() {
   testWidgets(
-    'Wave 45 desktop onboarding uses SlidingRubricSelectionRail, keyboard arrow traversal, and Escape error clear',
+    'Wave 45 desktop onboarding uses single-column setup card and Escape error clear',
     (tester) async {
       final gw = RecordingStubGateway();
       await withShell(tester, gw: gw, (s) async {
@@ -73,10 +72,11 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.descendant(
-            of: find.byKey(const Key('onboarding_provider_roster')),
-            matching: find.byType(SlidingRubricSelectionRail<String>),
-          ),
+          find.byKey(const Key('onboarding_provider_roster')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('quick_setup_provider_dropdown')),
           findsOneWidget,
         );
 
@@ -89,30 +89,6 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
         expect(tester.widget<QuillInput>(keyField).errorText, isNull);
-
-        // Focus first roster item and step with Down arrow to next provider.
-        final firstRosterInner = find.descendant(
-          of: find.byKey(const ValueKey<String>('onboarding_roster_openai')),
-          matching: find.byType(Row),
-        );
-        Focus.of(tester.element(firstRosterInner.first)).requestFocus();
-        await tester.pump();
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        await tester.pump(const Duration(milliseconds: 32));
-        await tester.pumpAndSettle();
-
-        expect(
-          find.byKey(const Key('onboarding_provider_roster')),
-          findsOneWidget,
-        );
-        expect(
-          tester
-              .widget<SlidingRubricSelectionRail<String>>(
-                find.byType(SlidingRubricSelectionRail<String>),
-              )
-              .selected,
-          isNot('openai'),
-        );
         expect(tester.takeException(), isNull);
       });
     },

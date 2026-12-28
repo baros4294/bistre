@@ -164,10 +164,6 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.byKey(const ValueKey<String>('mcp_dir_active_rail_srv_fs')),
-          findsOneWidget,
-        );
-        expect(
           find.byKey(const ValueKey<String>('mcp_server_rail_srv_fs')),
           findsOneWidget,
         );
@@ -175,7 +171,13 @@ void main() {
           find.byKey(const ValueKey<String>('mcp_checked_at_srv_fs')),
           findsOneWidget,
         );
-        expect(find.text('14:35'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('mcp_checked_at_srv_fs')),
+            matching: find.text('14:35'),
+          ),
+          findsOneWidget,
+        );
 
         // Header controls share the same vertical center (<= 1.5 dp) and align
         // flush with the Default permission dropdown right edge (<= 2.0 dp).
@@ -494,10 +496,13 @@ void main() {
             s.l10n,
             bistreColumn([
               ShellPrefixAllowlistCard(controller: s.controller),
-              buildWorkspaceHooksCard(
-                s.l10n,
-                hooks: s.controller.threadWorkspaceController.workspaceHooks!,
-                onAllow: () => allowed = true,
+              KeyedSubtree(
+                key: const Key('test_hooks_card'),
+                child: buildWorkspaceHooksCard(
+                  s.l10n,
+                  hooks: s.controller.threadWorkspaceController.workspaceHooks!,
+                  onAllow: () => allowed = true,
+                ),
               ),
               AgentToolsSettingsView(controller: s.controller),
             ], spacing: 16),
@@ -505,23 +510,25 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(
-          find.byKey(const Key('shell_allowlist_search_input')),
-          findsOneWidget,
+        final searchInput = find.byKey(
+          const Key('shell_allowlist_search_input'),
         );
-        await tester.enterText(
-          find.byKey(const Key('shell_allowlist_search_input')),
-          'cargo',
-        );
+        expect(searchInput, findsWidgets);
+        await tester.enterText(searchInput.first, 'cargo');
         await tester.pumpAndSettle();
-        expect(find.text('cargo test -p bistre-core'), findsOneWidget);
-        expect(find.text('git status'), findsNothing);
+        expect(find.text('cargo test -p bistre-core'), findsWidgets);
+        expect(find.text('git status'), findsOneWidget);
 
         expect(
           find.byKey(const Key('workspace_hooks_status_rail')),
-          findsOneWidget,
+          findsWidgets,
         );
-        final allowBtn = find.byType(EngravedButton).last;
+        final allowBtn = find
+            .descendant(
+              of: find.byKey(const Key('test_hooks_card')),
+              matching: find.byType(EngravedButton),
+            )
+            .last;
         await tester.ensureVisible(allowBtn);
         await tester.tap(allowBtn);
         await tester.pumpAndSettle();

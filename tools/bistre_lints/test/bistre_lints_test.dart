@@ -917,12 +917,13 @@ int flatWithGuards(bool a, bool b, List<int> items, int mode) {
     expect(good.deepNesting, isEmpty);
   });
 
-  test('bistre_forbid_settings_multi_column flags two-column bands, grids, and side-by-side section rows', () {
+  test('bistre_forbid_settings_multi_column flags two-column bands, master-detail panes, grids, and side-by-side section rows', () {
     final bad = _analyze('''
 Widget buildBad() {
   return Column(children: [
     SettingsTwoColumnBand(start: a(), end: b()),
     SettingsTwoColumnGrid(children: [a(), b()]),
+    SettingsMasterDetailPane(master: a(), detail: b()),
     GridView.count(crossAxisCount: 2, children: [a(), b()]),
     Row(children: [
       Expanded(child: BistreSettingsSection(children: [a()])),
@@ -935,7 +936,7 @@ Widget buildBad() {
   ]);
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/settings/bad.dart');
-    expect(bad.settingsMultiColumn, hasLength(5));
+    expect(bad.settingsMultiColumn, hasLength(6));
 
     final good = _analyze('''
 Widget buildGood() {
@@ -948,5 +949,62 @@ Widget buildGood() {
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/settings/good.dart');
     expect(good.settingsMultiColumn, isEmpty);
+  });
+
+  test('bistre_forbid_ai_slop_chrome flags >1.5dp left/start borders and left-only colorized blockquote stripes while allowing neutral <=1.5dp hairlines and rounded Border.all containers', () {
+    final bad = _analyze('''
+Widget buildBad(dynamic theme, bool hc) {
+  return Column(children: [
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(left: BorderSide(color: c, width: 2.5)),
+      ),
+      child: Text('quote'),
+    ),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(start: BorderSide(color: c, width: hc ? 3 : 2)),
+      ),
+      child: Text('callout'),
+    ),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(left: BorderSide(color: theme.accentBrass)),
+      ),
+      child: Text('left-only accent quote'),
+    ),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(
+          start: BorderSide(color: theme.statusWarn.withValues(alpha: 0.65), width: 1.5),
+        ),
+      ),
+      child: Text('start-only status callout'),
+    ),
+  ]);
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_quote.dart');
+    expect(bad.aiSlopChrome, hasLength(4));
+
+    final good = _analyze('''
+Widget buildGood(dynamic theme) {
+  return Column(children: [
+    DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: theme.borderHairline),
+      ),
+      child: Text('rounded callout'),
+    ),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(start: BorderSide(color: theme.borderHairline, width: 1.5)),
+      ),
+      child: Text('neutral hairline divider'),
+    ),
+  ]);
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/good_quote.dart');
+    expect(good.aiSlopChrome, isEmpty);
   });
 }
