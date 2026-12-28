@@ -21,7 +21,7 @@ import 'memory_ledger_row.dart';
 
 export 'memory_ledger_row.dart' show MemoryLedgerRow, formatMemoryTimestamp;
 
-/// Shared memory add/edit/pin/delete editorial ledger used by Settings > Agent > Memory.
+/// Shared memory add/edit/pin/delete ledger used by Settings > Agent > Memory.
 ///
 /// Scales cleanly to unlimited memory entries with instant [FuzzySearchIndex] filtering,
 /// an unlimited vertical searchable scope/tag/entity [BistreDropdown], directional

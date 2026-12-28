@@ -156,7 +156,7 @@ fn run(dialect: ProviderDialect, frames: &[&str]) -> (StreamState, Vec<String>) 
 /// `OpenRouter` streams the same thought twice (plain `reasoning` and `reasoning_details`): the
 /// details are kept raw, joined by index, in one opaque block, and the thought is shown once.
 #[test]
-fn openrouter_reasoning_details_are_kept_raw_and_shown_once() {
+fn openrouter_reasoning_details_are_kept_raw_and_shown_once() -> Result<(), serde_json::Error> {
     let (st, shown) = run(
         ProviderDialect::CustomOpenAi,
         &[
@@ -174,8 +174,12 @@ fn openrouter_reasoning_details_are_kept_raw_and_shown_once() {
         st.out.reasoning_blocks,
         [ReasoningBlock::OpenRouterDetails {
             details: vec![
-                serde_json::json!({"type":"reasoning.text","index":0,"format":"anthropic-claude-v1","text":"Plan more","signature":"sig"}),
-                serde_json::json!({"type":"reasoning.encrypted","index":1,"id":"tool_1","format":"google-gemini-v1","data":"ENC"}),
+                crate::replay_policy::RawJsonValue::from_raw_str(
+                    r#"{"format":"anthropic-claude-v1","index":0,"signature":"sig","text":"Plan more","type":"reasoning.text"}"#,
+                )?,
+                crate::replay_policy::RawJsonValue::from_raw_str(
+                    r#"{"data":"ENC","format":"google-gemini-v1","id":"tool_1","index":1,"type":"reasoning.encrypted"}"#,
+                )?,
             ],
         }]
     );
@@ -183,6 +187,7 @@ fn openrouter_reasoning_details_are_kept_raw_and_shown_once() {
         st.out.tool_calls.first().map(|c| c.call_id.as_str()),
         Some("tool_1")
     );
+    Ok(())
 }
 
 /// Encrypted reasoning streams a `[REDACTED]` placeholder: it is never shown; a delta with

@@ -43,7 +43,7 @@ Color contextThresholdInk(
   ContextFillLevel.calm => emphasized ? theme.inkSecondary : theme.inkMuted,
 };
 
-/// Compact radial conversation-limit gauge (`docs/UI_DESIGN.md`) that opens an editorial
+/// Compact radial conversation-limit gauge (`docs/UI_DESIGN.md`) that opens a hairline-framed
 /// breakdown inspector of what fills the conversation context window.
 ///
 /// [usage] comes from core (`context_breakdown`): what the next request sends, after any

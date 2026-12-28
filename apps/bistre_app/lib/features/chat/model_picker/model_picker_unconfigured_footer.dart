@@ -57,7 +57,7 @@ Widget _railTile(
   onHoverChanged: onHoverChanged,
   onTap: onTap,
   builder: (_, hovered, focused) => EaseDecoration(
-    decoration: editorialActiveRailDecoration(
+    decoration: activeRailDecoration(
       theme,
       selected: selected,
       hovered: hovered,
@@ -143,7 +143,7 @@ Widget buildModelPickerUnconfiguredFooter(
   ]);
 }
 
-/// Editorial section header (`Favorites`, `Recent`, provider groups, `All models`) inside [ModelPickerPopover].
+/// Section header (`Favorites`, `Recent`, provider groups, `All models`) inside [ModelPickerPopover].
 Widget buildModelPickerSectionHeader(
   BistreThemeData theme,
   String title, {

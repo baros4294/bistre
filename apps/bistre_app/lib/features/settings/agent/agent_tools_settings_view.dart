@@ -18,8 +18,8 @@ import '../../../platform/power_guard_host.dart';
 import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/schema_settings_sheet.dart';
-import '../shared/settings_editorial_surface.dart';
 import '../shared/settings_helpers.dart';
+import '../shared/settings_layout_surface.dart';
 import '../shared/settings_ledger_widgets.dart'
     show SettingsRubricRow, resolvePermissionPolicyRailColor;
 import '../shared/settings_rows.dart';

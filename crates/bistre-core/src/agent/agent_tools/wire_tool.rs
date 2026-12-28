@@ -119,6 +119,16 @@ impl WireFunctionDef {
     }
 }
 
+impl Serialize for WireFunctionDef {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(3))?;
+        map.serialize_entry("description", &*self.description)?;
+        map.serialize_entry("name", &*self.name)?;
+        map.serialize_entry("parameters", &self.parameters)?;
+        map.end()
+    }
+}
+
 /// Closed, dialect-typed outbound wire tool entry.
 ///
 /// Field serialization order is lexicographical so every variant serializes byte-for-byte
@@ -142,15 +152,10 @@ pub enum WireTool {
 }
 
 impl WireTool {
-    /// Formats a function tool for `dialect`, returning `None` for `ProviderDialect::Unknown`.
+    /// Formats a pre-built [`WireFunctionDef`] for `dialect`, returning `None` for
+    /// `ProviderDialect::Unknown`.
     #[must_use]
-    pub fn for_dialect(
-        dialect: ProviderDialect,
-        name: impl Into<Arc<str>>,
-        description: impl Into<Arc<str>>,
-        parameters: WireSchema,
-    ) -> Option<Self> {
-        let def = WireFunctionDef::new(name, description, parameters);
+    pub fn from_def(dialect: ProviderDialect, def: WireFunctionDef) -> Option<Self> {
         match dialect {
             ProviderDialect::OpenAi | ProviderDialect::GoogleGemini => {
                 Some(Self::OpenAiFunction(def))
@@ -162,6 +167,17 @@ impl WireTool {
             ProviderDialect::CustomOpenAi => Some(Self::CustomOpenAiFunction(def)),
             ProviderDialect::Unknown => None,
         }
+    }
+
+    /// Formats a function tool for `dialect`, returning `None` for `ProviderDialect::Unknown`.
+    #[must_use]
+    pub fn for_dialect(
+        dialect: ProviderDialect,
+        name: impl Into<Arc<str>>,
+        description: impl Into<Arc<str>>,
+        parameters: WireSchema,
+    ) -> Option<Self> {
+        Self::from_def(dialect, WireFunctionDef::new(name, description, parameters))
     }
 
     #[must_use]
@@ -185,16 +201,22 @@ impl WireTool {
         }
     }
 
+    /// Wraps a pre-built [`WireFunctionDef`] as an Anthropic deferred MCP tool (`defer_loading: true`).
+    #[must_use]
+    pub const fn anthropic_deferred_def(def: WireFunctionDef) -> Self {
+        Self::AnthropicFunction {
+            def,
+            defer_loading: true,
+        }
+    }
+
     #[must_use]
     pub fn anthropic_deferred(
         name: impl Into<Arc<str>>,
         description: impl Into<Arc<str>>,
         parameters: WireSchema,
     ) -> Self {
-        Self::AnthropicFunction {
-            def: WireFunctionDef::new(name, description, parameters),
-            defer_loading: true,
-        }
+        Self::anthropic_deferred_def(WireFunctionDef::new(name, description, parameters))
     }
 
     #[must_use]
@@ -253,20 +275,8 @@ impl WireTool {
     pub fn to_values(tools: &[Self]) -> Vec<Value> {
         tools
             .iter()
-            .filter_map(|tool| crate::ok_opt(serde_json::to_value(tool)))
+            .filter_map(|tool| crate::ok_opt(bistre_protocol::to_json_value(tool)))
             .collect()
-    }
-}
-
-struct CustomFunctionInner<'a>(&'a WireFunctionDef);
-
-impl Serialize for CustomFunctionInner<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(3))?;
-        map.serialize_entry("description", &*self.0.description)?;
-        map.serialize_entry("name", &*self.0.name)?;
-        map.serialize_entry("parameters", &self.0.parameters)?;
-        map.end()
     }
 }
 
@@ -300,7 +310,7 @@ impl Serialize for WireTool {
             }
             Self::CustomOpenAiFunction(def) => {
                 let mut map = serializer.serialize_map(Some(2))?;
-                map.serialize_entry("function", &CustomFunctionInner(def))?;
+                map.serialize_entry("function", def)?;
                 map.serialize_entry("type", "function")?;
                 map.end()
             }
@@ -383,6 +393,12 @@ mod tests {
 
         let typed_slice: Vec<WireTool> = cases.iter().map(|(t, _)| t.clone()).collect();
         let value_slice: Vec<Value> = cases.iter().map(|(_, v)| v.clone()).collect();
+        let converted = WireTool::to_values(&typed_slice);
+        assert_eq!(converted, value_slice);
+        assert_eq!(
+            serde_json::to_string(&converted)?,
+            serde_json::to_string(&value_slice)?
+        );
         assert_eq!(
             crate::engine::run_machine::hash_tools_wire(Some(&typed_slice)),
             digest_canonical_json_slice(&value_slice)
@@ -397,6 +413,125 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&default_schema)?,
             serde_json::to_string(&legacy)?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn wire_function_def_canonical_json_and_blake3_match_value_bytes()
+    -> Result<(), serde_json::Error> {
+        let params_val = json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string" },
+                "limit": { "type": "integer" }
+            },
+            "required": ["path"]
+        });
+        let defs = vec![
+            WireFunctionDef::new("read", "Read a file", WireSchema::from_value(&params_val)),
+            WireFunctionDef::new("noop", "No arguments", WireSchema::default_object()),
+        ];
+        let legacy_values = vec![
+            json!({
+                "name": "read",
+                "description": "Read a file",
+                "parameters": params_val
+            }),
+            json!({
+                "name": "noop",
+                "description": "No arguments",
+                "parameters": { "type": "object", "properties": {} }
+            }),
+        ];
+        let encoded_defs = serde_json::to_string(&defs)?;
+        let encoded_values = serde_json::to_string(&legacy_values)?;
+        assert_eq!(encoded_defs, encoded_values);
+        assert!(
+            encoded_defs
+                .starts_with(r#"[{"description":"Read a file","name":"read","parameters":"#)
+        );
+        assert_eq!(
+            bistre_protocol::replay::digest_canonical_json_bytes(encoded_defs.as_bytes()),
+            digest_canonical_json_slice(&legacy_values)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn catalog_wire_tools_match_legacy_value_output_across_all_dialects()
+    -> Result<(), serde_json::Error> {
+        let params_val = json!({
+            "type": "object",
+            "properties": { "query": { "type": "string" } },
+            "required": ["query"]
+        });
+        let schema = WireSchema::from_value(&params_val);
+        let mut catalog = crate::agent_tools::ActiveToolCatalog {
+            canonical_schemas: vec![
+                WireFunctionDef::new("mcp_call", "Call MCP tool", WireSchema::default_object()),
+                WireFunctionDef::new(
+                    "mcp_schema",
+                    "Inspect MCP schema",
+                    WireSchema::default_object(),
+                ),
+                WireFunctionDef::new(
+                    "mcp_search",
+                    "Search MCP tools",
+                    WireSchema::default_object(),
+                ),
+                WireFunctionDef::new("read", "Read a file", schema.clone()),
+            ],
+            ..crate::agent_tools::ActiveToolCatalog::default()
+        };
+        catalog.deferred_mcp_schemas.insert(
+            "mcp__db__query".to_owned(),
+            WireFunctionDef::new("mcp__db__query", "Run SQL", schema),
+        );
+        // Compile-time proof that ActiveToolCatalog stores WireFunctionDef, not serde_json::Value.
+        let canonical_defs: &[WireFunctionDef] = &catalog.canonical_schemas;
+        let deferred_defs: &std::collections::HashMap<String, WireFunctionDef> =
+            &catalog.deferred_mcp_schemas;
+        assert_eq!(canonical_defs.len(), 4);
+        assert_eq!(deferred_defs.len(), 1);
+
+        let openai_expected = vec![
+            json!({"type": "function", "name": "mcp_call", "description": "Call MCP tool", "parameters": {"type": "object", "properties": {}}}),
+            json!({"type": "function", "name": "mcp_schema", "description": "Inspect MCP schema", "parameters": {"type": "object", "properties": {}}}),
+            json!({"type": "function", "name": "mcp_search", "description": "Search MCP tools", "parameters": {"type": "object", "properties": {}}}),
+            json!({"type": "function", "name": "read", "description": "Read a file", "parameters": params_val}),
+        ];
+        let anthropic_expected = vec![
+            json!({"name": "read", "description": "Read a file", "input_schema": params_val}),
+            json!({"type": ANTHROPIC_TOOL_SEARCH_BM25, "name": "tool_search"}),
+            json!({"name": "mcp__db__query", "description": "Run SQL", "input_schema": params_val, "defer_loading": true}),
+        ];
+        let custom_expected = vec![
+            json!({"type": "function", "function": {"name": "mcp_call", "description": "Call MCP tool", "parameters": {"type": "object", "properties": {}}}}),
+            json!({"type": "function", "function": {"name": "mcp_schema", "description": "Inspect MCP schema", "parameters": {"type": "object", "properties": {}}}}),
+            json!({"type": "function", "function": {"name": "mcp_search", "description": "Search MCP tools", "parameters": {"type": "object", "properties": {}}}}),
+            json!({"type": "function", "function": {"name": "read", "description": "Read a file", "parameters": params_val}}),
+        ];
+
+        assert_eq!(
+            serde_json::to_string(&catalog.wire_tools_for_dialect(ProviderDialect::OpenAi))?,
+            serde_json::to_string(&openai_expected)?
+        );
+        assert_eq!(
+            serde_json::to_string(&catalog.wire_tools_for_dialect(ProviderDialect::GoogleGemini))?,
+            serde_json::to_string(&openai_expected)?
+        );
+        assert_eq!(
+            serde_json::to_string(&catalog.wire_tools_for_dialect(ProviderDialect::Anthropic))?,
+            serde_json::to_string(&anthropic_expected)?
+        );
+        assert_eq!(
+            serde_json::to_string(&catalog.wire_tools_for_dialect(ProviderDialect::CustomOpenAi))?,
+            serde_json::to_string(&custom_expected)?
+        );
+        assert_eq!(
+            catalog.wire_tools_for_dialect(ProviderDialect::Unknown),
+            [] as [WireTool; 0]
         );
         Ok(())
     }

@@ -3,16 +3,18 @@
 //! messages (`history_search`) and open any saved message of the branch in full
 //! (`history_open`), so nothing a summary left out is lost (Spec 04, ADR-0005).
 
+use std::sync::LazyLock;
+
 use bistre_protocol::{
     BistreError, BistreResult, DagBranchRelation, DiagnosticKey, HybridSourceKind, NodeRecord,
     NodeRole, TrustPreset, classify_tool_outcome, scan_lexical_relevance, score_hybrid_candidate,
 };
 use bistre_storage::{HybridSearchQuery, StorageHandle};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::{
-    agent_tools::{ActiveToolCatalog, ToolPermission},
+    agent_tools::{ActiveToolCatalog, ToolPermission, WireFunctionDef},
     tools::ToolExecutionOutput,
 };
 
@@ -59,7 +61,7 @@ pub(crate) fn offer(catalog: &mut ActiveToolCatalog, history: &[NodeRecord]) {
             || catalog
                 .canonical_schemas
                 .iter()
-                .any(|s| s.get("name").and_then(Value::as_str) == Some(name))
+                .any(|s| s.name.as_ref() == name)
         {
             continue;
         }
@@ -67,24 +69,34 @@ pub(crate) fn offer(catalog: &mut ActiveToolCatalog, history: &[NodeRecord]) {
     }
 }
 
-fn search_schema() -> Value {
+static HISTORY_SEARCH_SCHEMA: LazyLock<WireFunctionDef> = LazyLock::new(|| {
     let desc = format!(
         "Search earlier messages of this chat and scoped saved memory notes via unified hybrid ranking. Defaults strictly to this chat and its scoped memory; set cross_thread=true to recall non-private chats in the same workspace, or include_memories=false to exclude memory notes. Returns up to {MAX_MATCHES} ranked matches with message ids for {OPEN}."
     );
-    let params = crate::tools::parse_schema(
+    crate::tools::parse_tool_def(
+        SEARCH,
+        &desc,
         r#"{"type":"object","properties":{"query":{"type":"string","description":"Words to find."},"cross_thread":{"type":"boolean","description":"Optional explicit opt-in to search other non-private chats in the same workspace (default false)."},"include_memories":{"type":"boolean","description":"Include scoped persistent memory notes in hybrid results (default true)."}},"required":["query"]}"#,
-    );
-    json!({ "name": SEARCH, "description": desc, "parameters": params })
-}
+    )
+});
 
-fn open_schema() -> Value {
+static HISTORY_OPEN_SCHEMA: LazyLock<WireFunctionDef> = LazyLock::new(|| {
     let desc = format!(
         "Open one saved message of this chat in full by its id (from {SEARCH}). Long messages come in parts of {MAX_OPEN_CHARS} characters; pass the offset the last part names to read on."
     );
-    let params = crate::tools::parse_schema(
+    crate::tools::parse_tool_def(
+        OPEN,
+        &desc,
         r#"{"type":"object","properties":{"id":{"type":"string"},"offset":{"type":"integer","minimum":0}},"required":["id"]}"#,
-    );
-    json!({ "name": OPEN, "description": desc, "parameters": params })
+    )
+});
+
+fn search_schema() -> WireFunctionDef {
+    HISTORY_SEARCH_SCHEMA.clone()
+}
+
+fn open_schema() -> WireFunctionDef {
+    HISTORY_OPEN_SCHEMA.clone()
 }
 
 /// Runs `history_search` or `history_open` on the chat's active branch.
@@ -534,10 +546,8 @@ fn search(
         return Err(crate::tool_spill::err_invalid("empty_query"));
     }
     let condensed = crate::compaction::from_pin(branch, pin);
-    let project_id = crate::agent_context::resolve_thread_project(storage, thread_id);
     let mut hq = HybridSearchQuery::new(query.trim(), thread_id);
     hq.workspace_id = Some(workspace_id);
-    hq.project_id = project_id.as_deref();
     hq.allow_cross_thread = allow_cross_thread;
     hq.include_memories = include_memories;
     hq.limit = u32::try_from(MAX_MATCHES * 4).unwrap_or(80);

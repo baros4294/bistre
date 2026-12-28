@@ -14,9 +14,9 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/schema_settings_sheet.dart';
-import '../shared/settings_editorial_surface.dart';
 import '../shared/settings_helpers.dart'
     show SettingsControllerListenerMixin, SettingsHubMixin;
+import '../shared/settings_layout_surface.dart';
 import '../shared/settings_rows.dart';
 
 /// Settings > General: Profile, Language, Shortcuts drill-down, Chat behavior,

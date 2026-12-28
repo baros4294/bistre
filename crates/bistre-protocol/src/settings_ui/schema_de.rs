@@ -11,8 +11,11 @@ use super::schema::{CustomThemeOverrides, SettingValue, UiPrefsRecord};
 
 impl Serialize for UiPrefsRecord {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let sidebar_tab = self.sidebar_tab.as_deref().filter(|s| !s.is_empty());
         let custom_theme = self.custom_theme.as_ref().filter(|ct| !ct.is_default());
-        let extra_len = self.extra.len() + usize::from(custom_theme.is_some());
+        let extra_len = self.extra.len()
+            + usize::from(sidebar_tab.is_some())
+            + usize::from(custom_theme.is_some());
         let mut map = serializer.serialize_map(Some(23 + extra_len))?;
         map.serialize_entry("chatDensity", &self.chat_density)?;
         map.serialize_entry("messageNavVisibility", &self.message_nav_visibility)?;
@@ -46,6 +49,9 @@ impl Serialize for UiPrefsRecord {
         )?;
         map.serialize_entry("newChatAfterDelete", &self.new_chat_after_delete)?;
         map.serialize_entry("followWhileStreaming", &self.follow_while_streaming)?;
+        if let Some(tab) = sidebar_tab {
+            map.serialize_entry("sidebarTab", tab)?;
+        }
         if let Some(ct) = custom_theme {
             map.serialize_entry("customTheme", ct)?;
         }
@@ -190,6 +196,10 @@ impl<'de> de::Deserialize<'de> for UiPrefsRecord {
                         }
                         "newChatAfterDelete" => out.new_chat_after_delete = map.next_value()?,
                         "followWhileStreaming" => out.follow_while_streaming = map.next_value()?,
+                        "sidebarTab" => {
+                            let tab: Option<String> = map.next_value()?;
+                            out.sidebar_tab = tab.filter(|s| !s.is_empty());
+                        }
                         "customTheme" => {
                             let ct: Option<CustomThemeOverrides> = map.next_value()?;
                             out.custom_theme = ct.filter(|c| !c.is_default());

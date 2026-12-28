@@ -6,9 +6,7 @@ use std::path::Path;
 use bistre_protocol::{GenerationParams, NodeRecord, ProviderDialect, ReasoningEffort};
 use serde::Serialize;
 
-use super::{
-    MilliNumber, chain_skip, encode_typed_body, has_cap, needs_dom_finalization, service_tier_wire,
-};
+use super::{MilliNumber, chain_skip, encode_typed_body, has_cap, service_tier_wire};
 use crate::agent_tools::WireTool;
 use crate::capability_cache::CachedCapability;
 use crate::context::parsed_history::WireHistoryPrep;
@@ -242,7 +240,7 @@ pub(crate) fn gemini_interactions_body<S: std::hash::BuildHasher>(
             .then(|| options.media_pick.image_wire_fields(PickWire::GeminiImage))
             .flatten(),
     };
-    encode_typed_body(&body, needs_dom_finalization(options))
+    encode_typed_body(&body)
 }
 
 #[derive(Serialize)]
@@ -399,5 +397,5 @@ pub(crate) fn gemini_generate_content_body<S: std::hash::BuildHasher>(
             .flatten(),
         generation_config: has_gen_cfg.then_some(gen_cfg),
     };
-    encode_typed_body(&body, needs_dom_finalization(options))
+    encode_typed_body(&body)
 }

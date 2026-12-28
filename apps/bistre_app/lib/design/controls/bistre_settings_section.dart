@@ -10,7 +10,7 @@ import 'bistre_settings_anchor.dart';
 
 export 'bistre_settings_anchor.dart';
 
-/// Maximum editorial column width for desktop Settings content pages.
+/// Maximum reading column width for desktop Settings content pages.
 const double kSettingsContentMaxWidth = 780.0;
 
 /// Responsive horizontal page padding for settings views: `16 dp` on phones (`< 720 dp`) so
@@ -79,7 +79,7 @@ Widget _buildSectionHeading(
   ], spacing: 2),
 );
 
-/// Spacious vertical editorial settings section bounded by crisp hairline dividers.
+/// Vertical settings section bounded by 1 px hairline dividers.
 class BistreSettingsSection extends StatelessWidget {
   const BistreSettingsSection({
     super.key,

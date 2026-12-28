@@ -61,7 +61,7 @@ _PromptPayloadSummary _analyzeRequestBody(String raw) {
   }
 }
 
-/// Editorial Prompt Inspector for `RunsDockPanel`: structured request telemetry,
+/// Prompt Inspector for `RunsDockPanel`: structured request telemetry,
 /// collapsible headers disclosure, and flat architectural JSON body slab.
 class StudioPromptInspector extends StatefulWidget {
   const StudioPromptInspector({

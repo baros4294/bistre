@@ -15,7 +15,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import 'settings_editorial_surface.dart';
+import 'settings_layout_surface.dart';
 import 'settings_rows.dart' show SettingsDrilldownRow, SettingsSubpageHeader;
 
 export 'settings_master_detail.dart'
@@ -471,7 +471,7 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
         : 20.0;
     final pageChildren = page == null
         ? [
-            SettingsEditorialGrid(
+            SettingsTwoColumnGrid(
               title: l10n.t(hubTitle),
               children: [
                 for (final (k, icon, label, hint, target) in items)

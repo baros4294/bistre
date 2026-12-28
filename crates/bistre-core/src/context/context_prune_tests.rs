@@ -15,7 +15,7 @@ fn context_prune_is_absent_below_threshold_and_offered_at_30_percent() {
         Some(100_000),
         false
     ));
-    assert_eq!(cat.canonical_schemas, [] as [Value; 0]);
+    assert_eq!(cat.canonical_schemas, [] as [crate::WireFunctionDef; 0]);
 
     assert!(offer(
         &mut cat,
@@ -26,35 +26,29 @@ fn context_prune_is_absent_below_threshold_and_offered_at_30_percent() {
     ));
     assert_eq!(cat.canonical_schemas.len(), 1);
     assert_eq!(
-        cat.canonical_schemas
-            .first()
-            .and_then(|s| s.get("name"))
-            .and_then(Value::as_str),
+        cat.canonical_schemas.first().map(|s| s.name.as_ref()),
         Some(CONTEXT_PRUNE)
     );
 }
 
 #[test]
-fn schema_is_cached_and_matches_expected_tool_definition() {
+fn schema_is_cached_and_matches_expected_tool_definition() -> Result<(), serde_json::Error> {
     let first = schema();
     let second = schema();
     assert_eq!(first, second);
+    assert_eq!(first.name.as_ref(), CONTEXT_PRUNE);
+    let params: Value = serde_json::from_str(first.parameters.as_str())?;
     assert_eq!(
-        first.get("name").and_then(Value::as_str),
-        Some(CONTEXT_PRUNE)
-    );
-    assert_eq!(
-        first
-            .pointer("/parameters/properties/action/enum/0")
+        params
+            .pointer("/properties/action/enum/0")
             .and_then(Value::as_str),
         Some("mask")
     );
     assert_eq!(
-        first
-            .pointer("/parameters/required/0")
-            .and_then(Value::as_str),
+        params.pointer("/required/0").and_then(Value::as_str),
         Some("action")
     );
+    Ok(())
 }
 
 fn seed_tool_mask_thread(

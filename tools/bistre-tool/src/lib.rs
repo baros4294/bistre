@@ -22,6 +22,7 @@ pub mod release_prepare;
 pub mod settings_checks;
 pub mod size_check;
 pub mod slop_checks;
+mod slop_parrot;
 pub mod text_checks;
 pub mod verify_apk;
 pub mod version;
@@ -270,25 +271,33 @@ pub fn lint_repo_files(repo_root: &Path, rel_paths: &[String]) -> Result<Vec<Fin
     Ok(lint_source_map(&sources))
 }
 
-/// Determines which files are genuine `#[cfg(test)]` external modules by walking `syn::Item::Mod`.
+/// Determines which files are genuine `#[cfg(test)]` external modules by walking `syn::Item::Mod`,
+/// propagating `#[cfg(test)]` transitively to child `mod` declarations inside test-only files.
 pub(crate) fn compute_test_modules(parsed: &BTreeMap<String, syn::File>) -> BTreeSet<String> {
-    let mut cfg_test_targets: BTreeSet<String> = BTreeSet::new();
-    let mut non_test_targets: BTreeSet<String> = BTreeSet::new();
-
-    for (parent_rel, ast) in parsed {
-        collect_external_mod_decls(
-            parent_rel,
-            &ast.items,
-            false,
-            &mut cfg_test_targets,
-            &mut non_test_targets,
-        );
+    let mut known_test_files: BTreeSet<String> = BTreeSet::new();
+    loop {
+        let mut cfg_test_targets: BTreeSet<String> = BTreeSet::new();
+        let mut non_test_targets: BTreeSet<String> = BTreeSet::new();
+        for (parent_rel, ast) in parsed {
+            let parent_is_test =
+                is_integration_test_path(parent_rel) || known_test_files.contains(parent_rel);
+            collect_external_mod_decls(
+                parent_rel,
+                &ast.items,
+                parent_is_test,
+                &mut cfg_test_targets,
+                &mut non_test_targets,
+            );
+        }
+        let next: BTreeSet<String> = cfg_test_targets
+            .difference(&non_test_targets)
+            .cloned()
+            .collect();
+        if next == known_test_files {
+            return known_test_files;
+        }
+        known_test_files = next;
     }
-
-    cfg_test_targets
-        .difference(&non_test_targets)
-        .cloned()
-        .collect()
 }
 
 fn collect_external_mod_decls(

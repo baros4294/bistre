@@ -296,7 +296,7 @@ class _FindChevronPainter extends CustomPainter {
       oldDelegate.direction != direction || oldDelegate.color != color;
 }
 
-/// Crisp pixel-aligned editorial dismiss `x` matching the `1.5` optical stroke weight.
+/// Pixel-aligned dismiss `x` matching the `1.5` optical stroke weight.
 class SearchCloseGlyph extends StatelessWidget {
   const SearchCloseGlyph({super.key, required this.color, this.size = 14});
 

@@ -1,14 +1,11 @@
 //! Canonical JSON normalization and BLAKE3 content addressing for [`ReplayBundle`].
 
-use serde::Serialize;
 use serde_json::Value;
 
 use crate::{BistreError, BistreResult, DiagnosticKey, NodeRole, ProviderDialect};
 
-use super::{
-    REPLAY_BUNDLE_SCHEMA_VERSION, RecordedProviderExchange, RecordedToolExecution, ReplayBundle,
-    ReplayLineage, RequestFingerprint,
-};
+use super::canonical_ser::write_canonical_json_value;
+use super::{REPLAY_BUNDLE_SCHEMA_VERSION, ReplayBundle, RequestFingerprint};
 
 /// Domain separation tag for sealing a [`ReplayBundle`].
 pub const REPLAY_BUNDLE_DOMAIN_TAG: &[u8] = b"bistre.replay.bundle.v1\0";
@@ -186,31 +183,26 @@ pub fn compute_request_fingerprint(
     }
 }
 
-#[derive(Serialize)]
-struct BundleHashEnvelope<'a> {
-    schema_version: u32,
-    bundle_id: &'a str,
-    lineage: &'a ReplayLineage,
-    exchanges: &'a [RecordedProviderExchange],
-    tool_executions: &'a [RecordedToolExecution],
-}
-
 /// Computes the canonical 64-character lowercase hex BLAKE3 digest for a [`ReplayBundle`].
 pub fn compute_bundle_content_hash(bundle: &ReplayBundle) -> BistreResult<String> {
-    let envelope = BundleHashEnvelope {
-        schema_version: bundle.schema_version,
-        bundle_id: &bundle.bundle_id,
-        lineage: &bundle.lineage,
-        exchanges: &bundle.exchanges,
-        tool_executions: &bundle.tool_executions,
-    };
-    let raw_val = crate::to_json_value(&envelope).map_err(|_| {
-        BistreError::with_detail(DiagnosticKey::InternalError, "replay_bundle_canonical")
-    })?;
-    let canonical = canonicalize_json_value(&raw_val);
+    let map_err =
+        |_| BistreError::with_detail(DiagnosticKey::InternalError, "replay_bundle_canonical");
+    let mut canonical = Vec::with_capacity(512);
+    canonical.extend_from_slice(br#"{"bundle_id":"#);
+    write_canonical_json_value(&bundle.bundle_id, &mut canonical).map_err(map_err)?;
+    canonical.extend_from_slice(br#","exchanges":"#);
+    write_canonical_json_value(&bundle.exchanges, &mut canonical).map_err(map_err)?;
+    canonical.extend_from_slice(br#","lineage":"#);
+    write_canonical_json_value(&bundle.lineage, &mut canonical).map_err(map_err)?;
+    canonical.extend_from_slice(br#","schema_version":"#);
+    write_canonical_json_value(&bundle.schema_version, &mut canonical).map_err(map_err)?;
+    canonical.extend_from_slice(br#","tool_executions":"#);
+    write_canonical_json_value(&bundle.tool_executions, &mut canonical).map_err(map_err)?;
+    canonical.push(b'}');
+
     let mut hasher = blake3::Hasher::new();
     hasher.update(REPLAY_BUNDLE_DOMAIN_TAG);
-    hash_len_prefixed(&mut hasher, canonical.as_bytes());
+    hash_len_prefixed(&mut hasher, &canonical);
     Ok(hasher.finalize().to_hex().to_string())
 }
 

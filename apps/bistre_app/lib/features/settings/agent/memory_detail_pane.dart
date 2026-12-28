@@ -15,7 +15,7 @@ import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'memory_ledger_facets.dart';
 
-/// Editorial master-detail inspector pane for wide desktop memory ledgers.
+/// Master-detail inspector pane for wide desktop memory ledgers.
 ///
 /// Renders the selected [EngineMemoryEntry] with a flush `2.5 px` directional
 /// start-edge rubric rail, GPU-composited [FolioSwitchTransition] (`0 ms` snap
@@ -213,7 +213,7 @@ class MemoryDetailPane extends StatelessWidget {
   }
 }
 
-/// Editorial modal dialog for creating a new saved memory entry.
+/// Modal dialog for creating a new saved memory entry.
 class AddMemoryDialog extends StatefulWidget {
   const AddMemoryDialog({
     super.key,

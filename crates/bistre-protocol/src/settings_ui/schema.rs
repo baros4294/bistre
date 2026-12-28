@@ -329,6 +329,8 @@ pub struct UiPrefsRecord {
     pub new_chat_on_assistant_switch: bool,
     pub new_chat_after_delete: bool,
     pub follow_while_streaming: bool,
+    /// Selected sidebar tab (`sidebarTab`), omitted on the wire when absent or empty.
+    pub sidebar_tab: Option<String>,
     /// Typed custom theme color overrides (`customTheme`), omitted on the wire when default.
     pub custom_theme: Option<CustomThemeOverrides>,
     /// Preserves unknown/auxiliary UI keys (`quickEntryShortcut`, etc.) losslessly.
@@ -368,6 +370,7 @@ impl Default for UiPrefsRecord {
             new_chat_on_assistant_switch: false,
             new_chat_after_delete: false,
             follow_while_streaming: true,
+            sidebar_tab: None,
             custom_theme: None,
             extra: BTreeMap::new(),
         }

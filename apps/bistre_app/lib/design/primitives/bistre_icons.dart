@@ -94,7 +94,7 @@ enum BistreUiIcon {
       BistreIcon(this, size: size, color: color);
 }
 
-/// Renders one of Bistre's bespoke `.vec` UI icons tinted cleanly to the active ink color.
+/// Renders one of Bistre's pre-compiled `.vec` UI icons tinted to the active ink color.
 class BistreIcon extends StatelessWidget {
   const BistreIcon(
     this.icon, {

@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-/// Semantic audio cues for Bistre's calm editorial notification palette.
+/// Semantic audio cues for Bistre's notification palette.
 enum NotificationCue {
   /// Warm rising open-fifth felt chime (G4 -> D5) for completed replies and preview.
   complete,
@@ -48,7 +48,7 @@ final class _CueSpec {
   final List<_CueVoice> voices;
 }
 
-/// Synthesizes Bistre's warm editorial notification cues as 16-bit mono PCM WAV.
+/// Synthesizes Bistre's notification cues as 16-bit mono PCM WAV.
 ///
 /// Every cue uses soft harmonic synthesis with raised-cosine attack and release
 /// envelopes, windowed DC-offset removal, and conservative headroom so playback

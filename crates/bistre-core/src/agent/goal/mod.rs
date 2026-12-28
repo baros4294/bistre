@@ -13,7 +13,7 @@ use serde_json::Value;
 use tokio::sync::broadcast;
 
 use crate::{
-    agent_tools::{ActiveToolCatalog, ToolPermission},
+    agent_tools::{ActiveToolCatalog, ToolPermission, WireFunctionDef},
     events::emit,
     tools::ToolExecutionOutput,
     turn_context::utc_now_unix_ms,
@@ -60,9 +60,11 @@ const fn default_max_checks() -> u32 {
 /// The user turn a work check sends for an explicit open goal.
 pub(crate) const GOAL_CHECK_PROMPT: &str = "The goal is still open. Compare the work against the goal using concrete evidence. Continue any unfinished or unchecked part; once every part is verified, stop polishing and call `goal_complete`.";
 
-static GOAL_COMPLETE_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    crate::tools::parse_schema(
-        r#"{"name":"goal_complete","description":"Mark the chat's goal complete. Call it only when every part is done and checked.","parameters":{"type":"object","properties":{"summary":{"type":"string","description":"What was done."},"verification":{"type":"string","description":"How each part was checked."}},"required":["summary","verification"]}}"#,
+static GOAL_COMPLETE_SCHEMA: LazyLock<WireFunctionDef> = LazyLock::new(|| {
+    crate::tools::parse_tool_def(
+        "goal_complete",
+        "Mark the chat's goal complete. Call it only when every part is done and checked.",
+        r#"{"type":"object","properties":{"summary":{"type":"string","description":"What was done."},"verification":{"type":"string","description":"How each part was checked."}},"required":["summary","verification"]}"#,
     )
 });
 
@@ -274,7 +276,7 @@ pub fn reconcile_live_persistent_mode(
     false
 }
 
-fn schema() -> Value {
+fn schema() -> WireFunctionDef {
     GOAL_COMPLETE_SCHEMA.clone()
 }
 
@@ -292,7 +294,7 @@ pub fn offer(
         || catalog
             .canonical_schemas
             .iter()
-            .any(|s| s.get("name").and_then(Value::as_str) == Some(GOAL_COMPLETE))
+            .any(|s| s.name.as_ref() == GOAL_COMPLETE)
     {
         return;
     }
@@ -340,25 +342,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn goal_complete_schema_is_cached_and_well_formed() {
+    fn goal_complete_schema_is_cached_and_well_formed() -> Result<(), serde_json::Error> {
         let first = schema();
         let second = schema();
         assert_eq!(first, second);
+        assert_eq!(first.name.as_ref(), GOAL_COMPLETE);
+        let params: Value = serde_json::from_str(first.parameters.as_str())?;
         assert_eq!(
-            first.get("name").and_then(Value::as_str),
-            Some(GOAL_COMPLETE)
-        );
-        assert_eq!(
-            first
-                .pointer("/parameters/required/0")
-                .and_then(Value::as_str),
+            params.pointer("/required/0").and_then(Value::as_str),
             Some("summary")
         );
         assert_eq!(
-            first
-                .pointer("/parameters/required/1")
-                .and_then(Value::as_str),
+            params.pointer("/required/1").and_then(Value::as_str),
             Some("verification")
         );
+        Ok(())
     }
 }

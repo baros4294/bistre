@@ -27,7 +27,7 @@ const int kSentThumbDecodePx = 288;
 /// the remainder into a tabular overflow trigger.
 const int kMaxInlineMessageAttachments = 4;
 
-/// A picture sent with a message, shown as an editorial 1 px hairline-framed
+/// A picture sent with a message, shown as a 1 px hairline-framed
 /// recessed plate that opens its lightbox; an unreadable file shows its fallback glyph.
 class SentPictureThumb extends StatefulWidget {
   const SentPictureThumb({
@@ -145,7 +145,7 @@ class _SentPictureThumbState extends State<SentPictureThumb> {
   }
 }
 
-/// Editorial folio file attachment row shown inside sent messages.
+/// Folio file attachment row shown inside sent messages.
 /// Pairs a direct file-type glyph, LTR-isolated monospace middle-ellipsized
 /// filename, flat uppercase file-type badge, tabular size metadata, a flush
 /// 2 px start-edge hover/focus rubric rail, and a quiet desktop hover/focus
@@ -271,7 +271,7 @@ class SentAttachmentCard extends StatelessWidget {
   }
 }
 
-/// Editorial multi-attachment ledger for sent messages. Composes 1, 2, 3, and 4+
+/// Multi-attachment ledger for sent messages. Composes 1, 2, 3, and 4+
 /// image plates with disciplined aspect-ratio rhythm on recessed hairline frames,
 /// separates audio players from a hairline-ruled vertical document ledger that
 /// scales cleanly to unlimited attachments without horizontal chip overflow.

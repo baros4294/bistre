@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use bistre_protocol::{BistreResult, NodeRecord, ProviderDialect, ThreadMode, TrustPreset};
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
+use serde_json::{Map, Value};
 
 pub use wire_tool::{WireFunctionDef, WireSchema, WireTool};
 
@@ -57,12 +57,12 @@ impl ToolPermission {
 /// Active tools available for the current run step, ready for wire serialization and dispatch.
 #[derive(Debug, Clone, Default)]
 pub struct ActiveToolCatalog {
-    /// Sorted canonical tool schemas `{ name, description, parameters }`.
-    pub canonical_schemas: Vec<Value>,
+    /// Sorted canonical tool definitions `{ description, name, parameters }`.
+    pub canonical_schemas: Vec<WireFunctionDef>,
     /// Lookup from exposed wire tool name -> `(McpServerConfig, remote_tool_name)`.
     pub mcp_dispatch: HashMap<String, (McpServerConfig, String)>,
-    /// Deferred MCP schemas (exposed on demand via `mcp_schema` when > 6 MCP tools exist).
-    pub deferred_mcp_schemas: HashMap<String, Value>,
+    /// Deferred MCP tool definitions (exposed on demand via `mcp_schema` when > 6 MCP tools exist).
+    pub deferred_mcp_schemas: HashMap<String, WireFunctionDef>,
     /// Cached MCP tools whose effective permission is `Off` (captured in the same SQLite pass).
     pub disabled_mcp_tools: Vec<(McpServerConfig, String)>,
     /// Resolved primary workspace root path if a workspace is bound.
@@ -136,21 +136,13 @@ impl ActiveToolCatalog {
         let mut out: Vec<WireTool> = self
             .canonical_schemas
             .iter()
-            .filter_map(|t| {
-                let name = t.get("name")?.as_str()?;
+            .filter_map(|def| {
                 if anthropic_native_defer
-                    && matches!(name, "mcp_search" | "mcp_schema" | "mcp_call")
+                    && matches!(def.name.as_ref(), "mcp_search" | "mcp_schema" | "mcp_call")
                 {
                     return None;
                 }
-                let desc = t
-                    .get("description")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                let params = t
-                    .get("parameters")
-                    .map_or_else(WireSchema::default_object, WireSchema::from_value);
-                WireTool::for_dialect(dialect, name, desc, params)
+                WireTool::from_def(dialect, def.clone())
             })
             .collect();
         if anthropic_native_defer {
@@ -293,7 +285,7 @@ pub(crate) fn load_tool_permissions(
 /// Tool-call arguments as a JSON object; an empty string means no arguments.
 pub(crate) fn parse_tool_arguments(raw: &str) -> Option<Value> {
     if raw.trim().is_empty() {
-        return Some(json!({}));
+        return Some(Value::Object(Map::new()));
     }
     crate::ok_opt(serde_json::from_str::<Value>(raw)).filter(Value::is_object)
 }

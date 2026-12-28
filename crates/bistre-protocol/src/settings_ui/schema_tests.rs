@@ -179,6 +179,7 @@ fn theme_choices_cover_all_normalized_ids() -> Result<(), Box<dyn std::error::Er
 fn ui_prefs_from_json_uses_canonical_fields_and_preserves_unknown_keys() {
     let raw = r##"{
         "chatDensity": "compact",
+        "sidebarTab": "assistant",
         "codeSyntaxThemeLight": "sepia_warm",
         "codeSyntaxThemeDark": "espresso_amber",
         "quickEntryShortcut": "Ctrl+Alt+Space",
@@ -186,6 +187,8 @@ fn ui_prefs_from_json_uses_canonical_fields_and_preserves_unknown_keys() {
     }"##;
     let parsed = UiPrefsRecord::from_json(Some(raw));
     assert_eq!(parsed.chat_density, "compact");
+    assert_eq!(parsed.sidebar_tab.as_deref(), Some("assistant"));
+    assert!(!parsed.extra.contains_key("sidebarTab"));
     assert_eq!(parsed.code_syntax_theme_light, "sepia_warm");
     assert_eq!(parsed.code_syntax_theme_dark, "espresso_amber");
     assert_eq!(
@@ -202,6 +205,21 @@ fn ui_prefs_from_json_uses_canonical_fields_and_preserves_unknown_keys() {
             bg_canvas: Some("#112233".to_owned()),
             ..CustomThemeOverrides::default()
         })
+    );
+    let empty_tab = UiPrefsRecord {
+        sidebar_tab: Some(String::new()),
+        ..UiPrefsRecord::default()
+    };
+    assert!(!empty_tab.to_json_string().contains("\"sidebarTab\""));
+    assert!(
+        !UiPrefsRecord::default()
+            .to_json_string()
+            .contains("\"sidebarTab\"")
+    );
+    assert!(
+        parsed
+            .to_json_string()
+            .contains(r#""sidebarTab":"assistant""#)
     );
 
     let fallback = UiPrefsRecord::from_json(Some(r#"{"showUserTimestamp": true}"#));

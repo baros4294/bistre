@@ -340,8 +340,8 @@ void main() {
         expect(t.takeException(), isNull);
       }
 
-      // Verify editorialActiveRailDecoration uses 2.5px start-edge rail.
-      final rail = editorialActiveRailDecoration(
+      // Verify activeRailDecoration uses 2.5px start-edge rail.
+      final rail = activeRailDecoration(
         BistreThemeData.warmSepia,
         selected: true,
       );

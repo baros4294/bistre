@@ -6,8 +6,8 @@ import '../theme/bistre_theme.dart';
 
 /// Structural rhythm preset for [FolioLoadingShimmer].
 enum FolioSkeletonVariant {
-  /// Editorial prose/document rhythm anchored by a quiet start-edge rubric hairline.
-  editorial,
+  /// Prose/document rhythm anchored by a quiet start-edge rubric hairline.
+  prose,
 
   /// Hairline-separated list rows with leading glyph stub, title bar, and quiet metadata bar.
   listRows,
@@ -21,13 +21,13 @@ enum FolioSkeletonVariant {
 
 /// Calm GPU-composited loading skeleton (zero `saveLayer`, `size.isFinite` guarded).
 ///
-/// Drives a warm-ink directional VSYNC sweep across editorial bars and cleanly freezes to
+/// Drives a warm-ink directional VSYNC sweep across skeleton bars and cleanly freezes to
 /// static warm tonal bars under `reducedEffects` or `MediaQuery.disableAnimations`.
 class FolioLoadingShimmer extends StatefulWidget {
   const FolioLoadingShimmer({
     super.key,
     this.lines = 3,
-    this.variant = FolioSkeletonVariant.editorial,
+    this.variant = FolioSkeletonVariant.prose,
     this.reduceMotionOverride = false,
   });
 
@@ -78,7 +78,7 @@ class _FolioLoadingShimmerState extends State<FolioLoadingShimmer>
   }
 
   double _totalHeight(int count) => switch (widget.variant) {
-    FolioSkeletonVariant.editorial => count * 10.0 + (count - 1) * 10.0 + 4.0,
+    FolioSkeletonVariant.prose => count * 10.0 + (count - 1) * 10.0 + 4.0,
     FolioSkeletonVariant.listRows => count * 38.0 + (count - 1) * 9.0,
     FolioSkeletonVariant.searchHits => count * 52.0 + (count - 1) * 11.0,
     FolioSkeletonVariant.compactSection => count * 22.0 + (count - 1) * 8.0,
@@ -218,7 +218,7 @@ class _FolioSkeletonPainter extends CustomPainter {
     final sweep = reduced ? null : _sweepPaint(size.width);
 
     switch (variant) {
-      case FolioSkeletonVariant.editorial:
+      case FolioSkeletonVariant.prose:
         _drawStartRail(canvas, size, linePaint);
         final avail = (size.width - 12.0).clamp(0.0, size.width);
         for (var i = 0; i < count; i++) {

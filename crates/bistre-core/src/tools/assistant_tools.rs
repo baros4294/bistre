@@ -172,7 +172,7 @@ mod tests {
             catalog
                 .canonical_schemas
                 .iter()
-                .any(|s| s.get("name").and_then(serde_json::Value::as_str) == Some("web_search"))
+                .any(|s| s.name.as_ref() == "web_search")
         );
         Ok(())
     }

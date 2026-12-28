@@ -14,7 +14,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_ledger_widgets.dart';
 import 'provider_verify_helper.dart' show displayServerHost;
 
-/// Editorial health probe and connection diagnostics ledger for a provider.
+/// Health probe and connection diagnostics ledger for a provider.
 ///
 /// Displays a directional 2.5 px semantic rubric rail, GPU-composited probe
 /// activity indicators (`StreamingPulseDot` + `LiveHairlineActivityRule`),

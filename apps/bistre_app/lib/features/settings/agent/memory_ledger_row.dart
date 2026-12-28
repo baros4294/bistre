@@ -52,7 +52,7 @@ String? formatMemoryTimestamp(
   return l10n.textDirection == TextDirection.rtl ? l10n.isolateLtr(raw) : raw;
 }
 
-/// Editorial memory ledger row with a directional `2.5 px` start-edge rubric
+/// Memory ledger row with a directional `2.5 px` start-edge rubric
 /// rail (`accentBrass` when pinned/selected, `accentWax` when editing, mirrored
 /// in Arabic RTL), borderless inline tabular metadata, quiet hover/focus-reveal
 /// desktop actions via [RestAccessibleActions] with zero vertical layout jump,

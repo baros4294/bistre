@@ -8,8 +8,7 @@ use bistre_protocol::{GenerationParams, NodeRecord, ProviderDialect, ReasoningEf
 use serde::Serialize;
 
 use super::{
-    MilliNumber, chain_skip, encode_typed_body, has_cap, needs_dom_finalization, service_tier_wire,
-    trimmed_reply_prefill,
+    MilliNumber, chain_skip, encode_typed_body, has_cap, service_tier_wire, trimmed_reply_prefill,
 };
 use crate::agent_tools::WireTool;
 use crate::capability_cache::CachedCapability;
@@ -199,7 +198,7 @@ pub(crate) fn openai_responses_body<S: std::hash::BuildHasher>(
             .flatten(),
         background: (effective_store && options.background_long_decode).then_some(true),
     };
-    encode_typed_body(&body, needs_dom_finalization(options))
+    encode_typed_body(&body)
 }
 
 #[derive(Serialize)]
@@ -357,5 +356,5 @@ pub(crate) fn openai_compat_chat_body(
             .flatten(),
         image_config,
     };
-    encode_typed_body(&body, needs_dom_finalization(options))
+    encode_typed_body(&body)
 }

@@ -1,22 +1,98 @@
-//! Off-worker attachment metadata preparation and wire request construction for streaming turns.
+//! Wire request preparation and off-worker attachment encoding for streaming turns.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use bistre_protocol::{BistreResult, GenerationParams, NodeRecord, NodeRole, ProviderDialect};
+use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 use super::stream::{PreparedStream, StreamCompletionRequest};
 use crate::agent_tools::WireTool;
+use crate::context::parsed_history::{from_json_lenient, lenient_opt, lenient_or_default};
 use crate::privacy_policy::{StreamRequestOptions, WireRequest};
 use crate::registry::ModalitySet;
 use crate::replay_policy::ReplayContext;
 use crate::request_body::{
-    StreamFallbackInput, build_stream_fallback_request_full, build_stream_request_full,
+    StreamFallbackInput, build_stream_fallback_request_full, build_stream_request_full, chain_skip,
     has_legacy_fallback,
 };
 
-struct OwnedWireOptions {
-    base: StreamRequestOptions<'static>,
+#[derive(Default, Deserialize)]
+struct AttachmentMetaProbe {
+    #[serde(default, deserialize_with = "lenient_or_default")]
+    attachments: Vec<IgnoredAny>,
+    #[serde(default, deserialize_with = "lenient_opt")]
+    tool_result: Option<ToolResultMediaProbe>,
+}
+
+#[derive(Default, Deserialize)]
+struct ToolResultMediaProbe {
+    #[serde(default, deserialize_with = "lenient_or_default")]
+    media_attachments: Vec<IgnoredAny>,
+}
+
+fn node_has_disk_attachments(node: &NodeRecord) -> bool {
+    let Some(raw) = node.provider_meta_json.as_deref() else {
+        return false;
+    };
+    match node.role {
+        NodeRole::User | NodeRole::Assistant => {
+            if !raw.contains("\"attachments\"") && !raw.contains('\\') {
+                return false;
+            }
+            !from_json_lenient::<AttachmentMetaProbe>(raw)
+                .attachments
+                .is_empty()
+        }
+        NodeRole::Tool => {
+            if !raw.contains("media_attachments") && !raw.contains('\\') {
+                return false;
+            }
+            from_json_lenient::<AttachmentMetaProbe>(raw)
+                .tool_result
+                .is_some_and(|r| !r.media_attachments.is_empty())
+        }
+        NodeRole::System | NodeRole::Unknown => false,
+    }
+}
+
+fn active_history_skip(
+    dialect: ProviderDialect,
+    store_server_state: bool,
+    opts: &StreamRequestOptions<'_>,
+    is_fallback: bool,
+) -> usize {
+    if is_fallback {
+        return 0;
+    }
+    match dialect {
+        ProviderDialect::OpenAi => chain_skip(store_server_state, opts),
+        ProviderDialect::GoogleGemini if opts.gemini_cached_content.is_none() => {
+            chain_skip(store_server_state, opts)
+        }
+        _ => 0,
+    }
+}
+
+fn active_slice_may_read_disk(
+    req: &StreamCompletionRequest<'_, '_>,
+    store_server_state: bool,
+    opts: &StreamRequestOptions<'_>,
+    is_fallback: bool,
+) -> bool {
+    if req.data_dir.is_none() {
+        return false;
+    }
+    let skip = active_history_skip(req.provider.dialect, store_server_state, opts, is_fallback);
+    req.history
+        .get(skip..)
+        .unwrap_or(&[])
+        .iter()
+        .any(node_has_disk_attachments)
+}
+
+struct OwnedWireOptionBuffers {
     replay_ctx: Option<ReplayContext>,
     tools_wire: Option<Vec<WireTool>>,
     previous_server_id: Option<String>,
@@ -27,8 +103,10 @@ struct OwnedWireOptions {
     gemini_cached_content: Option<String>,
 }
 
-impl OwnedWireOptions {
-    fn from_borrowed(opts: &StreamRequestOptions<'_>) -> Self {
+impl OwnedWireOptionBuffers {
+    fn split_from_borrowed(
+        opts: &StreamRequestOptions<'_>,
+    ) -> (StreamRequestOptions<'static>, Self) {
         let base = StreamRequestOptions {
             replay_ctx: None,
             tools_wire: None,
@@ -66,8 +144,7 @@ impl OwnedWireOptions {
             #[cfg(any(test, feature = "replay-harness"))]
             replay_recorder: opts.replay_recorder.clone(),
         };
-        Self {
-            base,
+        let buffers = Self {
             replay_ctx: opts.replay_ctx.cloned(),
             tools_wire: opts.tools_wire.map(<[WireTool]>::to_vec),
             previous_server_id: opts.previous_server_id.map(str::to_owned),
@@ -76,20 +153,22 @@ impl OwnedWireOptions {
             raw_request_id: opts.raw_request_id.map(str::to_owned),
             transient_images_b64: opts.transient_images_b64.to_vec(),
             gemini_cached_content: opts.gemini_cached_content.map(str::to_owned),
-        }
+        };
+        (base, buffers)
     }
 
-    fn as_options(&self) -> StreamRequestOptions<'_> {
+    fn apply<'a>(&'a self, base: StreamRequestOptions<'static>) -> StreamRequestOptions<'a> {
         StreamRequestOptions {
             replay_ctx: self.replay_ctx.as_ref(),
             tools_wire: self.tools_wire.as_deref(),
             previous_server_id: self.previous_server_id.as_deref(),
+            storage: None,
             endpoint_path: self.endpoint_path.as_deref(),
             voice: self.voice.as_deref(),
             raw_request_id: self.raw_request_id.as_deref(),
             transient_images_b64: &self.transient_images_b64,
             gemini_cached_content: self.gemini_cached_content.as_deref(),
-            ..self.base.clone()
+            ..base
         }
     }
 }
@@ -109,7 +188,7 @@ pub(super) async fn prepare_attachment_metadata(
     };
     let attachment_nodes: Vec<NodeRecord> = history
         .iter()
-        .filter(|n| n.role == NodeRole::User && n.provider_meta_json.is_some())
+        .filter(|n| n.role == NodeRole::User && node_has_disk_attachments(n))
         .cloned()
         .collect();
     if attachment_nodes.is_empty() {
@@ -143,7 +222,8 @@ struct OwnedWireInputs {
     store_server_state: bool,
     data_dir: Option<PathBuf>,
     refs: HashMap<String, String>,
-    owned_opts: OwnedWireOptions,
+    base_opts: StreamRequestOptions<'static>,
+    opt_buffers: OwnedWireOptionBuffers,
 }
 
 impl OwnedWireInputs {
@@ -152,6 +232,7 @@ impl OwnedWireInputs {
         prepared: &PreparedStream<'_>,
         effective_opts: &StreamRequestOptions<'_>,
     ) -> Self {
+        let (base_opts, opt_buffers) = OwnedWireOptionBuffers::split_from_borrowed(effective_opts);
         Self {
             dialect: req.provider.dialect,
             base: prepared.base.to_owned(),
@@ -162,13 +243,14 @@ impl OwnedWireInputs {
             store_server_state: prepared.store_server_state,
             data_dir: req.data_dir.map(Path::to_path_buf),
             refs: prepared.uploaded.refs.clone(),
-            owned_opts: OwnedWireOptions::from_borrowed(effective_opts),
+            base_opts,
+            opt_buffers,
         }
     }
 }
 
-/// Zero-allocation handle that constructs a dialect downgrade [`WireRequest`] on Tokio's blocking
-/// pool only if HTTP error handling actually triggers [`crate::error_policy::should_fallback_wire`].
+/// Zero-allocation handle that constructs a dialect downgrade [`WireRequest`] only when HTTP
+/// error handling triggers [`crate::error_policy::should_fallback_wire`].
 pub(super) struct LazyFallbackBuilder<'a, 'o> {
     req: &'a StreamCompletionRequest<'a, 'o>,
     prepared: &'a PreparedStream<'a>,
@@ -189,9 +271,27 @@ impl<'a, 'o> LazyFallbackBuilder<'a, 'o> {
     }
 
     pub(super) async fn build(&self) -> BistreResult<Option<WireRequest>> {
+        if !active_slice_may_read_disk(
+            self.req,
+            self.prepared.store_server_state,
+            self.effective_opts,
+            true,
+        ) {
+            return Ok(build_stream_fallback_request_full(&StreamFallbackInput {
+                dialect: self.req.provider.dialect,
+                base: self.prepared.base,
+                model: self.prepared.clean_model,
+                system_prompt: self.req.system_prompt,
+                history: self.req.history,
+                gen_params: &self.req.gen_params,
+                data_dir: self.req.data_dir,
+                gemini_uris: &self.prepared.uploaded.refs,
+                options: self.effective_opts,
+            }));
+        }
         let inputs = OwnedWireInputs::from_stream(self.req, self.prepared, self.effective_opts);
         crate::off_worker::blocking(move || {
-            let opts = inputs.owned_opts.as_options();
+            let opts = inputs.opt_buffers.apply(inputs.base_opts);
             Ok(build_stream_fallback_request_full(&StreamFallbackInput {
                 dialect: inputs.dialect,
                 base: &inputs.base,
@@ -208,31 +308,47 @@ impl<'a, 'o> LazyFallbackBuilder<'a, 'o> {
     }
 }
 
-/// Builds the primary dialect-specific [`WireRequest`] on Tokio's blocking pool (preventing inline
-/// attachment reads/base64 encoding from stalling async workers) and records raw exchanges.
+/// Builds the primary dialect-specific [`WireRequest`] inline when no active turn can read disk
+/// attachments, or on Tokio's blocking pool when attachment I/O is possible, then records raw
+/// exchanges.
 pub(super) async fn build_and_record_wire(
     req: &StreamCompletionRequest<'_, '_>,
     prepared: &PreparedStream<'_>,
     effective_opts: &StreamRequestOptions<'_>,
 ) -> BistreResult<WireRequest> {
-    let inputs = OwnedWireInputs::from_stream(req, prepared, effective_opts);
-
-    let wire = crate::off_worker::blocking(move || {
-        let opts = inputs.owned_opts.as_options();
-        Ok(build_stream_request_full(
-            inputs.dialect,
-            &inputs.base,
-            &inputs.clean_model,
-            &inputs.system_prompt,
-            &inputs.history,
-            inputs.gen_params,
-            inputs.store_server_state,
-            inputs.data_dir.as_deref(),
-            &inputs.refs,
-            &opts,
-        ))
-    })
-    .await?;
+    let wire =
+        if active_slice_may_read_disk(req, prepared.store_server_state, effective_opts, false) {
+            let inputs = OwnedWireInputs::from_stream(req, prepared, effective_opts);
+            crate::off_worker::blocking(move || {
+                let opts = inputs.opt_buffers.apply(inputs.base_opts);
+                Ok(build_stream_request_full(
+                    inputs.dialect,
+                    &inputs.base,
+                    &inputs.clean_model,
+                    &inputs.system_prompt,
+                    &inputs.history,
+                    inputs.gen_params,
+                    inputs.store_server_state,
+                    inputs.data_dir.as_deref(),
+                    &inputs.refs,
+                    &opts,
+                ))
+            })
+            .await?
+        } else {
+            build_stream_request_full(
+                req.provider.dialect,
+                prepared.base,
+                prepared.clean_model,
+                req.system_prompt,
+                req.history,
+                req.gen_params.clone(),
+                prepared.store_server_state,
+                req.data_dir,
+                &prepared.uploaded.refs,
+                effective_opts,
+            )
+        };
 
     if let (Some(id), Some(body)) = (req.options.raw_request_id, &wire.body) {
         crate::raw_exchange::record_wire_body_if_allowed(

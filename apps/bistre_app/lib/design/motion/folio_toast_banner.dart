@@ -10,7 +10,7 @@ import '../primitives/ink_primitives.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 
-/// Architectural editorial toast bar with a `2.5 px` directional start-edge semantic rail
+/// Hairline-framed toast bar with a `2.5 px` directional start-edge semantic rail
 /// (`accentBrass`, `statusOk`, `statusWarn`, `statusErr`), `1 px` hairline outline, zero
 /// circular medallions, zero drop shadows, optional inline undo countdown hairline,
 /// horizontal swipe-to-dismiss, hover/focus pause, and GPU-composited VSYNC choreography.
@@ -573,7 +573,7 @@ Widget _padToastViewport(
   ).pad(child).align(AlignmentDirectional.bottomCenter);
 }
 
-/// Anchored bottom-center editorial toast stack hosting up to 3 stacked [FolioToastBanner]
+/// Anchored bottom-center toast stack hosting up to 3 stacked [FolioToastBanner]
 /// bars. At rest, older toasts tuck cleanly behind the newest toast as a compact folio
 /// deck (`6 px` vertical peek, `0.96`/`0.92` scale) so stacked notifications never obscure
 /// workspace or settings controls; hovering or focusing the stack smoothly fans all toasts open.

@@ -457,7 +457,7 @@ class BistreDesktopHost {
   }) async {
     final level = urgency == 'critical' ? 'critical' : 'normal';
     if (kTargetIsWindows) {
-      // Silence the legacy Windows balloon beep (NIIF_NOSOUND) and play Bistre's editorial cue.
+      // Silence the legacy Windows balloon beep (NIIF_NOSOUND) and play Bistre's notification cue.
       await _invokeBool('showNotification', {
         'title': title,
         'body': body,
@@ -794,7 +794,7 @@ class BistreDesktopHost {
     }
   }
 
-  /// Plays Bistre's editorial notification cue immediately (Settings Preview and background
+  /// Plays Bistre's notification cue immediately (Settings Preview and background
   /// alerts). When [respectSystemQuiet] is true, suppresses playback during OS Quiet Hours /
   /// Do Not Disturb. Never falls back to harsh OS system beeps.
   static Future<bool> playNotificationSound({

@@ -25,7 +25,9 @@ use bistre_protocol::{
 };
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(test)]
+use serde_json::json;
 use tokio::sync::{broadcast, oneshot};
 use uuid::Uuid;
 
@@ -167,17 +169,34 @@ pub(crate) fn is_computer_use_enabled(storage: &StorageHandle) -> bool {
     )
 }
 
-/// Canonical JSON schema for `computer_use` (adapts wording for Android Phone use).
-pub(crate) fn computer_use_schema(is_android: bool) -> Value {
-    let description = if is_android {
-        "Phone use: inspect or interact with the Android screen via Accessibility (screenshot, click, double_click, right_click, move, type, key including back/home/recents/notifications, scroll). Every call requires explicit user approval."
-    } else {
-        "Computer use: inspect or interact with the desktop screen (screenshot, click, double_click, right_click, move, type, key chords, scroll). Every call requires explicit user approval."
-    };
+fn build_computer_use_def(description: &str) -> crate::agent_tools::WireFunctionDef {
     let schema = format!(
         r#"{{"type":"object","properties":{{"action":{{"type":"string","enum":["screenshot","click","double_click","right_click","move","type","key","scroll"]}},"x":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"y":{{"type":"integer","minimum":0,"maximum":{MAX_COORD}}},"text":{{"type":"string","maxLength":{MAX_TYPE_CHARS}}},"key":{{"type":"string","maxLength":{MAX_KEY_LEN}}},"delta_x":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}},"delta_y":{{"type":"integer","minimum":-{MAX_SCROLL_DELTA},"maximum":{MAX_SCROLL_DELTA}}}}},"required":["action"]}}"#
     );
-    json!({ "name": "computer_use", "description": description, "parameters": crate::tools::dispatch::parse_schema(&schema) })
+    crate::tools::dispatch::parse_tool_def("computer_use", description, &schema)
+}
+
+static COMPUTER_USE_DESKTOP_SCHEMA: std::sync::LazyLock<crate::agent_tools::WireFunctionDef> =
+    std::sync::LazyLock::new(|| {
+        build_computer_use_def(
+            "Computer use: inspect or interact with the desktop screen (screenshot, click, double_click, right_click, move, type, key chords, scroll). Every call requires explicit user approval.",
+        )
+    });
+
+static COMPUTER_USE_ANDROID_SCHEMA: std::sync::LazyLock<crate::agent_tools::WireFunctionDef> =
+    std::sync::LazyLock::new(|| {
+        build_computer_use_def(
+            "Phone use: inspect or interact with the Android screen via Accessibility (screenshot, click, double_click, right_click, move, type, key including back/home/recents/notifications, scroll). Every call requires explicit user approval.",
+        )
+    });
+
+/// Canonical tool definition for `computer_use` (adapts wording for Android Phone use).
+pub(crate) fn computer_use_schema(is_android: bool) -> crate::agent_tools::WireFunctionDef {
+    if is_android {
+        COMPUTER_USE_ANDROID_SCHEMA.clone()
+    } else {
+        COMPUTER_USE_DESKTOP_SCHEMA.clone()
+    }
 }
 
 /// Result returned by the native platform host bridge over FFI (`respond_host_action`).

@@ -194,9 +194,9 @@ pub fn encode_boot_snapshot_ui(snap: &BootSnapshot) -> BistreResult<Vec<u8>> {
     write_ui_prefs(&mut w, &snap.ui_prefs)?;
     let sidebar_tab = snap
         .ui_prefs
-        .extra
-        .get("sidebarTab")
-        .and_then(serde_json::Value::as_str);
+        .sidebar_tab
+        .as_deref()
+        .filter(|s| !s.is_empty());
     w.write_opt_str(sidebar_tab)?;
     write_default_models(&mut w, &snap.default_models)?;
     w.write_opt_str(snap.active_thread_id.as_deref())?;
@@ -259,11 +259,7 @@ pub fn decode_boot_snapshot_ui(bytes: &[u8]) -> BistreResult<ProjectedBootSnapsh
     let assistants = read_assistants(&mut r)?;
     let threads = read_thread_summaries(&mut r)?;
     let mut ui_prefs = read_ui_prefs(&mut r)?;
-    if let Some(tab) = r.read_opt_string()? {
-        ui_prefs
-            .extra
-            .insert("sidebarTab".to_owned(), serde_json::Value::String(tab));
-    }
+    ui_prefs.sidebar_tab = r.read_opt_string()?.filter(|s| !s.is_empty());
     let default_models = read_default_models(&mut r)?;
     let active_thread_id = r.read_opt_string()?;
     let active_has_earlier_nodes = r.read_bool()?;

@@ -2,7 +2,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/features/settings/providers/provider_diagnostics_ledger.dart';
-import 'package:bistre_app/features/settings/shared/settings_editorial_surface.dart';
+import 'package:bistre_app/features/settings/shared/settings_layout_surface.dart';
 import 'package:bistre_app/features/settings/shared/settings_ledger_widgets.dart';
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/settings/shell/storage_file_manager_row.dart';

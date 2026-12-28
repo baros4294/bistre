@@ -1,8 +1,8 @@
 import 'package:bistre_app/design/controls/bistre_settings_section.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/settings/shared/settings_editorial_surface.dart';
 import 'package:bistre_app/features/settings/shared/settings_helpers.dart';
+import 'package:bistre_app/features/settings/shared/settings_layout_surface.dart';
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/widgets.dart';

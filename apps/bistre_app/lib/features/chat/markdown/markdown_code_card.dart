@@ -29,7 +29,7 @@ mixin CopiedFeedbackMixin<T extends StatefulWidget> on State<T> {
   }
 }
 
-/// Unified editorial folio sheet shared by code, table, Mermaid, and Math artifacts.
+/// Unified folio sheet shared by code, table, Mermaid, and Math artifacts.
 Widget buildMarkdownCardFrame(
   BistreThemeData theme, {
   required List<Widget> children,

@@ -57,7 +57,6 @@ impl HybridSourceKind {
 pub enum MemoryScopeKind {
     Thread,
     Workspace,
-    Project,
     #[serde(other)]
     Global,
 }
@@ -68,7 +67,6 @@ impl MemoryScopeKind {
         match raw.trim() {
             "thread" => Self::Thread,
             "workspace" => Self::Workspace,
-            "project" => Self::Project,
             _ => Self::Global,
         }
     }
@@ -78,7 +76,6 @@ impl MemoryScopeKind {
         match self {
             Self::Thread => "thread",
             Self::Workspace => "workspace",
-            Self::Project => "project",
             Self::Global => "global",
         }
     }
@@ -90,7 +87,7 @@ impl MemoryScopeKind {
 pub enum DagBranchRelation {
     /// Node lies on the active branch ancestry (including unfolded `BranchFold` ancestors).
     ActiveBranchAncestor,
-    /// Persistent memory entry scoped to the caller's thread, workspace, project, or global scope.
+    /// Persistent memory entry scoped to the caller's thread, workspace, or global scope.
     MemoryScoped(MemoryScopeKind),
     /// Node belongs to the active thread on a sibling or archived branch outside active ancestry.
     SiblingBranch,
@@ -107,7 +104,6 @@ impl DagBranchRelation {
             Self::MemoryScoped(MemoryScopeKind::Thread) => 0.80,
             Self::MemoryScoped(MemoryScopeKind::Workspace) => 0.65,
             Self::SiblingBranch => 0.60,
-            Self::MemoryScoped(MemoryScopeKind::Project) => 0.55,
             Self::MemoryScoped(MemoryScopeKind::Global) => 0.40,
             Self::SameWorkspaceThread => 0.25,
         }

@@ -15,7 +15,7 @@ import '../../l10n/l10n_keys.g.dart';
 import 'studio_section_header.dart';
 import 'studio_telemetry_widgets.dart';
 
-/// Live and completed background shell tasks rendered as hairline-separated editorial rows
+/// Live and completed background shell tasks rendered as hairline-separated rows
 /// with smooth disclosure for command and output tail plus inline Stop action.
 class StudioBackgroundTasksSection extends StatefulWidget {
   const StudioBackgroundTasksSection({

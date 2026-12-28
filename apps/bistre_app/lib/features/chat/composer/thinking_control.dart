@@ -387,7 +387,7 @@ class ThinkingControl extends StatefulWidget {
   /// Slider stop keys disabled by the user in Settings > Default Models.
   final Set<String> disabledLevels;
 
-  /// Compact hint kept for layout API parity; trigger is always crisp icon + micro-bars.
+  /// Compact layout flag; the trigger always renders the icon and depth micro-bars.
   final bool compact, reduceMotionOverride;
   final String value;
   final ValueChanged<String> onChanged;

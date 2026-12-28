@@ -10,8 +10,8 @@ pub(crate) use crate::context::cost::{InvariantBreakdown, InvariantBreakdownCach
 use bistre_protocol::{BistreResult, MoneyMicros, NodeRecord};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
+use crate::agent_tools::WireFunctionDef;
 use crate::compaction;
 
 /// Longest per-server and per-tool lists in a breakdown.
@@ -138,12 +138,18 @@ impl ContextBreakdown {
 }
 
 /// Tokens one tool schema adds to a request.
-pub(crate) fn tool_schema_tokens(schema: &Value, model: Option<&str>) -> u64 {
-    compaction::estimate_tokens_for_model(&schema.to_string(), model)
+pub(crate) fn tool_schema_tokens(schema: &WireFunctionDef, model: Option<&str>) -> u64 {
+    match serde_json::to_string(schema) {
+        Ok(encoded) => compaction::estimate_tokens_for_model(&encoded, model),
+        Err(err) => {
+            tracing::warn!(%err, tool = %schema.name, "failed to serialize tool schema for token estimate");
+            0
+        }
+    }
 }
 
-pub(crate) fn schema_name(schema: &Value) -> &str {
-    schema.get("name").and_then(Value::as_str).unwrap_or("")
+pub(crate) fn schema_name(schema: &WireFunctionDef) -> &str {
+    &schema.name
 }
 
 pub(super) fn first_non_empty(candidates: &[Option<&str>]) -> Option<String> {
@@ -348,10 +354,9 @@ fn tool_rows(
             rows.built_in = bump(rows.built_in, tokens);
         }
     }
-    let mut deferred: Vec<(&String, &Value)> = catalog.deferred_mcp_schemas.iter().collect();
-    bistre_protocol::sort_by_thin(&mut deferred, &mut |a, b| {
-        bistre_protocol::token_count_wire::cmp_str_key_value_ref(a, b)
-    });
+    let mut deferred: Vec<(&String, &WireFunctionDef)> =
+        catalog.deferred_mcp_schemas.iter().collect();
+    bistre_protocol::sort_by_thin(&mut deferred, &mut |a, b| a.0.cmp(b.0));
     for (exposed, schema) in deferred {
         let tokens = tool_schema_tokens(schema, model);
         rows.deferred = bump(rows.deferred, tokens);

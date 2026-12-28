@@ -5,7 +5,7 @@ use crate::context::parsed_history::ParsedHistory;
 use crate::replay_policy::{ParsedTurnWireMeta, blake3_short_hash};
 use crate::tools::ParsedToolCall;
 use bistre_protocol::{NodeRecord, NodeRole};
-use serde_json::{json, value::RawValue};
+use serde_json::value::RawValue;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
@@ -337,11 +337,11 @@ pub(crate) fn sanitize_tool_calls_filtered(
             continue;
         }
         let args = match wire.arguments {
-            Some(raw) => match serde_json::to_value(raw) {
+            Some(raw) => match bistre_protocol::to_json_value(&raw) {
                 Ok(val) => val,
                 Err(_) => continue,
             },
-            None => json!({}),
+            None => serde_json::Value::Object(serde_json::Map::new()),
         };
         remove_ranges.push((start, end));
         let sig = (name.to_owned(), args.to_string());
@@ -371,6 +371,7 @@ pub(crate) fn sanitize_tool_calls_filtered(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn xml_tag_scanner_handles_multiline_mixed_unclosed_and_non_json_tags() {
@@ -385,7 +386,15 @@ mod tests {
         let (calls, cleaned) = sanitize_tool_calls(Vec::new(), raw);
         assert_eq!(calls.len(), 2);
         assert_eq!(calls.first().map(|c| c.name.as_str()), Some("read"));
+        assert_eq!(
+            calls.first().map(|c| &c.arguments),
+            Some(&json!({"path": "a.rs"}))
+        );
         assert_eq!(calls.get(1).map(|c| c.name.as_str()), Some("write"));
+        assert_eq!(
+            calls.get(1).map(|c| &c.arguments),
+            Some(&json!({"path": "b.rs"}))
+        );
         assert!(cleaned.contains("Intro"));
         assert!(cleaned.contains("not json"));
         assert!(cleaned.contains("Outro"));

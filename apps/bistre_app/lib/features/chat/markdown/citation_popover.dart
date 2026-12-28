@@ -14,7 +14,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../feed/content_direction.dart';
 
-/// Supplies message grounding sources down to inline editorial citation badges
+/// Supplies message grounding sources down to inline citation badges
 /// so hover/tap popovers display rich title, domain, and cited excerpt metadata.
 class CitationSourcesScope extends InheritedWidget {
   const CitationSourcesScope({
@@ -54,7 +54,7 @@ class CitationSourcesScope extends InheritedWidget {
       oldWidget.reduceMotionOverride != reduceMotionOverride;
 }
 
-/// Quiet editorial superscript numeral index (`tabularFigures`, LTR) that reveals
+/// Quiet superscript numeral index (`tabularFigures`, LTR) that reveals
 /// a calm hairline-framed source preview popover on desktop hover/focus or mobile
 /// tap, with VSYNC entrance/exit, Escape dismissal, and >= 48 dp mobile touch target.
 class EditorialCitationBadge extends StatefulWidget {

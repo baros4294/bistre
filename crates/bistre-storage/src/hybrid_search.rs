@@ -27,7 +27,6 @@ pub struct HybridSearchQuery<'a> {
     pub query: &'a str,
     pub thread_id: &'a str,
     pub workspace_id: Option<&'a str>,
-    pub project_id: Option<&'a str>,
     pub allow_cross_thread: bool,
     pub include_nodes: bool,
     pub include_memories: bool,
@@ -44,7 +43,6 @@ impl<'a> HybridSearchQuery<'a> {
             query,
             thread_id,
             workspace_id: None,
-            project_id: None,
             allow_cross_thread: false,
             include_nodes: true,
             include_memories: true,
@@ -127,8 +125,7 @@ impl StorageHandle {
         }
 
         if req.include_memories {
-            let access = MemoryAccessScope::new(req.thread_id, req.project_id)
-                .with_workspace(ctx.workspace_id.as_deref());
+            let access = MemoryAccessScope::new(req.thread_id, ctx.workspace_id.as_deref());
             let rows = self.fetch_hybrid_memories(
                 &conn,
                 (&trimmed, &terms, is_cjk),

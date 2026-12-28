@@ -74,18 +74,26 @@ static DEAD_COMPAT_COMMENT_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     ))
 });
 
-static RUST_FN_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    compile_re(
-        r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?(?:const\s+)?fn\s+([a-zA-Z_][a-zA-Z0-9_]*)",
-    )
+static SOUL_BUZZWORD_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    compile_re(concat!(
+        "(?i)\\b(?:",
+        "me[\\s-]+too|",
+        "breakthrough|",
+        "editorial|",
+        "polish|",
+        "craftsmanship|",
+        "elevate|",
+        "delight|",
+        "seamless|",
+        "bespoke|",
+        "soulful|",
+        "world[\\s-]+class|",
+        "cutting[\\s-]+edge|",
+        "next[\\s-]+gen|",
+        "game[\\s-]+changer",
+        ")\\b"
+    ))
 });
-
-static DART_FN_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    compile_re(r"^\s*(?:static\s+)?(?:[\w<>?,\s]+\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*\(")
-});
-
-static PARROT_NEW_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| compile_re(r"(?i)^creates?\s+a\s+new\s+[a-z0-9_`]+(?:\s+instance)?$"));
 
 /// Returns true if `text` contains a decorative emoji codepoint.
 #[must_use]
@@ -184,7 +192,8 @@ pub fn scan_slop_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     }
     if prod_rust || prod_dart {
         scan_code_comment_and_compat_slop(rel, text, prod_rust, findings);
-        scan_parrot_docstrings(rel, text, prod_rust, findings);
+        scan_code_buzzwords(rel, text, prod_rust, findings);
+        crate::slop_parrot::scan_parrot_docstrings(rel, text, prod_rust, findings);
     }
 }
 
@@ -320,118 +329,105 @@ fn scan_code_comment_and_compat_slop(
     }
 }
 
-fn camel_to_words(name: &str) -> String {
-    let mut out = String::with_capacity(name.len() + 4);
-    let mut prev_lower = false;
-    for ch in name.chars() {
-        if ch.is_ascii_uppercase() && prev_lower {
-            out.push(' ');
+fn find_quoted_end(bytes: &[u8], start: usize, quote: u8) -> usize {
+    let mut i = start;
+    while let Some(&b) = bytes.get(i) {
+        if b == b'\\' {
+            i = (i + 2).min(bytes.len());
+            continue;
         }
-        out.push(ch.to_ascii_lowercase());
-        prev_lower = ch.is_ascii_lowercase() || ch.is_ascii_digit();
+        if b == quote {
+            return i;
+        }
+        i += 1;
     }
-    out
+    bytes.len()
 }
 
-fn is_parrot_doc(fn_name: &str, doc: &str, prod_rust: bool) -> bool {
-    let low = doc.trim().trim_end_matches('.').to_ascii_lowercase();
-    let words = if prod_rust {
-        if fn_name == "new" {
-            return PARROT_NEW_RE.as_ref().is_some_and(|re| re.is_match(&low));
+fn find_line_buzzword<'a>(
+    line: &'a str,
+    prod_rust: bool,
+    in_block_comment: &mut bool,
+    re: &Regex,
+) -> Option<&'a str> {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if *in_block_comment {
+            let start = i;
+            let end =
+                line.get(start..)
+                    .and_then(|rest| rest.find("*/"))
+                    .map_or(bytes.len(), |off| {
+                        *in_block_comment = false;
+                        start + off
+                    });
+            if let Some(m) = line.get(start..end).and_then(|s| re.find(s)) {
+                return Some(m.as_str());
+            }
+            i = if *in_block_comment {
+                bytes.len()
+            } else {
+                end + 2
+            };
+            continue;
         }
-        fn_name.replace('_', " ")
-    } else {
-        camel_to_words(fn_name)
+        let Some(&b) = bytes.get(i) else {
+            break;
+        };
+        if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            return line
+                .get(i + 2..)
+                .and_then(|s| re.find(s))
+                .map(|m| m.as_str());
+        }
+        if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            *in_block_comment = true;
+            i += 2;
+            continue;
+        }
+        if prod_rust && b == b'\'' {
+            if bytes.get(i + 1) == Some(&b'\\') && bytes.get(i + 3) == Some(&b'\'') {
+                i += 4;
+                continue;
+            }
+            if bytes.get(i + 2) == Some(&b'\'') {
+                i += 3;
+                continue;
+            }
+        }
+        if b == b'"' || (!prod_rust && b == b'\'') {
+            let str_start = i + 1;
+            let str_end = find_quoted_end(bytes, str_start, b);
+            if !prod_rust && let Some(m) = line.get(str_start..str_end).and_then(|s| re.find(s)) {
+                return Some(m.as_str());
+            }
+            i = (str_end + 1).min(bytes.len());
+            continue;
+        }
+        i += 1;
+    }
+    None
+}
+
+fn scan_code_buzzwords(rel: &str, text: &str, prod_rust: bool, findings: &mut Vec<Finding>) {
+    let Some(re) = SOUL_BUZZWORD_RE.as_ref() else {
+        return;
     };
-    if let Some(stem) = words.strip_prefix("get ") {
-        return low == format!("gets the {stem}")
-            || low == format!("get the {stem}")
-            || low == format!("returns the {stem}")
-            || low == format!("gets {stem}")
-            || low == format!("returns {stem}");
-    }
-    if let Some(stem) = words.strip_prefix("set ") {
-        return low == format!("sets the {stem}")
-            || low == format!("set the {stem}")
-            || low == format!("sets {stem}");
-    }
-    if let Some(stem) = words.strip_prefix("is ") {
-        return low == format!("returns true if {stem}")
-            || low == format!("returns whether {stem}")
-            || low == format!("checks if {stem}")
-            || low == format!("checks whether {stem}");
-    }
-    false
-}
-
-fn scan_parrot_docstrings(rel: &str, text: &str, prod_rust: bool, findings: &mut Vec<Finding>) {
     let scan_text = if prod_rust {
         crate::checks::strip_inline_cfg_test(text)
     } else {
         text
     };
-    let lines: Vec<&str> = scan_text.lines().collect();
-    let Some(fn_re) = (if prod_rust {
-        RUST_FN_RE.as_ref()
-    } else {
-        DART_FN_RE.as_ref()
-    }) else {
-        return;
-    };
-
-    for (i, line) in lines.iter().enumerate() {
-        let Some(fn_name) = fn_re
-            .captures(line)
-            .and_then(|c| c.get(1))
-            .map(|m| m.as_str())
-        else {
-            continue;
-        };
-        if !prod_rust
-            && matches!(
-                fn_name,
-                "if" | "for" | "while" | "switch" | "return" | "catch" | "super"
-            )
-        {
-            continue;
-        }
-
-        let mut j = i;
-        while j > 0 {
-            let prev = lines.get(j - 1).map_or("", |s| s.trim());
-            let is_attr = if prod_rust {
-                prev.starts_with("#[")
-            } else {
-                prev.starts_with('@')
-            };
-            if is_attr {
-                j -= 1;
-            } else {
-                break;
-            }
-        }
-        let mut docs: Vec<(usize, &str)> = Vec::new();
-        while j > 0 {
-            let prev = lines.get(j - 1).map_or("", |s| s.trim());
-            if let Some(rest) = prev.strip_prefix("///") {
-                docs.push((j, rest.trim()));
-                j -= 1;
-            } else {
-                break;
-            }
-        }
-        if docs.len() == 1
-            && let Some(&(doc_line, doc_text)) = docs.first()
-            && is_parrot_doc(fn_name, doc_text, prod_rust)
-        {
+    let mut in_block_comment = false;
+    for (idx, line) in scan_text.lines().enumerate() {
+        if let Some(matched) = find_line_buzzword(line, prod_rust, &mut in_block_comment, re) {
             findings.push(Finding::error(
                 rel,
-                doc_line,
-                "no-parrot-docstring",
-                format!(
-                    "Tautological docstring `/// {doc_text}` trivially restates `{fn_name}`."
-                ),
-                "Delete the parrot docstring or document a non-obvious invariant, error condition, or side effect.",
+                idx + 1,
+                "no-buzzword-comment",
+                format!("Forbidden technical-writing buzzword `{matched}` in production code comment or UI string."),
+                "Replace buzzwords with plain, concrete technical descriptions (see `SOUL.md`).",
             ));
         }
     }

@@ -527,7 +527,7 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
           if (compactLedger && ledger != null) ledger,
         ];
         return EaseDecoration(
-          decoration: editorialActiveRailDecoration(
+          decoration: activeRailDecoration(
             theme,
             selected: selected,
             hovered: hovered,

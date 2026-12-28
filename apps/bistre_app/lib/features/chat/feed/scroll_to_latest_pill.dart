@@ -139,7 +139,7 @@ class _ScrollToLatestSlotState extends State<ScrollToLatestSlot>
   }
 }
 
-/// Calm hairline-framed editorial control that returns the reading stream to the latest
+/// Hairline-framed control that returns the reading stream to the latest
 /// message, pairing warm `bgElevated` + crisp `1 px` hairline framing with a subtle
 /// `accentWax` live streaming pulse dot while the assistant is actively generating.
 class ScrollToLatestPill extends StatefulWidget {

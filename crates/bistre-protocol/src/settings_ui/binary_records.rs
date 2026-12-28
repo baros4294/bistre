@@ -174,6 +174,7 @@ pub(crate) fn read_ui_prefs(r: &mut BinReader<'_>) -> BistreResult<UiPrefsRecord
         new_chat_on_assistant_switch: r.read_bool()?,
         new_chat_after_delete: r.read_bool()?,
         follow_while_streaming: r.read_bool()?,
+        sidebar_tab: None,
         custom_theme: None,
         extra: BTreeMap::new(),
     };

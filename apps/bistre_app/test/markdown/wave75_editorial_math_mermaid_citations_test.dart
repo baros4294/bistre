@@ -9,8 +9,8 @@ import 'package:bistre_app/design/motion/sliding_rubric_rail.dart'
     show VSyncDisclosureChevron;
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/markdown/citation_popover.dart';
 import 'package:bistre_app/features/chat/markdown/diagram_viewer_stage.dart';
-import 'package:bistre_app/features/chat/markdown/editorial_citation_popover.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/math_folio_view.dart';
 import 'package:bistre_app/features/chat/markdown/mermaid_canvas_view.dart';
@@ -322,7 +322,7 @@ void main() {
       'lib/features/chat/markdown/math_folio_view.dart',
       'lib/features/chat/markdown/mermaid_canvas_view.dart',
       'lib/features/chat/markdown/diagram_viewer_stage.dart',
-      'lib/features/chat/markdown/editorial_citation_popover.dart',
+      'lib/features/chat/markdown/citation_popover.dart',
       'lib/features/chat/markdown/markdown_inline_spans.dart',
       'lib/features/chat/timeline/inline_sources_drawer.dart',
       'test/markdown/wave75_editorial_math_mermaid_citations_test.dart',

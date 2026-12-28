@@ -5,37 +5,42 @@
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, MemoryScopeKind, ToolRiskTier};
 use bistre_storage::{MemoryAccessScope, StorageHandle};
 use serde_json::Value;
 
 #[cfg(feature = "desktop-host")]
 use super::resolve_workspace_path;
+use crate::agent_tools::WireFunctionDef;
 use crate::tools::ToolExecutionOutput;
 #[cfg(feature = "desktop-host")]
 use crate::tools::{ReadLedger, file_digest, tool_glob, tool_grep};
 
 #[cfg(feature = "desktop-host")]
-static SKILL_LOAD_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    crate::tools::parse_schema(
-        r#"{"name":"skill_load","description":"Load the full instructions of an indexed SKILL.md by opaque slug (preferred) or confined path.","parameters":{"type":"object","properties":{"slug":{"type":"string","description":"Opaque skill slug from the skills index (e.g. ws0:review, app:helper, user:audit)."},"path":{"type":"string","description":"Optional confined path or opaque slug."}}}}"#,
+static SKILL_LOAD_SCHEMA: LazyLock<WireFunctionDef> = LazyLock::new(|| {
+    crate::tools::parse_tool_def(
+        "skill_load",
+        "Load the full instructions of an indexed SKILL.md by opaque slug (preferred) or confined path.",
+        r#"{"type":"object","properties":{"slug":{"type":"string","description":"Opaque skill slug from the skills index (e.g. ws0:review, app:helper, user:audit)."},"path":{"type":"string","description":"Optional confined path or opaque slug."}}}"#,
     )
 });
 
-static AGENT_MEMORY_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    crate::tools::parse_schema(
-        r#"{"name":"agent_memory","description":"List, search, save, or delete persistent memory notes across thread, project, or global scope.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","search","save","delete"]},"query":{"type":"string","description":"Full-text search query for action='search'."},"scope":{"type":"string","enum":["thread","project","global"],"description":"Memory scope (default: global)."},"key":{"type":"string"},"content":{"type":"string"},"id":{"type":"string"},"pinned":{"type":"boolean"},"rejected_approach":{"type":"boolean","description":"Tag this memory entry as a rejected approach so future turns avoid repeating it."}},"required":["action"]}}"#,
+static AGENT_MEMORY_SCHEMA: LazyLock<WireFunctionDef> = LazyLock::new(|| {
+    crate::tools::parse_tool_def(
+        "agent_memory",
+        "List, search, save, or delete persistent memory notes across thread, workspace, or global scope.",
+        r#"{"type":"object","properties":{"action":{"type":"string","enum":["list","search","save","delete"]},"query":{"type":"string","description":"Full-text search query for action='search'."},"scope":{"type":"string","enum":["thread","workspace","global"],"description":"Memory scope (default: global)."},"key":{"type":"string"},"content":{"type":"string"},"id":{"type":"string"},"pinned":{"type":"boolean"},"rejected_approach":{"type":"boolean","description":"Tag this memory entry as a rejected approach so future turns avoid repeating it."}},"required":["action"]}"#,
     )
 });
 
-/// JSON schema for the `skill_load` built-in tool.
+/// Tool definition for the `skill_load` built-in tool.
 #[cfg(feature = "desktop-host")]
-pub(crate) fn skill_load_schema() -> Value {
+pub(crate) fn skill_load_schema() -> WireFunctionDef {
     SKILL_LOAD_SCHEMA.clone()
 }
 
-/// JSON schema for the `agent_memory` built-in tool.
-pub(crate) fn agent_memory_schema() -> Value {
+/// Tool definition for the `agent_memory` built-in tool.
+pub(crate) fn agent_memory_schema() -> WireFunctionDef {
     AGENT_MEMORY_SCHEMA.clone()
 }
 
@@ -82,10 +87,6 @@ fn format_memory_entries(
     )
 }
 
-pub(crate) fn resolve_thread_project(_storage: &StorageHandle, _thread_id: &str) -> Option<String> {
-    None
-}
-
 pub(crate) fn resolve_thread_workspace(storage: &StorageHandle, thread_id: &str) -> Option<String> {
     crate::events::ok_or_warn(
         storage.get_thread(thread_id),
@@ -93,6 +94,70 @@ pub(crate) fn resolve_thread_workspace(storage: &StorageHandle, thread_id: &str)
     )
     .flatten()
     .map(|t| t.workspace_id)
+}
+
+fn parse_memory_scope(args: &Value) -> BistreResult<Option<MemoryScopeKind>> {
+    let Some(raw) = args.get("scope").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    match raw.as_str().map(str::trim) {
+        Some("thread") => Ok(Some(MemoryScopeKind::Thread)),
+        Some("workspace") => Ok(Some(MemoryScopeKind::Workspace)),
+        Some("global") => Ok(Some(MemoryScopeKind::Global)),
+        _ => Err(crate::tool_spill::err_invalid("invalid_memory_scope")),
+    }
+}
+
+fn save_agent_memory(
+    storage: &StorageHandle,
+    thread_id: &str,
+    access: &MemoryAccessScope<'_>,
+    scope_kind: Option<MemoryScopeKind>,
+    args: &Value,
+) -> BistreResult<ToolExecutionOutput> {
+    let key = req_trimmed(args, "key")?;
+    let raw_content = req_trimmed(args, "content")?;
+    let rejected = args
+        .get("rejected_approach")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let content = if rejected && !raw_content.starts_with("[rejected_approach]") {
+        format!("[rejected_approach] {raw_content}")
+    } else {
+        raw_content.to_owned()
+    };
+    let scope = scope_kind.unwrap_or(MemoryScopeKind::Global);
+    let scope_id = match scope {
+        MemoryScopeKind::Thread => thread_id.to_owned(),
+        MemoryScopeKind::Workspace => access
+            .workspace_id
+            .map(str::to_owned)
+            .ok_or_else(|| crate::tool_spill::err_invalid("thread_workspace_not_assigned"))?,
+        MemoryScopeKind::Global => "default".to_owned(),
+    };
+    let scope_str = scope.as_str();
+    let saved = storage.upsert_memory_entry_scoped(
+        access,
+        bistre_protocol::MemoryEntryRecord {
+            id: opt_trimmed(args, "id").unwrap_or_default().to_owned(),
+            scope: scope_str.to_owned(),
+            scope_id,
+            key: key.to_owned(),
+            content,
+            source_thread_id: Some(thread_id.to_owned()),
+            pinned: args.get("pinned").and_then(Value::as_bool).unwrap_or(false),
+            updated_at_ms: 0,
+        },
+    )?;
+    Ok(ok_tool_output(
+        "agent_memory",
+        ToolRiskTier::Tier1ReversibleEdit,
+        format!("Saved memory `{}` ({scope_str})", saved.key),
+        format!(
+            "Saved memory entry {} ({}, scope={scope_str}).",
+            saved.id, saved.key
+        ),
+    ))
 }
 
 /// Executes `agent_memory` (`list`, `search`, `save`, or `delete`) against SQLite `memory_entries`.
@@ -106,15 +171,10 @@ pub(crate) fn run_agent_memory(
         .and_then(Value::as_str)
         .unwrap_or("list")
         .trim();
-    let scope_opt = args
-        .get("scope")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| matches!(*s, "thread" | "workspace" | "project" | "global"));
-    let project_id = resolve_thread_project(storage, thread_id);
+    let scope_kind = parse_memory_scope(args)?;
+    let scope_opt = scope_kind.map(MemoryScopeKind::as_str);
     let workspace_id = resolve_thread_workspace(storage, thread_id);
-    let access = MemoryAccessScope::new(thread_id, project_id.as_deref())
-        .with_workspace(workspace_id.as_deref());
+    let access = MemoryAccessScope::new(thread_id, workspace_id.as_deref());
     match action {
         "list" => Ok(format_memory_entries(
             &storage.list_memory_entries_scoped(scope_opt, &access)?,
@@ -130,50 +190,7 @@ pub(crate) fn run_agent_memory(
                 "Matched",
             ))
         }
-        "save" => {
-            let key = req_trimmed(args, "key")?;
-            let raw_content = req_trimmed(args, "content")?;
-            let rejected = args
-                .get("rejected_approach")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let content = if rejected && !raw_content.starts_with("[rejected_approach]") {
-                format!("[rejected_approach] {raw_content}")
-            } else {
-                raw_content.to_owned()
-            };
-            let scope = scope_opt.unwrap_or("global");
-            let scope_id = match scope {
-                "thread" => thread_id.to_owned(),
-                "project" => access
-                    .project_id
-                    .map(str::to_owned)
-                    .ok_or_else(|| crate::tool_spill::err_invalid("thread_project_not_assigned"))?,
-                _ => "default".to_owned(),
-            };
-            let saved = storage.upsert_memory_entry_scoped(
-                &access,
-                bistre_protocol::MemoryEntryRecord {
-                    id: opt_trimmed(args, "id").unwrap_or_default().to_owned(),
-                    scope: scope.to_owned(),
-                    scope_id,
-                    key: key.to_owned(),
-                    content,
-                    source_thread_id: Some(thread_id.to_owned()),
-                    pinned: args.get("pinned").and_then(Value::as_bool).unwrap_or(false),
-                    updated_at_ms: 0,
-                },
-            )?;
-            Ok(ok_tool_output(
-                "agent_memory",
-                ToolRiskTier::Tier1ReversibleEdit,
-                format!("Saved memory `{}` ({scope})", saved.key),
-                format!(
-                    "Saved memory entry {} ({}, scope={scope}).",
-                    saved.id, saved.key
-                ),
-            ))
-        }
+        "save" => save_agent_memory(storage, thread_id, &access, scope_kind, args),
         "delete" => {
             let id = req_trimmed(args, "id")?;
             storage.delete_memory_entry_scoped(id.to_owned(), &access)?;

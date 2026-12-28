@@ -389,6 +389,8 @@ fn boot_snapshot_binary_roundtrip_and_projection_parity() -> Result<(), Box<dyn 
     assert_eq!(decoded.active_goal, boot.active_goal);
     assert_eq!(decoded.event_cursor, 42);
     assert_eq!(decoded.ui_prefs, boot.ui_prefs);
+    assert_eq!(decoded.ui_prefs.sidebar_tab.as_deref(), Some("assistant"));
+    assert!(!decoded.ui_prefs.extra.contains_key("sidebarTab"));
     assert_eq!(
         decoded.ui_prefs.custom_theme,
         Some(CustomThemeOverrides {
