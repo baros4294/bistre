@@ -493,8 +493,8 @@ class BistreThemeData {
   Color contextSegmentColor(String kind) =>
       Color(BistreContrast.contextSegmentArgb(kind, isDark: isDark));
 
-  /// Recessed cool-slate unfilled track for the radial context gauge ring.
-  Color get contextRingTrack => Color(isDark ? 0xFF444C5A : 0xFFC5CDD9);
+  /// Recessed warm sepia/soot unfilled track for the radial context gauge ring.
+  Color get contextRingTrack => Color(isDark ? 0xFF4F4943 : 0xFFCCC2B4);
 
   /// Semantic recessed well fill derived from [hostSurface]: strictly darker
   /// than [hostSurface] in both Light (shaded toward [inkPrimary]) and Dark /

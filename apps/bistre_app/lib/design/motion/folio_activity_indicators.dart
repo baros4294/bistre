@@ -342,7 +342,7 @@ class _FolioProgressBarState extends State<FolioProgressBar>
         ? null
         : '${(widget.progress!.clamp(0.0, 1.0) * 100).round()}%';
     final trackColor = theme.reducedEffects
-        ? theme.borderControl.withValues(alpha: theme.isDark ? 0.36 : 0.28)
+        ? theme.recessedSurfaceOn(theme.bgSurface)
         : theme.borderHairline;
     final bar = RepaintBoundary(
       child: CustomPaint(
