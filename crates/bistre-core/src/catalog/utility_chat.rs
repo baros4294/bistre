@@ -6,7 +6,8 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRecord, NodeRole,
 };
 use bistre_storage::StorageHandle;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 use crate::engine::engine_impl::async_methods;
 use crate::provider_prefs::load_default_models;
@@ -33,8 +34,33 @@ const SIDE_QUESTION_PROMPT: &str = "Answer the side question about the conversat
 /// Translation prompt; `{lang}` is the target language.
 pub(crate) const TRANSLATE_PROMPT: &str = "Translate the message into {lang} as a native speaker of {lang} writes. Keep its Markdown, code blocks, links, and meaning. Reply with the translation alone.";
 
-/// The metadata fields an edited reply keeps from the one it replaces (who wrote it).
-const KEPT_REPLY_FIELDS: [&str; 4] = ["provider_id", "provider_name", "icon_slug", "model_id"];
+#[derive(Default, Deserialize, Serialize)]
+struct EditedReplyMeta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    provider_id: Option<Box<RawValue>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    provider_name: Option<Box<RawValue>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    icon_slug: Option<Box<RawValue>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model_id: Option<Box<RawValue>>,
+    #[serde(skip_deserializing)]
+    edited_from: String,
+}
+
+#[derive(Serialize)]
+struct TranslationNodeMeta<'a> {
+    provider_id: &'a str,
+    provider_name: &'a str,
+    icon_slug: &'a str,
+    model_id: &'a str,
+    input_tokens: u64,
+    output_tokens: u64,
+    cost_micros: i64,
+    cost_known: bool,
+    translated_from: &'a str,
+    target_language: &'a str,
+}
 
 /// The chat as `Speaker: text` blocks, the latest messages kept when it is longer than
 /// [`MAX_CHAT_SOURCE_CHARS`]. Tool results and empty messages are left out.
@@ -103,29 +129,27 @@ fn persist_edited_reply(
         .pop()
         .filter(|n| n.id == node_id && n.role == NodeRole::Assistant)
         .ok_or_else(|| invalid("not_a_reply"))?;
-    let old = match source
+    let mut meta = match source
         .provider_meta_json
         .as_deref()
-        .map(serde_json::from_str)
+        .map(serde_json::from_str::<EditedReplyMeta>)
     {
-        Some(Ok(v)) => v,
+        Some(Ok(parsed)) => parsed,
         Some(Err(err)) => {
             tracing::warn!(%err, "reply metadata unreadable; the edit names no author");
-            Value::Null
+            EditedReplyMeta::default()
         }
-        None => Value::Null,
+        None => EditedReplyMeta::default(),
     };
-    let mut meta: serde_json::Map<String, Value> = KEPT_REPLY_FIELDS
-        .iter()
-        .filter_map(|&f| old.get(f).map(|v| (f.to_owned(), v.clone())))
-        .collect();
-    meta.insert("edited_from".to_owned(), Value::String(source.id));
+    meta.edited_from = source.id;
+    let encoded = serde_json::to_string(&meta)
+        .map_err(|_| crate::tool_spill::err_internal("edited_reply_meta_encode"))?;
     storage.append_node(
         thread_id,
         source.parent_id,
         NodeRole::Assistant,
         edited_text,
-        Some(Value::Object(meta).to_string()),
+        Some(encoded),
     )
 }
 
@@ -241,19 +265,19 @@ impl InProcessEngine {
         if out.text.is_empty() {
             return Err(crate::tool_spill::err_provider("empty_translation"));
         }
-        let meta = serde_json::json!({
-            "provider_id": out.provider.id,
-            "provider_name": out.provider.name,
-            "icon_slug": out.provider.icon_slug,
-            "model_id": out.model_id,
-            "input_tokens": out.usage.input_tokens,
-            "output_tokens": out.usage.output_tokens,
-            "cost_micros": out.usage.estimated_cost_micros.as_micros(),
-            "cost_known": out.cost_known,
-            "translated_from": prep.source_id,
-            "target_language": prep.lang,
+        let meta = serde_json::to_string(&TranslationNodeMeta {
+            provider_id: &out.provider.id,
+            provider_name: &out.provider.name,
+            icon_slug: &out.provider.icon_slug,
+            model_id: &out.model_id,
+            input_tokens: out.usage.input_tokens,
+            output_tokens: out.usage.output_tokens,
+            cost_micros: out.usage.estimated_cost_micros.as_micros(),
+            cost_known: out.cost_known,
+            translated_from: &prep.source_id,
+            target_language: &prep.lang,
         })
-        .to_string();
+        .map_err(|_| crate::tool_spill::err_internal("translation_meta_encode"))?;
         let tid = thread_id.to_owned();
         let node = off_worker(&self.storage, move |s| {
             s.append_node(tid, prep.parent_id, prep.role, out.text, Some(meta))

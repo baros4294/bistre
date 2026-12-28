@@ -13,6 +13,12 @@ use crate::provider_backoff::ProviderBackoff;
 use crate::replay_policy::StoredToolCall;
 use crate::{EngineEvent, Uuid, agent};
 
+#[derive(serde::Serialize)]
+struct LlmStepInput<'a> {
+    model: &'a str,
+    provider: &'a str,
+}
+
 impl DurableRun<'_> {
     pub(super) async fn sync_ui_step(&mut self, step_index: u32) {
         if step_index <= self.last_ui_step_index {
@@ -52,8 +58,16 @@ impl DurableRun<'_> {
                 };
             }
         };
-        let input =
-            serde_json::json!({ "model": self.model, "provider": self.provider.id }).to_string();
+        let input = match serde_json::to_string(&LlmStepInput {
+            model: self.model,
+            provider: &self.provider.id,
+        }) {
+            Ok(json) => json,
+            Err(err) => {
+                tracing::warn!(%err, "failed to serialize llm step input");
+                "{}".to_owned()
+            }
+        };
         let run_id = self.run_id.to_owned();
         let step_seq = state.run_step_seq;
         let model = self.model.to_owned();
