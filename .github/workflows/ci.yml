@@ -2846,7 +2846,10 @@ jobs:
               )
               cp -f "${ci_dir}/coloredbox-floor/build/app/outputs/flutter-apk/app-release.apk" "${ci_dir}/coloredbox-floor-x86_64-release.apk"
             fi
-            (cd android && ./gradlew --stop >/dev/null 2>&1 || true)
+            (
+              cd android
+              ./gradlew --stop >/dev/null 2>&1 || true
+            )
           ) >"$apk_log" 2>&1 &
           pid_apk=$!
 
