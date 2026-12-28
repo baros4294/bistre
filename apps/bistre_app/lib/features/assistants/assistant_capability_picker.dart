@@ -16,6 +16,8 @@ import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../settings/shared/settings_ledger_widgets.dart'
+    show resolveAgentPermissionBaseColor, resolvePermissionPolicyRailColor;
 import '../shell/controller/folio_controller.dart';
 import '../shell/controller/mcp_permission_helpers.dart';
 
@@ -242,24 +244,26 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     String? perm,
-  ) => switch (perm) {
-    'allow' => (
-      l10n.t(L10nKey.settingsAgentPermAllow),
-      theme.statusOk,
-      theme.statusOk,
-    ),
-    'ask' => (
-      l10n.t(L10nKey.settingsAgentPermAsk),
-      theme.accentBrass,
-      theme.accentBrass,
-    ),
-    'off' => (
-      l10n.t(L10nKey.settingsAgentPermOff),
-      theme.statusErr,
-      theme.statusErr,
-    ),
-    _ => (l10n.t(L10nKey.settingsAssistantsPermDefault), theme.inkMuted, null),
-  };
+  ) {
+    final key = switch (perm) {
+      'allow' => L10nKey.settingsAgentPermAllow,
+      'ask' => L10nKey.settingsAgentPermAsk,
+      'off' => L10nKey.settingsAgentPermOff,
+      _ => null,
+    };
+    if (key == null || perm == null) {
+      return (
+        l10n.t(L10nKey.settingsAssistantsPermDefault),
+        theme.inkMuted,
+        null,
+      );
+    }
+    return (
+      l10n.t(key),
+      resolveAgentPermissionBaseColor(theme, perm),
+      resolvePermissionPolicyRailColor(theme, perm),
+    );
+  }
 
   Widget _buildSearchRow(
     BistreThemeData theme,

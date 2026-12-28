@@ -49,17 +49,28 @@ Widget buildMarkdownBlockQuote(
     CalloutKind.note || CalloutKind.important => BistreUiIcon.info,
     CalloutKind.unknown || null => null,
   };
+  final calloutWash = isCallout
+      ? theme.surfaceWash(
+          accent,
+          darkAlpha: 0.09,
+          lightAlpha: 0.05,
+          blendOver: theme.bgCanvas,
+          highContrastSurface: theme.bgSurface,
+        )
+      : null;
+  final calloutInk = isCallout
+      ? BistreAccentOption.readableInk(
+          accent,
+          <Color>[calloutWash!],
+          theme.inkPrimary,
+          minRatio: theme.reducedEffects ? 7.0 : 4.5,
+        )
+      : accent;
   final railColor = isCallout
-      ? accent
+      ? calloutInk
       : (theme.reducedEffects
             ? theme.borderControl
             : theme.accentBrass.withValues(alpha: theme.isDark ? 0.64 : 0.54));
-  final calloutWash = isCallout
-      ? BistreHsv.blendOver(
-          accent.withValues(alpha: theme.isDark ? 0.09 : 0.05),
-          theme.bgCanvas,
-        )
-      : null;
 
   Widget content = Padding(
     padding: isCallout
@@ -72,12 +83,12 @@ Widget buildMarkdownBlockQuote(
       children: [
         if (calloutKey != null)
           bistreRow([
-            if (calloutIcon != null) calloutIcon.glyph(13, accent),
+            if (calloutIcon != null) calloutIcon.glyph(13, calloutInk),
             Text(
               l10n?.t(calloutKey) ?? '#${calloutKey.index}',
               style:
                   BistreTypography.labelStrong(
-                    accent,
+                    calloutInk,
                     config: theme.typography,
                     isRtl: Directionality.maybeOf(context) == TextDirection.rtl,
                   ).copyWith(

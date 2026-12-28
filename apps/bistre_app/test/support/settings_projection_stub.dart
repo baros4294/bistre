@@ -28,6 +28,14 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           desc: 'settings.profile_name_hint',
           placeholder: 'settings.profile_name',
         ),
+        _toggleRow(
+          'show_user_avatar',
+          'appearance.show_user_avatar',
+          'general',
+          'general.profile',
+          'settings.profile.show_avatar',
+          ui.showUserAvatar,
+        ),
       ]),
       _sec('general.language', 'general', 'settings.language.heading', [
         _choiceRow(

@@ -324,7 +324,6 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     key: const Key('memory_empty_state'),
     icon: BistreUiIcon.memory,
     title: widget.emptyMessage,
-    cue: l.t(L10nKey.memoryEmptyHint),
     actionLabel: l.t(L10nKey.memoryAddAction),
     actionKey: const Key('memory_empty_add_action'),
     onAction: () => unawaited(_openAddModal()),
