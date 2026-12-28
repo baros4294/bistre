@@ -117,15 +117,25 @@ pub(crate) enum CallSlotKey {
     Id(String),
 }
 
-#[derive(Debug, Default)]
-pub(in crate::providers) struct AnthropicBlockAcc {
-    pub(in crate::providers) kind: String,
-    pub(in crate::providers) text: String,
-    pub(in crate::providers) signature: String,
-    pub(in crate::providers) redacted_data: String,
-    pub(in crate::providers) tool_id: String,
-    pub(in crate::providers) tool_name: String,
-    pub(in crate::providers) tool_json: String,
+#[derive(Debug)]
+pub(in crate::providers) enum AnthropicBlockAcc {
+    Thinking {
+        text: String,
+        signature: String,
+    },
+    RedactedThinking {
+        data: String,
+    },
+    Compaction {
+        text: String,
+    },
+    ToolUse {
+        id: String,
+        name: String,
+        input_json: String,
+    },
+    ServerToolUse,
+    Ignored,
 }
 
 #[derive(Debug, Default)]

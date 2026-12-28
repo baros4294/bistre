@@ -6,8 +6,8 @@ use std::time::Instant;
 
 use bistre_protocol::ProviderDialect;
 
-use super::StreamState;
 use super::tool_args::normalize_tool_args;
+use super::{AnthropicBlockAcc, StreamState};
 use crate::finish::FinishKind;
 use crate::replay_policy::{ReasoningBlock, StoredToolCall};
 use crate::tool_call_ids::sanitize_tool_calls_filtered;
@@ -45,19 +45,28 @@ impl StreamState {
     fn finalize_pending_blocks_and_tools(&mut self) {
         let pending_anth = core::mem::take(&mut self.anthropic_blocks);
         for (_, blk) in pending_anth {
-            if blk.kind == "tool_use" {
-                let can_finalize = !self.out.interrupted
-                    && !blk.tool_name.trim().is_empty()
-                    && (!blk.tool_json.trim().is_empty()
-                        || self.terminal.is_seen()
-                        || self.out.finish == Some(FinishKind::ToolUse));
-                if can_finalize {
-                    self.commit_anthropic_block(blk);
-                } else {
-                    self.out.dropped_incomplete_tool_calls = true;
+            match blk {
+                AnthropicBlockAcc::ToolUse {
+                    ref name,
+                    ref input_json,
+                    ..
+                } => {
+                    let can_finalize = !self.out.interrupted
+                        && !name.trim().is_empty()
+                        && (!input_json.trim().is_empty()
+                            || self.terminal.is_seen()
+                            || self.out.finish == Some(FinishKind::ToolUse));
+                    if can_finalize {
+                        self.commit_anthropic_block(blk);
+                    } else {
+                        self.out.dropped_incomplete_tool_calls = true;
+                    }
                 }
-            } else {
-                self.commit_anthropic_block(blk);
+                AnthropicBlockAcc::Thinking { .. }
+                | AnthropicBlockAcc::RedactedThinking { .. }
+                | AnthropicBlockAcc::Compaction { .. }
+                | AnthropicBlockAcc::ServerToolUse
+                | AnthropicBlockAcc::Ignored => self.commit_anthropic_block(blk),
             }
         }
         self.finalize_gemini_state();

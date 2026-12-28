@@ -338,32 +338,23 @@ impl StreamState {
                 absorb_wire_annotation(&mut self.grounding, item);
             }
         }
-        let cb_type = cb.kind.as_deref().unwrap_or("");
-        let mut acc = AnthropicBlockAcc {
-            kind: cb_type.to_owned(),
-            ..AnthropicBlockAcc::default()
-        };
-        match cb_type {
-            "thinking" => {
-                if let Some(t) = cb.thinking.as_deref() {
-                    acc.text.push_str(t);
-                }
-                if let Some(s) = cb.signature.as_deref() {
-                    acc.signature.push_str(s);
-                }
-            }
-            "redacted_thinking" => {
-                if let Some(d) = cb.data.as_deref() {
-                    acc.redacted_data.push_str(d);
-                }
-            }
-            "compaction" => {
-                if let Some(AnthropicBlockContent::Text(c)) = cb.content.as_ref() {
-                    acc.text.push_str(c);
-                }
-            }
+        let acc = match cb.kind.as_deref().unwrap_or("") {
+            "thinking" => AnthropicBlockAcc::Thinking {
+                text: cb.thinking.as_deref().unwrap_or("").to_owned(),
+                signature: cb.signature.as_deref().unwrap_or("").to_owned(),
+            },
+            "redacted_thinking" => AnthropicBlockAcc::RedactedThinking {
+                data: cb.data.as_deref().unwrap_or("").to_owned(),
+            },
+            "compaction" => AnthropicBlockAcc::Compaction {
+                text: match cb.content.as_ref() {
+                    Some(AnthropicBlockContent::Text(c)) => c.as_ref().to_owned(),
+                    _ => String::new(),
+                },
+            },
             "server_tool_use" | "mcp_tool_use" => {
                 self.enter_server_tool(anthropic_server_tool_key(cb.id.as_deref(), idx));
+                AnthropicBlockAcc::ServerToolUse
             }
             t if t.ends_with("_tool_result") => {
                 self.mark_server_tool_observed();
@@ -372,21 +363,18 @@ impl StreamState {
                 } else {
                     self.clear_server_tools();
                 }
+                AnthropicBlockAcc::Ignored
             }
-            "tool_use" => {
-                cb.id.as_deref().unwrap_or("").clone_into(&mut acc.tool_id);
-                cb.name
-                    .as_deref()
-                    .unwrap_or("")
-                    .clone_into(&mut acc.tool_name);
-                if let Some(raw) = cb.input
-                    && is_non_empty_json_object(raw.get())
-                {
-                    raw.get().clone_into(&mut acc.tool_json);
-                }
-            }
-            _ => {}
-        }
+            "tool_use" => AnthropicBlockAcc::ToolUse {
+                id: cb.id.as_deref().unwrap_or("").to_owned(),
+                name: cb.name.as_deref().unwrap_or("").to_owned(),
+                input_json: cb
+                    .input
+                    .filter(|raw| is_non_empty_json_object(raw.get()))
+                    .map_or_else(String::new, |raw| raw.get().to_owned()),
+            },
+            _ => AnthropicBlockAcc::Ignored,
+        };
         self.anthropic_blocks.insert(idx, acc);
     }
 
@@ -409,36 +397,106 @@ impl StreamState {
             out.text = delta.text.as_deref().map(ToOwned::to_owned);
             return;
         }
-        let mut saw_tool_delta = false;
-        let entry = self.anthropic_blocks.entry(idx).or_default();
         match d_type {
             "thinking_delta" => {
                 if let Some(t) = delta.thinking.as_deref() {
-                    entry.text.push_str(t);
+                    match self.anthropic_blocks.get_mut(&idx) {
+                        Some(AnthropicBlockAcc::Thinking { text, .. }) => text.push_str(t),
+                        Some(
+                            AnthropicBlockAcc::RedactedThinking { .. }
+                            | AnthropicBlockAcc::Compaction { .. }
+                            | AnthropicBlockAcc::ToolUse { .. }
+                            | AnthropicBlockAcc::ServerToolUse
+                            | AnthropicBlockAcc::Ignored,
+                        ) => {}
+                        None => {
+                            self.anthropic_blocks.insert(
+                                idx,
+                                AnthropicBlockAcc::Thinking {
+                                    text: t.to_owned(),
+                                    signature: String::new(),
+                                },
+                            );
+                        }
+                    }
                     out.thinking = Some(t.to_owned());
                 }
             }
             "signature_delta" => {
                 if let Some(s) = delta.signature.as_deref() {
-                    entry.signature.push_str(s);
+                    match self.anthropic_blocks.get_mut(&idx) {
+                        Some(AnthropicBlockAcc::Thinking { signature, .. }) => {
+                            signature.push_str(s);
+                        }
+                        Some(
+                            AnthropicBlockAcc::RedactedThinking { .. }
+                            | AnthropicBlockAcc::Compaction { .. }
+                            | AnthropicBlockAcc::ToolUse { .. }
+                            | AnthropicBlockAcc::ServerToolUse
+                            | AnthropicBlockAcc::Ignored,
+                        ) => {}
+                        None => {
+                            self.anthropic_blocks.insert(
+                                idx,
+                                AnthropicBlockAcc::Thinking {
+                                    text: String::new(),
+                                    signature: s.to_owned(),
+                                },
+                            );
+                        }
+                    }
                 }
             }
             "input_json_delta" => {
                 if let Some(j) = delta.partial_json.as_deref() {
-                    saw_tool_delta = !j.is_empty()
-                        && !matches!(entry.kind.as_str(), "server_tool_use" | "mcp_tool_use");
-                    entry.tool_json.push_str(j);
+                    let record_delta = match self.anthropic_blocks.get_mut(&idx) {
+                        Some(AnthropicBlockAcc::ToolUse { input_json, .. }) => {
+                            input_json.push_str(j);
+                            !j.is_empty()
+                        }
+                        Some(
+                            AnthropicBlockAcc::ServerToolUse
+                            | AnthropicBlockAcc::Thinking { .. }
+                            | AnthropicBlockAcc::RedactedThinking { .. }
+                            | AnthropicBlockAcc::Compaction { .. }
+                            | AnthropicBlockAcc::Ignored,
+                        ) => false,
+                        None => {
+                            self.anthropic_blocks.insert(
+                                idx,
+                                AnthropicBlockAcc::ToolUse {
+                                    id: String::new(),
+                                    name: String::new(),
+                                    input_json: j.to_owned(),
+                                },
+                            );
+                            !j.is_empty()
+                        }
+                    };
+                    if record_delta {
+                        self.mark_tool_args_token(j);
+                    }
                 }
             }
             "compaction_delta" => {
                 if let Some(c) = delta.content.as_deref() {
-                    entry.text.push_str(c);
+                    match self.anthropic_blocks.get_mut(&idx) {
+                        Some(AnthropicBlockAcc::Compaction { text }) => text.push_str(c),
+                        Some(
+                            AnthropicBlockAcc::Thinking { .. }
+                            | AnthropicBlockAcc::RedactedThinking { .. }
+                            | AnthropicBlockAcc::ToolUse { .. }
+                            | AnthropicBlockAcc::ServerToolUse
+                            | AnthropicBlockAcc::Ignored,
+                        ) => {}
+                        None => {
+                            self.anthropic_blocks
+                                .insert(idx, AnthropicBlockAcc::Compaction { text: c.to_owned() });
+                        }
+                    }
                 }
             }
             _ => {}
-        }
-        if saw_tool_delta && let Some(j) = delta.partial_json.as_deref() {
-            self.mark_tool_args_token(j);
         }
     }
 
@@ -476,37 +534,52 @@ impl StreamState {
             {
                 self.mark_server_tool_observed();
             }
-            if kind == "text" {
-                if let Some(t) = b.text.as_deref() {
-                    plain_text.push_str(t);
+            match kind {
+                "text" => {
+                    if let Some(t) = b.text.as_deref() {
+                        plain_text.push_str(t);
+                    }
                 }
-                continue;
-            }
-            if kind == "thinking"
-                && let Some(t) = b.thinking.as_deref()
-            {
-                plain_thinking.push_str(t);
-            }
-            let text = if kind == "compaction" {
-                match b.content.as_ref() {
-                    Some(AnthropicBlockContent::Text(c)) => c.as_ref(),
-                    _ => "",
+                "thinking" => {
+                    if let Some(t) = b.thinking.as_deref() {
+                        plain_thinking.push_str(t);
+                    }
+                    if let Some(sig) = b.signature.as_deref().filter(|s| !s.is_empty()) {
+                        self.commit_anthropic_block(AnthropicBlockAcc::Thinking {
+                            text: b.thinking.as_deref().unwrap_or("").to_owned(),
+                            signature: sig.to_owned(),
+                        });
+                    }
                 }
-            } else {
-                b.thinking.as_deref().unwrap_or("")
-            };
-            let blk = AnthropicBlockAcc {
-                kind: kind.to_owned(),
-                text: text.to_owned(),
-                signature: b.signature.as_deref().unwrap_or("").to_owned(),
-                redacted_data: b.data.as_deref().unwrap_or("").to_owned(),
-                tool_id: b.id.as_deref().unwrap_or("").to_owned(),
-                tool_name: b.name.as_deref().unwrap_or("").to_owned(),
-                tool_json: b
-                    .input
-                    .map_or_else(|| "{}".to_owned(), |r| r.get().to_owned()),
-            };
-            self.commit_anthropic_block(blk);
+                "redacted_thinking" => {
+                    if let Some(data) = b.data.as_deref().filter(|d| !d.is_empty()) {
+                        self.commit_anthropic_block(AnthropicBlockAcc::RedactedThinking {
+                            data: data.to_owned(),
+                        });
+                    }
+                }
+                "compaction" => {
+                    if let Some(AnthropicBlockContent::Text(c)) = b.content.as_ref()
+                        && !c.is_empty()
+                    {
+                        self.commit_anthropic_block(AnthropicBlockAcc::Compaction {
+                            text: c.as_ref().to_owned(),
+                        });
+                    }
+                }
+                "tool_use" => {
+                    if let Some(name) = b.name.as_deref().filter(|n| !n.is_empty()) {
+                        self.commit_anthropic_block(AnthropicBlockAcc::ToolUse {
+                            id: b.id.as_deref().unwrap_or("").to_owned(),
+                            name: name.to_owned(),
+                            input_json: b
+                                .input
+                                .map_or_else(|| "{}".to_owned(), |r| r.get().to_owned()),
+                        });
+                    }
+                }
+                _ => {}
+            }
         }
         if !plain_text.is_empty() {
             out.text = Some(plain_text);
@@ -517,37 +590,41 @@ impl StreamState {
     }
 
     pub(super) fn commit_anthropic_block(&mut self, blk: AnthropicBlockAcc) {
-        match blk.kind.as_str() {
-            "thinking" if !blk.signature.is_empty() => {
-                self.out
-                    .reasoning_blocks
-                    .push(ReasoningBlock::AnthropicThinking {
-                        thinking: blk.text,
-                        signature: blk.signature,
-                    });
+        match blk {
+            AnthropicBlockAcc::Thinking { text, signature } => {
+                if !signature.is_empty() {
+                    self.out
+                        .reasoning_blocks
+                        .push(ReasoningBlock::AnthropicThinking {
+                            thinking: text,
+                            signature,
+                        });
+                }
             }
-            "redacted_thinking" if !blk.redacted_data.is_empty() => {
-                self.out
-                    .reasoning_blocks
-                    .push(ReasoningBlock::AnthropicRedactedThinking {
-                        data: blk.redacted_data,
-                    });
+            AnthropicBlockAcc::RedactedThinking { data } => {
+                if !data.is_empty() {
+                    self.out
+                        .reasoning_blocks
+                        .push(ReasoningBlock::AnthropicRedactedThinking { data });
+                }
             }
-            "compaction" if !blk.text.is_empty() => {
-                self.out
-                    .reasoning_blocks
-                    .push(ReasoningBlock::AnthropicCompaction { content: blk.text });
+            AnthropicBlockAcc::Compaction { text } => {
+                if !text.is_empty() {
+                    self.out
+                        .reasoning_blocks
+                        .push(ReasoningBlock::AnthropicCompaction { content: text });
+                }
             }
-            "tool_use" if !blk.tool_name.is_empty() => {
-                self.push_validated_tool_call(
-                    &blk.tool_id,
-                    blk.tool_name,
-                    &blk.tool_json,
-                    None,
-                    false,
-                );
+            AnthropicBlockAcc::ToolUse {
+                id,
+                name,
+                input_json,
+            } => {
+                if !name.is_empty() {
+                    self.push_validated_tool_call(&id, name, &input_json, None, false);
+                }
             }
-            _ => {}
+            AnthropicBlockAcc::ServerToolUse | AnthropicBlockAcc::Ignored => {}
         }
     }
 }
