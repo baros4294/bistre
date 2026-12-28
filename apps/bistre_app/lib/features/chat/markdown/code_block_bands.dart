@@ -8,31 +8,68 @@ import 'code_syntax_highlighter.dart';
 
 enum CodeSyncEffect { none, paint, layout }
 
-/// A single laid-out highlighted band of completed code lines.
-final class CodeLineBand {
-  CodeLineBand(this.span, this.text, this.lineCount);
+/// Maximum completed lines stored in a single [CodeLineBand] before sealing.
+const int kCodeBandMaxLines = 24;
 
-  final TextSpan span;
-  final String text;
-  final int lineCount;
+/// A single laid-out highlighted band of up to [kCodeBandMaxLines] completed
+/// code lines. Remains mutable until it reaches capacity, then seals.
+final class CodeLineBand {
+  CodeLineBand(
+    InlineSpan initialSpan,
+    String initialText,
+    int initialLineCount, {
+    required this.startLine,
+    required this.baseStyle,
+  }) : _spans = <InlineSpan>[initialSpan],
+       _text = initialText,
+       _lineCount = initialLineCount,
+       _sealed = initialLineCount >= kCodeBandMaxLines;
+
+  final int startLine;
+  final TextStyle baseStyle;
+  final List<InlineSpan> _spans;
+  String _text;
+  int _lineCount;
+  bool _sealed;
+  bool dirty = true;
   TextPainter? painter;
   double laidOutMaxWidth = double.nan, width = 0.0, height = 0.0, y = 0.0;
+
+  String get text => _text;
+  int get lineCount => _lineCount;
+  bool get sealed => _sealed;
+
+  void appendChunk(InlineSpan span, String chunk, int addedLines) {
+    assert(!_sealed, 'Cannot append to a sealed CodeLineBand');
+    _spans
+      ..add(const TextSpan(text: '\n'))
+      ..add(span);
+    _text = '$_text\n$chunk';
+    _lineCount += addedLines;
+    if (_lineCount >= kCodeBandMaxLines) _sealed = true;
+    dirty = true;
+  }
 
   void layout(TextStyle parentStyle, TextScaler scaler, double maxWidth) {
     final p = painter ??= TextPainter(textDirection: TextDirection.ltr);
     p
-      ..text = TextSpan(style: parentStyle, children: <InlineSpan>[span])
+      ..text = TextSpan(
+        style: parentStyle,
+        children: <InlineSpan>[TextSpan(style: baseStyle, children: _spans)],
+      )
       ..textScaler = scaler
       ..layout(maxWidth: maxWidth);
     laidOutMaxWidth = maxWidth;
     width = p.width;
     height = p.height;
+    dirty = false;
   }
 
   void dispose() {
     painter?.dispose();
     painter = null;
     laidOutMaxWidth = double.nan;
+    dirty = true;
   }
 }
 
@@ -215,20 +252,60 @@ final class CodeBandStore {
     String language, {
     bool highlight = true,
   }) {
-    final span = (slice.isEmpty || !highlight)
-        ? TextSpan(text: slice, style: resolveCodeBaseStyle(env.theme))
-        : highlightCodeSpans(
-            slice,
-            env.theme,
-            language: language,
-            cacheResult: false,
-          );
-    var lines = 1;
-    for (var i = 0; i < slice.length; i++) {
-      if (slice.codeUnitAt(i) == 0x0A) lines++;
+    final baseStyle = resolveCodeBaseStyle(env.theme);
+    var offset = 0;
+    while (offset <= slice.length) {
+      final openTail = bands.isNotEmpty && !bands.last.sealed
+          ? bands.last
+          : null;
+      final cap = openTail != null
+          ? kCodeBandMaxLines - openTail.lineCount
+          : kCodeBandMaxLines;
+      final split = _splitAtLineCap(slice, offset, cap);
+      final chunk = offset == 0 && split.end == slice.length
+          ? slice
+          : slice.substring(offset, split.end);
+      final span = (chunk.isEmpty || !highlight)
+          ? TextSpan(text: chunk, style: baseStyle)
+          : highlightCodeSpans(
+              chunk,
+              env.theme,
+              language: language,
+              cacheResult: false,
+            );
+      if (openTail != null) {
+        openTail.appendChunk(span, chunk, split.lines);
+      } else {
+        bands.add(
+          CodeLineBand(
+            span,
+            chunk,
+            split.lines,
+            startLine: completedLineCount + 1,
+            baseStyle: baseStyle,
+          ),
+        );
+      }
+      completedLineCount += split.lines;
+      if (split.end >= slice.length && !split.hitCap) break;
+      offset = split.end + 1;
     }
-    bands.add(CodeLineBand(span, slice, lines));
-    completedLineCount += lines;
+  }
+
+  static ({int end, int lines, bool hitCap}) _splitAtLineCap(
+    String slice,
+    int start,
+    int cap,
+  ) {
+    var nlCount = 0;
+    for (var i = start; i < slice.length; i++) {
+      if (slice.codeUnitAt(i) != 0x0A) continue;
+      nlCount++;
+      if (nlCount == cap) {
+        return (end: i, lines: cap, hitCap: true);
+      }
+    }
+    return (end: slice.length, lines: nlCount + 1, hitCap: false);
   }
 
   CodeSyncEffect _syncActiveLine(
@@ -293,6 +370,7 @@ final class CodeBandStore {
     var totalH = 0.0, maxW = 0.0;
     for (final band in bands) {
       if (band.painter == null ||
+          band.dirty ||
           bandsNeedRelayout ||
           widthChanged ||
           band.laidOutMaxWidth != bandMaxW) {

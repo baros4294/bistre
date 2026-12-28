@@ -6,8 +6,47 @@ import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_text_style.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import 'code_block_bands.dart' show CodeLineBand;
 import 'code_block_controller.dart';
 import 'streaming_code_block_paint.dart';
+
+/// A single laid-out line-number gutter band aligned to a [CodeLineBand].
+final class GutterBand {
+  GutterBand({required this.startLine, required this.lineCount});
+
+  int startLine;
+  int lineCount;
+  TextPainter? painter;
+  double width = 0.0;
+  double height = 0.0;
+  bool dirty = true;
+
+  void layout(TextStyle style, TextScaler scaler, double minWidth) {
+    final buf = StringBuffer();
+    final endLine = startLine + lineCount - 1;
+    for (var i = startLine; i <= endLine; i++) {
+      if (i > startLine) buf.write('\n');
+      buf.write(i);
+    }
+    final p = painter ??= TextPainter(
+      textAlign: TextAlign.end,
+      textDirection: TextDirection.ltr,
+    );
+    p
+      ..text = TextSpan(text: buf.toString(), style: style)
+      ..textScaler = scaler
+      ..layout(minWidth: minWidth);
+    width = p.width;
+    height = p.height;
+    dirty = false;
+  }
+
+  void dispose() {
+    painter?.dispose();
+    painter = null;
+    dirty = true;
+  }
+}
 
 typedef _ActionSpec = ({
   CodeActionKind kind,
@@ -28,14 +67,106 @@ final class CodeSurfaceChromeState {
   SemanticsNode? _bodySemNode;
 
   TextPainter? labelPainter;
-  TextPainter? gutterPainter;
+  final List<GutterBand> gutterBands = <GutterBand>[];
+  TextPainter? activeGutterPainter;
+  TextPainter? _digitMeasurePainter;
   TextPainter? svgTogglePainter;
 
-  int _gutterLineCount = -1;
+  BistreThemeData? _colorsTheme;
+  bool? _colorsReducedEffects;
+  CodeChromeColors? _chromeColors;
+
+  int _gutterDigits = -1;
+  BistreThemeData? _gutterTheme;
+  TextScaler? _gutterTextScaler;
+  double _gutterMinW = 0.0;
+  int _activeGutterStart = -1;
+  int _activeGutterLines = 0;
+  double activeGutterHeight = 0.0;
+  double _activeGutterWidth = 0.0;
+
   String headerLabel = '';
   double headerHeight = 38.0;
   double gutterWidth = 0.0;
   bool labelDirty = true;
+
+  int headerLabelLayoutCount = 0;
+  int gutterBandLayoutCount = 0;
+
+  bool get hasActiveGutter => _activeGutterLines > 0;
+
+  CodeChromeColors resolveColors(BistreThemeData theme) {
+    final cached = _chromeColors;
+    if (cached != null &&
+        _colorsTheme == theme &&
+        _colorsReducedEffects == theme.reducedEffects) {
+      return cached;
+    }
+    final codeSurface = theme.codeCardSurface;
+    final headerSurface = theme.reducedEffects
+        ? theme.bgSurface
+        : theme.recessedSurfaceOn(
+            codeSurface,
+            lightDepth: 0.045,
+            darkDepth: 0.28,
+          );
+    final gutterBg = theme.reducedEffects
+        ? codeSurface
+        : theme.recessedSurfaceOn(
+            codeSurface,
+            lightDepth: 0.035,
+            darkDepth: 0.24,
+          );
+    final gutterInk = Color(
+      BistreContrast.solveSyntaxToken(
+        gutterBg.toARGB32(),
+        (theme.reducedEffects ? theme.inkSecondary : theme.inkMuted).toARGB32(),
+        minRatio: theme.reducedEffects ? 7.0 : 4.5,
+      ),
+    );
+    final headerBg = <Color>[headerSurface];
+    final langIconColor = BistreAccentOption.readableInk(
+      theme.accentBrass,
+      headerBg,
+      theme.inkPrimary,
+    );
+    final prominentInk = BistreAccentOption.readableInk(
+      theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary,
+      headerBg,
+      theme.inkPrimary,
+    );
+    final restInk = BistreAccentOption.readableInk(
+      theme.inkMuted,
+      headerBg,
+      theme.inkPrimary,
+    );
+    final copiedInk = BistreAccentOption.readableInk(
+      theme.statusOk,
+      headerBg,
+      theme.inkPrimary,
+    );
+    final svgToggleActiveIconColor = BistreAccentOption.readableInk(
+      theme.accentWax,
+      headerBg,
+      theme.inkPrimary,
+    );
+    final resolved = (
+      headerSurface: headerSurface,
+      gutterBg: gutterBg,
+      gutterInk: gutterInk,
+      langIconColor: langIconColor,
+      labelColor: prominentInk,
+      restInk: restInk,
+      prominentInk: prominentInk,
+      copiedInk: copiedInk,
+      svgToggleIconColor: langIconColor,
+      svgToggleActiveIconColor: svgToggleActiveIconColor,
+    );
+    _colorsTheme = theme;
+    _colorsReducedEffects = theme.reducedEffects;
+    _chromeColors = resolved;
+    return resolved;
+  }
 
   double layoutHeaderActions({
     required CodeSurfaceEnv env,
@@ -102,14 +233,6 @@ final class CodeSurfaceChromeState {
     }
     return totalW;
   }
-
-  static Color _headerSurfaceOf(BistreThemeData theme) => theme.reducedEffects
-      ? theme.bgSurface
-      : theme.recessedSurfaceOn(
-          theme.codeCardSurface,
-          lightDepth: 0.045,
-          darkDepth: 0.28,
-        );
 
   static Object? _cachedHeaderKey;
   static double _cachedHeaderHeight = 38.0;
@@ -204,11 +327,7 @@ final class CodeSurfaceChromeState {
       textDirection: env.textDirection,
       maxLines: 1,
     );
-    final labelColor = BistreAccentOption.readableInk(
-      env.theme.reducedEffects ? env.theme.inkPrimary : env.theme.inkSecondary,
-      <Color>[_headerSurfaceOf(env.theme)],
-      env.theme.inkPrimary,
-    );
+    final colors = resolveColors(env.theme);
     tp
       ..textDirection = env.textDirection
       ..text = TextSpan(
@@ -216,7 +335,7 @@ final class CodeSurfaceChromeState {
         style: resolveInkTextStyle(
           InkTextRole.captionMeta,
           env.theme,
-          color: labelColor,
+          color: colors.labelColor,
           boldText: env.boldText,
         ),
       )
@@ -231,6 +350,7 @@ final class CodeSurfaceChromeState {
     required bool isOpen,
     required double maxLabelWidth,
   }) {
+    headerLabelLayoutCount++;
     headerLabel = _langLabelCache.resolve(
       env.l10n,
       language: language,
@@ -243,11 +363,7 @@ final class CodeSurfaceChromeState {
       maxLines: 1,
       ellipsis: '\u2026',
     );
-    final labelColor = BistreAccentOption.readableInk(
-      env.theme.reducedEffects ? env.theme.inkPrimary : env.theme.inkSecondary,
-      <Color>[_headerSurfaceOf(env.theme)],
-      env.theme.inkPrimary,
-    );
+    final colors = resolveColors(env.theme);
     p
       ..textDirection = env.textDirection
       ..text = TextSpan(
@@ -255,7 +371,7 @@ final class CodeSurfaceChromeState {
         style: resolveInkTextStyle(
           InkTextRole.sectionEyebrow,
           env.theme,
-          color: labelColor,
+          color: colors.labelColor,
           boldText: env.boldText,
           tabularFigures: true,
           isRtl: env.textDirection == TextDirection.rtl,
@@ -271,63 +387,139 @@ final class CodeSurfaceChromeState {
         math.max(actionDim, math.max(iconSize, p.height));
   }
 
+  double _measureGutterMinWidth(
+    int digits,
+    TextStyle gutterStyle,
+    TextScaler scaler,
+  ) {
+    final baseMinW = digits <= 2 ? 22.0 : (digits * 9.0 + 4.0);
+    final probe = _digitMeasurePainter ??= TextPainter(
+      textDirection: TextDirection.ltr,
+    );
+    probe
+      ..text = TextSpan(text: '0' * digits, style: gutterStyle)
+      ..textScaler = scaler
+      ..layout();
+    return math.max(baseMinW, probe.width);
+  }
+
   void layoutGutter({
     required CodeSurfaceEnv env,
-    required int lineCount,
+    required List<CodeLineBand> codeBands,
+    required int totalLineCount,
     required bool visible,
-    required bool dirty,
+    required bool forceRelayout,
   }) {
     if (!visible) {
       gutterWidth = 0.0;
       return;
     }
-    if (!dirty && _gutterLineCount == lineCount && gutterPainter != null) {
-      return;
-    }
-    _gutterLineCount = lineCount;
-    final digits = lineCount.toString().length;
-    final minW = digits <= 2 ? 22.0 : (digits * 9.0 + 4.0);
-    final baseStyle = BistreTypography.codeBlock(
-      env.theme.inkMuted,
+    final digits = totalLineCount.toString().length;
+    final globalDirty =
+        forceRelayout ||
+        _gutterDigits != digits ||
+        _gutterTheme != env.theme ||
+        _gutterTextScaler != env.textScaler;
+    final colors = resolveColors(env.theme);
+    final gutterStyle = BistreTypography.codeBlock(
+      colors.gutterInk,
       config: env.theme.typography,
-    );
-    final codeSurface = env.theme.codeCardSurface;
-    final effectiveBg = env.theme.reducedEffects
-        ? codeSurface
-        : env.theme.recessedSurfaceOn(
-            codeSurface,
-            lightDepth: 0.035,
-            darkDepth: 0.24,
-          );
-    final gutterInk = Color(
-      BistreContrast.solveSyntaxToken(
-        effectiveBg.toARGB32(),
-        (env.theme.reducedEffects ? env.theme.inkSecondary : env.theme.inkMuted)
-            .toARGB32(),
-        minRatio: env.theme.reducedEffects ? 7.0 : 4.5,
-      ),
-    );
-    final gutterStyle = baseStyle.copyWith(
-      color: gutterInk,
-      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-    );
-    final buf = StringBuffer();
-    for (var i = 1; i <= lineCount; i++) {
-      if (i > 1) buf.write('\n');
-      buf.write(i);
+    ).copyWith(fontFeatures: const <FontFeature>[FontFeature.tabularFigures()]);
+    if (globalDirty || _gutterMinW <= 0.0) {
+      _gutterMinW = _measureGutterMinWidth(digits, gutterStyle, env.textScaler);
+      _gutterDigits = digits;
+      _gutterTheme = env.theme;
+      _gutterTextScaler = env.textScaler;
     }
-    final p = gutterPainter ??= TextPainter(
-      textAlign: TextAlign.end,
-      textDirection: TextDirection.ltr,
+    final minW = _gutterMinW;
+
+    while (gutterBands.length > codeBands.length) {
+      gutterBands.removeLast().dispose();
+    }
+    var maxW = minW;
+    for (var i = 0; i < codeBands.length; i++) {
+      final cb = codeBands[i];
+      if (i < gutterBands.length) {
+        final gb = gutterBands[i];
+        if (gb.startLine != cb.startLine || gb.lineCount != cb.lineCount) {
+          gb.startLine = cb.startLine;
+          gb.lineCount = cb.lineCount;
+          gb.dirty = true;
+        }
+        if (globalDirty || gb.dirty || gb.painter == null) {
+          gb.layout(gutterStyle, env.textScaler, minW);
+          gutterBandLayoutCount++;
+        }
+        if (gb.width > maxW) maxW = gb.width;
+      } else {
+        final gb = GutterBand(startLine: cb.startLine, lineCount: cb.lineCount)
+          ..layout(gutterStyle, env.textScaler, minW);
+        gutterBandLayoutCount++;
+        gutterBands.add(gb);
+        if (gb.width > maxW) maxW = gb.width;
+      }
+    }
+
+    final activeW = _layoutActiveGutter(
+      codeBands: codeBands,
+      totalLineCount: totalLineCount,
+      gutterStyle: gutterStyle,
+      scaler: env.textScaler,
+      minW: minW,
+      globalDirty: globalDirty,
     );
-    p
-      ..text = TextSpan(text: buf.toString(), style: gutterStyle)
-      ..textScaler = env.textScaler
-      ..layout(minWidth: minW);
+    if (activeW > maxW) maxW = activeW;
+
     gutterWidth =
         StreamingCodeMetrics.gutterPadL +
-        p.width +
+        maxW +
         StreamingCodeMetrics.gutterPadR;
+  }
+
+  double _layoutActiveGutter({
+    required List<CodeLineBand> codeBands,
+    required int totalLineCount,
+    required TextStyle gutterStyle,
+    required TextScaler scaler,
+    required double minW,
+    required bool globalDirty,
+  }) {
+    final completedLines = codeBands.isEmpty
+        ? 0
+        : codeBands.last.startLine + codeBands.last.lineCount - 1;
+    final tailLines = math.max(0, totalLineCount - completedLines);
+    if (tailLines <= 0) {
+      _activeGutterStart = -1;
+      _activeGutterLines = 0;
+      activeGutterHeight = 0.0;
+      _activeGutterWidth = 0.0;
+      return 0.0;
+    }
+    final tailStart = completedLines + 1;
+    if (globalDirty ||
+        activeGutterPainter == null ||
+        _activeGutterStart != tailStart ||
+        _activeGutterLines != tailLines) {
+      final buf = StringBuffer();
+      for (var i = 0; i < tailLines; i++) {
+        if (i > 0) buf.write('\n');
+        buf.write(tailStart + i);
+      }
+      final p = activeGutterPainter ??= TextPainter(
+        textAlign: TextAlign.end,
+        textDirection: TextDirection.ltr,
+      );
+      p
+        ..text = TextSpan(text: buf.toString(), style: gutterStyle)
+        ..textScaler = scaler
+        ..layout(minWidth: minW);
+      _activeGutterStart = tailStart;
+      _activeGutterLines = tailLines;
+      activeGutterHeight = p.height;
+      _activeGutterWidth = p.width;
+      gutterBandLayoutCount++;
+    }
+    return _activeGutterWidth;
   }
 
   CodeActionSlot? hitAction(Offset localPosition) {
@@ -383,8 +575,14 @@ final class CodeSurfaceChromeState {
   void dispose() {
     labelPainter?.dispose();
     labelPainter = null;
-    gutterPainter?.dispose();
-    gutterPainter = null;
+    for (final gb in gutterBands) {
+      gb.dispose();
+    }
+    gutterBands.clear();
+    activeGutterPainter?.dispose();
+    activeGutterPainter = null;
+    _digitMeasurePainter?.dispose();
+    _digitMeasurePainter = null;
     svgTogglePainter?.dispose();
     svgTogglePainter = null;
   }
