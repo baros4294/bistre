@@ -1,25 +1,11 @@
 //! Validation and mutation handlers for non-projected/custom-UI settings fields.
 
 use serde::Deserialize;
-use serde_json::{Map, Value};
 
-use super::schema::{SettingId, SettingMutation, SettingValue, UiPrefsRecord};
+use super::schema::{
+    CustomThemeOverrides, SettingId, SettingMutation, SettingValue, UiPrefsRecord,
+};
 use crate::{AppSettings, BistreError, BistreResult, DiagnosticKey};
-
-const CUSTOM_THEME_TOKEN_KEYS: &[&str] = &[
-    "bgCanvas",
-    "bgSurface",
-    "bgElevated",
-    "inkPrimary",
-    "inkSecondary",
-    "inkMuted",
-    "accentWax",
-    "accentBrass",
-    "borderHairline",
-    "statusOk",
-    "statusWarn",
-    "statusErr",
-];
 
 fn invalid(detail: &'static str) -> BistreError {
     BistreError::with_detail(DiagnosticKey::InvalidInput, detail)
@@ -55,78 +41,25 @@ fn normalize_hex_color(raw: &str) -> BistreResult<String> {
     Ok(format!("#{}", stripped.to_ascii_uppercase()))
 }
 
-struct ParsedCustomTheme {
-    auto_contrast: bool,
-    tokens: Vec<(String, Option<String>)>,
-}
-
-impl<'de> Deserialize<'de> for ParsedCustomTheme {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct ThemeVisitor;
-
-        impl<'de> serde::de::Visitor<'de> for ThemeVisitor {
-            type Value = ParsedCustomTheme;
-
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a custom theme JSON object")
-            }
-
-            fn visit_map<A: serde::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> Result<Self::Value, A::Error> {
-                let mut auto_contrast = true;
-                let mut tokens = Vec::new();
-                while let Some(key) = map.next_key::<String>()? {
-                    if key == "autoContrast" {
-                        auto_contrast = map.next_value::<bool>()?;
-                        continue;
-                    }
-                    if !CUSTOM_THEME_TOKEN_KEYS.contains(&key.as_str()) {
-                        return Err(serde::de::Error::custom("unknown custom theme token"));
-                    }
-                    let val: Option<String> = map.next_value()?;
-                    tokens.push((key, val));
-                }
-                Ok(ParsedCustomTheme {
-                    auto_contrast,
-                    tokens,
-                })
-            }
-        }
-
-        deserializer.deserialize_map(ThemeVisitor)
-    }
-}
-
 fn apply_custom_theme_json(u: &mut UiPrefsRecord, raw: &str) -> BistreResult<()> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        u.extra.remove("customTheme");
+        u.custom_theme = None;
         return Ok(());
     }
-    let parsed: ParsedCustomTheme =
+    let mut parsed: CustomThemeOverrides =
         serde_json::from_str(trimmed).map_err(|_| invalid("setting_invalid_custom_theme"))?;
-    let mut normalized = Map::new();
-    for (key, value) in parsed.tokens {
-        let Some(hex_str) = value else {
-            normalized.remove(&key);
-            continue;
-        };
-        let clean = hex_str.trim();
-        if clean.is_empty() {
-            normalized.remove(&key);
-            continue;
+    for slot in parsed.token_slots_mut() {
+        if let Some(hex_str) = slot.as_deref() {
+            let clean = hex_str.trim();
+            if clean.is_empty() {
+                *slot = None;
+            } else {
+                *slot = Some(normalize_hex_color(clean)?);
+            }
         }
-        normalized.insert(key, Value::String(normalize_hex_color(clean)?));
     }
-    if normalized.is_empty() && parsed.auto_contrast {
-        u.extra.remove("customTheme");
-    } else {
-        normalized.insert("autoContrast".to_owned(), Value::Bool(parsed.auto_contrast));
-        u.extra
-            .insert("customTheme".to_owned(), Value::Object(normalized));
-    }
+    u.custom_theme = (!parsed.is_default()).then_some(parsed);
     Ok(())
 }
 
@@ -295,19 +228,13 @@ mod tests {
             )
             .is_ok()
         );
-        let theme = prefs.extra.get("customTheme");
+        assert!(!prefs.extra.contains_key("customTheme"));
+        let theme = prefs.custom_theme.as_ref();
         assert_eq!(
-            theme
-                .and_then(|v| v.get("bgCanvas"))
-                .and_then(serde_json::Value::as_str),
+            theme.and_then(|ct| ct.bg_canvas.as_deref()),
             Some("#AABBCC")
         );
-        assert_eq!(
-            theme
-                .and_then(|v| v.get("autoContrast"))
-                .and_then(serde_json::Value::as_bool),
-            Some(false)
-        );
+        assert_eq!(theme.map(|ct| ct.auto_contrast), Some(false));
         for bad in [
             "[]",
             r##"{"unknown":"#112233"}"##,
@@ -325,5 +252,7 @@ mod tests {
             bad_hex.and_then(|e| e.detail_code).as_deref(),
             Some("setting_invalid_hex_color")
         );
+        assert!(apply_custom_theme_json(&mut prefs, r#"{"autoContrast":true}"#).is_ok());
+        assert_eq!(prefs.custom_theme, None);
     }
 }

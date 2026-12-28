@@ -5,10 +5,12 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart' show iconScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -201,8 +203,8 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
         expanded: _expanded,
         semanticsLabel: job.name,
         onTap: () => setState(() => _expanded = !_expanded),
-        builder: (_, hov, _) => SizedBox.square(
-          dimension: 28,
+        builder: (context, hov, _) => SizedBox.square(
+          dimension: 28 * iconScaleOf(context),
           child: VSyncDisclosureChevron(
             open: _expanded,
             vertical: true,
@@ -282,7 +284,6 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
     final viewportW = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final inlineSeparators = textScale < 1.5 && viewportW >= 560;
-    final stackActions = viewportW < 560 || textScale >= 1.5;
 
     final infoColumn = bistreColumn(
       [
@@ -325,20 +326,13 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
               child: widget.rowPadding.pad(
                 BistreSpacing.only(s: _kRailStartInset).pad(
                   bistreColumn([
-                    if (stackActions)
-                      bistreColumn([
-                        infoColumn,
-                        Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: actionBar,
-                        ),
-                      ], spacing: BistreSpacing.s8)
-                    else
-                      bistreRow(
-                        [infoColumn.exp, actionBar],
-                        spacing: BistreSpacing.s8,
-                        max: true,
-                      ),
+                    LabelControlLayout(
+                      label: infoColumn,
+                      control: actionBar,
+                      gap: BistreSpacing.s8,
+                      minLabelWidth: 160,
+                      alignStackedControlEnd: true,
+                    ),
                     _buildDisclosureBody(t, l, promptPreview),
                   ]),
                 ),

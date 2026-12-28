@@ -16,6 +16,7 @@ import '../../design/overlays/context_menu.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/primitives/ink_text_style.dart';
 import '../../design/primitives/tap_target_expander.dart';
+import '../../design/theme/bistre_decorations.dart' show iconScaleOf;
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -613,7 +614,7 @@ class _QuickPinActionButton extends StatelessWidget {
       focusBorderRadius: 6,
       onTap: onPressed,
       builder: (_, hovered, _) => SizedBox.square(
-        dimension: 24,
+        dimension: 24 * iconScaleOf(context),
         child: DecoratedBox(
           decoration: bistreBox(
             color: hovered ? theme.hoverTint : null,
@@ -716,9 +717,10 @@ class _SidebarPinMarkState extends State<SidebarPinMark>
   @override
   Widget build(BuildContext context) {
     final ctrl = _ctrl;
+    final scaledSize = widget.size * iconScaleOf(context);
     if (ctrl == null) {
       return SizedBox.square(
-        dimension: widget.size,
+        dimension: scaledSize,
         child: CustomPaint(
           painter: SidebarPinMarkPainter(
             progress: widget.pinned ? 1.0 : 0.0,
@@ -731,7 +733,7 @@ class _SidebarPinMarkState extends State<SidebarPinMark>
       child: AnimatedBuilder(
         animation: ctrl,
         builder: (_, _) => SizedBox.square(
-          dimension: widget.size,
+          dimension: scaledSize,
           child: CustomPaint(
             painter: SidebarPinMarkPainter(
               progress: _curved!.value,

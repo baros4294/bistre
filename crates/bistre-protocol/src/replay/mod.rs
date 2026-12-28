@@ -19,7 +19,7 @@ use crate::{
 pub use canonical::{
     REPLAY_BUNDLE_DOMAIN_TAG, REPLAY_REQUEST_DOMAIN_TAG, canonicalize_json_value,
     compute_bundle_content_hash, compute_request_fingerprint, digest_canonical_json,
-    verify_bundle_integrity,
+    digest_canonical_json_slice, verify_bundle_integrity,
 };
 pub use cursor::{
     ProviderExchangeQuery, ReplayCursor, ReplayDiagnostic, ReplayFault, ReplayedProviderTurn,

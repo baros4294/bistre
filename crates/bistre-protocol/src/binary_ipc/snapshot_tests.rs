@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 
 use crate::{
     AppHealthSnapshot, AppSettings, AssistantRecord, BackgroundTaskRecord, BackgroundTaskStatus,
-    BootSnapshot, ChatFile, CheckpointMetadata, DaemonRpcResponse, DefaultModelsPrefs,
-    DiagnosticKey, GoalStatus, GroundingSource, MoneyMicros, NodeGrounding, NodeRecord, NodeRole,
-    ProviderDialect, ProviderProfile, RenderProjectionInput, RenderProjectionRequest, SearchHit,
-    SteeringLane, SteeringMessage, ThreadGoal, ThreadMode, ThreadNodeSummary, ThreadSnapshot,
-    ThreadSummary, TodoItemRecord, TodoProofKind, TodoProofLink, TodoStatus, TreeOutlineNode,
-    UiPrefsRecord, VaultState, project_thread_render_rows,
+    BootSnapshot, ChatFile, CheckpointMetadata, CustomThemeOverrides, DaemonRpcResponse,
+    DefaultModelsPrefs, DiagnosticKey, GoalStatus, GroundingSource, MoneyMicros, NodeGrounding,
+    NodeRecord, NodeRole, ProviderDialect, ProviderProfile, RenderProjectionInput,
+    RenderProjectionRequest, SearchHit, SteeringLane, SteeringMessage, ThreadGoal, ThreadMode,
+    ThreadNodeSummary, ThreadSnapshot, ThreadSummary, TodoItemRecord, TodoProofKind, TodoProofLink,
+    TodoStatus, TreeOutlineNode, UiPrefsRecord, VaultState, project_thread_render_rows,
 };
 
 use super::{
@@ -389,6 +389,15 @@ fn boot_snapshot_binary_roundtrip_and_projection_parity() -> Result<(), Box<dyn 
     assert_eq!(decoded.active_goal, boot.active_goal);
     assert_eq!(decoded.event_cursor, 42);
     assert_eq!(decoded.ui_prefs, boot.ui_prefs);
+    assert_eq!(
+        decoded.ui_prefs.custom_theme,
+        Some(CustomThemeOverrides {
+            bg_canvas: Some("#1A2B3C".to_owned()),
+            auto_contrast: false,
+            ..CustomThemeOverrides::default()
+        })
+    );
+    assert!(!decoded.ui_prefs.extra.contains_key("customTheme"));
     assert_eq!(decoded.default_models, boot.default_models);
 
     let resp = DaemonRpcResponse::ok_binary(501, BinaryRpcPayload::BootSnapshotBytes(bytes));

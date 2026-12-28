@@ -9,6 +9,22 @@ use serde_json::{Map, Value};
 use crate::mcp::mcp_support::mcp_err;
 use crate::mcp::{MCP_PROTOCOL_2025, MCP_PROTOCOL_2026};
 
+/// Writes MCP parameter fields directly into an enclosing JSON object without `serde(flatten)`.
+pub(crate) trait McpParams {
+    fn entry_count(&self) -> usize;
+    fn serialize_entries<S: SerializeMap>(&self, map: &mut S) -> Result<(), S::Error>;
+}
+
+impl<T: McpParams + ?Sized> McpParams for &T {
+    fn entry_count(&self) -> usize {
+        (**self).entry_count()
+    }
+
+    fn serialize_entries<S: SerializeMap>(&self, map: &mut S) -> Result<(), S::Error> {
+        (**self).serialize_entries(map)
+    }
+}
+
 /// Empty JSON object `{}` serialized without allocating a `Value::Object`.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct EmptyObject;
@@ -16,6 +32,16 @@ pub(crate) struct EmptyObject;
 impl Serialize for EmptyObject {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_map(Some(0))?.end()
+    }
+}
+
+impl McpParams for EmptyObject {
+    fn entry_count(&self) -> usize {
+        0
+    }
+
+    fn serialize_entries<S: SerializeMap>(&self, _map: &mut S) -> Result<(), S::Error> {
+        Ok(())
     }
 }
 
@@ -258,18 +284,26 @@ impl ModernMeta {
             },
         }
     }
+    fn serialize_entries<S: SerializeMap>(&self, map: &mut S) -> Result<(), S::Error> {
+        map.serialize_entry(
+            "io.modelcontextprotocol/protocolVersion",
+            self.protocol_version,
+        )?;
+        map.serialize_entry("io.modelcontextprotocol/clientInfo", &self.client_info)?;
+        map.serialize_entry(
+            "io.modelcontextprotocol/clientCapabilities",
+            &self.client_capabilities,
+        )
+    }
 }
 
 /// Wraps typed params with modern `2026-07-28` `_meta` without intermediate `Value` trees.
-#[derive(Serialize)]
-pub(crate) struct WithModernMeta<P: Serialize> {
-    #[serde(rename = "_meta")]
+pub(crate) struct WithModernMeta<P: McpParams> {
     meta: ModernMeta,
-    #[serde(flatten)]
     params: P,
 }
 
-impl<P: Serialize> WithModernMeta<P> {
+impl<P: McpParams> WithModernMeta<P> {
     pub(crate) const fn new(params: P) -> Self {
         Self {
             meta: ModernMeta::current(),
@@ -284,16 +318,22 @@ impl WithModernMeta<EmptyObject> {
     }
 }
 
+impl<P: McpParams> Serialize for WithModernMeta<P> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(1 + self.params.entry_count()))?;
+        map.serialize_entry("_meta", &self.meta)?;
+        self.params.serialize_entries(&mut map)?;
+        map.end()
+    }
+}
+
 /// Wraps typed params with optional modern `_meta` based on the negotiated session era.
-#[derive(Serialize)]
-pub(crate) struct SessionParams<P: Serialize> {
-    #[serde(rename = "_meta", skip_serializing_if = "Option::is_none")]
+pub(crate) struct SessionParams<P: McpParams> {
     meta: Option<ModernMeta>,
-    #[serde(flatten)]
     params: P,
 }
 
-impl<P: Serialize> SessionParams<P> {
+impl<P: McpParams> SessionParams<P> {
     pub(crate) const fn new(modern: bool, params: P) -> Self {
         Self {
             meta: if modern {
@@ -306,11 +346,36 @@ impl<P: Serialize> SessionParams<P> {
     }
 }
 
+impl<P: McpParams> Serialize for SessionParams<P> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let len = usize::from(self.meta.is_some()) + self.params.entry_count();
+        let mut map = serializer.serialize_map(Some(len))?;
+        if let Some(meta) = &self.meta {
+            map.serialize_entry("_meta", meta)?;
+        }
+        self.params.serialize_entries(&mut map)?;
+        map.end()
+    }
+}
+
 /// Typed `tools/list` pagination parameters.
 #[derive(Debug, Clone, Copy, Serialize)]
 pub(crate) struct ToolsListParams<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) cursor: Option<&'a str>,
+}
+
+impl McpParams for ToolsListParams<'_> {
+    fn entry_count(&self) -> usize {
+        usize::from(self.cursor.is_some())
+    }
+
+    fn serialize_entries<S: SerializeMap>(&self, map: &mut S) -> Result<(), S::Error> {
+        if let Some(cursor) = self.cursor {
+            map.serialize_entry("cursor", cursor)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -335,6 +400,16 @@ impl ListenParams {
     }
 }
 
+impl McpParams for ListenParams {
+    fn entry_count(&self) -> usize {
+        1
+    }
+
+    fn serialize_entries<S: SerializeMap>(&self, map: &mut S) -> Result<(), S::Error> {
+        map.serialize_entry("notifications", &self.notifications)
+    }
+}
+
 /// Typed `tools/call` parameters.
 #[derive(Serialize)]
 pub(crate) struct ToolCallParams<'a> {
@@ -342,14 +417,37 @@ pub(crate) struct ToolCallParams<'a> {
     pub(crate) arguments: &'a Value,
 }
 
-#[derive(Serialize)]
+impl McpParams for ToolCallParams<'_> {
+    fn entry_count(&self) -> usize {
+        2
+    }
+
+    fn serialize_entries<S: SerializeMap>(&self, map: &mut S) -> Result<(), S::Error> {
+        map.serialize_entry("name", self.name)?;
+        map.serialize_entry("arguments", self.arguments)
+    }
+}
+
 struct MrtrMeta<'a> {
-    #[serde(flatten)]
     base: Option<ModernMeta>,
-    #[serde(rename = "io.modelcontextprotocol/requestState")]
     request_state: &'a str,
-    #[serde(rename = "io.modelcontextprotocol/inputResponses")]
     input_responses: &'a Map<String, Value>,
+}
+
+impl Serialize for MrtrMeta<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let len = if self.base.is_some() { 5 } else { 2 };
+        let mut map = serializer.serialize_map(Some(len))?;
+        if let Some(base) = &self.base {
+            base.serialize_entries(&mut map)?;
+        }
+        map.serialize_entry("io.modelcontextprotocol/requestState", self.request_state)?;
+        map.serialize_entry(
+            "io.modelcontextprotocol/inputResponses",
+            self.input_responses,
+        )?;
+        map.end()
+    }
 }
 
 /// Typed `tools/call` parameters carrying resumed `MRTR` `_meta` state and responses (`D2-4`).
@@ -390,6 +488,16 @@ impl<'a> MrtrToolCallParams<'a> {
 pub(crate) struct TaskIdParams<'a> {
     #[serde(rename = "taskId")]
     pub(crate) task_id: &'a str,
+}
+
+impl McpParams for TaskIdParams<'_> {
+    fn entry_count(&self) -> usize {
+        1
+    }
+
+    fn serialize_entries<S: SerializeMap>(&self, map: &mut S) -> Result<(), S::Error> {
+        map.serialize_entry("taskId", self.task_id)
+    }
 }
 
 /// Appends a length-prefixed byte slice to a `blake3::Hasher` for collision-free fingerprints.

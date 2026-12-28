@@ -5,7 +5,8 @@ use crate::context::parsed_history::ParsedHistory;
 use crate::replay_policy::{ParsedTurnWireMeta, blake3_short_hash};
 use crate::tools::ParsedToolCall;
 use bistre_protocol::{NodeRecord, NodeRole};
-use serde_json::{Value, json};
+use serde_json::{json, value::RawValue};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 /// Maximum replayed tool-call ID length (default across Responses, Anthropic, Gemini).
@@ -231,10 +232,10 @@ pub(crate) fn sanitize_tool_calls(
     sanitize_tool_calls_filtered(native_calls, assistant_text, None)
 }
 
-fn collect_xml_tool_matches(
-    assistant_text: &str,
+fn collect_xml_tool_matches<'a>(
+    assistant_text: &'a str,
     fenced: &[(usize, usize)],
-) -> Vec<(usize, usize, String)> {
+) -> Vec<(usize, usize, &'a str)> {
     const TAGS: [(&str, &str); 2] = [
         ("<tool_call>", "</tool_call>"),
         ("<function_call>", "</function_call>"),
@@ -266,7 +267,7 @@ fn collect_xml_tool_matches(
             .map_or("", str::trim_ascii);
         if inner.starts_with('{') && inner.ends_with('}') {
             if !overlaps_any_range(open_start, whole_end, fenced) {
-                matches.push((open_start, whole_end, inner.to_owned()));
+                matches.push((open_start, whole_end, inner));
             }
             cursor = whole_end;
         } else {
@@ -274,6 +275,14 @@ fn collect_xml_tool_matches(
         }
     }
     matches
+}
+
+#[derive(serde::Deserialize)]
+struct XmlToolCallWire<'a> {
+    #[serde(borrow)]
+    name: Cow<'a, str>,
+    #[serde(default, borrow)]
+    arguments: Option<&'a RawValue>,
 }
 
 fn splice_removed_ranges(text: &str, remove_ranges: &[(usize, usize)]) -> String {
@@ -317,20 +326,23 @@ pub(crate) fn sanitize_tool_calls_filtered(
     let mut healed_idx: u32 = 0;
     let mut remove_ranges: Vec<(usize, usize)> = Vec::new();
     for (start, end, json_slice) in matches {
-        let Ok(val) = serde_json::from_str::<Value>(&json_slice) else {
+        let Ok(wire) = serde_json::from_str::<XmlToolCallWire<'_>>(json_slice) else {
             continue;
         };
-        let Some(name) = val
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|n| !n.is_empty())
-        else {
+        let name = wire.name.as_ref();
+        if name.is_empty() {
             continue;
-        };
+        }
         if allowed_tool_names.is_some_and(|allowed| !allowed.contains(name)) {
             continue;
         }
-        let args = val.get("arguments").cloned().unwrap_or_else(|| json!({}));
+        let args = match wire.arguments {
+            Some(raw) => match serde_json::to_value(raw) {
+                Ok(val) => val,
+                Err(_) => continue,
+            },
+            None => json!({}),
+        };
         remove_ranges.push((start, end));
         let sig = (name.to_owned(), args.to_string());
         if seen.insert(sig) {
@@ -379,5 +391,35 @@ mod tests {
         assert!(cleaned.contains("Outro"));
         assert!(!cleaned.contains("a.rs"));
         assert!(!cleaned.contains("b.rs"));
+    }
+
+    #[test]
+    fn sanitize_tool_calls_filtered_rejects_unallowed_and_defaults_missing_arguments() {
+        let allowed: HashSet<String> = ["read", "list"].into_iter().map(str::to_owned).collect();
+        let raw = concat!(
+            "Before\n",
+            "<tool_call>{\"name\":\"shell\",\"arguments\":{\"cmd\":\"rm -rf /\",\"nested\":[1,2,3]}}</tool_call>\n",
+            "<tool_call>{\"name\":\"read\",\"arguments\":{\"path\":\"src/lib.rs\"}}</tool_call>\n",
+            "<tool_call>{\"name\":\"list\"}</tool_call>\n",
+            "<tool_call>{\"name\":\"\",\"arguments\":{}}</tool_call>\n",
+            "After"
+        );
+        let native = vec![ParsedToolCall {
+            id: "call_native".to_owned(),
+            name: "read".to_owned(),
+            arguments: json!({"path": "src/lib.rs"}),
+            healed_from_text: false,
+        }];
+        let (calls, cleaned) = sanitize_tool_calls_filtered(native, raw, Some(&allowed));
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls.first().map(|c| c.name.as_str()), Some("read"));
+        assert_eq!(calls.first().map(|c| c.healed_from_text), Some(false));
+        assert_eq!(calls.get(1).map(|c| c.name.as_str()), Some("list"));
+        assert_eq!(calls.get(1).map(|c| &c.arguments), Some(&json!({})));
+        assert_eq!(calls.get(1).map(|c| c.healed_from_text), Some(true));
+        assert!(cleaned.contains("shell"));
+        assert!(cleaned.contains("Before"));
+        assert!(cleaned.contains("After"));
+        assert!(!cleaned.contains("src/lib.rs"));
     }
 }

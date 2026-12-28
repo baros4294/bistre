@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
+import '../../design/layout/label_control_layout.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -39,27 +40,27 @@ class AssistantDetailPane extends StatelessWidget {
     return Stack(
       children: [
         BistreSpacing.steb(16, 12, 16, 12).pad(
-          bistreRow(
-            [
-              bistreColumn(
-                [
-                  InkText(
-                    assistant.name,
-                    role: InkTextRole.titleMedium,
-                    color: theme.inkPrimary,
+          LabelControlLayout(
+            label: bistreColumn(
+              [
+                InkText(
+                  assistant.name,
+                  role: InkTextRole.titleMedium,
+                  color: theme.inkPrimary,
+                  singleLine: true,
+                ),
+                if (assistant.roleSubtitle.trim().isNotEmpty)
+                  InkText.compact(
+                    assistant.roleSubtitle.trim(),
+                    color: theme.inkSecondary,
                     singleLine: true,
                   ),
-                  if (assistant.roleSubtitle.trim().isNotEmpty)
-                    InkText.compact(
-                      assistant.roleSubtitle.trim(),
-                      color: theme.inkSecondary,
-                      singleLine: true,
-                    ),
-                ],
-                spacing: 2,
-                start: true,
-              ).exp,
-              bistreRow([
+              ],
+              spacing: 2,
+              start: true,
+            ),
+            control: bistreWrap(
+              [
                 AdaptiveTapTarget(
                   child: EngravedButton(
                     key: ValueKey<String>(
@@ -84,10 +85,13 @@ class AssistantDetailPane extends StatelessWidget {
                       onPressed: onDelete,
                     ),
                   ),
-              ], spacing: BistreSpacing.s8),
-            ],
-            spacing: BistreSpacing.s12,
-            max: true,
+              ],
+              spacing: BistreSpacing.s8,
+              runSpacing: BistreSpacing.s4,
+              alignment: WrapAlignment.end,
+            ),
+            gap: BistreSpacing.s12,
+            alignStackedControlEnd: true,
           ),
         ),
         PositionedDirectional(
@@ -107,32 +111,30 @@ class AssistantDetailPane extends StatelessWidget {
     String label,
     String value, {
     bool ltr = false,
-  }) => bistreRow(
-    [
-      InkText.caption(label, color: theme.inkMuted, singleLine: true),
-      if (ltr)
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: InkText.caption(
+  }) => LabelControlLayout(
+    label: InkText.caption(label, color: theme.inkMuted, singleLine: true),
+    control: ltr
+        ? Directionality(
+            textDirection: TextDirection.ltr,
+            child: InkText.caption(
+              value,
+              color: theme.inkPrimary,
+              fontWeight: FontWeight.w500,
+              tabularFigures: true,
+              singleLine: true,
+              textAlign: TextAlign.end,
+            ),
+          )
+        : InkText.caption(
             value,
             color: theme.inkPrimary,
             fontWeight: FontWeight.w500,
-            tabularFigures: true,
             singleLine: true,
             textAlign: TextAlign.end,
           ),
-        ).exp
-      else
-        InkText.caption(
-          value,
-          color: theme.inkPrimary,
-          fontWeight: FontWeight.w500,
-          singleLine: true,
-          textAlign: TextAlign.end,
-        ).exp,
-    ],
-    spacing: BistreSpacing.s12,
-    max: true,
+    gap: BistreSpacing.s12,
+    stackGap: 2,
+    minLabelWidth: 96,
   );
 
   @override

@@ -31,12 +31,18 @@ fn is_guarded_file(rel: &str) -> bool {
         || rel == "crates/bistre-core/src/agent/goal/checks.rs"
         || rel == "crates/bistre-core/src/agent/tool_batch/parent.rs"
         || rel == "crates/bistre-core/src/agent/tool_batch/parent_commit.rs"
+        || rel == "crates/bistre-core/src/catalog/registry_parse.rs"
+        || rel == "crates/bistre-core/src/mcp/mcp_tasks.rs"
+        || rel == "crates/bistre-core/src/mcp/sanitize.rs"
+        || rel == "crates/bistre-core/src/daemon/host_rpc.rs"
+        || rel == "crates/bistre-core/src/tools/tool_call_ids.rs"
         || rel == "crates/bistre-protocol/src/stage_handoff.rs"
         || rel == "crates/bistre-protocol/src/hybrid_search.rs"
         || rel == "crates/bistre-protocol/src/run_machine/stream_stitch.rs"
         || rel == "crates/bistre-protocol/src/export_format/mod.rs"
         || rel == "crates/bistre-protocol/src/export.rs"
         || rel == "crates/bistre-protocol/src/settings_ui/mutation_extra.rs"
+        || rel == "crates/bistre-protocol/src/events/stream_cursor.rs"
 }
 
 fn is_serde_json_parse_callee(callee: &str) -> bool {

@@ -4781,11 +4781,17 @@ pub fn parse_dom(raw: &str, bytes: &[u8]) {
         "crates/bistre-core/src/agent/goal/checks.rs",
         "crates/bistre-core/src/agent/tool_batch/parent.rs",
         "crates/bistre-core/src/agent/tool_batch/parent_commit.rs",
+        "crates/bistre-core/src/catalog/registry_parse.rs",
+        "crates/bistre-core/src/mcp/mcp_tasks.rs",
+        "crates/bistre-core/src/mcp/sanitize.rs",
+        "crates/bistre-core/src/daemon/host_rpc.rs",
+        "crates/bistre-core/src/tools/tool_call_ids.rs",
         "crates/bistre-core/src/context/context_prune.rs",
         "crates/bistre-protocol/src/run_machine/stream_stitch.rs",
         "crates/bistre-protocol/src/export_format/mod.rs",
         "crates/bistre-protocol/src/export.rs",
         "crates/bistre-protocol/src/settings_ui/mutation_extra.rs",
+        "crates/bistre-protocol/src/events/stream_cursor.rs",
     ] {
         let findings = lint_one(path, bad);
         let hits: Vec<&Finding> = findings
@@ -5983,5 +5989,58 @@ enum OkTestOnly {
             .iter()
             .any(|f| f.rule == "rust-serde-content-buffering"),
         "Serialize-only and #[cfg(test)] types must not trigger rust-serde-content-buffering: {findings:?}"
+    );
+}
+
+#[test]
+fn catches_serde_flatten_on_serialize_only_derives() {
+    let bad = r"
+#[derive(Serialize)]
+struct BadSerializeFlatten<P> {
+    #[serde(flatten)]
+    params: P,
+}
+
+#[derive(serde::Serialize)]
+struct BadQualifiedSerializeFlatten {
+    #[serde(flatten)]
+    extra: std::collections::BTreeMap<String, String>,
+}
+";
+    for path in [
+        "crates/bistre-core/src/sample.rs",
+        "crates/bistre-daemon/src/sample.rs",
+        "crates/bistre-ffi/src/sample.rs",
+    ] {
+        let findings = lint_one(path, bad);
+        let hits: Vec<&Finding> = findings
+            .iter()
+            .filter(|f| f.rule == "rust-serde-content-buffering")
+            .collect();
+        assert_eq!(
+            hits.len(),
+            2,
+            "expected 2 FlatMapSerializer findings for {path}, got: {findings:?}"
+        );
+        assert!(
+            hits.iter().all(|f| f.message.contains("FlatMapSerializer")),
+            "expected FlatMapSerializer diagnostic for {path}, got: {hits:?}"
+        );
+    }
+
+    let ok_test_only = r"
+#[cfg(test)]
+#[derive(Serialize)]
+struct OkTestSerializeFlatten<P> {
+    #[serde(flatten)]
+    params: P,
+}
+";
+    let findings = lint_one("crates/bistre-core/src/sample.rs", ok_test_only);
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.rule == "rust-serde-content-buffering"),
+        "#[cfg(test)] Serialize + flatten must not trigger guard: {findings:?}"
     );
 }

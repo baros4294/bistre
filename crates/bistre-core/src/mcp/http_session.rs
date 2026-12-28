@@ -24,7 +24,8 @@ use super::mcp_support::{
     mcp_err,
 };
 use super::mcp_wire::{
-    InitParams, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, SessionParams, WithModernMeta,
+    InitParams, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, McpParams, SessionParams,
+    WithModernMeta,
 };
 use crate::mcp_era::{
     HttpEra, MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, cached_http_era_with_generation,
@@ -240,7 +241,7 @@ impl<'a> McpSession<'a> {
         }
     }
 
-    pub(super) fn params<P: Serialize>(&self, params: P) -> SessionParams<P> {
+    pub(super) fn params<P: McpParams>(&self, params: P) -> SessionParams<P> {
         SessionParams::new(self.modern, params)
     }
 

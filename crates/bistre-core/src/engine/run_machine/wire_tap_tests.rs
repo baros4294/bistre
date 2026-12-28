@@ -456,3 +456,28 @@ async fn single_frame_sse_without_trailing_blank_line_records_is_plain_json_fals
     driver.assert_exhausted()?;
     Ok(())
 }
+
+#[test]
+fn hash_tools_wire_matches_value_array_canonical_digest() {
+    use bistre_protocol::replay::digest_canonical_json;
+    use serde_json::{Value, json};
+
+    assert_eq!(
+        super::hash_tools_wire(None),
+        digest_canonical_json(&Value::Array(Vec::new()))
+    );
+    assert_eq!(
+        super::hash_tools_wire(Some(&[])),
+        digest_canonical_json(&Value::Array(Vec::new()))
+    );
+
+    let tools = vec![
+        json!({"type": "function", "name": "read", "parameters": {"z": 1, "a": true}}),
+        json!({"type": "function", "name": "write", "parameters": {"b": [2, 1], "a": "ok"}}),
+    ];
+    assert_eq!(
+        super::hash_tools_wire(Some(&tools)),
+        digest_canonical_json(&Value::Array(tools.clone()))
+    );
+    assert_eq!(super::hash_tools_wire(Some(&tools)).len(), 64);
+}

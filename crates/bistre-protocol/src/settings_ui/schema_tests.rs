@@ -1,9 +1,10 @@
 use std::collections::HashSet;
 
 use crate::{
-    AppSettings, ChoicePresentation, ControlSpec, MoneyMicros, SettingId, SettingMutation,
-    SettingValue, TrustPreset, UiPrefsRecord, apply_setting_mutation_in_memory, normalize_theme_id,
-    parse_slash_setting, project_settings,
+    AppSettings, ChoicePresentation, ControlSpec, CustomThemeOverrides, MoneyMicros, SettingId,
+    SettingMutation, SettingMutationResult, SettingValue, TrustPreset, UiPrefsRecord,
+    apply_setting_mutation_in_memory, decode_setting_mutation_result,
+    encode_setting_mutation_result, normalize_theme_id, parse_slash_setting, project_settings,
 };
 
 #[test]
@@ -194,7 +195,14 @@ fn ui_prefs_from_json_uses_canonical_fields_and_preserves_unknown_keys() {
             .and_then(|v| v.as_str()),
         Some("Ctrl+Alt+Space")
     );
-    assert!(parsed.extra.contains_key("customTheme"));
+    assert!(!parsed.extra.contains_key("customTheme"));
+    assert_eq!(
+        parsed.custom_theme,
+        Some(CustomThemeOverrides {
+            bg_canvas: Some("#112233".to_owned()),
+            ..CustomThemeOverrides::default()
+        })
+    );
 
     let fallback = UiPrefsRecord::from_json(Some(r#"{"showUserTimestamp": true}"#));
     assert_eq!(fallback.chat_density, "balanced");
@@ -203,6 +211,60 @@ fn ui_prefs_from_json_uses_canonical_fields_and_preserves_unknown_keys() {
     assert_eq!(normalize_theme_id("deep_sepia"), "deep_sepia");
     assert_eq!(normalize_theme_id("pure_black"), "pure_black");
     assert_eq!(normalize_theme_id("unknown_theme"), "day");
+}
+
+#[test]
+fn custom_theme_overrides_json_and_binary_roundtrip() -> Result<(), Box<dyn std::error::Error>> {
+    let default_theme = CustomThemeOverrides::default();
+    assert!(default_theme.is_empty());
+    assert!(default_theme.is_default());
+
+    let no_contrast_only = CustomThemeOverrides {
+        auto_contrast: false,
+        ..CustomThemeOverrides::default()
+    };
+    assert!(no_contrast_only.is_empty());
+    assert!(!no_contrast_only.is_default());
+
+    let default_prefs = UiPrefsRecord {
+        custom_theme: Some(default_theme),
+        ..UiPrefsRecord::default()
+    };
+    assert!(!default_prefs.to_json_string().contains("\"customTheme\""));
+
+    let mut s = AppSettings::default();
+    let mut u = UiPrefsRecord::default();
+    apply_setting_mutation_in_memory(
+        &mut s,
+        &mut u,
+        &SettingMutation {
+            id: SettingId::CustomThemeJson,
+            value: SettingValue::Text(
+                r##"{"bgCanvas":"1a2b3c","accentBrass":"#c49a38","autoContrast":false}"##
+                    .to_owned(),
+            ),
+        },
+    )?;
+    assert!(!u.extra.contains_key("customTheme"));
+    let expected = CustomThemeOverrides {
+        bg_canvas: Some("#1A2B3C".to_owned()),
+        accent_brass: Some("#C49A38".to_owned()),
+        auto_contrast: false,
+        ..CustomThemeOverrides::default()
+    };
+    assert_eq!(u.custom_theme, Some(expected.clone()));
+
+    let res = SettingMutationResult {
+        settings: s.clone(),
+        ui_prefs_json: u.to_json_string(),
+        projection: project_settings(&s, &u),
+    };
+    let wire = encode_setting_mutation_result(&res)?;
+    let decoded = decode_setting_mutation_result(&wire)?;
+    let decoded_prefs = UiPrefsRecord::from_json(Some(&decoded.ui_prefs_json));
+    assert_eq!(decoded_prefs.custom_theme, Some(expected));
+    assert!(!decoded_prefs.extra.contains_key("customTheme"));
+    Ok(())
 }
 
 #[test]

@@ -166,15 +166,17 @@ class GlobalSearchPreviewPane extends StatelessWidget {
                         ),
                         if (colophonTime.isNotEmpty) ...[
                           InkText.caption('\u00B7', color: theme.inkMuted),
-                          InkText.caption(
-                            colophonTime,
-                            key: const ValueKey<String>(
-                              'global_search_preview_colophon',
+                          Flexible(
+                            child: InkText.caption(
+                              colophonTime,
+                              key: const ValueKey<String>(
+                                'global_search_preview_colophon',
+                              ),
+                              color: theme.inkMuted,
+                              tabularFigures: true,
+                              textDirection: TextDirection.ltr,
+                              singleLine: true,
                             ),
-                            color: theme.inkMuted,
-                            tabularFigures: true,
-                            textDirection: TextDirection.ltr,
-                            singleLine: true,
                           ),
                         ],
                       ],
