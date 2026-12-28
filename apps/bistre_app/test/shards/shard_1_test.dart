@@ -21,6 +21,7 @@ import '../settings/settings_editorial_surfaces_test.dart' as s27;
 import '../settings/settings_ui_parity_test.dart' as s16;
 import '../shell/binary_thin_shell_test.dart' as s18;
 import '../shell/catalog_controller_sloc_test.dart' as s22;
+import '../shell/engine_event_controller_test.dart' as s30;
 import '../shell/folio_controller_sloc_test.dart' as s25;
 import '../shell/shell_resize_and_table_layout_test.dart' as s17;
 import '../shell/shell_threads_titles_test.dart' as s04;
@@ -56,6 +57,7 @@ const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('shell/folio_controller_sloc_test.dart', s25.main),
   ShardSuite('design/wave32_iconography_craft_test.dart', s28.main),
   ShardSuite('design/wave74_shortcuts_focus_split_pane_test.dart', s29.main),
+  ShardSuite('shell/engine_event_controller_test.dart', s30.main),
 ];
 
 void main() => runShard(shard1Suites);

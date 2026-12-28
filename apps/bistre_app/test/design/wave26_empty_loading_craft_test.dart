@@ -53,6 +53,17 @@ void main() {
       await pumpFrames(t, 4);
 
       final root = find.byType(FolioEmptyState);
+      expect(
+        t.widget<FolioEmptyState>(root).density,
+        FolioEmptyStateDensity.standard,
+      );
+      expect(
+        FolioEmptyStateDensity.values,
+        containsAll(<FolioEmptyStateDensity>[
+          FolioEmptyStateDensity.standard,
+          FolioEmptyStateDensity.compact,
+        ]),
+      );
       expect(find.text('No matching chats'), findsOneWidget);
       expect(find.text('Clear the query to show all chats.'), findsOneWidget);
       expect(find.byType(BistreLiveStatus), findsOneWidget);
