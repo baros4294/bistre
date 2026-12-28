@@ -241,14 +241,14 @@ class _CommandPaletteState extends State<CommandPalette>
       inputs.add(
         ActionItemInput(
           id: id,
-          trigger: 'palette',
+          trigger: ActionTriggerKind.palette,
           source: e.section == actionsSection
-              ? 'builtin_command'
+              ? ActionSourceKind.builtinCommand
               : e.section == chatsSection
-              ? 'thread'
+              ? ActionSourceKind.thread
               : e.section == assistantsSection
-              ? 'assistant'
-              : 'builtin_command',
+              ? ActionSourceKind.assistant
+              : ActionSourceKind.builtinCommand,
           label: e.label,
           section: e.section,
           shortcut: e.shortcut,
@@ -257,7 +257,7 @@ class _CommandPaletteState extends State<CommandPalette>
       );
     }
     final proj = queryActionStream(
-      trigger: 'palette',
+      trigger: ActionTriggerKind.palette,
       query: _query,
       limit: math.max(1, all.length),
       items: inputs,

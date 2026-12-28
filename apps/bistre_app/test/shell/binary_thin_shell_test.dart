@@ -76,6 +76,58 @@ void main() {
     expect(badBool.readBool, throwsFormatException);
   });
 
+  test('ActionTriggerKind and ActionSourceKind wire tags roundtrip and reject invalid tags', () {
+    expect(ActionTriggerKind.values.map((v) => v.wireTag).toList(), const <int>[
+      0,
+      1,
+      2,
+      3,
+    ]);
+    for (final kind in ActionTriggerKind.values) {
+      expect(ActionTriggerKind.fromWireTag(kind.wireTag), kind);
+    }
+    for (final bad in const <int>[-1, 4, 255]) {
+      expect(
+        () => ActionTriggerKind.fromWireTag(bad),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            'binary_action_trigger_tag',
+          ),
+        ),
+      );
+    }
+
+    expect(ActionSourceKind.values.map((v) => v.wireTag).toList(), const <int>[
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+    ]);
+    for (final kind in ActionSourceKind.values) {
+      expect(ActionSourceKind.fromWireTag(kind.wireTag), kind);
+    }
+    for (final bad in const <int>[-1, 10, 255]) {
+      expect(
+        () => ActionSourceKind.fromWireTag(bad),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            'binary_action_source_tag',
+          ),
+        ),
+      );
+    }
+  });
+
   test(
     'BinWriter and action/branch binary decoders roundtrip and fail closed',
     () {
@@ -88,7 +140,7 @@ void main() {
         ..writeU32(7);
       final routeBytes = routeWriter.takeBytes();
       final route = ActionTriggerRoute.decodeBytes(routeBytes);
-      expect(route.trigger, 'slash');
+      expect(route.trigger, ActionTriggerKind.slash);
       expect(route.query, 'comp');
       expect(route.replaceStart, 2);
       expect(route.replaceEnd, 7);
@@ -115,8 +167,8 @@ void main() {
         ..writeString('icon')
         ..writeI32(-12);
       final proj = ActionStreamProjection.decodeBytes(projWriter.takeBytes());
-      expect(proj.route.trigger, 'mention');
-      expect(proj.items.single.source, 'slash_command');
+      expect(proj.route.trigger, ActionTriggerKind.mention);
+      expect(proj.items.single.source, ActionSourceKind.slashCommand);
       expect(proj.items.single.score, -12);
 
       final cmpWriter = BinWriter()
@@ -182,30 +234,30 @@ void main() {
   test('live FFI binary roundtrip for action_stream and branch_compare', () {
     final bridge = BistreNativeBridge.tryInstance();
     if (bridge == null) {
-      expect(parseActionTrigger('/comp').trigger, 'palette');
+      expect(parseActionTrigger('/comp').trigger, ActionTriggerKind.palette);
       return;
     }
     final trig = parseActionTrigger('  /comp');
-    expect(trig.trigger, 'slash');
+    expect(trig.trigger, ActionTriggerKind.slash);
     expect(trig.query, 'comp');
     expect(trig.replaceStart, 2);
 
     final proj = queryActionStream(
-      trigger: 'slash',
+      trigger: ActionTriggerKind.slash,
       query: 'comp',
       items: const <ActionItemInput>[
         ActionItemInput(
           id: 'c1',
-          trigger: 'slash',
-          source: 'slash_command',
+          trigger: ActionTriggerKind.slash,
+          source: ActionSourceKind.slashCommand,
           token: '/compare',
           label: '/compare',
           description: 'Compare branches',
         ),
         ActionItemInput(
           id: 'c2',
-          trigger: 'slash',
-          source: 'slash_command',
+          trigger: ActionTriggerKind.slash,
+          source: ActionSourceKind.slashCommand,
           token: '/clear',
           label: '/clear',
           description: 'New chat',
