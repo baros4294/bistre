@@ -11,6 +11,8 @@ use serde_json::Value;
 
 use crate::AppSettings;
 
+pub use super::custom_theme::CustomThemeOverrides;
+
 /// Current schema version for [`SettingsProjection`].
 pub const SETTINGS_PROJECTION_SCHEMA_VERSION: u32 = 1;
 
@@ -327,7 +329,9 @@ pub struct UiPrefsRecord {
     pub new_chat_on_assistant_switch: bool,
     pub new_chat_after_delete: bool,
     pub follow_while_streaming: bool,
-    /// Preserves auxiliary UI keys (`customTheme`, `quickEntryShortcut`, etc.) losslessly.
+    /// Typed custom theme color overrides (`customTheme`), omitted on the wire when default.
+    pub custom_theme: Option<CustomThemeOverrides>,
+    /// Preserves unknown/auxiliary UI keys (`quickEntryShortcut`, etc.) losslessly.
     pub extra: BTreeMap<String, Value>,
 }
 
@@ -364,6 +368,7 @@ impl Default for UiPrefsRecord {
             new_chat_on_assistant_switch: false,
             new_chat_after_delete: false,
             follow_while_streaming: true,
+            custom_theme: None,
             extra: BTreeMap::new(),
         }
     }

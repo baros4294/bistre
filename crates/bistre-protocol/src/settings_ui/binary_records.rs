@@ -5,23 +5,8 @@ use std::collections::BTreeMap;
 use crate::binary_ipc::{BinReader, BinWriter};
 use crate::{AppSettings, BistreResult, MoneyMicros, TrustPreset, UnattendedPolicy};
 
-use super::UiPrefsRecord;
 use super::binary::{read_len, read_opt_i64, write_len, write_opt_i64};
-
-const CUSTOM_THEME_KEYS: &[&str] = &[
-    "bgCanvas",
-    "bgSurface",
-    "bgElevated",
-    "inkPrimary",
-    "inkSecondary",
-    "inkMuted",
-    "accentWax",
-    "accentBrass",
-    "borderHairline",
-    "statusOk",
-    "statusWarn",
-    "statusErr",
-];
+use super::{CustomThemeOverrides, UiPrefsRecord};
 
 fn read_string_vec(r: &mut BinReader<'_>, cap_hint: usize) -> BistreResult<Vec<String>> {
     let n = read_len(r)?;
@@ -150,16 +135,17 @@ pub(crate) fn write_ui_prefs(w: &mut BinWriter<'_>, u: &UiPrefsRecord) -> Bistre
     w.write_bool(u.new_chat_on_assistant_switch);
     w.write_bool(u.new_chat_after_delete);
     w.write_bool(u.follow_while_streaming);
-    let ct = u.extra.get("customTheme").and_then(|v| v.as_object());
-    for &key in CUSTOM_THEME_KEYS {
-        let val = ct.and_then(|m| m.get(key)).and_then(|v| v.as_str());
-        w.write_opt_str(val)?;
+    if let Some(ct) = u.custom_theme.as_ref() {
+        for slot in ct.token_slots() {
+            w.write_opt_str(slot.as_deref())?;
+        }
+        w.write_bool(ct.auto_contrast);
+    } else {
+        for _ in 0..12 {
+            w.write_opt_str(None)?;
+        }
+        w.write_bool(true);
     }
-    let auto_contrast = ct
-        .and_then(|m| m.get("autoContrast"))
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(true);
-    w.write_bool(auto_contrast);
     Ok(())
 }
 
@@ -188,22 +174,24 @@ pub(crate) fn read_ui_prefs(r: &mut BinReader<'_>) -> BistreResult<UiPrefsRecord
         new_chat_on_assistant_switch: r.read_bool()?,
         new_chat_after_delete: r.read_bool()?,
         follow_while_streaming: r.read_bool()?,
+        custom_theme: None,
         extra: BTreeMap::new(),
     };
-    let mut ct = serde_json::Map::new();
-    for &key in CUSTOM_THEME_KEYS {
-        if let Some(val) = r.read_opt_string()? {
-            ct.insert(key.to_owned(), serde_json::Value::String(val));
-        }
-    }
-    let auto_contrast = r.read_bool()?;
-    if !ct.is_empty() || !auto_contrast {
-        ct.insert(
-            "autoContrast".to_owned(),
-            serde_json::Value::Bool(auto_contrast),
-        );
-        rec.extra
-            .insert("customTheme".to_owned(), serde_json::Value::Object(ct));
-    }
+    let ct = CustomThemeOverrides {
+        bg_canvas: r.read_opt_string()?,
+        bg_surface: r.read_opt_string()?,
+        bg_elevated: r.read_opt_string()?,
+        ink_primary: r.read_opt_string()?,
+        ink_secondary: r.read_opt_string()?,
+        ink_muted: r.read_opt_string()?,
+        accent_wax: r.read_opt_string()?,
+        accent_brass: r.read_opt_string()?,
+        border_hairline: r.read_opt_string()?,
+        status_ok: r.read_opt_string()?,
+        status_warn: r.read_opt_string()?,
+        status_err: r.read_opt_string()?,
+        auto_contrast: r.read_bool()?,
+    };
+    rec.custom_theme = (!ct.is_default()).then_some(ct);
     Ok(rec)
 }

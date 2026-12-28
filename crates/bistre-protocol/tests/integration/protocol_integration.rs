@@ -411,7 +411,7 @@ fn nested_events_decode_unknown_enums() -> TestResult {
 #[test]
 fn custom_deserialize_protocol_types_round_trip() -> TestResult {
     use bistre_protocol::replay_types::ReasoningBlock;
-    use bistre_protocol::settings_ui::{SettingValue, UiPrefsRecord};
+    use bistre_protocol::settings_ui::{CustomThemeOverrides, SettingValue, UiPrefsRecord};
     use bistre_protocol::{NodeId, NodePayload, PlanScope, RewindTarget, SystemPowerEvent};
 
     fn assert_rt<T>(value: &T) -> TestResult
@@ -532,11 +532,17 @@ fn custom_deserialize_protocol_types_round_trip() -> TestResult {
 
     let mut prefs = UiPrefsRecord {
         chat_density: "compact".to_owned(),
+        custom_theme: Some(CustomThemeOverrides {
+            bg_canvas: Some("#1A2B3C".to_owned()),
+            auto_contrast: false,
+            ..CustomThemeOverrides::default()
+        }),
         ..UiPrefsRecord::default()
     };
-    prefs
-        .extra
-        .insert("customTheme".to_owned(), serde_json::json!({"accent": 1}));
+    prefs.extra.insert(
+        "quickEntryShortcut".to_owned(),
+        serde_json::json!("Ctrl+Space"),
+    );
     assert_rt(&prefs)?;
 
     for target in [
