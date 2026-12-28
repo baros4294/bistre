@@ -75,7 +75,9 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   SettingsTab get hubTab => SettingsTab.agent;
   @override
   void onListenedControllerChanged() {
-    if (mounted) _syncTarget();
+    if (!mounted) return;
+    _syncTarget();
+    setState(() {});
   }
 
   @override

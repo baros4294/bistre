@@ -204,6 +204,9 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                               end: false,
                               includeKeyboard: true,
                               child: SearchableSettingsNav(
+                                key: const ValueKey<String>(
+                                  'settings.nav_rail',
+                                ),
                                 tabs: kSettingsTabs,
                                 selected: ctrl.settingsTab,
                                 projection: ctrl.settingsProjection,

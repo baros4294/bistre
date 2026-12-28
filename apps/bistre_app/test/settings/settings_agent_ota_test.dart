@@ -660,6 +660,62 @@ void main() {
     },
   );
 
+  testWidgets(
+    'tool permission segmented control updates UI immediately and persists across reloads',
+    (t) async {
+      await withShell(t, (s) async {
+        final ctrl = s.controller;
+        await openSettingsTab(
+          t,
+          ctrl,
+          SettingsTab.agent,
+          sectionKey: 'workspace',
+        );
+        final shellRow = find.byKey(const ValueKey('tool_perm_row_shell'));
+        await t.ensureVisible(shellRow);
+        await t.pumpAndSettle();
+
+        BistreSegmentedControl<String> readControl() =>
+            t.widget<BistreSegmentedControl<String>>(
+              find.descendant(
+                of: shellRow,
+                matching: find.byType(BistreSegmentedControl<String>),
+              ),
+            );
+
+        expect(readControl().selected, 'ask');
+        for (final (key, want) in const <(L10nKey, String)>[
+          (L10nKey.settingsAgentPermAllow, 'allow'),
+          (L10nKey.settingsAgentPermOff, 'off'),
+          (L10nKey.settingsAgentPermAsk, 'ask'),
+          (L10nKey.settingsAgentPermAllow, 'allow'),
+        ]) {
+          await t.tap(
+            find.descendant(of: shellRow, matching: find.text(s.t(key))),
+          );
+          await t.pumpAndSettle();
+          expect(readControl().selected, want);
+          expect(
+            ctrl.threadWorkspaceController.toolPermissionFor('shell'),
+            want,
+          );
+        }
+
+        final persisted = jsonDecode(
+          (await s.gateway.getKvMeta('agent.tool_permissions'))!,
+        ) as Map<String, Object?>;
+        expect(persisted['shell'], 'allow');
+
+        ctrl.threadStore.toolPermissions = const <String, String>{};
+        await ctrl.threadWorkspaceController.loadAgentWorkspaceConfig();
+        expect(
+          ctrl.threadWorkspaceController.toolPermissionFor('shell'),
+          'allow',
+        );
+      });
+    },
+  );
+
   registerWorkspacePickerCases();
 }
 

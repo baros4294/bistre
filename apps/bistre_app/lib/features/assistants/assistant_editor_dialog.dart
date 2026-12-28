@@ -16,6 +16,7 @@ import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
 import 'assistant_capability_picker.dart';
 import 'assistant_editor_helpers.dart';
+import 'assistant_icon_catalog.dart';
 import 'assistant_model_parameters_section.dart';
 import 'system_prompt_workbench.dart';
 
@@ -69,6 +70,9 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
 
   late final String _savedProviderId = _initialProviderId();
   late final String _savedModelId = _initialModelId();
+  late final String _savedIconSlug = normalizeAssistantIconSlug(
+    widget.initial?.iconSlug,
+  );
   late final AssistantToolConfig _savedToolConfig = widget.initial == null
       ? AssistantToolConfig.empty
       : widget.controller.assistantCatalogController.assistantToolsFor(
@@ -76,6 +80,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
         );
 
   late String _providerId = _savedProviderId;
+  late String _iconSlug = _savedIconSlug;
   late AssistantToolConfig _toolConfig = _savedToolConfig;
   late bool _samplingExpanded = _hasCustomSampling;
   bool _saving = false;
@@ -94,6 +99,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
     final init = widget.initial;
     if (_name.text.trim() != (init?.name ?? '').trim()) return true;
     if (_subtitle.text.trim() != (init?.roleSubtitle ?? '').trim()) return true;
+    if (_iconSlug != _savedIconSlug) return true;
     if (_prompt.text.trim() != (init?.systemPrompt ?? '').trim()) return true;
     if (_providerId != _savedProviderId) return true;
     if (_model.text.trim() != _savedModelId.trim()) return true;
@@ -175,6 +181,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
           assistantId: existing.id,
           name: _name.text.trim(),
           roleSubtitle: _subtitle.text.trim(),
+          iconSlug: _iconSlug,
           systemPrompt: _prompt.text.trim(),
           defaultProviderId: _providerId,
           defaultModelId: _model.text.trim(),
@@ -190,6 +197,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
         ok = await cat.createCustomAssistant(
           name: _name.text.trim(),
           roleSubtitle: _subtitle.text.trim(),
+          iconSlug: _iconSlug,
           systemPrompt: _prompt.text.trim(),
           defaultProviderId: _providerId,
           defaultModelId: _model.text.trim(),
@@ -316,6 +324,20 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
         placeholder: l10n.t(L10nKey.settingsAssistantsSubtitlePlaceholder),
         onChanged: (_) => setState(() {}),
         onSubmitted: _focus[2].requestFocus,
+      ),
+    ], spacing: BistreSpacing.s4),
+    bistreColumn([
+      InkText.label(
+        l10n.t(L10nKey.providerIconLabel),
+        color: theme.inkSecondary,
+      ),
+      buildAssistantIconDropdown(
+        context: context,
+        theme: theme,
+        l10n: l10n,
+        selectedSlug: _iconSlug,
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
+        onSelected: (slug) => setState(() => _iconSlug = slug),
       ),
     ], spacing: BistreSpacing.s4),
     const FolioDivider(),
@@ -520,7 +542,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
       child: BistreModalDialog(
         key: const Key('assistant_editor_dialog'),
         title: l10n.t(titleKey),
-        icon: BistreUiIcon.assistant,
+        icon: resolveAssistantIcon(_iconSlug),
         headerTrailing: _buildHeaderTrailing(context, theme, l10n),
         closeLabel: l10n.t(L10nKey.shellClose),
         onClose: _saving ? null : () => unawaited(_requestClose()),

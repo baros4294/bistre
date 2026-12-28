@@ -2,10 +2,13 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/assistants/assistant_editor_dialog.dart';
+import 'package:bistre_app/features/assistants/assistant_icon_catalog.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_rows.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -285,6 +288,82 @@ void main() {
         );
         expect(tester.takeException(), isNull);
       }
+    },
+  );
+
+  testWidgets(
+    'assistant icon picker searches, persists iconSlug on save, and renders in sidebar and welcome desk',
+    (tester) async {
+      await withShell(tester, (s) async {
+        final ctrl = s.controller;
+        final target = ctrl.assistants.first;
+        var closed = false;
+        final ctx = tester.element(find.byType(Navigator).first);
+        showGeneralDialog<void>(
+          context: ctx,
+          pageBuilder: (c, _, _) => AssistantEditorDialog(
+            controller: ctrl,
+            initial: target,
+            onClose: () {
+              closed = true;
+              Navigator.of(c).pop();
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final dropdown = find.byKey(
+          const Key('assistant_editor_icon_dropdown'),
+        );
+        expect(dropdown, findsOneWidget);
+        await tester.tap(dropdown);
+        await tester.pumpAndSettle();
+
+        final search = find.descendant(
+          of: find.byKey(const Key('assistant_editor_icon_search')),
+          matching: find.byType(EditableText),
+        );
+        await tester.enterText(search, 'terminal');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Terminal').last);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('assistant_editor_unsaved_indicator')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('assistant_editor_save_btn')));
+        await tester.pumpAndSettle();
+
+        expect(closed, isTrue);
+        expect(ctrl.assistants.first.iconSlug, 'terminal');
+        expect(
+          resolveAssistantIcon(ctrl.assistants.first.iconSlug),
+          BistreUiIcon.terminal,
+        );
+
+        ctrl.setSidebarTab(SidebarTab.assistant);
+        await tester.pumpAndSettle();
+        final tileIcons = tester
+            .widgetList<BistreIcon>(
+              find.descendant(
+                of: find.byType(AssistantListTile).first,
+                matching: find.byType(BistreIcon),
+              ),
+            )
+            .map((i) => i.icon);
+        expect(tileIcons, contains(BistreUiIcon.terminal));
+
+        final welcomeIcons = tester
+            .widgetList<BistreIcon>(
+              find.descendant(
+                of: find.byKey(const Key('folio_welcome_canvas')),
+                matching: find.byType(BistreIcon),
+              ),
+            )
+            .map((i) => i.icon);
+        expect(welcomeIcons, contains(BistreUiIcon.terminal));
+      });
     },
   );
 }

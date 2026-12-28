@@ -80,25 +80,25 @@ class StorageFootprintLedger extends StatelessWidget {
         'database',
         L10nKey.settingsStorageFootprintDatabase,
         breakdown.databaseBytes,
-        theme.accentWax,
+        theme.storageSegmentColor('database'),
       ),
       (
         'attachments',
         L10nKey.settingsStorageFootprintAttachments,
         breakdown.attachmentsBytes,
-        theme.accentBrass,
+        theme.storageSegmentColor('attachments'),
       ),
       (
         'cache',
         L10nKey.settingsStorageFootprintCache,
         breakdown.cacheBytes,
-        theme.statusWarn,
+        theme.storageSegmentColor('cache'),
       ),
       (
         'other',
         L10nKey.settingsStorageFootprintOther,
         breakdown.otherBytes,
-        theme.inkMuted,
+        theme.storageSegmentColor('other'),
       ),
     ];
 

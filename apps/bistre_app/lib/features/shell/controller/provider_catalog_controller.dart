@@ -409,7 +409,7 @@ class ProviderCatalogController {
       modelCount: prior?.modelCount,
       probedAtMs: prior?.probedAtMs,
     );
-    _folio.notify(StoreMask.providerSettings);
+    _folio.notify(StoreMask.catalog);
     final sw = Stopwatch()..start();
     final count = await fetchModelsForProvider(
       providerId,
@@ -427,7 +427,7 @@ class ProviderCatalogController {
       diagnosticDetail: count == null ? _ses.diagnosticFor(null)?.detail : null,
       probedAtMs: probedAtMs,
     );
-    _folio.notify(StoreMask.providerSettings);
+    _folio.notify(StoreMask.catalog);
     if (count != null) {
       _folio.showToast(
         L10nKey.toastProviderConnectionOk,

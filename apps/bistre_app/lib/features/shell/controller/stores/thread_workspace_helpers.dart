@@ -137,7 +137,7 @@ Future<void> persistToolPermission(
       }
       return ok;
     },
-    notifyMask: StoreMask.thread,
+    notifyMask: StoreMask.thread | StoreMask.catalog,
   );
 }
 
@@ -163,6 +163,8 @@ Future<void> loadAgentWorkspaceConfigIntoStore(FolioControllerBase ctrl) =>
           for (final e in m.entries)
             if (e.value is String) e.key: e.value! as String,
         };
+      } else {
+        ts.toolPermissions = const <String, String>{};
       }
       ts.shellPrefixAllowlist = parseShellPrefixAllowlist(allow);
       if (decodeKvJson(mcp) case final List<Object?> s) {

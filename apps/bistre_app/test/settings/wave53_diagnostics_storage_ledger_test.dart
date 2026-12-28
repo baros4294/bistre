@@ -363,4 +363,35 @@ void main() {
       theme.borderHairline,
     );
   });
+
+  test('StorageFootprintLedger assigns distinct high-contrast segment colors across built-in themes', () {
+    final themes = <BistreThemeData>[
+      for (final preset in BistreThemePreset.presets) preset.theme,
+    ];
+    const kinds = <String>['database', 'attachments', 'cache', 'other'];
+    for (final theme in themes) {
+      final colors = [for (final k in kinds) theme.storageSegmentColor(k)];
+      expect(colors.toSet().length, kinds.length);
+      for (final color in colors) {
+        expect(
+          BistreContrast.contrastRatio(
+            color.toARGB32(),
+            theme.bgSurface.toARGB32(),
+          ),
+          greaterThanOrEqualTo(3.0),
+        );
+      }
+      // Adjacent segments must have distinct hues/RGB separation.
+      for (var i = 0; i < colors.length; i++) {
+        for (var j = i + 1; j < colors.length; j++) {
+          final a = colors[i].toARGB32();
+          final b = colors[j].toARGB32();
+          final dr = ((a >> 16) & 0xFF) - ((b >> 16) & 0xFF);
+          final dg = ((a >> 8) & 0xFF) - ((b >> 8) & 0xFF);
+          final db = (a & 0xFF) - (b & 0xFF);
+          expect(dr * dr + dg * dg + db * db, greaterThanOrEqualTo(4000));
+        }
+      }
+    }
+  });
 }
