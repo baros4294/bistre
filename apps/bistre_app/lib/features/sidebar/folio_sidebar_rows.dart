@@ -10,10 +10,10 @@ import '../../design/controls/press_feedback.dart';
 import '../../design/overlays/context_menu.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
-import '../../design/theme/bistre_decorations.dart' show iconScaleOf;
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
+import '../assistants/assistant_icon_catalog.dart';
 import '../shell/controller/folio_controller.dart';
 
 export 'folio_sidebar_thread_tile.dart'
@@ -207,22 +207,12 @@ class AssistantListTile extends StatefulWidget {
 class _AssistantListTileState extends State<AssistantListTile> {
   final FolioOverlayController _menu = FolioOverlayController();
 
-  Widget _buildGlyph(BistreThemeData theme) {
-    final slug = widget.assistant.iconSlug;
-    if (slug.startsWith('emoji:')) {
-      final emoji = slug.substring('emoji:'.length).trim();
-      if (emoji.isNotEmpty) {
-        return SizedBox(
-          width: 18 * iconScaleOf(context),
-          child: InkText.compact(emoji, singleLine: true).centered,
-        );
-      }
-    }
-    return BistreUiIcon.assistant.glyph(
-      15,
-      widget.isSelected ? theme.accentBrass : theme.inkSecondary,
-    );
-  }
+  Widget _buildGlyph(BistreThemeData theme) => buildAssistantIconGlyph(
+    context,
+    widget.assistant.iconSlug,
+    size: 15,
+    color: widget.isSelected ? theme.accentBrass : theme.inkSecondary,
+  );
 
   Widget _buildLeading(BistreThemeData theme) {
     final preview = widget.assistant.roleSubtitle.isNotEmpty

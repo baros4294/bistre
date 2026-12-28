@@ -44,19 +44,22 @@ Anchor all built-in palettes in warm soot-brown OKLCH (`H = 52-68 deg`) across L
 - Unlimited-item selectors: use vertical lists or searchable vertical dropdowns for growable collections; ban `Chip`, `ActionChip`, and `ChoiceChip` rows in pickers.
 - Bottom composer: frame the bottom composer with `radius.lg = 14`, a `200-260 dp` `+` menu, and a searchable model picker with inline nested sub-options.
 
-### 6. Motion and 60/120 fps Pacing
+### 6. Motion, Smooth Transitions, Smooth Scrolling, and 60/120 fps Pacing
 
-- Timings and curves: forbid bounce and overshoot. Use `0 ms` press, `80 ms` hover, `140 ms` open, `100 ms` close, `200 ms` sidebar, `160 ms` accordion, and `0 ms` under `disableAnimations`.
+- Timings and curves: require smooth, critically damped vsync transitions matching sidebar smoothness with zero bounce and zero overshoot across all popovers, menus, dialogs, subpages, panels, and disclosures. Use `0 ms` press, `80 ms` hover, `140 ms` open, `100 ms` close, `200 ms` sidebar, `160 ms` accordion, and `0 ms` under `disableAnimations`. Forbid instant pop-in or pop-out (`Duration.zero` or `BistreMotion.instant` on route, overlay, or disclosure transitions, and un-animated `showDialog`, `showGeneralDialog`, `RawDialogRoute`, `Navigator`, overlay, or expansion transitions).
+- Smooth scrolling: require smooth scrolling across all desktop and mobile scroll views through `BistreScrollBehavior`, including desktop wheel and trackpad smoothing and smooth scroll physics with zero bounce or overshoot. Forbid `BouncingScrollPhysics` and ad-hoc non-smooth scroll physics overrides on scrollable views.
 - Skeleton suppression: suppress loading skeletons for operations completing under `1.0 s`.
 - Streaming and repaint isolation: render SSE streaming at VSYNC level by coalescing Rust-to-Flutter streamed tokens via `scheduleFrameCallback` without instant word-burst chunking and without fade-in animations on streamed tokens or text, and isolate the composer, sidebar, and active tile with `RepaintBoundary`.
+- Anti-hardcode and KISS: allow only the 4 built-in providers (`OpenRouter`, `OpenAI`, `Anthropic`, `Google`) as built-in presets. Forbid extra hardcoded provider presets, canned prompt templates, and template boilerplate in UI and protocol code.
 
 ### 7. Automated UI Guards
 
-Lock layout, contrast, and widget invariants in `test/ui_guards/` and CI lints:
+Lock layout, contrast, motion, smooth-scrolling, anti-hardcode, and widget invariants in `test/ui_guards/` and CI lints:
 
 - Geometry and alignment guards: action bar vertical center delta `<= 1.5 dp`, uniform dropdown widths and right edges `<= 0.5 dp` with uniform `16 dp` trailing chevrons, and zero invisible hover-only trailing gaps.
 - Viewport and ergonomics guards: `prose_column <= 720 dp` at `1440x900` and `>= 44x44 dp` touch targets at `390x844`.
 - Static token guards: APCA `Lc` contrast verification and critical-red static token enforcement (`status.critical` at `H = 26 deg` reserved for errors and destructive actions).
+- Motion, smooth-scroll, and anti-hardcode guards: verify critically damped zero-overshoot spring specs, smooth transitions across popovers, menus, dialogs, subpages, panels, and disclosures with `0 ms` snap under `disableAnimations`, smooth scrolling via `BistreScrollBehavior` without bounce, and the 4 built-in provider limit (`OpenRouter`, `OpenAI`, `Anthropic`, `Google`) with zero extra provider presets or canned prompt templates (`bistre_forbid_instant_transitions`, `bistre_forbid_non_smooth_scroll`, `bistre_forbid_hardcoded_presets_and_templates`, `no-extra-provider-presets`, `no-canned-prompt-templates`, `no-instant-transition-bypass`, and `test/ui_guards/`).
 - CI lint and repo guards: forbid standalone colorized left-border blockquote/callout bars without a rounded-rectangle container (`> 1.5 dp` left/start borders and left-only colorized `BorderSide` stripes alone without rounded-rectangle corners, while allowing colorized left-border accents paired with rounded-rectangle corners; enforced via `bistre_forbid_ai_slop_chrome`, `bistre-tool` `no-colorized-blockquote-border`, and `test/ui_guards/`), `Chip`/`ActionChip`/`ChoiceChip` in pickers (`bistre_forbid_horizontal_extensible_chips`), `IntrinsicHeight`/`IntrinsicWidth` in scroll lists (`bistre_forbid_perf_slop_widgets`), dual sidebars and multi-column/master-detail Settings splits (`bistre_forbid_settings_multi_column`; clean single-column drill-down subpages using `SettingsSubpageHeader` are allowed), and non-tabular numeric telemetry (`bistre_require_tabular_telemetry`).
 
 ## Engineering and Design Standards

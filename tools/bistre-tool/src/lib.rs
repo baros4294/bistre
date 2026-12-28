@@ -13,6 +13,7 @@ pub mod color_checks;
 pub mod doc_checks;
 pub mod elf;
 mod fs_read_checks;
+pub mod hardcode_checks;
 pub mod i18n;
 pub mod io_util;
 mod json_dom_checks;

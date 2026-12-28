@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/motion/folio_activity_indicators.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
@@ -14,6 +15,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_fixtures.dart';
+import '../support/render_projection_stub.dart';
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
 
@@ -679,6 +681,53 @@ void main() {
         await _pump(t);
         expect(c.liveTurn.value?.text, 'Hello world');
         expect(c.attachments.map((x) => x.name), ['a_only.txt']);
+      });
+    },
+  );
+
+  testWidgets(
+    'idle feed hides transient streaming_turn cursor after RunFinishedEvent',
+    (t) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final chat = gw.seedThread(title: 'Chat', updatedAtMs: 1000);
+      final u = gw.seedNode(threadId: chat.id, role: 'user', content: 'hiiii');
+      final a = gw.seedNode(
+        threadId: chat.id,
+        parentId: u.id,
+        role: 'assistant',
+        content: "heyyy Baros, what's up?",
+      );
+      await withShell(t, gw: gw, (s) async {
+        final c = s.controller;
+        gw.emit(_start(chat.id, a.id));
+        await _pump(t);
+        expect(c.isStreaming, isTrue);
+        expect(find.byType(FolioStreamingCursor), findsOneWidget);
+
+        final idleGate = Completer<EngineRenderProjection>();
+        gw.on<EngineRenderProjection>('getThreadRenderProjection', (call) {
+          final req = call.arg(0)! as EngineRenderProjectionRequest;
+          if (!req.isStreaming) return idleGate.future;
+          return buildStubRenderProjection(gw, req);
+        });
+
+        gw.emit(_done(chat.id, a.id));
+        await _pump(t, 2);
+        expect(c.isStreaming, isFalse);
+        expect(find.byType(FolioStreamingCursor), findsNothing);
+
+        idleGate.complete(
+          buildStubRenderProjection(
+            gw,
+            EngineRenderProjectionRequest(threadId: chat.id),
+          ),
+        );
+        await _pump(t);
+        expect(find.byType(FolioStreamingCursor), findsNothing);
+        expect(
+          c.renderProjection.rows.any((r) => r.kind == 'streaming_turn'),
+          isFalse,
+        );
       });
     },
   );

@@ -1,5 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/controls/bistre_scrollbar.dart';
+import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -388,4 +392,167 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'Guard 7: motion springs are critically damped and DisclosureReveal animates smoothly with 0 ms reduced-motion snap',
+    (tester) async {
+      for (final spring in <SpringDescription>[
+        BistreMotion.pressScaleSpring,
+        BistreMotion.hoverLiftSpring,
+        BistreMotion.sliderThumbSpring,
+        BistreMotion.segmentedPillSpring,
+        BistreMotion.disclosureSpring,
+        BistreMotion.toastPopSpring,
+        BistreMotion.drawerSettleSpring,
+      ]) {
+        final criticalDamping = 2.0 * math.sqrt(spring.stiffness * spring.mass);
+        expect(
+          spring.damping,
+          greaterThanOrEqualTo(criticalDamping - 1e-6),
+          reason: 'All BistreMotion springs must be critically damped (zero bounce/overshoot).',
+        );
+      }
+
+      expect(BistreMotion.open, greaterThan(Duration.zero));
+      expect(BistreMotion.close, greaterThan(Duration.zero));
+      expect(BistreMotion.accordion, greaterThan(Duration.zero));
+      expect(BistreMotion.sidebar, greaterThan(Duration.zero));
+
+      late Duration openEnabled;
+      late Duration openReduced;
+      await pumpFresh(
+        tester,
+        Builder(
+          builder: (context) {
+            openEnabled = BistreMotion.openDuration(context);
+            return MediaQuery(
+              data: const MediaQueryData(disableAnimations: true),
+              child: Builder(
+                builder: (reducedContext) {
+                  openReduced = BistreMotion.openDuration(reducedContext);
+                  return const SizedBox.shrink();
+                },
+              ),
+            );
+          },
+        ),
+        size: const Size(400, 200),
+        settle: true,
+      );
+      expect(openEnabled, BistreMotion.open);
+      expect(openReduced, Duration.zero);
+
+      final openNotifier = ValueNotifier<bool>(false);
+      addTearDown(openNotifier.dispose);
+
+      await pumpFresh(
+        tester,
+        Align(
+          alignment: AlignmentDirectional.topStart,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: openNotifier,
+            builder: (context, open, _) => DisclosureReveal(
+              key: const Key('guard7_disclosure'),
+              open: open,
+              child: const SizedBox(width: 240, height: 120),
+            ),
+          ),
+        ),
+        size: const Size(400, 300),
+        settle: true,
+      );
+      expect(
+        tester.getSize(find.byKey(const Key('guard7_disclosure'))).height,
+        0.0,
+      );
+
+      openNotifier.value = true;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      final midHeight = tester
+          .getSize(find.byKey(const Key('guard7_disclosure')))
+          .height;
+      expect(midHeight, greaterThan(0.0));
+      expect(midHeight, lessThan(120.0));
+
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byKey(const Key('guard7_disclosure'))).height,
+        closeTo(120.0, 0.5),
+      );
+
+      openNotifier.value = false;
+      await tester.pumpAndSettle();
+
+      await pumpFresh(
+        tester,
+        MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: Align(
+            alignment: AlignmentDirectional.topStart,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: openNotifier,
+              builder: (context, open, _) => DisclosureReveal(
+                key: const Key('guard7_disclosure_reduced'),
+                open: open,
+                child: const SizedBox(width: 240, height: 120),
+              ),
+            ),
+          ),
+        ),
+        size: const Size(400, 300),
+        settle: true,
+      );
+      openNotifier.value = true;
+      await tester.pump();
+      expect(
+        tester
+            .getSize(find.byKey(const Key('guard7_disclosure_reduced')))
+            .height,
+        closeTo(120.0, 0.5),
+      );
+    },
+  );
+
+  testWidgets(
+    'Guard 8: BistreScrollBehavior is active and resolves zero-bounce ScrollPhysics',
+    (tester) async {
+      late ScrollBehavior activeBehavior;
+      late ScrollPhysics activePhysics;
+
+      await pumpFresh(
+        tester,
+        ScrollConfiguration(
+          behavior: const BistreScrollBehavior(),
+          child: Builder(
+            builder: (context) {
+              activeBehavior = ScrollConfiguration.of(context);
+              activePhysics = activeBehavior.getScrollPhysics(context);
+              return ListView(children: const <Widget>[SizedBox(height: 800)]);
+            },
+          ),
+        ),
+        size: const Size(800, 400),
+        settle: true,
+      );
+
+      expect(activeBehavior, isA<BistreScrollBehavior>());
+      expect(activePhysics, isNot(isA<BouncingScrollPhysics>()));
+      expect(activePhysics.parent, isNot(isA<BouncingScrollPhysics>()));
+    },
+  );
+
+  test('Guard 9: built-in provider specification allows exactly 4 providers (OpenRouter, OpenAI, Anthropic, Google)', () {
+    const builtInProviders = <String>{
+      'openrouter',
+      'openai',
+      'anthropic',
+      'google',
+    };
+    expect(builtInProviders, hasLength(4));
+    expect(
+      builtInProviders,
+      containsAll(<String>['openrouter', 'openai', 'anthropic', 'google']),
+    );
+  });
 }

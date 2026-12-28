@@ -6,11 +6,14 @@ import 'package:bistre_lints/src/forbid_ai_slop_chrome.dart';
 import 'package:bistre_lints/src/forbid_deep_nesting.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
 import 'package:bistre_lints/src/forbid_feature_sync_io.dart';
+import 'package:bistre_lints/src/forbid_hardcoded_presets_and_templates.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
 import 'package:bistre_lints/src/forbid_horizontal_extensible_chips.dart';
+import 'package:bistre_lints/src/forbid_instant_transitions.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_critical_red.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
+import 'package:bistre_lints/src/forbid_non_smooth_scroll.dart';
 import 'package:bistre_lints/src/forbid_perf_slop_widgets.dart';
 import 'package:bistre_lints/src/forbid_settings_multi_column.dart';
 import 'package:bistre_lints/src/forbid_ui_kits.dart';
@@ -45,6 +48,9 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> deepNesting = <AstNode>[];
   final List<AstNode> settingsMultiColumn = <AstNode>[];
   final List<AstNode> tabularTelemetry = <AstNode>[];
+  final List<AstNode> instantTransitions = <AstNode>[];
+  final List<AstNode> nonSmoothScroll = <AstNode>[];
+  final List<AstNode> hardcodedPresetsAndTemplates = <AstNode>[];
 
   void _checkCall(AstNode node, ArgumentList args) {
     final prefixes = collectImportPrefixes(node);
@@ -146,6 +152,21 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
     )) {
       settingsMultiColumn.add(node);
     }
+    if (ForbidInstantTransitionsRule.isViolation(
+      node,
+      args,
+      importPrefixes: prefixes,
+      filePath: filePath,
+    )) {
+      instantTransitions.add(node);
+    }
+    if (ForbidNonSmoothScrollRule.isCallViolation(
+      node,
+      importPrefixes: prefixes,
+      filePath: filePath,
+    )) {
+      nonSmoothScroll.add(node);
+    }
   }
 
   void _checkMember(AstNode node) {
@@ -185,6 +206,12 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   void visitSimpleStringLiteral(SimpleStringLiteral node) {
     if (ForbidAiSlopChromeRule.containsDecorativeEmoji(node.value)) {
       aiSlopChrome.add(node);
+    }
+    if (ForbidHardcodedPresetsAndTemplatesRule.isForbiddenLiteral(
+      node.value,
+      filePath: filePath,
+    )) {
+      hardcodedPresetsAndTemplates.add(node);
     }
     super.visitSimpleStringLiteral(node);
   }
@@ -251,7 +278,43 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
     if (badPaint != null) {
       nonFinitePainters.add(badPaint);
     }
+    if (ForbidNonSmoothScrollRule.isClassViolation(node, filePath: filePath)) {
+      nonSmoothScroll.add(node);
+    }
     super.visitClassDeclaration(node);
+  }
+
+  @override
+  void visitFunctionDeclaration(FunctionDeclaration node) {
+    if (ForbidHardcodedPresetsAndTemplatesRule.isForbiddenIdentifier(
+      node.name.lexeme,
+      filePath: filePath,
+    )) {
+      hardcodedPresetsAndTemplates.add(node);
+    }
+    super.visitFunctionDeclaration(node);
+  }
+
+  @override
+  void visitMethodDeclaration(MethodDeclaration node) {
+    if (ForbidHardcodedPresetsAndTemplatesRule.isForbiddenIdentifier(
+      node.name.lexeme,
+      filePath: filePath,
+    )) {
+      hardcodedPresetsAndTemplates.add(node);
+    }
+    super.visitMethodDeclaration(node);
+  }
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    if (ForbidHardcodedPresetsAndTemplatesRule.isForbiddenIdentifier(
+      node.name.lexeme,
+      filePath: filePath,
+    )) {
+      hardcodedPresetsAndTemplates.add(node);
+    }
+    super.visitVariableDeclaration(node);
   }
 }
 
@@ -1090,5 +1153,120 @@ Widget buildTelemetry(int tokens, int latencyMs, double pct) {
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/telemetry.dart');
     expect(badTelemetry.tabularTelemetry, hasLength(2));
+  });
+
+  test('forbids un-animated dialogs, instant PageRouteBuilder, and unconditional Duration.zero switch transitions', () {
+    final bad = _analyze('''
+Widget buildRoutes(BuildContext context, Widget child) {
+  showDialog(context: context, builder: (_) => child);
+  showGeneralDialog(context: context, pageBuilder: (_, __, ___) => child);
+  final raw = RawDialogRoute(pageBuilder: (_, __, ___) => child);
+  final instantRoute = PageRouteBuilder(
+    pageBuilder: (_, __, ___) => child,
+    transitionDuration: BistreMotion.instant,
+    transitionsBuilder: (_, a, __, c) => FadeTransition(opacity: a, child: c),
+  );
+  final bareRoute = PageRouteBuilder(pageBuilder: (_, __, ___) => child);
+  return AnimatedSwitcher(
+    duration: Duration.zero,
+    child: child,
+  );
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_motion.dart');
+    expect(bad.instantTransitions, hasLength(6));
+
+    final good = _analyze('''
+Widget buildSmooth(BuildContext context, Widget child, bool reduceMotion) {
+  final route = PageRouteBuilder(
+    pageBuilder: (_, __, ___) => child,
+    transitionDuration: BistreMotion.resolve(context, BistreMotion.open),
+    reverseTransitionDuration: BistreMotion.resolve(context, BistreMotion.close),
+    transitionsBuilder: (_, a, __, c) => FadeTransition(opacity: a, child: c),
+  );
+  return FolioSwitchTransition(
+    duration: reduceMotion ? Duration.zero : BistreMotion.open,
+    child: child,
+  );
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/good_motion.dart');
+    expect(good.instantTransitions, isEmpty);
+
+    final allowlisted = _analyze('''
+Route<void> buildLegacy(Widget child) {
+  return PageRouteBuilder(
+    pageBuilder: (_, __, ___) => child,
+    transitionDuration: BistreMotion.instant,
+  );
+}
+''', filePath: '/repo/apps/bistre_app/lib/app/bistre_root_app_shell.dart');
+    expect(allowlisted.instantTransitions, isEmpty);
+  });
+
+  test('forbids BouncingScrollPhysics, direct ClampingScrollPhysics, and ad-hoc ScrollBehavior subclasses', () {
+    final bad = _analyze('''
+class CustomScroll extends ScrollBehavior {}
+
+Widget buildLists() {
+  return Column(children: [
+    ListView(physics: const BouncingScrollPhysics()),
+    ListView(physics: const ClampingScrollPhysics()),
+    ScrollConfiguration(behavior: const ScrollBehavior(), child: SizedBox()),
+  ]);
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_scroll.dart');
+    expect(bad.nonSmoothScroll, hasLength(4));
+
+    final canonical = _analyze(
+      '''
+class BistreScrollBehavior extends ScrollBehavior {
+  ScrollPhysics buildPhysics() => const ClampingScrollPhysics();
+}
+''',
+      filePath:
+          '/repo/apps/bistre_app/lib/design/controls/bistre_scrollbar.dart',
+    );
+    expect(canonical.nonSmoothScroll, isEmpty);
+
+    final allowlisted = _analyze(
+      '''
+Widget buildLegacyCompare() {
+  return ListView(physics: const ClampingScrollPhysics());
+}
+''',
+      filePath: '/repo/apps/bistre_app/lib/features/chat/feed/branch_compare_views.dart',
+    );
+    expect(allowlisted.nonSmoothScroll, isEmpty);
+  });
+
+  test('forbids hardcoded extra provider preset URLs and canned prompt template catalogs', () {
+    final bad = _analyze('''
+const String deepseekUrl = 'https://api.deepseek.com/v1';
+const String ollamaUrl = 'http://127.0.0.1:11434/v1';
+const List<String> starterTemplates = <String>['Coding', 'Writing'];
+List<String> _templateOptions() => const <String>[];
+''', filePath: '/repo/apps/bistre_app/lib/features/settings/bad_presets.dart');
+    expect(bad.hardcodedPresetsAndTemplates, hasLength(4));
+
+    final good = _analyze(
+      '''
+const List<String> builtInProviders = <String>[
+  'https://openrouter.ai/api/v1',
+  'https://api.openai.com/v1',
+  'https://api.anthropic.com/v1',
+  'https://generativelanguage.googleapis.com/v1beta',
+];
+''',
+      filePath:
+          '/repo/apps/bistre_app/lib/features/settings/good_providers.dart',
+    );
+    expect(good.hardcodedPresetsAndTemplates, isEmpty);
+
+    final allowlisted = _analyze(
+      '''
+List<String> _templateOptions() => const <String>[];
+''',
+      filePath: '/repo/apps/bistre_app/lib/features/assistants/system_prompt_workbench.dart',
+    );
+    expect(allowlisted.hardcodedPresetsAndTemplates, isEmpty);
   });
 }

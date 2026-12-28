@@ -6,6 +6,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../assistants/assistant_icon_catalog.dart';
 import '../../onboarding/onboarding_setup_view.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'folio_message_cards.dart' show ReadingColumn;
@@ -162,7 +163,12 @@ class _FolioWelcomeCanvas extends StatelessWidget {
               children: [
                 bistreRow([
                   Container(width: 32, height: 1, color: hairline),
-                  BistreUiIcon.assistant.glyph(22, colophonAccent),
+                  buildAssistantIconGlyph(
+                    context,
+                    controller.activeAssistant?.iconSlug,
+                    size: 22,
+                    color: colophonAccent,
+                  ),
                   Container(width: 32, height: 1, color: hairline),
                 ], spacing: 14),
                 const SizedBox(height: 10),

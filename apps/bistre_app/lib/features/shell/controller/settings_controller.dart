@@ -78,7 +78,11 @@ abstract class SettingsControllerBase {
         if (session.disposed || replaceEpoch != prefs.settingsReplaceEpoch) {
           return false;
         }
+        final nextSections = result.projection.sections.isNotEmpty
+            ? result.projection.sections
+            : prefs.settingsProjection.sections;
         prefs.settingsProjection = result.projection.copyWith(
+          sections: nextSections,
           settings: result.settings,
           uiPrefs: result.uiPrefs ?? prefs.uiPrefs,
         );

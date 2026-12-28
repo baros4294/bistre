@@ -508,6 +508,10 @@ class BistreThemeData {
   Color contextSegmentColor(String kind) =>
       Color(BistreContrast.contextSegmentArgb(kind, isDark: isDark));
 
+  /// Canonical distinct color for a local storage footprint segment (`database`, `attachments`, `cache`, `other`).
+  Color storageSegmentColor(String kind) =>
+      Color(BistreContrast.storageSegmentArgb(kind, isDark: isDark));
+
   /// Recessed warm sepia/soot unfilled track for the radial context gauge ring.
   Color get contextRingTrack => Color(isDark ? 0xFF4F4943 : 0xFFCAC0B2);
 
