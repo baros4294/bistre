@@ -514,7 +514,7 @@ class SessionStore extends ChangeNotifier {
     final parts = <String>[
       for (final r in agentRuns)
         if (r.isActive)
-          '${r.threadId}:${r.id}:${r.status}:${r.rootNodeId ?? ''}',
+          '${r.threadId}:${r.id}:${r.status.wireValue}:${r.rootNodeId ?? ''}',
       for (final tid in pendingStartThreadIds(now)) 'pending:$tid',
     ]..sort();
     return parts.join('|');
@@ -563,7 +563,7 @@ class SessionStore extends ChangeNotifier {
         threadId: threadId,
         rootNodeId: nodeId,
         mode: 'act',
-        status: 'running',
+        status: EngineRunStatus.running,
         stepIndex: 0,
         maxSteps: 0,
         unattendedPolicy: 'pause_and_notify',

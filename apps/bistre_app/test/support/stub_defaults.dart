@@ -91,7 +91,7 @@ void syncStubRunEvent(RecordingStubGateway gw, BistreEvent event) {
         threadId: event.threadId,
         rootNodeId: event.nodeId,
         mode: 'act',
-        status: 'running',
+        status: EngineRunStatus.running,
         stepIndex: 0,
         maxSteps: 10,
         unattendedPolicy: 'pause_and_notify',
@@ -104,8 +104,8 @@ void syncStubRunEvent(RecordingStubGateway gw, BistreEvent event) {
   } else if (event is RunFinishedEvent) {
     final ts = ++gw.clock;
     final status = event.cancelled
-        ? 'cancelled'
-        : (event.failed ? 'failed' : 'completed');
+        ? EngineRunStatus.cancelled
+        : (event.failed ? EngineRunStatus.failed : EngineRunStatus.completed);
     for (var i = 0; i < gw.agentRuns.length; i++) {
       final r = gw.agentRuns[i];
       if (r.threadId != event.threadId || !r.isActive) continue;

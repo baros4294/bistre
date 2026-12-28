@@ -19,7 +19,7 @@ import '../support/shell_harness.dart';
 EngineAgentRun _subRun({
   required String id,
   String threadId = 'thread-1',
-  String status = 'running',
+  EngineRunStatus status = EngineRunStatus.running,
   String mode = 'worker',
   String? worktreePath,
 }) => EngineAgentRun(
@@ -63,7 +63,11 @@ void main() {
       final ctrl = await _boot(
         gw,
         runs: [
-          _subRun(id: 'sub-done', threadId: thread.id, status: 'completed'),
+          _subRun(
+            id: 'sub-done',
+            threadId: thread.id,
+            status: EngineRunStatus.completed,
+          ),
           _subRun(id: 'sub-other', threadId: 'thread-other'),
         ],
       );
@@ -85,11 +89,15 @@ void main() {
       );
 
       final active = [
-        _subRun(id: 'sub-ap', threadId: thread.id, status: 'awaiting_approval'),
+        _subRun(
+          id: 'sub-ap',
+          threadId: thread.id,
+          status: EngineRunStatus.waitingApproval,
+        ),
         _subRun(
           id: 'sub-conf',
           threadId: thread.id,
-          status: 'conflict_preserved',
+          status: EngineRunStatus.conflictPreserved,
           mode: 'verifier',
           worktreePath: '/tmp/wt-conf',
         ),
@@ -180,13 +188,13 @@ void main() {
       final conflictRun = _subRun(
         id: 'sub-c1',
         threadId: thread.id,
-        status: 'conflict_preserved',
+        status: EngineRunStatus.conflictPreserved,
         worktreePath: '/tmp/wt-c1',
       );
       final doneRun = _subRun(
         id: 'sub-d1',
         threadId: thread.id,
-        status: 'completed',
+        status: EngineRunStatus.completed,
         mode: 'explore',
       );
       final ctrl = await _boot(gw, runs: [conflictRun, doneRun]);
@@ -277,7 +285,7 @@ void main() {
           _subRun(
             id: 'sub-h2',
             threadId: thread.id,
-            status: 'awaiting_approval',
+            status: EngineRunStatus.waitingApproval,
           ),
         ],
       );
@@ -335,7 +343,11 @@ void main() {
         final req = c.arg(0)! as EngineSubagentControlRequest;
         if (req.action == 'stop') {
           currentRuns = [
-            _subRun(id: 'sub-stop', threadId: thread.id, status: 'stopped'),
+            _subRun(
+              id: 'sub-stop',
+              threadId: thread.id,
+              status: EngineRunStatus.stopped,
+            ),
           ];
           return const EngineSubagentControlResult(
             subRunId: 'sub-stop',

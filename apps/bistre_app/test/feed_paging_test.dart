@@ -563,9 +563,9 @@ void main() {
     c.threadStore.threads = seeded;
     c.session.beginPendingRunStart(seeded[1].id, c.now());
     c.session.agentRuns = <EngineAgentRun>[
-      _stubAgentRun('r-live', seeded[0].id, 'running'),
-      _stubAgentRun('r-done', seeded[2].id, 'completed'),
-      _stubAgentRun('r-act', seeded[3].id, 'waiting_approval'),
+      _stubAgentRun('r-live', seeded[0].id, EngineRunStatus.running),
+      _stubAgentRun('r-done', seeded[2].id, EngineRunStatus.completed),
+      _stubAgentRun('r-act', seeded[3].id, EngineRunStatus.waitingApproval),
     ];
     c.session.chatState.backgroundTasks = <EngineBackgroundTask>[
       _stubBgTask('bg-run', seeded[4].id, 'running'),
@@ -783,20 +783,23 @@ EngineAssistant _stubAssistant(int i) => EngineAssistant(
   createdAtMs: 1000,
 );
 
-EngineAgentRun _stubAgentRun(String id, String threadId, String status) =>
-    EngineAgentRun(
-      id: id,
-      threadId: threadId,
-      mode: 'act',
-      status: status,
-      stepIndex: 0,
-      maxSteps: 10,
-      unattendedPolicy: 'pause_and_notify',
-      lastHeartbeatMs: 1000,
-      costMicros: 0,
-      createdAtMs: 1000,
-      updatedAtMs: 1000,
-    );
+EngineAgentRun _stubAgentRun(
+  String id,
+  String threadId,
+  EngineRunStatus status,
+) => EngineAgentRun(
+  id: id,
+  threadId: threadId,
+  mode: 'act',
+  status: status,
+  stepIndex: 0,
+  maxSteps: 10,
+  unattendedPolicy: 'pause_and_notify',
+  lastHeartbeatMs: 1000,
+  costMicros: 0,
+  createdAtMs: 1000,
+  updatedAtMs: 1000,
+);
 
 EngineBackgroundTask _stubBgTask(String id, String threadId, String status) =>
     EngineBackgroundTask(

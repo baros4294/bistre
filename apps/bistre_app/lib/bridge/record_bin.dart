@@ -77,21 +77,21 @@ DefaultModelsConfig decodeDefaultModelsBin(Uint8List bytes) =>
 EngineThreadSummary decodeThreadSummaryBin(Uint8List bytes) =>
     _decodeFull(bytes, readThreadSummaryBin);
 
-String _readRunStatus(BinReader r) => switch (r.readU8()) {
-  0 => 'running',
-  1 => 'waiting_approval',
-  2 => 'waiting_for_tasks',
-  3 => 'backoff_wait',
-  4 => 'sleep_paused',
-  5 => 'indeterminate_halt',
-  6 => 'completed',
-  7 => 'incomplete',
-  8 => 'cancelled',
-  9 => 'stopped',
-  10 => 'interrupted',
-  11 => 'review_pending',
-  12 => 'conflict_preserved',
-  13 => 'failed',
+EngineRunStatus _readRunStatus(BinReader r) => switch (r.readU8()) {
+  0 => EngineRunStatus.running,
+  1 => EngineRunStatus.waitingApproval,
+  2 => EngineRunStatus.waitingForTasks,
+  3 => EngineRunStatus.backoffWait,
+  4 => EngineRunStatus.sleepPaused,
+  5 => EngineRunStatus.indeterminateHalt,
+  6 => EngineRunStatus.completed,
+  7 => EngineRunStatus.incomplete,
+  8 => EngineRunStatus.cancelled,
+  9 => EngineRunStatus.stopped,
+  10 => EngineRunStatus.interrupted,
+  11 => EngineRunStatus.reviewPending,
+  12 => EngineRunStatus.conflictPreserved,
+  13 => EngineRunStatus.failed,
   _ => throw const FormatException('binary_run_status_tag'),
 };
 

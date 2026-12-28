@@ -151,7 +151,7 @@ seedUnreadRunsGateway() async {
   final runs = <EngineAgentRun>[];
   for (final t in [unseen, seen, never]) {
     gw.seedNode(threadId: t.id, role: 'user', content: 'hi');
-    runs.add(makeAgentRun(t.id, 'completed'));
+    runs.add(makeAgentRun(t.id, EngineRunStatus.completed));
   }
   wireAgentRuns(gw, runs);
   await gw.setKvMeta('thread.last_viewed_rev:${unseen.id}', '0');

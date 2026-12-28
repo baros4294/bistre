@@ -37,7 +37,7 @@ bool _hasCardShadow(WidgetTester t, Finder root) {
 EngineAgentRun _agentRun({
   required String id,
   required String threadId,
-  String status = 'running',
+  EngineRunStatus status = EngineRunStatus.running,
   String mode = 'act',
   String? parentRunId,
   String? subRunId,
@@ -82,7 +82,7 @@ void main() {
       final haltedRun = _agentRun(
         id: 'run-2',
         threadId: thread2.id,
-        status: 'indeterminate_halt',
+        status: EngineRunStatus.indeterminateHalt,
       );
       final ctrl = await _bootController(gw, runs: [activeRun, haltedRun]);
       addTearDown(ctrl.dispose);

@@ -252,21 +252,24 @@ Future<void> openChatShell(
 });
 
 /// Builds a synthetic [EngineAgentRun] for multi-run tests.
-EngineAgentRun makeAgentRun(String tid, String status, {String? err}) =>
-    EngineAgentRun(
-      id: 'run-$tid-$status',
-      threadId: tid,
-      mode: 'chat',
-      status: status,
-      stepIndex: 0,
-      maxSteps: 24,
-      unattendedPolicy: 'pause_and_notify',
-      lastHeartbeatMs: 20,
-      costMicros: 0,
-      errorKey: err,
-      createdAtMs: 20,
-      updatedAtMs: 20,
-    );
+EngineAgentRun makeAgentRun(
+  String tid,
+  EngineRunStatus status, {
+  String? err,
+}) => EngineAgentRun(
+  id: 'run-$tid-${status.wireValue}',
+  threadId: tid,
+  mode: 'chat',
+  status: status,
+  stepIndex: 0,
+  maxSteps: 24,
+  unattendedPolicy: 'pause_and_notify',
+  lastHeartbeatMs: 20,
+  costMicros: 0,
+  errorKey: err,
+  createdAtMs: 20,
+  updatedAtMs: 20,
+);
 
 /// Wires `listAgentRuns` and batched `listUnreadDoneSummary` on [gw] to filter [runs].
 void wireAgentRuns(RecordingStubGateway gw, List<EngineAgentRun> runs) {

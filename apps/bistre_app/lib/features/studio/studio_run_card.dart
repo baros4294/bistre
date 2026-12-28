@@ -32,49 +32,74 @@ L10nKey? runModeKey(String mode) => switch (mode) {
 /// Localized status label, geometric mark shape, and semantic color for an agent run status.
 (L10nKey, BistreStatusShape, Color) runStatusPresentation(
   BistreThemeData theme,
-  String status,
+  EngineRunStatus status,
 ) => switch (status) {
-  'running' => (
+  EngineRunStatus.running => (
     L10nKey.studioRunStatusRunning,
     BistreStatusShape.ring,
     theme.accentBrass,
   ),
-  'waiting_approval' => (
+  EngineRunStatus.waitingApproval => (
     L10nKey.studioRunStatusWaitingApproval,
     BistreStatusShape.dot,
     theme.statusWarn,
   ),
-  'waiting_for_tasks' => (
+  EngineRunStatus.waitingForTasks => (
     L10nKey.studioRunStatusWaitingForTasks,
     BistreStatusShape.dot,
     theme.statusWarn,
   ),
-  'backoff_wait' => (
+  EngineRunStatus.backoffWait => (
     L10nKey.studioRunStatusBackoffWait,
     BistreStatusShape.dot,
     theme.statusWarn,
   ),
-  'sleep_paused' => (
+  EngineRunStatus.sleepPaused => (
     L10nKey.studioRunStatusSleepPaused,
     BistreStatusShape.dash,
     theme.inkMuted,
   ),
-  'indeterminate_halt' => (
+  EngineRunStatus.indeterminateHalt => (
     L10nKey.studioRunStatusIndeterminateHalt,
     BistreStatusShape.triangle,
     theme.statusErr,
   ),
-  'completed' => (
+  EngineRunStatus.completed => (
     L10nKey.studioRunStatusCompleted,
     BistreStatusShape.filledCheck,
     theme.statusOk,
   ),
-  'cancelled' => (
+  EngineRunStatus.incomplete => (
+    L10nKey.subagentStatusInterrupted,
+    BistreStatusShape.dash,
+    theme.statusWarn,
+  ),
+  EngineRunStatus.cancelled => (
     L10nKey.studioRunStatusCancelled,
     BistreStatusShape.dash,
     theme.inkMuted,
   ),
-  _ => (
+  EngineRunStatus.stopped => (
+    L10nKey.subagentStatusStopped,
+    BistreStatusShape.dash,
+    theme.inkMuted,
+  ),
+  EngineRunStatus.interrupted => (
+    L10nKey.subagentStatusInterrupted,
+    BistreStatusShape.dash,
+    theme.inkMuted,
+  ),
+  EngineRunStatus.reviewPending => (
+    L10nKey.subagentStatusReviewPending,
+    BistreStatusShape.dot,
+    theme.accentBrass,
+  ),
+  EngineRunStatus.conflictPreserved => (
+    L10nKey.subagentStatusConflictPreserved,
+    BistreStatusShape.triangle,
+    theme.statusWarn,
+  ),
+  EngineRunStatus.failed => (
     L10nKey.studioRunStatusFailed,
     BistreStatusShape.triangle,
     theme.statusErr,
@@ -139,7 +164,8 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
     final updatedIso = formatStudioIsoTimestamp(context, l10n, run.updatedAtMs);
     final errorKey = run.errorKey?.trim() ?? '';
     final isFailure =
-        run.status == 'failed' || run.status == 'indeterminate_halt';
+        run.status == EngineRunStatus.failed ||
+        run.status == EngineRunStatus.indeterminateHalt;
     return DisclosureReveal(
       open: _expanded,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
@@ -321,7 +347,7 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
                 center: true,
               ),
             ),
-            if (run.status == 'running')
+            if (run.status == EngineRunStatus.running)
               BistreSpacing.only(s: 17, t: 3).pad(
                 StudioLiveHairlineRule(
                   color: theme.accentBrass,
@@ -407,7 +433,7 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
             ),
           );
 
-    if (run.status != 'indeterminate_halt') return interactiveRow;
+    if (run.status != EngineRunStatus.indeterminateHalt) return interactiveRow;
     return bistreColumn([
       interactiveRow,
       _buildIndeterminateHaltStrip(theme, l10n, run, ctrl),

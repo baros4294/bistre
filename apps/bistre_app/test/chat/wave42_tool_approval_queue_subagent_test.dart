@@ -22,7 +22,7 @@ import '../support/shell_harness.dart';
 EngineAgentRun _subRun({
   required String threadId,
   String id = 'sub-run-42',
-  String status = 'running',
+  EngineRunStatus status = EngineRunStatus.running,
   String mode = 'worker',
   String? heldBy = 'orchestrator',
   int stepIndex = 2,
@@ -461,7 +461,10 @@ void main() {
     (t) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final thread = gw.seedThread(title: 'Matrix check', updatedAtMs: 5000);
-      final run = _subRun(threadId: thread.id, status: 'completed');
+      final run = _subRun(
+        threadId: thread.id,
+        status: EngineRunStatus.completed,
+      );
       final ctrl = await _bootWithSubagent(
         gw,
         run: run,

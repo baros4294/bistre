@@ -34,7 +34,7 @@ import 'chat_inline_helper_strip_suite.dart' as strip_suite;
 EngineAgentRun _drawerSubRun({
   required String id,
   String threadId = 'thread-1',
-  String status = 'running',
+  EngineRunStatus status = EngineRunStatus.running,
   String? heldBy,
   String? worktreePath,
   String partialThinkingBuffer = '',
@@ -153,7 +153,11 @@ void registerSubagentLiveDrawerTests() {
       expect(gw.callsTo('listSubagentTranscript').length, 1);
 
       ctrl.session.agentRuns = [
-        _drawerSubRun(id: 'sub-live', threadId: thread.id, status: 'stopped'),
+        _drawerSubRun(
+          id: 'sub-live',
+          threadId: thread.id,
+          status: EngineRunStatus.stopped,
+        ),
       ];
       ctrl.notify(StoreMask.session);
       await pumpFrames(t, 4);
@@ -434,7 +438,7 @@ void registerSubagentLiveDrawerTests() {
       final run = _drawerSubRun(
         id: 'sub-overlay',
         threadId: thread.id,
-        status: 'conflict_preserved',
+        status: EngineRunStatus.conflictPreserved,
         worktreePath: '/tmp/wt-ov',
       );
       final ctrl = await _bootDrawerController(gw, [run]);
@@ -517,7 +521,7 @@ void registerSubagentLiveDrawerTests() {
         _drawerSubRun(
           id: 'sub-complete',
           threadId: thread.id,
-          status: 'completed',
+          status: EngineRunStatus.completed,
         ),
       ];
       ctrl.notify(StoreMask.session);
@@ -583,7 +587,7 @@ void registerSubagentLiveDrawerTests() {
         _drawerSubRun(
           id: 'sub-live-wt',
           threadId: thread.id,
-          status: 'review_pending',
+          status: EngineRunStatus.reviewPending,
           worktreePath: '/tmp/wt-live',
         ),
       ];
@@ -608,7 +612,7 @@ void registerSubagentLiveDrawerTests() {
         _drawerSubRun(
           id: 'sub-live-wt',
           threadId: thread.id,
-          status: 'conflict_preserved',
+          status: EngineRunStatus.conflictPreserved,
           worktreePath: '/tmp/wt-live',
         ),
       ];
@@ -677,7 +681,7 @@ void registerSubagentLiveDrawerTests() {
       final run = _drawerSubRun(
         id: 'sub-motion',
         threadId: thread.id,
-        status: 'conflict_preserved',
+        status: EngineRunStatus.conflictPreserved,
         worktreePath: '/tmp/wt-motion',
       );
       gw.on<String>(

@@ -168,6 +168,66 @@ class EngineSearchHit {
   final int createdAtMs;
 }
 
+/// Lifecycle status of a durable agent run, matching Rust `bistre_protocol::RunStatus`
+/// binary wire tags (`0..13`) in declaration order.
+enum EngineRunStatus {
+  running('running'),
+  waitingApproval('waiting_approval'),
+  waitingForTasks('waiting_for_tasks'),
+  backoffWait('backoff_wait'),
+  sleepPaused('sleep_paused'),
+  indeterminateHalt('indeterminate_halt'),
+  completed('completed'),
+  incomplete('incomplete'),
+  cancelled('cancelled'),
+  stopped('stopped'),
+  interrupted('interrupted'),
+  reviewPending('review_pending'),
+  conflictPreserved('conflict_preserved'),
+  failed('failed');
+
+  const EngineRunStatus(this.wireValue);
+
+  final String wireValue;
+
+  bool get isActive => switch (this) {
+    running ||
+    waitingApproval ||
+    waitingForTasks ||
+    backoffWait ||
+    sleepPaused => true,
+    indeterminateHalt ||
+    completed ||
+    incomplete ||
+    cancelled ||
+    stopped ||
+    interrupted ||
+    reviewPending ||
+    conflictPreserved ||
+    failed => false,
+  };
+
+  /// Parses a wire or legacy run status string (case-insensitive), or returns null.
+  static EngineRunStatus? tryParse(String raw) =>
+      switch (raw.trim().toLowerCase()) {
+        'running' => running,
+        'waiting_approval' || 'awaiting_approval' => waitingApproval,
+        'waiting_for_tasks' => waitingForTasks,
+        'backoff_wait' => backoffWait,
+        'sleep_paused' => sleepPaused,
+        'indeterminate_halt' => indeterminateHalt,
+        'completed' => completed,
+        'incomplete' => incomplete,
+        'cancelled' => cancelled,
+        'stopped' => stopped,
+        'interrupted' => interrupted,
+        'review_pending' => reviewPending,
+        'conflict_preserved' => conflictPreserved,
+        'failed' => failed,
+        _ => null,
+      };
+}
+
 class EngineAgentRun {
   const EngineAgentRun({
     required this.id,
@@ -195,7 +255,8 @@ class EngineAgentRun {
     required this.updatedAtMs,
   });
 
-  final String id, threadId, mode, status, unattendedPolicy;
+  final String id, threadId, mode, unattendedPolicy;
+  final EngineRunStatus status;
   final String? parentRunId, rootNodeId, worktreePath, errorKey;
   final String? subRunId, worktreeOwner, heldBy, stopReason;
   final String partialTextBuffer, partialThinkingBuffer;
@@ -203,15 +264,10 @@ class EngineAgentRun {
   final int createdAtMs, updatedAtMs;
   final int? retryAfterMs;
 
-  bool get isActive =>
-      status == 'running' ||
-      status == 'waiting_approval' ||
-      status == 'waiting_for_tasks' ||
-      status == 'backoff_wait' ||
-      status == 'sleep_paused';
+  bool get isActive => status.isActive;
   bool get isSubagent => parentRunId != null && parentRunId!.isNotEmpty;
-  bool get isReviewPending => status == 'review_pending';
-  bool get isConflictPreserved => status == 'conflict_preserved';
+  bool get isReviewPending => status == EngineRunStatus.reviewPending;
+  bool get isConflictPreserved => status == EngineRunStatus.conflictPreserved;
   bool get hasPendingWorktreeReview => isReviewPending || isConflictPreserved;
 }
 

@@ -24,7 +24,7 @@ import '../support/shell_harness.dart';
 EngineAgentRun _overlaySubRun({
   required String id,
   String threadId = 'thread-1',
-  String status = 'running',
+  EngineRunStatus status = EngineRunStatus.running,
   String? stopReason,
   String? worktreePath,
   String? heldBy,
@@ -386,7 +386,7 @@ void registerSubagentOverlayTests() {
       final run = _overlaySubRun(
         id: 'sub-conflict-rpc',
         threadId: thread.id,
-        status: 'conflict_preserved',
+        status: EngineRunStatus.conflictPreserved,
         worktreePath: '/tmp/wt-rpc',
       );
       const expectedDiff =
@@ -431,7 +431,7 @@ void registerSubagentOverlayTests() {
       final run = _overlaySubRun(
         id: 'sub-shell',
         threadId: thread.id,
-        status: 'awaiting_approval',
+        status: EngineRunStatus.waitingApproval,
         heldBy: 'user',
       );
       final ctrl = await _bootOverlayController(gw, [run]);
@@ -510,7 +510,7 @@ void registerSubagentOverlayTests() {
       final run = _overlaySubRun(
         id: 'sub-prev-err',
         threadId: thread.id,
-        status: 'conflict_preserved',
+        status: EngineRunStatus.conflictPreserved,
         worktreePath: '/tmp/wt-prev-err',
       );
       var diffCalls = 0;
@@ -561,13 +561,13 @@ void registerSubagentOverlayTests() {
       final runA = _overlaySubRun(
         id: 'sub-seq-a',
         threadId: thread.id,
-        status: 'conflict_preserved',
+        status: EngineRunStatus.conflictPreserved,
         worktreePath: '/tmp/wt-a',
       );
       final runB = _overlaySubRun(
         id: 'sub-seq-b',
         threadId: thread.id,
-        status: 'conflict_preserved',
+        status: EngineRunStatus.conflictPreserved,
         worktreePath: '/tmp/wt-b',
       );
       final pending = <Completer<String>>[];
@@ -630,7 +630,7 @@ void registerSubagentOverlayTests() {
       final run = _overlaySubRun(
         id: 'sub-ar-fail',
         threadId: thread.id,
-        status: 'conflict_preserved',
+        status: EngineRunStatus.conflictPreserved,
         stopReason: 'failed',
         worktreePath: '/tmp/wt-ar',
       );

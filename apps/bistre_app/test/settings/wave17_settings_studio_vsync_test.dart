@@ -199,7 +199,7 @@ void main() {
             threadId: thread.id,
             rootNodeId: 'root-1',
             mode: 'act',
-            status: 'running',
+            status: EngineRunStatus.running,
             stepIndex: 1,
             maxSteps: 6,
             unattendedPolicy: 'ask',

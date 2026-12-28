@@ -75,7 +75,7 @@ Future<void> _withSemantics(
 EngineAgentRun _subRun({
   required String id,
   required String threadId,
-  String status = 'running',
+  EngineRunStatus status = EngineRunStatus.running,
   String partialThinkingBuffer = '',
   String partialTextBuffer = '',
 }) => EngineAgentRun(
@@ -237,7 +237,7 @@ void main() {
         final run = _subRun(
           id: 'sub-approval-1',
           threadId: thread.id,
-          status: 'awaiting_approval',
+          status: EngineRunStatus.waitingApproval,
         );
         final ctrl = await _bootController(gw, runs: [run]);
         addTearDown(ctrl.dispose);

@@ -254,7 +254,7 @@ void main() {
           tester,
           SubagentLiveDrawer(
             controller: shell.controller,
-            run: makeAgentRun('sub-1', 'running'),
+            run: makeAgentRun('sub-1', EngineRunStatus.running),
             docked: true,
             dockedWidth: 360,
             onClose: () => dockedClosed = true,

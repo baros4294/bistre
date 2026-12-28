@@ -1,6 +1,7 @@
 import 'dart:convert' show utf8;
 import 'dart:typed_data';
 
+import 'package:bistre_app/bridge/engine_records.dart';
 import 'package:bistre_app/bridge/history_bin.dart';
 import 'package:bistre_app/bridge/record_bin.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -286,7 +287,7 @@ void main() {
     expect(run.parentRunId, 'run-0');
     expect(run.rootNodeId, 'n-1');
     expect(run.mode, 'plan');
-    expect(run.status, 'indeterminate_halt');
+    expect(run.status, EngineRunStatus.indeterminateHalt);
     expect(run.stepIndex, 3);
     expect(run.maxSteps, 12);
     expect(run.unattendedPolicy, 'sandbox_worktree_auto');
@@ -316,5 +317,64 @@ void main() {
       () => decodeAgentRunBin(singleBytes.sublist(0, singleBytes.length - 1)),
       throwsFormatException,
     );
+  });
+
+  test('decodeAgentRunBin decodes all 14 EngineRunStatus wire tags and rejects unknown tags', () {
+    Uint8List encodeRunWithStatusTag(int tag) {
+      final w = _BinWriter()
+        ..str('run-tag-$tag')
+        ..str('t-1')
+        ..optStr(null)
+        ..optStr(null)
+        ..u8(0)
+        ..u8(tag)
+        ..u32(0)
+        ..u32(10)
+        ..u8(0)
+        ..optStr(null)
+        ..optI64(null)
+        ..i64(1000)
+        ..str('')
+        ..str('')
+        ..i64(0)
+        ..optStr(null)
+        ..i64(1000)
+        ..i64(1000)
+        ..u32(0)
+        ..optStr(null)
+        ..optStr(null)
+        ..optStr(null)
+        ..optStr(null)
+        ..optStr(null)
+        ..optStr(null)
+        ..optStr(null);
+      return w.takeBytes();
+    }
+
+    final decoded = <EngineRunStatus>[
+      for (var tag = 0; tag < EngineRunStatus.values.length; tag++)
+        decodeAgentRunBin(encodeRunWithStatusTag(tag)).status,
+    ];
+    expect(decoded, EngineRunStatus.values);
+    expect([
+      for (final s in decoded) EngineRunStatus.tryParse(s.wireValue),
+    ], EngineRunStatus.values);
+    expect(
+      EngineRunStatus.tryParse('awaiting_approval'),
+      EngineRunStatus.waitingApproval,
+    );
+    expect(EngineRunStatus.tryParse('unknown_status'), isNull);
+    for (final invalidTag in const <int>[14, 255]) {
+      expect(
+        () => decodeAgentRunBin(encodeRunWithStatusTag(invalidTag)),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            'binary_run_status_tag',
+          ),
+        ),
+      );
+    }
   });
 }
