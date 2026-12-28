@@ -1,4 +1,4 @@
-//! Bistre pigment soul and critical-only red palette guards.
+//! Dark brown soot-and-sepia pigment palette and critical-only red guards.
 //!
 //! Verifies that canonical palette definitions (`docs/tokens/sepia_palettes.json`,
 //! `apps/bistre_app/lib/design/theme/bistre_theme.dart`) reserve red strictly for
@@ -18,7 +18,7 @@ use crate::io_util::read_string_opt;
 const PALETTE_RULE: &str = "bistre-palette-critical-red";
 const SEPIA_PALETTES_REL: &str = "docs/tokens/sepia_palettes.json";
 const BISTRE_THEME_REL: &str = "apps/bistre_app/lib/design/theme/bistre_theme.dart";
-const FIX_HINT: &str = "Preserve Bistre's archival soot-and-wash pigment palette and reserve red strictly for critical/destructive semantic tokens such as `status_err` / `statusErr` (see `docs/UI_DESIGN.md`).";
+const FIX_HINT: &str = "Preserve Bistre's dark brown soot-and-sepia pigment palette and reserve red strictly for critical/destructive semantic tokens such as `status_err` / `statusErr` (see `docs/UI_DESIGN.md`).";
 
 /// Positional index of `statusErr` in `BistreThemeData._p(bool isDark, String hex)`.
 const THEME_PRESET_STATUS_ERR_IDX: usize = 11;

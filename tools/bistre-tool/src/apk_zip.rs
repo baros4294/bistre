@@ -30,7 +30,7 @@ pub(crate) struct ZipEntry {
     method: u16,
     crc32: u32,
     comp_size: u64,
-    uncomp_size: u64,
+    pub(crate) uncomp_size: u64,
     local_header_offset: u64,
 }
 

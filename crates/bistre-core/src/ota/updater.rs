@@ -132,7 +132,7 @@ pub(crate) async fn check_for_updates_on_channel(
 
     let resp = http
         .get(trimmed)
-        .header(http::header::ACCEPT, "application/json")
+        .header(crate::http_types::ACCEPT, "application/json")
         .send()
         .await
         .map_err(|_| err_ota_check("connect"))?;

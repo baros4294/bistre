@@ -96,7 +96,7 @@ void main() {
           find.byKey(const ValueKey<String>('shortcuts_overlay_clear')),
           findsOneWidget,
         );
-        expect(find.text('1 / 1'), findsOneWidget);
+        expect(find.text('1 / 16'), findsOneWidget);
 
         await tester.tap(
           find.byKey(const ValueKey<String>('shortcuts_overlay_clear')),
@@ -137,9 +137,16 @@ void main() {
         );
         expect(find.byType(BistreKeycapGroup), findsWidgets);
         expect(shortcutSectionForAction('palette'), ShortcutSection.navigation);
-        expect(shortcutSectionForAction('new_chat'), ShortcutSection.chat);
-        expect(shortcutSectionForAction('search'), ShortcutSection.search);
-        expect(shortcutSectionForAction('escape'), ShortcutSection.focus);
+        expect(
+          shortcutSectionForAction('new_chat'),
+          ShortcutSection.conversation,
+        );
+        expect(shortcutSectionForAction('search'), ShortcutSection.navigation);
+        expect(
+          shortcutSectionForAction('toggle_plan_mode'),
+          ShortcutSection.composer,
+        );
+        expect(shortcutSectionForAction('escape'), ShortcutSection.window);
 
         final searchField = find.descendant(
           of: find.byKey(const ValueKey<String>('shortcuts_settings_search')),

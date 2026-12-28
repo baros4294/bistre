@@ -1,7 +1,7 @@
 //! Unit tests for `error_policy` (split out to keep `error_policy.rs` <= 1,000 lines).
 
 use super::*;
-use http::header::HeaderValue;
+use crate::http_types::{HeaderValue, Method};
 use serde_json::json;
 use std::time::UNIX_EPOCH;
 
@@ -266,7 +266,7 @@ fn try_apply_wire_heal_injects_extracted_text_for_rejected_input_file() {
     let mut wire = WireRequest {
         dialect: ProviderDialect::OpenAi,
         url: "https://api.openai.com/v1/responses".to_owned(),
-        method: http::Method::POST,
+        method: Method::POST,
         headers: HeaderMap::new(),
         auth: crate::providers::AuthMode::Native,
         allow_insecure_http: false,
@@ -574,7 +574,7 @@ fn user_visible_heal_codes_match_flutter_composer_notice() -> std::io::Result<()
 #[test]
 fn files_api_header_heal_and_toggle_max_tokens_direction_never_poison_cache() {
     use crate::capability_cache::CachedCapability;
-    use http::header::{HeaderMap, HeaderValue};
+    use crate::http_types::{HeaderMap, HeaderValue};
 
     let mut headers = HeaderMap::new();
     headers.insert(
@@ -583,7 +583,7 @@ fn files_api_header_heal_and_toggle_max_tokens_direction_never_poison_cache() {
     );
     let mut wire = WireRequest {
         dialect: ProviderDialect::Anthropic,
-        method: http::Method::POST,
+        method: Method::POST,
         url: "https://api.anthropic.com/v1/messages".to_owned(),
         headers,
         body: Some(crate::privacy_policy::WireBody::JsonValue(
@@ -609,7 +609,7 @@ fn files_api_header_heal_and_toggle_max_tokens_direction_never_poison_cache() {
     let mut pending = None;
     let mut wire_oai = WireRequest {
         dialect: ProviderDialect::CustomOpenAi,
-        method: http::Method::POST,
+        method: Method::POST,
         url: "https://example.invalid/v1/chat/completions".to_owned(),
         headers: HeaderMap::new(),
         body: Some(crate::privacy_policy::WireBody::JsonValue(

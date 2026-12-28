@@ -7,8 +7,8 @@ import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
-/// Enforces Bistre's archival pigment soul and critical-only red rule in
-/// `apps/bistre_app/lib/**`:
+/// Enforces Bistre's dark brown soot-and-sepia pigment palette and critical-only
+/// red rule in `apps/bistre_app/lib/**`:
 /// - Forbids `Colors.red` and `Colors.redAccent` outside critical/destructive
 ///   semantic contexts.
 /// - Forbids raw `Color(0x...)`, `Color.fromARGB(...)`, and `Color.fromRGBO(...)`
@@ -19,7 +19,7 @@ class ForbidNonCriticalRedRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'bistre_forbid_non_critical_red',
     'Aggressive or decorative red color literal detected outside a critical/destructive semantic token.',
-    correctionMessage: 'Preserve Bistre archival soot-and-wash pigment tokens and reserve red strictly for critical/destructive states such as theme.statusErr (see docs/UI_DESIGN.md).',
+    correctionMessage: 'Preserve Bistre dark brown soot-and-sepia pigment tokens and reserve red strictly for critical/destructive states such as theme.statusErr (see docs/UI_DESIGN.md).',
     severity: DiagnosticSeverity.ERROR,
   );
 

@@ -10,7 +10,7 @@ mod refs;
 pub use cli_flags::parse_justfile_recipes;
 pub(crate) use hygiene::{
     is_scoped_doc, scan_bistre_tool_subcommands, scan_duplicate_mp4_ffmpeg_spec,
-    scan_temporal_labels, verify_readme_toolchain_parity,
+    scan_technical_writing, scan_temporal_labels, verify_readme_toolchain_parity,
 };
 pub use links::check_doc_links;
 pub(crate) use links::{collect_doc_files, collect_workflow_files};

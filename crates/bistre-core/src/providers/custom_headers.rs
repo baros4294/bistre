@@ -8,11 +8,11 @@
 use std::fmt;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use http::header::{HeaderName, HeaderValue};
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 
 use crate::credentials::sanitize_header_value;
+use crate::http_types::{HeaderName, HeaderValue};
 
 /// Most custom headers one provider may send.
 pub(crate) const MAX_CUSTOM_HEADERS: usize = 32;
