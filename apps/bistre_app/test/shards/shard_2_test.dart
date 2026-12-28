@@ -17,6 +17,7 @@ import '../chat/wave66_branch_compare_export_test.dart' as s39;
 import '../design/bidi_primitives_overlays_test.dart' as s13;
 import '../design/demo_pointer_overlay_test.dart' as s26;
 import '../design/design_invariants_test.dart' as s02;
+import '../design/final_visual_audit_regression_test.dart' as s47;
 import '../design/live_status_announcer_suite.dart' as s14;
 import '../design/modals_popovers_context_ring_layout_test.dart' as s43;
 import '../design/onboarding_empty_error_toast_layout_test.dart' as s45;
@@ -109,6 +110,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('design/workspace_control_alignment_test.dart', s44.main),
   ShardSuite('design/onboarding_empty_error_toast_layout_test.dart', s45.main),
   ShardSuite('design/sidebar_assistant_search_alignment_test.dart', s46.main),
+  ShardSuite('design/final_visual_audit_regression_test.dart', s47.main),
 ];
 
 void main() => runShard(shard2Suites);

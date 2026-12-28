@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -419,9 +420,13 @@ class HeaderModelSubtitle extends StatelessWidget {
 enum _ChatColumnSlot { feed, helper, composer }
 
 class _ShellChatColumnDelegate extends MultiChildLayoutDelegate {
-  _ShellChatColumnDelegate({required this.centerEmpty});
+  _ShellChatColumnDelegate({
+    required this.centerEmpty,
+    required this.textScale,
+  });
 
   final bool centerEmpty;
+  final double textScale;
 
   @override
   void performLayout(Size size) {
@@ -447,7 +452,10 @@ class _ShellChatColumnDelegate extends MultiChildLayoutDelegate {
       0.0,
       size.height,
     );
-    final feedHeight = centerEmpty ? remaining * 0.4 : remaining;
+    final minCenteredFeed = 420.0 * textScale;
+    final feedHeight = centerEmpty
+        ? math.min(remaining, math.max(remaining * 0.68, minCenteredFeed))
+        : remaining;
     if (hasChild(_ChatColumnSlot.feed)) {
       layoutChild(
         _ChatColumnSlot.feed,
@@ -468,7 +476,8 @@ class _ShellChatColumnDelegate extends MultiChildLayoutDelegate {
 
   @override
   bool shouldRelayout(covariant _ShellChatColumnDelegate oldDelegate) =>
-      oldDelegate.centerEmpty != centerEmpty;
+      oldDelegate.centerEmpty != centerEmpty ||
+      oldDelegate.textScale != textScale;
 }
 
 /// Primary feed + optional composer column inside the shell workspace.
@@ -477,13 +486,17 @@ Widget buildShellChatColumn({
   required bool hideComposer,
   required Widget feed,
   required Widget composer,
+  double textScale = 1.0,
   FolioController? controller,
   Widget? helperStrip,
 }) => SidebarDockSlideFollower(
   leadingFactor: 0.5,
   trailingFactor: 0.5,
   child: CustomMultiChildLayout(
-    delegate: _ShellChatColumnDelegate(centerEmpty: centerEmpty),
+    delegate: _ShellChatColumnDelegate(
+      centerEmpty: centerEmpty,
+      textScale: textScale,
+    ),
     children: [
       LayoutId(id: _ChatColumnSlot.feed, child: feed),
       if (helperStrip != null)
