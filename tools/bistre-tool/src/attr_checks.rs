@@ -7,7 +7,7 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Attribute, Expr, ExprCall, ExprMethodCall, ItemStatic};
 
-use crate::checks::{has_cfg_test, path_to_string};
+use crate::checks::{derives_debug, has_cfg_test, is_secret_field, path_to_string};
 use crate::{AUDITED_UNSAFE_FILES, Finding};
 
 /// Forbidden lint names in both `#[allow(...)]` and `#[expect(...)]`.
@@ -241,6 +241,132 @@ fn check_lint_meta_list(
                     "`#[{kind}({lint})]` suppresses a mandatory Rust safety or anti-slop lint."
                 ),
                 format!("Remove `#[{kind}({lint})]` and fix the underlying issue (see `AGENTS.md` invariants 3 and 6, and `CONTRIBUTING.md`)."),
+            ));
+        }
+    }
+}
+
+fn derives_deserialize(attrs: &[Attribute]) -> bool {
+    for attr in attrs {
+        if !attr.path().is_ident("derive") {
+            continue;
+        }
+        let mut found = false;
+        let _parsed = attr.parse_nested_meta(|meta| {
+            let last = meta.path.segments.last().map(|seg| seg.ident.to_string());
+            if matches!(last.as_deref(), Some("Deserialize")) {
+                found = true;
+            }
+            Ok(())
+        });
+        if found {
+            return true;
+        }
+    }
+    false
+}
+
+fn find_serde_attr_kinds(attrs: &[Attribute], targets: &[&str]) -> Vec<(usize, &'static str)> {
+    let mut hits = Vec::new();
+    for attr in attrs {
+        if !attr.path().is_ident("serde") {
+            continue;
+        }
+        let line = attr.span().start().line;
+        let _parsed = attr.parse_nested_meta(|meta| {
+            for &target in targets {
+                if meta.path.is_ident(target) {
+                    let kind = match target {
+                        "untagged" => "untagged",
+                        "tag" => "tag",
+                        "flatten" => "flatten",
+                        _ => "",
+                    };
+                    if !kind.is_empty() {
+                        hits.push((line, kind));
+                    }
+                }
+            }
+            if meta.input.peek(syn::Token![=]) {
+                let _val = meta
+                    .value()
+                    .and_then(syn::parse::ParseBuffer::parse::<Expr>);
+            } else if meta.input.peek(syn::token::Paren) {
+                let content;
+                let _group = syn::parenthesized!(content in meta.input);
+                let _tokens = content.parse::<proc_macro2::TokenStream>();
+            }
+            Ok(())
+        });
+    }
+    hits
+}
+
+/// Checks production `struct` items for serde content-buffering derives and secret `Debug` leaks.
+pub(crate) fn check_struct_item(rel: &str, node: &syn::ItemStruct, findings: &mut Vec<Finding>) {
+    check_serde_content_buffering(rel, &node.attrs, node.fields.iter(), findings);
+    if !derives_debug(&node.attrs) {
+        return;
+    }
+    for field in &node.fields {
+        if let Some(ident) = &field.ident {
+            let fname = ident.to_string();
+            if is_secret_field(&fname, &field.ty) {
+                findings.push(Finding::error(
+                    rel,
+                    ident.span().start().line,
+                    "rust-secret-derive-debug",
+                    format!(
+                        "`#[derive(Debug)]` on struct `{}` exposes secret-bearing field `{fname}`.",
+                        node.ident
+                    ),
+                    "Implement `fmt::Debug` manually and redact secret fields with `\"[REDACTED]\"`.",
+                ));
+            }
+        }
+    }
+}
+
+/// Checks production `enum` items for serde content-buffering derives.
+pub(crate) fn check_enum_item(rel: &str, node: &syn::ItemEnum, findings: &mut Vec<Finding>) {
+    check_serde_content_buffering(
+        rel,
+        &node.attrs,
+        node.variants.iter().flat_map(|v| v.fields.iter()),
+        findings,
+    );
+}
+
+fn check_serde_content_buffering<'a>(
+    rel: &str,
+    item_attrs: &[Attribute],
+    fields: impl Iterator<Item = &'a syn::Field>,
+    findings: &mut Vec<Finding>,
+) {
+    if !derives_deserialize(item_attrs) {
+        return;
+    }
+    for (line, kind) in find_serde_attr_kinds(item_attrs, &["untagged", "tag"]) {
+        findings.push(Finding::error(
+            rel,
+            line,
+            "rust-serde-content-buffering",
+            format!(
+                "`#[derive(Deserialize)]` with `#[serde({kind})]` pulls in `serde::__private::de::Content` buffering."
+            ),
+            "Implement `serde::Deserialize` directly with a `serde::de::Visitor` or `bistre_protocol::impl_tagged_deserialize!`.",
+        ));
+    }
+    for field in fields {
+        for (line, kind) in find_serde_attr_kinds(&field.attrs, &["flatten"]) {
+            findings.push(Finding::error(
+                rel,
+                line,
+                "rust-serde-content-buffering",
+                format!(
+                    "`#[derive(Deserialize)]` with `#[serde({kind})]` pulls in `serde::__private::de::Content` buffering."
+                ),
+                "Deserialize fields explicitly without `#[serde(flatten)]`.",
             ));
         }
     }

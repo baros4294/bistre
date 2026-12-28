@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import shutil
 import struct
@@ -165,6 +167,16 @@ class CommandConstructionTests(unittest.TestCase):
             self.assertTrue(mod.detect_fps_mode_support("ffmpeg"))
         with mock.patch.object(mod, "_run_tool", return_value=legacy):
             self.assertFalse(mod.detect_fps_mode_support("ffmpeg"))
+
+    def test_parse_args_help_exits_zero_and_renders_frame_pattern(self) -> None:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            with self.assertRaises(SystemExit) as ctx:
+                mod.parse_args(["--help"])
+        self.assertEqual(ctx.exception.code, 0)
+        usage_text = buf.getvalue()
+        self.assertTrue(usage_text.strip())
+        self.assertIn("frame_%04d.png", usage_text)
 
 
 class FrameDiscoveryAndSourceAuditTests(unittest.TestCase):

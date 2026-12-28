@@ -195,7 +195,7 @@ impl Drop for PrefetchSettlementGuard {
         let on_settled = self.on_settled.take();
         let finish = move || {
             let now_ms = crate::turn_context::utc_now_unix_ms();
-            let output_json = serde_json::json!({ "error": "prefetch_dropped" }).to_string();
+            let output_json = r#"{"error":"prefetch_dropped"}"#.to_owned();
             for (_, item) in pending {
                 if let Some(step_id) = item.pre_dispatch.step_id {
                     let res = storage.complete_run_step(
