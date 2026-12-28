@@ -47,6 +47,7 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
   bool _hovered = false;
   bool _hasFocus = false;
   bool _expanded = false;
+  bool _mutating = false;
   bool _savedPulse = false;
   Timer? _pulseTimer;
 
@@ -56,21 +57,9 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
     super.dispose();
   }
 
-  bool _isFailedStatus(String status) {
-    final norm = status.trim().toLowerCase();
-    return norm.isNotEmpty &&
-        norm != 'idle' &&
-        norm != 'triggered' &&
-        norm != 'started' &&
-        norm != 'completed' &&
-        norm != 'succeeded' &&
-        norm != 'success' &&
-        norm != 'ok';
-  }
-
-  Color _railColor(BistreThemeData t) {
+  Color _railColor(BistreThemeData t, ScheduleRunStatus runStatus) {
     if (t.reducedEffects) return t.borderControl;
-    if (_isFailedStatus(widget.job.lastStatus)) return t.statusErr;
+    if (runStatus.isFailure) return t.statusErr;
     return widget.job.enabled ? t.statusOk : t.inkMuted;
   }
 
@@ -83,16 +72,36 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
   }
 
   Future<void> _toggleEnabled(bool enabled) async {
-    _triggerSavedPulse();
-    await widget.controller.memoryCronController.toggleCronJobEnabled(
-      widget.job,
-      enabled,
-    );
+    if (_mutating) return;
+    setState(() => _mutating = true);
+    var ok = false;
+    try {
+      ok = await widget.controller.memoryCronController.toggleCronJobEnabled(
+        widget.job,
+        enabled,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _mutating = false);
+        if (ok) _triggerSavedPulse();
+      }
+    }
   }
 
   Future<void> _runNow() async {
-    _triggerSavedPulse();
-    await widget.controller.memoryCronController.runCronJobNow(widget.job);
+    if (_mutating) return;
+    setState(() => _mutating = true);
+    var ok = false;
+    try {
+      ok = await widget.controller.memoryCronController.runCronJobNow(
+        widget.job,
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _mutating = false);
+        if (ok) _triggerSavedPulse();
+      }
+    }
   }
 
   Widget _buildMetaLine(
@@ -165,7 +174,7 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
         dimension: 28,
         semanticsLabel: l.t(L10nKey.automationsRunNow),
         tooltip: l.t(L10nKey.automationsRunNow),
-        onPressed: () => unawaited(_runNow()),
+        onPressed: _mutating ? null : () => unawaited(_runNow()),
       ),
     ),
     if (widget.onEdit != null)
@@ -184,6 +193,7 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
     BistreSwitch(
       key: ValueKey<String>('schedule_toggle_${job.id}'),
       value: job.enabled,
+      enabled: !_mutating,
       semanticsLabel: job.name,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       onChanged: (v) => unawaited(_toggleEnabled(v)),
@@ -274,13 +284,14 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
     final nextRun = job.enabled
         ? formatScheduleNextRun(l, job.nextRunMs)
         : null;
-    final status = scheduleStatusInWords(l, job.lastStatus);
-    final isFailed = _isFailedStatus(job.lastStatus);
+    final runStatus = ScheduleRunStatus.fromWire(job.lastStatus);
+    final status = scheduleRunStatusLabel(l, runStatus);
+    final isFailed = runStatus.isFailure;
     final promptPreview = job.prompt.trim();
     final showPrompt =
         promptPreview.isNotEmpty && promptPreview != job.name.trim();
     final active = _hovered || _hasFocus;
-    final railColor = _railColor(t);
+    final railColor = _railColor(t, runStatus);
     final viewportW = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final inlineSeparators = textScale < 1.5 && viewportW >= 560;

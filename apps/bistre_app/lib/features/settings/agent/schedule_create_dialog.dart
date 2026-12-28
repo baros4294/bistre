@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/controls/bistre_status_mark.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -39,6 +40,8 @@ class AddScheduleDialog extends StatefulWidget {
 class _AddScheduleDialogState extends State<AddScheduleDialog> {
   final SettingsTextFields _fields = SettingsTextFields(3);
   final List<L10nKey?> _errors = List<L10nKey?>.filled(2, null);
+  bool _saving = false;
+  L10nKey? _submitError;
 
   bool get _isEdit => widget.initial != null;
 
@@ -77,6 +80,7 @@ class _AddScheduleDialogState extends State<AddScheduleDialog> {
   });
 
   Future<void> _submit() async {
+    if (_saving) return;
     final expr = _fields.ctrls[1].text.trim();
     final prompt = _fields.ctrls[2].text.trim();
     final sErr = expr.isEmpty ? L10nKey.automationsScheduleRequired : null;
@@ -86,47 +90,57 @@ class _AddScheduleDialogState extends State<AddScheduleDialog> {
       _fields.focus[sErr != null ? 1 : 2].requestFocus();
       return;
     }
+    setState(() {
+      _saving = true;
+      _submitError = null;
+      _errors[0] = _errors[1] = null;
+    });
     final ctrl = widget.controller;
     final rawName = _fields.ctrls[0].text.trim();
     final resolvedName = rawName.isEmpty ? prompt.split('\n').first : rawName;
     final existing = widget.initial;
     ctrl.clearDiagnostic();
-    if (existing != null) {
-      await ctrl.memoryCronController.updateCronJob(
-        existing,
-        name: resolvedName,
-        scheduleExpr: expr,
-        prompt: prompt,
-      );
-      if (!mounted) return;
-      if (ctrl.lastDiagnosticKey == null) {
-        widget.onClose();
+    ctrl.clearSettingsDiagnostic();
+    var ok = false;
+    try {
+      if (existing != null) {
+        ok = await ctrl.memoryCronController.updateCronJob(
+          existing,
+          name: resolvedName,
+          scheduleExpr: expr,
+          prompt: prompt,
+        );
       } else {
-        _setErrors(L10nKey.automationsInvalidSchedule);
-        _fields.focus[1].requestFocus();
+        ok = await ctrl.memoryCronController.createCronJob(
+          name: resolvedName,
+          scheduleExpr: expr,
+          prompt: prompt,
+          workspaceId: widget.workspaceId,
+        );
       }
-      return;
-    }
-    final beforeIds = ctrl.memoryCronController.cronJobs
-        .map((j) => j.id)
-        .toSet();
-    final beforeCount = ctrl.memoryCronController.cronJobs.length;
-    await ctrl.memoryCronController.createCronJob(
-      name: resolvedName,
-      scheduleExpr: expr,
-      prompt: prompt,
-      workspaceId: widget.workspaceId,
-    );
-    if (!mounted) return;
-    if (ctrl.lastDiagnosticKey == null &&
-        (ctrl.memoryCronController.cronJobs.length > beforeCount ||
-            ctrl.memoryCronController.cronJobs.any(
-              (j) => !beforeIds.contains(j.id),
-            ))) {
-      widget.onClose();
-    } else {
-      _setErrors(L10nKey.automationsInvalidSchedule);
-      _fields.focus[1].requestFocus();
+    } finally {
+      if (mounted) {
+        if (ok) {
+          widget.onClose();
+        } else {
+          final diagKey =
+              ctrl.settingsDiagnostic?.key ?? ctrl.lastDiagnosticKey;
+          if (diagKey == 'diag.validation.invalid_input') {
+            setState(() {
+              _saving = false;
+              _errors[0] = L10nKey.automationsInvalidSchedule;
+              _submitError = null;
+            });
+            _fields.focus[1].requestFocus();
+          } else {
+            setState(() {
+              _saving = false;
+              _submitError =
+                  L10nKey.tryFromKey(diagKey) ?? L10nKey.diagInternalError;
+            });
+          }
+        }
+      }
     }
   }
 
@@ -138,6 +152,7 @@ class _AddScheduleDialogState extends State<AddScheduleDialog> {
     _fields.ctrls[1].text = expr;
     _fields.ctrls[1].selection = TextSelection.collapsed(offset: expr.length);
     _errors[0] = null;
+    _submitError = null;
     setState(() {});
   }
 
@@ -228,10 +243,11 @@ class _AddScheduleDialogState extends State<AddScheduleDialog> {
     errorText: errIdx != null && _errors[errIdx] != null
         ? l.t(_errors[errIdx]!)
         : null,
-    onChanged: errIdx != null || refreshOnEdit
+    onChanged: errIdx != null || refreshOnEdit || _submitError != null
         ? (_) {
             if (errIdx != null) _errors[errIdx] = null;
-            if (refreshOnEdit || errIdx != null) setState(() {});
+            _submitError = null;
+            setState(() {});
           }
         : null,
     onSubmitted: () => unawaited(_submit()),
@@ -252,7 +268,7 @@ class _AddScheduleDialogState extends State<AddScheduleDialog> {
       title: l.t(titleKey),
       icon: BistreUiIcon.refresh,
       closeLabel: l.t(L10nKey.threadCancel),
-      onClose: widget.onClose,
+      onClose: _saving ? null : widget.onClose,
       showDivider: true,
       recessedHeader: true,
       maxWidth: 520,
@@ -266,7 +282,7 @@ class _AddScheduleDialogState extends State<AddScheduleDialog> {
               key: const Key('schedule_cancel_btn'),
               label: l.t(L10nKey.threadCancel),
               compact: true,
-              onPressed: widget.onClose,
+              onPressed: _saving ? null : widget.onClose,
             ),
           ),
           AdaptiveTapTarget(
@@ -275,7 +291,7 @@ class _AddScheduleDialogState extends State<AddScheduleDialog> {
               label: l.t(submitKey),
               primary: true,
               compact: true,
-              onPressed: () => unawaited(_submit()),
+              onPressed: _saving ? null : () => unawaited(_submit()),
             ),
           ),
         ],
@@ -310,6 +326,18 @@ class _AddScheduleDialogState extends State<AddScheduleDialog> {
             errIdx: 1,
             maxLines: 3,
           ),
+          if (_submitError != null)
+            KeyedSubtree(
+              key: const Key('schedule_error_banner'),
+              child: buildDiagnosticBannerSurface(
+                t,
+                l,
+                dotColor: t.statusErr,
+                message: l.t(_submitError!),
+                reduceMotionOverride: widget.controller.reduceMotionOverride,
+                onDismiss: () => setState(() => _submitError = null),
+              ),
+            ),
         ], spacing: BistreSpacing.s12),
       ),
     );

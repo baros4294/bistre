@@ -163,6 +163,9 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
     final run = widget.run;
     final updatedIso = formatStudioIsoTimestamp(context, l10n, run.updatedAtMs);
     final errorKey = run.errorKey?.trim() ?? '';
+    final localizedError = errorKey.isEmpty
+        ? null
+        : l10n.t(L10nKey.tryFromKey(errorKey) ?? L10nKey.diagInternalError);
     final isFailure =
         run.status == EngineRunStatus.failed ||
         run.status == EngineRunStatus.indeterminateHalt;
@@ -192,9 +195,10 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
               label: l10n.t(L10nKey.chatUsageCostLabel),
               value: costText,
             ),
-            if (errorKey.isNotEmpty)
+            if (localizedError != null)
               InkText.caption(
-                errorKey,
+                localizedError,
+                key: ValueKey<String>('studio_run_error_${run.id}'),
                 color: isFailure ? theme.statusErr : theme.inkMuted,
               ),
             if (widget.onCompare != null)

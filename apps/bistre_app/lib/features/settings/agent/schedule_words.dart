@@ -93,17 +93,50 @@ String? formatScheduleNextRun(
   return l10n.formatIsoDateTime(dt, use24Hour: use24Hour);
 }
 
+/// Closed run status parsed once from wire values emitted by the cron scheduler.
+enum ScheduleRunStatus {
+  idle,
+  started,
+  completed,
+  invalidSchedule,
+  failed;
+
+  static ScheduleRunStatus fromWire(String raw) =>
+      switch (raw.trim().toLowerCase()) {
+        '' || 'idle' => ScheduleRunStatus.idle,
+        'triggered' || 'started' => ScheduleRunStatus.started,
+        'completed' ||
+        'succeeded' ||
+        'success' ||
+        'ok' => ScheduleRunStatus.completed,
+        'invalid_schedule' => ScheduleRunStatus.invalidSchedule,
+        _ => ScheduleRunStatus.failed,
+      };
+
+  bool get isFailure => switch (this) {
+    ScheduleRunStatus.invalidSchedule || ScheduleRunStatus.failed => true,
+    ScheduleRunStatus.idle ||
+    ScheduleRunStatus.started ||
+    ScheduleRunStatus.completed => false,
+  };
+}
+
+/// Localized label for a parsed [ScheduleRunStatus], or null when idle.
+String? scheduleRunStatusLabel(
+  BistreLocalizationController l10n,
+  ScheduleRunStatus status,
+) => switch (status) {
+  ScheduleRunStatus.idle => null,
+  ScheduleRunStatus.started => l10n.t(L10nKey.automationsLastStarted),
+  ScheduleRunStatus.completed => l10n.t(L10nKey.automationsLastCompleted),
+  ScheduleRunStatus.invalidSchedule => l10n.t(
+    L10nKey.automationsInvalidSchedule,
+  ),
+  ScheduleRunStatus.failed => l10n.t(L10nKey.automationsLastFailed),
+};
+
 /// The last run's outcome in words; nothing before the first run.
 String? scheduleStatusInWords(
   BistreLocalizationController l10n,
   String status,
-) => switch (status.trim().toLowerCase()) {
-  'idle' || '' => null,
-  'triggered' || 'started' => l10n.t(L10nKey.automationsLastStarted),
-  'completed' ||
-  'succeeded' ||
-  'success' ||
-  'ok' => l10n.t(L10nKey.automationsLastCompleted),
-  'invalid_schedule' => l10n.t(L10nKey.automationsInvalidSchedule),
-  _ => l10n.t(L10nKey.automationsLastFailed),
-};
+) => scheduleRunStatusLabel(l10n, ScheduleRunStatus.fromWire(status));

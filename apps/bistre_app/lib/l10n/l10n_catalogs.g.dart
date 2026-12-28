@@ -965,6 +965,7 @@ const List<String> kEnglishMessages = <String>[
   'Default provider',
   'Delete assistant',
   'Delete {name}',
+  'Discard unsaved edits to this assistant?',
   'Duplicate',
   'Edit {name}',
   'Edit assistant',

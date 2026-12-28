@@ -965,6 +965,7 @@ enum L10nKey {
   settingsAssistantsDefaultProvider,
   settingsAssistantsDeleteAction,
   settingsAssistantsDeleteNamed,
+  settingsAssistantsDiscardMessage,
   settingsAssistantsDuplicate,
   settingsAssistantsEditNamed,
   settingsAssistantsEditTitle,
