@@ -513,7 +513,7 @@ class MainActivityTest {
             messenger.invokeSync("bistre/desktop_host", "speakTextAloud", mapOf("text" to "   ")),
         )
         assertEquals(
-            true,
+            false,
             messenger.invokeSync("bistre/desktop_host", "playWavBytes", mapOf("bytes" to ByteArray(0))),
         )
         assertEquals(ChannelOutcome.NotImplemented, messenger.invoke("bistre/desktop_host", "unknown"))
