@@ -45,21 +45,14 @@ pub(super) fn has_cap(options: &StreamRequestOptions<'_>, cap: CachedCapability)
     options.cached_caps.contains(&cap)
 }
 
-pub(super) fn needs_dom_finalization(options: &StreamRequestOptions<'_>) -> bool {
+fn needs_dom_finalization(options: &StreamRequestOptions<'_>) -> bool {
     options.extra_body_fields.is_some()
 }
 
-pub(super) fn encode_typed_body<T: Serialize>(body: &T, needs_dom: bool) -> WireBody {
-    if needs_dom {
-        match serde_json::to_value(body) {
-            Ok(val) => WireBody::JsonValue(val),
-            Err(_) => WireBody::JsonValue(Value::Null),
-        }
-    } else {
-        match serde_json::to_vec(body) {
-            Ok(bytes) => WireBody::JsonBytes(bytes),
-            Err(_) => WireBody::JsonValue(Value::Null),
-        }
+pub(super) fn encode_typed_body<T: Serialize>(body: &T) -> WireBody {
+    match serde_json::to_vec(body) {
+        Ok(bytes) => WireBody::JsonBytes(bytes),
+        Err(_) => WireBody::JsonValue(Value::Null),
     }
 }
 

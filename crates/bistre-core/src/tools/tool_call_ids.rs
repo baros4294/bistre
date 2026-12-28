@@ -337,7 +337,7 @@ pub(crate) fn sanitize_tool_calls_filtered(
             continue;
         }
         let args = match wire.arguments {
-            Some(raw) => match serde_json::to_value(raw) {
+            Some(raw) => match bistre_protocol::to_json_value(&raw) {
                 Ok(val) => val,
                 Err(_) => continue,
             },
@@ -385,7 +385,15 @@ mod tests {
         let (calls, cleaned) = sanitize_tool_calls(Vec::new(), raw);
         assert_eq!(calls.len(), 2);
         assert_eq!(calls.first().map(|c| c.name.as_str()), Some("read"));
+        assert_eq!(
+            calls.first().map(|c| &c.arguments),
+            Some(&json!({"path": "a.rs"}))
+        );
         assert_eq!(calls.get(1).map(|c| c.name.as_str()), Some("write"));
+        assert_eq!(
+            calls.get(1).map(|c| &c.arguments),
+            Some(&json!({"path": "b.rs"}))
+        );
         assert!(cleaned.contains("Intro"));
         assert!(cleaned.contains("not json"));
         assert!(cleaned.contains("Outro"));

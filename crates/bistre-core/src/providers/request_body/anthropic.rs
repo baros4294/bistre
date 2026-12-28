@@ -8,9 +8,7 @@ use bistre_protocol::{GenerationParams, NodeRecord, ReasoningEffort};
 use serde::Serialize;
 use serde::ser::SerializeMap as _;
 
-use super::{
-    MilliNumber, encode_typed_body, has_cap, needs_dom_finalization, trimmed_reply_prefill,
-};
+use super::{MilliNumber, encode_typed_body, has_cap, trimmed_reply_prefill};
 use crate::agent_tools::WireTool;
 use crate::capability_cache::CachedCapability;
 use crate::context::parsed_history::WireHistoryPrep;
@@ -424,5 +422,5 @@ pub(crate) fn anthropic_messages_body<S: std::hash::BuildHasher>(
         service_tier,
         speed,
     };
-    encode_typed_body(&body, needs_dom_finalization(options))
+    encode_typed_body(&body)
 }
