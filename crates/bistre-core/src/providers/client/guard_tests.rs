@@ -499,3 +499,448 @@ fn hot_path_raw_exchange_and_token_count_never_reparse_wire_body_dom() -> std::i
     );
     Ok(())
 }
+
+async fn assert_future_completes_inline<T, Fut>(fut: Fut) -> Result<T, Box<dyn std::error::Error>>
+where
+    Fut: Future<Output = T>,
+{
+    use std::pin::Pin;
+    use std::task::{Context, Poll, Waker};
+
+    use crate::off_worker::test_util::BlockingPoolGate;
+
+    let gate = BlockingPoolGate::acquire()?;
+    let mut fut = Box::pin(fut);
+    let waker = Waker::noop();
+    let mut cx = Context::from_waker(waker);
+    let first_poll = Pin::as_mut(&mut fut).poll(&mut cx);
+    gate.release().await?;
+    match first_poll {
+        Poll::Ready(val) => Ok(val),
+        Poll::Pending => {
+            Err("future offloaded to the blocking pool instead of running inline".into())
+        }
+    }
+}
+
+fn assert_wire_bytes_equal(
+    actual: &crate::privacy_policy::WireRequest,
+    expected: &crate::privacy_policy::WireRequest,
+) -> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(actual.dialect, expected.dialect);
+    assert_eq!(actual.url, expected.url);
+    assert_eq!(actual.headers, expected.headers);
+    let actual_bytes = actual
+        .body
+        .as_ref()
+        .ok_or("missing actual wire body")?
+        .as_json_bytes()?;
+    let expected_bytes = expected
+        .body
+        .as_ref()
+        .ok_or("missing expected wire body")?
+        .as_json_bytes()?;
+    assert_eq!(actual_bytes.as_ref(), expected_bytes.as_ref());
+    Ok(())
+}
+
+fn text_and_tool_history() -> Vec<bistre_protocol::NodeRecord> {
+    use bistre_protocol::{NodeRecord, NodeRole};
+    use serde_json::json;
+
+    vec![
+        NodeRecord {
+            id: "n_user_text".to_owned(),
+            thread_id: "t_inline".to_owned(),
+            parent_id: None,
+            role: NodeRole::User,
+            content: "Check status".to_owned(),
+            provider_meta_json: Some(
+                json!({
+                    "origin": "human",
+                    "context_attachments": [{
+                        "kind": "file",
+                        "label": "src/lib.rs",
+                        "content": "pub fn ok() {}"
+                    }]
+                })
+                .to_string(),
+            ),
+            created_at_ms: 1,
+        },
+        NodeRecord {
+            id: "n_asst_call".to_owned(),
+            thread_id: "t_inline".to_owned(),
+            parent_id: Some("n_user_text".to_owned()),
+            role: NodeRole::Assistant,
+            content: String::new(),
+            provider_meta_json: Some(
+                json!({
+                    "tool_calls": [{
+                        "call_id": "call_1",
+                        "name": "read_file",
+                        "arguments_json": "{\"path\":\"a.txt\"}"
+                    }]
+                })
+                .to_string(),
+            ),
+            created_at_ms: 2,
+        },
+        NodeRecord {
+            id: "n_tool_out".to_owned(),
+            thread_id: "t_inline".to_owned(),
+            parent_id: Some("n_asst_call".to_owned()),
+            role: NodeRole::Tool,
+            content: "done".to_owned(),
+            provider_meta_json: Some(
+                json!({
+                    "tool_result": {
+                        "call_id": "call_1",
+                        "name": "read_file",
+                        "is_error": false,
+                        "media_attachments": []
+                    }
+                })
+                .to_string(),
+            ),
+            created_at_ms: 3,
+        },
+    ]
+}
+
+#[test]
+fn pure_text_and_tool_turns_build_wire_inline_with_identical_bytes()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::HashMap;
+
+    use bistre_protocol::{GenerationParams, ProviderDialect};
+
+    use super::lifecycle::AtomicStopSignal;
+    use super::stream::{PreparedStream, StreamCompletionRequest};
+    use super::wire_prep::{
+        LazyFallbackBuilder, build_and_record_wire, prepare_attachment_metadata,
+    };
+    use crate::attachment_upload::UploadedAttachmentRefs;
+    use crate::off_worker::test_util::run_with_single_blocking_thread;
+    use crate::privacy_policy::StreamRequestOptions;
+    use crate::request_body::{
+        StreamFallbackInput, build_stream_fallback_request_full, build_stream_request_full,
+    };
+
+    run_with_single_blocking_thread(|| async {
+        let dir = tempfile::tempdir()?;
+        let history = text_and_tool_history();
+        let base = "https://proxy.example/v1";
+        let provider = crate::test_support::provider(ProviderDialect::OpenAi, base);
+        let keys = crate::test_support::keys(&["sk-test"]);
+        let client = crate::providers::build_http_client()?;
+        let options = StreamRequestOptions::default();
+        let cancel_flag = AtomicStopSignal::new();
+        let prepared = PreparedStream {
+            clean_model: "test-chat-model",
+            base,
+            primary_key: "sk-test",
+            store_server_state: false,
+            uploaded: UploadedAttachmentRefs::default(),
+            extracted_files: HashMap::new(),
+        };
+
+        for data_dir in [Some(dir.path()), None] {
+            let req = StreamCompletionRequest {
+                client: &client,
+                provider: &provider,
+                keys: &keys,
+                model: "test-chat-model",
+                system_prompt: "You are concise.",
+                history: &history,
+                gen_params: GenerationParams::default(),
+                data_dir,
+                options: &options,
+                cancel_flag: &cancel_flag,
+            };
+
+            let (unsent, extracted) = assert_future_completes_inline(prepare_attachment_metadata(
+                req.data_dir,
+                req.history,
+                &prepared.uploaded.refs,
+                req.provider.dialect,
+                false,
+                None,
+            ))
+            .await??;
+            assert!(unsent.is_empty() && extracted.is_empty());
+
+            let wire =
+                assert_future_completes_inline(build_and_record_wire(&req, &prepared, &options))
+                    .await??;
+            let expected_primary = build_stream_request_full(
+                req.provider.dialect,
+                prepared.base,
+                prepared.clean_model,
+                req.system_prompt,
+                req.history,
+                req.gen_params.clone(),
+                prepared.store_server_state,
+                req.data_dir,
+                &prepared.uploaded.refs,
+                &options,
+            );
+            assert_wire_bytes_equal(&wire, &expected_primary)?;
+
+            let builder = LazyFallbackBuilder::new(&req, &prepared, &options)
+                .ok_or("expected custom OpenAI base fallback builder")?;
+            let fallback = assert_future_completes_inline(builder.build())
+                .await??
+                .ok_or("expected fallback wire request")?;
+            let expected_fallback = build_stream_fallback_request_full(&StreamFallbackInput {
+                dialect: req.provider.dialect,
+                base: prepared.base,
+                model: prepared.clean_model,
+                system_prompt: req.system_prompt,
+                history: req.history,
+                gen_params: &req.gen_params,
+                data_dir: req.data_dir,
+                gemini_uris: &prepared.uploaded.refs,
+                options: &options,
+            })
+            .ok_or("expected direct fallback wire request")?;
+            assert_wire_bytes_equal(&fallback, &expected_fallback)?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn attachment_tool_media_and_generated_image_turns_offload_to_blocking_pool()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::HashMap;
+
+    use bistre_protocol::{GenerationParams, NodeRecord, NodeRole, ProviderDialect};
+    use serde_json::json;
+
+    use super::lifecycle::AtomicStopSignal;
+    use super::stream::{PreparedStream, StreamCompletionRequest};
+    use super::wire_prep::{LazyFallbackBuilder, build_and_record_wire};
+    use crate::attachment_upload::UploadedAttachmentRefs;
+    use crate::off_worker::test_util::{
+        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+    };
+    use crate::privacy_policy::StreamRequestOptions;
+
+    run_with_single_blocking_thread(|| async {
+        let dir = tempfile::tempdir()?;
+        let stored = crate::attachments::store_attachment_bytes(
+            dir.path(),
+            "capture.png".to_owned(),
+            "image/png".to_owned(),
+            b"png-bytes-for-offload",
+        )?;
+        let cases = [
+            (
+                ProviderDialect::OpenAi,
+                "https://proxy.example/v1",
+                vec![NodeRecord {
+                    id: "n_user_att".to_owned(),
+                    thread_id: "t_off".to_owned(),
+                    parent_id: None,
+                    role: NodeRole::User,
+                    content: "Inspect".to_owned(),
+                    provider_meta_json: Some(json!({ "attachments": [&stored] }).to_string()),
+                    created_at_ms: 1,
+                }],
+            ),
+            (
+                ProviderDialect::OpenAi,
+                "https://proxy.example/v1",
+                vec![
+                    NodeRecord {
+                        id: "n_asst".to_owned(),
+                        thread_id: "t_off".to_owned(),
+                        parent_id: None,
+                        role: NodeRole::Assistant,
+                        content: String::new(),
+                        provider_meta_json: Some(
+                            json!({
+                                "tool_calls": [{
+                                    "call_id": "c1",
+                                    "name": "screenshot",
+                                    "arguments_json": "{}"
+                                }]
+                            })
+                            .to_string(),
+                        ),
+                        created_at_ms: 1,
+                    },
+                    NodeRecord {
+                        id: "n_tool_media".to_owned(),
+                        thread_id: "t_off".to_owned(),
+                        parent_id: Some("n_asst".to_owned()),
+                        role: NodeRole::Tool,
+                        content: "ok".to_owned(),
+                        provider_meta_json: Some(
+                            json!({
+                                "tool_result": {
+                                    "call_id": "c1",
+                                    "name": "screenshot",
+                                    "is_error": false,
+                                    "media_attachments": [&stored]
+                                }
+                            })
+                            .to_string(),
+                        ),
+                        created_at_ms: 2,
+                    },
+                ],
+            ),
+            (
+                ProviderDialect::GoogleGemini,
+                "https://generativelanguage.googleapis.com",
+                vec![NodeRecord {
+                    id: "n_gen_img".to_owned(),
+                    thread_id: "t_off".to_owned(),
+                    parent_id: None,
+                    role: NodeRole::Assistant,
+                    content: "Generated".to_owned(),
+                    provider_meta_json: Some(json!({ "attachments": [&stored] }).to_string()),
+                    created_at_ms: 1,
+                }],
+            ),
+        ];
+
+        let client = crate::providers::build_http_client()?;
+        let keys = crate::test_support::keys(&["sk-test"]);
+        let options = StreamRequestOptions::default();
+        let cancel_flag = AtomicStopSignal::new();
+
+        for (dialect, base, history) in cases {
+            let provider = crate::test_support::provider(dialect, base);
+            let req = StreamCompletionRequest {
+                client: &client,
+                provider: &provider,
+                keys: &keys,
+                model: "test-chat-model",
+                system_prompt: "",
+                history: &history,
+                gen_params: GenerationParams::default(),
+                data_dir: Some(dir.path()),
+                options: &options,
+                cancel_flag: &cancel_flag,
+            };
+            let prepared = PreparedStream {
+                clean_model: "test-chat-model",
+                base,
+                primary_key: "sk-test",
+                store_server_state: false,
+                uploaded: UploadedAttachmentRefs::default(),
+                extracted_files: HashMap::new(),
+            };
+            let wire = assert_future_runs_on_blocking_pool(build_and_record_wire(
+                &req, &prepared, &options,
+            ))
+            .await??;
+            assert!(wire.body.is_some());
+
+            let builder = LazyFallbackBuilder::new(&req, &prepared, &options)
+                .ok_or("expected fallback builder")?;
+            let fallback = assert_future_runs_on_blocking_pool(builder.build()).await??;
+            assert!(fallback.is_some());
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn chained_history_skip_runs_primary_inline_and_offloads_full_history_fallback()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::HashMap;
+
+    use bistre_protocol::{GenerationParams, NodeRecord, NodeRole, ProviderDialect};
+
+    use super::lifecycle::AtomicStopSignal;
+    use super::stream::{PreparedStream, StreamCompletionRequest};
+    use super::wire_prep::{LazyFallbackBuilder, build_and_record_wire};
+    use crate::attachment_upload::UploadedAttachmentRefs;
+    use crate::off_worker::test_util::{
+        assert_future_runs_on_blocking_pool, run_with_single_blocking_thread,
+    };
+    use crate::privacy_policy::StreamRequestOptions;
+    use crate::request_body::build_stream_request_full;
+
+    run_with_single_blocking_thread(|| async {
+        let dir = tempfile::tempdir()?;
+        let mut history = attachment_history(dir.path(), "old.png", "image/png", b"old-bytes")?;
+        history.push(NodeRecord {
+            id: "n_prev_asst".to_owned(),
+            thread_id: "t_old.png".to_owned(),
+            parent_id: Some("n_old.png".to_owned()),
+            role: NodeRole::Assistant,
+            content: "Saw it".to_owned(),
+            provider_meta_json: None,
+            created_at_ms: 1,
+        });
+        history.push(NodeRecord {
+            id: "n_new_text".to_owned(),
+            thread_id: "t_old.png".to_owned(),
+            parent_id: Some("n_prev_asst".to_owned()),
+            role: NodeRole::User,
+            content: "Follow-up question".to_owned(),
+            provider_meta_json: None,
+            created_at_ms: 2,
+        });
+
+        let base = "https://proxy.example/v1";
+        let provider = crate::test_support::provider(ProviderDialect::OpenAi, base);
+        let keys = crate::test_support::keys(&["sk-test"]);
+        let client = crate::providers::build_http_client()?;
+        let options = StreamRequestOptions {
+            previous_server_id: Some("resp_prev"),
+            chain_first_new_index: 2,
+            store: true,
+            private_requests: false,
+            ..StreamRequestOptions::default()
+        };
+        let cancel_flag = AtomicStopSignal::new();
+        let req = StreamCompletionRequest {
+            client: &client,
+            provider: &provider,
+            keys: &keys,
+            model: "test-chat-model",
+            system_prompt: "You are concise.",
+            history: &history,
+            gen_params: GenerationParams::default(),
+            data_dir: Some(dir.path()),
+            options: &options,
+            cancel_flag: &cancel_flag,
+        };
+        let prepared = PreparedStream {
+            clean_model: "test-chat-model",
+            base,
+            primary_key: "sk-test",
+            store_server_state: true,
+            uploaded: UploadedAttachmentRefs::default(),
+            extracted_files: HashMap::new(),
+        };
+
+        let wire = assert_future_completes_inline(build_and_record_wire(&req, &prepared, &options))
+            .await??;
+        let expected = build_stream_request_full(
+            req.provider.dialect,
+            prepared.base,
+            prepared.clean_model,
+            req.system_prompt,
+            req.history,
+            req.gen_params.clone(),
+            prepared.store_server_state,
+            req.data_dir,
+            &prepared.uploaded.refs,
+            &options,
+        );
+        assert_wire_bytes_equal(&wire, &expected)?;
+
+        let builder = LazyFallbackBuilder::new(&req, &prepared, &options)
+            .ok_or("expected custom OpenAI base fallback builder")?;
+        let fallback = assert_future_runs_on_blocking_pool(builder.build()).await??;
+        assert!(fallback.is_some());
+        Ok(())
+    })
+}
