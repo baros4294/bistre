@@ -547,6 +547,27 @@ Widget bistreRow(
   children: children,
 );
 
+/// Shared vertical list helper for growable collections (options, context references,
+/// attachments, proof links) that must stack vertically rather than wrapping horizontally.
+Widget bistreVerticalList(
+  List<Widget> children, {
+  Key? key,
+  double spacing = BistreSpacing.s4,
+  bool stretch = false,
+  EdgeInsetsGeometry? padding,
+}) {
+  final list = Column(
+    key: key,
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: stretch
+        ? CrossAxisAlignment.stretch
+        : CrossAxisAlignment.start,
+    spacing: spacing,
+    children: children,
+  );
+  return padding == null ? list : padding.pad(list);
+}
+
 /// Shorthand for a [Wrap] whose default `runSpacing` matches `spacing`.
 Widget bistreWrap(
   List<Widget> children, {

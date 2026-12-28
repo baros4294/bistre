@@ -11,6 +11,8 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../settings/shared/settings_rows.dart'
+    show buildSettingsLedgerFilter;
 import '../controller/folio_controller.dart';
 import 'global_search_hit_card.dart';
 
@@ -397,7 +399,7 @@ class ShortcutsSectionRail extends StatelessWidget {
   }
 }
 
-/// Compact vertical searchable dropdown section filter for narrow/mobile viewports.
+/// Compact vertical searchable dropdown section filter for Settings and narrow overlays.
 Widget buildCompactSectionFilter({
   Key key = const ValueKey<String>('shortcuts_compact_section_filter'),
   required BistreLocalizationController l10n,
@@ -405,12 +407,11 @@ Widget buildCompactSectionFilter({
   required Map<ShortcutSection, int> counts,
   required bool reduceMotionOverride,
   required ValueChanged<ShortcutSection> onSelected,
-}) => BistreDropdown<ShortcutSection>(
+  bool fullWidth = true,
+}) => buildSettingsLedgerFilter<ShortcutSection>(
   key: key,
   selected: selected,
-  searchable: true,
-  expand: true,
-  quiet: true,
+  fullWidth: fullWidth,
   reduceMotionOverride: reduceMotionOverride,
   semanticsLabel: l10n.t(L10nKey.shortcutsOverlayTitle),
   searchPlaceholder: l10n.t(L10nKey.shortcutsSearchPlaceholder),

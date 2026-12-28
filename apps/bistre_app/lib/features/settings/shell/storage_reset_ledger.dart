@@ -10,6 +10,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_ledger_widgets.dart';
+import '../shared/settings_rows.dart' show settingsTrailingActionWidth;
 
 /// Calm archival hairline-ruled ledger for destructive local data reset and wipe actions.
 ///
@@ -22,6 +23,7 @@ class StorageResetLedger extends StatelessWidget {
   final FolioController controller;
 
   Widget _confirmButton(
+    BuildContext context,
     BistreLocalizationController l10n,
     L10nKey labelKey,
     L10nKey confirmKey,
@@ -29,14 +31,17 @@ class StorageResetLedger extends StatelessWidget {
     Future<void> Function() action, {
     Key? key,
     Map<String, Object?> confirmArgs = const <String, Object?>{},
-  }) => BistreTwoPressConfirmButton.labeled(
-    key: key,
-    label: l10n.t(labelKey),
-    confirmLabel: l10n.t(confirmKey, confirmArgs),
-    icon: icon,
-    iconSize: 13,
-    dangerHint: true,
-    onConfirmed: () => unawaited(action()),
+  }) => SizedBox(
+    width: settingsTrailingActionWidth(context),
+    child: BistreTwoPressConfirmButton.labeled(
+      key: key,
+      label: l10n.t(labelKey),
+      confirmLabel: l10n.t(confirmKey, confirmArgs),
+      icon: icon,
+      iconSize: 13,
+      dangerHint: true,
+      onConfirmed: () => unawaited(action()),
+    ),
   );
 
   Widget _rubricRow(
@@ -68,6 +73,7 @@ class StorageResetLedger extends StatelessWidget {
             child: BistreSettingRow(
               label: tr(L10nKey.settingsStorageDeleteAllChats),
               trailing: _confirmButton(
+                context,
                 l10n,
                 L10nKey.sidebarClearAll,
                 L10nKey.sidebarClearAllConfirm,
@@ -85,6 +91,7 @@ class StorageResetLedger extends StatelessWidget {
             anchorKey: 'updates.reset_settings',
             label: tr(L10nKey.settingsStorageResetSettings),
             trailing: _confirmButton(
+              context,
               l10n,
               L10nKey.settingsStorageResetSettingsAction,
               L10nKey.settingsStorageResetSettingsConfirm,
@@ -104,14 +111,18 @@ class StorageResetLedger extends StatelessWidget {
                 ? tr(L10nKey.settingsStorageErasePending)
                 : null,
             trailing: wipePending
-                ? EngravedButton(
-                    key: const Key('storage_erase_cancel_btn'),
-                    label: tr(L10nKey.settingsStorageEraseCancel),
-                    compact: true,
-                    onPressed: () =>
-                        unawaited(ctrl.libraryController.cancelDataWipe()),
+                ? SizedBox(
+                    width: settingsTrailingActionWidth(context),
+                    child: EngravedButton(
+                      key: const Key('storage_erase_cancel_btn'),
+                      label: tr(L10nKey.settingsStorageEraseCancel),
+                      compact: true,
+                      onPressed: () =>
+                          unawaited(ctrl.libraryController.cancelDataWipe()),
+                    ),
                   )
                 : _confirmButton(
+                    context,
                     l10n,
                     L10nKey.settingsStorageEraseAction,
                     L10nKey.settingsStorageEraseConfirm,

@@ -250,15 +250,13 @@ class _PassageItemState extends State<PassageItem>
                 attachmentPathResolver: widget.attachmentPath,
               ),
             if (!isAssistant && contextChips.isNotEmpty)
-              BistreSpacing.only(b: 6).pad(
-                bistreWrap(
-                  [
-                    for (final chip in contextChips)
-                      _buildContextChip(theme, chip),
-                  ],
-                  spacing: BistreSpacing.s8,
-                  runSpacing: BistreSpacing.s4,
-                ),
+              bistreVerticalList(
+                [
+                  for (final chip in contextChips)
+                    _buildContextChip(theme, chip),
+                ],
+                key: const ValueKey<String>('passage_context_chips_list'),
+                padding: BistreSpacing.only(b: 6),
               ),
             if (!isAssistant && !widget.prefs.renderUserMarkdown)
               _collapsedIfLong(

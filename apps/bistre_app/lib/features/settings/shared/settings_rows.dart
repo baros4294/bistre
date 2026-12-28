@@ -108,6 +108,54 @@ double settingsTrailingDropdownWidth(BuildContext context) =>
       260.0,
     );
 
+/// Viewport-clamped uniform column width for trailing Settings dropdowns, ledger filters,
+/// and stacked trailing action buttons.
+double settingsClampedTrailingWidth(BuildContext context, {double? target}) =>
+    (MediaQuery.sizeOf(context).width - 48.0).clamp(
+      140.0,
+      target ?? settingsTrailingDropdownWidth(context),
+    );
+
+/// Uniform trailing column width for stacked Settings action buttons.
+double settingsTrailingActionWidth(BuildContext context) =>
+    settingsClampedTrailingWidth(context);
+
+/// Shared bordered, searchable [BistreDropdown] filter trigger for Settings ledgers
+/// (Shortcuts, Memory, Schedules) at one uniform text-scaled width.
+Widget buildSettingsLedgerFilter<T>({
+  Key? key,
+  required T selected,
+  required List<BistreDropdownOption<T>> options,
+  required ValueChanged<T> onSelected,
+  required String semanticsLabel,
+  String? searchPlaceholder,
+  Key? searchFieldKey,
+  bool active = false,
+  bool reduceMotionOverride = false,
+  double minMenuWidth = 196,
+  bool fullWidth = false,
+}) {
+  final dropdown = BistreDropdown<T>(
+    key: key,
+    selected: selected,
+    options: options,
+    onSelected: onSelected,
+    semanticsLabel: semanticsLabel,
+    searchPlaceholder: searchPlaceholder,
+    searchFieldKey: searchFieldKey,
+    searchable: true,
+    expand: true,
+    active: active,
+    minMenuWidth: minMenuWidth,
+    reduceMotionOverride: reduceMotionOverride,
+  );
+  if (fullWidth) return dropdown;
+  return Builder(
+    builder: (context) =>
+        SizedBox(width: settingsClampedTrailingWidth(context), child: dropdown),
+  );
+}
+
 /// Standard Settings row pairing a label/description with a [BistreDropdown].
 Widget settingsDropdownRow<T>({
   Key? key,
@@ -131,29 +179,22 @@ Widget settingsDropdownRow<T>({
   bottom: bottom,
   anchorKey: anchorKey,
   trailing: Builder(
-    builder: (context) {
-      final target = controlWidth ?? settingsTrailingDropdownWidth(context);
-      final clamped = (MediaQuery.sizeOf(context).width - 48.0).clamp(
-        140.0,
-        target,
-      );
-      return SizedBox(
-        width: clamped,
-        child: BistreDropdown<T>(
-          key: dropdownKey,
-          semanticsLabel: label,
-          minTriggerWidth: kSettingsTrailingDropdownWidth,
-          selected: selected,
-          onSelected: onSelected,
-          options: options,
-          expand: true,
-          searchable: searchable,
-          searchPlaceholder: searchPlaceholder,
-          searchFieldKey: searchFieldKey,
-          reduceMotionOverride: reduceMotionOverride,
-        ),
-      );
-    },
+    builder: (context) => SizedBox(
+      width: settingsClampedTrailingWidth(context, target: controlWidth),
+      child: BistreDropdown<T>(
+        key: dropdownKey,
+        semanticsLabel: label,
+        minTriggerWidth: kSettingsTrailingDropdownWidth,
+        selected: selected,
+        onSelected: onSelected,
+        options: options,
+        expand: true,
+        searchable: searchable,
+        searchPlaceholder: searchPlaceholder,
+        searchFieldKey: searchFieldKey,
+        reduceMotionOverride: reduceMotionOverride,
+      ),
+    ),
   ),
 );
 

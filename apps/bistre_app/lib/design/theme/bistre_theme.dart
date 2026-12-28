@@ -527,6 +527,23 @@ class BistreThemeData {
   /// Default recessed surface recessed below [bgSurface].
   Color get bgRecessed => recessedSurfaceOn(bgSurface);
 
+  /// Returns an opaque theme surface when [reducedEffects] is true, or
+  /// [surface] at [darkAlpha]/[lightAlpha] (optionally alpha-blended over
+  /// [blendOver]) otherwise.
+  Color surfaceWash(
+    Color surface, {
+    required double darkAlpha,
+    required double lightAlpha,
+    Color? highContrastSurface,
+    Color? blendOver,
+  }) {
+    if (reducedEffects) {
+      return (highContrastSurface ?? surface).withValues(alpha: 1.0);
+    }
+    final tinted = surface.withValues(alpha: isDark ? darkAlpha : lightAlpha);
+    return blendOver == null ? tinted : BistreHsv.blendOver(tinted, blendOver);
+  }
+
   /// Code card body surface: uses OKLab-harmonized [codeBg] when no explicit syntax
   /// palette is selected, and the selected palette surface otherwise.
   Color get codeCardSurface => syntaxThemeId.isEmpty

@@ -135,41 +135,29 @@ Widget _buildSteeringItemRow(
       crossAxisAlignment: CrossAxisAlignment.start,
     ),
     if (atts.isNotEmpty || ctxCount > 0)
-      bistreWrap(
-        [
-          for (final a in atts)
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 220),
-              child: bistreRow([
-                BistreIcon(
-                  BistreUiIcon.paperclip,
-                  size: 11,
-                  color: t.inkSecondary,
-                ),
-                Flexible(
-                  child: InkText.caption(
-                    a.name,
-                    color: t.inkSecondary,
-                    singleLine: true,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ], spacing: 3),
+      bistreVerticalList([
+        for (final a in atts)
+          bistreRow([
+            BistreIcon(BistreUiIcon.paperclip, size: 11, color: t.inkSecondary),
+            Flexible(
+              child: InkText.caption(
+                a.name,
+                color: t.inkSecondary,
+                singleLine: true,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-          if (ctxCount > 0)
-            InkText.caption(
-              '@$ctxCount',
-              key: ValueKey('steering_ctx_${item.id}'),
-              color: t.inkSecondary,
-              fontWeight: FontWeight.w500,
-              singleLine: true,
-              tabularFigures: true,
-            ),
-        ],
-        spacing: 6,
-        runSpacing: 4,
-        center: true,
-      ),
+          ], spacing: 4),
+        if (ctxCount > 0)
+          InkText.caption(
+            '@$ctxCount',
+            key: ValueKey('steering_ctx_${item.id}'),
+            color: t.inkSecondary,
+            fontWeight: FontWeight.w500,
+            singleLine: true,
+            tabularFigures: true,
+          ),
+      ], key: ValueKey<String>('steering_attachments_${item.id}')),
     bistreWrap(
       [
         EngravedButton(
