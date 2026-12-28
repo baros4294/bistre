@@ -24,8 +24,9 @@ use crate::{KV_APP_SETTINGS_KEY, StorageHandle, StorageHealth};
 
 pub(crate) const KV_DEFAULT_MODELS_KEY: &str = "settings.default_models";
 
-/// Matches `MarkdownFrameCache.kMaxCacheEntries` / `_kMaxCacheableSourceChars` on the Flutter side.
-const MAX_BOOT_PREPROJECT_ROWS: usize = 32;
+/// Bounds synchronous boot Markdown pre-projection to the visible viewport tail;
+/// older rows project lazily when scrolled into view.
+const MAX_BOOT_PREPROJECT_ROWS: usize = 8;
 const MAX_BOOT_PREPROJECT_BYTES: usize = 32_768;
 
 pub(crate) fn boot_card_flags_from_ui_prefs(ui_prefs: &UiPrefsRecord) -> (bool, bool) {

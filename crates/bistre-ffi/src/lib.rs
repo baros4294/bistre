@@ -93,15 +93,15 @@ pub(crate) fn reclaim_allocator_memory() {
     }
 }
 
-/// Registers the Android `JavaVM` and `AndroidHttpBridge` class reference when `libbistre_ffi.so`
-/// is loaded so `bistre-core` can bridge HTTP and TLS through Android platform APIs.
+/// Registers only the Android `JavaVM` when `libbistre_ffi.so` is loaded; `AndroidHttpBridge`
+/// is resolved lazily inside `bistre-core` on the first HTTP request.
 ///
 /// # Safety
 /// Must only be invoked by the Android ART runtime during `System.loadLibrary` with a valid `vm_ptr`.
 #[cfg(all(target_os = "android", feature = "in-process-engine"))]
 #[expect(
     unsafe_code,
-    reason = "JNI_OnLoad entrypoint required by Android JVM to capture JavaVM and cache AndroidHttpBridge class."
+    reason = "JNI_OnLoad entrypoint required by Android JVM to capture JavaVM for lazy HTTP bridge lookup."
 )]
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn JNI_OnLoad(
@@ -114,8 +114,31 @@ pub unsafe extern "system" fn JNI_OnLoad(
     if let Ok(true) = ok {
         jni_sys::JNI_VERSION_1_6
     } else {
-        tracing::error!("failed to initialize Android JNI HTTP/TLS bridge in JNI_OnLoad");
+        tracing::error!("failed to capture Android JavaVM in JNI_OnLoad");
         jni_sys::JNI_ERR
+    }
+}
+
+/// Registers the Android application `ClassLoader` so Rust worker threads can lazily resolve
+/// `AndroidHttpBridge` on the first HTTP request.
+#[cfg(all(target_os = "android", feature = "in-process-engine"))]
+#[expect(
+    unsafe_code,
+    reason = "JNI entrypoint exported for Android MainActivity lazy ClassLoader registration."
+)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_bistre_bistre_1app_MainActivity_nativeRegisterClassLoader(
+    env: *mut jni_sys::JNIEnv,
+    _class: jni_sys::jclass,
+    class_loader: jni_sys::jobject,
+) -> jni_sys::jboolean {
+    if let Ok(registered) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        bistre_core::register_android_class_loader(env, class_loader)
+    })) {
+        registered
+    } else {
+        tracing::error!("panic caught at Android JNI ClassLoader registration boundary");
+        false
     }
 }
 

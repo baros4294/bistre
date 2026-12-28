@@ -135,6 +135,39 @@ class SecurityStorageTest {
     }
 
     @Test
+    fun vaultKeyStoreSkipsKeystoreIpcOnCleanInstallAndCreatesOnExplicitWrite() {
+        var kekCalls = 0
+        val delegate = FakeAesKeyBackend()
+        VaultKeyStore.backendOverride = object : VaultKeyStore.KeyBackend {
+            override fun loadOrCreateKek(): SecretKey {
+                kekCalls += 1
+                return delegate.loadOrCreateKek()
+            }
+
+            override fun deleteKek() = delegate.deleteKek()
+            override fun wrap(kek: SecretKey, dataKey: ByteArray): ByteArray = delegate.wrap(kek, dataKey)
+            override fun unwrap(kek: SecretKey, stored: ByteArray): ByteArray = delegate.unwrap(kek, stored)
+        }
+
+        // Clean install: neither wrapped key nor vault blob exists on disk.
+        assertFalse(VaultKeyStore.hasVaultMaterialOnDisk(app))
+        assertNull(VaultKeyStore.obtainExistingDataKey(app))
+        assertEquals("Clean install startup must not invoke Keystore backend", 0, kekCalls)
+
+        // First secret write explicitly calls obtainDataKey, creating and persisting the wrapped key.
+        val createdKey = VaultKeyStore.obtainDataKey(app)
+        assertEquals(VaultKeyStore.DATA_KEY_LEN, createdKey.size)
+        assertEquals(1, kekCalls)
+        assertTrue(VaultKeyStore.hasVaultMaterialOnDisk(app))
+
+        // Subsequent startup unwraps the persisted key normally.
+        val unwrappedKey = VaultKeyStore.obtainExistingDataKey(app)
+        assertNotNull(unwrappedKey)
+        assertArrayEquals(createdKey, unwrappedKey)
+        assertEquals(2, kekCalls)
+    }
+
+    @Test
     fun tlsVerifierInitFailsClosedOnFalseOrException() {
         assertFalse("TLS verifier must start uninitialized", MainActivity.isTlsVerifierInitializedForTest)
         MainActivity.tlsVerifierInitHook = { false }

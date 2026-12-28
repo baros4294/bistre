@@ -34,9 +34,30 @@ const Set<String> kNetworkRpcMethods = <String>{
   'translate_node',
 };
 
+/// RPC methods that may write secrets into the encrypted vault and therefore require
+/// deferred Android Keystore initialization to complete first.
+const Set<String> kVaultWriteRpcMethods = <String>{
+  'create_provider',
+  'import_provider_share_code',
+  'import_settings_json',
+  'save_mcp_server',
+  'set_mcp_env_var',
+  'set_mcp_token',
+  'set_provider_api_key',
+};
+
+Future<void> ensureDeferredAndroidVaultUnlocked() =>
+    VaultKeyHooks.ensureVaultUnlockedIfDeferred(
+      (b64) =>
+          frb.rpcCall(method: 'unlock_vault', paramsJson: jsonEncode([b64])),
+    );
+
 Future<Object?> frbRpcJson(String m, [List<Object?> p = const []]) async {
   if (kNetworkRpcMethods.contains(m)) {
     await VaultKeyHooks.ensureTlsVerifierInitialized();
+  }
+  if (kVaultWriteRpcMethods.contains(m)) {
+    await ensureDeferredAndroidVaultUnlocked();
   }
   return jsonDecode(
     await frb.rpcCall(
