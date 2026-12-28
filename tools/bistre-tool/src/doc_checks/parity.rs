@@ -302,8 +302,8 @@ pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<
             rel,
             1,
             MANDATE_PARITY_RULE,
-            "Document is missing the colorized left-border blockquote/callout ban (require rounded-rectangle containers with uniform 1px hairline borders).",
-            "Document the colorized left-border blockquote/callout ban in `SOUL.md`, `AGENTS.md`, and `docs/UI_DESIGN.md`.",
+            "Document is missing the standalone colorized left-border blockquote/callout ban (ban standalone colorized left-border bars without a rounded-rectangle container; allow colorized left-border accents paired with rounded-rectangle corners or uniform 1px hairline rounded-rectangle containers).",
+            "Document the standalone colorized left-border blockquote/callout ban and rounded-rectangle pairing rule in `SOUL.md`, `AGENTS.md`, and `docs/UI_DESIGN.md`.",
         ));
     }
     if is_technical_writing_mandate_doc(rel) && !has_technical_writing_mandate(&lower) {

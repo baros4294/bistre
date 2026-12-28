@@ -1,16 +1,20 @@
-//! Static CI/repo guard banning colorized left-border blockquote and callout styles
-//! in `apps/bistre_app/lib/**/*.dart`.
+//! Static CI/repo guard banning standalone colorized left-border blockquote
+//! and callout bars in `apps/bistre_app/lib/**/*.dart`.
 //!
-//! Enforces two permanent rules:
-//! 1. No `Border(left: BorderSide(width: > 1.5))` or
+//! Enforces two permanent rules when a `Border`/`BorderDirectional` is NOT
+//! paired with a rounded-rectangle container:
+//! 1. No standalone `Border(left: BorderSide(width: > 1.5))` or
 //!    `BorderDirectional(start: BorderSide(width: > 1.5))` (including ternary widths).
-//! 2. No left-only `Border(left: ...)` or start-only `BorderDirectional(start: ...)`
-//!    using colorized accent/status tokens (`accentBrass`, `accentWax`, `statusOk`,
-//!    `statusWarn`, `statusErr`) or raw `Color(` / `Colors.` values.
+//! 2. No standalone left-only `Border(left: ...)` or start-only
+//!    `BorderDirectional(start: ...)` using colorized accent/status tokens
+//!    (`accentBrass`, `accentWax`, `statusOk`, `statusWarn`, `statusErr`) or
+//!    raw `Color(` / `Colors.` values.
 //!
-//! Use clean rounded-rectangle containers (`FolioSurface.callout`,
-//! `BistreRadius.card` / `BistreRadius.chip`) with uniform 1px `borderHairline`
-//! borders instead (see `docs/UI_DESIGN.md`).
+//! Pairing a colorized left-border accent with rounded-rectangle corners
+//! (non-zero `BorderRadius` on the same `BoxDecoration`, or a wrapping
+//! `ClipRRect` / rounded-rectangle container) or using clean rounded-rectangle
+//! containers (`FolioSurface.callout`, `BistreRadius.card` / `BistreRadius.chip`)
+//! with uniform 1px `borderHairline` borders is allowed (see `docs/UI_DESIGN.md`).
 
 use std::sync::LazyLock;
 
@@ -20,6 +24,7 @@ use crate::Finding;
 
 const RULE_NAME: &str = "no-colorized-blockquote-border";
 const MAX_START_BORDER_WIDTH: f64 = 1.5;
+const MAX_ENCLOSING_CALL_DEPTH: usize = 6;
 
 fn compile_re(pattern: &str) -> Option<Regex> {
     match Regex::new(pattern) {
@@ -37,7 +42,7 @@ static COLORIZED_TOKEN_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
 
 static NUMBER_RE: LazyLock<Option<Regex>> = LazyLock::new(|| compile_re(r"\b\d+(?:\.\d+)?\b"));
 
-/// Scans a production Dart file for banned colorized left-border blockquote/callout styles.
+/// Scans a production Dart file for banned standalone colorized left-border blockquote/callout bars.
 pub(crate) fn scan_colorized_blockquote_borders(
     rel: &str,
     text: &str,
@@ -67,19 +72,200 @@ pub(crate) fn scan_colorized_blockquote_borders(
             continue;
         };
         let left_only = extract_named_arg_slice(body, opposite_key).is_none();
-        if let Some(reason) = check_border_side_violation(side_expr, left_only) {
-            let line_no = stripped.get(..full.start()).map_or(1, |prefix| {
-                prefix.bytes().filter(|&b| b == b'\n').count() + 1
-            });
-            findings.push(Finding::error(
-                rel,
-                line_no,
-                RULE_NAME,
-                format!("Banned colorized left-border blockquote/callout style ({reason})."),
-                "Use a rounded-rectangle container (`FolioSurface.callout`, `BistreRadius.card`/`chip`) with uniform 1px `borderHairline` borders instead (see `docs/UI_DESIGN.md`).",
-            ));
+        let Some(reason) = check_border_side_violation(side_expr, left_only) else {
+            continue;
+        };
+        if is_inside_rounded_rectangle_container(&stripped, full.start()) {
+            continue;
+        }
+        let line_no = stripped.get(..full.start()).map_or(1, |prefix| {
+            prefix.bytes().filter(|&b| b == b'\n').count() + 1
+        });
+        findings.push(Finding::error(
+            rel,
+            line_no,
+            RULE_NAME,
+            format!(
+                "Banned standalone colorized left-border blockquote/callout bar without rounded-rectangle corners ({reason})."
+            ),
+            "Pair colorized left-border accents with rounded-rectangle corners (`BorderRadius` on the `BoxDecoration` or a wrapping `ClipRRect`/rounded-rectangle container), or use a rounded-rectangle container (`FolioSurface.callout`, `BistreRadius.card`/`chip`) with uniform 1px `borderHairline` borders (see `docs/UI_DESIGN.md`).",
+        ));
+    }
+}
+
+fn is_inside_rounded_rectangle_container(src: &str, call_start: usize) -> bool {
+    let mut cursor = call_start;
+    for _ in 0..MAX_ENCLOSING_CALL_DEPTH {
+        let Some((open_idx, callee)) = find_enclosing_call(src, cursor) else {
+            break;
+        };
+        let Some(body) = balanced_paren_slice(src, open_idx) else {
+            break;
+        };
+        if call_provides_rounded_corners(callee, body) {
+            return true;
+        }
+        cursor = open_idx;
+    }
+    false
+}
+
+fn find_enclosing_call(src: &str, pos: usize) -> Option<(usize, &str)> {
+    let bytes = src.as_bytes();
+    let mut paren_depth: usize = 0;
+    let mut bracket_depth: usize = 0;
+    let mut brace_depth: usize = 0;
+    let mut i = pos;
+    while i > 0 {
+        i -= 1;
+        match *bytes.get(i)? {
+            b')' => paren_depth += 1,
+            b']' => bracket_depth += 1,
+            b'}' => brace_depth += 1,
+            b'[' => {
+                if bracket_depth == 0 {
+                    return None;
+                }
+                bracket_depth -= 1;
+            }
+            b'{' => {
+                if brace_depth == 0 {
+                    return None;
+                }
+                brace_depth -= 1;
+            }
+            b'(' => {
+                if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 {
+                    let callee = extract_callee_name(src, i)?;
+                    return Some((i, callee));
+                }
+                paren_depth = paren_depth.saturating_sub(1);
+            }
+            _ => {}
         }
     }
+    None
+}
+
+fn extract_callee_name(src: &str, open_paren: usize) -> Option<&str> {
+    let bytes = src.as_bytes();
+    let mut end = open_paren;
+    while end > 0 && bytes.get(end - 1)?.is_ascii_whitespace() {
+        end -= 1;
+    }
+    let mut start = end;
+    while start > 0 {
+        let b = *bytes.get(start - 1)?;
+        if b.is_ascii_alphanumeric() || b == b'_' || b == b'.' {
+            start -= 1;
+        } else {
+            break;
+        }
+    }
+    let name = src.get(start..end)?;
+    if name.is_empty() { None } else { Some(name) }
+}
+
+fn call_provides_rounded_corners(callee: &str, body: &str) -> bool {
+    let base = callee.split('.').next().unwrap_or(callee);
+    match base {
+        "BoxDecoration" | "ClipRRect" | "PhysicalModel" => {
+            has_non_zero_border_radius_arg(body, "borderRadius:")
+        }
+        "DecoratedBox" | "Container" | "AnimatedContainer" => {
+            extract_named_arg_slice(body, "decoration:").is_some_and(decoration_has_rounded_corners)
+        }
+        "FolioSurface" => {
+            if let Some(custom) = extract_named_arg_slice(body, "customBorderRadius:")
+                && custom.trim() != "null"
+            {
+                return !is_zero_radius_expr(custom);
+            }
+            if let Some(radius) = extract_named_arg_slice(body, "borderRadius:") {
+                return !is_zero_radius_expr(radius);
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+fn decoration_has_rounded_corners(dec_expr: &str) -> bool {
+    let trimmed = dec_expr.trim();
+    if let Some(open_rel) = trimmed.find('(')
+        && let Some(args) = balanced_paren_slice(trimmed, open_rel)
+    {
+        let prefix = trimmed.get(..open_rel).unwrap_or("").trim();
+        let name = prefix
+            .rsplit([' ', '\n', '\t', '.'])
+            .next()
+            .unwrap_or(prefix);
+        if name == "BoxDecoration" {
+            return has_non_zero_border_radius_arg(args, "borderRadius:");
+        }
+        if name == "bistreBox" || name == "bistreCard" {
+            return extract_named_arg_slice(args, "radius:")
+                .is_none_or(|r| !is_zero_radius_expr(r));
+        }
+        if name == "ShapeDecoration" {
+            return extract_named_arg_slice(args, "shape:").is_some_and(shape_has_rounded_corners);
+        }
+    }
+    false
+}
+
+fn shape_has_rounded_corners(shape_expr: &str) -> bool {
+    let trimmed = shape_expr.trim();
+    if !(trimmed.contains("RoundedRectangleBorder")
+        || trimmed.contains("ContinuousRectangleBorder"))
+    {
+        return false;
+    }
+    let Some(open_rel) = trimmed.find('(') else {
+        return false;
+    };
+    let Some(args) = balanced_paren_slice(trimmed, open_rel) else {
+        return false;
+    };
+    has_non_zero_border_radius_arg(args, "borderRadius:")
+}
+
+fn has_non_zero_border_radius_arg(body: &str, key: &str) -> bool {
+    extract_named_arg_slice(body, key).is_some_and(|expr| !is_zero_radius_expr(expr))
+}
+
+fn is_zero_radius_expr(expr: &str) -> bool {
+    let t = expr.trim();
+    if t.is_empty() || t == "null" {
+        return true;
+    }
+    if let Ok(v) = t.parse::<f64>() {
+        return v <= 0.0;
+    }
+    if t.rsplit_once('.').is_some_and(|(_, tail)| tail == "zero") {
+        return true;
+    }
+    if (t.contains("BorderRadius.circular") || t.contains("BorderRadiusDirectional.circular"))
+        && let Some(open_rel) = t.find('(')
+        && let Some(inner) = balanced_paren_slice(t, open_rel)
+        && let Ok(v) = inner.trim().parse::<f64>()
+    {
+        return v <= 0.0;
+    }
+    if (t.contains("BorderRadius.all") || t.contains("BorderRadiusDirectional.all"))
+        && let Some(open_rel) = t.find('(')
+        && let Some(inner) = balanced_paren_slice(t, open_rel)
+    {
+        return is_zero_radius_expr(inner);
+    }
+    if t.contains("Radius.circular")
+        && let Some(open_rel) = t.find('(')
+        && let Some(inner) = balanced_paren_slice(t, open_rel)
+        && let Ok(v) = inner.trim().parse::<f64>()
+    {
+        return v <= 0.0;
+    }
+    false
 }
 
 fn strip_line_comments(src: &str) -> String {

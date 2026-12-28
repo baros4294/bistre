@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -82,4 +83,116 @@ void expectUniformColumnControls(
       );
     }
   }
+}
+
+bool _isVisibleSide(BorderSide side) =>
+    side.style != BorderStyle.none && side.width > 0 && side.color.a > 0;
+
+bool _hasNonZeroBorderRadius(BorderRadiusGeometry? radius) {
+  if (radius == null) return false;
+  final resolved = radius.resolve(TextDirection.ltr);
+  return resolved.topLeft.x > 0 ||
+      resolved.topRight.x > 0 ||
+      resolved.bottomLeft.x > 0 ||
+      resolved.bottomRight.x > 0;
+}
+
+bool _decorationHasRoundedCorners(Decoration decoration) {
+  if (decoration is BoxDecoration) {
+    return _hasNonZeroBorderRadius(decoration.borderRadius);
+  }
+  if (decoration is ShapeDecoration) {
+    final shape = decoration.shape;
+    if (shape is RoundedRectangleBorder) {
+      return _hasNonZeroBorderRadius(shape.borderRadius);
+    }
+    if (shape is ContinuousRectangleBorder) {
+      return _hasNonZeroBorderRadius(shape.borderRadius);
+    }
+  }
+  return false;
+}
+
+bool _isColorizedAccentSide(BorderSide side) =>
+    BistreOklch.fromArgb(side.color.toARGB32()).c > 0.03;
+
+/// Guard 6: Walks the mounted widget subtree at [root] and returns any
+/// standalone colorized left-border blockquote/callout violations (bars with
+/// `width > 1.5 dp` or left-only/start-only colorized accents without a
+/// rounded-rectangle container).
+List<String> findStandaloneColorizedBlockquoteViolations(
+  WidgetTester tester,
+  Finder root,
+) {
+  final violations = <String>[];
+  final rootEl = tester.element(root.first);
+
+  void visit(Element el, bool insideRoundedContainer) {
+    final widget = el.widget;
+    var nextInsideRounded = insideRoundedContainer;
+
+    if (widget is MultiChildRenderObjectWidget) {
+      nextInsideRounded = false;
+    } else if (widget is ClipRRect) {
+      if (_hasNonZeroBorderRadius(widget.borderRadius)) {
+        nextInsideRounded = true;
+      }
+    } else if (widget is PhysicalModel) {
+      if (_hasNonZeroBorderRadius(widget.borderRadius)) {
+        nextInsideRounded = true;
+      }
+    } else if (widget is DecoratedBox) {
+      final hasOwnRounded = _decorationHasRoundedCorners(widget.decoration);
+      if (widget.decoration is BoxDecoration) {
+        final box = widget.decoration as BoxDecoration;
+        final border = box.border;
+        BorderSide? startSide;
+        var hasOpposite = false;
+        if (border is Border) {
+          startSide = border.left;
+          hasOpposite = _isVisibleSide(border.right);
+        } else if (border is BorderDirectional) {
+          startSide = border.start;
+          hasOpposite = _isVisibleSide(border.end);
+        }
+        if (startSide != null && _isVisibleSide(startSide)) {
+          final violatesWidth = startSide.width > 1.5;
+          final violatesColor =
+              !hasOpposite && _isColorizedAccentSide(startSide);
+          if ((violatesWidth || violatesColor) &&
+              !insideRoundedContainer &&
+              !hasOwnRounded) {
+            violations.add(
+              'Standalone colorized left-border bar (width=${startSide.width.toStringAsFixed(1)} dp, leftOnly=${!hasOpposite}) without rounded-rectangle container',
+            );
+          }
+        }
+      }
+      if (hasOwnRounded) {
+        nextInsideRounded = true;
+      }
+    }
+
+    el.visitChildren((child) => visit(child, nextInsideRounded));
+  }
+
+  visit(rootEl, false);
+  return violations;
+}
+
+/// Guard 6: Asserts that [root] contains zero standalone colorized left-border
+/// blockquote/callout bars without a rounded-rectangle container.
+void expectNoStandaloneColorizedBlockquoteBars(
+  WidgetTester tester,
+  Finder root, {
+  String? reason,
+}) {
+  final violations = findStandaloneColorizedBlockquoteViolations(tester, root);
+  expect(
+    violations,
+    isEmpty,
+    reason:
+        reason ??
+        'Standalone colorized left-border bars without rounded-rectangle corners found: $violations',
+  );
 }
