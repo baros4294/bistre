@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -183,7 +184,9 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         MediaQuery.textScalerOf(context).scale(1.0) < 1.5;
     final modalMaxW = twoPane
         ? (media.width * 0.88).clamp(740.0, 1060.0)
-        : (media.width * 0.92).clamp(300.0, 640.0);
+        : (media.width * 0.92)
+              .clamp(math.min(300.0, media.width), 640.0)
+              .toDouble();
     final modalMaxH = twoPane
         ? (media.height * 0.82).clamp(500.0, 640.0)
         : (media.height * 0.80).clamp(440.0, 560.0);
@@ -335,7 +338,7 @@ class _GlobalSearchModalState extends State<GlobalSearchModal>
         : hits.isEmpty
         ? '0 / 0'
         : '${clampedIndex + 1} / ${hits.length}';
-    return BistreSpacing.steb(6, 6, 16, 6).pad(
+    return BistreSpacing.steb(8, 6, 16, 6).pad(
       Row(
         key: const ValueKey('global_search_filter_bar'),
         spacing: BistreSpacing.s8,

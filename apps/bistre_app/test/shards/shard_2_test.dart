@@ -22,6 +22,7 @@ import '../design/modals_popovers_context_ring_layout_test.dart' as s43;
 import '../design/onboarding_empty_error_toast_layout_test.dart' as s45;
 import '../design/primitive_semantics_test.dart' as s10;
 import '../design/sibling_action_row_semantics_test.dart' as s11;
+import '../design/sidebar_assistant_search_alignment_test.dart' as s46;
 import '../design/wave26_empty_loading_craft_test.dart' as s27;
 import '../design/wave39_model_provider_selector_test.dart' as s31;
 import '../design/workspace_control_alignment_test.dart' as s44;
@@ -107,6 +108,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('design/modals_popovers_context_ring_layout_test.dart', s43.main),
   ShardSuite('design/workspace_control_alignment_test.dart', s44.main),
   ShardSuite('design/onboarding_empty_error_toast_layout_test.dart', s45.main),
+  ShardSuite('design/sidebar_assistant_search_alignment_test.dart', s46.main),
 ];
 
 void main() => runShard(shard2Suites);
