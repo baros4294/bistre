@@ -358,4 +358,67 @@ void registerColdStartHandoffsCases() {
       );
     },
   );
+
+  test('AndroidPickerKind rejects unknown picker kinds at parse boundary and handles save cleanly', () async {
+    expect(AndroidPickerKind.tryParse(' file '), AndroidPickerKind.file);
+    expect(AndroidPickerKind.tryParse('folder'), AndroidPickerKind.folder);
+    expect(AndroidPickerKind.tryParse('save'), AndroidPickerKind.save);
+    expect(AndroidPickerKind.tryParse('unknown'), isNull);
+    expect(AndroidPickerKind.tryParse(''), isNull);
+
+    expect(
+      AndroidPendingPickerResult.tryParse(<String, Object?>{
+        AndroidHostContract.pickerKeyKind: 'unknown',
+        AndroidHostContract.pickerKeyPath: '/tmp/out.md',
+      }),
+      isNull,
+    );
+    expect(
+      HostHandoff.tryParse(<String, Object?>{
+        AndroidHostContract.handoffKeyId: 'h_bad_1',
+        AndroidHostContract.handoffKeyKind:
+            AndroidHostContract.handoffKindPickerResult,
+        AndroidHostContract.handoffKeyPayload: <String, Object?>{
+          AndroidHostContract.pickerKeyKind: 'unknown',
+          AndroidHostContract.pickerKeyPath: '/tmp/out.md',
+        },
+      }),
+      isNull,
+    );
+
+    final parsedSave = HostHandoff.tryParse(<String, Object?>{
+      AndroidHostContract.handoffKeyId: 'h_save_1',
+      AndroidHostContract.handoffKeyKind:
+          AndroidHostContract.handoffKindPickerResult,
+      AndroidHostContract.handoffKeyPayload: <String, Object?>{
+        AndroidHostContract.pickerKeyKind: AndroidHostContract.pickerKindSave,
+        AndroidHostContract.pickerKeyPath: '/tmp/export.md',
+      },
+    });
+    expect(parsedSave?.pickerKind, AndroidPickerKind.save);
+    expect(parsedSave?.pickerResult?.kind, AndroidPickerKind.save);
+    expect(parsedSave?.pickerResult?.path, '/tmp/export.md');
+
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    gw.seedThread(title: 'Save Chat', updatedAtMs: 2000);
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(ctrl.dispose);
+    await ctrl.lifecycleController.bootstrap('memory');
+
+    var sessionNotifications = 0;
+    ctrl.session.addListener(() => sessionNotifications++);
+    ctrl.hostHandoffController.enqueueHostHandoff(parsedSave!);
+
+    expect(
+      ctrl.hostHandoffController.lastRecoveredPickerResult?.kind,
+      AndroidPickerKind.save,
+    );
+    expect(
+      ctrl.hostHandoffController.lastRecoveredPickerResult?.path,
+      '/tmp/export.md',
+    );
+    expect(sessionNotifications, greaterThanOrEqualTo(1));
+    expect(ctrl.attachments, isEmpty);
+    expect(ctrl.workspaceRootPath, isEmpty);
+  });
 }
