@@ -191,6 +191,7 @@ CI_WORKFLOW_JOB_MAP: Dict[str, _CiWorkflowJobRule] = {
         rust_callgrind=True,
     ),
     "prune-caches": _CiWorkflowJobRule(),
+    "trigger-release-tag": _CiWorkflowJobRule(),
     "trigger-automerge": _CiWorkflowJobRule(),
 }
 

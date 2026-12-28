@@ -1762,9 +1762,16 @@ class AutomergeWorkflowTests(unittest.TestCase):
         train_text = (REPO_ROOT / ".github/workflows/release-train.yml").read_text(encoding="utf-8")
         self.assertNotIn("\u2014", train_text)
         self.assertIn("permissions: {}", train_text)
+        train_on_block = train_text.split("on:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertIn("workflow_dispatch:", train_on_block)
         self.assertNotIn("schedule:", train_text)
         self.assertNotIn("cron:", train_text)
-        self.assertIn("workflow_dispatch:", train_text)
+        self.assertNotIn("push:", train_on_block)
+        self.assertNotIn("pull_request:", train_on_block)
+        release_tag_text = (REPO_ROOT / ".github/workflows/release-tag.yml").read_text(encoding="utf-8")
+        for workflow_text in (release_text, release_tag_text):
+            self.assertNotIn("schedule:", workflow_text)
+            self.assertNotIn("cron:", workflow_text)
         self.assertNotIn("workflow_run", train_text)
         self.assertNotIn("WORKFLOW_RUN_SHA", train_text)
         self.assertIn('RELEASE_BRANCH="chore/release-train"', train_text)
@@ -1870,7 +1877,7 @@ def _run_release_tag_with_stub_gh(
     *,
     main_sha: str = "a" * 40,
     tested_sha: str = "a" * 40,
-    event_name: str = "workflow_dispatch",
+    event_name: str = "workflow_run",
     cargo_version: str = "2.9.0",
     commits_outcomes: list[tuple[int, str]] | None = None,
     ci_runs_outcomes: list[tuple[int, str]] | None = None,
@@ -1944,7 +1951,8 @@ def _run_release_tag_with_stub_gh(
             "GH_TOKEN": "ghs_test_token",
             "REPO": "baros4294/bistre",
             "EVENT_NAME": event_name,
-            "INPUT_TESTED_SHA": "" if tested_sha == main_sha else tested_sha,
+            "WORKFLOW_RUN_SHA": tested_sha,
+            "INPUT_TESTED_SHA": "",
             "RELEASE_TAG_RETRY_DELAY_SECONDS": "0",
             "RELEASE_TAG_CI_POLL_DELAY_SECONDS": "0",
             "RELEASE_TAG_DISPATCH_DELAY_SECONDS": "0",
@@ -1960,20 +1968,6 @@ class ReleaseTagWorkflowTests(unittest.TestCase):
         self.assertIn("permissions: {}", workflow_text)
         self.assertNotIn("actions/checkout", workflow_text)
         self.assertNotIn("\u2014", workflow_text)
-        self.assertIn("workflow_dispatch:", workflow_text)
-        self.assertNotIn("workflow_run:", workflow_text)
-        self.assertNotIn("schedule:", workflow_text)
-        self.assertNotIn("WORKFLOW_RUN_SHA", workflow_text)
-
-        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        self.assertNotIn("trigger-release-tag:", ci_text)
-        self.assertNotIn("release-tag.yml", ci_text)
-
-        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-        self.assertIn('"v*.*.*"', release_text)
-        self.assertIn("workflow_dispatch:", release_text)
-        self.assertNotIn("schedule:", release_text)
-        self.assertNotIn("workflow_run:", release_text)
 
         script = _extract_automerge_run_script(workflow_text)
         io_timeout = 'Get "https://api.github.com/repos/baros4294/bistre/commits/main": dial tcp 20.29.134.17:443: i/o timeout'
@@ -3662,7 +3656,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         pruner_text = (SCRIPTS_DIR / "prune_caches.py").read_text(encoding="utf-8")
 
-        prune_section = ci_text.split("  prune-caches:", 1)[1].split("  trigger-automerge:", 1)[0]
+        prune_section = ci_text.split("  prune-caches:", 1)[1].split("  trigger-release-tag:", 1)[0]
         self.assertIn(".github/scripts", prune_section)
         self.assertIn(".github/workflows", prune_section)
         self.assertNotIn("flutter-desktop-v5-windows-2025", release_text)
