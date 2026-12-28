@@ -7,6 +7,8 @@ import '../../design/controls/bistre_action_row.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/layout/formatters.dart';
+import '../../design/motion/disclosure_reveal.dart';
+import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
 import '../../design/theme/bistre_theme.dart';
@@ -79,11 +81,11 @@ L10nKey? runModeKey(String mode) => switch (mode) {
   ),
 };
 
-/// Flat editorial row representing one agent run inside `RunsDockPanel`.
+/// Flat ledger row representing one agent run inside `RunsDockPanel`.
 ///
-/// Aligns every run's status mark, directional `2.5 px` semantic rubric rail, and
-/// LTR tabular telemetry on a crisp editorial axis while reserving the leading slot
-/// for [SlidingRubricSelectionRail].
+/// Aligns every run's status mark, directional `2.5 px` semantic rubric rail,
+/// LTR tabular telemetry, uniform trailing disclosure chevron, and expandable
+/// `DisclosureReveal` run details on one vertical axis.
 Widget buildStudioRunCard(
   BistreThemeData theme,
   BistreLocalizationController l10n,
@@ -93,43 +95,127 @@ Widget buildStudioRunCard(
   bool railGliding = false,
   VoidCallback? onCompare,
 }) {
-  final (statusKey, statusShape, statusColor) = runStatusPresentation(
-    theme,
-    run.status,
+  final row = StudioRunLedgerRow(
+    key: ValueKey<String>('studio_run_ledger_${run.id}'),
+    run: run,
+    controller: controller,
+    railGliding: railGliding,
+    onCompare: onCompare,
   );
-  final statusText = l10n.t(statusKey);
-  final thread = controller.threads
-      .where((t) => t.id == run.threadId)
-      .firstOrNull;
-  final runTitle = thread == null || thread.title.trim().isEmpty
-      ? l10n.t(L10nKey.shellThreadDefaultTitle)
-      : thread.title;
-  final modeKey = runModeKey(run.mode);
-  final elapsed = run.updatedAtMs > run.createdAtMs && run.createdAtMs > 0
-      ? formatStudioDurationMs(run.updatedAtMs - run.createdAtMs)
-      : '';
-  final costText = formatLocalizedUsd(l10n, run.costMicros);
-  final isActiveThread =
-      run.threadId.isNotEmpty && controller.activeThread?.id == run.threadId;
-  final showStaticSelection = isActiveThread && !railGliding;
-  final activeFill = theme.reducedEffects
-      ? theme.bgElevated
-      : BistreHsv.blendOver(
-          theme.accentWax.withValues(alpha: theme.isDark ? 0.14 : 0.08),
-          theme.bgSurface,
-        );
-  final rubricColor = showStaticSelection
-      ? theme.accentWax
-      : statusColor.withValues(alpha: theme.reducedEffects ? 0.90 : 0.68);
+  return itemKey == null ? row : KeyedSubtree(key: itemKey, child: row);
+}
 
-  Widget buildRowBody(
-    BuildContext context, {
+/// Stateful execution ledger row with expandable [DisclosureReveal] telemetry.
+class StudioRunLedgerRow extends StatefulWidget {
+  const StudioRunLedgerRow({
+    super.key,
+    required this.run,
+    required this.controller,
+    this.railGliding = false,
+    this.onCompare,
+  });
+
+  final EngineAgentRun run;
+  final FolioController controller;
+  final bool railGliding;
+  final VoidCallback? onCompare;
+
+  @override
+  State<StudioRunLedgerRow> createState() => _StudioRunLedgerRowState();
+}
+
+class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
+  bool _expanded = false;
+
+  Widget _buildDetails(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    String elapsed,
+    String costText,
+    String stepSummary,
+  ) {
+    final run = widget.run;
+    final updatedIso = formatStudioIsoTimestamp(context, l10n, run.updatedAtMs);
+    final errorKey = run.errorKey?.trim() ?? '';
+    final isFailure =
+        run.status == 'failed' || run.status == 'indeterminate_halt';
+    return DisclosureReveal(
+      open: _expanded,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+      child: KeyedSubtree(
+        key: ValueKey<String>('studio_run_details_${run.id}'),
+        child: BistreSpacing.only(s: 17, t: 6).pad(
+          bistreColumn([
+            const FolioDivider(),
+            if (updatedIso.isNotEmpty)
+              StudioTelemetryRow(
+                label: l10n.t(L10nKey.studioTabRuns),
+                value: updatedIso,
+              ),
+            if (elapsed.isNotEmpty)
+              StudioTelemetryRow(
+                label: l10n.t(L10nKey.chatUsageDurationLabel),
+                value: elapsed,
+              ),
+            StudioTelemetryRow(
+              label: l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
+              value: stepSummary,
+            ),
+            StudioTelemetryRow(
+              label: l10n.t(L10nKey.chatUsageCostLabel),
+              value: costText,
+            ),
+            if (errorKey.isNotEmpty)
+              InkText.caption(
+                errorKey,
+                color: isFailure ? theme.statusErr : theme.inkMuted,
+              ),
+            if (widget.onCompare != null)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: AdaptiveTapTarget(
+                  compact: true,
+                  child: EngravedButton(
+                    key: ValueKey<String>('studio_run_compare_${run.id}'),
+                    label: l10n.t(L10nKey.studioCompareRuns),
+                    compact: true,
+                    borderless: true,
+                    quiet: true,
+                    icon: BistreUiIcon.branchTree,
+                    onPressed: widget.onCompare,
+                  ),
+                ),
+              ),
+          ], spacing: 6),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRowBody(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController l10n, {
+    required String runTitle,
+    required String statusText,
+    required BistreStatusShape statusShape,
+    required Color statusColor,
+    required String elapsed,
+    required String costText,
+    required bool isActiveThread,
+    required bool showStaticSelection,
+    required Color activeFill,
+    required Color rubricColor,
     bool hovered = false,
     bool hasFocusWithin = false,
   }) {
+    final run = widget.run;
     final clockText = formatStudioClockTime(context, l10n, run.updatedAtMs);
-    final isDesktop = isStudioDesktopWidth(context);
-    final showActions = !isDesktop || hovered || hasFocusWithin;
+    final modeKey = runModeKey(run.mode);
+    final stepSummary = run.maxSteps > 0
+        ? '${run.stepIndex + 1} / ${run.maxSteps}'
+        : '${run.stepIndex + 1}';
     final stepLabel = l10n.joinMeta(<String>[
       if (modeKey != null) l10n.t(modeKey),
       l10n.t(L10nKey.studioRunStep, {'step': run.stepIndex + 1}),
@@ -145,7 +231,7 @@ Widget buildStudioRunCard(
       child: StudioRubricRow(
         rubricKey: ValueKey<String>('studio_run_rubric_${run.id}'),
         rubricColor: rubricColor,
-        rubricVisible: !railGliding || !isActiveThread,
+        rubricVisible: !widget.railGliding || !isActiveThread,
         rubricInset: 3.0,
         padding: const EdgeInsetsDirectional.fromSTEB(10, 1, 2, 1),
         child: bistreColumn(
@@ -170,7 +256,7 @@ Widget buildStudioRunCard(
                   ),
                 ).exp,
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 100),
+                  constraints: const BoxConstraints(maxWidth: 96),
                   child: InkText.caption(
                     statusText,
                     color: statusColor,
@@ -178,70 +264,71 @@ Widget buildStudioRunCard(
                     singleLine: true,
                   ),
                 ),
+                AdaptiveTapTarget(
+                  compact: true,
+                  child: BistreInteractive(
+                    key: ValueKey<String>('studio_run_expand_${run.id}'),
+                    expanded: _expanded,
+                    semanticsLabel: '$runTitle, $statusText',
+                    onTap: () => setState(() => _expanded = !_expanded),
+                    builder: (_, hov, _) => SizedBox.square(
+                      dimension: 24,
+                      child: VSyncDisclosureChevron(
+                        open: _expanded,
+                        vertical: true,
+                        size: 12,
+                        color: hov ? theme.inkPrimary : theme.inkMuted,
+                        reduceMotionOverride:
+                            widget.controller.reduceMotionOverride,
+                      ).centered,
+                    ),
+                  ),
+                ),
               ],
-              spacing: 8,
+              spacing: 6,
               max: true,
             ),
             BistreSpacing.only(s: 17).pad(
-              bistreRow(
+              bistreWrap(
                 [
-                  bistreWrap(
-                    [
-                      InkText.caption(
-                        stepLabel,
-                        color: theme.inkMuted,
-                        tabularFigures: true,
-                        singleLine: true,
-                      ),
-                      if (elapsed.isNotEmpty)
-                        StudioLtrMetricText(
-                          elapsed,
-                          color: theme.inkSecondary,
-                          textAlign: TextAlign.end,
-                        ),
-                      StudioLtrMetricText(
-                        costText,
-                        color: theme.inkMuted,
-                        textAlign: TextAlign.end,
-                      ),
-                      if (clockText.isNotEmpty)
-                        StudioLtrMetricText(
-                          clockText,
-                          color: theme.inkMuted,
-                          textAlign: TextAlign.end,
-                        ),
-                    ],
-                    spacing: 8,
-                    runSpacing: 2,
-                    center: true,
-                  ).exp,
-                  if (onCompare != null)
-                    RestAccessibleActions(
-                      visible: showActions,
-                      collapseWhenHidden: false,
-                      reduceMotionOverride: controller.reduceMotionOverride,
-                      child: BistreIconButton(
-                        key: ValueKey<String>('studio_run_compare_${run.id}'),
-                        icon: BistreUiIcon.branchTree,
-                        size: 12,
-                        dimension: isDesktop ? 24 : 32,
-                        semanticsLabel: l10n.t(L10nKey.studioCompareRuns),
-                        tooltip: l10n.t(L10nKey.studioCompareRuns),
-                        onPressed: onCompare,
-                      ),
+                  InkText.caption(
+                    stepLabel,
+                    color: theme.inkMuted,
+                    tabularFigures: true,
+                    singleLine: true,
+                  ),
+                  if (elapsed.isNotEmpty)
+                    StudioLtrMetricText(
+                      elapsed,
+                      color: theme.inkSecondary,
+                      textAlign: TextAlign.end,
+                    ),
+                  StudioLtrMetricText(
+                    costText,
+                    color: theme.inkMuted,
+                    textAlign: TextAlign.end,
+                  ),
+                  if (clockText.isNotEmpty)
+                    StudioLtrMetricText(
+                      clockText,
+                      key: ValueKey<String>('studio_run_clock_${run.id}'),
+                      color: theme.inkMuted,
+                      textAlign: TextAlign.end,
                     ),
                 ],
-                spacing: 6,
-                max: true,
+                spacing: 8,
+                runSpacing: 2,
+                center: true,
               ),
             ),
             if (run.status == 'running')
               BistreSpacing.only(s: 17, t: 3).pad(
                 StudioLiveHairlineRule(
                   color: theme.accentBrass,
-                  reduceMotionOverride: controller.reduceMotionOverride,
+                  reduceMotionOverride: widget.controller.reduceMotionOverride,
                 ),
               ),
+            _buildDetails(context, theme, l10n, elapsed, costText, stepSummary),
           ],
           spacing: 3,
           start: true,
@@ -250,32 +337,82 @@ Widget buildStudioRunCard(
     );
   }
 
-  final interactiveRow = run.threadId.isEmpty
-      ? Builder(builder: buildRowBody)
-      : BistreActionRow(
-          selected: isActiveThread,
-          builder: (ctx, hovered, hasFocusWithin) => BistreInteractive(
-            key: ValueKey<String>('studio_run_card_${run.id}'),
-            semanticsLabel: '$runTitle, $statusText',
-            selected: isActiveThread,
-            onTap: () => unawaited(controller.selectThread(run.threadId)),
-            builder: (innerCtx, innerHover, _) => buildRowBody(
-              innerCtx,
-              hovered: hovered || innerHover,
-              hasFocusWithin: hasFocusWithin,
-            ),
-          ),
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final run = widget.run;
+    final ctrl = widget.controller;
+    final (statusKey, statusShape, statusColor) = runStatusPresentation(
+      theme,
+      run.status,
+    );
+    final statusText = l10n.t(statusKey);
+    final thread = ctrl.threads.where((t) => t.id == run.threadId).firstOrNull;
+    final runTitle = thread == null || thread.title.trim().isEmpty
+        ? l10n.t(L10nKey.shellThreadDefaultTitle)
+        : thread.title;
+    final elapsed = run.updatedAtMs > run.createdAtMs && run.createdAtMs > 0
+        ? formatStudioDurationMs(run.updatedAtMs - run.createdAtMs)
+        : '';
+    final costText = formatLocalizedUsd(l10n, run.costMicros);
+    final isActiveThread =
+        run.threadId.isNotEmpty && ctrl.activeThread?.id == run.threadId;
+    final showStaticSelection = isActiveThread && !widget.railGliding;
+    final activeFill = theme.reducedEffects
+        ? theme.bgElevated
+        : BistreHsv.blendOver(
+            theme.accentWax.withValues(alpha: theme.isDark ? 0.14 : 0.08),
+            theme.bgSurface,
+          );
+    final rubricColor = theme.reducedEffects
+        ? theme.borderControl
+        : (showStaticSelection
+              ? theme.accentWax
+              : statusColor.withValues(alpha: 0.72));
+
+    Widget row(BuildContext ctx, {bool hov = false, bool foc = false}) =>
+        _buildRowBody(
+          ctx,
+          theme,
+          l10n,
+          runTitle: runTitle,
+          statusText: statusText,
+          statusShape: statusShape,
+          statusColor: statusColor,
+          elapsed: elapsed,
+          costText: costText,
+          isActiveThread: isActiveThread,
+          showStaticSelection: showStaticSelection,
+          activeFill: activeFill,
+          rubricColor: rubricColor,
+          hovered: hov,
+          hasFocusWithin: foc,
         );
 
-  final keyedRow = itemKey == null
-      ? interactiveRow
-      : KeyedSubtree(key: itemKey, child: interactiveRow);
+    final interactiveRow = run.threadId.isEmpty
+        ? Builder(builder: row)
+        : BistreActionRow(
+            selected: isActiveThread,
+            builder: (ctx, hovered, hasFocusWithin) => BistreInteractive(
+              key: ValueKey<String>('studio_run_card_${run.id}'),
+              semanticsLabel: '$runTitle, $statusText',
+              selected: isActiveThread,
+              onTap: () => unawaited(ctrl.selectThread(run.threadId)),
+              builder: (innerCtx, innerHover, _) => row(
+                innerCtx,
+                hov: hovered || innerHover,
+                foc: hasFocusWithin,
+              ),
+            ),
+          );
 
-  if (run.status != 'indeterminate_halt') return keyedRow;
-  return bistreColumn([
-    keyedRow,
-    _buildIndeterminateHaltStrip(theme, l10n, run, controller),
-  ], max: true);
+    if (run.status != 'indeterminate_halt') return interactiveRow;
+    return bistreColumn([
+      interactiveRow,
+      _buildIndeterminateHaltStrip(theme, l10n, run, ctrl),
+    ], max: true);
+  }
 }
 
 Widget _buildIndeterminateHaltStrip(

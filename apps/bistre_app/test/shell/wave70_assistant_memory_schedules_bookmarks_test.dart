@@ -253,7 +253,13 @@ void main() {
         expect(nextRunDir.textDirection, TextDirection.ltr);
         expect(find.text('\u00B7'), findsWidgets);
 
-        expect(find.byType(VSyncDisclosureChevron), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('schedule_expand_cron_0')),
+            matching: find.byType(VSyncDisclosureChevron),
+          ),
+          findsOneWidget,
+        );
         await t.tap(
           find.byKey(const ValueKey<String>('schedule_expand_cron_0')),
         );

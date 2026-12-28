@@ -200,6 +200,9 @@ mixin FrbHarnessRpcMixin {
 
   Future<void> deleteCronJob(String id) => frbRpcJson('delete_cron_job', [id]);
 
+  Future<String> startScheduledRun(EngineCronJob j) =>
+      frbRpcStr('start_scheduled_run', [j.toWireMap()]);
+
   Future<List<EngineBackgroundTask>> listBackgroundTasks({
     String? threadId,
     int limit = 50,

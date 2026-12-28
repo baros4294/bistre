@@ -7,10 +7,12 @@ import '../../design/layout/fuzzy_search.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
 import '../shell/controller/folio_controller.dart';
+import 'assistant_detail_pane.dart';
 import 'folio_sidebar_rows.dart';
 import 'folio_sidebar_sections.dart';
 
@@ -18,7 +20,8 @@ import 'folio_sidebar_sections.dart';
 ///
 /// Features built-in diacritic-tolerant fuzzy search, tabular item counts,
 /// `1 px` hairline row rules, `2.5 px` start-edge `accentBrass` active rail,
-/// quiet borderless actions at rest, and virtualized `ListView.separated`.
+/// quiet borderless actions at rest, virtualized `ListView.separated`, and a
+/// responsive wide-desktop master-detail pane (`>= 820 dp`).
 class AssistantDirectoryPane extends StatefulWidget {
   const AssistantDirectoryPane({
     super.key,
@@ -40,10 +43,13 @@ class AssistantDirectoryPane extends StatefulWidget {
 }
 
 class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
+  static const double _kMasterDetailBreakpoint = 820.0;
+
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   bool _searchFocused = false;
   String _query = '';
+  String? _inspectedId;
   List<EngineAssistant> _indexedSource = const <EngineAssistant>[];
   FuzzySearchIndex<EngineAssistant> _index = FuzzySearchIndex<EngineAssistant>(
     const <EngineAssistant>[],
@@ -183,6 +189,104 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
     );
   }
 
+  EngineAssistant? _resolveInspected(
+    List<EngineAssistant> filtered,
+    String activeId,
+  ) {
+    if (filtered.isEmpty) return null;
+    if (_inspectedId != null) {
+      for (final a in filtered) {
+        if (a.id == _inspectedId) return a;
+      }
+    }
+    for (final a in filtered) {
+      if (a.id == activeId) return a;
+    }
+    return filtered.first;
+  }
+
+  Widget _buildRosterPane(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    List<EngineAssistant> all,
+    List<EngineAssistant> filtered, {
+    required bool canDelete,
+    required bool wideSplit,
+    required String? inspectedId,
+  }) => bistreColumn([
+    _buildHeader(theme, l10n, filtered.length, all.length),
+    _buildSearchBar(theme, l10n),
+    BistreSpacing.xy(12, 0).pad(const FolioDivider()),
+    if (filtered.isEmpty)
+      FolioEmptyState(
+        key: const Key('sidebar_assistant_empty_state'),
+        icon: _query.trim().isNotEmpty
+            ? BistreUiIcon.search
+            : BistreUiIcon.assistant,
+        title: _query.trim().isNotEmpty
+            ? l10n.t(L10nKey.commonNoMatches)
+            : l10n.t(L10nKey.settingsAssistantsCreateAction),
+        actionLabel: _query.trim().isNotEmpty
+            ? l10n.t(L10nKey.settingsClearSearch)
+            : l10n.t(L10nKey.settingsAssistantsCreateAction),
+        actionKey: ValueKey<String>(
+          _query.trim().isNotEmpty
+              ? 'sidebar_assistant_clear_search'
+              : 'sidebar_assistant_empty_create',
+        ),
+        onAction: _query.trim().isNotEmpty
+            ? _clearSearch
+            : widget.onCreateAssistant,
+        announce: true,
+        padding: BistreSpacing.sym(12, 20),
+      )
+    else
+      RepaintBoundary(
+        child: FolioSwitchTransition(
+          transitionKey: _query.trim().isEmpty ? 'all' : 'filtered',
+          beginOffset: const Offset(0, 0.015),
+          beginOpacity: 0.35,
+          duration: BistreMotion.micro,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          child: ListView.separated(
+            key: const Key('sidebar_assistant_list'),
+            padding: kSidebarListPadding,
+            scrollCacheExtent: const ScrollCacheExtent.pixels(160),
+            addAutomaticKeepAlives: false,
+            itemCount: filtered.length,
+            separatorBuilder: (_, _) =>
+                BistreSpacing.xy(10, 0).pad(const FolioDivider()),
+            itemBuilder: (_, index) {
+              final assistant = filtered[index];
+              final hasOverrides = ctrl.assistantCatalogController
+                  .assistantToolsFor(assistant.id)
+                  .hasCustomOverrides;
+              final isSelected = wideSplit
+                  ? inspectedId == assistant.id
+                  : ctrl.activeAssistantId == assistant.id;
+              return AssistantListTile(
+                key: ValueKey<String>('assistant_tile_${assistant.id}'),
+                assistant: assistant,
+                isSelected: isSelected,
+                hasToolOverrides: hasOverrides,
+                canDelete: canDelete,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                onTap: () {
+                  if (wideSplit) setState(() => _inspectedId = assistant.id);
+                  widget.onSelectAssistant(assistant);
+                },
+                onEdit: () => widget.onEditAssistant(assistant),
+                onDelete: canDelete
+                    ? () => widget.onDeleteAssistant(assistant)
+                    : null,
+              );
+            },
+          ),
+        ),
+      ).exp,
+  ], max: true);
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -193,72 +297,65 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
     final filtered = _query.trim().isEmpty ? all : _index.search(_query);
     final canDelete = all.length > 1;
 
-    return bistreColumn([
-      _buildHeader(theme, l10n, filtered.length, all.length),
-      _buildSearchBar(theme, l10n),
-      BistreSpacing.xy(12, 0).pad(const FolioDivider()),
-      if (filtered.isEmpty)
-        FolioEmptyState(
-          key: const Key('sidebar_assistant_empty_state'),
-          icon: _query.trim().isNotEmpty
-              ? BistreUiIcon.search
-              : BistreUiIcon.assistant,
-          title: _query.trim().isNotEmpty
-              ? l10n.t(L10nKey.commonNoMatches)
-              : l10n.t(L10nKey.settingsAssistantsCreateAction),
-          actionLabel: _query.trim().isNotEmpty
-              ? l10n.t(L10nKey.settingsClearSearch)
-              : l10n.t(L10nKey.settingsAssistantsCreateAction),
-          actionKey: ValueKey<String>(
-            _query.trim().isNotEmpty
-                ? 'sidebar_assistant_clear_search'
-                : 'sidebar_assistant_empty_create',
-          ),
-          onAction: _query.trim().isNotEmpty
-              ? _clearSearch
-              : widget.onCreateAssistant,
-          announce: true,
-          padding: BistreSpacing.sym(12, 20),
-        )
-      else
-        RepaintBoundary(
-          child: FolioSwitchTransition(
-            transitionKey: _query.trim().isEmpty ? 'all' : 'filtered',
-            beginOffset: const Offset(0, 0.015),
-            beginOpacity: 0.35,
-            duration: BistreMotion.micro,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-            child: ListView.separated(
-              key: const Key('sidebar_assistant_list'),
-              padding: kSidebarListPadding,
-              scrollCacheExtent: const ScrollCacheExtent.pixels(160),
-              addAutomaticKeepAlives: false,
-              itemCount: filtered.length,
-              separatorBuilder: (_, _) =>
-                  BistreSpacing.xy(10, 0).pad(const FolioDivider()),
-              itemBuilder: (_, index) {
-                final assistant = filtered[index];
-                final hasOverrides = ctrl.assistantCatalogController
-                    .assistantToolsFor(assistant.id)
-                    .hasCustomOverrides;
-                return AssistantListTile(
-                  key: ValueKey<String>('assistant_tile_${assistant.id}'),
-                  assistant: assistant,
-                  isSelected: ctrl.activeAssistantId == assistant.id,
-                  hasToolOverrides: hasOverrides,
-                  canDelete: canDelete,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final effectiveW = constraints.maxWidth / textScaleOf(context);
+        final wideSplit =
+            effectiveW >= _kMasterDetailBreakpoint &&
+            !isPhoneWidth(context) &&
+            filtered.isNotEmpty;
+        final inspected = wideSplit
+            ? _resolveInspected(filtered, ctrl.activeAssistantId)
+            : null;
+        final roster = _buildRosterPane(
+          theme,
+          l10n,
+          ctrl,
+          all,
+          filtered,
+          canDelete: canDelete,
+          wideSplit: wideSplit,
+          inspectedId: inspected?.id,
+        );
+        if (!wideSplit || inspected == null) return roster;
+        final dividerColor = theme.reducedEffects
+            ? theme.borderControl
+            : theme.borderHairline;
+        return Row(
+          key: const Key('assistant_studio_master_detail'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(flex: 5, child: roster),
+            Expanded(
+              flex: 7,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: BorderDirectional(
+                    start: BorderSide(color: dividerColor),
+                  ),
+                ),
+                child: FolioSwitchTransition(
+                  transitionKey: inspected.id,
+                  beginOffset: const Offset(0, 0.015),
+                  beginOpacity: 0.25,
+                  duration: BistreMotion.micro,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onTap: () => widget.onSelectAssistant(assistant),
-                  onEdit: () => widget.onEditAssistant(assistant),
-                  onDelete: canDelete
-                      ? () => widget.onDeleteAssistant(assistant)
-                      : null,
-                );
-              },
+                  child: AssistantDetailPane(
+                    controller: ctrl,
+                    assistant: inspected,
+                    canDelete: canDelete,
+                    onEdit: () => widget.onEditAssistant(inspected),
+                    onDelete: canDelete
+                        ? () => widget.onDeleteAssistant(inspected)
+                        : null,
+                  ),
+                ),
+              ),
             ),
-          ),
-        ).exp,
-    ], max: true);
+          ],
+        );
+      },
+    );
   }
 }
 
