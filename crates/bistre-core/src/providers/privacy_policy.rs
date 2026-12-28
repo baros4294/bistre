@@ -7,6 +7,7 @@ use bistre_protocol::{BistreResult, ProviderDialect};
 use bistre_storage::StorageHandle;
 use serde_json::{Map, Value};
 
+use crate::agent_tools::WireTool;
 use crate::http_types::{HeaderMap, Method};
 use crate::replay_policy::ReplayContext;
 
@@ -127,7 +128,7 @@ impl WireRequest {
 #[derive(Debug, Clone)]
 pub(crate) struct StreamRequestOptions<'a> {
     pub replay_ctx: Option<&'a ReplayContext>,
-    pub tools_wire: Option<&'a [Value]>,
+    pub tools_wire: Option<&'a [WireTool]>,
     pub previous_server_id: Option<&'a str>,
     /// Where the items after the chained reply begin in `history` (only they are sent
     /// when chaining); ignored without `previous_server_id`.

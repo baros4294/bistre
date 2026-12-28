@@ -72,7 +72,7 @@ pub(in crate::engine) async fn stream_durable_step(
         model: target.1.to_owned(),
         system_prompt: step.effective_system_prompt.clone(),
         history: step.history.clone(),
-        tools_wire: step.tools_wire.clone(),
+        tools_wire: crate::agent_tools::WireTool::to_values(&step.tools_wire),
         reasoning_effort: step.step_gen_params.reasoning_effort.clone(),
         continuation_tier: None,
         continuation_token: None,

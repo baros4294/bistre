@@ -3,35 +3,22 @@
 use std::collections::HashSet;
 
 use bistre_protocol::{BistreResult, ProviderDialect};
-use serde_json::Value;
 
+use crate::agent_tools::WireTool;
 use crate::finish::FinishKind;
 use crate::wire_stream::StreamState;
 
 /// Extracts declared tool names from dialect-formatted `tools_wire` definitions.
 #[must_use]
-pub(crate) fn extract_allowed_tool_names(tools_wire: Option<&[Value]>) -> Option<HashSet<String>> {
+pub(crate) fn extract_allowed_tool_names(
+    tools_wire: Option<&[WireTool]>,
+) -> Option<HashSet<String>> {
     let tools = tools_wire?;
-    let mut names = HashSet::new();
-    for t in tools {
-        if let Some(n) = t
-            .get("name")
-            .or_else(|| t.pointer("/function/name"))
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
-            names.insert(n.to_owned());
-        }
-        if let Some(decls) = t.get("functionDeclarations").and_then(Value::as_array) {
-            for d in decls {
-                if let Some(n) = d
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                {
-                    names.insert(n.to_owned());
-                }
-            }
+    let mut names = HashSet::with_capacity(tools.len());
+    for tool in tools {
+        let name = tool.name();
+        if !name.is_empty() {
+            names.insert(name.to_owned());
         }
     }
     (!names.is_empty()).then_some(names)

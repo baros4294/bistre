@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use bistre_protocol::replay::{
     ExchangeTerminal, ProviderExchangeQuery, RecordedToolOutcome, RecordedWireFrame, ReplayBundle,
     ReplayCursor, ReplayedProviderTurn, RequestFingerprint, ToolExecutionQuery,
-    digest_canonical_json, fingerprint_request,
+    digest_canonical_json, digest_canonical_json_slice, fingerprint_request,
 };
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, NodeRecord, ProviderDialect, ReasoningEffort,
@@ -17,7 +17,6 @@ use bistre_protocol::{
 use serde_json::Value;
 
 use crate::BoxFuture;
-use crate::engine::run_machine::wire_tap::hash_tools_wire;
 use crate::engine::run_machine::{ProviderStreamRequest, ProviderStreamTransport};
 use crate::providers::idle_timeout::StreamIdleTracker;
 use crate::replay_policy::StoredToolCall;
@@ -280,10 +279,8 @@ impl ProviderStreamTransport for WireReplayDriver {
         on_thinking: &'a mut (dyn FnMut(&str) + Send),
     ) -> BoxFuture<'a, BistreResult<StreamOutcome>> {
         Box::pin(async move {
-            let tools_opt =
-                (!request.tools_wire.is_empty()).then_some(request.tools_wire.as_slice());
-            let tools_hash = hash_tools_wire(tools_opt);
-            let allowed_tool_names = crate::long_decode::extract_allowed_tool_names(tools_opt);
+            let tools_hash = digest_canonical_json_slice(&request.tools_wire);
+            let allowed_tool_names = extract_replay_allowed_tool_names(&request.tools_wire);
             let query = ProviderExchangeQuery {
                 dialect: request.dialect,
                 model: request.model.clone(),
@@ -316,6 +313,21 @@ impl ProviderStreamTransport for WireReplayDriver {
             result
         })
     }
+}
+
+fn extract_replay_allowed_tool_names(tools: &[Value]) -> Option<HashSet<String>> {
+    let mut names = HashSet::new();
+    for entry in tools {
+        if let Some(name) = entry
+            .get("name")
+            .or_else(|| entry.pointer("/function/name"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            names.insert(name.to_owned());
+        }
+    }
+    (!names.is_empty()).then_some(names)
 }
 
 fn trust_policy_from_recorded(

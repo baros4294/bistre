@@ -3,7 +3,6 @@
 use bistre_protocol::{BistreResult, NodeRecord, NodeRole, ThreadMode, TrustPreset};
 use bistre_storage::StorageHandle;
 use serde::Serialize;
-use serde_json::Value;
 
 use super::{
     GOAL_CHECK_MARK, GOAL_COMPLETE, GOAL_REMINDER_MARK, MAX_CONFIGURABLE_GOAL_CHECKS,
@@ -41,7 +40,7 @@ pub fn is_human_user_turn(node: &NodeRecord) -> bool {
 /// Returns `true` only when `"goal_complete"` is actually present in the resolved outbound wire
 /// tool array (`OpenAI` Responses, Anthropic, Gemini, or `CustomOpenAi`).
 #[must_use]
-pub fn tools_wire_has_goal_complete(tools_wire: &[Value]) -> bool {
+pub fn tools_wire_has_goal_complete(tools_wire: &[crate::agent_tools::WireTool]) -> bool {
     crate::turn_context::tools_wire_has_tool(tools_wire, GOAL_COMPLETE)
 }
 
@@ -70,7 +69,7 @@ pub fn active_goal_reminder(
     thread_id: &str,
     mode: ThreadMode,
     trust_preset: TrustPreset,
-    tools_wire: &[Value],
+    tools_wire: &[crate::agent_tools::WireTool],
 ) -> Option<String> {
     if mode != ThreadMode::Act
         || trust_preset == TrustPreset::Off
@@ -94,7 +93,7 @@ pub(crate) fn append_prompt(
     thread_id: &str,
     mode: ThreadMode,
     trust_preset: TrustPreset,
-    tools_wire: &[Value],
+    tools_wire: &[crate::agent_tools::WireTool],
     target: &mut String,
 ) -> bool {
     let Some(body) = active_goal_reminder(storage, thread_id, mode, trust_preset, tools_wire)
@@ -116,7 +115,7 @@ pub fn inject_goal_reminder(
     thread_id: &str,
     mode: ThreadMode,
     trust_preset: TrustPreset,
-    tools_wire: &[Value],
+    tools_wire: &[crate::agent_tools::WireTool],
     history: &mut Vec<NodeRecord>,
 ) -> bool {
     let Some(body) = active_goal_reminder(storage, thread_id, mode, trust_preset, tools_wire)

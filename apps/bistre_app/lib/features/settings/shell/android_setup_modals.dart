@@ -56,7 +56,7 @@ Widget _androidPhoneUseSetupModal(
   FolioController controller,
   VoidCallback onClose,
 ) => ListenableBuilder(
-  listenable: controller,
+  listenable: Listenable.merge([controller.session, controller.prefs]),
   builder: (context, _) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
@@ -134,7 +134,10 @@ class _AndroidTermuxSetupModalState extends State<_AndroidTermuxSetupModal> {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
     return ListenableBuilder(
-      listenable: widget.controller,
+      listenable: Listenable.merge([
+        widget.controller.session,
+        widget.controller.prefs,
+      ]),
       builder: (context, _) {
         final st = widget.controller.hostHandoffController.androidTermuxStatus;
         final badgeKey = !st.installed

@@ -146,7 +146,11 @@ List<Widget> _buildNavigationOverlays(
       reduceMotionOverride: ctrl.reduceMotionOverride,
       alignment: AlignmentDirectional.centerEnd,
       child: ListenableBuilder(
-        listenable: ctrl,
+        listenable: Listenable.merge([
+          ctrl.session,
+          ctrl.threadStore,
+          ctrl.prefs,
+        ]),
         builder: (_, _) => RunsDockPanel(controller: ctrl),
       ),
     ),

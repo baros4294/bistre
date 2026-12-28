@@ -49,7 +49,7 @@ struct SubagentStepEnv<'a, 's> {
     sub_helper: &'a HelperContext<'a, 's>,
     sub_cancel: &'a Arc<AtomicStopSignal>,
     prov_adv: &'a ProviderAdvancedPrefs,
-    tools_wire: &'a [Value],
+    tools_wire: &'a [crate::agent_tools::WireTool],
     allowed: &'a [String],
     system_prompt: &'a str,
     thread_id: &'a str,

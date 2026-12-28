@@ -147,7 +147,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
   Widget build(BuildContext context) {
     final ctrl = widget.controller;
     return ListenableBuilder(
-      listenable: ctrl,
+      listenable: ctrl.stores.modelPicker,
       builder: (context, _) => _buildBody(context, ctrl),
     );
   }
@@ -339,61 +339,57 @@ class BudgetTodaySpendCard extends StatelessWidget {
     final ruleColor = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
-    return RepaintBoundary(
-      child: bistreColumn([
-        const FolioDivider(),
-        SettingsRubricRow(
-          rubricKey: const Key('budget_spend_rubric'),
-          rubricColor: rubricColor,
-          padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 0, 14),
-          rubricInset: 10,
-          child: bistreColumn([
-            bistreWrap(
-              [
-                bistreRow([
-                  BistreIcon(BistreUiIcon.shield, size: 15, color: rubricColor),
-                  SettingsPageHeader(
-                    title: l10n.t(L10nKey.settingsBudgetTodaySpend),
-                    role: InkTextRole.titleMedium,
+    return bistreColumn([
+      const FolioDivider(),
+      SettingsRubricRow(
+        rubricKey: const Key('budget_spend_rubric'),
+        rubricColor: rubricColor,
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 0, 14),
+        rubricInset: 10,
+        child: bistreColumn([
+          bistreWrap(
+            [
+              bistreRow([
+                BistreIcon(BistreUiIcon.shield, size: 15, color: rubricColor),
+                SettingsPageHeader(
+                  title: l10n.t(L10nKey.settingsBudgetTodaySpend),
+                  role: InkTextRole.titleMedium,
+                  fontWeight: FontWeight.w600,
+                ).flexible,
+              ], spacing: 8),
+              bistreRow([
+                SettingsStatusIndicator(
+                  label: spendBadgeLabel,
+                  tone: statusTone,
+                  tabularFigures: true,
+                ),
+                if (percentLabel case final pct?)
+                  SettingsLtrMetricText(
+                    pct,
+                    key: const Key('budget_spend_percent'),
+                    color: critical || approaching ? barColor : theme.inkMuted,
                     fontWeight: FontWeight.w600,
-                  ).flexible,
-                ], spacing: 8),
-                bistreRow([
-                  SettingsStatusIndicator(
-                    label: spendBadgeLabel,
-                    tone: statusTone,
-                    tabularFigures: true,
                   ),
-                  if (percentLabel case final pct?)
-                    SettingsLtrMetricText(
-                      pct,
-                      key: const Key('budget_spend_percent'),
-                      color: critical || approaching
-                          ? barColor
-                          : theme.inkMuted,
-                      fontWeight: FontWeight.w600,
-                    ),
-                ], spacing: 10),
-              ],
-              spacing: 10,
-              runSpacing: 6,
-              alignment: WrapAlignment.spaceBetween,
-              center: true,
+              ], spacing: 10),
+            ],
+            spacing: 10,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            center: true,
+          ),
+          if (!isUnlimited)
+            _CalibratedSpendBar(
+              key: const ValueKey<String>('budget_calibrated_progress_bar'),
+              ratio: ratio,
+              barColor: barColor,
+              ruleColor: ruleColor,
+              reduceMotionOverride:
+                  reduceMotionOverride || theme.reducedEffects,
             ),
-            if (!isUnlimited)
-              _CalibratedSpendBar(
-                key: const ValueKey<String>('budget_calibrated_progress_bar'),
-                ratio: ratio,
-                barColor: barColor,
-                ruleColor: ruleColor,
-                reduceMotionOverride:
-                    reduceMotionOverride || theme.reducedEffects,
-              ),
-          ], spacing: 10),
-        ),
-        const FolioDivider(),
-      ]),
-    );
+        ], spacing: 10),
+      ),
+      const FolioDivider(),
+    ]);
   }
 }
 

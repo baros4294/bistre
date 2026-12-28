@@ -74,8 +74,7 @@ Widget buildArtifactHeaderStrip(
         BistreIcon.accent(icon, size: 13),
         const SizedBox(width: 7),
         label.exp,
-        if (actions.isNotEmpty)
-          RepaintBoundary(child: bistreRow(actions, spacing: 2)),
+        if (actions.isNotEmpty) bistreRow(actions, spacing: 2),
       ], max: true),
     ),
   );

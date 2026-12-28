@@ -219,7 +219,11 @@ impl DurableRun<'_> {
         base_catalog: ActiveToolCatalog,
         loaded: &mut LoadedStep,
         ctx_window: Option<u64>,
-    ) -> (ActiveToolCatalog, Vec<serde_json::Value>, (u64, u64)) {
+    ) -> (
+        ActiveToolCatalog,
+        Vec<crate::agent_tools::WireTool>,
+        (u64, u64),
+    ) {
         let (tool_catalog, (mut branch_tokens, schema_tokens), tool_notices) = self
             .build_tool_catalog(
                 base_catalog,
@@ -259,7 +263,7 @@ impl DurableRun<'_> {
         &self,
         loaded: &mut LoadedStep,
         trust_preset: TrustPreset,
-        tools_wire: &[serde_json::Value],
+        tools_wire: &[crate::agent_tools::WireTool],
         branch_tokens: &mut u64,
     ) {
         let len_before = loaded.history.len();

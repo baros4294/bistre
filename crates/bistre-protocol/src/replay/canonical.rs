@@ -81,6 +81,12 @@ pub fn digest_canonical_json(value: &Value) -> String {
     blake3_hex(REPLAY_ARGS_DOMAIN_TAG, canonical.as_bytes())
 }
 
+/// Computes a 64-character lowercase hex BLAKE3 digest of already-canonicalized JSON bytes.
+#[must_use]
+pub fn digest_canonical_json_bytes(canonical_bytes: &[u8]) -> String {
+    blake3_hex(REPLAY_ARGS_DOMAIN_TAG, canonical_bytes)
+}
+
 /// Computes a 64-character lowercase hex BLAKE3 digest of a JSON value slice serialized as a
 /// canonical JSON array, matching `digest_canonical_json(&Value::Array(items.to_vec()))`
 /// without cloning the slice.
@@ -88,7 +94,7 @@ pub fn digest_canonical_json(value: &Value) -> String {
 pub fn digest_canonical_json_slice(items: &[Value]) -> String {
     let mut canonical = String::with_capacity(128);
     write_canonical_json_slice(items, &mut canonical);
-    blake3_hex(REPLAY_ARGS_DOMAIN_TAG, canonical.as_bytes())
+    digest_canonical_json_bytes(canonical.as_bytes())
 }
 
 fn blake3_hex(tag: &[u8], payload: &[u8]) -> String {

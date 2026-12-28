@@ -650,88 +650,86 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     required bool hasErr,
     required bool reduce,
     required Color border,
-  }) => RepaintBoundary(
-    child: bistrePanel(
-      theme.bgElevated,
-      key: const Key('quick_setup_card_surface'),
-      radius: BistreRadius.sheet,
-      border: border,
-      child: ClipRRect(
-        borderRadius: BistreRadius.sheet,
-        child: IntrinsicHeight(
-          child: Row(
-            key: const Key('onboarding_split_layout'),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                flex: 40,
-                child: FolioFadeSlide(
-                  beginOffset: const Offset(-0.02, 0),
-                  fade: true,
-                  duration: BistreMotion.arriving,
-                  reduceMotionOverride: reduce,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: theme.bgSurface,
-                      border: BorderDirectional(
-                        end: BorderSide(color: border, width: 1),
-                      ),
+  }) => bistrePanel(
+    theme.bgElevated,
+    key: const Key('quick_setup_card_surface'),
+    radius: BistreRadius.sheet,
+    border: border,
+    child: ClipRRect(
+      borderRadius: BistreRadius.sheet,
+      child: IntrinsicHeight(
+        child: Row(
+          key: const Key('onboarding_split_layout'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              flex: 40,
+              child: FolioFadeSlide(
+                beginOffset: const Offset(-0.02, 0),
+                fade: true,
+                duration: BistreMotion.arriving,
+                reduceMotionOverride: reduce,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: theme.bgSurface,
+                    border: BorderDirectional(
+                      end: BorderSide(color: border, width: 1),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        BistreSpacing.steb(24, 24, 24, 18).pad(
-                          bistreColumn([
-                            _buildBrandHeader(theme, l10n, compact: false),
-                            const SizedBox(height: 18),
-                            OnboardingProgressRail(
-                              hasCredentials: hasCreds,
-                              verifying: _saving,
-                              hasError: hasErr,
-                              reduceMotionOverride: reduce,
-                            ),
-                          ]),
-                        ),
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            border: Border(
-                              top: BorderSide(color: border, width: 1),
-                            ),
-                          ),
-                          child: OnboardingProviderRoster(
-                            starters: starters,
-                            selectedId: selected?.id ?? _kCustomId,
-                            customId: _kCustomId,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      BistreSpacing.steb(24, 24, 24, 18).pad(
+                        bistreColumn([
+                          _buildBrandHeader(theme, l10n, compact: false),
+                          const SizedBox(height: 18),
+                          OnboardingProgressRail(
+                            hasCredentials: hasCreds,
+                            verifying: _saving,
+                            hasError: hasErr,
                             reduceMotionOverride: reduce,
-                            onSelected: _selectOption,
+                          ),
+                        ]),
+                      ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border(
+                            top: BorderSide(color: border, width: 1),
                           ),
                         ),
-                      ],
-                    ),
+                        child: OnboardingProviderRoster(
+                          starters: starters,
+                          selectedId: selected?.id ?? _kCustomId,
+                          customId: _kCustomId,
+                          reduceMotionOverride: reduce,
+                          onSelected: _selectOption,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              Expanded(
-                flex: 60,
-                child: FolioFadeSlide(
-                  beginOffset: const Offset(0.02, 0),
-                  fade: true,
-                  duration: BistreMotion.arriving,
-                  delay: const Duration(milliseconds: 45),
-                  reduceMotionOverride: reduce,
-                  child: _buildCredentialPane(
-                    theme,
-                    l10n,
-                    starters: starters,
-                    selected: selected,
-                    compact: false,
-                    reduce: reduce,
-                    border: border,
-                  ),
+            ),
+            Expanded(
+              flex: 60,
+              child: FolioFadeSlide(
+                beginOffset: const Offset(0.02, 0),
+                fade: true,
+                duration: BistreMotion.arriving,
+                delay: const Duration(milliseconds: 45),
+                reduceMotionOverride: reduce,
+                child: _buildCredentialPane(
+                  theme,
+                  l10n,
+                  starters: starters,
+                  selected: selected,
+                  compact: false,
+                  reduce: reduce,
+                  border: border,
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     ),

@@ -253,7 +253,7 @@ fn mcp_catalog_sanitizes_input_schema_and_avoids_uuidv7_id_collisions()
 }
 
 #[test]
-fn wire_tool_formatting_matches_all_four_dialects() {
+fn wire_tool_formatting_matches_all_four_dialects() -> Result<(), serde_json::Error> {
     let cat = ActiveToolCatalog {
         canonical_schemas: vec![json!({
             "name": "read",
@@ -263,32 +263,34 @@ fn wire_tool_formatting_matches_all_four_dialects() {
         ..ActiveToolCatalog::default()
     };
     let oai = cat.wire_tools_for_dialect(ProviderDialect::OpenAi);
-    assert_eq!(
-        oai.first().and_then(|v| v.get("type")),
-        Some(&json!("function"))
-    );
-    assert_eq!(
-        oai.first().and_then(|v| v.get("name")),
-        Some(&json!("read"))
-    );
+    assert_eq!(oai.first().map(WireTool::name), Some("read"));
+    let oai_json = serde_json::to_value(oai.first().ok_or_else(|| {
+        serde_json::Error::io(std::io::Error::other("missing openai wire tool"))
+    })?)?;
+    assert_eq!(oai_json.get("type"), Some(&json!("function")));
+    assert_eq!(oai_json.get("name"), Some(&json!("read")));
 
     let anth = cat.wire_tools_for_dialect(ProviderDialect::Anthropic);
-    assert!(anth.first().and_then(|v| v.get("input_schema")).is_some());
+    let anth_json = serde_json::to_value(anth.first().ok_or_else(|| {
+        serde_json::Error::io(std::io::Error::other("missing anthropic wire tool"))
+    })?)?;
+    assert!(anth_json.get("input_schema").is_some());
 
     let gem = cat.wire_tools_for_dialect(ProviderDialect::GoogleGemini);
-    assert_eq!(
-        gem.first().and_then(|v| v.get("type")),
-        Some(&json!("function"))
-    );
+    let gem_json = serde_json::to_value(gem.first().ok_or_else(|| {
+        serde_json::Error::io(std::io::Error::other("missing gemini wire tool"))
+    })?)?;
+    assert_eq!(gem_json.get("type"), Some(&json!("function")));
 
     let custom = cat.wire_tools_for_dialect(ProviderDialect::CustomOpenAi);
+    let custom_json = serde_json::to_value(custom.first().ok_or_else(|| {
+        serde_json::Error::io(std::io::Error::other("missing custom wire tool"))
+    })?)?;
     assert_eq!(
-        custom
-            .first()
-            .and_then(|v| v.get("function"))
-            .and_then(|f| f.get("name")),
+        custom_json.get("function").and_then(|f| f.get("name")),
         Some(&json!("read"))
     );
+    Ok(())
 }
 
 #[expect(

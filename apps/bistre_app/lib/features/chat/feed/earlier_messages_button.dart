@@ -207,8 +207,8 @@ Widget buildPassageBranchNavigatorPager({
   targetKey: slot.key,
   controller: slot.ctrl,
   link: slot.link,
-  overlayBuilder: (ctx) => AnimatedBuilder(
-    animation: controller,
+  overlayBuilder: (ctx) => ListenableBuilder(
+    listenable: controller.threadStore,
     builder: (_, _) {
       final nodes = controller.siblingNodesFor(branch.parentKey);
       final comparedIdx = controller.compareSiblingIndexFor(branch.parentKey);

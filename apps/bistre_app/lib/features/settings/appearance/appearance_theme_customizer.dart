@@ -282,80 +282,78 @@ class _PaletteSpecimenStrip extends StatelessWidget {
       theme.bgCanvas,
     );
 
-    return RepaintBoundary(
-      child: KeyedSubtree(
-        key: const ValueKey<String>('color_studio_live_specimen'),
-        child: bistreColumn([
-          const FolioDivider(),
-          ColoredBox(
-            color: theme.bgElevated,
-            child: BistreSpacing.xy(BistreSpacing.s16, 10).pad(
-              bistreColumn([
-                bistreWrap(
-                  [
-                    InkText.caption(
-                      l10n.t(L10nKey.settingsAppearancePreviewTitle),
-                      color: theme.accentBrass,
-                      fontWeight: FontWeight.w600,
-                      singleLine: true,
-                    ),
-                    bistreRow([
-                      bistreDot(theme.accentWax, 7),
-                      bistreDot(theme.accentBrass, 7),
-                      bistreDot(theme.statusOk, 7),
-                      bistreDot(theme.statusWarn, 7),
-                      bistreDot(theme.statusErr, 7),
-                    ], spacing: 5),
-                    BistreColorContrastLedger(
-                      ratio: inkRatio,
-                      apcaLc: inkApca,
-                      compact: true,
-                    ),
-                  ],
-                  spacing: 10,
-                  runSpacing: 6,
-                  alignment: WrapAlignment.spaceBetween,
-                  center: true,
-                ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    border: Border(
-                      top: BorderSide(color: ruleColor),
-                      bottom: BorderSide(color: ruleColor),
-                    ),
+    return KeyedSubtree(
+      key: const ValueKey<String>('color_studio_live_specimen'),
+      child: bistreColumn([
+        const FolioDivider(),
+        ColoredBox(
+          color: theme.bgElevated,
+          child: BistreSpacing.xy(BistreSpacing.s16, 10).pad(
+            bistreColumn([
+              bistreWrap(
+                [
+                  InkText.caption(
+                    l10n.t(L10nKey.settingsAppearancePreviewTitle),
+                    color: theme.accentBrass,
+                    fontWeight: FontWeight.w600,
+                    singleLine: true,
                   ),
-                  child: IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _SpecimenWell(
-                          bg: theme.bgCanvas,
-                          barPrimary: theme.inkPrimary,
-                          barMuted: theme.inkMuted,
-                        ).exp,
-                        SizedBox(width: 1, child: ColoredBox(color: ruleColor)),
-                        _SpecimenWell(
-                          bg: theme.bgSurface,
-                          barPrimary: theme.inkPrimary,
-                          barMuted: theme.inkSecondary,
-                          railColor: railColor,
-                        ).exp,
-                        SizedBox(width: 1, child: ColoredBox(color: ruleColor)),
-                        _SpecimenWell(
-                          bg: theme.bgElevated,
-                          barPrimary: theme.accentWax,
-                          barMuted: theme.inkMuted,
-                        ).exp,
-                      ],
-                    ),
+                  bistreRow([
+                    bistreDot(theme.accentWax, 7),
+                    bistreDot(theme.accentBrass, 7),
+                    bistreDot(theme.statusOk, 7),
+                    bistreDot(theme.statusWarn, 7),
+                    bistreDot(theme.statusErr, 7),
+                  ], spacing: 5),
+                  BistreColorContrastLedger(
+                    ratio: inkRatio,
+                    apcaLc: inkApca,
+                    compact: true,
+                  ),
+                ],
+                spacing: 10,
+                runSpacing: 6,
+                alignment: WrapAlignment.spaceBetween,
+                center: true,
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(color: ruleColor),
+                    bottom: BorderSide(color: ruleColor),
                   ),
                 ),
-              ], spacing: 8),
-            ),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _SpecimenWell(
+                        bg: theme.bgCanvas,
+                        barPrimary: theme.inkPrimary,
+                        barMuted: theme.inkMuted,
+                      ).exp,
+                      SizedBox(width: 1, child: ColoredBox(color: ruleColor)),
+                      _SpecimenWell(
+                        bg: theme.bgSurface,
+                        barPrimary: theme.inkPrimary,
+                        barMuted: theme.inkSecondary,
+                        railColor: railColor,
+                      ).exp,
+                      SizedBox(width: 1, child: ColoredBox(color: ruleColor)),
+                      _SpecimenWell(
+                        bg: theme.bgElevated,
+                        barPrimary: theme.accentWax,
+                        barMuted: theme.inkMuted,
+                      ).exp,
+                    ],
+                  ),
+                ),
+              ),
+            ], spacing: 8),
           ),
-          const FolioDivider(),
-        ]),
-      ),
+        ),
+        const FolioDivider(),
+      ]),
     );
   }
 }

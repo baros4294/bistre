@@ -349,7 +349,10 @@ class _ModelPickerFieldState extends State<ModelPickerField> {
     final maxListH = (v.maxHeight - 64.0).clamp(56.0, 220.0);
 
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable>[ctrl, widget.textController]),
+      listenable: Listenable.merge(<Listenable>[
+        ctrl.stores.modelPicker,
+        widget.textController,
+      ]),
       builder: (context, _) {
         final totalCount = ctrl.modelsForProvider(pid).length;
         final matches = _matches();

@@ -301,7 +301,10 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
     final t = BistreTheme.of(context), l10n = BistreLocalizations.of(context);
     final media = MediaQuery.sizeOf(context);
     return ListenableBuilder(
-      listenable: widget.controller,
+      listenable: Listenable.merge([
+        widget.controller.threadStore,
+        widget.controller.prefs,
+      ]),
       builder: (context, _) {
         final pinned = widget.controller.pinnedNodes;
         _syncIndex(pinned, l10n);

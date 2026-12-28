@@ -122,9 +122,9 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
                 singleLine: true,
               ),
             ),
-            _QuietAddAssistantAction(
-              label: l10n.t(L10nKey.settingsAssistantsCreateAction),
-              onPressed: widget.onCreateAssistant,
+            _buildAddAssistantAction(
+              theme,
+              l10n.t(L10nKey.settingsAssistantsCreateAction),
             ),
           ],
           spacing: 8,
@@ -360,49 +360,36 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
       },
     );
   }
-}
 
-class _QuietAddAssistantAction extends StatelessWidget {
-  const _QuietAddAssistantAction({
-    required this.label,
-    required this.onPressed,
-  });
-
-  final String label;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return AdaptiveTapTarget(
-      child: BistreInteractive(
-        key: const Key('sidebar_add_assistant_btn'),
-        semanticsLabel: label,
-        onTap: onPressed,
-        builder: (_, hovered, focused) => EaseDecoration(
-          decoration: bistreBox(
-            color: hovered ? theme.hoverTint : null,
-            radius: BistreRadius.chip,
-            borderColor: focused
-                ? theme.accentBrass
-                : (theme.reducedEffects ? theme.borderControl : null),
-            borderWidth: 1,
-          ),
-          child: BistreSpacing.xy(8, 5).pad(
-            bistreRow([
-              BistreUiIcon.plus.glyph(12, theme.accentBrass),
-              Flexible(
-                child: InkText.caption(
-                  label,
-                  color: theme.inkPrimary,
-                  fontWeight: FontWeight.w500,
-                  singleLine: true,
+  Widget _buildAddAssistantAction(BistreThemeData theme, String label) =>
+      AdaptiveTapTarget(
+        child: BistreInteractive(
+          key: const Key('sidebar_add_assistant_btn'),
+          semanticsLabel: label,
+          onTap: widget.onCreateAssistant,
+          builder: (_, hovered, focused) => EaseDecoration(
+            decoration: bistreBox(
+              color: hovered ? theme.hoverTint : null,
+              radius: BistreRadius.chip,
+              borderColor: focused
+                  ? theme.accentBrass
+                  : (theme.reducedEffects ? theme.borderControl : null),
+              borderWidth: 1,
+            ),
+            child: BistreSpacing.xy(8, 5).pad(
+              bistreRow([
+                BistreUiIcon.plus.glyph(12, theme.accentBrass),
+                Flexible(
+                  child: InkText.caption(
+                    label,
+                    color: theme.inkPrimary,
+                    fontWeight: FontWeight.w500,
+                    singleLine: true,
+                  ),
                 ),
-              ),
-            ], spacing: 5),
+              ], spacing: 5),
+            ),
           ),
         ),
-      ),
-    );
-  }
+      );
 }

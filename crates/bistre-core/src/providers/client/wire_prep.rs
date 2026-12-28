@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use bistre_protocol::{BistreResult, GenerationParams, NodeRecord, NodeRole, ProviderDialect};
-use serde_json::Value;
 
 use super::stream::{PreparedStream, StreamCompletionRequest};
+use crate::agent_tools::WireTool;
 use crate::privacy_policy::{StreamRequestOptions, WireRequest};
 use crate::registry::ModalitySet;
 use crate::replay_policy::ReplayContext;
@@ -18,7 +18,7 @@ use crate::request_body::{
 struct OwnedWireOptions {
     base: StreamRequestOptions<'static>,
     replay_ctx: Option<ReplayContext>,
-    tools_wire: Option<Vec<Value>>,
+    tools_wire: Option<Vec<WireTool>>,
     previous_server_id: Option<String>,
     endpoint_path: Option<String>,
     voice: Option<String>,
@@ -69,7 +69,7 @@ impl OwnedWireOptions {
         Self {
             base,
             replay_ctx: opts.replay_ctx.cloned(),
-            tools_wire: opts.tools_wire.map(<[Value]>::to_vec),
+            tools_wire: opts.tools_wire.map(<[WireTool]>::to_vec),
             previous_server_id: opts.previous_server_id.map(str::to_owned),
             endpoint_path: opts.endpoint_path.map(str::to_owned),
             voice: opts.voice.map(str::to_owned),
