@@ -2,6 +2,35 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). Architecture and workspace details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+## v3.0.0
+
+### Added
+
+- Content-Addressed Node DAG and branch folding: Added a content-addressed node DAG with deterministic branch folding, `unfold_branch` RPC, lossless replay, `BranchCompareCanvas`, DAG-native hybrid search, and scoped memory recall.
+- Rust-projected binary UI architecture: Added an authoritative Rust `ShellState` reducer, stateless `RenderRow` and `DisplayFrame` projection for Markdown, diffs, citations, and streaming deltas, a `v4` binary FFI projection wire, and schema-driven `SchemaSettingsSheet` projection.
+- Perceptual OKLCH/APCA color system and four built-in themes: Rebuilt the color solver with OKLCH and APCA contrast rules, critical-only red semantics, Custom Color Studio, and four presets (`Light Bistre`, `Deep Sepia`, `Dark Bistre`, `Pure Black`).
+- Workspace, Studio, and Settings redesign: Rebuilt first-run onboarding, the floating Quick Ask window, composer voice and attachment controls, Assistant Studio, Scheduled Automations, Run-History Ledger, Diff Review Workbench, Memory Ledger, Branch Tree Navigator, and vertical Settings navigation with unlimited-item fuzzy-searchable dropdowns.
+- Unified agent runtime and project workspaces: Unified primary and subagent run loops on `AgentRunMachine`, added checkpoint-verified speculative edits, added the Project Workspace hub with scoped memory and automations, separated structured context attachments with multi-root mentions, and added a model-calibrated tokenizer.
+- Native platform audio, vault, and handoff: Replaced Windows WinMM audio and SAPI 5 dictation with WASAPI and audio STT, replaced Linux `oo7` with a direct `zbus` v5 Secret Service client, unified cold-start host handoff across Android, Linux, and Flutter, and added Rust-owned `clock_format` localization across `en`, `vi`, and `ar`.
+
+### Fixed
+
+- Zero-DOM wire and storage pipeline: Replaced hot-path `serde_json::Value` DOM parsing, `serde(flatten)` and untagged buffering, and `json!` round-trips across `bistre-core`, `bistre-protocol`, `bistre-storage`, `bistre-ipc-client`, and MCP transports with typed zero-copy structs and streaming deserializers.
+- Startup latency, idle memory, and binary size: Added single-frame desktop shell mount with batched boot snapshots, OS readiness signaling for daemon bootstrap, a unified `WriterActor` for atomic SQLite WAL writes and idle eviction, a post-settle idle memory manager, split Flutter platform entrypoints, and Android cold-start and idle PSS reductions.
+- Dependency reduction and native scanners: Replaced all 24 static regexes with single-pass byte scanners, replaced `regex-lite` with linear-time `MiniRegex` so `bistre-ffi` and `bistre-daemon` stay `regex-lite`-free, replaced the external `http` crate with internal `http_types`, replaced `jni` with `jni-sys`, and gated desktop-only subsystems behind `desktop-host`.
+- UI layout, VSYNC motion, and stability: Aligned modals, popovers, dropdowns, MCP inspector controls, and Context Ring segments, hardened 60 fps VSYNC transitions with reduced-motion snapping and `RepaintBoundary` isolation, fixed Linux Secret Service `CreateItem` calls, and preserved migration boot state and cron watcher shutdown draining.
+
+### Security and Durability
+
+- Capability-scoped tool sandbox: Added per-turn capability-scoped tool sandboxing with monotonic subagent narrowing, fail-closed OS handle verification in `fs_confinement`, fail-closed git worktree isolation, and `pre_tool_use` hooks with canonical permission keys in subagents.
+- Input framing, allowlists, and bounded I/O: Enforced bounded file reads across production crates (`no-unbounded-fs-read`), truncate-before-wrap framing across untrusted surfaces, fail-closed CSPRNG boundaries, tightened shell secret parsing and direct-argv allowlists for `git`, `dotnet`, and `rustc`, and unified settings import and local path scrubbing guards.
+- Atomic storage and sync boundaries: Added engine `RwLock` maintenance barriers for store swaps, atomic DAG deletes and live restores, two-phase rewind preflight with reverse rollback, fail-closed sync archive packaging with ETag CAS manifests, and `#[serde(other)]` fail-closed enum fallbacks.
+
+### CI and Tooling
+
+- Consolidated release pipeline and SBOM attestation: Consolidated release scripts into `ota_manifest` and `bistre-tool`, added weekly `release-train.yml` automation with attested CycloneDX SBOM verification, hardened GitHub API retries and fail-closed tag lookup, and dropped `DT_RELR` from glibc 2.31 Linux builds with ELF guards.
+- Automated demo publishing and tiered CI: Added `publish-demo-assets.yml` to refresh desktop and mobile 1080p60 MP4 walkthroughs and hero PNGs on the orphan `assets` branch, split PR CI into fast Linux gates with parallel Rust, Android, and Windows-cross lint jobs and sharded tests, and expanded `bistre-tool` and `bistre_lints` static guards.
+
 ## v2.8.0
 
 ### Added
