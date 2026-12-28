@@ -70,7 +70,7 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
     final semantics = supportsThinking
         ? '$switchLabel: $label, $thinkingLabel'
         : '$switchLabel: $label';
-    final maxW = widget.compact ? 188.0 : 164.0;
+    final maxW = widget.compact ? 148.0 : 164.0;
     return anchoredPopoverTrigger(
       targetKey: _anchorKey,
       controller: _popoverCtrl,

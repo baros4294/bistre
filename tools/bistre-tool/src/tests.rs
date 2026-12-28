@@ -1165,9 +1165,17 @@ fn perf_evaluates_thresholds_and_vm_service_memory() -> Result<(), String> {
 #[test]
 fn size_check_enforces_budgets_and_fails_on_oversized_artifacts() -> Result<(), String> {
     use crate::size_check::{
-        DESKTOP_DAEMON_BUDGET_BYTES, DESKTOP_DAEMON_HARD_FAIL_BYTES, SizeStatus, TargetPlatform,
-        desktop_budgets, evaluate_size, run_size_check,
+        DESKTOP_APP_SO_BUDGET_BYTES, DESKTOP_APP_SO_HARD_FAIL_BYTES, DESKTOP_DAEMON_BUDGET_BYTES,
+        DESKTOP_DAEMON_HARD_FAIL_BYTES, DESKTOP_FFI_BUDGET_BYTES, DESKTOP_FFI_HARD_FAIL_BYTES,
+        SizeStatus, TargetPlatform, desktop_budgets, evaluate_size, run_size_check,
     };
+
+    assert_eq!(DESKTOP_DAEMON_BUDGET_BYTES, 6_144 * 1024);
+    assert_eq!(DESKTOP_DAEMON_HARD_FAIL_BYTES, 6_656 * 1024);
+    assert_eq!(DESKTOP_FFI_BUDGET_BYTES, 2_048 * 1024);
+    assert_eq!(DESKTOP_FFI_HARD_FAIL_BYTES, 2_560 * 1024);
+    assert_eq!(DESKTOP_APP_SO_BUDGET_BYTES, 8_192 * 1024);
+    assert_eq!(DESKTOP_APP_SO_HARD_FAIL_BYTES, 8_704 * 1024);
 
     let linux_budgets = desktop_budgets(TargetPlatform::Linux);
     let daemon_budget = linux_budgets
@@ -5404,7 +5412,7 @@ fn bistre_palette_critical_red_allows_canonical_palettes_and_rejects_aggressive_
         "  statusErr: Color(0xFFDC2626),\n",
         ");\n",
         "final a = BistreAccentOption._p('wax', 'FF8E291A,FF75480E,FFE87F6D,FFECB86E');\n",
-        "final p = _p('deep_sepia', false, 'FFEFE2CA,FFE4D3B5,FFFBF4E7,FF21160F,FF4E3929,FF5C4635,FF7D2D1B,FFFFFDF8,FF6A420E,FF1F5134,FF704108,FFDC2626,30523D2B,FF75604A,3DA87028,1421160F,5221160F,FFCBB795,FFE6D7BC');\n",
+        "final p = _p('sepia', false, 'FFEFE2CA,FFE4D3B5,FFFBF4E7,FF21160F,FF4E3929,FF5C4635,FF7D2D1B,FFFFFDF8,FF6A420E,FF1F5134,FF704108,FFDC2626,30523D2B,FF75604A,3DA87028,1421160F,5221160F,FFCBB795,FFE6D7BC');\n",
     );
     crate::io_util::write_string(&root.join("docs/tokens/sepia_palettes.json"), clean_json)?;
     crate::io_util::write_string(

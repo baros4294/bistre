@@ -150,12 +150,11 @@ jobs:
         include:
           - os: ubuntu-24.04
             target: linux-x64
-            # glibc 2.31 + libstdc++ 3.4.28: binaries run everywhere the declared Linux floor promises.
-            container: ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
           - os: windows-2025
             target: windows-x64
     runs-on: ${{ matrix.os }}
-    container: ${{ matrix.container }}
+    # glibc 2.31 + libstdc++ 3.4.28: binaries run everywhere the declared Linux floor promises.
+    container: ${{ matrix.target == 'linux-x64' && 'ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214' || '' }}
     timeout-minutes: 35
     permissions:
       contents: read # checkout source for desktop release builds

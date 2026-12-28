@@ -2,7 +2,7 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_popover.dart';
 import 'package:bistre_app/features/chat/composer/context_breakdown_skills_section.dart';
 import 'package:bistre_app/features/chat/feed/cost_unavailable_button.dart';
@@ -201,7 +201,10 @@ void registerPanelHeaderSemanticsTests() {
                     bootDataDir: 'memory',
                     isDesktopOverride: false,
                   ),
-                  ComposerToolsControl(controller: shell.controller),
+                  ComposerAddControl(
+                    controller: shell.controller,
+                    onInsertTrigger: (_) {},
+                  ),
                   const CostUnavailableButton(
                     usage: NodeUsageMeta(modelId: 'test-chat-model'),
                   ),

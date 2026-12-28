@@ -2,9 +2,9 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_interactive.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_attachments_tray.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -287,10 +287,13 @@ void main() {
         );
 
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        FocusManager.instance.primaryFocus?.unfocus();
         await tester.pumpAndSettle();
         expect(find.byType(ComposerTriggerMenu), findsNothing);
 
-        await tester.tap(find.byType(ComposerToolsControl));
+        await tester.tap(find.byType(ComposerAddControl));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('composer_add_tools')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('composer_mcp_list')), findsOneWidget);
         final searchField = find.descendant(

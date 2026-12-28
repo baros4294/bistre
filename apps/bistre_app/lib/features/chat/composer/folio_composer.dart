@@ -18,17 +18,15 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../overlays/turn_rewind_overlay.dart' show EmptyComposerEscapeTracker;
+import 'composer_add_control.dart';
 import 'composer_asides.dart';
-import 'composer_folder_button.dart';
 import 'composer_model_pill.dart';
 import 'composer_notice.dart';
 import 'composer_phone_controls.dart';
-import 'composer_plus_control.dart';
 import 'composer_popover_anchor.dart';
 import 'composer_slash_commands.dart' show canApplyAsyncComposerInsert;
 import 'composer_toolbar_layout.dart'
     show ComposerToolbarLayout, ComposerTrayWrap;
-import 'composer_tools_control.dart';
 import 'composer_trigger_menu.dart';
 import 'draft_breakdown_debouncer.dart';
 import 'folio_composer_parts.dart';
@@ -309,45 +307,6 @@ class _FolioComposerState extends State<FolioComposer> {
     _triggerSelectedIndex = 0;
   }
 
-  void _openSlashMenu() {
-    if (!mounted) return;
-    final cur = _textController.text;
-    final trimmed = cur.trimLeft();
-    if (trimmed.isEmpty) {
-      _textController.setTextCollapsed('/');
-      _handleTextChanged('/');
-    } else if (trimmed.startsWith('/') && !trimmed.contains(RegExp(r'\s'))) {
-      _handleTextChanged(cur);
-    } else {
-      unawaited(
-        widget.controller.memoryCronController.refreshDiscoveredSkills(),
-      );
-      setState(() {
-        _triggerPrefix = '/';
-        _triggerQuery = '';
-        _triggerSelectedIndex = 0;
-      });
-    }
-    widget.focusNode.requestFocus();
-  }
-
-  void _openMentionMenu() {
-    if (!mounted) return;
-    final cur = _textController.text;
-    final next = cur.isEmpty
-        ? '@'
-        : RegExp(r'(?:^|\s)@$').hasMatch(cur)
-        ? cur
-        : RegExp(r'\s$').hasMatch(cur)
-        ? '$cur@'
-        : '$cur @';
-    if (next != cur) {
-      _textController.setTextCollapsed(next);
-    }
-    _handleTextChanged(next);
-    widget.focusNode.requestFocus();
-  }
-
   bool _applyHighlightedTrigger(BistreLocalizationController l10n) {
     final items = _buildTriggerItems(l10n);
     if (items.isEmpty) return false;
@@ -496,23 +455,35 @@ class _FolioComposerState extends State<FolioComposer> {
     draftText: () => _textController.text,
   );
 
-  List<Widget> _baseLeadingButtons(BistreLocalizationController l10n) {
-    final ctrl = widget.controller, attach = l10n.t(L10nKey.composerAttachFile);
-    return <Widget>[
-      BistreIconButton(
-        icon: BistreUiIcon.paperclip,
-        size: 15,
-        dimension: 30,
-        semanticsLabel: attach,
-        onPressed: () => unawaited(
-          ctrl.attachmentController.pickComposerAttachment(
-            title: attach,
-            filterLabel: attach,
-          ),
-        ),
-      ),
-      ComposerFolderButton(controller: ctrl),
-    ];
+  void _insertComposerTrigger(String prefix) {
+    if (!mounted) return;
+    if (prefix == '/') {
+      final cur = _textController.text;
+      if (cur.trim().isEmpty) {
+        _textController.setTextCollapsed('/');
+        _handleTextChanged('/');
+      } else if (cur.startsWith('/')) {
+        _handleTextChanged(cur);
+      } else {
+        unawaited(
+          widget.controller.memoryCronController.refreshDiscoveredSkills(),
+        );
+        setState(() {
+          _triggerPrefix = '/';
+          _triggerQuery = '';
+          _triggerSelectedIndex = 0;
+        });
+      }
+      widget.focusNode.requestFocus();
+      return;
+    }
+    final cur = _textController.text;
+    final needsSpace =
+        cur.isNotEmpty && !cur.endsWith(' ') && !cur.endsWith('\n');
+    final next = needsSpace ? '$cur $prefix' : '$cur$prefix';
+    _textController.setTextCollapsed(next);
+    _handleTextChanged(next);
+    widget.focusNode.requestFocus();
   }
 
   Widget _buildCompactRow(
@@ -597,7 +568,11 @@ class _FolioComposerState extends State<FolioComposer> {
   ) {
     final theme = BistreTheme.of(context), ctrl = widget.controller;
     final leadingIcons = <Widget>[
-      ..._baseLeadingButtons(l10n),
+      ComposerAddControl(
+        controller: ctrl,
+        onInsertTrigger: _insertComposerTrigger,
+        compact: true,
+      ),
       if (BistreHostBridge.canCaptureMic)
         ValueListenableBuilder<int>(
           valueListenable: ctrl.voiceControlsState,
@@ -628,7 +603,6 @@ class _FolioComposerState extends State<FolioComposer> {
                   ...leadingIcons,
                   const SizedBox(width: 5, height: 16),
                   ComposerModelPill(controller: ctrl, compact: true),
-                  ComposerToolsControl(controller: ctrl, compact: true),
                   ...buildComposerModelControls(ctrl, info, compact: true),
                 ],
               ).exp,
@@ -657,19 +631,15 @@ class _FolioComposerState extends State<FolioComposer> {
         short = isCompactHeight(context),
         shortCompact = compact && short;
     List<Widget> leadingFor(bool c) => <Widget>[
-      ComposerPlusControl(
+      ComposerAddControl(
         controller: ctrl,
+        onInsertTrigger: _insertComposerTrigger,
         compact: c,
-        onTriggerSlash: _openSlashMenu,
-        onTriggerMention: _openMentionMenu,
       ),
       if (ctrl.hasConfiguredProvider && ctrl.activeProvider != null) ...[
-        const SizedBox(width: 2),
+        const SizedBox(width: 4),
         ComposerModelPill(controller: ctrl, compact: c),
       ],
-      const SizedBox(width: 2),
-      ComposerToolsControl(controller: ctrl, compact: c),
-      const SizedBox(width: 2),
       ...buildComposerModelControls(ctrl, info, compact: c),
     ];
 
@@ -813,58 +783,37 @@ class _FolioComposerState extends State<FolioComposer> {
       if (shortCompact)
         _buildCompactTray(context, l10n, info)
       else if (compact)
-        bistreColumn([
-          BistreSpacing.steb(8, 0, 10, 0).pad(
-            bistreRow(
-              [
-                bistreWrap(
-                  [
-                    if (ctrl.hasConfiguredProvider &&
-                        ctrl.activeProvider != null)
-                      ComposerModelPill(controller: ctrl, compact: true),
-                    ?mediaCompact,
-                  ],
-                  spacing: 4,
-                  runSpacing: 4,
-                  center: true,
-                ).exp,
-                SizedBox(width: 34, child: _gauge(true).centered),
-              ],
-              spacing: 4,
-              max: true,
-            ),
-          ),
-          BistreSpacing.steb(10, 2, 10, 8).pad(
-            FocusTraversalGroup(
-              child: ComposerToolbarLayout(
-                gap: 0,
-                trailingGap: 4,
-                rowGap: 4,
-                leading: bistreWrap(
-                  [
-                    ComposerPlusControl(
-                      controller: ctrl,
-                      compact: true,
-                      onTriggerSlash: _openSlashMenu,
-                      onTriggerMention: _openMentionMenu,
-                    ),
-                    ComposerToolsControl(controller: ctrl, compact: true),
-                  ],
-                  spacing: 2,
-                  runSpacing: 4,
-                  center: true,
-                ),
-                gauge: const SizedBox.shrink(),
-                trailing: bistreWrap(
-                  trailingFor(true),
-                  runSpacing: 4,
-                  alignment: WrapAlignment.end,
-                  center: true,
-                ),
+        BistreSpacing.steb(8, 2, 10, 8).pad(
+          FocusTraversalGroup(
+            child: ComposerToolbarLayout(
+              gap: 4,
+              trailingGap: 4,
+              rowGap: 4,
+              leading: bistreWrap(
+                [
+                  ComposerAddControl(
+                    controller: ctrl,
+                    onInsertTrigger: _insertComposerTrigger,
+                    compact: true,
+                  ),
+                  if (ctrl.hasConfiguredProvider && ctrl.activeProvider != null)
+                    ComposerModelPill(controller: ctrl, compact: true),
+                  ?mediaCompact,
+                ],
+                spacing: 4,
+                runSpacing: 4,
+                center: true,
+              ),
+              gauge: _gauge(true),
+              trailing: bistreWrap(
+                trailingFor(true),
+                runSpacing: 4,
+                alignment: WrapAlignment.end,
+                center: true,
               ),
             ),
           ),
-        ])
+        )
       else
         BistreSpacing.steb(12, 2, 12, 10).pad(
           ComposerToolbar(

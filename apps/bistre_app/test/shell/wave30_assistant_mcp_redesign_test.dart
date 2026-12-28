@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/settings/agent/mcp_directory_workspace.dart';
 import 'package:bistre_app/features/settings/agent/mcp_server_row.dart';
 import 'package:bistre_app/features/settings/shared/settings_layout_surface.dart';
@@ -284,12 +284,14 @@ void main() {
         tester,
         Align(
           alignment: Alignment.bottomCenter,
-          child: ComposerToolsControl(controller: ctrl),
+          child: ComposerAddControl(controller: ctrl, onInsertTrigger: (_) {}),
         ),
         size: const Size(480, 720),
         settle: true,
       );
-      await tester.tap(find.byType(ComposerToolsControl));
+      await tester.tap(find.byType(ComposerAddControl));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('composer_add_tools')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('composer_mcp_count')), findsOneWidget);
       expect(find.text('2 / 8'), findsOneWidget);
