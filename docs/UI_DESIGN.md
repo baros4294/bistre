@@ -2,6 +2,63 @@
 
 `apps/bistre_app` is a thin Flutter UI layer (`Semantics`, IME, GPU canvas) built strictly on `package:flutter/widgets.dart` with `uses-material-design: false`, while Rust owns state, projection, and storage. Zero Material or Cupertino widgets, themes, or icons are imported, preventing framework theme leakage, binary bloat, and platform-divergent chrome. Every surface uses offline-bundled fonts, pre-compiled `.vec` icons, and warm Sepia Book color tokens.
 
+## UI/UX Design Specification
+
+This section defines the authoritative visual, spatial, typographic, navigation, motion, and automated guard specification across all Bistre surfaces.
+
+### 1. Color System (OKLCH and APCA Lc)
+
+Anchor all built-in palettes in warm soot-brown OKLCH (`H = 52-68 deg`) across Light, Sepia, and Dark themes. Define semantic tokens consistently:
+
+- Surface and border tokens: `bg.canvas` (primary reading backdrop), `bg.sidebar` (`0.02 L` lightness step from `bg.canvas`), `bg.surface` (cards, code frames, popovers, inputs), `border.subtle` (hairline dividers and container outlines), and `border.focus` (keyboard traversal focus ring).
+- Ink and status tokens: `text.primary` (body prose and headings), `text.secondary` (secondary labels and metadata), `text.muted` (timestamps, hints, and tertiary counts), and `status.critical` (`H = 26 deg`, reserved strictly for errors and destructive actions; forbidden on everyday primary buttons, badges, or accents).
+- APCA contrast gates: body text (`14-16 dp`, weight `400`) requires `>= Lc 75`, with Dark mode capped between `-Lc 75` and `-Lc 90` to prevent halation; UI labels (`12-14 dp`, weight `500`) require `>= Lc 60`; large headings and `16-20 dp` icons require `>= Lc 45`; placeholders and disabled controls require `>= Lc 30`; hairline borders sit at `Lc 15-22`.
+- State layers: composite interactive states with `text.primary` opacity overlays: `+6-8%` hover, `+10%` focus plus a `2 dp` `border.focus` ring shown on keyboard traversal only, and `+10-12%` pressed.
+
+### 2. Spatial Grid, Radii, and Prose Rail
+
+- Grid scale: align all layout geometry to a `4 dp` micro-grid and `8 dp` structural grid (`space.1 = 4`, `space.2 = 8`, `space.3 = 12`, `space.4 = 16`, `space.5 = 20`, `space.6 = 24`, `space.8 = 32`).
+- Rounded-rectangle grammar: use `radius.xs = 4`, `radius.sm = 6`, `radius.md = 10`, and `radius.lg = 14`. Compute nested radii with `innerRadius = max(4, outerRadius - padding)`.
+- Left-border ban: forbid colorized left-border blockquote or callout bars thicker than `1.5 dp` (`Border(left: ...) > 1.5 dp`).
+- Prose and composer rail: cap the prose column and bottom composer at `720 dp` max-width (`<= 800 dp` for code blocks).
+
+### 3. Responsive Breakpoints (Material Design 3)
+
+- Compact (`< 600 dp`): modal drawer capped at `304 dp` max-width, with `44-48 dp` touch targets.
+- Medium (`600-839 dp`): overlay drawer fixed at `260 dp` width.
+- Expanded (`840-1199 dp`): persistent unified sidebar at `248 dp` default width, resizable between `220-320 dp`, toggled via `Ctrl+B`.
+- Large and XL (`>= 1200 dp`): persistent unified sidebar at `260 dp` default width, centered `720 dp` prose rail, and `32x32 dp` desktop hit boxes.
+
+### 4. Typography and Copy
+
+- Font families: use at most 2 font families: `Inter` or system UI sans in weights `400`, `500`, and `600` only, and `JetBrains Mono` or `IBM Plex Mono` in weights `400` and `500`.
+- Tabular numerals: apply `FontFeature.tabularFigures()` to all telemetry, counts, timestamps, and sizes.
+- Copy format: use 1-3 word sentence-case labels, zero redundant subtitles, and `<Failure>: <Cause>. <Fix>` error copy.
+
+### 5. Navigation, Menus, Alignment, and Composer
+
+- Unified sidebar: render one unified sidebar with `32 dp` desktop rows and `44 dp` mobile rows, and zero invisible hover-only trailing placeholders.
+- Continuous-scrolling menus: use single-expand continuous-scrolling menus with no 2-column or 3-pane splits.
+- Action-bar alignment: sibling controls in any action bar must share the same vertical center (`<= 1.5 dp` delta).
+- Uniform columns and chevrons: use uniform `16 dp` trailing disclosure chevrons and uniform dropdown widths and right edges (`<= 0.5 dp` delta) down columns.
+- Unlimited-item selectors: use vertical lists or searchable vertical dropdowns for growable collections; ban `Chip`, `ActionChip`, and `ChoiceChip` rows in pickers.
+- Bottom composer: frame the bottom composer with `radius.lg = 14`, a `200-260 dp` `+` menu, and a searchable model picker with inline nested sub-options.
+
+### 6. Motion and 60/120 fps Pacing
+
+- Timings and curves: forbid bounce and overshoot. Use `0 ms` press, `80 ms` hover, `140 ms` open, `100 ms` close, `200 ms` sidebar, `160 ms` accordion, and `0 ms` under `disableAnimations`.
+- Skeleton suppression: suppress loading skeletons for operations completing under `1.0 s`.
+- Streaming and repaint isolation: coalesce Rust-to-Flutter streamed tokens per vsync via `scheduleFrameCallback`, and isolate the composer, sidebar, and active tile with `RepaintBoundary`.
+
+### 7. Automated UI Guards
+
+Lock layout, contrast, and widget invariants in `test/ui_guards/` and CI lints:
+
+- Geometry and alignment guards: action bar vertical center delta `<= 1.5 dp`, uniform dropdown widths and right edges `<= 0.5 dp` with uniform `16 dp` trailing chevrons, and zero invisible hover-only trailing gaps.
+- Viewport and ergonomics guards: `prose_column <= 720 dp` at `1440x900` and `>= 44x44 dp` touch targets at `390x844`.
+- Static token guards: APCA `Lc` contrast verification and critical-red static token enforcement (`status.critical` at `H = 26 deg` reserved for errors and destructive actions).
+- CI lint bans: forbid `> 1.5 dp` left-border callout bars (`Border(left: ...)`), `Chip`/`ActionChip`/`ChoiceChip` in pickers, `IntrinsicHeight`/`IntrinsicWidth` in scroll lists, and non-tabular numeric telemetry.
+
 ## Engineering and Design Standards
 
 Apply direct architectural replacement across UI/UX, motion, architecture, and performance. Reject timid, safe, or lazy incremental patches: when a screen, interaction, or motion curve is cramped, noisy, or compromised, replace the weak layer from scratch rather than patching around it, keep changes only if they beat ground-truth baselines or delete net complexity, and never relax stretch targets to match current baselines (see `SOUL.md`). Ground every UI/UX decision (layout, hierarchy, typography, spacing, motion, interaction, and color) in objective human visual and cognitive psychology: perceptual uniformity in OKLCH and APCA/WCAG contrast, halation control, simultaneous contrast, Gestalt grouping, Fitts's and Hick's laws, Miller's working-memory limits, and preattentive hierarchy. Pair this foundation with restrained creativity that keeps surfaces calm, legible, and free of visual noise. Apply the same empirical engineering discipline to Flutter/Dart widget architecture: keep Dart as a thin UI layer over Rust projections (zero duplicated domain logic), compose small focused `const` immutable widgets inside Ousterhout deep modules without single-use wrapper traits or boilerplate layers, use exhaustive sealed `switch` expressions and statements over closed state hierarchies, keep control-flow nesting shallow via early returns and guard clauses (`bistre_forbid_deep_nesting`), eliminate atoms of confusion, and isolate redraws with localized `RepaintBoundary` and narrow listenable scopes. Enforce original local-first design: analyze user friction and workflow expectations directly. Never clone or copy competitor UI or features. Design original local-first workflows grounded in objective human visual and cognitive psychology. Verify Flutter, Dart, Rust, and package APIs from official docs or source code directly. Every UI change must uphold show-don't-tell communication, unlimited-item scaling, vsync-native motion, and WCAG 2.2 AA accessibility.
