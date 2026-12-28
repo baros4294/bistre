@@ -15,7 +15,7 @@ use crate::attachments::{
 use crate::context::parsed_history::{WireHistoryPrep, assistant_text_with_calls};
 use crate::replay_policy::{
     ParsedTurnWireMeta, ReasoningBlock, ReplayContext, gemini_function_call_signature,
-    safe_reasoning_blocks_for_target,
+    safe_reasoning_blocks_iter,
 };
 use crate::tool_call_ids::ToolIdPlan;
 use crate::wire_history::{
@@ -55,13 +55,13 @@ pub(crate) struct GeminiFunctionResponse<'a> {
 
 #[derive(Debug, Serialize)]
 pub(crate) struct GeminiFileData<'a> {
-    pub(crate) mime_type: String,
+    pub(crate) mime_type: &'a str,
     pub(crate) file_uri: &'a str,
 }
 
 #[derive(Debug, Serialize)]
-pub(crate) struct GeminiInlineData {
-    pub(crate) mime_type: String,
+pub(crate) struct GeminiInlineData<'a> {
+    pub(crate) mime_type: &'a str,
     pub(crate) data: String,
 }
 
@@ -78,13 +78,13 @@ pub(crate) enum GeminiPart<'a> {
     Text {
         text: Cow<'a, str>,
         #[serde(rename = "thoughtSignature", skip_serializing_if = "Option::is_none")]
-        thought_signature: Option<String>,
+        thought_signature: Option<&'a str>,
     },
     Thought {
         thought: bool,
-        text: String,
+        text: &'a str,
         #[serde(rename = "thoughtSignature")]
-        thought_signature: String,
+        thought_signature: &'a str,
     },
     FunctionCall {
         #[serde(rename = "functionCall")]
@@ -99,12 +99,12 @@ pub(crate) enum GeminiPart<'a> {
     FileData {
         file_data: GeminiFileData<'a>,
         #[serde(rename = "thoughtSignature", skip_serializing_if = "Option::is_none")]
-        thought_signature: Option<String>,
+        thought_signature: Option<&'a str>,
     },
     InlineData {
-        inline_data: GeminiInlineData,
+        inline_data: GeminiInlineData<'a>,
         #[serde(rename = "thoughtSignature", skip_serializing_if = "Option::is_none")]
-        thought_signature: Option<String>,
+        thought_signature: Option<&'a str>,
     },
     TransientInlineData {
         #[serde(rename = "inlineData")]
@@ -120,7 +120,7 @@ impl<'a> GeminiPart<'a> {
         }
     }
 
-    fn set_thought_signature(&mut self, sig: String) {
+    fn set_thought_signature(&mut self, sig: &'a str) {
         match self {
             Self::FileData {
                 thought_signature, ..
@@ -220,7 +220,7 @@ fn own_pictures<'a, S: std::hash::BuildHasher>(
     data_dir: Option<&Path>,
     gemini_uris: &'a HashMap<String, String, S>,
     replay_ctx: Option<&ReplayContext>,
-) -> HashMap<usize, (Vec<String>, Vec<GeminiPart<'a>>)> {
+) -> HashMap<usize, (Vec<&'a str>, Vec<GeminiPart<'a>>)> {
     let mut out = HashMap::new();
     let Some(ctx) = replay_ctx else { return out };
     for (idx, (node, meta)) in prep.history.iter().zip(&prep.metas).enumerate() {
@@ -228,20 +228,16 @@ fn own_pictures<'a, S: std::hash::BuildHasher>(
             continue;
         }
         let stale = prep.is_stale(idx, node);
-        let Some(signatures) = safe_reasoning_blocks_for_target(meta, ctx, stale)
-            .into_iter()
-            .find_map(|b| match b {
-                ReasoningBlock::GeminiPictureSignatures { signatures } => Some(signatures),
-                _ => None,
-            })
-        else {
+        let Some(signatures) = safe_reasoning_blocks_iter(meta, ctx, stale).find_map(|b| match b {
+            ReasoningBlock::GeminiPictureSignatures { signatures } => Some(signatures.as_slice()),
+            _ => None,
+        }) else {
             continue;
         };
-        let made: Vec<StoredAttachment> = meta
+        let made: Vec<&'a StoredAttachment> = meta
             .attachments
             .iter()
             .filter(|a| a.mime_type.starts_with("image/"))
-            .cloned()
             .collect();
         if made.len() != signatures.len() {
             continue;
@@ -258,11 +254,14 @@ fn own_pictures<'a, S: std::hash::BuildHasher>(
             continue;
         }
         for (part, signature) in parts.iter_mut().zip(signatures) {
-            part.set_thought_signature(signature);
+            part.set_thought_signature(signature.as_str());
         }
         out.insert(
             idx,
-            (made.into_iter().map(|a| a.blob_rel_path).collect(), parts),
+            (
+                made.into_iter().map(|a| a.blob_rel_path.as_str()).collect(),
+                parts,
+            ),
         );
     }
     out
@@ -296,9 +295,9 @@ pub(crate) fn build_gemini_generate_contents<'a, S: std::hash::BuildHasher>(
 ) -> Vec<GeminiContent<'a>> {
     let history = prep.history.as_ref();
     let mut pictures = own_pictures(prep, data_dir, gemini_uris, replay_ctx);
-    let resent: HashSet<String> = pictures
+    let resent: HashSet<&str> = pictures
         .values()
-        .flat_map(|(paths, _)| paths.iter().cloned())
+        .flat_map(|(paths, _)| paths.iter().copied())
         .collect();
     let mut out = Vec::with_capacity(history.len());
 
@@ -359,20 +358,20 @@ fn build_gemini_generate_assistant_turn<'a>(
     let (node, meta) = prep.turn(idx)?;
     let stale = prep.is_stale(idx, node);
     let mut parts: Vec<GeminiPart<'a>> = Vec::new();
-    let mut text_sig: Option<String> = None;
+    let mut text_sig: Option<&'a str> = None;
     if let Some(ctx) = replay_ctx {
-        for blk in safe_reasoning_blocks_for_target(meta, ctx, stale) {
+        for blk in safe_reasoning_blocks_iter(meta, ctx, stale) {
             match blk {
                 ReasoningBlock::GeminiThought {
                     text,
                     signature: Some(sig),
                 } => parts.push(GeminiPart::Thought {
                     thought: true,
-                    text,
-                    thought_signature: sig,
+                    text: text.as_str(),
+                    thought_signature: sig.as_str(),
                 }),
                 ReasoningBlock::GeminiTextSignature { signature } => {
-                    text_sig = Some(signature);
+                    text_sig = Some(signature.as_str());
                 }
                 _ => {}
             }
@@ -471,18 +470,19 @@ pub(crate) fn append_gemini_gc_transient_images<'a>(
 fn encode_gemini_generate_atts<'a, S: std::hash::BuildHasher>(
     data_dir: Option<&Path>,
     gemini_uris: &'a HashMap<String, String, S>,
-    atts: &[StoredAttachment],
+    atts: &[&'a StoredAttachment],
 ) -> Vec<GeminiPart<'a>> {
     let Some(dir) = data_dir else {
         return Vec::new();
     };
     atts.iter()
+        .copied()
         .map(|att| {
             if !is_office_document(&att.mime_type, &att.name) {
                 if let Some(uri) = gemini_uris.get(&att.blake3_hex).map(String::as_str) {
                     return GeminiPart::FileData {
                         file_data: GeminiFileData {
-                            mime_type: att.mime_type.clone(),
+                            mime_type: &att.mime_type,
                             file_uri: uri,
                         },
                         thought_signature: None,
@@ -493,7 +493,7 @@ fn encode_gemini_generate_atts<'a, S: std::hash::BuildHasher>(
                 {
                     return GeminiPart::InlineData {
                         inline_data: GeminiInlineData {
-                            mime_type: att.mime_type.clone(),
+                            mime_type: &att.mime_type,
                             data: b64,
                         },
                         thought_signature: None,

@@ -707,8 +707,8 @@ fn mid_chat_a_b_a_switch_modality_gate_tool_flatten_and_gemini_step_start() {
     };
     let text_only = crate::registry::ModalitySet::default();
     let (kept, notes) =
-        crate::wire_history::filter_attachments_for_reads(vec![att], Some(text_only), None);
-    assert_eq!(kept, [] as [StoredAttachment; 0]);
+        crate::wire_history::filter_attachments_for_reads(vec![&att], Some(text_only), None);
+    assert_eq!(kept, [] as [&StoredAttachment; 0]);
     assert_eq!(notes.len(), 1);
     assert!(notes.first().is_some_and(|n| n.contains("photo.png")));
 

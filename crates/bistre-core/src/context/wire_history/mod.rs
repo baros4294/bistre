@@ -84,11 +84,11 @@ pub(crate) const MAX_REPLAYED_IMAGE_TURNS: usize = 8;
 
 /// Splits `atts` into attachments to serialize normally and compact placeholder notes for
 /// image attachments on older turns evicted by [`crate::compaction::plan_image_retention`].
-pub(crate) fn retain_turn_attachments(
+pub(crate) fn retain_turn_attachments<'a>(
     node_id: &str,
     retained_images: &HashSet<String>,
-    atts: Vec<StoredAttachment>,
-) -> (Vec<StoredAttachment>, Vec<String>) {
+    atts: Vec<&'a StoredAttachment>,
+) -> (Vec<&'a StoredAttachment>, Vec<String>) {
     if retained_images.contains(node_id) {
         return (atts, Vec::new());
     }
@@ -105,11 +105,11 @@ pub(crate) fn retain_turn_attachments(
 /// Filters `atts` against the target model's `reads` (`ModalitySet`) when known so switching
 /// mid-chat from a multimodal model to a text-only model degrades images/audio/video cleanly
 /// into notes and PDFs into extracted text instead of triggering HTTP 400.
-pub(crate) fn filter_attachments_for_reads(
-    atts: Vec<StoredAttachment>,
+pub(crate) fn filter_attachments_for_reads<'a>(
+    atts: Vec<&'a StoredAttachment>,
     reads: Option<crate::registry::ModalitySet>,
     data_dir: Option<&Path>,
-) -> (Vec<StoredAttachment>, Vec<String>) {
+) -> (Vec<&'a StoredAttachment>, Vec<String>) {
     use crate::registry::Modality;
     let Some(reads) = reads else {
         return (atts, Vec::new());
@@ -133,7 +133,7 @@ pub(crate) fn filter_attachments_for_reads(
         } else if att.mime_type == "application/pdf" && !reads.contains(Modality::File) {
             notes.push(
                 data_dir
-                    .and_then(|dir| read_attachment_as_text_block(dir, &att))
+                    .and_then(|dir| read_attachment_as_text_block(dir, att))
                     .unwrap_or_else(|| {
                         format!(
                             "[Attachment omitted: target model does not read PDFs ({})]",
@@ -200,23 +200,22 @@ pub(crate) fn user_text_with_summary_prefix<'a>(
 
 pub(crate) fn prepare_user_turn_attachments<'a>(
     node: &'a NodeRecord,
-    meta: &ParsedTurnWireMeta,
+    meta: &'a ParsedTurnWireMeta,
     retained_images: &HashSet<String>,
     reads: Option<crate::registry::ModalitySet>,
     data_dir: Option<&Path>,
-    skip_paths: Option<&HashSet<String>>,
-) -> (Cow<'a, str>, Vec<StoredAttachment>) {
+    skip_paths: Option<&HashSet<&str>>,
+) -> (Cow<'a, str>, Vec<&'a StoredAttachment>) {
     if meta.attachments.is_empty() {
         return (user_text_with_summary_prefix(node, meta), Vec::new());
     }
-    let raw_atts: Vec<StoredAttachment> = match skip_paths {
+    let raw_atts: Vec<&'a StoredAttachment> = match skip_paths {
         Some(skip) => meta
             .attachments
             .iter()
-            .filter(|a| !skip.contains(&a.blob_rel_path))
-            .cloned()
+            .filter(|a| !skip.contains(a.blob_rel_path.as_str()))
             .collect(),
-        None => meta.attachments.clone(),
+        None => meta.attachments.iter().collect(),
     };
     let (atts, mut omitted) = retain_turn_attachments(&node.id, retained_images, raw_atts);
     let (atts, mod_notes) = filter_attachments_for_reads(atts, reads, data_dir);
@@ -227,16 +226,19 @@ pub(crate) fn prepare_user_turn_attachments<'a>(
 
 pub(crate) fn prepare_tool_result_media<'a>(
     node: &'a NodeRecord,
-    media_attachments: &[StoredAttachment],
+    media_attachments: &'a [StoredAttachment],
     retained_images: &HashSet<String>,
     reads: Option<crate::registry::ModalitySet>,
     data_dir: Option<&Path>,
-) -> (Cow<'a, str>, Vec<StoredAttachment>) {
+) -> (Cow<'a, str>, Vec<&'a StoredAttachment>) {
     if media_attachments.is_empty() {
         return (Cow::Borrowed(&node.content), Vec::new());
     }
-    let (atts, mut omitted) =
-        retain_turn_attachments(&node.id, retained_images, media_attachments.to_vec());
+    let (atts, mut omitted) = retain_turn_attachments(
+        &node.id,
+        retained_images,
+        media_attachments.iter().collect(),
+    );
     let (atts, mod_notes) = filter_attachments_for_reads(atts, reads, data_dir);
     omitted.extend(mod_notes);
     let text = prepend_omitted_notes(&omitted, Cow::Borrowed(&node.content));

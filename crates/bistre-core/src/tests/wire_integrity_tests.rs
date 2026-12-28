@@ -12,8 +12,7 @@ use crate::error_policy::{Http400Heal, try_apply_wire_heal};
 use crate::finish::FinishKind;
 use crate::providers::{AuthMode, WireRequest};
 use crate::replay_policy::{
-    ReasoningBlock, ReplayContext, TurnOriginMeta, blake3_short_hash,
-    safe_reasoning_blocks_for_target,
+    ReasoningBlock, ReplayContext, TurnOriginMeta, blake3_short_hash, safe_reasoning_blocks_iter,
 };
 use crate::request_body::{
     ANTHROPIC_CODE_EXECUTION, ANTHROPIC_WEB_FETCH, is_verified_protocol_date,
@@ -429,8 +428,8 @@ fn replay_policy_preserves_anthropic_compaction_and_plain_json_extracts_thinking
         reasoning_blocks: blocks.clone(),
         ..crate::replay_policy::ParsedTurnWireMeta::default()
     };
-    let kept = safe_reasoning_blocks_for_target(&meta, &ctx, true);
-    assert_eq!(kept, blocks);
+    let kept: Vec<&ReasoningBlock> = safe_reasoning_blocks_iter(&meta, &ctx, true).collect();
+    assert_eq!(kept, blocks.iter().collect::<Vec<_>>());
 
     // Plain JSON thinking extraction across all 4 dialects.
     assert_eq!(

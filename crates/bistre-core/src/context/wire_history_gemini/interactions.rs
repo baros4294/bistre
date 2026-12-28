@@ -16,7 +16,7 @@ use crate::attachments::{
 use crate::context::parsed_history::{WireHistoryPrep, assistant_text_with_calls};
 use crate::replay_policy::{
     ReasoningBlock, ReplayContext, can_replay_gemini_thought, gemini_function_call_signature,
-    safe_reasoning_blocks_for_target,
+    safe_reasoning_blocks_iter,
 };
 use crate::wire_history::{
     ToolInputWire, format_plain_tool_result, prepare_tool_result_media,
@@ -42,7 +42,7 @@ pub(crate) enum GeminiInteractionPart<'a> {
         #[serde(rename = "type")]
         kind: &'static str,
         uri: &'a str,
-        mime_type: String,
+        mime_type: &'a str,
     },
     Data {
         #[serde(rename = "type")]
@@ -232,6 +232,33 @@ pub(crate) fn build_gemini_interactions_input<'a, S: std::hash::BuildHasher>(
     out
 }
 
+fn push_gemini_thought_step<'a>(
+    blk: &'a ReasoningBlock,
+    emitted_sigs: &mut HashSet<&'a str>,
+    out: &mut Vec<GeminiInteractionStep<'a>>,
+) {
+    let ReasoningBlock::GeminiThought {
+        text,
+        signature: Some(sig),
+    } = blk
+    else {
+        return;
+    };
+    if sig.is_empty() {
+        return;
+    }
+    emitted_sigs.insert(sig.as_str());
+    let summary = (!text.trim().is_empty()).then_some([GeminiInteractionTextPart {
+        kind: "text",
+        text: Cow::Borrowed(text.as_str()),
+    }]);
+    out.push(GeminiInteractionStep::Thought {
+        kind: "thought",
+        signature: Cow::Borrowed(sig.as_str()),
+        summary,
+    });
+}
+
 fn push_gemini_interactions_assistant_steps<'a>(
     out: &mut Vec<GeminiInteractionStep<'a>>,
     prep: &'a WireHistoryPrep<'a>,
@@ -244,33 +271,17 @@ fn push_gemini_interactions_assistant_steps<'a>(
     };
     let stale = prep.is_stale(idx, node);
     let before_len = out.len();
-    let mut emitted_sigs: HashSet<String> = HashSet::new();
+    let mut emitted_sigs: HashSet<&'a str> = HashSet::new();
     if let Some(ctx) = replay_ctx {
         // Official Gemini Interactions stateless docs: resend prior Gemini `thought` steps even
         // when switching models on the same Gemini provider; the backend manages compatibility.
-        let blocks = if can_replay_gemini_thought(meta.origin.as_ref(), ctx, stale) {
-            meta.reasoning_blocks.clone()
+        if can_replay_gemini_thought(meta.origin.as_ref(), ctx, stale) {
+            for blk in &meta.reasoning_blocks {
+                push_gemini_thought_step(blk, &mut emitted_sigs, out);
+            }
         } else {
-            safe_reasoning_blocks_for_target(meta, ctx, stale)
-        };
-        for blk in blocks {
-            if let ReasoningBlock::GeminiThought {
-                text,
-                signature: Some(sig),
-            } = blk
-                && !sig.is_empty()
-            {
-                emitted_sigs.insert(sig.clone());
-                let has_text = !text.trim().is_empty();
-                let summary = has_text.then_some([GeminiInteractionTextPart {
-                    kind: "text",
-                    text: Cow::Owned(text),
-                }]);
-                out.push(GeminiInteractionStep::Thought {
-                    kind: "thought",
-                    signature: Cow::Owned(sig),
-                    summary,
-                });
+            for blk in safe_reasoning_blocks_iter(meta, ctx, stale) {
+                push_gemini_thought_step(blk, &mut emitted_sigs, out);
             }
         }
     }
@@ -293,7 +304,7 @@ fn push_gemini_interactions_assistant_steps<'a>(
                     let sig =
                         gemini_function_call_signature(call, meta.origin.as_ref(), ctx, stale);
                     if sig != crate::replay_policy::GEMINI_THOUGHT_SIGNATURE_BYPASS
-                        && emitted_sigs.insert(sig.to_owned())
+                        && emitted_sigs.insert(sig)
                     {
                         out.push(GeminiInteractionStep::Thought {
                             kind: "thought",
@@ -452,13 +463,13 @@ pub(crate) fn convert_gemini_step_list_to_turn_list(input: &mut Vec<Value>) -> b
 fn encode_gemini_interactions_atts<'a, S: std::hash::BuildHasher>(
     data_dir: Option<&Path>,
     gemini_uris: &'a HashMap<String, String, S>,
-    atts: &[StoredAttachment],
+    atts: &[&'a StoredAttachment],
 ) -> Vec<GeminiInteractionPart<'a>> {
     let mut parts = Vec::new();
     let Some(dir) = data_dir else {
         return parts;
     };
-    for att in atts {
+    for &att in atts {
         let before = parts.len();
         let block_type = match att.mime_type.split_once('/').map(|(k, _)| k) {
             Some("image") => "image",
@@ -478,13 +489,13 @@ fn encode_gemini_interactions_atts<'a, S: std::hash::BuildHasher>(
             parts.push(GeminiInteractionPart::Uri {
                 kind: block_type,
                 uri,
-                mime_type: att.mime_type.clone(),
+                mime_type: &att.mime_type,
             });
         } else if let Some(b64) = read_attachment_base64(dir, att) {
             parts.push(GeminiInteractionPart::Data {
                 kind: block_type,
                 data: Cow::Owned(b64),
-                mime_type: Cow::Owned(att.mime_type.clone()),
+                mime_type: Cow::Borrowed(&att.mime_type),
             });
         } else if let Some(block) = read_attachment_as_text_block(dir, att) {
             parts.push(GeminiInteractionPart::Text {
