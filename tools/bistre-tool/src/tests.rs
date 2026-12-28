@@ -4781,11 +4781,17 @@ pub fn parse_dom(raw: &str, bytes: &[u8]) {
         "crates/bistre-core/src/agent/goal/checks.rs",
         "crates/bistre-core/src/agent/tool_batch/parent.rs",
         "crates/bistre-core/src/agent/tool_batch/parent_commit.rs",
+        "crates/bistre-core/src/catalog/registry_parse.rs",
+        "crates/bistre-core/src/mcp/mcp_tasks.rs",
+        "crates/bistre-core/src/mcp/sanitize.rs",
+        "crates/bistre-core/src/daemon/host_rpc.rs",
+        "crates/bistre-core/src/tools/tool_call_ids.rs",
         "crates/bistre-core/src/context/context_prune.rs",
         "crates/bistre-protocol/src/run_machine/stream_stitch.rs",
         "crates/bistre-protocol/src/export_format/mod.rs",
         "crates/bistre-protocol/src/export.rs",
         "crates/bistre-protocol/src/settings_ui/mutation_extra.rs",
+        "crates/bistre-protocol/src/events/stream_cursor.rs",
     ] {
         let findings = lint_one(path, bad);
         let hits: Vec<&Finding> = findings
