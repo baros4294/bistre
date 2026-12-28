@@ -203,6 +203,7 @@ class _BistreConfirmDialogState extends State<_BistreConfirmDialog> {
         ],
         spacing: BistreSpacing.s8,
         alignment: WrapAlignment.end,
+        center: true,
       ),
       child: InkText.compact(widget.message, color: theme.inkSecondary),
     );
@@ -283,6 +284,8 @@ class BistreModalDialog extends StatelessWidget {
         header: header,
         footer: footer,
         showDivider: showDivider,
+        showFooterDivider: showFooterDivider,
+        recessedHeader: recessedHeader,
         maxHeight: maxHeight,
         reduceMotionOverride: reduceMotionOverride,
         debugLabel: debugLabel,

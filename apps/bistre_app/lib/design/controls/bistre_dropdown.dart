@@ -158,6 +158,10 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       theme.inkPrimary,
       config: theme.typography,
     );
+    final badgeStyle = BistreTypography.captionMeta(
+      theme.inkMuted,
+      config: theme.typography,
+    );
     var widest = 0.0;
     final sampleCount = math.min(widget.options.length, 64);
     for (var i = 0; i < sampleCount; i++) {
@@ -171,7 +175,22 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       try {
         tp.layout();
         final leadingW = opt.leading != null ? 22.0 : 0.0;
-        final rowW = tp.width + leadingW + 56.0;
+        var badgeW = 0.0;
+        if (opt.badge case final badge? when badge.isNotEmpty) {
+          final bp = TextPainter(
+            text: TextSpan(text: badge, style: badgeStyle),
+            maxLines: 1,
+            textDirection: dir,
+            textScaler: scaler,
+          );
+          try {
+            bp.layout();
+            badgeW = bp.width + 8.0;
+          } finally {
+            bp.dispose();
+          }
+        }
+        final rowW = tp.width + leadingW + badgeW + 56.0;
         if (rowW > widest) widest = rowW;
       } finally {
         tp.dispose();
@@ -398,13 +417,16 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                 child: widget.options.length <= 20
                     ? SingleChildScrollView(
                         child: bistreColumn([
-                          for (var i = 0; i < widget.options.length; i++)
+                          for (var i = 0; i < widget.options.length; i++) ...[
+                            if (i > 0) const FolioDivider(),
                             _buildOptionRow(theme, i),
+                          ],
                         ]),
                       )
-                    : ListView.builder(
+                    : ListView.separated(
                         padding: EdgeInsetsDirectional.zero,
                         itemCount: widget.options.length,
+                        separatorBuilder: (_, _) => const FolioDivider(),
                         itemBuilder: (_, i) => _buildOptionRow(theme, i),
                       ),
               ),
@@ -438,9 +460,6 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
         return DecoratedBox(
           decoration: BoxDecoration(
             border: BorderDirectional(
-              top: i > 0
-                  ? BorderSide(color: theme.borderHairline)
-                  : BorderSide.none,
               start: BorderSide(
                 color: selected ? theme.accentBrass : const Color(0x00000000),
                 width: 2.5,
@@ -473,6 +492,13 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                     color: selected ? theme.accentBrass : theme.inkPrimary,
                     singleLine: true,
                   ).exp,
+                  if (option.badge case final badge? when badge.isNotEmpty)
+                    InkText.caption(
+                      badge,
+                      color: theme.inkMuted,
+                      tabularFigures: true,
+                      singleLine: true,
+                    ),
                   if (selected) BistreUiIcon.check.glyph(13, theme.accentBrass),
                 ],
                 spacing: 8,
@@ -480,7 +506,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
               ),
             ),
           ),
-        ).constrain(minHeight: minTapTarget);
+        ).constrain(minHeight: minTapTargetFor(context));
       },
     );
   }

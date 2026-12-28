@@ -21,6 +21,7 @@ class BistreBottomSheet extends StatefulWidget {
     this.header,
     this.footer,
     this.showDivider = false,
+    this.showFooterDivider = true,
     this.recessedHeader = false,
     this.maxHeight,
     this.detents,
@@ -35,6 +36,7 @@ class BistreBottomSheet extends StatefulWidget {
   final Widget child;
   final Widget? header, footer;
   final bool showDivider,
+      showFooterDivider,
       recessedHeader,
       reduceMotionOverride,
       registerInPopoverRegistry;
@@ -396,7 +398,12 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
                           ),
                           child: bistreColumn([
                             _buildGrabHandle(theme),
-                            widget.header!,
+                            BistreSpacing.steb(
+                              16,
+                              2,
+                              16,
+                              10,
+                            ).pad(widget.header!),
                           ]),
                         ),
                         const FolioDivider(),
@@ -412,7 +419,8 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
                         child: widget.child,
                       ).flexible,
                       if (widget.footer != null) ...[
-                        if (widget.showDivider) const FolioDivider(),
+                        if (widget.showDivider || widget.showFooterDivider)
+                          const FolioDivider(),
                         BistreSpacing.steb(16, 10, 16, 12).pad(widget.footer!),
                       ],
                     ]),

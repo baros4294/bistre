@@ -2,7 +2,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
-import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -40,6 +39,7 @@ Widget buildSettingsModalDialog(
           actions,
           spacing: BistreSpacing.s8,
           alignment: WrapAlignment.end,
+          center: true,
         ),
       ],
     ]),
@@ -52,14 +52,8 @@ Widget buildSettingsModalDialog(
     maxHeight: media.height * maxHeightFactor,
     reduceMotionOverride: controller.reduceMotionOverride,
     headerTrailing: headerTrailing,
-    child: footer == null
-        ? scroll
-        : bistreColumn([
-            const FolioDivider(),
-            BistreSpacing.symV(BistreSpacing.s12).pad(scroll).flexible,
-            const FolioDivider(),
-            const SizedBox(height: BistreSpacing.s12),
-            footer,
-          ]),
+    showDivider: footer != null,
+    footer: footer,
+    child: scroll,
   );
 }

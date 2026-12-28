@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_dropdown.dart';
+import '../../../design/controls/bistre_segmented_control.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -435,14 +436,35 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
     L10nKey title,
     bool? chosen,
     ValueChanged<bool?> onSelect,
-  ) => _chipGroup<bool>(
-    title,
-    const [true, false],
-    chosen,
-    onSelect,
-    label: (b) =>
-        _l10n.t(b ? L10nKey.chatMediaOptionOn : L10nKey.chatMediaOptionOff),
-  );
+  ) {
+    final optionLabel = _l10n.t(title);
+    return BistreSpacing.only(b: BistreSpacing.s12).pad(
+      bistreColumn([
+        InkText.label(optionLabel, isHeader: true),
+        BistreSegmentedControl<bool?>(
+          expand: true,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          semanticsLabel: optionLabel,
+          selected: chosen,
+          onSelected: onSelect,
+          options: [
+            BistreSegmentedOption<bool?>(
+              value: null,
+              label: _l10n.t(L10nKey.chatMediaDefault),
+            ),
+            BistreSegmentedOption<bool?>(
+              value: true,
+              label: _l10n.t(L10nKey.chatMediaOptionOn),
+            ),
+            BistreSegmentedOption<bool?>(
+              value: false,
+              label: _l10n.t(L10nKey.chatMediaOptionOff),
+            ),
+          ],
+        ),
+      ], spacing: BistreSpacing.s4),
+    );
+  }
 
   Widget _chipGroup<T>(
     L10nKey title,
@@ -455,54 +477,37 @@ class _MediaOptionsPopoverBodyState extends State<MediaOptionsPopoverBody> {
   }) {
     final optionLabel = _l10n.t(title);
     String fmt(T c) => label != null ? label(c) : '$c';
-    final useDropdown = choices.length > 3;
     return BistreSpacing.only(b: BistreSpacing.s12).pad(
       bistreColumn([
         InkText.label(optionLabel, isHeader: true),
-        if (useDropdown)
-          BistreDropdown<T?>(
-            expand: true,
-            alignStart: true,
-            formField: true,
-            searchable: true,
-            reduceMotionOverride: widget.reduceMotionOverride,
-            semanticsLabel: optionLabel,
-            selected: chosen,
-            onSelected: onSelect,
-            options: [
-              BistreDropdownOption<T?>(
-                value: null,
-                label: _l10n.t(L10nKey.chatMediaDefault),
-              ),
-              if (chosen != null && !choices.contains(chosen))
-                BistreDropdownOption<T?>(
-                  value: chosen,
-                  label: fmt(chosen),
-                  leading: leading?.call(chosen),
-                ),
-              for (final c in choices)
-                BistreDropdownOption<T?>(
-                  value: c,
-                  label: fmt(c),
-                  leading: leading?.call(c),
-                ),
-            ],
-          )
-        else
-          bistreWrap([
-            InkChip(
+        BistreDropdown<T?>(
+          expand: true,
+          alignStart: true,
+          formField: true,
+          searchable: true,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          semanticsLabel: optionLabel,
+          selected: chosen,
+          onSelected: onSelect,
+          options: [
+            BistreDropdownOption<T?>(
+              value: null,
               label: _l10n.t(L10nKey.chatMediaDefault),
-              selected: chosen == null,
-              onSelected: () => onSelect(null),
             ),
+            if (chosen != null && !choices.contains(chosen))
+              BistreDropdownOption<T?>(
+                value: chosen,
+                label: fmt(chosen),
+                leading: leading?.call(chosen),
+              ),
             for (final c in choices)
-              InkChip(
+              BistreDropdownOption<T?>(
+                value: c,
                 label: fmt(c),
                 leading: leading?.call(c),
-                selected: c == chosen,
-                onSelected: () => onSelect(c),
               ),
-          ], spacing: 6),
+          ],
+        ),
         if (customRow != null)
           BistreSpacing.only(t: BistreSpacing.s4).pad(customRow),
       ], spacing: BistreSpacing.s4),

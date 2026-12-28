@@ -4,8 +4,10 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
+import '../../../design/controls/bistre_segmented_control.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -206,14 +208,6 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
               final u = hasMulti && _showWholeTurn
                   ? turn.asNodeMeta(base: widget.usage)
                   : widget.usage;
-              Widget scopeChip(bool whole, String label, L10nKey tip) =>
-                  InkChip(
-                    label: label,
-                    tooltip: l10n.t(tip),
-                    selected: _showWholeTurn == whole,
-                    onSelected: () =>
-                        setPopoverState(() => _showWholeTurn = whole),
-                  );
               return bistreColumn([
                 BistrePanelHeader(
                   title: u.modelId.isNotEmpty
@@ -234,23 +228,31 @@ class _UsageDetailsPillState extends State<UsageDetailsPill> {
                     singleLine: true,
                   ),
                 if (hasMulti)
-                  bistreWrap(
-                    [
-                      scopeChip(
-                        false,
-                        l10n.t(L10nKey.usageScopeLastRequest),
-                        L10nKey.usageScopeLastRequestHint,
-                      ),
-                      scopeChip(
-                        true,
-                        l10n.t(L10nKey.usageScopeWholeTurn, {
-                          'count': turn.requestCount,
-                        }),
-                        L10nKey.usageScopeWholeTurnHint,
-                      ),
-                    ],
-                    spacing: 6,
-                    runSpacing: 4,
+                  HoverHint(
+                    message: l10n.t(
+                      _showWholeTurn
+                          ? L10nKey.usageScopeWholeTurnHint
+                          : L10nKey.usageScopeLastRequestHint,
+                    ),
+                    child: BistreSegmentedControl<bool>(
+                      expand: true,
+                      reduceMotionOverride: widget.reduceMotionOverride,
+                      selected: _showWholeTurn,
+                      onSelected: (whole) =>
+                          setPopoverState(() => _showWholeTurn = whole),
+                      options: [
+                        BistreSegmentedOption<bool>(
+                          value: false,
+                          label: l10n.t(L10nKey.usageScopeLastRequest),
+                        ),
+                        BistreSegmentedOption<bool>(
+                          value: true,
+                          label: l10n.t(L10nKey.usageScopeWholeTurn, {
+                            'count': turn.requestCount,
+                          }),
+                        ),
+                      ],
+                    ),
                   ),
                 const FolioDivider(),
                 buildUsageBreakdownRows(ctx, u),
