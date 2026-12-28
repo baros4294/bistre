@@ -76,15 +76,9 @@ impl SubagentMode {
 
     pub(crate) const fn system_prompt(self) -> &'static str {
         match self {
-            Self::Explore => {
-                "Read-only explore subagent. Inspect files with read/grep/glob/diff and return a concise, factual summary with exact file paths and line numbers."
-            }
-            Self::Verifier => {
-                "Independent read-only verifier. Verify the claim directly against workspace files and return confirmed or refuted with exact file paths and evidence."
-            }
-            Self::Worker => {
-                "Focused worker subagent. Complete the requested task using the allowed workspace tools, verify your changes, and return a concise summary of edits and test results."
-            }
+            Self::Explore => "[Subagent: explore | read-only]",
+            Self::Verifier => "[Subagent: verifier | read-only]",
+            Self::Worker => "[Subagent: worker]",
         }
     }
 }

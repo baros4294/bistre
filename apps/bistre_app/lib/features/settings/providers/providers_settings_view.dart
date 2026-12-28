@@ -28,9 +28,9 @@ import 'provider_subpages.dart';
 import 'providers_settings_rows.dart';
 
 /// Full-window Providers Studio:
-/// - Every provider (including starter OpenAI/Gemini/Anthropic) is freely editable & deletable.
-/// - Authentic full-color offline LabIcon catalog + custom local PNG/WebP icon upload.
-/// - Unified "+ Add provider" templates + custom OpenAI-compatible endpoints.
+/// - Every provider (including OpenAI, Google Gemini, Anthropic, and OpenRouter) is freely editable and deletable.
+/// - Offline LabIcon catalog for the built-in providers plus custom local PNG/WebP icon upload.
+/// - Unified "+ Add provider" presets (Big 4 and Custom) plus custom OpenAI-compatible endpoints.
 class ProvidersSettingsView extends StatefulWidget {
   const ProvidersSettingsView({
     super.key,

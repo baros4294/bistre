@@ -92,9 +92,8 @@ pub struct ProviderProfile {
 }
 
 impl ProviderProfile {
-    /// Whether requests need a key: always for the Big 3 and curated cloud presets (`OpenRouter`,
-    /// `DeepSeek`, `Groq`, `xAI`, `Mistral`), while local loopback and generic custom endpoints
-    /// may run without one.
+    /// Whether requests need a key: always for the Big 3 and `OpenRouter`, while local loopback
+    /// and generic custom endpoints may run without one.
     pub fn requires_api_key(&self) -> bool {
         crate::requires_api_key_for_endpoint(self.dialect, &self.base_url)
     }

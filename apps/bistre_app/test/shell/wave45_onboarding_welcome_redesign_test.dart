@@ -95,7 +95,7 @@ void main() {
   );
 
   testWidgets(
-    'Wave 45 empty workspace welcome renders 2x2 starter index on 1080p desktop and inserts draft on tap',
+    'Wave 45 empty workspace welcome renders calm canvas without starter prompts on 1080p desktop',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       await withShell(tester, gw: gw, (s) async {
@@ -103,29 +103,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('folio_welcome_canvas')), findsOneWidget);
-        expect(find.byKey(const Key('welcome_starter_index')), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey<String>('welcome_starter_0')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('welcome_starter_3')),
-          findsOneWidget,
-        );
-        expect(find.text('01'), findsOneWidget);
-        expect(find.text('04'), findsOneWidget);
-
-        await tester.tap(
-          find.byKey(const ValueKey<String>('welcome_starter_0')),
-        );
-        await tester.pumpAndSettle();
-        final composerEditable = tester.widget<EditableText>(
-          find.descendant(
-            of: find.byType(FolioComposer),
-            matching: find.byType(EditableText),
-          ),
-        );
-        expect(composerEditable.controller.text.trim(), isNotEmpty);
+        expect(find.byKey(const Key('welcome_starter_index')), findsNothing);
+        expect(find.byType(FolioComposer), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     },

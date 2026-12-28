@@ -358,10 +358,16 @@ void main() {
         await gw0.shutdown();
       });
       await c0.lifecycleController.bootstrap('/tmp/bistre_test');
-      expect(c0.gateway.providerPresets(), hasLength(12));
+      expect(c0.gateway.providerPresets(), hasLength(5));
       expect(
         c0.gateway.providerPresets().map((p) => p.name),
-        containsAll(const ['OpenAI', 'Ollama', 'LM Studio', 'DeepSeek']),
+        containsAll(const [
+          'OpenAI',
+          'Google Gemini',
+          'Anthropic',
+          'OpenRouter',
+          'Custom',
+        ]),
       );
       final l = await pumpFresh(
         t,
@@ -377,7 +383,7 @@ void main() {
         'Google Gemini',
         'Anthropic',
         'OpenRouter',
-        'Ollama',
+        'Custom',
       ]) {
         expect(
           find.descendant(of: panel, matching: find.text(n)),
@@ -435,6 +441,15 @@ void main() {
     expect(LabIconCatalog.resolve(modelId: 'openai/o4')?.slug, 'openai');
     expect(LabIconCatalog.resolve(modelId: 'solo1-chat'), isNull);
     expect(LabIconCatalog.resolve(modelId: 'pro3-local'), isNull);
+    expect(
+      LabIconCatalog.resolve(
+        iconSlug: 'server',
+        dialect: 'custom_openai',
+        providerName: 'Self-hosted Server',
+        modelId: 'local-model',
+      ),
+      isNull,
+    );
   });
 
   testWidgets(

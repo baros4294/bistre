@@ -92,41 +92,26 @@ void main() {
   );
 
   testWidgets(
-    'Wave 80 empty canvas renders single-column vertical prompt ledger across desktop, 320 dp 200%, and Arabic RTL',
+    'Wave 80 empty canvas renders calm welcome surface across desktop, 320 dp 200%, and Arabic RTL',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       await withShell(tester, gw: gw, (s) async {
         configureTestView(tester, const Size(1280, 720));
         await tester.pumpAndSettle();
 
-        final row0 = find.byKey(const ValueKey<String>('welcome_starter_0'));
-        final row1 = find.byKey(const ValueKey<String>('welcome_starter_1'));
-        expect(row0, findsOneWidget);
-        expect(row1, findsOneWidget);
-        final idx01 = find.descendant(of: row0, matching: find.text('01'));
-        expect(idx01, findsOneWidget);
-        expect(Directionality.of(tester.element(idx01)), TextDirection.ltr);
-        // Single-column ledger: row 0 and row 1 share the same left x-origin.
-        expect(
-          tester.getTopLeft(row0).dx,
-          closeTo(tester.getTopLeft(row1).dx, 0.5),
-        );
-        expect(
-          tester.getTopLeft(row1).dy,
-          greaterThan(tester.getTopLeft(row0).dy),
-        );
+        expect(find.byKey(const Key('folio_welcome_canvas')), findsOneWidget);
+        expect(find.byKey(const Key('welcome_starter_index')), findsNothing);
+        expect(tester.takeException(), isNull);
       });
 
-      // Mobile 320 dp @ 200% text scale + Arabic RTL: zero overflow and >= 48 dp touch target.
+      // Mobile 320 dp @ 200% text scale + Arabic RTL: zero overflow.
       tester.platformDispatcher.textScaleFactorTestValue = 2.0;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await withShell(tester, gw: gw, locale: 'ar', (s) async {
         configureTestView(tester, const Size(320, 720));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        final row0 = find.byKey(const ValueKey<String>('welcome_starter_0'));
-        expect(row0, findsOneWidget);
-        expect(tester.getSize(row0).height, greaterThanOrEqualTo(48.0));
+        expect(find.byKey(const Key('folio_welcome_canvas')), findsOneWidget);
       });
     },
   );

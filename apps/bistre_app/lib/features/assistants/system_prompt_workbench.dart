@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
 
-import '../../design/controls/bistre_dropdown.dart';
 import '../../design/controls/bistre_interactive.dart';
 import '../../design/controls/press_feedback.dart';
 import '../../design/primitives/bistre_icons.dart';
@@ -11,8 +10,8 @@ import '../../l10n/l10n_keys.g.dart';
 import 'assistant_editor_helpers.dart';
 
 /// Distraction-free System Prompt Workbench with directional start-edge rubric
-/// rail, searchable starter templates, clear/revert affordances, and a fixed-
-/// height tabular character/token colophon (zero vertical jump while typing).
+/// rail, clear/revert affordances, and a fixed-height tabular character/token
+/// colophon (zero vertical jump while typing).
 class SystemPromptWorkbench extends StatefulWidget {
   const SystemPromptWorkbench({
     super.key,
@@ -112,31 +111,6 @@ class _SystemPromptWorkbenchState extends State<SystemPromptWorkbench> {
     ),
   );
 
-  List<BistreDropdownOption<String>> _templateOptions(
-    BistreLocalizationController l10n,
-  ) => <BistreDropdownOption<String>>[
-    BistreDropdownOption<String>(
-      value: '',
-      label: l10n.t(L10nKey.settingsAssistantsTemplatesLabel),
-    ),
-    BistreDropdownOption<String>(
-      value: l10n.t(L10nKey.settingsAssistantsTemplateArchitectBody),
-      label: l10n.t(L10nKey.settingsAssistantsTemplateArchitect),
-    ),
-    BistreDropdownOption<String>(
-      value: l10n.t(L10nKey.settingsAssistantsTemplateResearchBody),
-      label: l10n.t(L10nKey.settingsAssistantsTemplateResearch),
-    ),
-    BistreDropdownOption<String>(
-      value: l10n.t(L10nKey.settingsAssistantsTemplateEditorBody),
-      label: l10n.t(L10nKey.settingsAssistantsTemplateEditor),
-    ),
-    BistreDropdownOption<String>(
-      value: l10n.t(L10nKey.settingsAssistantsTemplateDebuggerBody),
-      label: l10n.t(L10nKey.settingsAssistantsTemplateDebugger),
-    ),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -169,20 +143,6 @@ class _SystemPromptWorkbenchState extends State<SystemPromptWorkbench> {
               ),
               bistreWrap(
                 [
-                  BistreDropdown<String>(
-                    key: const Key('assistant_prompt_template_dropdown'),
-                    quiet: true,
-                    searchable: true,
-                    semanticsLabel: l10n.t(
-                      L10nKey.settingsAssistantsTemplatesLabel,
-                    ),
-                    options: _templateOptions(l10n),
-                    selected: '',
-                    reduceMotionOverride: widget.reduceMotionOverride,
-                    onSelected: (body) {
-                      if (body.isNotEmpty) _applyText(body);
-                    },
-                  ),
                   if (canRevert)
                     _quietAction(
                       theme,

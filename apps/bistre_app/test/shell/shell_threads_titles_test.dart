@@ -385,11 +385,6 @@ void main() {
           find.byKey(const Key('quick_setup_provider_dropdown')),
         );
         await tapVisible(t, find.text('Local or custom server').last);
-        await tapVisible(
-          t,
-          find.byKey(const Key('quick_setup_preset_dropdown')),
-        );
-        await tapVisible(t, find.text('Custom').last);
         await t.enterText(
           editableIn('quick_setup_server_url_input'),
           'not-a-url',
@@ -689,8 +684,6 @@ void main() {
       expect(t.widget<QuillInput>(urlField).errorText, isNull);
 
       // Invalid server URL binds inline errorText and clears on edit.
-      await tapSettled(t, find.byKey(const Key('quick_setup_preset_dropdown')));
-      await tapSettled(t, find.text('Custom').last);
       await tapSettled(t, submit);
       expect(
         t.widget<QuillInput>(urlField).errorText,

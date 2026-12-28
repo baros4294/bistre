@@ -14,7 +14,7 @@ import '../support/test_helpers.dart';
 
 void main() {
   testWidgets(
-    'Empty-chat prompt starter list never overlaps composer on Desktop 1280x720, 1024x600, or Mobile 360x780',
+    'Empty-chat welcome desk never overlaps composer on Desktop 1280x720, 1024x600, or Mobile 360x780',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       gw.settings = gw.settings.copyWith(otaAutoCheck: false);
@@ -27,29 +27,19 @@ void main() {
           configureTestView(tester, size);
           await tester.pumpAndSettle();
 
-          final starters = find.byKey(const Key('welcome_starter_index'));
-          final lastRow = find.byKey(
-            const ValueKey<String>('welcome_starter_3'),
-          );
+          final intro = find.text(s.t(L10nKey.chatEmptyIntro));
           final composer = find.byType(FolioComposer);
-          expect(starters, findsOneWidget);
-          expect(lastRow, findsOneWidget);
+          expect(find.byKey(const Key('folio_welcome_canvas')), findsOneWidget);
+          expect(intro, findsOneWidget);
           expect(composer, findsOneWidget);
 
-          final starterRect = tester.getRect(starters);
-          final lastRowRect = tester.getRect(lastRow);
+          final introRect = tester.getRect(intro);
           final composerRect = tester.getRect(composer);
           expect(
-            composerRect.top - starterRect.bottom,
+            composerRect.top - introRect.bottom,
             greaterThanOrEqualTo(12.0),
             reason:
-                'Composer overlaps starter list at ${size.width}x${size.height}',
-          );
-          expect(
-            composerRect.top - lastRowRect.bottom,
-            greaterThanOrEqualTo(12.0),
-            reason:
-                'Composer clips 4th starter row at ${size.width}x${size.height}',
+                'Composer overlaps welcome intro at ${size.width}x${size.height}',
           );
           expect(
             composerRect.bottom,
@@ -96,12 +86,12 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          final starterRect = tester.getRect(
-            find.byKey(const Key('welcome_starter_index')),
+          final introRect = tester.getRect(
+            find.text(s.t(L10nKey.chatEmptyIntro)),
           );
           final composerRect = tester.getRect(find.byType(FolioComposer));
           expect(
-            composerRect.top - starterRect.bottom,
+            composerRect.top - introRect.bottom,
             greaterThanOrEqualTo(12.0),
             reason: 'Overlap in theme=$themeId hc=$highContrast',
           );

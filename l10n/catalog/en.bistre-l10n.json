@@ -1767,62 +1767,6 @@
       "max_chars": 64,
       "placeholders": {}
     },
-    "chat.empty.starter_draft_prompt": {
-      "message": "Draft a clear, concise note about ",
-      "context": "Starter prompt prefilled into the composer when tapping Draft a note",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "chat.empty.starter_draft_title": {
-      "message": "Draft a note",
-      "context": "Welcome canvas starter card title for drafting a short note",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "chat.empty.starter_explain_prompt": {
-      "message": "Explain how this code works step by step:\n",
-      "context": "Starter prompt prefilled into the composer when tapping Explain code",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "chat.empty.starter_explain_title": {
-      "message": "Explain code",
-      "context": "Welcome canvas starter card title for explaining code",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "chat.empty.starter_review_prompt": {
-      "message": "Review @diff for bugs or edge cases.",
-      "context": "Starter prompt prefilled into the composer when tapping Review changes",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "chat.empty.starter_review_title": {
-      "message": "Review changes",
-      "context": "Welcome canvas starter card title for reviewing git diff changes",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "chat.empty.starter_summarize_prompt": {
-      "message": "Summarize the key points in @file:",
-      "context": "Starter prompt prefilled into the composer when tapping Summarize a file",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "chat.empty.starter_summarize_title": {
-      "message": "Summarize a file",
-      "context": "Welcome canvas starter card title for summarizing a file",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
     "chat.excluded_note": {
       "message": "Left out of the chat’s context",
       "context": "Note above a dimmed message the model no longer receives",
@@ -5516,13 +5460,6 @@
       "max_chars": 36,
       "placeholders": {}
     },
-    "provider.setup.models_auto_hint": {
-      "message": "Models are loaded automatically after connection is verified.",
-      "context": "Helper caption beneath Server URL for local presets explaining automatic model loading",
-      "tone": "calm_editorial",
-      "max_chars": 100,
-      "placeholders": {}
-    },
     "provider.setup.optional_api_key": {
       "message": "API key (optional)",
       "context": "Form label for the optional API key field when connecting a local or custom server",
@@ -5535,13 +5472,6 @@
       "context": "Secondary action shown after setup verification fails to save credentials anyway",
       "tone": "concise_action",
       "max_chars": 40,
-      "placeholders": {}
-    },
-    "provider.setup.server_preset": {
-      "message": "Server preset",
-      "context": "Section label above curated local server preset chips (Ollama, LM Studio, vLLM, Custom)",
-      "tone": "concise_action",
-      "max_chars": 32,
       "placeholders": {}
     },
     "provider.setup.server_url_placeholder": {
@@ -7752,69 +7682,6 @@
       "context": "Inline validation error for assistant temperature",
       "tone": "calm_editorial",
       "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.assistants.template_architect": {
-      "message": "Systems architect",
-      "context": "Starter system prompt template name for systems engineering",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.assistants.template_architect_body": {
-      "message": "Design concise, reliable solutions with clear tradeoffs. Prefer minimal abstractions, verify edge cases, and keep explanations concrete.",
-      "context": "Starter system prompt template body for systems engineering",
-      "tone": "calm_editorial",
-      "max_chars": 220,
-      "placeholders": {}
-    },
-    "settings.assistants.template_debugger": {
-      "message": "Debugging partner",
-      "context": "Starter system prompt template name for debugging",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.assistants.template_debugger_body": {
-      "message": "Isolate root causes before suggesting fixes. Ask for exact error output, propose falsifiable hypotheses, and verify every change.",
-      "context": "Starter system prompt template body for debugging",
-      "tone": "calm_editorial",
-      "max_chars": 220,
-      "placeholders": {}
-    },
-    "settings.assistants.template_editor": {
-      "message": "Concise editor",
-      "context": "Starter system prompt template name for editorial writing",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.assistants.template_editor_body": {
-      "message": "Tighten prose for clarity and precision while preserving the author's voice. Cut filler, keep structure direct, and flag ambiguity.",
-      "context": "Starter system prompt template body for editorial writing",
-      "tone": "calm_editorial",
-      "max_chars": 220,
-      "placeholders": {}
-    },
-    "settings.assistants.template_research": {
-      "message": "Research analyst",
-      "context": "Starter system prompt template name for research analysis",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.assistants.template_research_body": {
-      "message": "Synthesize primary facts, separate verified evidence from assumptions, and present structured findings with clear caveats.",
-      "context": "Starter system prompt template body for research analysis",
-      "tone": "calm_editorial",
-      "max_chars": 220,
-      "placeholders": {}
-    },
-    "settings.assistants.templates_label": {
-      "message": "Templates",
-      "context": "Picker label for applying starter system prompt templates",
-      "tone": "concise_action",
-      "max_chars": 24,
       "placeholders": {}
     },
     "settings.assistants.top_p": {

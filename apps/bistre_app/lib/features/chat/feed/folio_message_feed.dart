@@ -30,7 +30,7 @@ export 'folio_passage_item.dart'
 /// Calm Studio Atelier reading canvas:
 /// - Unconfigured Welcome Desk: ONE calm setup card without promotional brand-icon clutter
 ///   and a SINGLE primary CTA (zero duplicate Add API Key buttons anywhere else in the app).
-/// - Ready Welcome Desk: Active assistant & color lab badge + clean vertical starter list.
+/// - Ready Welcome Desk: Active assistant and workspace colophon above the composer.
 /// - Conversation Feed: respects user-configured reading width & fonts, supports inline user
 ///   message editing & branching, single-node deletion, branch switcher, and subtle token/cost footer.
 class FolioMessageFeed extends StatefulWidget {

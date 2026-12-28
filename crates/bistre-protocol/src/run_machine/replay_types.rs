@@ -78,7 +78,7 @@ pub enum ReasoningBlock {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         signature: Option<String>,
     },
-    /// Plaintext reasoning trace (`DeepSeek` / vLLM / Ollama / cross-provider handoff).
+    /// Plaintext reasoning trace (custom OpenAI-compatible hosts and cross-provider handoff).
     PlainReasoning { text: String },
     /// Gemini `thoughtSignature` on a (often empty, trailing) text part of the answer; it goes
     /// back on the text part, never moved onto a tool call.

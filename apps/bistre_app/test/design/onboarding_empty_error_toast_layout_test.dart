@@ -61,20 +61,8 @@ void main() {
       await withShell(tester, gw: gwConnected, (s) async {
         configureTestView(tester, const Size(1920, 1080));
         await tester.pumpAndSettle();
-        final row0 = find.byKey(const ValueKey<String>('welcome_starter_0'));
-        final icon = find.descendant(
-          of: row0,
-          matching: find.byType(BistreIcon),
-        );
-        final title = find.descendant(of: row0, matching: find.byType(InkText));
-        expect(
-          (_vCenter(tester, icon.first) - _vCenter(tester, title.last)).abs(),
-          lessThanOrEqualTo(1.5),
-        );
-        expect(
-          (_vCenter(tester, icon.first) - _vCenter(tester, icon.last)).abs(),
-          lessThanOrEqualTo(1.5),
-        );
+        expect(find.byKey(const Key('folio_welcome_canvas')), findsOneWidget);
+        expect(find.byKey(const Key('welcome_starter_index')), findsNothing);
       });
     },
   );

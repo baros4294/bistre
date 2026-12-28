@@ -42,10 +42,18 @@ void main() {
 
         expect(
           find.byKey(const Key('quick_setup_preset_dropdown')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(const Key('quick_setup_server_url_input')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('quick_setup_model_input')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('quick_setup_custom_api_key_input')),
           findsOneWidget,
         );
 
