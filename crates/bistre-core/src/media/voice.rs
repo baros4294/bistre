@@ -10,12 +10,12 @@
 
 use std::time::Duration;
 
+use crate::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use base64::Engine as _;
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, MoneyMicros, ProviderDialect, ProviderProfile,
     UsageMetrics,
 };
-use http::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde::Serialize;
 use serde_json::{Value, json};
 

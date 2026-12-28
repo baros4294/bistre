@@ -12,8 +12,9 @@ use std::fmt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bistre_protocol::ProviderDialect;
-use http::header::{AUTHORIZATION, HeaderName, HeaderValue};
 use zeroize::Zeroizing;
+
+use crate::http_types::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue};
 
 /// Maximum keys accepted per provider.
 pub const MAX_KEYS_PER_PROVIDER: usize = 16;
@@ -166,7 +167,7 @@ impl KeyRing {
 pub fn apply_auth_header(
     dialect: ProviderDialect,
     api_key: &str,
-    headers: &mut http::header::HeaderMap,
+    headers: &mut HeaderMap,
 ) -> bistre_protocol::BistreResult<()> {
     let clean = sanitize_secret(api_key);
     if clean.is_empty() {

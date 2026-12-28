@@ -73,6 +73,7 @@ deny = [
   { crate = "gtk", reason = "GUI toolkits are forbidden in Rust crates." },
   { crate = "gtk4", reason = "GUI toolkits are forbidden in Rust crates." },
   # Binary-size lock-in (Spec 11): forbid subtracted HTTP/2, duplicate deflate, dense-DFA filter, and unused logging/threadpool crates.
+  { crate = "http", reason = "Use bistre_core::platform::http_types instead of the external http crate to keep daemon and Android FFI binaries small." },
   { crate = "h2", reason = "Use OS-native HTTP transports in bistre_core::http_clients without bundled http2/h2 to keep daemon and Android FFI binaries small." },
   { crate = "zlib-rs", reason = "Reuse flate2 miniz_oxide instead of compiling a second deflate engine (zlib-rs)." },
   { crate = "matchers", reason = "Avoid tracing-subscriber env-filter/matchers which pulls regex-automata dense DFA into bistre-daemon." },

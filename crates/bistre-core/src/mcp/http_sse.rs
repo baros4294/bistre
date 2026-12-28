@@ -5,8 +5,9 @@
 use std::time::Duration;
 
 use bistre_protocol::BistreResult;
-use http::StatusCode;
 use serde_json::Value;
+
+use crate::http_types::StatusCode;
 
 use super::client::MAX_MCP_HTTP_RESPONSE_BYTES;
 use super::http_session::{HttpRpcBudget, McpSession};
