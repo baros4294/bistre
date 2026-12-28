@@ -425,10 +425,14 @@ class RenderCodeBlockSurface extends RenderBox
                 (actionsW > 0 ? 6.0 : 0.0),
           )
         : double.infinity;
-    final labelWidthChanged = _lastLabelMaxW != labelMaxW;
+    final lp = _chrome.labelPainter;
+    final labelWidthChanged =
+        lp != null &&
+        _lastLabelMaxW != labelMaxW &&
+        (lp.didExceedMaxLines || labelMaxW < lp.width);
     final labelNeedsLayout =
         _chrome.labelDirty ||
-        _chrome.labelPainter == null ||
+        lp == null ||
         _bandStore.bandsNeedRelayout ||
         labelWidthChanged ||
         _lastLabelIsOpen != _controller.isOpen ||
