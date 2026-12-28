@@ -99,27 +99,35 @@ class _BootFailedPageState extends State<BootFailedPage> {
       bistreRow(
         [
           BistreUiIcon.shield.glyph(15, readableErr),
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: InkText(
-              diagCode,
-              key: const Key('boot_failed_diag_code'),
-              role: InkTextRole.sectionEyebrow,
-              color: readableErr,
-              tabularFigures: true,
-              singleLine: true,
-            ),
+          bistreWrap(
+            [
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: InkText(
+                  diagCode,
+                  key: const Key('boot_failed_diag_code'),
+                  role: InkTextRole.sectionEyebrow,
+                  color: readableErr,
+                  tabularFigures: true,
+                  singleLine: true,
+                ),
+              ),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: InkText.caption(
+                  formatFolioTimestamp(context, widget.occurredAt ?? _openedAt),
+                  key: const Key('boot_failed_timestamp'),
+                  color: theme.inkMuted,
+                  tabularFigures: true,
+                  singleLine: true,
+                ),
+              ),
+            ],
+            spacing: BistreSpacing.s8,
+            runSpacing: BistreSpacing.s4,
+            alignment: WrapAlignment.spaceBetween,
+            center: true,
           ).exp,
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: InkText.caption(
-              formatFolioTimestamp(context, widget.occurredAt ?? _openedAt),
-              key: const Key('boot_failed_timestamp'),
-              color: theme.inkMuted,
-              tabularFigures: true,
-              singleLine: true,
-            ),
-          ),
           if (alwaysShowCopy)
             copyBtn
           else
