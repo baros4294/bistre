@@ -14,14 +14,15 @@ import 'package:bistre_lints/src/target_path.dart';
 /// 2. Forbids `Row` or `bistreRow` placing 2+ `BistreSettingsSection`,
 ///    `SchemaSettingsSheet`, or `SettingsDrilldownRow` widgets side-by-side.
 ///
-/// Settings uses one navigation sidebar and one expanded, continuous vertically
-/// scrolling menu column so wide viewports never stack two sidebars or split
-/// into uneven side-by-side menus with dead whitespace.
+/// Settings uses one navigation sidebar and one continuous vertically scrolling
+/// column (with single-column drill-down subpages for deep multi-entity views)
+/// so wide viewports never stack two sidebars or split into uneven side-by-side
+/// menus with dead whitespace.
 class ForbidSettingsMultiColumnRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'bistre_forbid_settings_multi_column',
     'Settings views must use one sidebar and a single continuous scrolling vertical column instead of two-column splits, master-detail panes, or grid menus.',
-    correctionMessage: 'Stack BistreSettingsSection / SchemaSettingsSheet / SettingsExpandableSection items vertically inside the single Settings scroll view (see docs/UI_DESIGN.md).',
+    correctionMessage: 'Stack BistreSettingsSection / SchemaSettingsSheet / SettingsExpandableSection / SettingsSubpageHeader items vertically inside the single Settings scroll view (see docs/UI_DESIGN.md).',
     severity: DiagnosticSeverity.ERROR,
   );
 

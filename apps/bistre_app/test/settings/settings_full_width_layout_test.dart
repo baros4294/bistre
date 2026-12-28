@@ -2,11 +2,14 @@ import 'package:bistre_app/design/controls/bistre_settings_section.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
+import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart'
+    show ProviderListRow;
 import 'package:bistre_app/features/settings/shared/settings_helpers.dart'
     show SettingsExpandableSection;
 import 'package:bistre_app/features/settings/shared/settings_rows.dart'
     show SettingsSubpageHeader;
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -103,7 +106,7 @@ void main() {
   );
 
   testWidgets(
-    'Settings enforces one sidebar, zero nested Back subpages, and single-expand continuous scrolling',
+    'Settings enforces one sidebar, single-column drill-down subpages, and single-expand continuous scrolling',
     (tester) async {
       await withShell(tester, (s) async {
         tester.view.physicalSize = const Size(1440, 900);
@@ -132,6 +135,24 @@ void main() {
             reason: 'No nested Back subpage header on root $tab',
           );
         }
+
+        // Providers uses a clean single-column drill-down subpage with zero duplicate header.
+        await openSettingsTab(tester, s.controller, SettingsTab.providers);
+        expect(find.byType(ProviderListRow), findsWidgets);
+        expect(find.byType(SettingsSubpageHeader), findsNothing);
+        await tester.tap(find.byType(ProviderListRow).first);
+        await tester.pumpAndSettle();
+        expect(
+          find.byType(SlidingRubricSelectionRail<SettingsTab>),
+          findsOneWidget,
+        );
+        expect(find.byType(SettingsSubpageHeader), findsOneWidget);
+        expect(find.byType(ProviderListRow), findsNothing);
+        expect(find.text('Providers > OpenAI'), findsOneWidget);
+        await tester.tap(find.text(s.t(L10nKey.settingsBack)));
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsSubpageHeader), findsNothing);
+        expect(find.byType(ProviderListRow), findsWidgets);
 
         // Agent hub uses single-expand inline sections (opening one closes prior).
         s.controller.openSettingsAt(
@@ -211,6 +232,7 @@ void main() {
           for (final tab in const <SettingsTab>[
             SettingsTab.general,
             SettingsTab.appearance,
+            SettingsTab.providers,
             SettingsTab.defaultModels,
             SettingsTab.trust,
             SettingsTab.agent,

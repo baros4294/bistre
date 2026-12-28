@@ -145,6 +145,11 @@ void main() {
       );
       await withShell(tester, (s) async {
         await openSettingsTab(tester, s.controller, SettingsTab.providers);
+        expect(find.byType(SettingsEditorialPanel), findsNothing);
+        expect(find.byType(FolioSurface), findsNothing);
+        expect(find.byType(WaxSealBadge), findsNothing);
+        await tester.tap(find.text(s.controller.providers.first.name).first);
+        await tester.pumpAndSettle();
         expect(find.byType(SettingsPageHeader), findsWidgets);
         expect(find.byType(SettingsEditorialPanel), findsNothing);
         expect(find.byType(SettingsStatusIndicator), findsWidgets);

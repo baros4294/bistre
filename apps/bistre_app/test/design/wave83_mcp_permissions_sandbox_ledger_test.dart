@@ -179,6 +179,18 @@ void main() {
           findsOneWidget,
         );
 
+        // Tap server list row to drill into single-column server detail subpage.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('mcp_list_row_srv_fs')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(
+            const ValueKey<String>('mcp_server_subpage_header_srv_fs'),
+          ),
+          findsOneWidget,
+        );
+
         // Header controls share the same vertical center (<= 1.5 dp) and align
         // flush with the Default permission dropdown right edge (<= 2.0 dp).
         final switchRect = tester.getRect(
@@ -305,6 +317,10 @@ void main() {
               onDiscoverServer: (_) {},
             ),
           ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('mcp_list_row_srv_fs')),
         );
         await tester.pumpAndSettle();
 
@@ -712,6 +728,8 @@ Future<void> _assertMcpDropdownAndHeaderAlignment(
         ),
       ),
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('mcp_list_row_srv_fs')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('mcp_tools_toggle_srv_fs')));
     await tester.pumpAndSettle();

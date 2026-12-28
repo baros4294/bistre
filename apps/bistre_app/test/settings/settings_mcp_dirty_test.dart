@@ -13,6 +13,8 @@ import 'package:bistre_app/features/settings/providers/budget_safety_settings_vi
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
 import 'package:bistre_app/features/settings/providers/provider_api_keys_section.dart';
 import 'package:bistre_app/features/settings/providers/provider_model_config_row.dart';
+import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart'
+    show ProviderListRow;
 import 'package:bistre_app/features/settings/shared/schema_settings_sheet.dart';
 import 'package:bistre_app/features/settings/shared/settings_error_banner.dart';
 import 'package:bistre_app/features/settings/shared/settings_helpers.dart';
@@ -229,6 +231,7 @@ void main() {
         String lbl(L10nKey k, String p, String v) => s.l10n.t(k, {p: v});
         const prKey = L10nKey.providerKeyRemove;
         await openSettingsTab(t, c, SettingsTab.providers);
+        await tapScrolled(t, find.widgetWithText(ProviderListRow, 'OpenAI'));
         for (final label in [
           lbl(prKey, 'label', s.t(L10nKey.providerKeyPrimaryBadge)),
           lbl(L10nKey.settingsProviderRemoveModel, 'model', kTestChatModel),
@@ -246,6 +249,12 @@ void main() {
           ('schedules', L10nKey.automationsDelete, 'name', 'Morning brief'),
         ]) {
           await openSettingsTab(t, c, SettingsTab.agent, sectionKey: sec);
+          if (sec == 'mcp') {
+            await tapScrolled(
+              t,
+              find.byKey(const ValueKey<String>('mcp_list_row_mcp_docs')),
+            );
+          }
           final btn = iconButtonByLabel(lbl(k, p, v));
           await scrollSettingsTo(t, btn.first);
           expect(btn, findsWidgets);
@@ -275,6 +284,7 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
         await openSettingsTab(t, c, SettingsTab.providers);
+        await tapScrolled(t, find.widgetWithText(ProviderListRow, 'OpenAI'));
         final nameIn = inputByPlaceholder(
           s.t(L10nKey.providerFieldNamePlaceholder),
         );

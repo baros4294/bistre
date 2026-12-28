@@ -50,6 +50,8 @@ void main() {
         await openSettingsTab(tester, ctrl, SettingsTab.providers);
 
         final p = ctrl.providers.first;
+        await tester.tap(find.text(p.name).first);
+        await tester.pumpAndSettle();
         expect(find.byType(ProviderDiagnosticsLedger), findsOneWidget);
         final rubric = find.byKey(const Key('provider_diagnostics_rubric'));
         expect(rubric, findsOneWidget);

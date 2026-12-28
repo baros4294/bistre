@@ -7,7 +7,6 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -149,6 +148,29 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     }
   }
 
+  void _scrollToTop() {
+    if (_detailScrollCtrl.hasClients && _detailScrollCtrl.position.pixels > 0) {
+      _detailScrollCtrl.jumpTo(0.0);
+    }
+  }
+
+  void _openProviderDetail(EngineProvider p) {
+    _flushIfDirty(exceptId: p.id);
+    setState(() => _loadProviderIntoForm(p));
+    _scrollToTop();
+  }
+
+  void _closeProviderDetail() {
+    _flushIfDirty();
+    setState(() {
+      _selectedId = null;
+      _subpage = 'main';
+      _editingModelId = null;
+      _iconPickerOpen = false;
+    });
+    _scrollToTop();
+  }
+
   bool _handleSubpageBack() {
     if (!mounted) return false;
     if (_subpage != 'main') {
@@ -156,10 +178,16 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         _subpage = 'main';
         _editingModelId = null;
       });
+      _scrollToTop();
       return true;
     }
     if (_creating && widget.controller.providers.isNotEmpty) {
       setState(() => _creating = false);
+      _scrollToTop();
+      return true;
+    }
+    if (_selectedId != null) {
+      _closeProviderDetail();
       return true;
     }
     return false;
@@ -214,7 +242,13 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         return true;
       }
     }
-    if (_selectedId != null && providers.any((p) => p.id == _selectedId)) {
+    if (_selectedId != null) {
+      if (!providers.any((p) => p.id == _selectedId)) {
+        _selectedId = null;
+        _subpage = 'main';
+        _editingModelId = null;
+        return true;
+      }
       if (_isComposingAny()) return false;
       final current = providers.firstWhere((p) => p.id == _selectedId);
       final externallyChanged =
@@ -231,10 +265,20 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       }
       return false;
     }
-    if (_isComposingAny()) return false;
-    final active = widget.controller.activeProvider ?? providers.first;
-    _loadProviderIntoForm(active);
-    return true;
+    const detailAnchors = <String>{
+      'providers.enabled',
+      'providers.name',
+      'providers.base_url',
+      'providers.model',
+    };
+    final pendingAnchor = widget.controller.prefs.pendingSettingsAnchorKey;
+    if (pendingAnchor != null && detailAnchors.contains(pendingAnchor)) {
+      if (_isComposingAny()) return false;
+      final active = widget.controller.activeProvider ?? providers.first;
+      _loadProviderIntoForm(active);
+      return true;
+    }
+    return false;
   }
 
   void _loadProviderIntoForm(EngineProvider p) {
@@ -432,7 +476,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     );
 
     final List<Widget> bodyChildren;
-    if (ctrl.providers.isEmpty || _creating) {
+    if (ctrl.providers.isEmpty || _creating || selected != null) {
       bodyChildren = <Widget>[
         RepaintBoundary(
           child: FolioFadeSlide(
@@ -493,31 +537,18 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             debounce: BistreLiveStatus.defaultDebounce,
           )
         else
-          bistreColumn([
-            for (var i = 0; i < shown.length; i++) ...[
-              if (i > 0) const FolioDivider(),
-              ProviderListRow(
-                provider: shown[i],
-                selected: selected?.id == shown[i].id,
-                isActiveGlobal: activeId == shown[i].id && shown[i].isReady,
-                onTap: () {
-                  _flushIfDirty(exceptId: shown[i].id);
-                  setState(() => _loadProviderIntoForm(shown[i]));
-                },
-              ),
-              DisclosureReveal(
-                open: selected?.id == shown[i].id,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                childBuilder: (_) => Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    top: 12,
-                    bottom: 16,
-                  ),
-                  child: buildRightPane(),
+          BistreSettingsSection(
+            children: [
+              for (final provider in shown)
+                ProviderListRow(
+                  provider: provider,
+                  selected: false,
+                  cardRow: true,
+                  isActiveGlobal: activeId == provider.id && provider.isReady,
+                  onTap: () => _openProviderDetail(provider),
                 ),
-              ),
             ],
-          ], max: true),
+          ),
       ];
     }
 
@@ -549,7 +580,14 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       (m) => [m.displayName, m.id, ...capabilitySearchTokens(m.catalog)],
     );
 
+    final breadcrumb = '${l10n.t(L10nKey.settingsTabProviders)} > ${p.name}';
     return bistreColumn([
+      SettingsSubpageHeader(
+        key: const ValueKey<String>('provider_detail_subpage_header'),
+        onBack: _closeProviderDetail,
+        title: breadcrumb,
+      ),
+      const SizedBox(height: BistreSpacing.s16),
       if (_isConfigDirty(p))
         SettingsDirtyBar(
           onSave: () => unawaited(_flushUnsavedConfig(p)),

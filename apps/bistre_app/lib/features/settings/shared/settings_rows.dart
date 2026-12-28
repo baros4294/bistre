@@ -35,6 +35,7 @@ class SettingsSubpageHeader extends StatelessWidget {
       EngravedButton(
         label: l10n.t(L10nKey.settingsBack),
         quiet: true,
+        borderless: true,
         compact: true,
         icon: BistreUiIcon.arrowBack,
         iconColor: theme.inkSecondary,

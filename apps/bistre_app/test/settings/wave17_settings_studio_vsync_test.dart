@@ -180,6 +180,8 @@ void main() {
 
         await openSettingsTab(tester, s.controller, SettingsTab.providers);
         expect(find.byType(SlidingRubricSelectionRail<String>), findsNothing);
+        await tester.tap(find.text(s.controller.providers.first.name).first);
+        await tester.pumpAndSettle();
         expect(find.byType(DisclosureReveal), findsWidgets);
         expect(tester.takeException(), isNull);
       });

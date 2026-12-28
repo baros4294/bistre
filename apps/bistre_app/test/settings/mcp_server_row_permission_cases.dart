@@ -170,9 +170,11 @@ void registerMcpServerRowPermissionTests() {
           ..notify()
           ..openSettingsAt(SettingsTab.agent, anchorKey: 'agent.mcp');
         await t.pumpAndSettle();
-        final discover = btn(L10nKey.settingsAgentMcpDiscover);
+        final serverRow = find.byKey(
+          const ValueKey<String>('mcp_list_row_mcp_docs'),
+        );
         await t.scrollUntilVisible(
-          discover,
+          serverRow,
           300,
           scrollable: find
               .descendant(
@@ -181,6 +183,10 @@ void registerMcpServerRowPermissionTests() {
               )
               .first,
         );
+        await t.tap(serverRow);
+        await t.pumpAndSettle();
+        final discover = btn(L10nKey.settingsAgentMcpDiscover);
+        await t.ensureVisible(discover);
         await t.tap(discover);
         await t.pump();
         final errBox = find.byKey(const ValueKey<String>('mcp_error_mcp_docs'));

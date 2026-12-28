@@ -685,6 +685,10 @@ void main() {
 
       await withShell(t, gw: gw, (s) async {
         await openSettingsTab(t, s.controller, SettingsTab.providers);
+        await tapScrolled(
+          t,
+          find.text(s.controller.providers.first.name).first,
+        );
         final vault = find.byType(ProviderApiKeyVaultCard);
         expect(vault, findsOneWidget);
         expect(

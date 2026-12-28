@@ -140,6 +140,12 @@ void registerSettingsDisplayA11yTests() {
         await c.addMcpServer(kStdioLocalFilesMcp);
         await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
         final ag = find.byType(AgentToolsSettingsView);
+        await tapScrolled(
+          t,
+          find.byKey(
+            ValueKey<String>('mcp_list_row_${kStdioLocalFilesMcp.id}'),
+          ),
+        );
         final mcpDel = _in(
           ag,
           iconButtonByLabel(

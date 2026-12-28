@@ -67,6 +67,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
 
   final _mcpOutcomes = <String, McpDiscoveryOutcome>{};
   final _mcpCheckedAtMs = <String, int>{};
+  bool Function()? _mcpBackHandler;
 
   @override
   FolioController get hubController => widget.controller;
@@ -80,6 +81,10 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   @override
   void Function(bool Function()? handler)? get backHandlerRegistrar =>
       widget.onRegisterBackHandler;
+
+  @override
+  bool Function()? get registeredBackHandler =>
+      () => _mcpBackHandler?.call() ?? false;
 
   static const _kSleepAnc = <String>[
     'agent.keep_awake',
@@ -644,6 +649,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       onOpenAdd: () => unawaited(_openAddMcpDialog()),
       onToggleRegistry: () => setState(() => _registryOpen = !_registryOpen),
       onDiscoverServer: (srv) => unawaited(_discoverServer(srv)),
+      onRegisterBackHandler: (h) => _mcpBackHandler = h,
     ),
   ];
 }

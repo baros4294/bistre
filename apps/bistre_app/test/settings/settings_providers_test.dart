@@ -10,6 +10,8 @@ import 'package:bistre_app/features/settings/providers/provider_model_config_row
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
+import 'package:bistre_app/features/settings/shared/settings_rows.dart'
+    show SettingsSubpageHeader;
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -60,6 +62,8 @@ void main() {
       );
       c.openSettings();
       await t.pumpAndSettle();
+      expect(find.byType(SettingsSubpageHeader), findsNothing);
+      await _openProviderDetail(t, 'OpenAI');
       expect(find.text(s.t(L10nKey.providerHeadersLabel)), findsNothing);
       expect(find.text(s.t(L10nKey.providerExtraBodyLabel)), findsNothing);
       await _tap(t, adv);
@@ -199,6 +203,7 @@ void main() {
 
         c.openSettings();
         await t.pumpAndSettle();
+        await _openProviderDetail(t, 'OpenAI');
         await _tap(
           t,
           find.widgetWithText(
@@ -239,6 +244,7 @@ void main() {
         await s.controller.fetchModelsForProvider('openai');
         s.controller.openSettings();
         await t.pumpAndSettle();
+        await _openProviderDetail(t, 'OpenAI');
         expect(
           iconButtonByLabel(s.t(L10nKey.providerModelSettings)),
           findsOneWidget,
@@ -280,6 +286,7 @@ void main() {
           allOf(contains(kTestChatModel), isNot(contains(kTestReasoningModel))),
         );
 
+        await _tap(t, find.text(s.t(L10nKey.settingsBack)));
         await _tap(t, find.text(s.t(L10nKey.providerAddButton)).first);
         expect(
           find.byKey(const ValueKey<String>('provider_add_format_dropdown')),
@@ -590,6 +597,7 @@ void main() {
         c.openSettings(SettingsTab.providers);
         await t.pumpAndSettle(const Duration(milliseconds: 250));
         expect(find.byType(DefaultModelsSettingsView), findsNothing);
+        await _openProviderDetail(t, 'OpenAI');
         expect(find.text(s.t(L10nKey.providerActionClearKey)), findsNothing);
         expect(
           find.bySemanticsLabel(
@@ -717,6 +725,7 @@ void main() {
       await tapScrolled(t, saveAnyway);
       expect(c.providers.any((p) => p.name == 'Ollama'), isTrue);
       expect(panel, findsNothing);
+      await _tap(t, find.text(l.t(L10nKey.settingsBack)));
 
       reachable = true;
       gw.gate('fetchProviderModels');
@@ -742,6 +751,13 @@ void main() {
   );
 }
 
+Future<void> _openProviderDetail(WidgetTester t, String name) async {
+  final row = find.widgetWithText(ProviderListRow, name);
+  await _tap(t, row);
+  expect(find.byType(SettingsSubpageHeader), findsOneWidget);
+  expect(find.byType(ProviderListRow), findsNothing);
+}
+
 Future<void> _openProviderAdvanced(
   WidgetTester t,
   ShellHarness s,
@@ -753,10 +769,10 @@ Future<void> _openProviderAdvanced(
   );
   s.controller.openSettings();
   await t.pumpAndSettle(const Duration(milliseconds: 250));
-  final item = find.text(name).first;
-  await t.ensureVisible(item);
-  await t.pumpAndSettle(const Duration(milliseconds: 250));
-  await _tap(t, item);
+  while (find.byType(SettingsSubpageHeader).evaluate().isNotEmpty) {
+    await _tap(t, find.text(s.t(L10nKey.settingsBack)));
+  }
+  await _openProviderDetail(t, name);
   await t.ensureVisible(adv);
   await t.pumpAndSettle(const Duration(milliseconds: 250));
   await _tap(t, adv);
