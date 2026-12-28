@@ -101,7 +101,7 @@ void main() {
       for (final x in [
         find.byType(FolioProgressBar),
         find.textContaining('50%'),
-        find.textContaining('5.0 MB'),
+        find.textContaining('5.00 MB'),
       ]) {
         expect(x, findsOneWidget);
       }

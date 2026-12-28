@@ -349,7 +349,7 @@ void main() {
           .data;
       expect(
         visible,
-        '\u2066\u2068170\u2069/\u2068128 ألف\u2069\u2069 (\u2066<1%\u2069)',
+        '\u2066\u2066170\u2069 / \u2066128 ألف\u2069\u2069 (\u2066<1%\u2069)',
       );
       final interactive = tester.widget<BistreInteractive>(
         find.descendant(

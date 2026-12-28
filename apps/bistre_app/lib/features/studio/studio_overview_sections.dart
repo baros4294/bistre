@@ -130,7 +130,7 @@ class _StudioBackgroundTasksSectionState
     final title = task.label.trim().isNotEmpty ? task.label : task.command;
     final elapsed =
         task.finishedAtMs != null && task.finishedAtMs! > task.startedAtMs
-        ? formatStudioDurationMs(task.finishedAtMs! - task.startedAtMs)
+        ? formatStudioDurationMs(l10n, task.finishedAtMs! - task.startedAtMs)
         : '';
     final statusMeta = l10n.joinMeta(<String>[
       statusText,
