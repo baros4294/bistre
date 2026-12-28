@@ -18,11 +18,12 @@ import '../design/bidi_primitives_overlays_test.dart' as s13;
 import '../design/demo_pointer_overlay_test.dart' as s26;
 import '../design/design_invariants_test.dart' as s02;
 import '../design/live_status_announcer_suite.dart' as s14;
+import '../design/modals_popovers_context_ring_layout_test.dart' as s43;
 import '../design/primitive_semantics_test.dart' as s10;
 import '../design/sibling_action_row_semantics_test.dart' as s11;
 import '../design/wave26_empty_loading_craft_test.dart' as s27;
 import '../design/wave39_model_provider_selector_test.dart' as s31;
-import '../design/workspace_control_alignment_test.dart' as s43;
+import '../design/workspace_control_alignment_test.dart' as s44;
 import '../markdown/markdown_edge_cases_test.dart' as s01;
 import '../markdown/markdown_preprocessing_semantics_test.dart' as s16;
 import '../markdown/wave24_editorial_markdown_test.dart' as s25;
@@ -102,7 +103,8 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
     'settings/wave72_settings_appearance_safety_data_test.dart',
     s42.main,
   ),
-  ShardSuite('design/workspace_control_alignment_test.dart', s43.main),
+  ShardSuite('design/modals_popovers_context_ring_layout_test.dart', s43.main),
+  ShardSuite('design/workspace_control_alignment_test.dart', s44.main),
 ];
 
 void main() => runShard(shard2Suites);
