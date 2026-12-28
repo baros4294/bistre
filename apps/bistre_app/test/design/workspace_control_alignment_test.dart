@@ -4,9 +4,9 @@ import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/composer/composer_folder_button.dart';
 import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
+import 'package:bistre_app/features/chat/composer/composer_plus_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
@@ -82,7 +82,7 @@ void main() {
       expect(desktopComposerRect.bottom, greaterThanOrEqualTo(720.0 - 24.0));
       expect(desktopComposerRect.bottom, lessThanOrEqualTo(720.5));
       _expectAlignedCenterY([
-        tester.getRect(find.byType(ComposerFolderButton).first),
+        tester.getRect(find.byType(ComposerPlusControl).first),
         tester.getRect(find.byType(ComposerModelPill).first),
         tester.getRect(find.byType(ComposerToolsControl).first),
         tester.getRect(find.byType(ContextGaugeRing).first),

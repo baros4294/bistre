@@ -471,7 +471,7 @@ mixin SettingsHubMixin<W extends StatefulWidget, P>
         : 20.0;
     final pageChildren = page == null
         ? [
-            SettingsTwoColumnGrid(
+            BistreSettingsSection(
               title: l10n.t(hubTitle),
               children: [
                 for (final (k, icon, label, hint, target) in items)

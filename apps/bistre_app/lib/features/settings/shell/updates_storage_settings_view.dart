@@ -9,7 +9,6 @@ import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -523,80 +522,73 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     FolioController ctrl,
   ) {
     final tr = l10n.t, health = ctrl.health, stats = ctrl.storageStats;
-    final colGap = isPhoneWidth(context) || textScaleOf(context) >= 1.5
-        ? 14.0
-        : 20.0;
     return [
-      SettingsTwoColumnBand(
-        start: BistreSettingsSection(
-          title: tr(L10nKey.settingsStorageSectionTitle),
-          children: [
-            BistreSettingRow(
-              anchorKey: 'updates.data_dir',
-              label: tr(L10nKey.settingsStorageDataDir),
-              trailing: SettingsQuietActionButton(
-                key: const Key('storage_open_folder_btn'),
-                label: tr(L10nKey.settingsStorageOpenFolder),
-                icon: BistreUiIcon.folder,
-                iconColor: theme.accentBrass,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                onPressed: ctrl.threadTransferController.openDataFolder,
-              ),
-              bottom: _buildDataDirBottom(
-                theme,
-                l10n,
-                ctrl,
-                stats?.dataDir ?? '',
-              ),
+      BistreSettingsSection(
+        title: tr(L10nKey.settingsStorageSectionTitle),
+        children: [
+          BistreSettingRow(
+            anchorKey: 'updates.data_dir',
+            label: tr(L10nKey.settingsStorageDataDir),
+            trailing: SettingsQuietActionButton(
+              key: const Key('storage_open_folder_btn'),
+              label: tr(L10nKey.settingsStorageOpenFolder),
+              icon: BistreUiIcon.folder,
+              iconColor: theme.accentBrass,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              onPressed: ctrl.threadTransferController.openDataFolder,
             ),
-            BistreSettingRow(
-              anchorKey: 'updates.db_size',
-              label: tr(L10nKey.settingsStorageDbSize),
-              description: health == null
-                  ? null
-                  : tr(L10nKey.settingsEngineMetrics, {
-                      'threads': health.threadCount,
-                      'nodes': health.nodeCount,
-                    }),
-              trailing: stats == null
-                  ? null
-                  : SettingsLtrMetricText(
-                      l10n.fileSize(stats.dbSizeBytes),
-                      color: theme.inkSecondary,
-                      role: InkTextRole.labelStrong,
+            bottom: _buildDataDirBottom(
+              theme,
+              l10n,
+              ctrl,
+              stats?.dataDir ?? '',
+            ),
+          ),
+          BistreSettingRow(
+            anchorKey: 'updates.db_size',
+            label: tr(L10nKey.settingsStorageDbSize),
+            description: health == null
+                ? null
+                : tr(L10nKey.settingsEngineMetrics, {
+                    'threads': health.threadCount,
+                    'nodes': health.nodeCount,
+                  }),
+            trailing: stats == null
+                ? null
+                : SettingsLtrMetricText(
+                    l10n.fileSize(stats.dbSizeBytes),
+                    color: theme.inkSecondary,
+                    role: InkTextRole.labelStrong,
+                  ),
+            bottom: bistreColumn([
+              StorageFootprintLedger(
+                stats: stats,
+                files: ctrl.otaStorageController.storageFiles,
+              ),
+              StorageDatabaseActions(
+                controller: ctrl,
+                onBackup: () => unawaited(
+                  _saveFile(
+                    L10nKey.settingsStorageBackupDb,
+                    'bistre-backup.sqlite3',
+                    L10nKey.fileFilterDatabase,
+                    '*.sqlite3',
+                    (p) => ctrl.threadTransferController.backupDatabaseTo(
+                      p,
+                      notifySuccess: false,
                     ),
-              bottom: bistreColumn([
-                StorageFootprintLedger(
-                  stats: stats,
-                  files: ctrl.otaStorageController.storageFiles,
-                ),
-                StorageDatabaseActions(
-                  controller: ctrl,
-                  onBackup: () => unawaited(
-                    _saveFile(
-                      L10nKey.settingsStorageBackupDb,
-                      'bistre-backup.sqlite3',
-                      L10nKey.fileFilterDatabase,
-                      '*.sqlite3',
-                      (p) => ctrl.threadTransferController.backupDatabaseTo(
-                        p,
-                        notifySuccess: false,
-                      ),
-                      L10nKey.toastBackupSaved,
-                    ),
+                    L10nKey.toastBackupSaved,
                   ),
                 ),
-              ], spacing: 10),
-            ),
-            DiagnosticLogCard(controller: ctrl),
-            StorageFileManagerRow(controller: ctrl),
-          ],
-        ),
-        end: bistreColumn([
-          StorageExportImportSection(controller: ctrl),
-          StorageResetLedger(controller: ctrl),
-        ], spacing: colGap),
+              ),
+            ], spacing: 10),
+          ),
+          DiagnosticLogCard(controller: ctrl),
+          StorageFileManagerRow(controller: ctrl),
+        ],
       ),
+      StorageExportImportSection(controller: ctrl),
+      StorageResetLedger(controller: ctrl),
     ];
   }
 

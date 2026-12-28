@@ -6,9 +6,10 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/composer/composer_folder_button.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
+import 'package:bistre_app/features/chat/composer/composer_plus_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/media_options_control.dart';
@@ -551,7 +552,10 @@ void main() {
   ) async {
     await withShell(t, layout: ShellLayout.phone, (s) async {
       final ctrl = s.controller;
-      expect(find.text('Message Bistre...'), findsOne);
+      expect(
+        find.text('Ask anything, / for commands, @ for context...'),
+        findsOne,
+      );
       expect(find.bySemanticsLabel('Pin chat'), findsNothing);
       if (BistreDesktopHost.canDictateOrCaptureMic) {
         expect(
@@ -647,7 +651,7 @@ void main() {
         );
         expect(find.text(s.t(L10nKey.chatToolsWebSearch)), findsOneWidget);
         expect(find.text(s.t(L10nKey.modeAct)), findsOneWidget);
-        expect(find.byType(ComposerFolderButton), findsOneWidget);
+        expect(find.byType(ComposerPlusControl), findsOneWidget);
 
         await c.assistantCatalogController.setEffectiveWebSearchEndpoint(
           'auto',
@@ -698,24 +702,93 @@ void main() {
           of: composer,
           matching: find.byType(ComposerToolsControl),
         );
+        final plusFinder = find.descendant(
+          of: composer,
+          matching: find.byType(ComposerPlusControl),
+        );
         final gaugeFinder = find.descendant(
           of: composer,
           matching: find.byType(ContextGaugeRing),
         );
         expect(modelFinder, findsOneWidget);
+        expect(plusFinder, findsOneWidget);
         expect(toolsFinder, findsOneWidget);
         expect(gaugeFinder, findsOneWidget);
         expect(t.widget<ComposerToolsControl>(toolsFinder).compact, isTrue);
 
         final modelRect = t.getRect(modelFinder);
+        final plusRect = t.getRect(plusFinder);
         final toolsRect = t.getRect(toolsFinder);
         final gaugeRect = t.getRect(gaugeFinder);
         expect(gaugeRect.left, greaterThanOrEqualTo(modelRect.right));
         expect(gaugeRect.left, greaterThanOrEqualTo(toolsRect.right));
         expect((gaugeRect.center.dy - modelRect.center.dy).abs(), lessThan(24));
         expect(toolsRect.top, greaterThanOrEqualTo(modelRect.bottom - 2));
+        expect((plusRect.center.dy - toolsRect.center.dy).abs(), lessThan(4));
         expect(t.takeException(), isNull);
       });
+    },
+  );
+
+  testWidgets(
+    'ComposerPlusControl groups file, folder, slash commands, and context mentions on desktop and mobile',
+    (t) async {
+      await withShell(t, (s) async {
+        await tapSettled(t, find.byKey(const Key('composer_plus_button')));
+        expect(find.byKey(const Key('composer_plus_menu')), findsOneWidget);
+        expect(find.text(s.t(L10nKey.composerAttachFile)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.settingsAgentAddFolder)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.composerSlashTitle)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.composerMentionTitle)), findsOneWidget);
+
+        await tapSettled(t, find.byKey(const Key('composer_plus_slash')));
+        expect(find.byKey(const Key('composer_plus_menu')), findsNothing);
+        expect(find.byType(ComposerTriggerMenu), findsOneWidget);
+        expect(find.text('/clear'), findsOneWidget);
+
+        await t.enterText(find.byKey(const Key('composer_input')), 'Review');
+        await t.pumpAndSettle();
+        await tapSettled(t, find.byKey(const Key('composer_plus_button')));
+        await tapSettled(t, find.byKey(const Key('composer_plus_mention')));
+        expect(find.byType(ComposerTriggerMenu), findsOneWidget);
+        expect(find.text('@diff'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'ComposerPlusControl opens cleanly on mobile 360dp at 200% text scale and Arabic RTL',
+    (t) async {
+      for (final (locale, scale) in const [('en', 1.0), ('ar', 2.0)]) {
+        await withShell(
+          t,
+          layout: ShellLayout.phone,
+          locale: locale,
+          scale: scale,
+          (s) async {
+            t.view.physicalSize = const Size(360, 780);
+            await t.pumpAndSettle();
+            expect(
+              find.byKey(const Key('composer_model_switcher')),
+              findsOneWidget,
+            );
+            await tapSettled(t, find.byKey(const Key('composer_plus_button')));
+            expect(find.byKey(const Key('composer_plus_menu')), findsOneWidget);
+            expect(find.text(s.t(L10nKey.composerAttachFile)), findsOneWidget);
+            expect(
+              find.text(s.t(L10nKey.settingsAgentAddFolder)),
+              findsOneWidget,
+            );
+            expect(find.text(s.t(L10nKey.composerSlashTitle)), findsOneWidget);
+            expect(
+              find.text(s.t(L10nKey.composerMentionTitle)),
+              findsOneWidget,
+            );
+            expect(t.takeException(), isNull);
+          },
+        );
+      }
     },
   );
 

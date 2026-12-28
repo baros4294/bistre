@@ -10306,10 +10306,10 @@
       "placeholders": {}
     },
     "shell.composer.message_bistre": {
-      "message": "Message Bistre...",
+      "message": "Ask anything, / for commands, @ for context...",
       "context": "Composer placeholder when using the built-in default assistant",
       "tone": "calm_editorial",
-      "max_chars": 48,
+      "max_chars": 72,
       "placeholders": {}
     },
     "shell.composer.placeholder": {
