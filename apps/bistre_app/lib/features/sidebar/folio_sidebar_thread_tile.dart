@@ -235,15 +235,34 @@ class _ThreadListTileState extends State<ThreadListTile> {
     );
     if (isTouchPlatform) return overflowBtn;
     final isPinned = widget.thread.isPinned;
+    final pinColor = isPinned ? theme.accentBrass : theme.inkMuted;
     return bistreRow([
-      _QuickPinActionButton(
-        pinned: isPinned,
-        color: isPinned ? theme.accentBrass : theme.inkMuted,
+      BistreInteractive(
         semanticsLabel: l10n.t(
           isPinned ? L10nKey.threadUnpin : L10nKey.threadPin,
         ),
-        reduceMotionOverride: widget.reduceMotionOverride,
-        onPressed: widget.onTogglePin,
+        focusBorderRadius: 6,
+        onTap: widget.onTogglePin,
+        builder: (ctx, hovered, _) => SizedBox.square(
+          dimension: 24 * iconScaleOf(ctx),
+          child: DecoratedBox(
+            decoration: bistreBox(
+              color: hovered ? theme.hoverTint : null,
+              radius: BistreRadius.chip,
+              borderColor: hovered && theme.reducedEffects
+                  ? theme.borderControl
+                  : null,
+            ),
+            child: Center(
+              child: SidebarPinMark(
+                pinned: isPinned,
+                size: 12,
+                color: hovered && !isPinned ? theme.inkPrimary : pinColor,
+                reduceMotionOverride: widget.reduceMotionOverride,
+              ),
+            ),
+          ),
+        ),
       ),
       overflowBtn,
     ], spacing: 2);
@@ -586,53 +605,6 @@ class _QuietActionRevealState extends State<_QuietActionReveal>
     }
     return RepaintBoundary(
       child: FadeTransition(opacity: _curved!, child: widget.child),
-    );
-  }
-}
-
-/// Quiet `24x24` desktop quick-pin control pairing [SidebarPinMark] with tonal
-/// hover/focus chrome (`deferChrome` resting feel, zero nested borders).
-class _QuickPinActionButton extends StatelessWidget {
-  const _QuickPinActionButton({
-    required this.pinned,
-    required this.color,
-    required this.semanticsLabel,
-    required this.reduceMotionOverride,
-    required this.onPressed,
-  });
-
-  final bool pinned, reduceMotionOverride;
-  final Color color;
-  final String semanticsLabel;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return BistreInteractive(
-      semanticsLabel: semanticsLabel,
-      focusBorderRadius: 6,
-      onTap: onPressed,
-      builder: (_, hovered, _) => SizedBox.square(
-        dimension: 24 * iconScaleOf(context),
-        child: DecoratedBox(
-          decoration: bistreBox(
-            color: hovered ? theme.hoverTint : null,
-            radius: BistreRadius.chip,
-            borderColor: hovered && theme.reducedEffects
-                ? theme.borderControl
-                : null,
-          ),
-          child: Center(
-            child: SidebarPinMark(
-              pinned: pinned,
-              size: 12,
-              color: hovered && !pinned ? theme.inkPrimary : color,
-              reduceMotionOverride: reduceMotionOverride,
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

@@ -369,38 +369,36 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
             singleLine: true,
             tabularFigures: true,
           ).exp,
-          RepaintBoundary(
-            child: bistreRow([
-              BistreCopyIconButton(
-                icon: BistreUiIcon.exportIcon,
-                dimension: 26,
-                color: actionInk,
-                copiedColor: theme.statusOk,
-                deferChrome: true,
-                semanticsLabel: l10n?.t(L10nKey.chatTableCopyCsv) ?? 'Copy CSV',
-                copiedSemanticsLabel:
-                    l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
-                onCopiedChanged: (v) {
-                  if (_copied != v && mounted) setState(() => _copied = v);
-                },
-                onCopy: () => widget.onCopyCode(widget.block.csv),
-              ),
-              BistreCopyIconButton(
-                dimension: 26,
-                color: actionInk,
-                copiedColor: theme.statusOk,
-                deferChrome: true,
-                semanticsLabel:
-                    l10n?.t(L10nKey.chatTableCopyMd) ?? 'Copy Markdown',
-                copiedSemanticsLabel:
-                    l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
-                onCopiedChanged: (v) {
-                  if (_copied != v && mounted) setState(() => _copied = v);
-                },
-                onCopy: () => widget.onCopyCode(widget.block.markdown),
-              ),
-            ], spacing: 2),
-          ),
+          bistreRow([
+            BistreCopyIconButton(
+              icon: BistreUiIcon.exportIcon,
+              dimension: 26,
+              color: actionInk,
+              copiedColor: theme.statusOk,
+              deferChrome: true,
+              semanticsLabel: l10n?.t(L10nKey.chatTableCopyCsv) ?? 'Copy CSV',
+              copiedSemanticsLabel:
+                  l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
+              onCopiedChanged: (v) {
+                if (_copied != v && mounted) setState(() => _copied = v);
+              },
+              onCopy: () => widget.onCopyCode(widget.block.csv),
+            ),
+            BistreCopyIconButton(
+              dimension: 26,
+              color: actionInk,
+              copiedColor: theme.statusOk,
+              deferChrome: true,
+              semanticsLabel:
+                  l10n?.t(L10nKey.chatTableCopyMd) ?? 'Copy Markdown',
+              copiedSemanticsLabel:
+                  l10n?.t(L10nKey.chatActionCopied) ?? 'Copied',
+              onCopiedChanged: (v) {
+                if (_copied != v && mounted) setState(() => _copied = v);
+              },
+              onCopy: () => widget.onCopyCode(widget.block.markdown),
+            ),
+          ], spacing: 2),
         ], max: true),
       ),
     );

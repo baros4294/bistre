@@ -215,13 +215,18 @@ class ThreadTransferController {
             return true;
           }, false),
     );
-    if (outcome == SaveFileResult.saved) {
-      _folio.showToast(okKey, tone: okTone);
-    } else if (outcome == SaveFileResult.commitFailed ||
-        (outcome == SaveFileResult.writeFailed && writeToPath == null)) {
-      if (failDiag != null) _ses.lastDiagnosticKey = failDiag;
-      _folio.showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
-      if (failDiag != null) _folio.notify(StoreMask.session);
+    switch (outcome) {
+      case SaveFileResult.saved:
+        _folio.showToast(okKey, tone: okTone);
+      case SaveFileResult.cancelled:
+        break;
+      case SaveFileResult.writeFailed when writeToPath != null:
+        break;
+      case SaveFileResult.writeFailed:
+      case SaveFileResult.commitFailed:
+        if (failDiag != null) _ses.lastDiagnosticKey = failDiag;
+        _folio.showToast(L10nKey.diagStorageIoError, tone: ToastTone.error);
+        if (failDiag != null) _folio.notify(StoreMask.session);
     }
   }
 

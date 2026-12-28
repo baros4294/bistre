@@ -365,8 +365,30 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       onCopyCode: widget.onCopyCode,
       onOpenLink: _openLink,
     ),
-    DividerDisplayBlock() => const _EditorialSectionRule(),
+    DividerDisplayBlock() => _buildSectionRule(theme),
   };
+
+  Widget _buildSectionRule(BistreThemeData theme) {
+    final fleuronColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.accentBrass.withValues(alpha: theme.isDark ? 0.62 : 0.56);
+    return Padding(
+      padding: const EdgeInsetsDirectional.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          const Expanded(child: FolioDivider()),
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
+            child: CustomPaint(
+              size: const Size(7, 7),
+              painter: _EditorialFleuronPainter(color: fleuronColor),
+            ),
+          ),
+          const Expanded(child: FolioDivider()),
+        ],
+      ),
+    );
+  }
 
   TextStyle _headingStyle(BistreThemeData theme, int level) => switch (level) {
     1 => BistreTypography.titleLarge(
@@ -382,36 +404,6 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
       config: theme.typography,
     ),
   };
-}
-
-class _EditorialSectionRule extends StatelessWidget {
-  const _EditorialSectionRule();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final fleuronColor = theme.reducedEffects
-        ? theme.borderControl
-        : theme.accentBrass.withValues(alpha: theme.isDark ? 0.62 : 0.56);
-    return Padding(
-      padding: const EdgeInsetsDirectional.symmetric(vertical: 10),
-      child: RepaintBoundary(
-        child: Row(
-          children: [
-            const Expanded(child: FolioDivider()),
-            Padding(
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 10),
-              child: CustomPaint(
-                size: const Size(7, 7),
-                painter: _EditorialFleuronPainter(color: fleuronColor),
-              ),
-            ),
-            const Expanded(child: FolioDivider()),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 final class _EditorialFleuronPainter extends CustomPainter {

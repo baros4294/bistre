@@ -207,34 +207,3 @@ class SettingsStatusIndicator extends StatelessWidget {
     );
   }
 }
-
-/// Crisp flat hairline keycap or tag container for keyboard shortcuts and capture cues.
-class SettingsKeycapTag extends StatelessWidget {
-  const SettingsKeycapTag({
-    super.key,
-    required this.child,
-    this.borderColor,
-    this.padding = const EdgeInsetsDirectional.symmetric(
-      horizontal: 8,
-      vertical: 3,
-    ),
-  });
-
-  final Widget child;
-  final Color? borderColor;
-  final EdgeInsetsGeometry padding;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return bistrePanel(
-      theme.bgSurface,
-      radius: BistreRadius.chip,
-      border:
-          borderColor ??
-          (theme.reducedEffects ? theme.borderControl : theme.borderHairline),
-      padding: padding,
-      child: child,
-    );
-  }
-}

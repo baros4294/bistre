@@ -31,7 +31,13 @@ TextStyle resolveInkTextStyle(
       switch (role) {
         InkTextRole.captionMeta || InkTextRole.sectionEyebrow => theme.inkMuted,
         InkTextRole.labelStrong => theme.inkSecondary,
-        _ => theme.inkPrimary,
+        InkTextRole.displayHero ||
+        InkTextRole.titleLarge ||
+        InkTextRole.titleMedium ||
+        InkTextRole.bodyProse ||
+        InkTextRole.bodyCompact ||
+        InkTextRole.codeBlock ||
+        InkTextRole.kbdKey => theme.inkPrimary,
       };
   final style = switch (role) {
     InkTextRole.displayHero =>
