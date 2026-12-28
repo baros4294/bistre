@@ -411,6 +411,21 @@ pub(crate) fn is_trailing_turn_context(node: &NodeRecord) -> bool {
     })
 }
 
+struct EphemeralUserNoteMeta<'a> {
+    mark: &'a str,
+}
+
+impl serde::Serialize for EphemeralUserNoteMeta<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(3))?;
+        map.serialize_entry(self.mark, &true)?;
+        map.serialize_entry(crate::goal::TURN_ORIGIN_KEY, self.mark)?;
+        map.serialize_entry("ephemeral", &true)?;
+        map.end()
+    }
+}
+
 /// Appends or refreshes a single ephemeral trailing `User` note outside `frozen_system_prompt`.
 fn append_ephemeral_user_note(
     thread_id: &str,
@@ -426,12 +441,13 @@ fn append_ephemeral_user_note(
         last.content = body;
         return;
     }
-    let meta = serde_json::json!({
-        mark: true,
-        crate::goal::TURN_ORIGIN_KEY: mark,
-        "ephemeral": true,
-    })
-    .to_string();
+    let meta = match serde_json::to_string(&EphemeralUserNoteMeta { mark }) {
+        Ok(json) => json,
+        Err(err) => {
+            tracing::warn!(%err, "failed to serialize ephemeral user note metadata");
+            "{}".to_owned()
+        }
+    };
     history.push(NodeRecord {
         id: node_id.to_owned(),
         thread_id: thread_id.to_owned(),

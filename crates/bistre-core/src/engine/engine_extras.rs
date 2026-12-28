@@ -341,6 +341,15 @@ fn sanitize_context_attachments(
     out
 }
 
+#[derive(serde::Serialize)]
+struct UserTurnMeta<'a> {
+    origin: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attachments: Option<&'a [bistre_protocol::StoredAttachment]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    context_attachments: Option<&'a [bistre_protocol::ResolvedContextItem]>,
+}
+
 fn build_user_turn_meta(
     stored_attachments: &[bistre_protocol::StoredAttachment],
     context_attachments: &[bistre_protocol::ResolvedContextItem],
@@ -348,20 +357,16 @@ fn build_user_turn_meta(
     if stored_attachments.is_empty() && context_attachments.is_empty() {
         return crate::goal::human_turn_meta();
     }
-    let mut map = serde_json::Map::new();
-    map.insert(
-        crate::goal::TURN_ORIGIN_KEY.to_owned(),
-        serde_json::Value::String(crate::goal::ORIGIN_HUMAN.to_owned()),
-    );
-    if !stored_attachments.is_empty()
-        && let Ok(val) = bistre_protocol::to_json_value(&stored_attachments)
-    {
-        map.insert("attachments".to_owned(), val);
+    let meta = UserTurnMeta {
+        origin: crate::goal::ORIGIN_HUMAN,
+        attachments: (!stored_attachments.is_empty()).then_some(stored_attachments),
+        context_attachments: (!context_attachments.is_empty()).then_some(context_attachments),
+    };
+    match serde_json::to_string(&meta) {
+        Ok(json) => json,
+        Err(err) => {
+            tracing::warn!(%err, "failed to serialize user turn metadata");
+            crate::goal::human_turn_meta()
+        }
     }
-    if !context_attachments.is_empty()
-        && let Ok(val) = bistre_protocol::to_json_value(&context_attachments)
-    {
-        map.insert("context_attachments".to_owned(), val);
-    }
-    serde_json::Value::Object(map).to_string()
 }

@@ -16,19 +16,35 @@ pub const MAX_INLINE_STEP_OUTPUT_BYTES: usize = 64 * 1024;
 const STEP_OUTPUT_PREVIEW_CHARS: usize = 4 * 1024;
 const LIVE_EVENT_RING_CAP: usize = 2_048;
 
+#[derive(serde::Serialize)]
+struct SpilledStepPreview<'a> {
+    overflow: bool,
+    bytes: usize,
+    preview: &'a str,
+}
+
 /// Splits an oversized output into `(inline preview JSON, overflow blob)`.
 #[must_use]
 pub fn spill_step_output(output_json: String) -> (String, Option<Vec<u8>>) {
     if output_json.len() <= MAX_INLINE_STEP_OUTPUT_BYTES {
         return (output_json, None);
     }
-    let preview: String = output_json
-        .chars()
-        .take(STEP_OUTPUT_PREVIEW_CHARS)
-        .collect();
-    let inline =
-        serde_json::json!({"overflow": true, "bytes": output_json.len(), "preview": preview})
-            .to_string();
+    let preview_end = output_json
+        .char_indices()
+        .nth(STEP_OUTPUT_PREVIEW_CHARS)
+        .map_or(output_json.len(), |(idx, _)| idx);
+    let preview = output_json.get(..preview_end).unwrap_or("");
+    let inline = match serde_json::to_string(&SpilledStepPreview {
+        overflow: true,
+        bytes: output_json.len(),
+        preview,
+    }) {
+        Ok(json) => json,
+        Err(err) => {
+            tracing::warn!(%err, "failed to serialize spilled step preview");
+            format!(r#"{{"overflow":true,"bytes":{}}}"#, output_json.len())
+        }
+    };
     (inline, Some(output_json.into_bytes()))
 }
 

@@ -397,19 +397,27 @@ impl DurableRun<'_> {
         ms: i64,
         retry_ms: Option<u64>,
     ) {
+        #[derive(serde::Serialize)]
+        struct ErrorStepOutput<'a> {
+            error: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            retry_in_ms: Option<u64>,
+        }
         if let Some(id) = id {
-            let out = match retry_ms {
-                Some(w) => serde_json::json!({ "error": err.key.as_key(), "retry_in_ms": w }),
-                None => serde_json::json!({ "error": err.key.as_key() }),
+            let out = match serde_json::to_string(&ErrorStepOutput {
+                error: err.key.as_key(),
+                retry_in_ms: retry_ms,
+            }) {
+                Ok(json) => json,
+                Err(ser_err) => {
+                    tracing::warn!(%ser_err, "failed to serialize error step output");
+                    "{}".to_owned()
+                }
             };
             note_write(
                 "run_step_complete",
-                self.storage.complete_run_step(
-                    id.to_owned(),
-                    status.to_owned(),
-                    out.to_string(),
-                    ms,
-                ),
+                self.storage
+                    .complete_run_step(id.to_owned(), status.to_owned(), out, ms),
             );
         }
     }
