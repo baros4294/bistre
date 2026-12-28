@@ -16,7 +16,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/feed/content_direction.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_ledger_widgets.dart'
-    show SettingsLtrMetricText, SettingsRubricRow;
+    show SettingsLedgerSearchField, SettingsRubricRow;
 
 /// Shared removable monospace row used by Workspace Folders and Allowed Shell Command Prefixes.
 Widget buildAgentRemovableListRow(
@@ -89,6 +89,11 @@ Widget buildAgentRemovableListRow(
 
 typedef _AllowlistEntry = ({String workspace, String prefix});
 
+List<_AllowlistEntry> _flattenAllowlist(Map<String, List<String>> raw) => [
+  for (final e in raw.entries)
+    for (final p in e.value) (workspace: e.key, prefix: p),
+];
+
 /// Settings ledger listing locally saved workspace-scoped shell command prefixes.
 class ShellPrefixAllowlistCard extends StatefulWidget {
   const ShellPrefixAllowlistCard({super.key, required this.controller});
@@ -134,10 +139,9 @@ class _ShellPrefixAllowlistCardState extends State<ShellPrefixAllowlistCard> {
     final t = BistreTheme.of(context),
         l = BistreLocalizations.of(context),
         c = widget.controller;
-    final allEntries = <_AllowlistEntry>[
-      for (final e in c.threadWorkspaceController.shellPrefixAllowlist.entries)
-        for (final p in e.value) (workspace: e.key, prefix: p),
-    ];
+    final allEntries = _flattenAllowlist(
+      c.threadWorkspaceController.shellPrefixAllowlist,
+    );
     final filtered = _filter(allEntries);
     return BistreSettingsSection(
       anchorKey: 'agent.shell_allowlist',
@@ -145,87 +149,95 @@ class _ShellPrefixAllowlistCardState extends State<ShellPrefixAllowlistCard> {
       children: [
         if (allEntries.length > 4)
           BistreSpacing.xy(BistreSpacing.s4, 10).pad(
-            bistreRow(
-              [
-                QuillInput(
-                  key: const Key('shell_allowlist_search_input'),
-                  controller: _searchCtrl,
-                  focusNode: _searchFocus,
-                  placeholder: l.t(L10nKey.settingsAgentFilterFolders),
-                  semanticsLabel: l.t(L10nKey.settingsAgentShellAllowlistTitle),
-                  maxLines: 1,
-                  inset: true,
-                  submitOnEnter: false,
-                  onChanged: (v) => setState(() => _query = v),
-                  onSubmitted: () {},
-                ).exp,
-                SettingsLtrMetricText(
-                  _query.trim().isEmpty
-                      ? '${allEntries.length}'
-                      : '${filtered.length} / ${allEntries.length}',
-                  color: t.inkMuted,
-                ),
-              ],
-              spacing: 8,
-              max: true,
-            ),
-          ),
-        if (allEntries.isEmpty)
-          BistreSpacing.xy(BistreSpacing.s4, 14).pad(
-            FolioEmptyState.compact(
-              icon: BistreUiIcon.terminal,
-              title: l.t(L10nKey.settingsAgentShellAllowlistEmpty),
-            ),
-          )
-        else if (filtered.isEmpty)
-          BistreSpacing.xy(BistreSpacing.s4, 12).pad(
-            InkText.compact(l.t(L10nKey.commonNoMatches), color: t.inkMuted),
-          )
-        else ...[
-          for (final entry in filtered)
-            buildAgentRemovableListRow(
-              t,
-              BistreUiIcon.terminal,
-              entry.prefix,
-              subtitle: entry.workspace,
-              rubricKey: ValueKey<String>(
-                'shell_allowlist_rail_${entry.workspace}_${entry.prefix}',
-              ),
-              copyLabel: l.t(L10nKey.chatActionCopy),
-              copiedLabel: l.t(L10nKey.chatActionCopied),
-              onCopy: () {
-                BistreHaptics.confirm();
-                unawaited(Clipboard.setData(ClipboardData(text: entry.prefix)));
-              },
-              reduceMotionOverride: c.reduceMotionOverride,
-              removeLabel: l.t(L10nKey.settingsAgentShellAllowlistRemove, {
-                'prefix': entry.prefix,
-              }),
-              onRemove: () => unawaited(
-                c.threadWorkspaceController.removeShellPrefixAllowlistEntry(
-                  entry.workspace,
-                  entry.prefix,
-                ),
-              ),
-            ),
-          BistreSpacing.xy(BistreSpacing.s4, 10).pad(
-            AdaptiveTapTarget(
+            SettingsLedgerSearchField(
+              controller: _searchCtrl,
+              focusNode: _searchFocus,
+              query: _query,
+              inputKey: const Key('shell_allowlist_search_input'),
+              placeholder: l.t(L10nKey.settingsAgentFilterFolders),
+              semanticsLabel: l.t(L10nKey.settingsAgentShellAllowlistTitle),
+              clearSemanticsLabel: l.t(L10nKey.settingsClearSearch),
+              visibleCount: filtered.length,
+              totalCount: allEntries.length,
               compact: true,
-              child: BistreTwoPressConfirmButton.labeled(
-                key: const Key('shell_allowlist_clear_all'),
-                label: l.t(L10nKey.settingsAgentShellAllowlistClear),
-                confirmLabel: l.t(
-                  L10nKey.settingsAgentShellAllowlistClearConfirm,
-                ),
-                icon: BistreUiIcon.trash,
-                onConfirmed: () => unawaited(
-                  c.threadWorkspaceController.clearShellPrefixAllowlist(),
-                ),
-              ),
-            ).align(AlignmentDirectional.centerStart),
+              onChanged: (v) => setState(() => _query = v),
+              onClear: () {
+                _searchCtrl.clear();
+                setState(() => _query = '');
+              },
+            ),
           ),
-        ],
+        ..._buildBody(t, l, allEntries, filtered),
       ],
     );
+  }
+
+  List<Widget> _buildBody(
+    BistreThemeData t,
+    BistreLocalizationController l,
+    List<_AllowlistEntry> allEntries,
+    List<_AllowlistEntry> filtered,
+  ) {
+    if (allEntries.isEmpty) {
+      return [
+        BistreSpacing.xy(BistreSpacing.s4, 14).pad(
+          FolioEmptyState.compact(
+            icon: BistreUiIcon.terminal,
+            title: l.t(L10nKey.settingsAgentShellAllowlistEmpty),
+          ),
+        ),
+      ];
+    }
+    if (filtered.isEmpty) {
+      return [
+        BistreSpacing.xy(
+          BistreSpacing.s4,
+          12,
+        ).pad(InkText.compact(l.t(L10nKey.commonNoMatches), color: t.inkMuted)),
+      ];
+    }
+    final c = widget.controller;
+    return [
+      for (final entry in filtered)
+        buildAgentRemovableListRow(
+          t,
+          BistreUiIcon.terminal,
+          entry.prefix,
+          subtitle: entry.workspace,
+          rubricKey: ValueKey<String>(
+            'shell_allowlist_rail_${entry.workspace}_${entry.prefix}',
+          ),
+          copyLabel: l.t(L10nKey.chatActionCopy),
+          copiedLabel: l.t(L10nKey.chatActionCopied),
+          onCopy: () {
+            BistreHaptics.confirm();
+            unawaited(Clipboard.setData(ClipboardData(text: entry.prefix)));
+          },
+          reduceMotionOverride: c.reduceMotionOverride,
+          removeLabel: l.t(L10nKey.settingsAgentShellAllowlistRemove, {
+            'prefix': entry.prefix,
+          }),
+          onRemove: () => unawaited(
+            c.threadWorkspaceController.removeShellPrefixAllowlistEntry(
+              entry.workspace,
+              entry.prefix,
+            ),
+          ),
+        ),
+      BistreSpacing.xy(BistreSpacing.s4, 10).pad(
+        AdaptiveTapTarget(
+          compact: true,
+          child: BistreTwoPressConfirmButton.labeled(
+            key: const Key('shell_allowlist_clear_all'),
+            label: l.t(L10nKey.settingsAgentShellAllowlistClear),
+            confirmLabel: l.t(L10nKey.settingsAgentShellAllowlistClearConfirm),
+            icon: BistreUiIcon.trash,
+            onConfirmed: () => unawaited(
+              c.threadWorkspaceController.clearShellPrefixAllowlist(),
+            ),
+          ),
+        ).align(AlignmentDirectional.centerStart),
+      ),
+    ];
   }
 }

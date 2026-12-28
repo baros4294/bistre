@@ -80,131 +80,140 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final searchLabel = l10n.t(L10nKey.settingsAgentMcpRegistrySearch);
-    return ListenableBuilder(
-      listenable: widget.controller,
-      builder: (context, _) => bistreColumn([
-        SettingsInputActionBar(
-          controller: _query,
-          focusNode: _queryFocus,
-          placeholder: searchLabel,
-          semanticsLabel: searchLabel,
-          actionLabel: l10n.t(L10nKey.settingsAgentMcpRegistryFind),
-          compact: true,
-          submitOnEnter: true,
-          actionEnabled: !_loading,
-          onSubmit: () => unawaited(_load(more: false)),
-        ),
-        const SizedBox(height: BistreSpacing.s4),
-        InkText.caption(l10n.t(L10nKey.settingsAgentMcpRegistryHint)),
-        const SizedBox(height: BistreSpacing.s8),
-        if (_entries.isNotEmpty) ...[
-          const FolioDivider(),
-          for (var i = 0; i < _entries.length; i++) ...[
-            if (i > 0) const FolioDivider(),
-            _registryRow(
-              theme,
-              l10n,
-              _entries[i],
-              added: _isAdded(_entries[i].server),
-              onAdd: () =>
-                  unawaited(widget.controller.addMcpServer(_entries[i].server)),
-            ),
-          ],
-          const FolioDivider(),
-          const SizedBox(height: BistreSpacing.s8),
-        ],
-        BistreLiveStatus.text(
-          _failed
-              ? l10n.t(L10nKey.settingsAgentMcpRegistryFailed)
-              : !_loading && _entries.isEmpty
-              ? l10n.t(L10nKey.settingsAgentMcpRegistryEmpty)
-              : '',
-          color: _failed ? theme.statusWarn : theme.inkSecondary,
-          debounce: _failed ? Duration.zero : BistreLiveStatus.defaultDebounce,
-        ),
-        if (_cursor != null && !_failed && _entries.isNotEmpty)
-          AdaptiveTapTarget(
-            compact: true,
-            child: EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentMcpRegistryMore),
-              compact: true,
-              borderless: true,
-              quiet: true,
-              onPressed: _loading ? null : () => unawaited(_load(more: true)),
-            ),
-          ).align(AlignmentDirectional.centerStart),
-      ]),
-    );
-  }
-}
-
-Widget _registryRow(
-  BistreThemeData theme,
-  BistreLocalizationController l10n,
-  EngineMcpRegistryEntry entry, {
-  required bool added,
-  required VoidCallback onAdd,
-}) {
-  final s = entry.server;
-  // What will run or be reached, shown before it is added.
-  final target = s.transport == 'http'
-      ? s.url
-      : <String>[s.command, ...s.args].join(' ');
-  final railColor = added
-      ? (theme.reducedEffects ? theme.borderControl : theme.statusOk)
-      : theme.accentBrass.withValues(alpha: 0);
-  return SettingsRubricRow(
-    rubricColor: railColor,
-    rubricInset: 6,
-    padding: BistreSpacing.steb(
-      12,
-      BistreSpacing.s12,
-      BistreSpacing.s4,
-      BistreSpacing.s12,
-    ),
-    child: bistreRow(
-      [
-        bistreColumn(
-          [
-            InkText.label(s.name),
-            if (entry.description.isNotEmpty)
-              InkText.caption(
-                entry.description,
-                color: theme.inkSecondary,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+    return bistreColumn([
+      SettingsInputActionBar(
+        controller: _query,
+        focusNode: _queryFocus,
+        placeholder: searchLabel,
+        semanticsLabel: searchLabel,
+        actionLabel: l10n.t(L10nKey.settingsAgentMcpRegistryFind),
+        compact: true,
+        submitOnEnter: true,
+        actionEnabled: !_loading,
+        onSubmit: () => unawaited(_load(more: false)),
+      ),
+      const SizedBox(height: BistreSpacing.s4),
+      InkText.caption(l10n.t(L10nKey.settingsAgentMcpRegistryHint)),
+      const SizedBox(height: BistreSpacing.s8),
+      if (_entries.isNotEmpty)
+        ListenableBuilder(
+          listenable: widget.controller,
+          builder: (_, _) => bistreColumn([
+            const FolioDivider(),
+            for (var i = 0; i < _entries.length; i++) ...[
+              if (i > 0) const FolioDivider(),
+              _McpRegistryRow(
+                entry: _entries[i],
+                added: _isAdded(_entries[i].server),
+                onAdd: () => unawaited(
+                  widget.controller.addMcpServer(_entries[i].server),
+                ),
               ),
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: InkText(
-                target,
-                role: InkTextRole.codeBlock,
-                color: theme.inkMuted,
-                singleLine: true,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-          spacing: 2,
-          start: true,
-        ).exp,
+            ],
+            const FolioDivider(),
+            const SizedBox(height: BistreSpacing.s8),
+          ]),
+        ),
+      BistreLiveStatus.text(
+        _failed
+            ? l10n.t(L10nKey.settingsAgentMcpRegistryFailed)
+            : !_loading && _entries.isEmpty
+            ? l10n.t(L10nKey.settingsAgentMcpRegistryEmpty)
+            : '',
+        color: _failed ? theme.statusWarn : theme.inkSecondary,
+        debounce: _failed ? Duration.zero : BistreLiveStatus.defaultDebounce,
+      ),
+      if (_cursor != null && !_failed && _entries.isNotEmpty)
         AdaptiveTapTarget(
           compact: true,
           child: EngravedButton(
-            label: l10n.t(
-              added
-                  ? L10nKey.settingsAgentMcpRegistryAdded
-                  : L10nKey.settingsAgentMcpRegistryAdd,
-            ),
+            label: l10n.t(L10nKey.settingsAgentMcpRegistryMore),
             compact: true,
-            borderless: added,
-            quiet: added,
-            onPressed: added ? null : onAdd,
+            borderless: true,
+            quiet: true,
+            onPressed: _loading ? null : () => unawaited(_load(more: true)),
           ),
-        ),
-      ],
-      spacing: BistreSpacing.s8,
-      max: true,
-    ),
-  );
+        ).align(AlignmentDirectional.centerStart),
+    ]);
+  }
+}
+
+class _McpRegistryRow extends StatelessWidget {
+  const _McpRegistryRow({
+    required this.entry,
+    required this.added,
+    required this.onAdd,
+  });
+
+  final EngineMcpRegistryEntry entry;
+  final bool added;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final s = entry.server;
+    // What will run or be reached, shown before it is added.
+    final target = s.transport == 'http'
+        ? s.url
+        : <String>[s.command, ...s.args].join(' ');
+    final railColor = added
+        ? (theme.reducedEffects ? theme.borderControl : theme.statusOk)
+        : theme.accentBrass.withValues(alpha: 0);
+    return SettingsRubricRow(
+      rubricColor: railColor,
+      rubricInset: 6,
+      padding: BistreSpacing.steb(
+        12,
+        BistreSpacing.s12,
+        BistreSpacing.s4,
+        BistreSpacing.s12,
+      ),
+      child: bistreRow(
+        [
+          bistreColumn(
+            [
+              InkText.label(s.name),
+              if (entry.description.isNotEmpty)
+                InkText.caption(
+                  entry.description,
+                  color: theme.inkSecondary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: InkText(
+                  target,
+                  role: InkTextRole.codeBlock,
+                  color: theme.inkMuted,
+                  singleLine: true,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+            spacing: 2,
+            start: true,
+          ).exp,
+          AdaptiveTapTarget(
+            compact: true,
+            child: EngravedButton(
+              label: l10n.t(
+                added
+                    ? L10nKey.settingsAgentMcpRegistryAdded
+                    : L10nKey.settingsAgentMcpRegistryAdd,
+              ),
+              compact: true,
+              borderless: added,
+              quiet: added,
+              onPressed: added ? null : onAdd,
+            ),
+          ),
+        ],
+        spacing: BistreSpacing.s8,
+        max: true,
+      ),
+    );
+  }
 }

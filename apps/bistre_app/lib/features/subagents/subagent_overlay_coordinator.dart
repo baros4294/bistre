@@ -215,15 +215,11 @@ Widget buildSubagentApprovalCard(
     'name': profile,
     'tool': bidiIsolateLtr(ap.toolName),
   });
-  final lower = ap.toolName.toLowerCase();
-  final destructive =
-      ap.riskTier == 'tier2_destructive' ||
-      lower == 'fs_delete' ||
-      lower == 'shell' ||
-      lower == 'bash' ||
-      lower == 'run_command' ||
-      lower == 'exec';
-  final rawAccent = destructive ? theme.statusErr : theme.statusWarn;
+  final rawAccent = resolveToolApprovalRiskAccent(
+    theme,
+    ap,
+    standardColor: theme.statusWarn,
+  );
   final accent = BistreAccentOption.readableInk(
     rawAccent,
     <Color>[theme.bgElevated],
@@ -236,7 +232,11 @@ Widget buildSubagentApprovalCard(
     theme.inkPrimary,
     minRatio: theme.reducedEffects ? 7.0 : 4.5,
   );
-  final railColor = theme.reducedEffects ? theme.borderControl : rawAccent;
+  final railColor = resolveToolApprovalRiskRailColor(
+    theme,
+    ap,
+    standardColor: theme.statusWarn,
+  );
   final hairline = theme.reducedEffects
       ? theme.borderControl
       : theme.borderHairline;

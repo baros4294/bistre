@@ -23,7 +23,12 @@ import '../../shell/controller/kv_persistence_helper.dart'
     show copyRedactedDiagnostic;
 import '../../shell/controller/mcp_permission_helpers.dart';
 import '../shared/settings_ledger_widgets.dart'
-    show SettingsLtrMetricText, SettingsRubricRow;
+    show
+        SettingsLedgerSearchField,
+        SettingsLtrMetricText,
+        SettingsRubricRow,
+        resolveAgentPermissionBaseColor,
+        resolvePermissionPolicyRailColor;
 import '../shared/settings_rows.dart' show SettingsNoticeBox;
 import 'mcp_env_editor.dart';
 import 'mcp_token_row.dart';
@@ -57,16 +62,9 @@ class _McpServerRowState extends State<McpServerRow> {
   final TextEditingController _toolSearchCtrl = TextEditingController();
   final FocusNode _toolSearchFocus = FocusNode();
   bool _toolsExpanded = false;
-  bool _toolSearchFocused = false;
   String _toolQuery = '';
   FuzzySearchIndex<String>? _toolIndex;
   int _toolIndexSig = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _toolSearchFocus.addListener(_onToolSearchFocus);
-  }
 
   @override
   void didUpdateWidget(covariant McpServerRow oldWidget) {
@@ -79,16 +77,22 @@ class _McpServerRowState extends State<McpServerRow> {
 
   @override
   void dispose() {
-    _toolSearchFocus.removeListener(_onToolSearchFocus);
     _toolSearchCtrl.dispose();
     _toolSearchFocus.dispose();
     super.dispose();
   }
 
-  void _onToolSearchFocus() {
-    if (_toolSearchFocused != _toolSearchFocus.hasFocus) {
-      setState(() => _toolSearchFocused = _toolSearchFocus.hasFocus);
+  List<String> _filterTools(List<String> tools) {
+    if (_toolQuery.trim().isEmpty) return tools;
+    final sig = Object.hashAll(tools);
+    if (_toolIndex == null || _toolIndexSig != sig) {
+      _toolIndexSig = sig;
+      _toolIndex = FuzzySearchIndex<String>(
+        tools,
+        fieldsOf: (t) => <String>[t],
+      );
     }
+    return _toolIndex!.search(_toolQuery);
   }
 
   static List<BistreDropdownOption<String>> _permOptions(
@@ -187,14 +191,8 @@ class _McpServerRowState extends State<McpServerRow> {
   }) {
     final override = mcpPermissionOverrideFor(widget.controller, permKey);
     final effective = override == 'inherit' ? inherited : override;
-    final rawPolicyColor = switch (effective) {
-      'allow' => theme.statusOk,
-      'off' => theme.inkMuted,
-      _ => theme.accentBrass,
-    };
-    final policyRailColor = theme.reducedEffects
-        ? theme.borderControl
-        : rawPolicyColor;
+    final rawPolicyColor = resolveAgentPermissionBaseColor(theme, effective);
+    final policyRailColor = resolvePermissionPolicyRailColor(theme, effective);
     final policyInk = BistreAccentOption.readableInk(
       rawPolicyColor,
       <Color>[theme.bgCanvas],
@@ -404,74 +402,6 @@ class _McpServerRowState extends State<McpServerRow> {
     );
   }
 
-  Widget _buildToolSearchInput(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-    String sid,
-    int visibleCount,
-    int totalCount,
-  ) {
-    final fill = _toolSearchFocused || theme.reducedEffects
-        ? theme.bgElevated
-        : theme.recessedSurfaceOn(theme.bgCanvas, lightDepth: 0.04);
-    final border = _toolSearchFocused
-        ? theme.accentBrass
-        : (theme.reducedEffects ? theme.borderControl : theme.borderHairline);
-    return bistreRow(
-      [
-        EaseDecoration(
-          decoration: bistreBox(
-            color: fill,
-            radius: BistreRadius.control,
-            borderColor: border,
-            borderWidth: _toolSearchFocused ? 1.5 : 1,
-          ),
-          child: BistreSpacing.xy(8, 5).pad(
-            bistreRow([
-              BistreUiIcon.search.glyph(
-                12,
-                _toolSearchFocused ? theme.accentBrass : theme.inkSecondary,
-              ),
-              const SizedBox(width: 6),
-              QuillInput(
-                key: ValueKey<String>('mcp_tool_search_$sid'),
-                controller: _toolSearchCtrl,
-                focusNode: _toolSearchFocus,
-                placeholder: l10n.t(L10nKey.settingsAgentMcpSearchTools),
-                semanticsLabel: l10n.t(L10nKey.settingsAgentMcpSearchTools),
-                maxLines: 1,
-                submitOnEnter: false,
-                frameless: true,
-                showFocusBorder: false,
-                onSubmitted: () {},
-                onChanged: (v) => setState(() => _toolQuery = v),
-              ).exp,
-              if (_toolQuery.isNotEmpty)
-                bistreCloseButton(
-                  l10n.t(L10nKey.settingsClearSearch),
-                  () {
-                    _toolSearchCtrl.clear();
-                    setState(() => _toolQuery = '');
-                  },
-                  size: 11,
-                  dimension: 22,
-                ),
-            ], max: true),
-          ),
-        ).exp,
-        SettingsLtrMetricText(
-          _toolQuery.trim().isEmpty
-              ? '$totalCount'
-              : '$visibleCount / $totalCount',
-          key: ValueKey<String>('mcp_tool_count_$sid'),
-          color: theme.inkMuted,
-        ),
-      ],
-      spacing: BistreSpacing.s8,
-      max: true,
-    );
-  }
-
   Widget _buildToolsSection(
     BistreLocalizationController l10n,
     BistreThemeData theme,
@@ -479,20 +409,7 @@ class _McpServerRowState extends State<McpServerRow> {
   ) {
     final sid = widget.server.id;
     final inherited = effectiveMcpServerPermissionFor(widget.controller, sid);
-    final List<String> filtered;
-    if (_toolQuery.trim().isEmpty) {
-      filtered = tools;
-    } else {
-      final sig = Object.hashAll(tools);
-      if (_toolIndex == null || _toolIndexSig != sig) {
-        _toolIndexSig = sig;
-        _toolIndex = FuzzySearchIndex<String>(
-          tools,
-          fieldsOf: (t) => <String>[t],
-        );
-      }
-      filtered = _toolIndex!.search(_toolQuery);
-    }
+    final filtered = _filterTools(tools);
     final label = l10n.t(L10nKey.settingsAgentMcpToolsCount, {
       'count': tools.length,
     });
@@ -570,12 +487,23 @@ class _McpServerRowState extends State<McpServerRow> {
             child: BistreSpacing.only(s: 10).pad(
               bistreColumn([
                 if (tools.length > 3)
-                  _buildToolSearchInput(
-                    theme,
-                    l10n,
-                    sid,
-                    filtered.length,
-                    tools.length,
+                  SettingsLedgerSearchField(
+                    controller: _toolSearchCtrl,
+                    focusNode: _toolSearchFocus,
+                    query: _toolQuery,
+                    inputKey: ValueKey<String>('mcp_tool_search_$sid'),
+                    countKey: ValueKey<String>('mcp_tool_count_$sid'),
+                    placeholder: l10n.t(L10nKey.settingsAgentMcpSearchTools),
+                    semanticsLabel: l10n.t(L10nKey.settingsAgentMcpSearchTools),
+                    clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+                    visibleCount: filtered.length,
+                    totalCount: tools.length,
+                    compact: true,
+                    onChanged: (v) => setState(() => _toolQuery = v),
+                    onClear: () {
+                      _toolSearchCtrl.clear();
+                      setState(() => _toolQuery = '');
+                    },
                   ),
                 if (filtered.isEmpty)
                   BistreLiveStatus.text(

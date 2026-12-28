@@ -28,8 +28,21 @@ Widget buildWorkspaceHooksCard(
   BistreLocalizationController l10n, {
   required EngineWorkspaceHooksStatus hooks,
   required VoidCallback onAllow,
-}) => Builder(
-  builder: (context) {
+}) => _WorkspaceHooksSection(l10n: l10n, hooks: hooks, onAllow: onAllow);
+
+class _WorkspaceHooksSection extends StatelessWidget {
+  const _WorkspaceHooksSection({
+    required this.l10n,
+    required this.hooks,
+    required this.onAllow,
+  });
+
+  final BistreLocalizationController l10n;
+  final EngineWorkspaceHooksStatus hooks;
+  final VoidCallback onAllow;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final rawStatus = hooks.approved ? theme.statusOk : theme.statusWarn;
     final railColor = theme.reducedEffects ? theme.borderControl : rawStatus;
@@ -49,38 +62,7 @@ Widget buildWorkspaceHooksCard(
           ),
         ),
         for (final hook in hooks.hooks)
-          SettingsRubricRow(
-            rubricKey: ValueKey<String>(
-              'workspace_hook_rail_${hook.event}_${hook.command}',
-            ),
-            rubricColor: railColor,
-            rubricInset: 6,
-            padding: BistreSpacing.steb(12, 10, BistreSpacing.s4, 10),
-            child: bistreColumn(
-              [
-                InkText.label(
-                  l10n.joinMeta(<String>[
-                    l10n.t(workspaceHookEventKey(hook.event)),
-                    if (hook.toolFilter case final f? when f.isNotEmpty)
-                      bidiIsolateLtr(f),
-                  ]),
-                  color: theme.inkPrimary,
-                ),
-                Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: InkText(
-                    bidiIsolateLtr(hook.command),
-                    role: InkTextRole.codeBlock,
-                    color: theme.inkSecondary,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-              spacing: 3,
-              start: true,
-            ),
-          ),
+          _WorkspaceHookRow(l10n: l10n, hook: hook, railColor: railColor),
         SettingsRubricRow(
           rubricKey: const Key('workspace_hooks_status_rail'),
           rubricColor: railColor,
@@ -119,5 +101,54 @@ Widget buildWorkspaceHooksCard(
         ),
       ],
     );
-  },
-);
+  }
+}
+
+class _WorkspaceHookRow extends StatelessWidget {
+  const _WorkspaceHookRow({
+    required this.l10n,
+    required this.hook,
+    required this.railColor,
+  });
+
+  final BistreLocalizationController l10n;
+  final EngineWorkspaceHook hook;
+  final Color railColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return SettingsRubricRow(
+      rubricKey: ValueKey<String>(
+        'workspace_hook_rail_${hook.event}_${hook.command}',
+      ),
+      rubricColor: railColor,
+      rubricInset: 6,
+      padding: BistreSpacing.steb(12, 10, BistreSpacing.s4, 10),
+      child: bistreColumn(
+        [
+          InkText.label(
+            l10n.joinMeta(<String>[
+              l10n.t(workspaceHookEventKey(hook.event)),
+              if (hook.toolFilter case final f? when f.isNotEmpty)
+                bidiIsolateLtr(f),
+            ]),
+            color: theme.inkPrimary,
+          ),
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: InkText(
+              bidiIsolateLtr(hook.command),
+              role: InkTextRole.codeBlock,
+              color: theme.inkSecondary,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+        spacing: 3,
+        start: true,
+      ),
+    );
+  }
+}

@@ -20,7 +20,8 @@ import '../../shell/controller/folio_controller.dart';
 import '../shared/schema_settings_sheet.dart';
 import '../shared/settings_editorial_surface.dart';
 import '../shared/settings_helpers.dart';
-import '../shared/settings_ledger_widgets.dart' show SettingsRubricRow;
+import '../shared/settings_ledger_widgets.dart'
+    show SettingsRubricRow, resolvePermissionPolicyRailColor;
 import '../shared/settings_rows.dart';
 import '../shared/settings_search.dart' show SettingsDisclosureIds;
 import '../shell/android_setup_modals.dart';
@@ -311,28 +312,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       buildPage: (page) => switch (page) {
         _AgentPage.workspace => _buildWorkspaceTab(),
         _AgentPage.mcp => _buildMcpTab(),
-        _AgentPage.background => () {
-          final sleepSec = buildAgentSleepSection(
-            context,
-            ctrl: widget.controller,
-            l10n: _l,
-          );
-          final deviceSecs = buildAgentDeviceSection(
-            context,
-            ctrl: widget.controller,
-            l10n: _l,
-            onTogglePhoneUse: (v) => unawaited(_togglePhoneUse(v)),
-            onToggleTermux: (v) => unawaited(_toggleTermuxBridge(v)),
-            onRequestTermuxGrant: () => unawaited(_requestTermuxGrant()),
-          );
-          if (deviceSecs.isEmpty) return <Widget>[sleepSec];
-          return <Widget>[
-            SettingsTwoColumnBand(
-              start: sleepSec,
-              end: bistreColumn(deviceSecs, spacing: 20),
-            ),
-          ];
-        }(),
+        _AgentPage.background => _buildBackgroundTab(context),
         _AgentPage.memory => [
           MemorySkillsSettingsView(
             controller: widget.controller,
@@ -355,6 +335,71 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ),
         ],
       },
+    );
+  }
+
+  List<Widget> _buildBackgroundTab(BuildContext context) {
+    final sleepSec = buildAgentSleepSection(
+      context,
+      ctrl: widget.controller,
+      l10n: _l,
+    );
+    final deviceSecs = buildAgentDeviceSection(
+      context,
+      ctrl: widget.controller,
+      l10n: _l,
+      onTogglePhoneUse: (v) => unawaited(_togglePhoneUse(v)),
+      onToggleTermux: (v) => unawaited(_toggleTermuxBridge(v)),
+      onRequestTermuxGrant: () => unawaited(_requestTermuxGrant()),
+    );
+    if (deviceSecs.isEmpty) return <Widget>[sleepSec];
+    return <Widget>[
+      SettingsTwoColumnBand(
+        start: sleepSec,
+        end: bistreColumn(deviceSecs, spacing: 20),
+      ),
+    ];
+  }
+
+  static const _kPermPairs = <(String, L10nKey)>[
+    ('ask', L10nKey.settingsAgentPermAsk),
+    ('allow', L10nKey.settingsAgentPermAllow),
+    ('off', L10nKey.settingsAgentPermOff),
+  ];
+
+  Widget _buildToolPermissionRow(String tool, L10nKey name, bool compact) {
+    final ctrl = widget.controller;
+    final perm = ctrl.threadWorkspaceController.toolPermissionFor(tool);
+    final label = _l.t(name);
+    void onSelected(String value) => unawaited(
+      ctrl.threadWorkspaceController.setToolPermission(tool, value),
+    );
+    return SettingsRubricRow(
+      rubricKey: ValueKey<String>('tool_perm_rail_$tool'),
+      rubricColor: resolvePermissionPolicyRailColor(_t, perm),
+      rubricInset: 6,
+      padding: EdgeInsetsDirectional.zero,
+      child: BistreSettingRow(
+        key: ValueKey('tool_perm_row_$tool'),
+        label: label,
+        forceStacked: compact ? null : false,
+        trailing: compact
+            ? BistreDropdown<String>(
+                key: ValueKey('tool_perm_dropdown_$tool'),
+                semanticsLabel: label,
+                searchable: true,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                selected: perm,
+                onSelected: onSelected,
+                options: settingsDropdownOptions(_l, _kPermPairs),
+              )
+            : BistreSegmentedControl<String>(
+                semanticsLabel: label,
+                selected: perm,
+                onSelected: onSelected,
+                options: settingsSegmentedOptions(_l, _kPermPairs),
+              ),
+      ),
     );
   }
 
@@ -546,11 +591,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       builder: (context, constraints) {
         final dir = Directionality.of(context);
         final scaler = MediaQuery.textScalerOf(context);
-        const permPairs = [
-          ('ask', L10nKey.settingsAgentPermAsk),
-          ('allow', L10nKey.settingsAgentPermAllow),
-          ('off', L10nKey.settingsAgentPermOff),
-        ];
         final mk = Object.hash(
           ctrl.settings.locale,
           dir,
@@ -565,7 +605,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
             textScaler: scaler,
           );
           final tp = _t.typography, ink = _t.inkPrimary;
-          _cachedSegWidth = permPairs.fold(
+          _cachedSegWidth = _kPermPairs.fold(
             72.0,
             (a, p) =>
                 a + mw(p.$2, BistreTypography.captionMeta(ink, config: tp)),
@@ -584,55 +624,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           title: tr(L10nKey.settingsAgentPermissionsTitle),
           children: [
             for (final (tool, name) in _kPermissionTools)
-              () {
-                final perm = ctrl.threadWorkspaceController.toolPermissionFor(
-                  tool,
-                );
-                final rail = _t.reducedEffects
-                    ? _t.borderControl
-                    : switch (perm) {
-                        'allow' => _t.statusOk,
-                        'off' => _t.inkMuted,
-                        _ => _t.accentBrass,
-                      };
-                return SettingsRubricRow(
-                  rubricKey: ValueKey<String>('tool_perm_rail_$tool'),
-                  rubricColor: rail,
-                  rubricInset: 6,
-                  padding: EdgeInsetsDirectional.zero,
-                  child: BistreSettingRow(
-                    key: ValueKey('tool_perm_row_$tool'),
-                    label: tr(name),
-                    forceStacked: compact ? null : false,
-                    trailing: compact
-                        ? BistreDropdown<String>(
-                            key: ValueKey('tool_perm_dropdown_$tool'),
-                            semanticsLabel: tr(name),
-                            searchable: true,
-                            reduceMotionOverride: ctrl.reduceMotionOverride,
-                            selected: perm,
-                            onSelected: (v) => unawaited(
-                              ctrl.threadWorkspaceController.setToolPermission(
-                                tool,
-                                v,
-                              ),
-                            ),
-                            options: settingsDropdownOptions(_l, permPairs),
-                          )
-                        : BistreSegmentedControl<String>(
-                            semanticsLabel: tr(name),
-                            selected: perm,
-                            onSelected: (v) => unawaited(
-                              ctrl.threadWorkspaceController.setToolPermission(
-                                tool,
-                                v,
-                              ),
-                            ),
-                            options: settingsSegmentedOptions(_l, permPairs),
-                          ),
-                  ),
-                );
-              }(),
+              _buildToolPermissionRow(tool, name, compact),
           ],
         );
       },

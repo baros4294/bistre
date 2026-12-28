@@ -120,8 +120,7 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    final hasScope = widget.scopeItems.isNotEmpty;
-    if (!hasScope) {
+    if (widget.scopeItems.isEmpty) {
       final btn = EngravedButton(
         key: const Key('tool_approval_primary_btn'),
         label: widget.label,
@@ -130,9 +129,12 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
         compact: true,
         onPressed: widget.busy ? null : widget.onPrimary,
       );
-      return widget.hint != null
-          ? HoverHint(message: widget.label, shortcut: widget.hint, child: btn)
-          : btn;
+      if (widget.hint == null) return btn;
+      return HoverHint(
+        message: widget.label,
+        shortcut: widget.hint,
+        child: btn,
+      );
     }
 
     final baseFill = widget.busy
@@ -142,82 +144,14 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
           )
         : theme.accentWax;
     final fg = theme.onAccentWax;
-    final primarySeg = BistreInteractive(
-      key: const Key('tool_approval_primary_btn'),
-      onTap: widget.busy ? null : widget.onPrimary,
-      semanticsLabel: widget.label,
-      showDefaultFocusRing: false,
-      builder: (_, hovered, focused) {
-        final fill = hovered && !widget.busy
-            ? opaqueStateFill(theme.accentWax, onFill: fg, amount: 0.08)
-            : baseFill;
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: const BorderRadiusDirectional.horizontal(
-              start: Radius.circular(BistreRadius.r8),
-            ),
-            border: focused
-                ? Border.all(color: theme.inkPrimary, width: 1.5)
-                : null,
-          ),
-          child: BistreSpacing.xy(12, 7).pad(
-            bistreRow([
-              BistreUiIcon.check.glyph(13, fg),
-              InkText.label(widget.label, color: fg, singleLine: true).flexible,
-            ], spacing: 6),
-          ),
-        );
-      },
-    );
-    final wrappedPrimary = widget.hint != null
-        ? HoverHint(
+    final primarySeg = _buildPrimarySegment(theme, baseFill, fg);
+    final wrappedPrimary = widget.hint == null
+        ? primarySeg
+        : HoverHint(
             message: widget.label,
             shortcut: widget.hint,
             child: primarySeg,
-          )
-        : primarySeg;
-
-    final caretSeg = BistreInteractive(
-      key: const Key('tool_approval_scope_trigger'),
-      focusNode: _caretFocus,
-      onTap: widget.busy
-          ? null
-          : () => _open ? _closeMenu(restoreFocus: true) : _openMenu(),
-      semanticsLabel: widget.scopeMenuLabel,
-      expanded: _open,
-      showDefaultFocusRing: false,
-      shortcuts: const <ShortcutActivator, Intent>{
-        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        SingleActivator(LogicalKeyboardKey.arrowDown): ActivateIntent(),
-      },
-      builder: (_, hovered, focused) {
-        final fill = (hovered || _open) && !widget.busy
-            ? opaqueStateFill(theme.accentWax, onFill: fg, amount: 0.12)
-            : baseFill;
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: const BorderRadiusDirectional.horizontal(
-              end: Radius.circular(BistreRadius.r8),
-            ),
-            border: focused
-                ? Border.all(color: theme.inkPrimary, width: 1.5)
-                : null,
-          ),
-          child: BistreSpacing.xy(8, 7).pad(
-            VSyncDisclosureChevron(
-              open: _open,
-              vertical: true,
-              size: 13,
-              color: fg,
-              reduceMotionOverride: widget.reduceMotionOverride,
-            ),
-          ),
-        );
-      },
-    );
+          );
 
     return FolioOverlay(
       controller: _popover,
@@ -234,7 +168,7 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
                 width: 1,
                 child: ColoredBox(color: fg.withValues(alpha: 0.28)),
               ),
-              caretSeg,
+              _buildCaretSegment(theme, baseFill, fg),
             ],
           ),
         ),
@@ -242,8 +176,82 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
     );
   }
 
+  Widget _buildPrimarySegment(
+    BistreThemeData theme,
+    Color baseFill,
+    Color fg,
+  ) => BistreInteractive(
+    key: const Key('tool_approval_primary_btn'),
+    onTap: widget.busy ? null : widget.onPrimary,
+    semanticsLabel: widget.label,
+    showDefaultFocusRing: false,
+    builder: (_, hovered, focused) {
+      final fill = hovered && !widget.busy
+          ? opaqueStateFill(theme.accentWax, onFill: fg, amount: 0.08)
+          : baseFill;
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: const BorderRadiusDirectional.horizontal(
+            start: Radius.circular(BistreRadius.r8),
+          ),
+          border: focused
+              ? Border.all(color: theme.inkPrimary, width: 1.5)
+              : null,
+        ),
+        child: BistreSpacing.xy(12, 7).pad(
+          bistreRow([
+            BistreUiIcon.check.glyph(13, fg),
+            InkText.label(widget.label, color: fg, singleLine: true).flexible,
+          ], spacing: 6),
+        ),
+      );
+    },
+  );
+
+  Widget _buildCaretSegment(BistreThemeData theme, Color baseFill, Color fg) =>
+      BistreInteractive(
+        key: const Key('tool_approval_scope_trigger'),
+        focusNode: _caretFocus,
+        onTap: widget.busy
+            ? null
+            : () => _open ? _closeMenu(restoreFocus: true) : _openMenu(),
+        semanticsLabel: widget.scopeMenuLabel,
+        expanded: _open,
+        showDefaultFocusRing: false,
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.arrowDown): ActivateIntent(),
+        },
+        builder: (_, hovered, focused) {
+          final fill = (hovered || _open) && !widget.busy
+              ? opaqueStateFill(theme.accentWax, onFill: fg, amount: 0.12)
+              : baseFill;
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              color: fill,
+              borderRadius: const BorderRadiusDirectional.horizontal(
+                end: Radius.circular(BistreRadius.r8),
+              ),
+              border: focused
+                  ? Border.all(color: theme.inkPrimary, width: 1.5)
+                  : null,
+            ),
+            child: BistreSpacing.xy(8, 7).pad(
+              VSyncDisclosureChevron(
+                open: _open,
+                vertical: true,
+                size: 13,
+                color: fg,
+                reduceMotionOverride: widget.reduceMotionOverride,
+              ),
+            ),
+          );
+        },
+      );
+
   Widget _buildMenu(BuildContext context) {
-    final theme = BistreTheme.of(context);
     final items = widget.scopeItems;
     final safeIdx = items.isEmpty
         ? 0
@@ -266,20 +274,38 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
         child: bistreColumn([
           for (var i = 0; i < items.length; i++) ...[
             if (i > 0) const FolioDivider(),
-            _buildScopeRow(theme, items[i], i, safeIdx),
+            _ApproveScopeMenuRow(
+              item: items[i],
+              highlighted: i == safeIdx,
+              onSelect: () => _selectItem(items[i]),
+              onHover: () {
+                if (_highlightedIndex != i) {
+                  setState(() => _highlightedIndex = i);
+                }
+              },
+            ),
           ],
         ]),
       ),
     );
   }
+}
 
-  Widget _buildScopeRow(
-    BistreThemeData theme,
-    ApproveScopeItem item,
-    int index,
-    int safeIdx,
-  ) {
-    final highlighted = index == safeIdx;
+class _ApproveScopeMenuRow extends StatelessWidget {
+  const _ApproveScopeMenuRow({
+    required this.item,
+    required this.highlighted,
+    required this.onSelect,
+    required this.onHover,
+  });
+
+  final ApproveScopeItem item;
+  final bool highlighted;
+  final VoidCallback onSelect, onHover;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
     final activeIconColor = BistreAccentOption.readableInk(
       theme.accentBrass,
       <Color>[theme.bgElevated],
@@ -293,13 +319,11 @@ class _ApproveSplitButtonState extends State<ApproveSplitButton> {
       compact: true,
       child: BistreInteractive(
         key: item.key,
-        onTap: () => _selectItem(item),
+        onTap: onSelect,
         semanticsLabel: item.label,
         showDefaultFocusRing: false,
         onHoverChanged: (inside) {
-          if (inside && _highlightedIndex != index) {
-            setState(() => _highlightedIndex = index);
-          }
+          if (inside) onHover();
         },
         builder: (_, _, focused) => Stack(
           children: [
