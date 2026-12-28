@@ -5,6 +5,7 @@
 //! - `bistre-tool i18n-check [--json]`
 //! - `bistre-tool i18n-gen`
 //! - `bistre-tool verify-elf <path>`
+//! - `bistre-tool verify-apk <apk-path> [--zipalign <path>] [--aapt2 <path>]`
 //! - `bistre-tool version [show | bump <major|minor|patch|X.Y.Z[-pre]>]`
 //! - `bistre-tool release-prepare [--dry-run] [--json] [--to <rev>] [--bump <major|minor|patch>] [--version <X.Y.Z[-pre]>]`
 //! - `bistre-tool ffi-isolation`
@@ -20,6 +21,7 @@ use bistre_tool::i18n::{check_i18n, gen_i18n};
 use bistre_tool::perf::{PerfMode, PerfOptions, format_perf_report, run_perf};
 use bistre_tool::size_check::{TargetPlatform, format_size_report, run_size_check};
 use bistre_tool::text_checks::check_ffi_isolation;
+use bistre_tool::verify_apk::{VerifyApkOptions, verify_apk};
 use bistre_tool::version::{
     ReleaseBump, ReleasePrepareOptions, prepare_release, read_app_version, write_app_version,
 };
@@ -93,6 +95,7 @@ fn dispatch() -> Result<usize, String> {
             }
             Ok(failures)
         }
+        "verify-apk" => handle_verify_apk(rest),
         "version" => handle_version(&root, rest),
         "release-prepare" => handle_release_prepare(&root, rest),
         "ffi-isolation" => {
@@ -107,6 +110,55 @@ fn dispatch() -> Result<usize, String> {
             "unknown subcommand `{other}` (run `bistre-tool --help`)"
         )),
     }
+}
+
+fn handle_verify_apk(args: &[String]) -> Result<usize, String> {
+    let mut apk_path: Option<PathBuf> = None;
+    let mut opts = VerifyApkOptions::default();
+    let mut idx = 0_usize;
+    while let Some(arg) = args.get(idx).map(String::as_str) {
+        match arg {
+            "--zipalign" => {
+                idx += 1;
+                let val = args
+                    .get(idx)
+                    .ok_or_else(|| "option `--zipalign` requires a path".to_owned())?;
+                opts.zipalign_bin = Some(PathBuf::from(val));
+            }
+            "--aapt2" => {
+                idx += 1;
+                let val = args
+                    .get(idx)
+                    .ok_or_else(|| "option `--aapt2` requires a path".to_owned())?;
+                opts.aapt2_bin = Some(PathBuf::from(val));
+            }
+            other if other.starts_with('-') => {
+                return Err(format!("unknown verify-apk option `{other}`"));
+            }
+            other if apk_path.is_none() => {
+                apk_path = Some(PathBuf::from(other));
+            }
+            other => {
+                return Err(format!("unexpected verify-apk argument `{other}`"));
+            }
+        }
+        idx += 1;
+    }
+    let Some(apk) = apk_path else {
+        return Err(
+            "usage: bistre-tool verify-apk <apk-path> [--zipalign <path>] [--aapt2 <path>]".into(),
+        );
+    };
+    let report = verify_apk(&apk, &opts)?;
+    let mut out = io::stdout().lock();
+    for line in &report.lines {
+        writeln!(out, "{line}").map_err(|e| format!("stdout write failed: {e}"))?;
+    }
+    let mut err = io::stderr().lock();
+    for line in &report.errors {
+        writeln!(err, "{line}").map_err(|e| format!("stderr write failed: {e}"))?;
+    }
+    Ok(report.failures())
 }
 
 fn handle_perf(root: &Path, args: &[String]) -> Result<usize, String> {
@@ -339,6 +391,7 @@ fn print_usage() -> Result<(), String> {
            i18n-check [--json]                      Validate l10n catalogs and generated assets\n\
            i18n-gen                                 Regenerate l10n Dart keys and compact assets\n\
            verify-elf <path>                        Verify Android 15+ 16 KiB ELF PT_LOAD alignment\n\
+           verify-apk <apk-path>                    Verify Android APK budgets, assets, ELF, zipalign, and permissions\n\
            version [show | bump <part>]             Show or bump unified app version\n\
            release-prepare [--dry-run] [--json] [--bump <part> | --version <ver>]  Infer or override next SemVer bump and update CHANGELOG.md\n\
            ffi-isolation                            Verify bistre-ffi does not pull heavy crates\n\
