@@ -105,28 +105,10 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Restore cached mold linker packages (Linux)
-        id: mold-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bistre-mold-debs
-          key: mold-debs-v1-${{ runner.os }}-ubuntu-24.04
       - name: Install mold fast linker (Linux)
         shell: bash
-        env:
-          MOLD_CACHE_HIT: ${{ steps.mold-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
-          mold_dir="${HOME}/.cache/bistre-mold-debs"
-          if [ "${MOLD_CACHE_HIT:-}" = "true" ] && compgen -G "${mold_dir}/*.deb" >/dev/null; then
-            echo "::group::Install mold from cached .deb packages"
-            if sudo dpkg -i "${mold_dir}/"*.deb; then
-              echo "::endgroup::"
-              exit 0
-            fi
-            echo "::warning::Cached mold .deb install failed; falling back to apt-get." >&2
-            echo "::endgroup::"
-          fi
           echo "::group::Install mold via apt-get"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mold
@@ -138,22 +120,8 @@ jobs:
           echo "::group::Install Rust toolchain"
           bash .github/scripts/install-rust.sh
           echo "::endgroup::"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-fortress-v5-ubuntu-24.04 cache in secret-free build-release-tools job; Cargo.lock enforced with --locked
-          shared-key: rust-fortress-v5-ubuntu-24.04
-          cache-workspace-crates: false
-          save-if: false
-          cache-bin: false
-      - name: Restore cached bistre-tool binary (read-only from main cache)
-        id: tool-bin-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/release/bistre-tool
-          key: bistre-tool-bin-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
-      - name: Build ota_manifest and ensure bistre-tool binary
+      - name: Build ota_manifest and bistre-tool from clean checkout (cache-free)
         shell: bash
-        env:
-          TOOL_BIN_CACHE_HIT: ${{ steps.tool-bin-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           mkdir -p release-tools
@@ -161,11 +129,9 @@ jobs:
           cargo build --locked -p bistre-core --bin ota_manifest
           echo "::endgroup::"
           cp -f target/debug/ota_manifest release-tools/ota_manifest
-          if [ "${TOOL_BIN_CACHE_HIT:-}" != "true" ] || [ ! -f "./target/release/bistre-tool" ]; then
-            echo "::group::Build bistre-tool (release)"
-            cargo build --locked --release -p bistre-tool
-            echo "::endgroup::"
-          fi
+          echo "::group::Build bistre-tool (release)"
+          cargo build --locked --release -p bistre-tool
+          echo "::endgroup::"
           cp -f target/release/bistre-tool release-tools/bistre-tool
           chmod 0755 release-tools/ota_manifest release-tools/bistre-tool
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -575,7 +541,10 @@ jobs:
           set -euo pipefail
           mkdir -p unsigned
           src="apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk"
-          bash .github/scripts/verify-android-apk.sh "$src"
+          if [ ! -x "./target/release/bistre-tool" ]; then
+            cargo build --locked --release -p bistre-tool
+          fi
+          ./target/release/bistre-tool verify-apk "$src"
           cp "$src" "unsigned/bistre-${RELEASE_TAG}-android-arm64.apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -670,7 +639,7 @@ jobs:
           cp -f release-tools/bistre-tool target/release/bistre-tool
           chmod 0755 target/release/bistre-tool
           dst="dist/bistre-${RELEASE_TAG}-android-arm64.apk"
-          bash .github/scripts/verify-android-apk.sh "$dst"
+          ./target/release/bistre-tool verify-apk "$dst"
           (cd dist && sha256sum bistre-*.apk > sha256sums-android-arm64.txt)
           cat dist/sha256sums-android-arm64.txt
           expected_apk="bistre-${RELEASE_TAG}-android-arm64.apk"
@@ -912,15 +881,14 @@ jobs:
           raw_notes_file="${RUNNER_TEMP}/raw-release-notes.md"
           raw_notes="$(gh api "repos/${REPO}/releases/generate-notes" -f "tag_name=${RELEASE_TAG}" --jq '.body // ""' || true)"
           printf '%s\n' "$raw_notes" > "$raw_notes_file"
-          python3 .github/scripts/render_release_notes.py \
+          chmod 0755 release-tools/ota_manifest
+          ./release-tools/ota_manifest render-notes \
             --dist-dir dist \
             --tag "$RELEASE_TAG" \
             --repo "$REPO" \
             --raw-notes "$raw_notes_file" \
             --changelog CHANGELOG.md \
-            --updater-rs crates/bistre-core/src/ota/updater.rs \
             --output out/release-notes.md
-          chmod 0755 release-tools/ota_manifest
           ./release-tools/ota_manifest build dist "$RELEASE_TAG" "$REPO" out/release-notes.md
           jq -e '.release_notes | type == "string" and (gsub("^\\s+|\\s+$"; "") | length > 0)' dist/manifest.json >/dev/null
           cp dist/manifest.json out/manifest.json
@@ -935,7 +903,7 @@ jobs:
   sign-and-publish:
     name: sign-and-publish
     if: github.ref_type == 'tag'
-    needs: [prepare-ota-manifest]
+    needs: [prepare-ota-manifest, build-release-tools]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # The release environment holds the signing secrets and deploys only from v*.*.* tags.
@@ -957,6 +925,10 @@ jobs:
         with:
           name: ota-manifest-unsigned
           path: unsigned-manifest
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tools-linux-x64
+          path: release-tools
       - name: Download and verify checksum-pinned minisign (secret-free)
         shell: bash
         run: |
@@ -974,7 +946,8 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          python3 .github/scripts/verify_release_manifest.py pre-sign \
+          chmod 0755 release-tools/ota_manifest
+          ./release-tools/ota_manifest verify-pre-sign \
             --manifest unsigned-manifest/manifest.json \
             --dist-dir dist \
             --tag "$RELEASE_TAG" \
@@ -987,7 +960,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${MINISIGN_SECRET_KEY}" ]; then
-            echo "ERROR: MINISIGN_SECRET_KEY is not set in the 'release' environment; refusing an unsigned release (Spec 10)."
+            echo "ERROR: MINISIGN_SECRET_KEY is not set in the 'release' environment; refusing an unsigned release."
             exit 1
           fi
           cp unsigned-manifest/manifest.json dist/manifest.json
@@ -1002,10 +975,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 .github/scripts/verify_release_manifest.py post-sign \
+          ./release-tools/ota_manifest verify-post-sign \
             --manifest dist/manifest.json \
             --signature dist/manifest.json.minisig \
-            --updater-rs crates/bistre-core/src/ota/updater.rs \
             --minisign-bin "${RUNNER_TEMP}/minisign/minisign-linux/x86_64/minisign"
       - name: Create or update draft GitHub Release, upload assets, and verify uploaded sizes
         shell: bash

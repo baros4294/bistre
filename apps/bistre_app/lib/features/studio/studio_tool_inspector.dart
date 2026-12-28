@@ -123,7 +123,12 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
                 constraints: const BoxConstraints(maxWidth: 56),
                 child: StudioLtrMetricText(
                   'MCP',
-                  color: theme.accentBrass,
+                  color: BistreAccentOption.readableInk(
+                    theme.accentBrass,
+                    <Color>[theme.bgCanvas, theme.bgSurface],
+                    theme.inkPrimary,
+                    minRatio: theme.reducedEffects ? 7.0 : 4.5,
+                  ),
                   fontWeight: FontWeight.w500,
                 ),
               ),

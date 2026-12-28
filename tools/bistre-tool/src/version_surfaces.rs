@@ -89,7 +89,9 @@ static README_ANCHORS: LazyLock<[ReadmeAnchor; 5]> = LazyLock::new(|| {
         ),
         (
             "header changelog version link",
-            format!(r#"(<a href="CHANGELOG\.md">v)({SEM})( Changelog</a>)"#),
+            format!(
+                r#"((?:<a href="CHANGELOG\.md">|\[)v)({SEM})( Changelog(?:</a>|\]\(CHANGELOG\.md\)))"#
+            ),
         ),
         (
             "Platform ABI policy heading",
@@ -162,6 +164,12 @@ pub(crate) fn write_all_version_surfaces(
         write_string(&repo_root.join(rel_path), &content)?;
     }
     Ok(())
+}
+
+/// Verifies `README.md` Rust, Flutter, and Android NDK versions match `rust-toolchain.toml`
+/// and `.github/workflows/ci.yml`.
+pub(crate) fn check_readme_toolchain_parity(repo_root: &Path, findings: &mut Vec<Finding>) {
+    crate::doc_checks::verify_readme_toolchain_parity(repo_root, findings);
 }
 
 /// Verifies every required versioned surface matches `Cargo.toml` `[workspace.package] version`.

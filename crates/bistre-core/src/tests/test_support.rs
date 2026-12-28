@@ -20,7 +20,7 @@ const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
 /// How long `finish` waits for scripted responses that were not requested yet.
 const FINISH_GRACE: Duration = Duration::from_millis(200);
 
-/// Timeless synthetic model fixture identifiers used across Rust tests (never dated commercial IDs).
+/// Synthetic model fixture identifiers used across Rust tests (never dated commercial IDs).
 pub(crate) const TEST_CHAT_MODEL: &str = "test-chat-model";
 pub(crate) const TEST_REASONING_MODEL: &str = "test-reasoning-model";
 pub(crate) const TEST_GEMINI_MODEL: &str = "test-gemini-model";

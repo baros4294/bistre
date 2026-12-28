@@ -5,7 +5,7 @@
 //! out-of-order call, or unexpected extra call (zero silent fallbacks).
 
 use core::fmt;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::{BistreError, DiagnosticKey, ProviderDialect};
 
@@ -15,7 +15,7 @@ use super::{
 };
 
 /// Structured failure emitted by [`ReplayCursor`] on integrity or sequence divergence.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ReplayDiagnostic {
     IntegrityFailed {
@@ -121,7 +121,7 @@ impl fmt::Display for ReplayDiagnostic {
 impl std::error::Error for ReplayDiagnostic {}
 
 /// Deterministic fault injection rule applied at an exact exchange/frame or tool index.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ReplayFault {
     CancelStreamAtFrame {

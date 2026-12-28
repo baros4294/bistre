@@ -140,8 +140,8 @@ jobs:
           mkdir -p "${stage_dir}/demos"
           cp apps/bistre_app/build/demo_mp4/bistre-demo-60fps.mp4 "${stage_dir}/demos/bistre-demo-60fps.mp4"
           cp apps/bistre_app/build/demo_mp4/bistre-demo-mobile-60fps.mp4 "${stage_dir}/demos/bistre-demo-mobile-60fps.mp4"
-          cp docs/assets/bistre-demo-desktop.png "${stage_dir}/demos/bistre-demo-desktop.png"
-          cp docs/assets/bistre-demo-mobile.png "${stage_dir}/demos/bistre-demo-mobile.png"
+          cp apps/bistre_app/build/demo_mp4/bistre-demo-desktop.png "${stage_dir}/demos/bistre-demo-desktop.png"
+          cp apps/bistre_app/build/demo_mp4/bistre-demo-mobile.png "${stage_dir}/demos/bistre-demo-mobile.png"
       - name: Publish orphan assets branch
         shell: bash
         env:
