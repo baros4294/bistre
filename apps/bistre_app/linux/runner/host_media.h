@@ -15,7 +15,7 @@ void host_media_stop();
 // dedicated background reader thread and streams Base64 chunks back on the GTK main loop.
 void host_mic_set_callback(void (*on_chunk)(const gchar* base64, gpointer user_data),
                            gpointer user_data);
-gboolean host_mic_start();
+gboolean host_mic_start(const gchar** error_code_out, gchar** error_detail_out);
 void host_mic_stop();
 
 #endif  // RUNNER_HOST_MEDIA_H_

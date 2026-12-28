@@ -30,6 +30,7 @@ class ToastMessage {
     this.key, {
     this.id = 0,
     this.args,
+    this.detail,
     this.tone = ToastTone.info,
     this.actionKey,
     this.onAction,
@@ -47,6 +48,7 @@ class ToastMessage {
   final int id, extensionsUsed, maxExtensions;
   final L10nKey key;
   final Map<String, Object?>? args;
+  final String? detail;
   final ToastTone tone;
   final L10nKey? actionKey;
   final VoidCallback? onAction, onExpire;
@@ -60,6 +62,7 @@ class ToastMessage {
         key,
         id: id ?? this.id,
         args: args,
+        detail: detail,
         tone: tone,
         actionKey: actionKey,
         onAction: onAction,

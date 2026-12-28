@@ -341,13 +341,20 @@ void host_mic_set_callback(void (*on_chunk)(const gchar* base64, gpointer user_d
   mic.user_data = user_data;
 }
 
-gboolean host_mic_start() {
+gboolean host_mic_start(const gchar** error_code_out, gchar** error_detail_out) {
+  if (error_code_out != nullptr) *error_code_out = nullptr;
+  if (error_detail_out != nullptr) *error_detail_out = nullptr;
   host_mic_stop();
   ++mic.generation;
 
   std::vector<std::string> args;
   if (!build_mic_argv(&args)) {
     g_message("No Linux microphone capture utility (pw-record, parec, arecord) found");
+    if (error_code_out != nullptr) *error_code_out = "linux_mic_no_utility";
+    if (error_detail_out != nullptr) {
+      *error_detail_out = g_strdup(
+          "No Linux microphone capture utility (pw-record, parec, arecord) found on PATH");
+    }
     return FALSE;
   }
   std::vector<gchar*> argv;
@@ -365,8 +372,12 @@ gboolean host_mic_start() {
   if (!g_spawn_async_with_pipes(nullptr, argv.data(), nullptr, flags, nullptr,
                                 nullptr, &pid, nullptr, &stdout_fd, nullptr,
                                 &spawn_error)) {
-    g_warning("Linux mic capture spawn failed: %s",
-              spawn_error != nullptr ? spawn_error->message : "unknown");
+    const gchar* msg = spawn_error != nullptr ? spawn_error->message : "unknown";
+    g_warning("Linux mic capture spawn failed: %s", msg);
+    if (error_code_out != nullptr) *error_code_out = "linux_mic_spawn_failed";
+    if (error_detail_out != nullptr) {
+      *error_detail_out = g_strdup_printf("Failed to start %s: %s", args[0].c_str(), msg);
+    }
     return FALSE;
   }
 
@@ -389,8 +400,12 @@ gboolean host_mic_start() {
       g_thread_try_new("bistre-mic", mic_reader_thread, reader_args, &thread_error);
   if (mic.thread == nullptr) {
     delete reader_args;
-    g_warning("Linux mic reader thread start failed: %s",
-              thread_error != nullptr ? thread_error->message : "unknown");
+    const gchar* msg = thread_error != nullptr ? thread_error->message : "unknown";
+    g_warning("Linux mic reader thread start failed: %s", msg);
+    if (error_code_out != nullptr) *error_code_out = "linux_mic_thread_failed";
+    if (error_detail_out != nullptr) {
+      *error_detail_out = g_strdup_printf("Failed to start mic reader thread: %s", msg);
+    }
     host_mic_stop();
     return FALSE;
   }

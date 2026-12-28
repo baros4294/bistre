@@ -235,9 +235,22 @@ bool HostAudioChannel::TryHandleMethodCall(
   const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
 
   if (method == "playWavBytes") {
+    if (shutting_down_.load(std::memory_order_acquire)) {
+      CompleteMethodWithAudioResult(
+          std::move(result),
+          AudioResult::Fail("wasapi_render_shutdown", E_ABORT));
+      return true;
+    }
     HostAudio* audio = EnsureAudio();
-    if (shutting_down_.load(std::memory_order_acquire) || audio == nullptr ||
-        args == nullptr) {
+    if (audio == nullptr) {
+      CompleteMethodWithAudioResult(
+          std::move(result),
+          AudioResult::Fail("wasapi_dispatch_window",
+                            HRESULT_FROM_WIN32(GetLastError()),
+                            "failed to create audio dispatch window"));
+      return true;
+    }
+    if (args == nullptr) {
       CompleteMethodWithAudioResult(
           std::move(result),
           AudioResult::Fail("wav_parse", E_INVALIDARG, "missing arguments"));
@@ -268,12 +281,19 @@ bool HostAudioChannel::TryHandleMethodCall(
   }
 
   if (method == "startMicCapture") {
-    HostAudio* audio = EnsureAudio();
-    if (shutting_down_.load(std::memory_order_acquire) || audio == nullptr ||
-        channel == nullptr) {
+    if (shutting_down_.load(std::memory_order_acquire) || channel == nullptr) {
       CompleteMethodWithAudioResult(
           std::move(result),
           AudioResult::Fail("wasapi_capture_shutdown", E_ABORT));
+      return true;
+    }
+    HostAudio* audio = EnsureAudio();
+    if (audio == nullptr) {
+      CompleteMethodWithAudioResult(
+          std::move(result),
+          AudioResult::Fail("wasapi_dispatch_window",
+                            HRESULT_FROM_WIN32(GetLastError()),
+                            "failed to create audio dispatch window"));
       return true;
     }
     active_mic_channel_ = channel;

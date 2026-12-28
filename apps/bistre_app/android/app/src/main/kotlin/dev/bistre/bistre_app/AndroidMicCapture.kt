@@ -48,7 +48,7 @@ class AndroidMicCapture(
             requestAudioPermission()
             return
         }
-        result.success(startCaptureInternal())
+        startCaptureInternal(result)
     }
 
     fun onPermissionResult(granted: Boolean) {
@@ -58,7 +58,7 @@ class AndroidMicCapture(
             cb.success(false)
             return
         }
-        cb.success(startCaptureInternal())
+        startCaptureInternal(cb)
     }
 
     fun stop() {
@@ -90,44 +90,83 @@ class AndroidMicCapture(
     }
 
     @SuppressLint("MissingPermission")
-    private fun startCaptureInternal(): Boolean {
+    private fun startCaptureInternal(result: MethodChannel.Result) {
         stop()
-        if (destroyed.get()) return false
+        if (destroyed.get()) {
+            result.success(false)
+            return
+        }
         val hasMic = ContextCompat.checkSelfPermission(
             activity,
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
-        if (!hasMic) return false
+        if (!hasMic) {
+            result.success(false)
+            return
+        }
 
         val minBuf = AudioRecord.getMinBufferSize(
             SAMPLE_RATE_HZ,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
         )
-        if (minBuf <= 0) return false
-        val bufferBytes = minBuf.coerceIn(CHUNK_BYTES, MAX_BUFFER_BYTES)
-        val recorder = try {
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                SAMPLE_RATE_HZ,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                bufferBytes,
+        if (minBuf <= 0) {
+            result.error(
+                "android_mic_min_buffer_failed",
+                "AudioRecord.getMinBufferSize returned $minBuf for 16 kHz mono PCM16",
+                null,
             )
-        } catch (err: Throwable) {
-            Log.w("Bistre", "AudioRecord creation failed: ${err.message}")
-            return false
+            return
         }
-        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-            runCatching { recorder.release() }
-            return false
+        val bufferBytes = computeBufferBytes(minBuf)
+        val sources = intArrayOf(
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.MIC,
+        )
+        var recorder: AudioRecord? = null
+        var lastError: String? = null
+        for (source in sources) {
+            val candidate = try {
+                AudioRecord(
+                    source,
+                    SAMPLE_RATE_HZ,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufferBytes,
+                )
+            } catch (err: Throwable) {
+                lastError = "source=$source: ${err.message}"
+                Log.w("Bistre", "AudioRecord creation failed ($lastError)")
+                null
+            }
+            if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
+                recorder = candidate
+                break
+            }
+            if (candidate != null) {
+                lastError = "source=$source: state=${candidate.state}"
+                runCatching { candidate.release() }
+            }
+        }
+        if (recorder == null) {
+            result.error(
+                "android_mic_init_failed",
+                "AudioRecord failed to initialize (${lastError ?: "unknown"})",
+                null,
+            )
+            return
         }
         try {
             recorder.startRecording()
         } catch (err: Throwable) {
             Log.w("Bistre", "AudioRecord start failed: ${err.message}")
             runCatching { recorder.release() }
-            return false
+            result.error(
+                "android_mic_start_failed",
+                "AudioRecord.startRecording failed: ${err.message}",
+                null,
+            )
+            return
         }
 
         val myGen = generation.incrementAndGet()
@@ -156,7 +195,7 @@ class AndroidMicCapture(
         }, "bistre-android-mic").apply { isDaemon = true }
         captureThread = thread
         thread.start()
-        return true
+        result.success(true)
     }
 
     internal fun attachActiveForTest(rec: AudioRecord, thread: Thread) {
@@ -170,7 +209,10 @@ class AndroidMicCapture(
 
         /** 100 ms of 16 kHz 16-bit mono PCM (`16000 * 2 * 0.1 = 3200` bytes). */
         const val CHUNK_BYTES = 3_200
-        const val MAX_BUFFER_BYTES = 32_768
         const val STOP_JOIN_TIMEOUT_MS = 500L
+
+        /** Ensures buffer is never smaller than the HAL minimum or two 100 ms chunks. */
+        internal fun computeBufferBytes(minBufferSize: Int): Int =
+            maxOf(minBufferSize, CHUNK_BYTES * 2)
     }
 }

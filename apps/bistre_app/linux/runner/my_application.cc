@@ -271,8 +271,17 @@ static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     g_autoptr(FlValue) stopped = fl_value_new_bool(TRUE);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(stopped));
   } else if (g_strcmp0(method, "startMicCapture") == 0) {
-    g_autoptr(FlValue) started = fl_value_new_bool(host_mic_start());
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(started));
+    const gchar* err_code = nullptr;
+    g_autofree gchar* err_detail = nullptr;
+    if (host_mic_start(&err_code, &err_detail)) {
+      g_autoptr(FlValue) started = fl_value_new_bool(TRUE);
+      response = FL_METHOD_RESPONSE(fl_method_success_response_new(started));
+    } else {
+      response = FL_METHOD_RESPONSE(fl_method_error_response_new(
+          err_code != nullptr ? err_code : "linux_mic_failed",
+          err_detail != nullptr ? err_detail : "Microphone capture failed to start",
+          nullptr));
+    }
   } else if (g_strcmp0(method, "stopMicCapture") == 0) {
     host_mic_stop();
     g_autoptr(FlValue) stopped = fl_value_new_bool(TRUE);

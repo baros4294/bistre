@@ -16,6 +16,8 @@
 #include <thread>
 #include <vector>
 
+#include "host_audio_pcm.h"
+
 struct AudioResult {
   bool ok = false;
   HRESULT hr = S_OK;
@@ -29,33 +31,30 @@ struct AudioResult {
     return r;
   }
 
-  static AudioResult Fail(const char* fail_stage, HRESULT code,
+  static AudioResult Fail(const char* fail_stage,
+                          HRESULT code,
                           const std::string& detail = std::string());
-};
-
-struct ParsedWav {
-  WAVEFORMATEX format{};
-  size_t data_offset = 0;
-  size_t data_size = 0;
 };
 
 // Formats an HRESULT as an uppercase 0xXXXXXXXX hex string.
 std::string FormatHResultHex(HRESULT hr);
 
-// Returns true for WASAPI errors that warrant reopening the default endpoint once.
+// Returns true for WASAPI errors that warrant reopening the endpoint once.
 bool IsRecoverableWasapiError(HRESULT hr);
 
-// Builds the 16 kHz, 16-bit, mono PCM capture format required by Bistre voice/STT.
+// Builds the 16 kHz, 16-bit, mono PCM WAVEFORMATEX descriptor.
 WAVEFORMATEX BuildCaptureWaveFormat();
 
-// Returns true if two PCM WAVEFORMATEX descriptors match in channels, rate, and bit depth.
-bool SamePcmWaveFormat(const WAVEFORMATEX& a, const WAVEFORMATEX& b);
+// Converts a Windows WAVEFORMATEX / WAVEFORMATEXTENSIBLE descriptor to PcmFormat.
+bool WaveFormatExToPcmFormat(const WAVEFORMATEX* wfx, PcmFormat* out);
 
-// Validates a RIFF/WAVE PCM buffer and extracts its format and data slice.
-AudioResult ParsePcmWav(const uint8_t* data, size_t size, ParsedWav* out);
+// Validates a RIFF/WAVE buffer (PCM, IEEE float, or extensible) and extracts format + data.
+AudioResult ParsePcmWav(const uint8_t* data, size_t size, ParsedWavBuffer* out);
 
 // Shared classic-COM WASAPI audio service (shared-mode render + 16 kHz mono capture).
-// All COM initialization (`COINIT_MULTITHREADED`) and WASAPI I/O run on dedicated
+// Uses each endpoint's native MixFormat with in-process format conversion and resampling,
+// eliminating dependence on AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM.
+// All COM initialization (COINIT_MULTITHREADED) and WASAPI I/O run on dedicated
 // worker threads so the Win32 UI message loop is never blocked.
 class HostAudio {
  public:
@@ -71,12 +70,12 @@ class HostAudio {
   HostAudio(const HostAudio&) = delete;
   HostAudio& operator=(const HostAudio&) = delete;
 
-  // Verifies WASAPI COM MTA activation (`MMDeviceEnumerator`) on a worker thread.
+  // Verifies WASAPI COM MTA activation (MMDeviceEnumerator) on a worker thread.
   AudioResult ProbeWasapiComActivation() const;
 
-  // Parses and queues a PCM WAV clip for shared-mode WASAPI playback.
-  // - When `wait_for_completion` is false, `on_complete` fires once the stream opens
-  //   (or fails to open) while playback finishes asynchronously.
+  // Parses and queues a WAV clip for shared-mode WASAPI playback.
+  // - When `wait_for_completion` is false, `on_complete` fires once the stream opens,
+  //   pre-fills its initial buffer, and starts (or fails) while playback finishes async.
   // - When `wait_for_completion` is true, `on_complete` fires after the render buffer drains.
   void PlayWavBytes(const std::vector<uint8_t>& wav,
                     bool wait_for_completion,
@@ -85,7 +84,7 @@ class HostAudio {
   // Stops any active or queued WAV playback and resolves pending completions cleanly.
   void StopPlayback();
 
-  // Starts 16 kHz 16-bit mono PCM capture on the default input endpoint.
+  // Starts 16 kHz 16-bit mono PCM capture on the default or first active input endpoint.
   // `on_started` receives the open/start outcome; `on_chunk` receives 100 ms PCM chunks.
   void StartMicCapture(ResultCallback on_started, PcmChunkCallback on_chunk);
 
@@ -96,9 +95,27 @@ class HostAudio {
   void Shutdown();
 
  private:
+  struct RenderStream {
+    IAudioClient* client = nullptr;
+    IAudioRenderClient* render = nullptr;
+    UINT32 buffer_frames = 0;
+    PcmFormat format{};
+    bool use_event = true;
+    DWORD poll_ms = 10;
+    bool started = false;
+  };
+
+  struct CaptureStream {
+    IAudioClient* client = nullptr;
+    IAudioCaptureClient* capture = nullptr;
+    PcmFormat format{};
+    bool use_event = true;
+    DWORD poll_ms = 10;
+  };
+
   struct RenderItem {
     uint32_t generation = 0;
-    WAVEFORMATEX format{};
+    PcmFormat format{};
     std::vector<uint8_t> pcm;
     bool wait_for_completion = false;
     ResultCallback on_complete;
@@ -111,17 +128,25 @@ class HostAudio {
   };
 
   HRESULT CreateEnumerator(IMMDeviceEnumerator** out_enumerator) const;
+  AudioResult SelectAudioEndpoint(IMMDeviceEnumerator* enumerator,
+                                  EDataFlow flow,
+                                  IMMDevice** out_device) const;
+  AudioResult InitializeSharedClient(IMMDevice* device,
+                                     const PcmFormat& fallback_format,
+                                     HANDLE audio_event,
+                                     const char* activate_stage,
+                                     const char* init_stage,
+                                     IAudioClient** out_client,
+                                     PcmFormat* out_format,
+                                     bool* out_use_event,
+                                     DWORD* out_poll_ms) const;
   AudioResult OpenRenderStream(IMMDeviceEnumerator* enumerator,
-                               const WAVEFORMATEX& format,
+                               const PcmFormat& clip_format,
                                HANDLE audio_event,
-                               IAudioClient** out_client,
-                               IAudioRenderClient** out_render,
-                               UINT32* out_buffer_frames) const;
+                               RenderStream* out_stream) const;
   AudioResult OpenCaptureStream(IMMDeviceEnumerator* enumerator,
-                                const WAVEFORMATEX& format,
                                 HANDLE audio_event,
-                                IAudioClient** out_client,
-                                IAudioCaptureClient** out_capture) const;
+                                CaptureStream* out_stream) const;
 
   void RenderWorkerLoop();
   void CaptureWorkerLoop();

@@ -17,6 +17,8 @@ import 'target_platform.dart';
 
 export 'calm_chime.dart' show NotificationCue;
 export 'desktop_window_bounds.dart';
+export 'host_channel.dart'
+    show HostAudioError, clearLastHostAudioError, lastHostAudioError;
 
 /// Largest pasted picture taken from the clipboard (bytes of PNG).
 const int kMaxPastedImageBytes = 32 * 1024 * 1024;
@@ -145,10 +147,13 @@ class BistreHostBridge {
         method,
         fallback,
         args: args,
-        onPlatformError: (e) => _logNonFatal(
-          method,
-          'code=${e.code} message=${e.message} details=${e.details}',
-        ),
+        onPlatformError: (e) {
+          if (isAudioHostMethod(method)) recordHostAudioError(method, e);
+          _logNonFatal(
+            method,
+            'code=${e.code} message=${e.message} details=${e.details}',
+          );
+        },
       );
 
   static Future<bool> invokeBool(String method, [Object? args]) =>
@@ -425,8 +430,10 @@ class BistreHostBridge {
 
   static Future<void> stopAudioPlayback() => stopAudioPlaybackImpl(channel);
 
-  static Future<bool> startMicCapture() async =>
-      canCaptureMic && await invokeBool('startMicCapture');
+  static Future<bool> startMicCapture() async {
+    clearLastHostAudioError();
+    return canCaptureMic && await invokeBool('startMicCapture');
+  }
 
   static Future<void> stopMicCapture() async =>
       canCaptureMic ? await invokeBool('stopMicCapture') : null;

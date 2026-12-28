@@ -91,6 +91,22 @@ fn notification_picker_and_wav_commands_sanitize_arguments() {
     );
     assert_eq!(pw_play.1, ["/tmp/bistre_chime.wav"]);
     assert_eq!(aplay.1, ["-q", "/tmp/bistre_chime.wav"]);
+    let [pa_first, pw_second, alsa_third] =
+        wav_player_commands_for(Path::new("/tmp/bistre_chime.wav"), false);
+    assert_eq!(
+        [pa_first.0, pw_second.0, alsa_third.0],
+        ["paplay", "pw-play", "aplay"]
+    );
+    let msg = format_wav_player_failure(
+        "paplay",
+        Some(1),
+        b"Connection refused\n\tcheck pulseaudio\n",
+    );
+    assert_eq!(msg, "paplay (exit 1): Connection refused check pulseaudio");
+    assert_eq!(
+        format_wav_player_failure("pw-play", None, b""),
+        "pw-play (terminated by signal)"
+    );
 }
 
 #[test]

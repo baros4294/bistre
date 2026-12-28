@@ -11,6 +11,7 @@ add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "host_audio.cpp"
   "host_audio_channel.cpp"
+  "host_audio_pcm.cpp"
   "host_clipboard.cpp"
   "host_dialogs.cpp"
   "host_drop.cpp"
@@ -65,6 +66,7 @@ add_dependencies(${BINARY_NAME} flutter_assemble)
 # Native WASAPI audio unit & COM verification binary (built and run in Windows CI).
 add_executable(bistre_host_audio_test EXCLUDE_FROM_ALL
   "host_audio.cpp"
+  "host_audio_pcm.cpp"
   "host_audio_test.cpp"
 )
 apply_standard_settings(bistre_host_audio_test)

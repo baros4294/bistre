@@ -1024,7 +1024,7 @@ class MainActivity : FlutterActivity() {
                     val bytes = call.argument<ByteArray>("bytes")
                     val waitForCompletion = call.argument<Boolean>("waitForCompletion") ?: false
                     if (bytes == null || bytes.isEmpty()) {
-                        result.success(true)
+                        result.success(false)
                         return@registerChannel
                     }
                     obtainAudioPlayer().playWavBytes(bytes, waitForCompletion, result)

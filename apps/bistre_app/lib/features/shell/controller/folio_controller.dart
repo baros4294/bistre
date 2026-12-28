@@ -328,6 +328,7 @@ class FolioController extends FolioControllerBase
   void showToast(
     L10nKey key, {
     Map<String, Object?>? args,
+    String? detail,
     ToastTone tone = ToastTone.info,
     Duration? duration,
     L10nKey? actionKey,
@@ -335,6 +336,7 @@ class FolioController extends FolioControllerBase
   }) => settingsController.showToast(
     key,
     args: args,
+    detail: detail,
     tone: tone,
     duration: duration,
     actionKey: actionKey,
