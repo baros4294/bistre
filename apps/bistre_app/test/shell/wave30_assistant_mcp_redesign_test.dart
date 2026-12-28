@@ -139,7 +139,7 @@ void main() {
 
       for (final (preset, dark, hc) in const [
         ('day', false, false),
-        ('deep_sepia', false, false),
+        ('sepia', false, false),
         ('night', true, false),
         ('pure_black', true, true),
       ]) {

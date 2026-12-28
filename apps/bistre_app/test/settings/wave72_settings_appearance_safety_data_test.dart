@@ -21,7 +21,7 @@ void main() {
       for (final id in const <String>[
         'system',
         'day',
-        'deep_sepia',
+        'sepia',
         'night',
         'pure_black',
       ]) {

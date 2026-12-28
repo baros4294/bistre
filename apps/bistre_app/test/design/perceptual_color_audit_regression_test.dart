@@ -56,7 +56,7 @@ void main() {
     expect(minRatio, greaterThanOrEqualTo(4.5));
   });
 
-  test('contextRingTrack uses warm sepia/soot hues and stays visible across all presets including Deep Sepia', () {
+  test('contextRingTrack uses warm sepia/soot hues and stays visible across all presets including Sepia', () {
     var minElevContrast = 21.0;
     var maxChroma = 0.0;
     var hueInRange = true;
@@ -208,7 +208,7 @@ void main() {
       final cases = <(BistreThemeData, Size, double, String)>[
         (BistreThemeData.warmSepia, const Size(320, 640), 1.0, 'en'),
         (
-          BistreThemePreset.tryById('deep_sepia')!.theme,
+          BistreThemePreset.tryById('sepia')!.theme,
           const Size(360, 780),
           2.0,
           'vi',

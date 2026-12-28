@@ -158,7 +158,7 @@ void registerWave11ModalsApprovalsCraftCases() {
       final presets = <BistreThemeData>[
         BistreThemeData.resolve(isDark: false, themeId: 'day'),
         BistreThemeData.resolve(isDark: true, themeId: 'night'),
-        BistreThemeData.resolve(isDark: false, themeId: 'deep_sepia'),
+        BistreThemeData.resolve(isDark: false, themeId: 'sepia'),
       ];
       for (final theme in presets) {
         await pumpFresh(

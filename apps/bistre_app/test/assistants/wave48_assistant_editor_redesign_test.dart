@@ -243,7 +243,7 @@ void main() {
       final ctrl = await _bootWithMcp(tester, serverCount: 4);
       for (final (preset, dark, hc, locale, size, scale) in const [
         ('day', false, false, 'en', Size(1280, 800), 1.0),
-        ('deep_sepia', false, false, 'vi', Size(360, 780), 1.0),
+        ('sepia', false, false, 'vi', Size(360, 780), 1.0),
         ('night', true, false, 'ar', Size(320, 640), 2.0),
         ('pure_black', true, true, 'ar', Size(320, 640), 2.0),
       ]) {

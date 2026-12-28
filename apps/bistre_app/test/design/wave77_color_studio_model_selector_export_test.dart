@@ -52,12 +52,7 @@ void main() {
       addTearDown(ctrl.dispose);
       await ctrl.lifecycleController.bootstrap('memory');
 
-      for (final preset in <String>[
-        'day',
-        'deep_sepia',
-        'night',
-        'pure_black',
-      ]) {
+      for (final preset in <String>['day', 'sepia', 'night', 'pure_black']) {
         for (final hc in <bool>[false, true]) {
           final theme = _presetTheme(preset, highContrast: hc);
           await pumpFresh(

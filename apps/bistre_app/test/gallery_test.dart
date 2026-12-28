@@ -161,7 +161,7 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
   await g.shoot('shell-first-run', connected: false, theme: 'day');
   await g.shoot(
     'shell-chat-rich-table-math-mermaid',
-    theme: 'deep_sepia',
+    theme: 'sepia',
     prepare: (s) => s.ctrl.selectThread('t-rich'),
   );
   await g.shoot(
@@ -171,7 +171,7 @@ Future<void> _shootShellStates(GalleryShooter g, int now) async {
   );
   await g.shoot(
     'shell-streaming-with-queue',
-    theme: 'deep_sepia',
+    theme: 'sepia',
     settle: false,
     prepare: _prepareStreamingQueue,
   );
@@ -245,8 +245,8 @@ Future<void> _shootPopovers(GalleryShooter g) async {
     },
   );
   await g.shoot(
-    'popover-thinking-context-deep-sepia-200',
-    theme: 'deep_sepia',
+    'popover-thinking-context-sepia-200',
+    theme: 'sepia',
     textScale: 2.0,
     fixtures: seedContextAndSkills,
     prepare: (s) async => s.ctrl.memoryCronController

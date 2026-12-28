@@ -136,7 +136,7 @@ void main() {
     (tester) async {
       final matrix = <(String, bool, bool, Size, double, String)>[
         ('day', false, false, const Size(1280, 720), 1.0, 'en'),
-        ('deep_sepia', false, true, const Size(320, 640), 2.0, 'ar'),
+        ('sepia', false, true, const Size(320, 640), 2.0, 'ar'),
         ('night', true, false, const Size(360, 780), 1.5, 'vi'),
         ('pure_black', true, true, const Size(320, 640), 2.0, 'en'),
       ];

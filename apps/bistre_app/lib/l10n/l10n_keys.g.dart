@@ -924,8 +924,8 @@ extension type const L10nKey(int index) {
   static const L10nKey settingsAppearanceOff = L10nKey(916);
   static const L10nKey settingsAppearancePickColor = L10nKey(917);
   static const L10nKey settingsAppearancePixels = L10nKey(918);
-  static const L10nKey settingsAppearancePresetDeepSepia = L10nKey(919);
-  static const L10nKey settingsAppearancePresetPureBlack = L10nKey(920);
+  static const L10nKey settingsAppearancePresetPureBlack = L10nKey(919);
+  static const L10nKey settingsAppearancePresetSepia = L10nKey(920);
   static const L10nKey settingsAppearancePreviewBody = L10nKey(921);
   static const L10nKey settingsAppearancePreviewTitle = L10nKey(922);
   static const L10nKey settingsAppearanceProseFont = L10nKey(923);
@@ -1833,8 +1833,8 @@ const String _kDynamicL10nKeysPacked =
     'settings.appearance.motion\x00913\x00'
     'settings.appearance.motion_reduced\x00914\x00'
     'settings.appearance.motion_smooth\x00915\x00'
-    'settings.appearance.preset_deep_sepia\x00919\x00'
-    'settings.appearance.preset_pure_black\x00920\x00'
+    'settings.appearance.preset_pure_black\x00919\x00'
+    'settings.appearance.preset_sepia\x00920\x00'
     'settings.appearance.px_unit\x00924\x00'
     'settings.appearance.reading_width_label\x00925\x00'
     'settings.appearance.show_tokens\x00928\x00'

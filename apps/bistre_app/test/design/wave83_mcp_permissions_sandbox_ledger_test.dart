@@ -568,7 +568,7 @@ void main() {
           ),
           (
             'sepia',
-            BistreThemeData.resolve(isDark: false, themeId: 'deep_sepia'),
+            BistreThemeData.resolve(isDark: false, themeId: 'sepia'),
             TextDirection.ltr,
             1.0,
             false,

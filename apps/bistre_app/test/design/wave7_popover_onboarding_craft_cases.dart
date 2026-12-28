@@ -134,12 +134,7 @@ void registerWave7PopoverOnboardingCraftCases() {
         expect(t.takeException(), isNull);
       }
 
-      for (final presetId in const [
-        'day',
-        'deep_sepia',
-        'night',
-        'pure_black',
-      ]) {
+      for (final presetId in const ['day', 'sepia', 'night', 'pure_black']) {
         final isDark = presetId == 'night' || presetId == 'pure_black';
         for (final hc in const [false, true]) {
           final theme = BistreThemeData.resolve(

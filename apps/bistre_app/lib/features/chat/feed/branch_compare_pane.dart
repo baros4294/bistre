@@ -32,7 +32,7 @@ String formatBranchMeta(
 }
 
 /// Resolves WCAG AA/AAA addition/deletion wash, stripe, sign ink, and readable body ink
-/// across Light Bistre, Deep Sepia, Dark Bistre, Pure Black, and High Contrast.
+/// across Light Bistre, Sepia, Dark Bistre, Pure Black, and High Contrast.
 ({Color? bg, Color? stripe, Color signInk, Color textInk, String sign})
 readableDiffColors(
   BistreThemeData theme,

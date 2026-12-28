@@ -344,7 +344,7 @@ void main() {
       final themes = <BistreThemeData>[
         BistreThemePreset.tryById('day')!.theme,
         BistreThemePreset.tryById('night')!.theme,
-        BistreThemePreset.tryById('deep_sepia')!.theme,
+        BistreThemePreset.tryById('sepia')!.theme,
       ];
       for (final theme in themes) {
         final gw = RecordingStubGateway(seedConnectedOpenAi: true);

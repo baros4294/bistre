@@ -7239,16 +7239,16 @@
         }
       }
     },
-    "settings.appearance.preset_deep_sepia": {
-      "message": "Deep Sepia",
-      "context": "Theme preset card label for deeper warm sand sepia palette",
+    "settings.appearance.preset_pure_black": {
+      "message": "Pure Black",
+      "context": "Theme preset card label for true AMOLED black dark palette",
       "tone": "calm_editorial",
       "max_chars": 24,
       "placeholders": {}
     },
-    "settings.appearance.preset_pure_black": {
-      "message": "Pure Black",
-      "context": "Theme preset card label for true AMOLED black dark palette",
+    "settings.appearance.preset_sepia": {
+      "message": "Sepia",
+      "context": "Theme preset card label for warm parchment sepia palette",
       "tone": "calm_editorial",
       "max_chars": 24,
       "placeholders": {}

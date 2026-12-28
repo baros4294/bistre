@@ -509,7 +509,7 @@ class BistreThemeData {
       Color(BistreContrast.contextSegmentArgb(kind, isDark: isDark));
 
   /// Recessed warm sepia/soot unfilled track for the radial context gauge ring.
-  Color get contextRingTrack => Color(isDark ? 0xFF4F4943 : 0xFFCCC2B4);
+  Color get contextRingTrack => Color(isDark ? 0xFF4F4943 : 0xFFCAC0B2);
 
   /// Semantic recessed well fill derived from [hostSurface]: strictly darker
   /// than [hostSurface] in both Light (shaded toward [inkPrimary]) and Dark /
@@ -604,9 +604,9 @@ class BistreThemePreset {
       List<BistreThemePreset>.unmodifiable(<BistreThemePreset>[
         const BistreThemePreset(id: 'day', theme: BistreThemeData.warmSepia),
         _p(
-          'deep_sepia',
+          'sepia',
           false,
-          'FFEFE1CE,FFE1D2BC,FFF8F0E3,FF201712,FF493B31,FF5D5046,FF532F16,FFFCF7EF,FF704205,FF235438,FF73450B,FF7C2425,30523D2B,FF67594E,3DA87028,14201712,52201712,FFCBB89A,FFE6D7BC',
+          'FFF3E8DA,FFECDFD1,FFF9EFE4,FF201712,FF493B31,FF5D5046,FF532F16,FFFCF7EF,FF704205,FF235438,FF73450B,FF7C2425,30523D2B,FF67594E,3DA87028,14201712,52201712,FFCFC0B0,FFE8DCCF',
         ),
         const BistreThemePreset(id: 'night', theme: BistreThemeData.warmDark),
         _p(
@@ -618,7 +618,7 @@ class BistreThemePreset {
 
   /// Maps a stored preset ID to one of the 4 curated Sepia Book presets.
   static String migratePresetId(String id) => switch (id) {
-    'day' || 'deep_sepia' || 'night' || 'pure_black' => id,
+    'day' || 'sepia' || 'night' || 'pure_black' => id,
     _ => 'day',
   };
 

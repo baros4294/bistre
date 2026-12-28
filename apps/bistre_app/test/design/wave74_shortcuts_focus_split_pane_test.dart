@@ -387,7 +387,7 @@ void main() {
             const Size(1280, 800),
           ),
           (
-            BistreThemeData.resolve(isDark: true, themeId: 'deep_sepia'),
+            BistreThemeData.resolve(isDark: true, themeId: 'sepia'),
             'vi',
             TextDirection.ltr,
             1.0,
