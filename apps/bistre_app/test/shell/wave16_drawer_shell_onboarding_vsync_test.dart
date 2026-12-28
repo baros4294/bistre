@@ -259,7 +259,7 @@ void main() {
           2.0,
         ),
         (
-          BistreThemeData.resolve(isDark: false, themeId: 'deep_sepia'),
+          BistreThemeData.resolve(isDark: false, themeId: 'sepia'),
           true,
           320,
           2.0,

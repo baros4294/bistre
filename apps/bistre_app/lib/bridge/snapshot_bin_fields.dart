@@ -4,7 +4,7 @@ import 'engine_records.dart';
 import 'history_bin.dart';
 
 String _normalizeTheme(String raw) => switch (raw) {
-  'system' || 'day' || 'deep_sepia' || 'night' || 'pure_black' => raw,
+  'system' || 'day' || 'sepia' || 'night' || 'pure_black' => raw,
   _ => 'day',
 };
 

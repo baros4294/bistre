@@ -354,7 +354,7 @@ void main() {
     (tester) async {
       final presets = <BistreThemeData>[
         BistreThemeData.resolve(themeId: 'day', isDark: false),
-        BistreThemeData.resolve(themeId: 'deep_sepia', isDark: false),
+        BistreThemeData.resolve(themeId: 'sepia', isDark: false),
         BistreThemeData.resolve(themeId: 'night', isDark: true),
         BistreThemeData.resolve(themeId: 'pure_black', isDark: true),
         BistreThemeData.resolve(

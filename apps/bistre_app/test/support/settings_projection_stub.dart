@@ -297,8 +297,8 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
                 icon: 'sun',
               ),
               EngineSettingChoice(
-                value: 'deep_sepia',
-                labelKey: 'settings.appearance.preset_deep_sepia',
+                value: 'sepia',
+                labelKey: 'settings.appearance.preset_sepia',
                 icon: 'moon',
               ),
               EngineSettingChoice(
@@ -1169,7 +1169,7 @@ EngineSettingRowSpec _sliderRow(
 
 String _normalizeThemeId(String raw) => switch (raw.trim()) {
   'system' => 'system',
-  'deep_sepia' => 'deep_sepia',
+  'sepia' => 'sepia',
   'night' => 'night',
   'pure_black' => 'pure_black',
   _ => 'day',

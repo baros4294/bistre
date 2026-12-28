@@ -72,7 +72,7 @@ Future<void> _shootNarrowSplit760(GalleryShooter g) async {
   await g.shoot(
     'responsive-narrow-split-settings',
     size: GallerySize.narrowSplit,
-    theme: 'deep_sepia',
+    theme: 'sepia',
     fixtures: seedMultiKeyProvider,
     prepare: (s) async {
       s.ctrl.openSettings(SettingsTab.providers);
@@ -99,7 +99,7 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
   await g.shoot(
     'rtl-popover-context-gauge-ar',
     locale: 'ar',
-    theme: 'deep_sepia',
+    theme: 'sepia',
     fixtures: seedContextAndSkills,
     prepare: (s) async => s.ctrl.memoryCronController
         .refreshMemorySkillsAndCron()

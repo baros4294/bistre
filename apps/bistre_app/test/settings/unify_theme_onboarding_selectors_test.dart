@@ -45,7 +45,7 @@ void main() {
         for (final id in const <String>[
           'system',
           'day',
-          'deep_sepia',
+          'sepia',
           'night',
           'pure_black',
         ]) {
@@ -58,13 +58,11 @@ void main() {
 
         await tester.tap(
           find
-              .byKey(
-                const ValueKey<String>('appearance_theme_swatch_deep_sepia'),
-              )
+              .byKey(const ValueKey<String>('appearance_theme_swatch_sepia'))
               .last,
         );
         await tester.pumpAndSettle();
-        expect(s.controller.settings.theme, 'deep_sepia');
+        expect(s.controller.settings.theme, 'sepia');
         expect(tester.takeException(), isNull);
       });
     },
@@ -242,7 +240,7 @@ void main() {
           SizedBox(width: width, child: const AppearancePreviewCard()),
           size: Size(width, 640),
           textScale: 2.0,
-          theme: BistreThemeData.resolve(isDark: false, themeId: 'deep_sepia'),
+          theme: BistreThemeData.resolve(isDark: false, themeId: 'sepia'),
           settle: true,
         );
 

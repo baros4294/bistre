@@ -243,7 +243,7 @@ void main() {
 
         final cases = <(BistreThemeData, String)>[
           (BistreThemeData.resolve(isDark: false, themeId: 'day'), 'en'),
-          (BistreThemeData.resolve(isDark: true, themeId: 'deep_sepia'), 'vi'),
+          (BistreThemeData.resolve(isDark: true, themeId: 'sepia'), 'vi'),
           (BistreThemeData.resolve(isDark: true, themeId: 'night'), 'ar'),
           (BistreThemeData.resolve(isDark: true, themeId: 'pure_black'), 'en'),
           (BistreThemeData.resolve(isDark: true, highContrast: true), 'ar'),

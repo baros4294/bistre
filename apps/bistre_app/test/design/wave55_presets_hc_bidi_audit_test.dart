@@ -158,13 +158,13 @@ void main() {
       expect(_cr(tok, day.codeBg!), greaterThanOrEqualTo(5.5));
       expect(_cr(tok, lightSyn.background), greaterThanOrEqualTo(6.0));
     }
-    final warmPaper = BistreThemePreset.tryById('deep_sepia')!.theme;
+    final warmPaper = BistreThemePreset.tryById('sepia')!.theme;
     final wpR = (warmPaper.bgCanvas.toARGB32() >> 16) & 0xFF;
     final wpB = warmPaper.bgCanvas.toARGB32() & 0xFF;
     expect(
       wpR - wpB,
       greaterThanOrEqualTo(16),
-      reason: 'deep_sepia owns the noticeably warm parchment tint',
+      reason: 'sepia owns the noticeably warm parchment tint',
     );
   });
 
@@ -352,7 +352,7 @@ void main() {
       await vi.setLocaleAndLoad('vi');
       final theme = BistreThemeData.resolve(
         isDark: false,
-        themeId: 'deep_sepia',
+        themeId: 'sepia',
         reducedEffects: true,
       );
       final heroStyle = resolveInkTextStyle(

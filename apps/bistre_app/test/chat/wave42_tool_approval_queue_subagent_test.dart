@@ -484,7 +484,7 @@ void main() {
 
       final configs = <(BistreThemeData, String, double, double)>[
         (_preset('day'), 'en', 320, 2.0),
-        (_preset('deep_sepia', isDark: true), 'vi', 320, 1.5),
+        (_preset('sepia', isDark: true), 'vi', 320, 1.5),
         (_preset('night', isDark: true), 'ar', 360, 2.0),
         (_preset('pure_black', isDark: true), 'en', 320, 1.0),
         (_preset('day', reducedEffects: true), 'ar', 320, 2.0),

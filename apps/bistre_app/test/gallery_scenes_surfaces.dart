@@ -44,7 +44,7 @@ Future<void> shootSurfaceGalleryScenes(GalleryShooter g) async {
   await g.shoot(
     'surface-subagent-conflict-sheet',
     size: GallerySize.wide,
-    theme: 'deep_sepia',
+    theme: 'sepia',
     settle: false,
     fixtures: _seedSubagentRunsAndTranscript,
     prepare: (s) async {

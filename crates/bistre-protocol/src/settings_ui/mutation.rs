@@ -168,7 +168,7 @@ fn apply_appearance_mutation(s: &mut AppSettings, m: &SettingMutation) -> Bistre
         SettingId::SendOnEnter => s.send_on_enter = expect_bool(&m.value)?,
         SettingId::Theme => {
             let v = expect_text(&m.value)?.trim();
-            if !matches!(v, "system" | "day" | "deep_sepia" | "night" | "pure_black") {
+            if !matches!(v, "system" | "day" | "sepia" | "night" | "pure_black") {
                 return Err(invalid("setting_invalid_theme"));
             }
             v.clone_into(&mut s.theme);
@@ -396,9 +396,7 @@ pub fn parse_slash_setting(input: &str) -> Option<BistreResult<SettingMutation>>
         "theme" => match arg.to_ascii_lowercase().as_str() {
             "light" | "day" | "warm_sepia" => text(SettingId::Theme, "day"),
             "dark" | "night" | "warm_dark" => text(SettingId::Theme, "night"),
-            "system" | "deep_sepia" | "pure_black" => {
-                text(SettingId::Theme, &arg.to_ascii_lowercase())
-            }
+            "system" | "sepia" | "pure_black" => text(SettingId::Theme, &arg.to_ascii_lowercase()),
             _ => Err(invalid("setting_invalid_theme")),
         },
         "font-size" | "fontsize" => arg

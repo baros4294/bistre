@@ -402,7 +402,7 @@ void main() {
 
   test('context segment palette and ring track keep high-contrast separated colors in light and dark sepia', () {
     final kinds = BistreContrast.contextSegmentPalette.keys.toList();
-    final deepSepia = BistreThemePreset.tryById('deep_sepia')!.theme;
+    final sepia = BistreThemePreset.tryById('sepia')!.theme;
     double rgbDistance(Color a, Color b) {
       final dr = ((a.toARGB32() >> 16) & 0xFF) - ((b.toARGB32() >> 16) & 0xFF);
       final dg = ((a.toARGB32() >> 8) & 0xFF) - ((b.toARGB32() >> 8) & 0xFF);
@@ -423,7 +423,7 @@ void main() {
         theme.bgElevated,
         theme.bgSurface,
         theme.bgCanvas,
-        if (!theme.isDark) deepSepia.bgElevated,
+        if (!theme.isDark) sepia.bgElevated,
       ];
       var minContrast = 21.0;
       for (final color in colors) {

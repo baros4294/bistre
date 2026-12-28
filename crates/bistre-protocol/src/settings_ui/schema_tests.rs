@@ -186,7 +186,7 @@ fn projection_splits_subpage_sections_cleanly() -> Result<(), Box<dyn std::error
 
 #[test]
 fn theme_choices_cover_all_normalized_ids() -> Result<(), Box<dyn std::error::Error>> {
-    let expected = ["system", "day", "deep_sepia", "night", "pure_black"];
+    let expected = ["system", "day", "sepia", "night", "pure_black"];
     for raw in expected {
         let mut s = AppSettings::default();
         raw.clone_into(&mut s.theme);
@@ -264,7 +264,7 @@ fn ui_prefs_from_json_uses_canonical_fields_and_preserves_unknown_keys() {
     assert_eq!(fallback.chat_density, "balanced");
     assert_eq!(normalize_theme_id("system"), "system");
     assert_eq!(normalize_theme_id("night"), "night");
-    assert_eq!(normalize_theme_id("deep_sepia"), "deep_sepia");
+    assert_eq!(normalize_theme_id("sepia"), "sepia");
     assert_eq!(normalize_theme_id("pure_black"), "pure_black");
     assert_eq!(normalize_theme_id("unknown_theme"), "day");
 }
