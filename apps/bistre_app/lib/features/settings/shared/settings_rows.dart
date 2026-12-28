@@ -112,24 +112,31 @@ Widget settingsDropdownRow<T>({
   String? searchPlaceholder,
   Key? searchFieldKey,
   bool reduceMotionOverride = false,
-}) => BistreSettingRow(
-  key: key,
-  label: label,
-  description: description,
-  bottom: bottom,
-  anchorKey: anchorKey,
-  trailing: BistreDropdown<T>(
+  double? controlWidth,
+}) {
+  final dropdown = BistreDropdown<T>(
     key: dropdownKey,
     semanticsLabel: label,
     selected: selected,
     onSelected: onSelected,
     options: options,
+    expand: controlWidth != null,
     searchable: searchable,
     searchPlaceholder: searchPlaceholder,
     searchFieldKey: searchFieldKey,
     reduceMotionOverride: reduceMotionOverride,
-  ),
-);
+  );
+  return BistreSettingRow(
+    key: key,
+    label: label,
+    description: description,
+    bottom: bottom,
+    anchorKey: anchorKey,
+    trailing: controlWidth == null
+        ? dropdown
+        : SizedBox(width: controlWidth, child: dropdown),
+  );
+}
 
 /// Caption-labeled [QuillInput] column shared by multi-field Settings forms.
 class SettingsLabeledInput extends StatelessWidget {

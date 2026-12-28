@@ -498,7 +498,7 @@ class _SurfaceTokenRow extends StatelessWidget {
               padding: BistreSpacing.steb(
                 14,
                 touchRow ? 10 : 8,
-                10,
+                BistreSpacing.s4,
                 touchRow ? 10 : 8,
               ),
               child: Row(
@@ -515,14 +515,15 @@ class _SurfaceTokenRow extends StatelessWidget {
                       wellBorder: wellBorder,
                       hexWidget: hexWidget,
                       contrastWidget: contrastWidget,
-                      isOpen: isOpen,
                       touchRow: touchRow,
-                      reduceMotionOverride: reduceMotionOverride,
                     ),
                   ).exp,
                   if (isOverridden)
                     AdaptiveTapTarget(
                       child: BistreIconButton(
+                        key: ValueKey<String>(
+                          'surface_token_reset_${token.wireKey}',
+                        ),
                         icon: BistreUiIcon.refresh,
                         size: 12,
                         dimension: 28,
@@ -534,6 +535,27 @@ class _SurfaceTokenRow extends StatelessWidget {
                             onCommit(overrides.withToken(token.wireKey, null)),
                       ),
                     ),
+                  ExcludeSemantics(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: toggle,
+                      child: SizedBox(
+                        width: 20,
+                        height: touchRow ? 48.0 : 32.0,
+                        child: Center(
+                          child: VSyncDisclosureChevron(
+                            key: ValueKey<String>(
+                              'surface_token_chevron_${token.wireKey}',
+                            ),
+                            open: isOpen,
+                            vertical: true,
+                            color: theme.inkMuted,
+                            reduceMotionOverride: reduceMotionOverride,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -551,9 +573,7 @@ class _TokenRowBody extends StatelessWidget {
     required this.wellBorder,
     required this.hexWidget,
     required this.contrastWidget,
-    required this.isOpen,
     required this.touchRow,
-    required this.reduceMotionOverride,
   });
 
   final String label;
@@ -561,9 +581,7 @@ class _TokenRowBody extends StatelessWidget {
   final Color wellBorder;
   final Widget hexWidget;
   final Widget? contrastWidget;
-  final bool isOpen;
   final bool touchRow;
-  final bool reduceMotionOverride;
 
   @override
   Widget build(BuildContext context) {
@@ -571,7 +589,7 @@ class _TokenRowBody extends StatelessWidget {
     final compactMeta = MediaQuery.textScalerOf(context).scale(1.0) >= 1.5;
     return LayoutBuilder(
       builder: (ctx, c) {
-        final stackMeta = compactMeta || c.maxWidth < 310;
+        final stackMeta = compactMeta || c.maxWidth < 290;
         return Row(
           children: [
             SizedBox.square(
@@ -607,15 +625,14 @@ class _TokenRowBody extends StatelessWidget {
                 contrastWidget!,
                 const SizedBox(width: 10),
               ],
-              hexWidget,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 58),
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: hexWidget,
+                ),
+              ),
             ],
-            const SizedBox(width: 6),
-            VSyncDisclosureChevron(
-              open: isOpen,
-              vertical: true,
-              color: theme.inkMuted,
-              reduceMotionOverride: reduceMotionOverride,
-            ),
           ],
         ).constrain(minHeight: touchRow ? 48.0 : 32.0);
       },

@@ -1,6 +1,10 @@
+import 'dart:convert';
+
+import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_color_picker.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_theme_customizer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/widgets.dart';
@@ -200,6 +204,153 @@ void main() {
       );
       expect(find.byType(BistreColorPicker), findsNothing);
       await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'Custom Color Studio keeps disclosure chevrons aligned down columns and centers row controls',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(ctrl.dispose);
+      await ctrl.lifecycleController.bootstrap('memory');
+      await ctrl.applySettingMutation(
+        EngineSettingMutation.textValue(
+          'custom_theme_json',
+          jsonEncode(
+            BistreCustomThemeOverrides.empty
+                .withToken('bgCanvas', '#F2ECE2')
+                .toWireMap(),
+          ),
+        ),
+        quiet: true,
+      );
+
+      for (final size in const <Size>[Size(1200, 800), Size(360, 780)]) {
+        await pumpFresh(
+          tester,
+          SingleChildScrollView(
+            child: AppearanceThemeCustomizer(controller: ctrl),
+          ),
+          size: size,
+          settle: true,
+        );
+        final bgChevron = tester.getCenter(
+          find.byKey(const ValueKey<String>('surface_token_chevron_bgCanvas')),
+        );
+        final surfChevron = tester.getCenter(
+          find.byKey(const ValueKey<String>('surface_token_chevron_bgSurface')),
+        );
+        final elevChevron = tester.getCenter(
+          find.byKey(
+            const ValueKey<String>('surface_token_chevron_bgElevated'),
+          ),
+        );
+        final resetBtn = tester.getCenter(
+          find.byKey(const ValueKey<String>('surface_token_reset_bgCanvas')),
+        );
+        final rowBody = tester.getCenter(
+          find.byKey(const ValueKey<String>('surface_token_bgCanvas')),
+        );
+        expect((bgChevron.dx - surfChevron.dx).abs(), lessThanOrEqualTo(0.5));
+        expect((bgChevron.dx - elevChevron.dx).abs(), lessThanOrEqualTo(0.5));
+        expect((resetBtn.dy - bgChevron.dy).abs(), lessThanOrEqualTo(1.5));
+        expect((rowBody.dy - bgChevron.dy).abs(), lessThanOrEqualTo(1.5));
+      }
+    },
+  );
+
+  testWidgets(
+    'Appearance Settings aligns dropdown column widths and Custom Accent action bar centerlines',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(ctrl.dispose);
+      await ctrl.lifecycleController.bootstrap('memory');
+      await ctrl.applySettingMutation(
+        const EngineSettingMutation.textValue('accent_preset', 'custom'),
+        quiet: true,
+      );
+
+      for (final size in const <Size>[Size(1200, 800), Size(360, 780)]) {
+        await pumpFresh(
+          tester,
+          AppearanceSettingsView(controller: ctrl),
+          size: size,
+          settle: true,
+        );
+        final themeDrop = tester.getRect(
+          find.byKey(const ValueKey<String>('appearance_theme_dropdown')),
+        );
+        final accentDrop = tester.getRect(
+          find.byKey(const ValueKey<String>('appearance_accent_dropdown')),
+        );
+        expect(
+          (themeDrop.width - accentDrop.width).abs(),
+          lessThanOrEqualTo(0.5),
+        );
+        expect(
+          (themeDrop.right - accentDrop.right).abs(),
+          lessThanOrEqualTo(0.5),
+        );
+
+        final swatchY = tester
+            .getCenter(
+              find.byKey(
+                const ValueKey<String>('appearance_accent_picker_toggle'),
+              ),
+            )
+            .dy;
+        final inputY = tester
+            .getCenter(
+              find.byKey(
+                const ValueKey<String>('appearance_custom_accent_input'),
+              ),
+            )
+            .dy;
+        final applyY = tester
+            .getCenter(
+              find.byKey(
+                const ValueKey<String>('appearance_custom_accent_apply'),
+              ),
+            )
+            .dy;
+        expect((swatchY - inputY).abs(), lessThanOrEqualTo(1.5));
+        expect((applyY - inputY).abs(), lessThanOrEqualTo(1.5));
+
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('appearance_custom_accent_input')),
+          'ZZZZ',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey<String>('appearance_custom_accent_apply')),
+        );
+        await tester.pumpAndSettle();
+
+        final errSwatchY = tester
+            .getCenter(
+              find.byKey(
+                const ValueKey<String>('appearance_accent_picker_toggle'),
+              ),
+            )
+            .dy;
+        final errInputY = tester
+            .getCenter(
+              find.byKey(
+                const ValueKey<String>('appearance_custom_accent_input'),
+              ),
+            )
+            .dy;
+        final errApplyY = tester
+            .getCenter(
+              find.byKey(
+                const ValueKey<String>('appearance_custom_accent_apply'),
+              ),
+            )
+            .dy;
+        expect((errSwatchY - errInputY).abs(), lessThanOrEqualTo(1.5));
+        expect((errApplyY - errInputY).abs(), lessThanOrEqualTo(1.5));
+      }
     },
   );
 }
