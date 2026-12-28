@@ -182,7 +182,7 @@ Widget _sidebarRowFrame(
               start: 0,
               top: 6,
               bottom: 6,
-              width: 2.0,
+              width: 2.5,
               child: ColoredBox(color: railColor),
             ),
         ],
@@ -323,20 +323,23 @@ class _AssistantListTileState extends State<AssistantListTile> {
               leading: _buildLeading(theme),
               actions: hasActions
                   ? [
-                      BistreOverflowMenuButton(
-                        controller: _menu,
-                        semanticsLabel: joinSemanticsLabel(
-                          widget.assistant.name,
-                          l10n.t(L10nKey.chatActionMore),
+                      AdaptiveTapTarget(
+                        compact: true,
+                        child: BistreOverflowMenuButton(
+                          controller: _menu,
+                          semanticsLabel: joinSemanticsLabel(
+                            widget.assistant.name,
+                            l10n.t(L10nKey.chatActionMore),
+                          ),
+                          idleColor: theme.inkMuted,
+                          reduceMotionOverride: widget.reduceMotionOverride,
+                          menuBuilder: (_, close) =>
+                              contextMenuEntryList(_buildEntries(l10n), (e) {
+                                if (e.destructive) BistreHaptics.destructive();
+                                close(immediate: true);
+                                e.onSelected!();
+                              }, autofocusFirst: true),
                         ),
-                        idleColor: theme.inkMuted,
-                        reduceMotionOverride: widget.reduceMotionOverride,
-                        menuBuilder: (_, close) =>
-                            contextMenuEntryList(_buildEntries(l10n), (e) {
-                              if (e.destructive) BistreHaptics.destructive();
-                              close(immediate: true);
-                              e.onSelected!();
-                            }, autofocusFirst: true),
                       ),
                     ]
                   : const <Widget>[],

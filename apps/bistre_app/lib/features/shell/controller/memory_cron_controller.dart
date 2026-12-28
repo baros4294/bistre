@@ -173,6 +173,36 @@ class MemoryCronController {
         ),
       );
 
+  Future<void> updateCronJob(
+    EngineCronJob existing, {
+    required String name,
+    required String scheduleExpr,
+    required String prompt,
+  }) => _upsertCron(
+    EngineCronJob(
+      id: existing.id,
+      name: name.trim(),
+      workspaceId: existing.workspaceId,
+      assistantId: existing.assistantId,
+      scheduleExpr: scheduleExpr.trim(),
+      prompt: prompt.trim(),
+      mode: existing.mode,
+      unattendedPolicy: existing.unattendedPolicy,
+      useWorktree: existing.useWorktree,
+      enabled: existing.enabled,
+      nextRunMs: existing.nextRunMs,
+      lastRunId: existing.lastRunId,
+      lastStatus: existing.lastStatus,
+    ),
+    toast: L10nKey.toastSettingsSaved,
+  );
+
+  Future<void> runCronJobNow(EngineCronJob job) => _folio.guardVoid(() async {
+    await _gw.startScheduledRun(job);
+    _cat.cronJobs = await _gw.listCronJobs();
+    _folio.notify(StoreMask.catalog);
+  });
+
   Future<void> deleteCronJob(String jobId) => _folio.guardVoid(() async {
     await _gw.deleteCronJob(jobId);
     _cat.cronJobs = await _gw.listCronJobs();

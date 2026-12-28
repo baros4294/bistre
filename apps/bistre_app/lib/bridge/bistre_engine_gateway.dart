@@ -435,6 +435,7 @@ abstract interface class EngineCatalogGateway
   Future<List<EngineCronJob>> listCronJobs();
   Future<EngineCronJob> upsertCronJob(EngineCronJob job);
   Future<void> deleteCronJob(String jobId);
+  Future<String> startScheduledRun(EngineCronJob job);
 }
 
 /// Speech synthesis, live voice sessions, dictation transcription, and media pricing

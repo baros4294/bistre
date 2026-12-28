@@ -15,27 +15,31 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'schedule_words.dart';
 
-/// Editorial scheduled-task ledger row with a `2 px` directional start-edge
-/// `accentBrass` rail, LTR-isolated 24-hour / ISO timestamps, hairline
-/// disclosure for full prompt + cron expression, and tactile copy/toggle feedback.
+/// Editorial scheduled-task ledger row with a `2.5 px` directional start-edge
+/// semantic status rail (`statusOk` active, `inkMuted` paused, `statusErr`
+/// failed, `borderControl` in High Contrast), LTR-isolated 24-hour / ISO
+/// timestamps, hairline disclosure for full prompt + cron expression, and
+/// centerline-aligned run-now, edit, switch, and delete controls.
 class ScheduleLedgerRow extends StatefulWidget {
   const ScheduleLedgerRow({
     super.key,
     required this.controller,
     required this.job,
     required this.rowPadding,
+    this.onEdit,
   });
 
   final FolioController controller;
   final EngineCronJob job;
   final EdgeInsetsGeometry rowPadding;
+  final VoidCallback? onEdit;
 
   @override
   State<ScheduleLedgerRow> createState() => _ScheduleLedgerRowState();
 }
 
 class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
-  static const double _kRailWidth = 2.0;
+  static const double _kRailWidth = 2.5;
   static const double _kRailStartInset = 12.0;
 
   bool _hovered = false;
@@ -50,13 +54,23 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
     super.dispose();
   }
 
-  Color? _statusDotColor(BistreThemeData t, String status) =>
-      switch (status.trim().toLowerCase()) {
-        'idle' || '' => null,
-        'triggered' || 'started' => t.accentBrass,
-        'completed' || 'succeeded' || 'success' || 'ok' => t.statusOk,
-        _ => t.statusErr,
-      };
+  bool _isFailedStatus(String status) {
+    final norm = status.trim().toLowerCase();
+    return norm.isNotEmpty &&
+        norm != 'idle' &&
+        norm != 'triggered' &&
+        norm != 'started' &&
+        norm != 'completed' &&
+        norm != 'succeeded' &&
+        norm != 'success' &&
+        norm != 'ok';
+  }
+
+  Color _railColor(BistreThemeData t) {
+    if (t.reducedEffects) return t.borderControl;
+    if (_isFailedStatus(widget.job.lastStatus)) return t.statusErr;
+    return widget.job.enabled ? t.statusOk : t.inkMuted;
+  }
 
   void _triggerSavedPulse() {
     _pulseTimer?.cancel();
@@ -74,13 +88,18 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
     );
   }
 
+  Future<void> _runNow() async {
+    _triggerSavedPulse();
+    await widget.controller.memoryCronController.runCronJobNow(widget.job);
+  }
+
   Widget _buildMetaLine(
     BistreThemeData t,
     BistreLocalizationController l, {
     required String cadence,
     required String? nextRun,
     required String? status,
-    required Color? dotColor,
+    required bool isFailed,
     required bool inlineSeparators,
   }) {
     Widget sep() => ExcludeSemantics(
@@ -88,26 +107,12 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
     );
     return bistreWrap(
       [
-        bistreRow([
-          if (dotColor != null)
-            SizedBox.square(
-              dimension: 6,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: widget.job.enabled ? dotColor : t.inkMuted,
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
-          Flexible(
-            child: InkText.caption(
-              cadence,
-              color: t.inkMuted,
-              tabularFigures: true,
-              singleLine: true,
-            ),
-          ),
-        ], spacing: 6),
+        InkText.caption(
+          cadence,
+          color: t.inkMuted,
+          tabularFigures: true,
+          singleLine: true,
+        ),
         if (nextRun != null) ...[
           if (inlineSeparators) sep(),
           Directionality(
@@ -124,7 +129,12 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
         ],
         if (status != null) ...[
           if (inlineSeparators) sep(),
-          InkText.caption(status, color: t.inkMuted, singleLine: true),
+          InkText.caption(
+            status,
+            color: isFailed ? t.statusErr : t.inkMuted,
+            fontWeight: isFailed ? FontWeight.w600 : null,
+            singleLine: true,
+          ),
         ],
         if (_savedPulse)
           BistreSavedHairlinePulse(
@@ -138,6 +148,72 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
       center: true,
     );
   }
+
+  Widget _buildActionBar(
+    BistreThemeData t,
+    BistreLocalizationController l,
+    EngineCronJob job,
+  ) => bistreRow([
+    AdaptiveTapTarget(
+      compact: true,
+      child: BistreIconButton(
+        key: ValueKey<String>('schedule_run_now_${job.id}'),
+        icon: BistreUiIcon.send,
+        size: 12,
+        dimension: 28,
+        semanticsLabel: l.t(L10nKey.automationsRunNow),
+        tooltip: l.t(L10nKey.automationsRunNow),
+        onPressed: () => unawaited(_runNow()),
+      ),
+    ),
+    if (widget.onEdit != null)
+      AdaptiveTapTarget(
+        compact: true,
+        child: BistreIconButton(
+          key: ValueKey<String>('schedule_edit_${job.id}'),
+          icon: BistreUiIcon.edit,
+          size: 13,
+          dimension: 28,
+          semanticsLabel: l.t(L10nKey.chatActionEdit),
+          tooltip: l.t(L10nKey.chatActionEdit),
+          onPressed: widget.onEdit,
+        ),
+      ),
+    BistreSwitch(
+      key: ValueKey<String>('schedule_toggle_${job.id}'),
+      value: job.enabled,
+      semanticsLabel: job.name,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+      onChanged: (v) => unawaited(_toggleEnabled(v)),
+    ),
+    BistreTwoPressConfirmButton.icon(
+      key: ValueKey('cron_delete_${job.id}'),
+      semanticsLabel: l.t(L10nKey.automationsDelete, {'name': job.name}),
+      confirmLabel: l.t(L10nKey.automationsDeleteConfirm),
+      onConfirmed: () => unawaited(
+        widget.controller.memoryCronController.deleteCronJob(job.id),
+      ),
+    ),
+    AdaptiveTapTarget(
+      compact: true,
+      child: BistreInteractive(
+        key: ValueKey<String>('schedule_expand_${job.id}'),
+        expanded: _expanded,
+        semanticsLabel: job.name,
+        onTap: () => setState(() => _expanded = !_expanded),
+        builder: (_, hov, _) => SizedBox.square(
+          dimension: 28,
+          child: VSyncDisclosureChevron(
+            open: _expanded,
+            vertical: true,
+            size: 13,
+            color: hov ? t.inkPrimary : t.inkMuted,
+            reduceMotionOverride: widget.controller.reduceMotionOverride,
+          ).centered,
+        ),
+      ),
+    ),
+  ], spacing: 4);
 
   Widget _buildDisclosureBody(
     BistreThemeData t,
@@ -197,22 +273,41 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
         ? formatScheduleNextRun(l, job.nextRunMs)
         : null;
     final status = scheduleStatusInWords(l, job.lastStatus);
-    final dotColor = _statusDotColor(t, job.lastStatus);
+    final isFailed = _isFailedStatus(job.lastStatus);
     final promptPreview = job.prompt.trim();
     final showPrompt =
         promptPreview.isNotEmpty && promptPreview != job.name.trim();
     final active = _hovered || _hasFocus;
-    final Color? railColor = active || job.enabled
-        ? (t.reducedEffects
-              ? t.borderControl
-              : (job.enabled || _hasFocus
-                    ? t.accentBrass
-                    : t.accentBrass.withValues(alpha: 0.72)))
-        : null;
+    final railColor = _railColor(t);
+    final viewportW = MediaQuery.sizeOf(context).width;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final inlineSeparators = textScale < 1.5 && viewportW >= 560;
+    final stackActions = viewportW < 560 || textScale >= 1.5;
 
-    final inlineSeparators =
-        MediaQuery.textScalerOf(context).scale(1.0) < 1.5 &&
-        MediaQuery.sizeOf(context).width >= 560;
+    final infoColumn = bistreColumn(
+      [
+        InkText.label(
+          job.name,
+          color: job.enabled ? t.inkPrimary : t.inkSecondary,
+          singleLine: true,
+        ),
+        _buildMetaLine(
+          t,
+          l,
+          cadence: cadence,
+          nextRun: nextRun,
+          status: status,
+          isFailed: isFailed,
+          inlineSeparators: inlineSeparators,
+        ),
+        if (showPrompt && !_expanded)
+          InkText.caption(promptPreview, color: t.inkMuted, singleLine: true),
+      ],
+      spacing: 3,
+      start: true,
+    );
+
+    final actionBar = _buildActionBar(t, l, job);
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -230,91 +325,33 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
               child: widget.rowPadding.pad(
                 BistreSpacing.only(s: _kRailStartInset).pad(
                   bistreColumn([
-                    bistreRow(
-                      [
-                        bistreColumn(
-                          [
-                            InkText.label(
-                              job.name,
-                              color: job.enabled
-                                  ? t.inkPrimary
-                                  : t.inkSecondary,
-                              singleLine: true,
-                            ),
-                            _buildMetaLine(
-                              t,
-                              l,
-                              cadence: cadence,
-                              nextRun: nextRun,
-                              status: status,
-                              dotColor: dotColor,
-                              inlineSeparators: inlineSeparators,
-                            ),
-                            if (showPrompt && !_expanded)
-                              InkText.caption(
-                                promptPreview,
-                                color: t.inkMuted,
-                                singleLine: true,
-                              ),
-                          ],
-                          spacing: 3,
-                          start: true,
-                        ).exp,
-                        AdaptiveTapTarget(
-                          child: BistreInteractive(
-                            key: ValueKey<String>('schedule_expand_${job.id}'),
-                            expanded: _expanded,
-                            semanticsLabel: job.name,
-                            onTap: () => setState(() => _expanded = !_expanded),
-                            builder: (_, hov, _) => SizedBox.square(
-                              dimension: 28,
-                              child: VSyncDisclosureChevron(
-                                open: _expanded,
-                                vertical: true,
-                                size: 13,
-                                color: hov ? t.inkPrimary : t.inkMuted,
-                                reduceMotionOverride:
-                                    widget.controller.reduceMotionOverride,
-                              ).centered,
-                            ),
-                          ),
+                    if (stackActions)
+                      bistreColumn([
+                        infoColumn,
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: actionBar,
                         ),
-                        BistreSwitch(
-                          value: job.enabled,
-                          semanticsLabel: job.name,
-                          reduceMotionOverride:
-                              widget.controller.reduceMotionOverride,
-                          onChanged: (v) => unawaited(_toggleEnabled(v)),
-                        ),
-                        BistreTwoPressConfirmButton.icon(
-                          key: ValueKey('cron_delete_${job.id}'),
-                          semanticsLabel: l.t(L10nKey.automationsDelete, {
-                            'name': job.name,
-                          }),
-                          confirmLabel: l.t(L10nKey.automationsDeleteConfirm),
-                          onConfirmed: () => unawaited(
-                            widget.controller.memoryCronController
-                                .deleteCronJob(job.id),
-                          ),
-                        ),
-                      ],
-                      spacing: BistreSpacing.s8,
-                      max: true,
-                    ),
+                      ], spacing: BistreSpacing.s8)
+                    else
+                      bistreRow(
+                        [infoColumn.exp, actionBar],
+                        spacing: BistreSpacing.s8,
+                        max: true,
+                      ),
                     _buildDisclosureBody(t, l, promptPreview),
                   ]),
                 ),
               ),
             ),
-            if (railColor != null)
-              PositionedDirectional(
-                key: ValueKey<String>('schedule_rail_${job.id}'),
-                start: 0,
-                top: 6,
-                bottom: 6,
-                width: _kRailWidth,
-                child: ColoredBox(color: railColor),
-              ),
+            PositionedDirectional(
+              key: ValueKey<String>('schedule_rail_${job.id}'),
+              start: 0,
+              top: 6,
+              bottom: 6,
+              width: _kRailWidth,
+              child: ColoredBox(color: railColor),
+            ),
           ],
         ),
       ),
