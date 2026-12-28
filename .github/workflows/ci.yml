@@ -1688,7 +1688,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1]
+        shard: [0, 1, 2, 3]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -1721,7 +1721,7 @@ jobs:
         shell: bash
         env:
           SHARD_INDEX: ${{ matrix.shard }}
-          SHARD_TOTAL: "2"
+          SHARD_TOTAL: "4"
           BISTRE_EXCLUDE_FFI: "1"
         run: |
           set -euo pipefail
@@ -1838,11 +1838,9 @@ jobs:
         with:
           path: ~/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf
           key: noto-arabic-font-ubuntu-24.04-v1
-      - name: Run UI gallery golden bijection tests
+      - name: Run UI gallery golden bijection and demo capture smoke tests
         working-directory: apps/bistre_app
         shell: bash
-        env:
-          BISTRE_CAPTURE_GALLERY: "1"
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
@@ -1854,34 +1852,48 @@ jobs:
 
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
 
-          g0="$(date +%s)"
-          log_tmp="$(mktemp)"
+          gallery_log="$(mktemp)"
+          demo_log="$(mktemp)"
+          trap 'rm -f "$gallery_log" "$demo_log"' EXIT
+
+          # Run gallery golden bijection and headless demo smoke test concurrently on the 4-vCPU runner.
+          t0="$(date +%s)"
+          (
+            set -euo pipefail
+            env BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
+          ) >"$gallery_log" 2>&1 &
+          pid_gallery=$!
+
+          (
+            set -euo pipefail
+            flutter test --no-pub test/demo_capture.dart
+          ) >"$demo_log" 2>&1 &
+          pid_demo=$!
+
+          grc=0; wait "$pid_gallery" || grc=$?
+          drc=0; wait "$pid_demo" || drc=$?
+          t1="$(date +%s)"
+          gdur=$((t1 - t0))
+
           echo "::group::Compare UI gallery golden PNGs"
-          set +e
-          env BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart 2>&1 | tee "$log_tmp"
-          grc="${PIPESTATUS[0]}"
-          set -e
+          cat "$gallery_log"
           echo "::endgroup::"
-          g1="$(date +%s)"
-          gdur=$((g1 - g0))
+          echo "::group::Run headless demo capture smoke test"
+          cat "$demo_log"
+          echo "::endgroup::"
+
           if [ "$grc" -eq 0 ]; then
             printf 'Gallery Golden Bijection\tpass\t%s\tjust test-goldens\tok\n' "$gdur" >> "$gates_tsv"
-            rm -f "$log_tmp"
           else
             printf 'Gallery Golden Bijection\tfail\t%s\tjust test-goldens\texit %s\n' "$gdur" "$grc" >> "$gates_tsv"
-            tail -n 60 "$log_tmp" > "$fail_log"
-            rm -f "$log_tmp"
+            tail -n 60 "$gallery_log" > "$fail_log"
             exit "$grc"
           fi
-      - name: Run headless demo capture smoke test
-        working-directory: apps/bistre_app
-        shell: bash
-        run: |
-          set -euo pipefail
-          export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
-          echo "::group::Run headless demo capture smoke test"
-          flutter test --no-pub test/demo_capture.dart
-          echo "::endgroup::"
+          if [ "$drc" -ne 0 ]; then
+            printf 'Demo Capture Smoke\tfail\t%s\tflutter test test/demo_capture.dart\texit %s\n' "$gdur" "$drc" >> "$gates_tsv"
+            tail -n 60 "$demo_log" > "$fail_log"
+            exit "$drc"
+          fi
       - name: Upload Linux gallery captures on failure or manual dispatch
         if: failure() || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -1983,70 +1995,108 @@ jobs:
             tool_bin="target/release/bistre-tool.exe"
           fi
 
-          # Overlap Rust release builds with Flutter desktop release compilation.
+          # Overlap Rust release builds (daemon, FFI, and fallback bistre-tool) with Flutter desktop release compilation.
           rust_log="${par_dir}/rust.log"
           flutter_log="${par_dir}/flutter.log"
           t_rust0="$(date +%s)"
           (
             set -euo pipefail
+            pids=()
+            logs=()
+
             if [ "${DESKTOP_RUST_BIN_CACHE_HIT:-}" = "true" ] && [ -f "$daemon_bin" ] && [ -f "$ffi_lib" ]; then
               if [ "$RUNNER_OS_NAME" = "Linux" ]; then
                 chmod 0755 "$daemon_bin"
               fi
               echo "Using cached release daemon and FFI binaries."
             else
-              if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-                RUSTC_BOOTSTRAP=1 \
-                CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-                CARGO_PROFILE_RELEASE_DAEMON_STRIP=none \
-                CFLAGS_x86_64_unknown_linux_gnu="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
-                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
-                  cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
-                serde_content_syms="$(nm -C target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon | grep -E 'serde(_core)?::__private::de::.*Content|ContentDeserializer|ContentVisitor' || true)"
-                if [ -n "$serde_content_syms" ]; then
-                  echo "ERROR: serde::__private::de::Content symbols found in release bistre-daemon:" >&2
-                  printf '%s\n' "$serde_content_syms" | head -n 20 >&2
-                  exit 1
+              mkdir -p target/release target/release-daemon target/release-ffi
+              daemon_log="${par_dir}/daemon.log"
+              ffi_log="${par_dir}/ffi.log"
+              (
+                set -euo pipefail
+                if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+                  RUSTC_BOOTSTRAP=1 \
+                  CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
+                  CARGO_PROFILE_RELEASE_DAEMON_STRIP=none \
+                  CFLAGS_x86_64_unknown_linux_gnu="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
+                  RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
+                    cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
+                  serde_content_syms="$(nm -C target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon | grep -E 'serde(_core)?::__private::de::.*Content|ContentDeserializer|ContentVisitor' || true)"
+                  if [ -n "$serde_content_syms" ]; then
+                    echo "ERROR: serde::__private::de::Content symbols found in release bistre-daemon:" >&2
+                    printf '%s\n' "$serde_content_syms" | head -n 20 >&2
+                    exit 1
+                  fi
+                  cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release-daemon/bistre-daemon
+                  strip --strip-all target/release-daemon/bistre-daemon
+                  objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon
+                  cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
+                else
+                  RUSTC_BOOTSTRAP=1 \
+                  CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
+                  CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /DSQLITE_OMIT_EXPLAIN /Gy /Gw" \
+                  RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
+                    cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
+                  cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release-daemon/bistre-daemon.exe
+                  cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
                 fi
-                mkdir -p target/release-daemon
-                cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release-daemon/bistre-daemon
-                strip --strip-all target/release-daemon/bistre-daemon
-                objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon
-              else
-                RUSTC_BOOTSTRAP=1 \
-                CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-                CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /DSQLITE_OMIT_EXPLAIN /Gy /Gw" \
-                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
-                  cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
-                mkdir -p target/release-daemon
-                cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release-daemon/bistre-daemon.exe
-              fi
-              mkdir -p target/release
-              if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-                cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
-                RUSTC_BOOTSTRAP=1 \
-                CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
-                CFLAGS_x86_64_unknown_linux_gnu="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
-                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
-                  cargo build --locked --profile release-ffi --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
-                mkdir -p target/release-ffi
-                cp -f target/x86_64-unknown-linux-gnu/release-ffi/libbistre_ffi.so target/release-ffi/libbistre_ffi.so
-                objcopy -R .eh_frame -R .gcc_except_table target/release-ffi/libbistre_ffi.so
-                cp -f target/release-ffi/libbistre_ffi.so target/release/libbistre_ffi.so
-              else
-                cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
-                RUSTC_BOOTSTRAP=1 \
-                CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
-                CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /Gy /Gw" \
-                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
-                  cargo build --locked --profile release-ffi --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
-                mkdir -p target/release-ffi
-                cp -f target/x86_64-pc-windows-msvc/release-ffi/bistre_ffi.dll target/release-ffi/bistre_ffi.dll
-                cp -f target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll
-              fi
+              ) >"$daemon_log" 2>&1 &
+              pids+=($!)
+              logs+=("$daemon_log")
+
+              (
+                set -euo pipefail
+                if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+                  CARGO_TARGET_DIR=target-ffi \
+                  RUSTC_BOOTSTRAP=1 \
+                  CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
+                  CFLAGS_x86_64_unknown_linux_gnu="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
+                  RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
+                    cargo build --locked --profile release-ffi --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
+                  cp -f target-ffi/x86_64-unknown-linux-gnu/release-ffi/libbistre_ffi.so target/release-ffi/libbistre_ffi.so
+                  objcopy -R .eh_frame -R .gcc_except_table target/release-ffi/libbistre_ffi.so
+                  cp -f target/release-ffi/libbistre_ffi.so target/release/libbistre_ffi.so
+                else
+                  CARGO_TARGET_DIR=target-ffi \
+                  RUSTC_BOOTSTRAP=1 \
+                  CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
+                  CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /Gy /Gw" \
+                  RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
+                    cargo build --locked --profile release-ffi --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
+                  cp -f target-ffi/x86_64-pc-windows-msvc/release-ffi/bistre_ffi.dll target/release-ffi/bistre_ffi.dll
+                  cp -f target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll
+                fi
+              ) >"$ffi_log" 2>&1 &
+              pids+=($!)
+              logs+=("$ffi_log")
             fi
+
             if [ ! -f "$tool_bin" ]; then
-              cargo build --locked --release -p bistre-tool
+              mkdir -p target/release
+              tool_log="${par_dir}/tool.log"
+              (
+                set -euo pipefail
+                CARGO_TARGET_DIR=target-tool CARGO_PROFILE_RELEASE_LTO=off cargo build --locked --release -p bistre-tool
+                if [ "$RUNNER_OS_NAME" = "Linux" ]; then
+                  cp -f target-tool/release/bistre-tool target/release/bistre-tool
+                else
+                  cp -f target-tool/release/bistre-tool.exe target/release/bistre-tool.exe
+                fi
+              ) >"$tool_log" 2>&1 &
+              pids+=($!)
+              logs+=("$tool_log")
+            fi
+
+            rc_sub=0
+            for pid in "${pids[@]}"; do
+              wait "$pid" || rc_sub=$?
+            done
+            for log_f in "${logs[@]}"; do
+              cat "$log_f"
+            done
+            if [ "$rc_sub" -ne 0 ]; then
+              exit "$rc_sub"
             fi
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
               chmod 0755 "$tool_bin"
@@ -2318,13 +2368,6 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Fetch PR base commit for diff-scoped Android Clippy
-        if: github.event_name == 'pull_request'
-        uses: ./.github/actions/fetch-pr-base # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
-        with:
-          base-sha: ${{ github.event.pull_request.base.sha }}
-          head-sha: ${{ github.event.pull_request.head.sha }}
-          token: ${{ github.token }}
       - name: Setup Temurin JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -2389,10 +2432,6 @@ jobs:
           echo "::endgroup::"
       - name: Run Clippy for Android code paths
         shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"

@@ -3671,7 +3671,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertIn("name: release-tools-linux-x64", release_text)
 
         build_tools_job = release_text.split("  build-release-tools:\n", 1)[1].split(
-            "  build-desktop-and-attest:\n", 1
+            "  build-desktop-linux:\n", 1
         )[0]
         self.assertNotIn("actions/cache", build_tools_job)
         self.assertNotIn("Swatinem/rust-cache", build_tools_job)
@@ -3679,12 +3679,23 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertIn("cargo build --locked -p bistre-core --bin ota_manifest", build_tools_job)
         self.assertIn("cargo build --locked --release -p bistre-tool", build_tools_job)
 
-        sign_android_job = release_text.split("  sign-android:\n", 1)[1].split("  packaging-smoke:\n", 1)[0]
+        sign_android_job = release_text.split("  sign-android:\n", 1)[1].split(
+            "  packaging-smoke-linux:\n", 1
+        )[0]
         self.assertIn("build-release-tools", sign_android_job)
         self.assertIn("release-tools-linux-x64", sign_android_job)
         self.assertIn("bistre-tool verify-apk", sign_android_job)
         self.assertNotIn("install-rust.sh", sign_android_job)
         self.assertNotIn("flutter-action", sign_android_job)
+
+        smoke_linux_job = release_text.split("  packaging-smoke-linux:\n", 1)[1].split(
+            "  packaging-smoke-windows:\n", 1
+        )[0]
+        self.assertIn("needs: [build-desktop-linux]", smoke_linux_job)
+        smoke_windows_job = release_text.split("  packaging-smoke-windows:\n", 1)[1].split(
+            "  prepare-ota-manifest:\n", 1
+        )[0]
+        self.assertIn("needs: [build-desktop-windows]", smoke_windows_job)
 
         prepare_ota_job = release_text.split("  prepare-ota-manifest:\n", 1)[1].split("  sign-and-publish:\n", 1)[0]
         self.assertIn("build-release-tools", prepare_ota_job)
@@ -4404,31 +4415,35 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
             "flutter-desktop must delegate FFI size enforcement to bistre-tool size-check",
         )
         self.assertIn('"$tool_bin" size-check', desktop_job)
-        self.assertIn('"$tool_bin" size-check', release_text)
+        self.assertIn("./target/release/bistre-tool size-check", release_text)
+        self.assertIn("./target/release/bistre-tool.exe size-check", release_text)
         self.assertIn("Binary ELF & SQLite Guard", desktop_job)
         self.assertNotIn("\u2014", desktop_job)
         self.assertNotIn("\u2014", release_text)
 
     def test_desktop_release_linux_omits_dt_relr_and_guards_staged_elfs(self) -> None:
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-        desktop_release = release_text.split("  build-desktop-and-attest:\n", 1)[1].split(
-            "  build-android:\n", 1
+        desktop_linux = release_text.split("  build-desktop-linux:\n", 1)[1].split(
+            "  build-desktop-windows:\n", 1
         )[0]
 
-        self.assertNotIn("-z,pack-relative-relocs", desktop_release)
-        self.assertNotIn("--pack-dyn-relocs=relr", desktop_release)
+        self.assertNotIn("-z,pack-relative-relocs", desktop_linux)
+        self.assertNotIn("--pack-dyn-relocs=relr", desktop_linux)
 
-        size_step = desktop_release.split(
-            "- name: Enforce desktop binary and bundle size ratchet\n", 1
+        build_step = desktop_linux.split(
+            "- name: Build Rust daemon, FFI, bistre-tool, and Flutter Linux release bundle in parallel (locked)\n",
+            1,
         )[1].split("- name: ", 1)[0]
-        self.assertIn("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang", size_step)
-        self.assertIn(
-            "RUSTFLAGS: ${{ runner.os == 'Linux' && '-C link-arg=-fuse-ld=lld' || '' }}",
-            size_step,
-        )
+        self.assertIn("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang", build_step)
+        self.assertIn("-C link-arg=-fuse-ld=lld", build_step)
 
-        stage_step = desktop_release.split(
-            "- name: Stage and package release installers and archives with SHA-256 checksums\n", 1
+        size_step = desktop_linux.split(
+            "- name: Enforce Linux desktop binary and bundle size ratchet\n", 1
+        )[1].split("- name: ", 1)[0]
+        self.assertIn("./target/release/bistre-tool size-check", size_step)
+
+        stage_step = desktop_linux.split(
+            "- name: Stage and package Linux release installers and archives with SHA-256 checksums\n", 1
         )[1].split("- name: ", 1)[0]
         self.assertIn('readelf -d "$1"', stage_step)
         regex_match = re.search(r'readelf -d "\$1" \| grep -Eq "([^"]+)"', stage_step)
@@ -4778,16 +4793,17 @@ class InstallRustScriptTests(unittest.TestCase):
         self.assertNotIn("\u2014", wf_text)
         self.assertIn("permissions: {}", wf_text)
         self.assertIn('if [ "$CURRENT_REF" != "refs/heads/main" ]', wf_text)
-        self.assertIn("BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none test/demo_capture.dart", wf_text)
-        self.assertIn("python3 tools/assemble_demo_mp4.py --all", wf_text)
         self.assertIn(
-            'cp apps/bistre_app/build/demo_mp4/bistre-demo-desktop.png "${stage_dir}/demos/bistre-demo-desktop.png"',
+            'BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none --plain-name "$DEMO_TEST_NAME" test/demo_capture.dart',
             wf_text,
         )
-        self.assertIn(
-            'cp apps/bistre_app/build/demo_mp4/bistre-demo-mobile.png "${stage_dir}/demos/bistre-demo-mobile.png"',
-            wf_text,
-        )
+        self.assertIn('python3 tools/assemble_demo_mp4.py --preset "$DEMO_PRESET"', wf_text)
+        self.assertIn("preset: desktop", wf_text)
+        self.assertIn("preset: mobile", wf_text)
+        self.assertIn("bistre-demo-desktop.png", wf_text)
+        self.assertIn("bistre-demo-mobile.png", wf_text)
+        self.assertIn("bistre-demo-60fps.mp4", wf_text)
+        self.assertIn("bistre-demo-mobile-60fps.mp4", wf_text)
         self.assertIn('git -C "$tmp_repo" push --force "$origin_url" "HEAD:refs/heads/assets"', wf_text)
         self._assert_ffi_and_flutter_cache_invariants("publish-demo-assets.yml", wf_text)
         for retired in (
@@ -4812,8 +4828,8 @@ class InstallRustScriptTests(unittest.TestCase):
         self.assertNotIn("\u2014", wf_text)
         self.assertIn("permissions: {}", wf_text)
         self.assertIn('if [ "$CURRENT_REF" != "refs/heads/main" ]', wf_text)
-        self.assertIn("env BISTRE_GOLDENS=write flutter test -P gallery test/gallery_test.dart", wf_text)
-        self.assertIn("env BISTRE_GOLDENS=compare flutter test -P gallery test/gallery_test.dart", wf_text)
+        self.assertIn("env BISTRE_GOLDENS=write flutter test --no-pub -P gallery test/gallery_test.dart", wf_text)
+        self.assertIn("env BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart", wf_text)
         self._assert_ffi_and_flutter_cache_invariants("sync-goldens.yml", wf_text)
 
     def test_linux_runner_enforces_cpp14_for_ubuntu_2004_compat(self) -> None:
@@ -4885,7 +4901,7 @@ class InstallRustScriptTests(unittest.TestCase):
         self.assertIn("--no-inline-alloc", next(iter(set(ci_gen_opts))))
 
         desktop_ci = ci_text.split("  flutter-desktop:\n", 1)[1].split("  android-apk-verify:\n", 1)[0]
-        desktop_rel = release_text.split("  build-desktop-and-attest:\n", 1)[1].split(
+        desktop_rel = release_text.split("  build-desktop-linux:\n", 1)[1].split(
             "  build-android:\n", 1
         )[0]
 
@@ -4895,39 +4911,43 @@ class InstallRustScriptTests(unittest.TestCase):
             self.assertEqual(
                 ci_vals,
                 rel_vals,
-                f"ci.yml flutter-desktop and release.yml build-desktop-and-attest drifted on {env_var}",
+                f"ci.yml flutter-desktop and release.yml desktop jobs drifted on {env_var}",
             )
             self.assertEqual(len(ci_vals), 2, f"Expected daemon and FFI {env_var} entries")
 
         ci_rustflags = [
             f.replace(" -C link-arg=-Wl,-z,pack-relative-relocs", "")
-            for f in re.findall(r'RUSTFLAGS="([^"]+)"', desktop_ci)
+            for f in re.findall(r'RUSTFLAGS="(\$\{RUSTFLAGS\} [^"]+)"', desktop_ci)
         ]
-        rel_rustflags = re.findall(r'RUSTFLAGS="([^"]+)"', desktop_rel)
+        rel_rustflags = re.findall(r'RUSTFLAGS="(\$\{RUSTFLAGS\} [^"]+)"', desktop_rel)
         self.assertEqual(
-            ci_rustflags,
-            rel_rustflags,
-            "ci.yml flutter-desktop and release.yml build-desktop-and-attest drifted on RUSTFLAGS",
+            set(ci_rustflags),
+            set(rel_rustflags),
+            "ci.yml flutter-desktop and release.yml desktop jobs drifted on RUSTFLAGS",
+        )
+        self.assertEqual(
+            len(ci_rustflags),
+            len(rel_rustflags),
+            "Expected matching count of RUSTFLAGS definitions across ci.yml and release.yml desktop jobs",
         )
 
     def test_release_desktop_job_title_excludes_container_digest(self) -> None:
         release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-        desktop_rel = release_text.split("  build-desktop-and-attest:\n", 1)[1].split(
+        desktop_linux = release_text.split("  build-desktop-linux:\n", 1)[1].split(
+            "  build-desktop-windows:\n", 1
+        )[0]
+        desktop_windows = release_text.split("  build-desktop-windows:\n", 1)[1].split(
             "  build-android:\n", 1
         )[0]
         pinned_image = "ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214"
-        self.assertIn("    name: Build & Attest Desktop\n", desktop_rel)
-        matrix_block = desktop_rel.split("    runs-on:", 1)[0]
-        self.assertNotIn(
-            pinned_image,
-            matrix_block,
-            "build-desktop-and-attest must keep the pinned container digest out of matrix keys so GitHub Actions job titles stay concise",
-        )
+        self.assertIn("    name: Build & Attest Desktop (linux-x64)\n", desktop_linux)
+        self.assertIn("    name: Build & Attest Desktop (windows-x64)\n", desktop_windows)
         self.assertIn(
-            f"container: ${{{{ matrix.target == 'linux-x64' && '{pinned_image}' || '' }}}}",
-            desktop_rel,
-            "build-desktop-and-attest must preserve the SHA-256 pinned ubuntu:20.04 container for linux-x64",
+            f"    container: {pinned_image}\n",
+            desktop_linux,
+            "build-desktop-linux must preserve the SHA-256 pinned ubuntu:20.04 container for linux-x64",
         )
+        self.assertNotIn(pinned_image, desktop_windows)
 
 
 if __name__ == "__main__":

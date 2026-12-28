@@ -79,6 +79,7 @@ jobs:
         shell: bash
         env:
           RUST_VERSION: ${{ steps.toolchain.outputs.rust_version }}
+          CARGO_PROFILE_RELEASE_LTO: "off"
         run: |
           set -euo pipefail
           bash .github/scripts/install-rust.sh

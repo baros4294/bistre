@@ -105,35 +105,65 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Install mold fast linker (Linux)
+      - name: Install mold linker and pinned Rust toolchain in parallel
         shell: bash
         run: |
           set -euo pipefail
+          par_dir="${RUNNER_TEMP}/bistre-tools-setup"
+          rm -rf "$par_dir"
+          mkdir -p "$par_dir"
+          (
+            set -euo pipefail
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends mold
+          ) >"${par_dir}/mold.log" 2>&1 &
+          pid_mold=$!
+          (
+            set -euo pipefail
+            bash .github/scripts/install-rust.sh
+          ) >"${par_dir}/rust.log" 2>&1 &
+          pid_rust=$!
+          rc_mold=0; wait "$pid_mold" || rc_mold=$?
+          rc_rust=0; wait "$pid_rust" || rc_rust=$?
           echo "::group::Install mold via apt-get"
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mold
+          cat "${par_dir}/mold.log"
           echo "::endgroup::"
-      - name: Install pinned Rust toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
           echo "::group::Install Rust toolchain"
-          bash .github/scripts/install-rust.sh
+          cat "${par_dir}/rust.log"
           echo "::endgroup::"
-      - name: Build ota_manifest and bistre-tool from clean checkout (cache-free)
+          if [ "$rc_mold" -ne 0 ]; then exit "$rc_mold"; fi
+          if [ "$rc_rust" -ne 0 ]; then exit "$rc_rust"; fi
+      - name: Build ota_manifest and bistre-tool in parallel from clean checkout (cache-free)
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p release-tools
+          par_dir="${RUNNER_TEMP}/bistre-tools-build"
+          rm -rf "$par_dir"
+          mkdir -p "$par_dir" release-tools
+          (
+            set -euo pipefail
+            cargo build --locked -p bistre-core --bin ota_manifest
+          ) >"${par_dir}/ota.log" 2>&1 &
+          pid_ota=$!
+          (
+            set -euo pipefail
+            CARGO_TARGET_DIR=target-tool CARGO_PROFILE_RELEASE_LTO=off cargo build --locked --release -p bistre-tool
+          ) >"${par_dir}/tool.log" 2>&1 &
+          pid_tool=$!
+          rc_ota=0; wait "$pid_ota" || rc_ota=$?
+          rc_tool=0; wait "$pid_tool" || rc_tool=$?
           echo "::group::Build ota_manifest tool"
-          cargo build --locked -p bistre-core --bin ota_manifest
+          cat "${par_dir}/ota.log"
           echo "::endgroup::"
-          cp -f target/debug/ota_manifest release-tools/ota_manifest
           echo "::group::Build bistre-tool (release)"
-          cargo build --locked --release -p bistre-tool
+          cat "${par_dir}/tool.log"
           echo "::endgroup::"
-          cp -f target/release/bistre-tool release-tools/bistre-tool
+          if [ "$rc_ota" -ne 0 ]; then exit "$rc_ota"; fi
+          if [ "$rc_tool" -ne 0 ]; then exit "$rc_tool"; fi
+          cp -f target/debug/ota_manifest release-tools/ota_manifest
+          cp -f target-tool/release/bistre-tool release-tools/bistre-tool
           chmod 0755 release-tools/ota_manifest release-tools/bistre-tool
+          rm -rf target-tool
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-tools-linux-x64
@@ -141,29 +171,20 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  build-desktop-and-attest:
-    name: Build & Attest Desktop
+  build-desktop-linux:
+    name: Build & Attest Desktop (linux-x64)
     needs: [ci]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            target: linux-x64
-          - os: windows-2025
-            target: windows-x64
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     # glibc 2.31 + libstdc++ 3.4.28: binaries run everywhere the declared Linux floor promises.
-    container: ${{ matrix.target == 'linux-x64' && 'ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214' || '' }}
+    container: ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214
     timeout-minutes: 35
     permissions:
-      contents: read # checkout source for desktop release builds
+      contents: read # checkout source for Linux desktop release build
       id-token: write # OIDC token for the Sigstore build-provenance attestation
       attestations: write # store the build-provenance attestation on the repository
     steps:
       # Before checkout, so checkout finds git and keeps the history SOURCE_DATE_EPOCH reads.
       - name: Install Linux release dependencies (inside the glibc 2.31 container, as root)
-        if: runner.os == 'Linux'
         shell: bash
         env:
           DEBIAN_FRONTEND: noninteractive
@@ -180,6 +201,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 1
           persist-credentials: false
       - name: Install pinned Rust toolchain
         shell: bash
@@ -188,28 +210,14 @@ jobs:
           echo "::group::Install Rust toolchain"
           bash .github/scripts/install-rust.sh --component rust-src
           echo "::endgroup::"
-      # Windows reuses the active main-scoped desktop release Rust cache from ci.yml (same OS,
-      # identical release-daemon/release-ffi flags, --locked build, workspace crates rebuilt fresh).
-      - if: runner.os == 'Windows'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-desktop-release-v3-windows-2025 cache; --locked build
-          shared-key: rust-desktop-release-v3-windows-2025
-          cache-workspace-crates: false
-          save-if: false
-          cache-bin: false
       # Linux uses a dedicated glibc 2.31 container-scoped dependency cache (never mixing glibc 2.39);
       # workspace crates are always compiled fresh from source.
-      - if: runner.os == 'Linux'
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: # zizmor: ignore[cache-poisoning] -- container-scoped glibc 2.31 dependency cache; saved only on main dry-runs, read-only on tags, --locked build
           shared-key: release-linux-glibc231-v3
           cache-workspace-crates: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-bin: false
-      - name: Ensure unzip shim on Windows runners
-        if: runner.os == 'Windows'
-        shell: bash
-        run: bash .github/scripts/ensure-windows-unzip.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with: # zizmor: ignore[cache-poisoning] -- restores main-scoped Flutter SDK and pub caches; pubspec.lock enforced with --enforce-lockfile
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -219,7 +227,6 @@ jobs:
       # The container runs as root, but the runner user owns the checkout and the Flutter SDK,
       # so git refuses both until they are marked safe (Flutter reads its own version with git).
       - name: Trust the checkout and the Flutter SDK inside the container
-        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -235,68 +242,66 @@ jobs:
             exit 1
           fi
           echo "SOURCE_DATE_EPOCH=${epoch}" >> "$GITHUB_ENV"
-      - name: Build Rust daemon/FFI and Flutter release bundle in parallel (locked)
+      - name: Build Rust daemon, FFI, bistre-tool, and Flutter Linux release bundle in parallel (locked)
         shell: bash
         env:
-          RUNNER_OS_NAME: ${{ runner.os }}
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
           # Runner paths stay out of the shipped binaries. Linux uses lld for fast, deterministic links.
-          RUSTFLAGS: ${{ runner.os == 'Linux' && format('--remap-path-prefix={0}=/bistre -C link-arg=-fuse-ld=lld', github.workspace) || format('--remap-path-prefix={0}=/bistre', github.workspace) }}
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre -C link-arg=-fuse-ld=lld
         run: |
           set -euo pipefail
           par_dir="${RUNNER_TEMP}/bistre-release-par"
           rm -rf "$par_dir"
           mkdir -p "$par_dir"
-          rust_log="${par_dir}/rust.log"
+          daemon_log="${par_dir}/daemon.log"
+          ffi_log="${par_dir}/ffi.log"
+          tool_log="${par_dir}/tool.log"
           flutter_log="${par_dir}/flutter.log"
 
           (
             set -euo pipefail
             # Keep bistre-daemon built with the size-optimized `release-daemon` profile (`panic=abort`,
             # isolated Cargo feature graph) and stage into target/release/ for uniform packaging.
-            if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-              RUSTC_BOOTSTRAP=1 \
-              CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-              CFLAGS_x86_64_unknown_linux_gnu="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
-              RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-O2" \
-                cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
-              mkdir -p target/release-daemon
-              cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release-daemon/bistre-daemon
-              objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon
-            else
-              RUSTC_BOOTSTRAP=1 \
-              CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-              CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /DSQLITE_OMIT_EXPLAIN /Gy /Gw" \
-              RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
-                cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
-              mkdir -p target/release-daemon
-              cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release-daemon/bistre-daemon.exe
-            fi
+            RUSTC_BOOTSTRAP=1 \
+            CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
+            CFLAGS_x86_64_unknown_linux_gnu="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
+            RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-O2" \
+              cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
+            mkdir -p target/release-daemon target/release
+            cp -f target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon target/release-daemon/bistre-daemon
+            objcopy -R .eh_frame -R .gcc_except_table target/release-daemon/bistre-daemon
+            cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
+          ) >"$daemon_log" 2>&1 &
+          pid_daemon=$!
+
+          (
+            set -euo pipefail
+            CARGO_TARGET_DIR=target-ffi \
+            RUSTC_BOOTSTRAP=1 \
+            CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
+            CFLAGS_x86_64_unknown_linux_gnu="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
+            RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-O2" \
+              cargo build --locked --profile release-ffi --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
+            mkdir -p target/release-ffi target/release
+            cp -f target-ffi/x86_64-unknown-linux-gnu/release-ffi/libbistre_ffi.so target/release-ffi/libbistre_ffi.so
+            objcopy -R .eh_frame -R .gcc_except_table target/release-ffi/libbistre_ffi.so
+            cp -f target/release-ffi/libbistre_ffi.so target/release/libbistre_ffi.so
+            rm -rf target-ffi
+          ) >"$ffi_log" 2>&1 &
+          pid_ffi=$!
+
+          (
+            set -euo pipefail
+            CARGO_TARGET_DIR=target-tool \
+            CARGO_PROFILE_RELEASE_LTO=off \
+            RUSTFLAGS="-C link-arg=-fuse-ld=lld" \
+              cargo build --locked --release -p bistre-tool
             mkdir -p target/release
-            if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-              cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
-              RUSTC_BOOTSTRAP=1 \
-              CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
-              CFLAGS_x86_64_unknown_linux_gnu="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
-              RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-O2" \
-                cargo build --locked --profile release-ffi --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
-              mkdir -p target/release-ffi
-              cp -f target/x86_64-unknown-linux-gnu/release-ffi/libbistre_ffi.so target/release-ffi/libbistre_ffi.so
-              objcopy -R .eh_frame -R .gcc_except_table target/release-ffi/libbistre_ffi.so
-              cp -f target/release-ffi/libbistre_ffi.so target/release/libbistre_ffi.so
-            else
-              cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
-              RUSTC_BOOTSTRAP=1 \
-              CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
-              CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /Gy /Gw" \
-              RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
-                cargo build --locked --profile release-ffi --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
-              mkdir -p target/release-ffi
-              cp -f target/x86_64-pc-windows-msvc/release-ffi/bistre_ffi.dll target/release-ffi/bistre_ffi.dll
-              cp -f target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll
-            fi
-          ) >"$rust_log" 2>&1 &
-          pid_rust=$!
+            cp -f target-tool/release/bistre-tool target/release/bistre-tool
+            chmod 0755 target/release/bistre-tool
+            rm -rf target-tool
+          ) >"$tool_log" 2>&1 &
+          pid_tool=$!
 
           (
             set -euo pipefail
@@ -304,46 +309,254 @@ jobs:
             if ! flutter pub get --enforce-lockfile --offline; then
               bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
             fi
-            if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-              flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=linux --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
-              rm -f build/linux/x64/release/bundle/data/flutter_assets/NOTICES.Z \
-                    build/linux/x64/release/bundle/data/flutter_assets/shaders/ink_sparkle.frag \
-                    build/linux/x64/release/bundle/data/flutter_assets/shaders/stretch_effect.frag
-            else
-              flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=windows --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
-              rm -f build/windows/x64/runner/Release/data/flutter_assets/NOTICES.Z \
-                    build/windows/x64/runner/Release/data/flutter_assets/shaders/ink_sparkle.frag \
-                    build/windows/x64/runner/Release/data/flutter_assets/shaders/stretch_effect.frag
-            fi
+            flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=linux --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
+            rm -f build/linux/x64/release/bundle/data/flutter_assets/NOTICES.Z \
+                  build/linux/x64/release/bundle/data/flutter_assets/shaders/ink_sparkle.frag \
+                  build/linux/x64/release/bundle/data/flutter_assets/shaders/stretch_effect.frag
           ) >"$flutter_log" 2>&1 &
           pid_flutter=$!
 
-          rc_rust=0; wait "$pid_rust" || rc_rust=$?
+          rc_daemon=0; wait "$pid_daemon" || rc_daemon=$?
+          rc_ffi=0; wait "$pid_ffi" || rc_ffi=$?
+          rc_tool=0; wait "$pid_tool" || rc_tool=$?
           rc_flutter=0; wait "$pid_flutter" || rc_flutter=$?
 
-          echo "::group::Build Rust daemon and FFI library"
-          cat "$rust_log"
+          echo "::group::Build Rust daemon (release-daemon)"
+          cat "$daemon_log"
           echo "::endgroup::"
-          echo "::group::Build Flutter release bundle"
+          echo "::group::Build Rust FFI library (release-ffi)"
+          cat "$ffi_log"
+          echo "::endgroup::"
+          echo "::group::Build bistre-tool (size-check)"
+          cat "$tool_log"
+          echo "::endgroup::"
+          echo "::group::Build Flutter Linux release bundle"
           cat "$flutter_log"
           echo "::endgroup::"
 
-          if [ "$rc_rust" -ne 0 ]; then exit "$rc_rust"; fi
+          if [ "$rc_daemon" -ne 0 ]; then exit "$rc_daemon"; fi
+          if [ "$rc_ffi" -ne 0 ]; then exit "$rc_ffi"; fi
+          if [ "$rc_tool" -ne 0 ]; then exit "$rc_tool"; fi
           if [ "$rc_flutter" -ne 0 ]; then exit "$rc_flutter"; fi
-      - name: Enforce desktop binary and bundle size ratchet
+      - name: Enforce Linux desktop binary and bundle size ratchet
         shell: bash
-        env:
-          RUNNER_OS_NAME: ${{ runner.os }}
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
-          RUSTFLAGS: ${{ runner.os == 'Linux' && '-C link-arg=-fuse-ld=lld' || '' }}
         run: |
           set -euo pipefail
-          cargo build --locked --release -p bistre-tool
-          tool_bin="./target/release/bistre-tool"
-          if [ "$RUNNER_OS_NAME" != "Linux" ]; then tool_bin="${tool_bin}.exe"; fi
-          "$tool_bin" size-check
+          ./target/release/bistre-tool size-check
+      - name: Stage and package Linux release installers and archives with SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist stage
+          # Package metadata carries the SemVer version (including optional prerelease suffix, A-065)
+          # reported by the shipped daemon; a dry run's tag (`dry-run`) names files only.
+          version="$(target/release/bistre-daemon --health-check --data-dir "$(mktemp -d)" \
+            | sed -nE 's/.*"core_version":"([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?)".*/\1/p')"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
+            echo "ERROR: the daemon reported no valid SemVer core_version ('${version}')"
+            exit 1
+          fi
+          if [ "$RELEASE_TAG" != "dry-run" ] && [ "v${version}" != "$RELEASE_TAG" ]; then
+            echo "ERROR: tag ${RELEASE_TAG} does not match the built version ${version}"
+            exit 1
+          fi
+          cp -a apps/bistre_app/build/linux/x64/release/bundle/. stage/
+          mkdir -p stage/lib
+          cp -f target/release/libbistre_ffi.so stage/lib/libbistre_ffi.so
+          cp target/release/bistre-daemon stage/
+          # Enforce BOTH glibc (<= 2.31) and libstdc++ (GLIBCXX_ <= 3.4.28) floors on staged ELFs.
+          newest_glibc="$(find stage -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file -b "$1" | grep -q ELF && objdump -T "$1"' _ {} \; \
+            | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -n 1)"
+          echo "Newest glibc symbol needed: ${newest_glibc}"
+          if [ -z "$newest_glibc" ] || [ "$(printf '%s\n2.31\n' "$newest_glibc" | sort -V | tail -n 1)" != "2.31" ]; then
+            echo "ERROR: the Linux build needs glibc ${newest_glibc:-unknown}, above the declared 2.31 floor"
+            exit 1
+          fi
+          newest_glibcxx="$(find stage -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file -b "$1" | grep -q ELF && objdump -T "$1"' _ {} \; \
+            | grep -o 'GLIBCXX_[0-9][0-9.]*' | sed 's/GLIBCXX_//' | sort -Vu | tail -n 1 || true)"
+          echo "Newest GLIBCXX symbol needed: ${newest_glibcxx:-none}"
+          if [ -n "$newest_glibcxx" ] && [ "$(printf '%s\n3.4.28\n' "$newest_glibcxx" | sort -V | tail -n 1)" != "3.4.28" ]; then
+            echo "ERROR: the Linux build needs GLIBCXX_${newest_glibcxx}, above the Ubuntu 20.04 floor (3.4.28)"
+            exit 1
+          fi
+          relr_elfs="$(find stage -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file -b "$1" | grep -q ELF && readelf -d "$1" | grep -Eq "^[[:space:]]*0x[0-9a-fA-F]+[[:space:]]+\((RELR|RELRSZ|RELRENT)\)([[:space:]]|$)" && printf "%s\n" "$1"' _ {} \;)"
+          if [ -n "$relr_elfs" ]; then
+            echo "ERROR: staged Linux ELF(s) contain DT_RELR dynamic tags (requires glibc 2.36+, above the 2.31 floor):"
+            printf '%s\n' "$relr_elfs"
+            exit 1
+          fi
+          bash packaging/linux/build-packages.sh "$RELEASE_TAG" "$version" stage dist
+          (cd dist && sha256sum bistre-* > "sha256sums-linux-x64.txt")
+          cat "dist/sha256sums-linux-x64.txt"
+      - name: Attest build provenance (Sigstore)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: "dist/bistre-*"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: bistre-linux-x64
+          path: dist/*
+          retention-days: 30
+
+  build-desktop-windows:
+    name: Build & Attest Desktop (windows-x64)
+    needs: [ci]
+    runs-on: windows-2025
+    timeout-minutes: 35
+    permissions:
+      contents: read # checkout source for Windows desktop release build
+      id-token: write # OIDC token for the Sigstore build-provenance attestation
+      attestations: write # store the build-provenance attestation on the repository
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "::group::Install Rust toolchain"
+          bash .github/scripts/install-rust.sh --component rust-src
+          echo "::endgroup::"
+      # Windows reuses the active main-scoped desktop release Rust cache from ci.yml (same OS,
+      # identical release-daemon/release-ffi flags, --locked build, workspace crates rebuilt fresh).
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped rust-desktop-release-v3-windows-2025 cache; --locked build
+          shared-key: rust-desktop-release-v3-windows-2025
+          cache-workspace-crates: false
+          save-if: false
+          cache-bin: false
+      - name: Restore cached Windows bistre-tool binary (read-only from main cache)
+        id: bistre-tool-win-bin-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: # zizmor: ignore[cache-poisoning] -- read-only restore of main-scoped bistre-tool.exe keyed on tools/bistre-tool/** and Cargo.lock
+          path: target/release/bistre-tool.exe
+          key: bistre-tool-win-bin-v1-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
+      - name: Ensure unzip shim on Windows runners
+        shell: bash
+        run: bash .github/scripts/ensure-windows-unzip.sh
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with: # zizmor: ignore[cache-poisoning] -- restores main-scoped Flutter SDK and pub caches; pubspec.lock enforced with --enforce-lockfile
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+          pub-cache: true
+      - name: Pin archive and package timestamps to the tagged commit (SOURCE_DATE_EPOCH)
+        shell: bash
+        run: |
+          set -euo pipefail
+          epoch="$(git log -1 --format=%ct)"
+          if ! [[ "$epoch" =~ ^[0-9]+$ ]]; then
+            echo "ERROR: could not read the tagged commit's time"
+            exit 1
+          fi
+          echo "SOURCE_DATE_EPOCH=${epoch}" >> "$GITHUB_ENV"
+      - name: Build Rust daemon, FFI, and Flutter Windows release bundle in parallel (locked)
+        shell: bash
+        env:
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=/bistre
+        run: |
+          set -euo pipefail
+          par_dir="${RUNNER_TEMP}/bistre-release-par"
+          rm -rf "$par_dir"
+          mkdir -p "$par_dir"
+          daemon_log="${par_dir}/daemon.log"
+          ffi_log="${par_dir}/ffi.log"
+          tool_log="${par_dir}/tool.log"
+          flutter_log="${par_dir}/flutter.log"
+
+          (
+            set -euo pipefail
+            RUSTC_BOOTSTRAP=1 \
+            CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
+            CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /DSQLITE_OMIT_EXPLAIN /Gy /Gw" \
+            RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
+              cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
+            mkdir -p target/release-daemon target/release
+            cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release-daemon/bistre-daemon.exe
+            cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
+          ) >"$daemon_log" 2>&1 &
+          pid_daemon=$!
+
+          (
+            set -euo pipefail
+            CARGO_TARGET_DIR=target-ffi \
+            RUSTC_BOOTSTRAP=1 \
+            CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
+            CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /Gy /Gw" \
+            RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
+              cargo build --locked --profile release-ffi --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
+            mkdir -p target/release-ffi target/release
+            cp -f target-ffi/x86_64-pc-windows-msvc/release-ffi/bistre_ffi.dll target/release-ffi/bistre_ffi.dll
+            cp -f target/release-ffi/bistre_ffi.dll target/release/bistre_ffi.dll
+            rm -rf target-ffi
+          ) >"$ffi_log" 2>&1 &
+          pid_ffi=$!
+
+          pid_tool=""
+          if [ ! -f "target/release/bistre-tool.exe" ]; then
+            (
+              set -euo pipefail
+              CARGO_TARGET_DIR=target-tool \
+              CARGO_PROFILE_RELEASE_LTO=off \
+              RUSTFLAGS="" \
+                cargo build --locked --release -p bistre-tool
+              mkdir -p target/release
+              cp -f target-tool/release/bistre-tool.exe target/release/bistre-tool.exe
+              rm -rf target-tool
+            ) >"$tool_log" 2>&1 &
+            pid_tool=$!
+          fi
+
+          (
+            set -euo pipefail
+            cd apps/bistre_app
+            if ! flutter pub get --enforce-lockfile --offline; then
+              bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+            fi
+            flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=windows --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
+            rm -f build/windows/x64/runner/Release/data/flutter_assets/NOTICES.Z \
+                  build/windows/x64/runner/Release/data/flutter_assets/shaders/ink_sparkle.frag \
+                  build/windows/x64/runner/Release/data/flutter_assets/shaders/stretch_effect.frag
+          ) >"$flutter_log" 2>&1 &
+          pid_flutter=$!
+
+          rc_daemon=0; wait "$pid_daemon" || rc_daemon=$?
+          rc_ffi=0; wait "$pid_ffi" || rc_ffi=$?
+          rc_tool=0
+          if [ -n "$pid_tool" ]; then
+            wait "$pid_tool" || rc_tool=$?
+          fi
+          rc_flutter=0; wait "$pid_flutter" || rc_flutter=$?
+
+          echo "::group::Build Rust daemon (release-daemon)"
+          cat "$daemon_log"
+          echo "::endgroup::"
+          echo "::group::Build Rust FFI library (release-ffi)"
+          cat "$ffi_log"
+          echo "::endgroup::"
+          if [ -n "$pid_tool" ]; then
+            echo "::group::Build bistre-tool (cache miss fallback)"
+            cat "$tool_log"
+            echo "::endgroup::"
+          fi
+          echo "::group::Build Flutter Windows release bundle"
+          cat "$flutter_log"
+          echo "::endgroup::"
+
+          if [ "$rc_daemon" -ne 0 ]; then exit "$rc_daemon"; fi
+          if [ "$rc_ffi" -ne 0 ]; then exit "$rc_ffi"; fi
+          if [ "$rc_tool" -ne 0 ]; then exit "$rc_tool"; fi
+          if [ "$rc_flutter" -ne 0 ]; then exit "$rc_flutter"; fi
+      - name: Enforce Windows desktop binary and bundle size ratchet
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./target/release/bistre-tool.exe size-check
       - name: Smoke-check Windows executable ProductVersion and embedded icon resource
-        if: runner.os == 'Windows' && github.ref_type == 'tag'
+        if: github.ref_type == 'tag'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -357,19 +570,12 @@ jobs:
           $icons = [BistreSmoke.Shell32]::ExtractIconExW($exe, -1, $null, $null, 0)
           if ($icons -lt 1) { throw 'bistre_app.exe has no embedded icon resource' }
           Write-Output "OK: ProductVersion $($info.ProductVersion), ProductName $($info.ProductName), $icons icon(s)"
-      - name: Stage and package release installers and archives with SHA-256 checksums
+      - name: Stage and package Windows release installer and portable archive in parallel with SHA-256 checksums
         shell: bash
-        env:
-          RUNNER_OS_NAME: ${{ runner.os }}
-          TARGET_NAME: ${{ matrix.target }}
         run: |
           set -euo pipefail
           mkdir -p dist stage
-          # Package metadata carries the SemVer version (including optional prerelease suffix, A-065)
-          # reported by the shipped daemon; a dry run's tag (`dry-run`) names files only.
-          daemon="target/release/bistre-daemon"
-          if [ "$RUNNER_OS_NAME" != "Linux" ]; then daemon="${daemon}.exe"; fi
-          version="$("$daemon" --health-check --data-dir "$(mktemp -d)" \
+          version="$(target/release/bistre-daemon.exe --health-check --data-dir "$(mktemp -d)" \
             | sed -nE 's/.*"core_version":"([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?)".*/\1/p')"
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
             echo "ERROR: the daemon reported no valid SemVer core_version ('${version}')"
@@ -379,64 +585,61 @@ jobs:
             echo "ERROR: tag ${RELEASE_TAG} does not match the built version ${version}"
             exit 1
           fi
-          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            cp -a apps/bistre_app/build/linux/x64/release/bundle/. stage/
-            mkdir -p stage/lib
-            cp -f target/release/libbistre_ffi.so stage/lib/libbistre_ffi.so
-            cp target/release/bistre-daemon stage/
-            # Enforce BOTH glibc (<= 2.31) and libstdc++ (GLIBCXX_ <= 3.4.28) floors on staged ELFs.
-            newest_glibc="$(find stage -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file -b "$1" | grep -q ELF && objdump -T "$1"' _ {} \; \
-              | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -n 1)"
-            echo "Newest glibc symbol needed: ${newest_glibc}"
-            if [ -z "$newest_glibc" ] || [ "$(printf '%s\n2.31\n' "$newest_glibc" | sort -V | tail -n 1)" != "2.31" ]; then
-              echo "ERROR: the Linux build needs glibc ${newest_glibc:-unknown}, above the declared 2.31 floor"
-              exit 1
-            fi
-            newest_glibcxx="$(find stage -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file -b "$1" | grep -q ELF && objdump -T "$1"' _ {} \; \
-              | grep -o 'GLIBCXX_[0-9][0-9.]*' | sed 's/GLIBCXX_//' | sort -Vu | tail -n 1 || true)"
-            echo "Newest GLIBCXX symbol needed: ${newest_glibcxx:-none}"
-            if [ -n "$newest_glibcxx" ] && [ "$(printf '%s\n3.4.28\n' "$newest_glibcxx" | sort -V | tail -n 1)" != "3.4.28" ]; then
-              echo "ERROR: the Linux build needs GLIBCXX_${newest_glibcxx}, above the Ubuntu 20.04 floor (3.4.28)"
-              exit 1
-            fi
-            relr_elfs="$(find stage -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c 'file -b "$1" | grep -q ELF && readelf -d "$1" | grep -Eq "^[[:space:]]*0x[0-9a-fA-F]+[[:space:]]+\((RELR|RELRSZ|RELRENT)\)([[:space:]]|$)" && printf "%s\n" "$1"' _ {} \;)"
-            if [ -n "$relr_elfs" ]; then
-              echo "ERROR: staged Linux ELF(s) contain DT_RELR dynamic tags (requires glibc 2.36+, above the 2.31 floor):"
-              printf '%s\n' "$relr_elfs"
-              exit 1
-            fi
-            bash packaging/linux/build-packages.sh "$RELEASE_TAG" "$version" stage dist
-          else
-            cp -a apps/bistre_app/build/windows/x64/runner/Release/. stage/
-            cp -f target/release/bistre_ffi.dll stage/bistre_ffi.dll
-            cp target/release/bistre-daemon.exe stage/
-            (cd stage && 7z a "../dist/bistre-${RELEASE_TAG}-${TARGET_NAME}.zip" .)
-            iscc_bin="$(command -v iscc || true)"
-            if [ -z "$iscc_bin" ] && [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then
-              iscc_bin="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
-            fi
-            if [ -z "$iscc_bin" ]; then
-              echo "ERROR: Inno Setup compiler (ISCC.exe) not found on Windows runner"
-              exit 1
-            fi
-            stage_win="$(cygpath -w "$(pwd)/stage")"
-            dist_win="$(cygpath -w "$(pwd)/dist")"
+          cp -a apps/bistre_app/build/windows/x64/runner/Release/. stage/
+          cp -f target/release/bistre_ffi.dll stage/bistre_ffi.dll
+          cp target/release/bistre-daemon.exe stage/
+
+          iscc_bin="$(command -v iscc || true)"
+          if [ -z "$iscc_bin" ] && [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ]; then
+            iscc_bin="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          fi
+          if [ -z "$iscc_bin" ]; then
+            echo "ERROR: Inno Setup compiler (ISCC.exe) not found on Windows runner"
+            exit 1
+          fi
+          stage_win="$(cygpath -w "$(pwd)/stage")"
+          dist_win="$(cygpath -w "$(pwd)/dist")"
+
+          pkg_dir="${RUNNER_TEMP}/bistre-win-pkg"
+          rm -rf "$pkg_dir"
+          mkdir -p "$pkg_dir"
+          (
+            set -euo pipefail
+            cd stage
+            7z a "../dist/bistre-${RELEASE_TAG}-windows-x64.zip" .
+          ) >"${pkg_dir}/zip.log" 2>&1 &
+          pid_zip=$!
+          (
+            set -euo pipefail
             MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*" "$iscc_bin" \
               "/DMyAppVersion=${version}" \
               "/DStageDir=${stage_win}" \
               "/DOutputDir=${dist_win}" \
-              "/DOutputBaseFilename=bistre-${RELEASE_TAG}-${TARGET_NAME}-setup" \
+              "/DOutputBaseFilename=bistre-${RELEASE_TAG}-windows-x64-setup" \
               "packaging/windows/bistre.iss"
-          fi
-          (cd dist && sha256sum bistre-* > "sha256sums-${TARGET_NAME}.txt")
-          cat "dist/sha256sums-${TARGET_NAME}.txt"
+          ) >"${pkg_dir}/inno.log" 2>&1 &
+          pid_inno=$!
+
+          rc_zip=0; wait "$pid_zip" || rc_zip=$?
+          rc_inno=0; wait "$pid_inno" || rc_inno=$?
+          echo "::group::Create portable Windows ZIP archive"
+          cat "${pkg_dir}/zip.log"
+          echo "::endgroup::"
+          echo "::group::Compile Windows Inno Setup installer"
+          cat "${pkg_dir}/inno.log"
+          echo "::endgroup::"
+          if [ "$rc_zip" -ne 0 ]; then exit "$rc_zip"; fi
+          if [ "$rc_inno" -ne 0 ]; then exit "$rc_inno"; fi
+
+          (cd dist && sha256sum bistre-* > "sha256sums-windows-x64.txt")
+          cat "dist/sha256sums-windows-x64.txt"
       - name: Attest build provenance (Sigstore)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: "dist/bistre-*"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: bistre-${{ matrix.target }}
+          name: bistre-windows-x64
           path: dist/*
           retention-days: 30
 
@@ -527,10 +730,31 @@ jobs:
           BISTRE_ALLOW_DEBUG_SIGNING: "1"
         run: |
           set -euo pipefail
-          bash ../../.github/scripts/build-android-ffi.sh arm64-v8a
-          if ! flutter pub get --enforce-lockfile --offline; then
-            bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
-          fi
+          par_dir="${RUNNER_TEMP}/bistre-android-par"
+          rm -rf "$par_dir"
+          mkdir -p "$par_dir"
+          (
+            set -euo pipefail
+            bash ../../.github/scripts/build-android-ffi.sh arm64-v8a
+          ) >"${par_dir}/ffi.log" 2>&1 &
+          pid_ffi=$!
+          (
+            set -euo pipefail
+            if ! flutter pub get --enforce-lockfile --offline; then
+              bash ../../.github/scripts/with-download-retry.sh flutter pub get --enforce-lockfile
+            fi
+          ) >"${par_dir}/pub.log" 2>&1 &
+          pid_pub=$!
+          rc_ffi=0; wait "$pid_ffi" || rc_ffi=$?
+          rc_pub=0; wait "$pid_pub" || rc_pub=$?
+          echo "::group::Build Android arm64-v8a libbistre_ffi.so"
+          cat "${par_dir}/ffi.log"
+          echo "::endgroup::"
+          echo "::group::Resolve Dart workspace dependencies"
+          cat "${par_dir}/pub.log"
+          echo "::endgroup::"
+          if [ "$rc_ffi" -ne 0 ]; then exit "$rc_ffi"; fi
+          if [ "$rc_pub" -ne 0 ]; then exit "$rc_pub"; fi
           # Omit --no-pub so Flutter regenerates GeneratedPluginRegistrant.java in releaseMode
           # without dev_dependencies (integration_test); package_config is already up to date.
           bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
@@ -660,34 +884,26 @@ jobs:
           retention-days: 30
 
   # Installs what users download, starts it, and removes it again, on a clean runner.
-  packaging-smoke:
-    name: Packaging Smoke Test
-    needs: [build-desktop-and-attest]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            target: linux-x64
-          - os: windows-2025
-            target: windows-x64
-    runs-on: ${{ matrix.os }}
+  # Decoupled per platform so Linux smoke tests start immediately when Linux artifacts finish.
+  packaging-smoke-linux:
+    name: Packaging Smoke Test (linux-x64)
+    needs: [build-desktop-linux]
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read # minimal read permission for artifact smoke testing
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: bistre-${{ matrix.target }}
+          name: bistre-linux-x64
           path: dist
       - name: Install, start, and remove the .deb; start AppImage; read .rpm
-        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
           echo "::group::Install xvfb and rpm"
           sudo apt-get update
-          sudo apt-get install -y xvfb rpm
+          sudo apt-get install -y --no-install-recommends xvfb rpm
           echo "::endgroup::"
           data_dir="$(mktemp -d)"
           sudo apt-get install -y ./dist/bistre-*-linux-x64.deb
@@ -718,8 +934,20 @@ jobs:
           fi
           rpm -qp --queryformat '%{NAME} %{VERSION}\n' dist/bistre-*-linux-x64.rpm | grep -q '^bistre '
           rpm -qpl dist/bistre-*-linux-x64.rpm | grep -qx /opt/bistre/bistre_app
+
+  packaging-smoke-windows:
+    name: Packaging Smoke Test (windows-x64)
+    needs: [build-desktop-windows]
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read # minimal read permission for artifact smoke testing
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bistre-windows-x64
+          path: dist
       - name: Install, verify /RELAUNCH opt-in & daemon --stop, and uninstall setup.exe (per-user, silent)
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -764,7 +992,6 @@ jobs:
           while ((Test-Path $exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
           if (Test-Path $exe) { throw 'uninstalling left bistre_app.exe behind' }
       - name: Verify portable ZIP archive omits unins000.exe with daemon health check
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -850,7 +1077,7 @@ jobs:
   prepare-ota-manifest:
     name: Assemble OTA Manifest & Release Notes
     if: github.ref_type == 'tag'
-    needs: [build-desktop-and-attest, packaging-smoke, sign-android, build-release-tools, sbom-cyclonedx]
+    needs: [build-desktop-linux, build-desktop-windows, packaging-smoke-linux, packaging-smoke-windows, sign-android, build-release-tools, sbom-cyclonedx]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

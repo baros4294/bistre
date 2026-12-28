@@ -103,10 +103,6 @@ pub fn check_showcase_asset_freshness(repo_root: &Path, findings: &mut Vec<Findi
             "`test/demo_capture.dart` frame capture step",
         ),
         (
-            "tools/assemble_demo_mp4.py --all",
-            "`tools/assemble_demo_mp4.py --all` assembly/audit step",
-        ),
-        (
             "bistre-demo-desktop.png",
             "desktop hero PNG (`bistre-demo-desktop.png`)",
         ),
@@ -138,6 +134,20 @@ pub fn check_showcase_asset_freshness(repo_root: &Path, findings: &mut Vec<Findi
                 "Keep `.github/workflows/publish-demo-assets.yml` wired to refresh desktop/mobile hero PNGs and 60 fps MP4 walkthroughs on `main` pushes (see `docs/CI_AND_RELEASE.md`).",
             ));
         }
+    }
+
+    let has_all_assembly = wf_text.contains("tools/assemble_demo_mp4.py --all");
+    let has_split_preset_assembly = wf_text.contains("tools/assemble_demo_mp4.py --preset")
+        && wf_text.contains("desktop")
+        && wf_text.contains("mobile");
+    if !has_all_assembly && !has_split_preset_assembly {
+        findings.push(Finding::error(
+            PUBLISH_DEMO_WORKFLOW_REL,
+            1,
+            SHOWCASE_FRESHNESS_RULE,
+            "Showcase asset workflow is missing `tools/assemble_demo_mp4.py --all` or preset-split `--preset` (desktop + mobile) assembly/audit step.",
+            "Keep `.github/workflows/publish-demo-assets.yml` wired to refresh desktop/mobile hero PNGs and 60 fps MP4 walkthroughs on `main` pushes (see `docs/CI_AND_RELEASE.md`).",
+        ));
     }
 
     for &doc_rel in SHOWCASE_REQUIRED_DOCS {
