@@ -7,26 +7,29 @@ use std::time::Duration;
 
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::BistreResult;
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use crate::http_types::{HeaderMap, StatusCode};
 
 use super::client::{
     MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, MCP_PROTOCOL_2025, MCP_PROTOCOL_2026,
-    McpHttpTransport, McpServerConfig, json_rpc_result,
+    McpHttpTransport, McpServerConfig,
 };
 use super::http_transport::{
-    McpHeaderSpec, handle_http_error, header_str, is_content_type, matches_expected_id,
-    mcp_headers, read_http_body_bounded, text_signals_expired_session,
+    McpHeaderSpec, handle_http_error, header_str, is_content_type, mcp_headers,
+    read_http_body_bounded, text_signals_expired_session,
 };
 use super::mcp_support::{
     CancellationToken, is_expired_session_error, is_rpc_answer, is_transient_or_single_call_error,
     mcp_err,
 };
+use super::mcp_wire::{
+    InitParams, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, SessionParams, WithModernMeta,
+};
 use crate::mcp_era::{
     HttpEra, MCP_DISCOVER_PROBE_TIMEOUT, ProbeVerdict, cached_http_era_with_generation,
-    forget_http_era_if_generation, http_init_lock, init_params, install_http_era,
-    parse_init_version, probe_verdict, update_http_era_if_generation, with_modern_meta,
+    forget_http_era_if_generation, http_init_lock, install_http_era, parse_init_version,
+    probe_verdict, update_http_era_if_generation,
 };
 
 /// Bounded non-streaming header/body timeout for `initialize` and `tools/list`.
@@ -57,10 +60,6 @@ impl HttpRpcBudget {
             },
         }
     }
-}
-
-pub(super) fn request(id: u64, method: &str, params: &Value) -> Value {
-    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
 }
 
 /// Dynamic or static authorization source for [`McpSession`].
@@ -149,8 +148,9 @@ impl<'a> McpSession<'a> {
 
     pub(super) async fn open(&mut self) -> BistreResult<()> {
         MCP_PROTOCOL_2026.clone_into(&mut self.protocol_version);
-        let probe = request(1, "server/discover", &with_modern_meta(json!({})));
-        let answer = self.rpc("server/discover", None, &probe).await;
+        let answer = self
+            .rpc(1, "server/discover", None, &WithModernMeta::empty())
+            .await;
         if probe_verdict(answer)? == ProbeVerdict::Modern {
             self.modern = true;
         } else {
@@ -240,12 +240,8 @@ impl<'a> McpSession<'a> {
         }
     }
 
-    pub(super) fn params(&self, params: Value) -> Value {
-        if self.modern {
-            with_modern_meta(params)
-        } else {
-            params
-        }
+    pub(super) fn params<P: Serialize>(&self, params: P) -> SessionParams<P> {
+        SessionParams::new(self.modern, params)
     }
 
     async fn renew_legacy_session(&mut self, stale_id: &str) -> BistreResult<()> {
@@ -284,24 +280,40 @@ impl<'a> McpSession<'a> {
             && text_signals_expired_session(&String::from_utf8_lossy(bytes))
     }
 
-    pub(super) async fn rpc(
+    pub(super) async fn rpc<P: Serialize + ?Sized>(
         &mut self,
+        req_id: u64,
         method: &str,
         tool_name: Option<&str>,
-        body: &Value,
-    ) -> BistreResult<Value> {
+        params: &P,
+    ) -> BistreResult<JsonRpcResponse> {
         let cancel = self.cancel.clone();
-        self.rpc_with_cancel(method, tool_name, body, &cancel).await
+        self.rpc_with_cancel(req_id, method, tool_name, params, &cancel)
+            .await
     }
 
-    pub(super) async fn rpc_with_cancel(
+    pub(super) async fn rpc_with_cancel<P: Serialize + ?Sized>(
         &mut self,
+        req_id: u64,
         method: &str,
         tool_name: Option<&str>,
-        body: &Value,
+        params: &P,
         cancel: &CancellationToken,
-    ) -> BistreResult<Value> {
-        let req_id = body.get("id").and_then(Value::as_u64);
+    ) -> BistreResult<JsonRpcResponse> {
+        let body = serde_json::to_vec(&JsonRpcRequest::new(req_id, method, params))
+            .map_err(|_| crate::tool_spill::err_invalid("mcp_json_encode"))?;
+        self.rpc_bytes(Some(req_id), method, tool_name, &body, cancel)
+            .await
+    }
+
+    async fn rpc_bytes(
+        &mut self,
+        req_id: Option<u64>,
+        method: &str,
+        tool_name: Option<&str>,
+        body: &[u8],
+        cancel: &CancellationToken,
+    ) -> BistreResult<JsonRpcResponse> {
         let budget = HttpRpcBudget::for_method(method);
         let mut renewed = false;
         loop {
@@ -315,7 +327,7 @@ impl<'a> McpSession<'a> {
             let resp = tokio::select! {
                 biased;
                 () = cancel.cancelled() => return Err(mcp_err("mcp_cancelled")),
-                res = self.transport.open_json_response(self.url, headers, Some(body), budget.header_timeout) => res?,
+                res = self.transport.open_json_bytes(self.url, headers, Some(body.to_vec()), budget.header_timeout) => res?,
             };
             let status = resp.status();
             let resp_headers = resp.headers().clone();
@@ -353,7 +365,7 @@ impl<'a> McpSession<'a> {
             let val = self
                 .decode_success_response(resp, req_id, method, tool_name, budget, cancel)
                 .await?;
-            return json_rpc_result(val);
+            return val.into_result();
         }
     }
 
@@ -363,12 +375,12 @@ impl<'a> McpSession<'a> {
         max_bytes: usize,
         timeout: Duration,
         cancel: &CancellationToken,
-    ) -> BistreResult<Value> {
+    ) -> BistreResult<JsonRpcResponse> {
         let bytes = read_http_body_bounded(resp, max_bytes, timeout, cancel).await?;
         let text = std::str::from_utf8(&bytes).map_err(|_| mcp_err("mcp_json"))?;
-        let val = serde_json::from_str::<Value>(text).map_err(|_| mcp_err("mcp_json"))?;
+        let val = JsonRpcResponse::from_json_str(text)?;
         if let Some(expected_id) = req_id
-            && !matches_expected_id(&val, expected_id)
+            && !val.matches_id(expected_id)
         {
             return Err(mcp_err("mcp_id_mismatch"));
         }
@@ -383,7 +395,7 @@ impl<'a> McpSession<'a> {
         tool_name: Option<&str>,
         budget: HttpRpcBudget,
         cancel: &CancellationToken,
-    ) -> BistreResult<Value> {
+    ) -> BistreResult<JsonRpcResponse> {
         if is_content_type(resp.headers(), "text/event-stream") {
             return self
                 .stream_sse_with_resume(resp, req_id, method, tool_name, budget, cancel)
@@ -399,12 +411,12 @@ impl<'a> McpSession<'a> {
         .await
     }
 
-    async fn initialize(&mut self) -> BistreResult<Value> {
+    async fn initialize(&mut self) -> BistreResult<JsonRpcResponse> {
         MCP_PROTOCOL_2025.clone_into(&mut self.protocol_version);
-        let init_body = request(1, "initialize", &init_params());
-        let resp = Box::pin(self.rpc("initialize", None, &init_body)).await?;
+        let init_params = InitParams::legacy();
+        let resp = Box::pin(self.rpc(1, "initialize", None, &init_params)).await?;
         self.protocol_version = parse_init_version(&resp)?;
-        let notif = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+        let notif = JsonRpcNotification::bare("notifications/initialized");
         let bearer = self.resolve_bearer().await;
         if let Ok(headers) = self.build_headers(
             "notifications/initialized",
@@ -478,7 +490,10 @@ impl<'a> McpSession<'a> {
         }
     }
 
-    pub(super) async fn settle(&mut self, answer: BistreResult<Value>) -> BistreResult<Value> {
+    pub(super) async fn settle(
+        &mut self,
+        answer: BistreResult<JsonRpcResponse>,
+    ) -> BistreResult<JsonRpcResponse> {
         match &answer {
             Ok(_) => self.update_cached_era(),
             Err(err) if is_expired_session_error(err) => self.evict_cached_era_and_close().await,

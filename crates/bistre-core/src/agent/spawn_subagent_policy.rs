@@ -3,15 +3,17 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
+use bistre_protocol::finish::{OptStr, OptU64};
 use bistre_protocol::{
     BistreError, BistreResult, CapabilityNarrowRequest, CapabilityToken, DiagnosticKey,
     MoneyMicros, NetworkHostScope, NodeRecord, NodeRole, ProviderProfile, SpendBudgetNarrow,
     ThreadMode, ToolRiskTier, ToolScope,
 };
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::agent::RunApprovalPolicy;
@@ -94,21 +96,34 @@ pub(crate) struct SubagentRequest<'a> {
     pub(crate) max_steps: u32,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct RawSubagentRequest<'a> {
+    task: OptStr<'a>,
+    mode: OptStr<'a>,
+    max_steps: OptU64,
+}
+
 /// Parses and validates `task`, `mode`, and `max_steps` from tool arguments.
 pub(crate) fn parse_subagent_request(args: &Value) -> BistreResult<SubagentRequest<'_>> {
-    let task = args
-        .get("task")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_task"))?;
-    let mode = args
-        .get("mode")
-        .and_then(Value::as_str)
+    let raw = RawSubagentRequest::deserialize(args)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "missing_task"))?;
+    let task = match raw.task.0 {
+        Some(std::borrow::Cow::Borrowed(s)) if !s.trim().is_empty() => s.trim(),
+        _ => {
+            return Err(BistreError::with_detail(
+                DiagnosticKey::InvalidInput,
+                "missing_task",
+            ));
+        }
+    };
+    let mode = raw
+        .mode
+        .as_deref()
         .map_or(SubagentMode::Explore, SubagentMode::parse);
-    let max_steps = args
-        .get("max_steps")
-        .and_then(Value::as_u64)
+    let max_steps = raw
+        .max_steps
+        .0
         .and_then(|v| match u32::try_from(v) {
             Ok(n) => Some(n),
             Err(_) => None,
@@ -121,16 +136,16 @@ pub(crate) fn parse_subagent_request(args: &Value) -> BistreResult<SubagentReque
     })
 }
 
+static SPAWN_SUBAGENT_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    crate::tools::parse_schema(
+        r#"{"name":"spawn_subagent","description":"Spawn a stateless bounded subagent to inspect files or perform a focused task, returning a structured result to this turn.","parameters":{"type":"object","properties":{"task":{"type":"string","description":"Clear, self-contained task prompt for the subagent."},"mode":{"type":"string","enum":["explore","verifier","worker"],"description":"Capability mode: explore (read-only), verifier (read-only), or worker (read/write if parent allows)."},"max_steps":{"type":"integer","description":"Optional step budget (1..=12, default 6)."}},"required":["task"]}}"#,
+    )
+});
+
 /// Canonical tool schema for `spawn_subagent`.
 #[must_use]
 pub(crate) fn spawn_subagent_schema() -> Value {
-    json!({
-        "name": "spawn_subagent",
-        "description": "Spawn a stateless bounded subagent to inspect files or perform a focused task, returning a structured result to this turn.",
-        "parameters": crate::tools::parse_schema(
-            r#"{"type":"object","properties":{"task":{"type":"string","description":"Clear, self-contained task prompt for the subagent."},"mode":{"type":"string","enum":["explore","verifier","worker"],"description":"Capability mode: explore (read-only), verifier (read-only), or worker (read/write if parent allows)."},"max_steps":{"type":"integer","description":"Optional step budget (1..=12, default 6)."}},"required":["task"]}"#
-        )
-    })
+    SPAWN_SUBAGENT_SCHEMA.clone()
 }
 
 /// Computes the monotonically attenuated tool allowlist for a stateless subagent.
@@ -310,6 +325,26 @@ impl Drop for SubagentCancelGuard {
     }
 }
 
+#[derive(Serialize)]
+struct SubagentToolCallsMeta<'a> {
+    tool_calls: &'a [StoredToolCall],
+}
+
+#[derive(Serialize)]
+struct SubagentToolResultMeta<'a> {
+    tool_result: &'a StoredToolResult,
+}
+
+fn encode_subagent_meta<T: Serialize>(meta: &T, label: &'static str) -> Option<String> {
+    match serde_json::to_string(meta) {
+        Ok(encoded) => Some(encoded),
+        Err(err) => {
+            tracing::warn!(%err, label, "subagent synthetic turn metadata encode failed");
+            None
+        }
+    }
+}
+
 pub(crate) fn append_subagent_tool_turn(
     history: &mut Vec<NodeRecord>,
     thread_id: &str,
@@ -317,12 +352,17 @@ pub(crate) fn append_subagent_tool_turn(
     stored_calls: &[StoredToolCall],
     outcomes: Vec<SubagentToolCallOutcome>,
 ) {
-    let assistant_meta = json!({ "tool_calls": stored_calls }).to_string();
+    let assistant_meta = encode_subagent_meta(
+        &SubagentToolCallsMeta {
+            tool_calls: stored_calls,
+        },
+        "tool_calls",
+    );
     history.push(synthetic_node(
         thread_id,
         NodeRole::Assistant,
         assistant_text,
-        Some(assistant_meta),
+        assistant_meta,
     ));
     for item in outcomes {
         let tool_result = StoredToolResult {
@@ -331,12 +371,17 @@ pub(crate) fn append_subagent_tool_turn(
             is_error: item.is_error,
             media_attachments: Vec::new(),
         };
-        let tool_meta = json!({ "tool_result": &tool_result }).to_string();
+        let tool_meta = encode_subagent_meta(
+            &SubagentToolResultMeta {
+                tool_result: &tool_result,
+            },
+            "tool_result",
+        );
         history.push(synthetic_node(
             thread_id,
             NodeRole::Tool,
             item.output_text,
-            Some(tool_meta),
+            tool_meta,
         ));
     }
 }

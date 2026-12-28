@@ -199,22 +199,19 @@ impl PublicWebTransport {
         Ok((status, resp_headers, fetched.body))
     }
 
-    /// `POST`s JSON (when `body` is `Some`) or `GET`s (when `None`) and returns the response
-    /// before its body is read, redirects refused and exchange limited to `max_open`.
+    /// `POST`s pre-encoded JSON bytes (when `body` is `Some`) or `GET`s (when `None`) and returns
+    /// the response before its body is read, redirects refused and exchange limited to `max_open`.
     pub(crate) async fn open_json_stream(
         &self,
         url: &str,
         mut headers: HeaderMap,
-        body: Option<&serde_json::Value>,
+        body: Option<Vec<u8>>,
         max_open: std::time::Duration,
     ) -> BistreResult<HttpResponse> {
         let client = self.stream_client()?;
         let parsed = validate_public_url(url)?;
         let req = match body {
-            Some(b) => {
-                let payload = serde_json::to_vec(b).map_err(|_| {
-                    BistreError::with_detail(DiagnosticKey::InvalidInput, "json_encode")
-                })?;
+            Some(payload) => {
                 if !headers.contains_key(CONTENT_TYPE) {
                     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
                 }

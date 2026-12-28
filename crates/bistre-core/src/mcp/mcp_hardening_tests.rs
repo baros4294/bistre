@@ -251,12 +251,14 @@ impl TaskRpc for HangingTaskRpc {
     async fn call(
         &mut self,
         method: &'static str,
-        _params: Value,
+        _params: crate::mcp::mcp_wire::TaskIdParams<'_>,
         _cancel: &CancellationToken,
-    ) -> bistre_protocol::BistreResult<Value> {
+    ) -> bistre_protocol::BistreResult<crate::mcp::mcp_wire::JsonRpcResponse> {
         if method == "tasks/cancel" {
             self.cancel_calls.fetch_add(1, Ordering::SeqCst);
-            return Ok(json!({ "result": { "resultType": "complete" } }));
+            return crate::mcp::mcp_wire::JsonRpcResponse::from_json_str(
+                r#"{ "result": { "resultType": "complete" } }"#,
+            );
         }
         std::future::pending().await
     }

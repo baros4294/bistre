@@ -264,6 +264,10 @@ void main() {
         if (meter.trackColor.a < 0.99) allMetersOpaque = false;
         expect(tester.takeException(), isNull);
       }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
       expect(allMetersOpaque, isTrue);

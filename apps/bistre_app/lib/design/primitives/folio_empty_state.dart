@@ -94,7 +94,12 @@ class FolioEmptyState extends StatelessWidget {
         ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.56 : 0.48)
         : theme.borderHairline;
     final iconColor = emphasizeRail || hasAction
-        ? theme.accentBrass
+        ? BistreAccentOption.readableInk(
+            theme.accentBrass,
+            <Color>[theme.bgCanvas, theme.bgSurface, theme.bgElevated],
+            theme.inkPrimary,
+            minRatio: theme.reducedEffects ? 7.0 : 4.5,
+          )
         : theme.inkSecondary;
     final rawIconSize = isCompact ? 13.0 : 15.0;
     final scaledIconSize = rawIconSize * iconScaleOf(context);
@@ -179,6 +184,7 @@ class FolioEmptyState extends StatelessWidget {
                 child: Wrap(
                   spacing: BistreSpacing.s8,
                   runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (hasAction)
                       EngravedButton(

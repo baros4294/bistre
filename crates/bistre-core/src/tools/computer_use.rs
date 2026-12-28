@@ -12,6 +12,7 @@
 //!   and are never persisted to SQLite or disk.
 
 use std::{
+    borrow::Cow,
     collections::HashMap,
     sync::{Arc, Mutex},
     time::Duration,
@@ -188,6 +189,14 @@ pub(crate) struct HostActionResponse {
     pub image_base64: Option<String>,
 }
 
+#[derive(Serialize)]
+struct TermuxShellAction<'a> {
+    action: &'static str,
+    command: &'a str,
+    work_dir: Option<Cow<'a, str>>,
+    timeout_secs: u64,
+}
+
 /// Ensures a pending host-action slot is removed from `HostActionBroker::pending` on every exit
 /// path, including when an outer `tokio::select!` drops `send_host_action` on run cancellation.
 struct PendingHostActionGuard<'a> {
@@ -313,8 +322,14 @@ impl HostActionBroker {
             return Err(crate::tool_spill::err_invalid("invalid_shell_command"));
         }
         let clamped_secs = timeout_secs.clamp(1, 300);
-        let wd = work_dir.map(|p| p.to_string_lossy().into_owned());
-        let action_json = json!({ "action": "termux_shell", "command": cmd, "work_dir": wd, "timeout_secs": clamped_secs }).to_string();
+        let wd = work_dir.map(std::path::Path::to_string_lossy);
+        let action_json = serde_json::to_string(&TermuxShellAction {
+            action: "termux_shell",
+            command: cmd,
+            work_dir: wd,
+            timeout_secs: clamped_secs,
+        })
+        .map_err(|_| BistreError::new(DiagnosticKey::InvalidInput))?;
         let response = self
             .send_host_action(
                 events_tx,
@@ -721,6 +736,41 @@ mod tests {
         assert!(response.ok);
         assert_eq!(response.output_text, "pruned");
         assert!(lock_or_recover(&broker.pending, "host_actions").is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn termux_shell_action_serializes_exact_wire_shape() -> TestResult {
+        let with_dir = serde_json::to_string(&TermuxShellAction {
+            action: "termux_shell",
+            command: "ls -la",
+            work_dir: Some(Cow::Borrowed("/tmp")),
+            timeout_secs: 30,
+        })?;
+        assert_eq!(
+            serde_json::from_str::<Value>(&with_dir)?,
+            json!({
+                "action": "termux_shell",
+                "command": "ls -la",
+                "work_dir": "/tmp",
+                "timeout_secs": 30,
+            })
+        );
+        let without_dir = serde_json::to_string(&TermuxShellAction {
+            action: "termux_shell",
+            command: "pwd",
+            work_dir: None,
+            timeout_secs: 10,
+        })?;
+        assert_eq!(
+            serde_json::from_str::<Value>(&without_dir)?,
+            json!({
+                "action": "termux_shell",
+                "command": "pwd",
+                "work_dir": null,
+                "timeout_secs": 10,
+            })
+        );
         Ok(())
     }
 }

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../bridge/bistre_engine.dart';
 import '../../design/controls/bistre_status_mark.dart';
 import '../../design/controls/press_feedback.dart';
+import '../../design/layout/label_control_layout.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/primitives/bistre_icons.dart';
@@ -66,9 +67,6 @@ Widget buildSubagentDrawerHeader(
 }) {
   final statusColor = subagentStatusColor(theme, run.status);
   final statusLabel = l10n.t(subagentStatusKey(run.status));
-  final hairlineColor = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
   final profile = l10n.t(subagentProfileKey(run));
   final heldKey = subagentHeldByKey(run.heldBy);
   final telemetry = l10n.joinMeta([
@@ -100,7 +98,7 @@ Widget buildSubagentDrawerHeader(
             theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.55),
             theme.bgElevated,
           ),
-    child: BistreSpacing.steb(16, 14, 12, 12).pad(
+    child: BistreSpacing.steb(16, 14, 10, 12).pad(
       bistreColumn([
         BistrePanelHeader(
           title: l10n.t(L10nKey.subagentDrawerTitle),
@@ -137,7 +135,6 @@ Widget buildSubagentDrawerHeader(
                 singleLine: true,
               ),
             ], spacing: 6),
-            Container(width: 1, height: 12, color: hairlineColor),
             _buildHandoffBreadcrumb(theme, l10n, run, profile, heldKey),
             if (run.hasPendingWorktreeReview && onOpenConflict != null)
               EngravedButton(
@@ -235,26 +232,47 @@ class SubagentInlineErrorBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
+    final bg = t.reducedEffects
+        ? t.bgElevated
+        : BistreHsv.blendOver(
+            t.statusErr.withValues(alpha: t.isDark ? 0.12 : 0.07),
+            t.bgSurface,
+          );
+    final errInk = BistreAccentOption.readableInk(
+      t.statusErr,
+      <Color>[bg, t.bgSurface],
+      t.inkPrimary,
+      minRatio: t.reducedEffects ? 7.0 : 4.5,
+    );
+    final label = InkText.compact(message, color: t.inkPrimary);
     final strip = bistrePanel(
-      t.statusErr.withValues(alpha: t.isDark ? 0.12 : 0.07),
+      bg,
       radius: BistreRadius.control,
-      border: t.statusErr.withValues(alpha: t.reducedEffects ? 0.8 : 0.32),
+      border: errInk.withValues(alpha: t.reducedEffects ? 0.85 : 0.36),
       padding: BistreSpacing.xy(10, 8),
       child: bistreRow(
         [
           BistreStatusMark(
             shape: BistreStatusShape.triangle,
-            color: t.statusErr,
+            color: errInk,
             size: 11,
             semanticsLabel: l.t(L10nKey.asyncPanelErrorLabel),
           ),
-          InkText.compact(message, color: t.inkPrimary).exp,
-          if (onRetry case final retry?)
-            EngravedButton(
-              label: l.t(L10nKey.commonRetry),
-              compact: true,
-              onPressed: busy ? null : retry,
-            ),
+          (onRetry != null
+                  ? LabelControlLayout(
+                      gap: BistreSpacing.s8,
+                      stackGap: 6,
+                      minLabelWidth: 72,
+                      scaleMinLabelWidth: false,
+                      label: label,
+                      control: EngravedButton(
+                        label: l.t(L10nKey.commonRetry),
+                        compact: true,
+                        onPressed: busy ? null : onRetry,
+                      ),
+                    )
+                  : label)
+              .exp,
           if (onDismiss case final dismiss?)
             bistreCloseButton(
               l.t(L10nKey.shellDismiss),
@@ -649,6 +667,7 @@ class SubagentDirectComposer extends StatelessWidget {
           spacing: 8,
           runSpacing: 6,
           alignment: WrapAlignment.end,
+          center: true,
         ),
       ], spacing: 10),
     );

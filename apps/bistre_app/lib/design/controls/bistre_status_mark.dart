@@ -107,8 +107,9 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
   Widget _buildCopyControl(
     BistreThemeData theme,
     bool alwaysShow,
-    bool reduced,
-  ) {
+    bool reduced, {
+    required bool leadingGap,
+  }) {
     final onCopy = widget.onCopyDetails!;
     if (!widget.useCopyIconButton) {
       return EngravedButton(
@@ -129,14 +130,14 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
       onCopy: onCopy,
     );
     if (alwaysShow) return btn;
+    final padded = leadingGap ? BistreSpacing.only(s: 6).pad(btn) : btn;
     return RestAccessibleActions(
       visible: _hovered || _focusedWithin,
-      collapseWhenHidden: false,
       reduceMotionOverride: reduced,
       onFocusWithinChanged: (v) {
         if (_focusedWithin != v) setState(() => _focusedWithin = v);
       },
-      child: btn,
+      child: padded,
     );
   }
 
@@ -181,6 +182,40 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
     );
   }
 
+  Widget _buildActionsCluster(
+    BistreThemeData theme, {
+    required bool alwaysShowCopy,
+    required bool reduced,
+  }) {
+    final hasCopy = widget.onCopyDetails != null;
+    final collapsedCopy =
+        hasCopy && widget.useCopyIconButton && !alwaysShowCopy;
+    final wrapItems = <Widget>[
+      ...widget.actions,
+      if (hasCopy && !collapsedCopy)
+        _buildCopyControl(theme, alwaysShowCopy, reduced, leadingGap: false),
+    ];
+    if (wrapItems.isEmpty && !collapsedCopy) return const SizedBox.shrink();
+    final wrapped = wrapItems.isEmpty
+        ? null
+        : bistreWrap(
+            wrapItems,
+            spacing: widget.stackActions ? 8 : 6,
+            runSpacing: widget.stackActions ? 6 : 4,
+            center: true,
+          );
+    if (!collapsedCopy) return wrapped!;
+    final copyControl = _buildCopyControl(
+      theme,
+      false,
+      reduced,
+      leadingGap: wrapped != null,
+    );
+    return wrapped == null
+        ? copyControl
+        : bistreRow([wrapped.flexible, copyControl]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = widget.theme;
@@ -208,11 +243,13 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
-    final allActions = <Widget>[
-      ...widget.actions,
-      if (widget.onCopyDetails != null)
-        _buildCopyControl(theme, alwaysShowCopy, reduced),
-    ];
+    final hasActions =
+        widget.actions.isNotEmpty || widget.onCopyDetails != null;
+    final actionsCluster = _buildActionsCluster(
+      theme,
+      alwaysShowCopy: alwaysShowCopy,
+      reduced: reduced,
+    );
     final leading = widget.icon != null
         ? buildBannerIconBadge(theme, icon: widget.icon!, color: readableAccent)
         : BistreSpacing.only(
@@ -227,51 +264,51 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
         (widget.diagnosticCode?.trim().isNotEmpty ?? false) ||
         (widget.reason?.trim().isNotEmpty ?? false) ||
         widget.occurredAt != null;
-    final content = bistreRow(
-      [
-        LabelControlLayout(
-          gap: BistreSpacing.s8,
-          stackGap: widget.stackActions ? BistreSpacing.s8 : 6,
-          forceStacked: widget.stackActions && allActions.isNotEmpty
-              ? true
-              : null,
-          label: bistreRow(
-            [
-              leading,
-              Semantics(
-                liveRegion: true,
-                child: bistreColumn([
-                  InkText.compact(widget.message, fontWeight: FontWeight.w500),
-                  if (hasMeta) _buildMetaStrip(context, theme, readableAccent),
-                ], start: true),
-              ).exp,
-            ],
-            spacing: BistreSpacing.s8,
-            crossAxisAlignment: widget.icon != null
-                ? CrossAxisAlignment.center
-                : CrossAxisAlignment.start,
-          ),
-          control: allActions.isEmpty
-              ? const SizedBox.shrink()
-              : bistreWrap(
-                  allActions,
-                  spacing: widget.stackActions ? 8 : 6,
-                  runSpacing: widget.stackActions ? 6 : 4,
-                  center: true,
-                ),
-        ).exp,
-        if (widget.onDismiss case final dismiss?)
-          bistreCloseButton(
+    final messageBlock = Semantics(
+      liveRegion: true,
+      child: bistreColumn([
+        InkText.compact(widget.message, fontWeight: FontWeight.w500),
+        if (hasMeta) _buildMetaStrip(context, theme, readableAccent),
+      ], start: true),
+    );
+    final dismissButton = widget.onDismiss == null
+        ? null
+        : bistreCloseButton(
             widget.l10n.t(L10nKey.shellDismiss),
-            dismiss,
+            widget.onDismiss,
             key: widget.dismissKey,
             dimension: 26,
-          ),
+          );
+    final headerRow = bistreRow(
+      [
+        leading,
+        messageBlock.exp,
+        if (widget.stackActions && dismissButton != null) dismissButton,
       ],
       spacing: BistreSpacing.s8,
-      max: true,
-      crossAxisAlignment: CrossAxisAlignment.start,
+      max: widget.stackActions,
+      crossAxisAlignment: widget.icon != null
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
     );
+    final Widget content = widget.stackActions
+        ? bistreColumn([
+            headerRow,
+            if (hasActions) actionsCluster,
+          ], spacing: BistreSpacing.s8)
+        : bistreRow(
+            [
+              LabelControlLayout(
+                gap: BistreSpacing.s8,
+                stackGap: 6,
+                label: headerRow,
+                control: actionsCluster,
+              ).exp,
+              ?dismissButton,
+            ],
+            spacing: BistreSpacing.s8,
+            max: true,
+          );
     final panel = MouseRegion(
       onEnter: (_) => _hovered ? null : setState(() => _hovered = true),
       onExit: (_) => !_hovered ? null : setState(() => _hovered = false),

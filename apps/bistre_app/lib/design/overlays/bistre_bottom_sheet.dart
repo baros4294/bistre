@@ -401,7 +401,7 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
                             BistreSpacing.steb(
                               16,
                               2,
-                              16,
+                              10,
                               10,
                             ).pad(widget.header!),
                           ]),
@@ -410,7 +410,7 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
                       ] else ...[
                         _buildGrabHandle(theme),
                         if (widget.header != null) ...[
-                          BistreSpacing.steb(16, 2, 16, 10).pad(widget.header!),
+                          BistreSpacing.steb(16, 2, 10, 10).pad(widget.header!),
                           if (widget.showDivider) const FolioDivider(),
                         ],
                       ],

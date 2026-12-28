@@ -284,13 +284,23 @@ class BranchCompareHeader extends StatelessWidget {
               ),
             ),
           ], spacing: BistreSpacing.s8)
-        : Row(
-            spacing: BistreSpacing.s8,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              switcher.flexible,
-              bistreRow([diffBadge, ?switchBtn], spacing: BistreSpacing.s8),
-            ],
+        : SizedBox(
+            width: double.infinity,
+            child: bistreWrap(
+              [
+                switcher,
+                bistreWrap(
+                  [diffBadge, ?switchBtn],
+                  spacing: BistreSpacing.s8,
+                  runSpacing: BistreSpacing.s4,
+                  center: true,
+                ),
+              ],
+              spacing: BistreSpacing.s8,
+              runSpacing: BistreSpacing.s8,
+              alignment: WrapAlignment.spaceBetween,
+              center: true,
+            ),
           );
 
     return DecoratedBox(

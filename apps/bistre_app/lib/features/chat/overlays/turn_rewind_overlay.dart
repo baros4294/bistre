@@ -602,6 +602,7 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
           ],
           spacing: 8,
           alignment: WrapAlignment.end,
+          center: true,
         ),
       );
     }

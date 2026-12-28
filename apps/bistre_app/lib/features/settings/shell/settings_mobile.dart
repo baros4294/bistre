@@ -184,6 +184,7 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
                   chatButton,
                 ],
                 spacing: BistreSpacing.s8,
+                runSpacing: BistreSpacing.s8,
                 alignment: WrapAlignment.spaceBetween,
                 center: true,
               )

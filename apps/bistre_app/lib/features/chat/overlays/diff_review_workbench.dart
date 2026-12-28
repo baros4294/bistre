@@ -261,11 +261,88 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
         : math.min(size.width - 16.0, 760.0);
     final maxH = wide
         ? math.min(size.height - 88.0, 820.0)
-        : math.min(size.height - 132.0, 720.0);
+        : math.min(size.height - 48.0, 760.0);
     final approxStageWidth = (wide ? maxW - 273.0 : maxW).clamp(0.0, 2000.0);
     final canSplit =
         hasDiff && (approxStageWidth / scale >= kSplitDiffMinWidth);
     final effectiveSplit = canSplit && _splitMode;
+
+    final narrowScrollable = !wide && (maxH / scale < 340);
+    final Widget narrowBody = bistreColumn([
+      if (showRail) ...[
+        _buildNarrowSelectorBar(t, l, selected),
+        DisclosureReveal(
+          open: _narrowRailExpanded,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          child: ColoredBox(
+            color: t.bgSurface,
+            child: _buildRailContent(selected).constrain(maxHeight: 224),
+          ),
+        ),
+        const FolioDivider(),
+      ],
+      if (narrowScrollable)
+        _buildStage(
+          t,
+          l,
+          selected,
+          effectiveSplit,
+          wide: false,
+          hunkCount: hunkCount,
+          focusedHunk: safeHunk,
+        ).constrain(minHeight: 160, maxHeight: 260)
+      else
+        _buildStage(
+          t,
+          l,
+          selected,
+          effectiveSplit,
+          wide: false,
+          hunkCount: hunkCount,
+          focusedHunk: safeHunk,
+        ).exp,
+    ], max: !narrowScrollable);
+    final Widget workbenchContent = bistreColumn([
+      BistreLiveStatus.announcer(announcement: widget.liveAnnouncement),
+      _buildHeader(t, l, canSplit, effectiveSplit),
+      const FolioDivider(),
+      if (wide)
+        bistreRow(
+          [
+            if (showRail) ...[
+              SizedBox(
+                width: 272,
+                child: ColoredBox(
+                  color: t.bgSurface,
+                  child: _buildRailContent(selected),
+                ),
+              ),
+              const FolioDivider(vertical: true),
+            ],
+            _buildStage(
+              t,
+              l,
+              selected,
+              effectiveSplit,
+              wide: true,
+              hunkCount: hunkCount,
+              focusedHunk: safeHunk,
+            ).exp,
+          ],
+          max: true,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+        ).exp
+      else if (narrowScrollable)
+        narrowBody
+      else
+        narrowBody.exp,
+      if (widget.stageFooterBanner case final banner?)
+        BistreSpacing.steb(16, 8, 16, 4).pad(banner),
+      if (widget.submittingBar case final bar?)
+        BistreSpacing.steb(16, 6, 16, 6).pad(bar),
+      const FolioDivider(),
+      BistreSpacing.xy(16, 10).pad(widget.footer),
+    ], max: !narrowScrollable);
 
     return FolioModalBackdrop(
       key: widget.modalKey,
@@ -288,69 +365,9 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
                     boxShadow: folioFloatingShadows(t),
                     child: ClipRRect(
                       borderRadius: BistreRadius.sheet,
-                      child: bistreColumn([
-                        BistreLiveStatus.announcer(
-                          announcement: widget.liveAnnouncement,
-                        ),
-                        _buildHeader(t, l, canSplit, effectiveSplit),
-                        const FolioDivider(),
-                        if (wide)
-                          bistreRow(
-                            [
-                              if (showRail) ...[
-                                SizedBox(
-                                  width: 272,
-                                  child: ColoredBox(
-                                    color: t.bgSurface,
-                                    child: _buildRailContent(selected),
-                                  ),
-                                ),
-                                const FolioDivider(vertical: true),
-                              ],
-                              _buildStage(
-                                t,
-                                l,
-                                selected,
-                                effectiveSplit,
-                                wide: true,
-                                hunkCount: hunkCount,
-                                focusedHunk: safeHunk,
-                              ).exp,
-                            ],
-                            max: true,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                          ).exp
-                        else ...[
-                          if (showRail) ...[
-                            _buildNarrowSelectorBar(t, l, selected),
-                            DisclosureReveal(
-                              open: _narrowRailExpanded,
-                              reduceMotionOverride: widget.reduceMotionOverride,
-                              child: ColoredBox(
-                                color: t.bgSurface,
-                                child: _buildRailContent(selected)
-                                    .constrain(maxHeight: 224),
-                              ),
-                            ),
-                            const FolioDivider(),
-                          ],
-                          _buildStage(
-                            t,
-                            l,
-                            selected,
-                            effectiveSplit,
-                            wide: false,
-                            hunkCount: hunkCount,
-                            focusedHunk: safeHunk,
-                          ).exp,
-                        ],
-                        if (widget.stageFooterBanner case final banner?)
-                          BistreSpacing.steb(16, 8, 16, 4).pad(banner),
-                        if (widget.submittingBar case final bar?)
-                          BistreSpacing.steb(16, 6, 16, 6).pad(bar),
-                        const FolioDivider(),
-                        BistreSpacing.xy(16, 10).pad(widget.footer),
-                      ], max: true),
+                      child: narrowScrollable
+                          ? SingleChildScrollView(child: workbenchContent)
+                          : workbenchContent,
                     ),
                   ).constrain(maxWidth: maxW, maxHeight: maxH),
                 ),
@@ -418,11 +435,13 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
           if (widget.headerUtilities.isNotEmpty)
             KeyedSubtree(
               key: const ValueKey<String>('workbench_header_utilities'),
-              child: bistreWrap(
-                widget.headerUtilities,
-                spacing: 6,
-                runSpacing: 4,
-                center: true,
+              child: BistreSpacing.only(e: 4).pad(
+                bistreWrap(
+                  widget.headerUtilities,
+                  spacing: 6,
+                  runSpacing: 4,
+                  center: true,
+                ),
               ),
             ),
         ],
@@ -745,12 +764,15 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
                 spacing: 8,
                 max: true,
               )
-            : bistreWrap(
-                [meta, bistreRow(actions, spacing: 6)],
-                spacing: 8,
-                runSpacing: 4,
-                alignment: WrapAlignment.spaceBetween,
-                center: true,
+            : SizedBox(
+                width: double.infinity,
+                child: bistreWrap(
+                  [meta, bistreRow(actions, spacing: 6)],
+                  spacing: 8,
+                  runSpacing: 4,
+                  alignment: WrapAlignment.spaceBetween,
+                  center: true,
+                ),
               ),
       ),
     );

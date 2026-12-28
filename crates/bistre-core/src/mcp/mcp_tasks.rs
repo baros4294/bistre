@@ -9,17 +9,18 @@ use std::path::Path;
 use std::time::Duration;
 
 use bistre_protocol::BistreResult;
-use serde_json::{Value, json};
+use bistre_protocol::finish::{OptStr, OptU64};
+use serde::Deserialize;
+use serde_json::value::RawValue;
 
 use crate::mcp::mcp_support::{CancellationToken, mcp_err};
-use crate::mcp::sanitize::{McpToolCallOutput, parse_mcp_call_result};
+use crate::mcp::mcp_wire::{JsonRpcResponse, TaskIdParams, rpc_error_from_raw};
+use crate::mcp::sanitize::{McpToolCallOutput, parse_mcp_call_result_raw};
 use crate::mcp_era::complete_result;
 
 /// Best-effort budget for sending `tasks/cancel` when a run is cancelled.
 const CANCEL_RPC_TIMEOUT: Duration = Duration::from_millis(150);
 
-/// The extension every modern request declares in `clientCapabilities.extensions`.
-pub(crate) const TASKS_EXTENSION: &str = "io.modelcontextprotocol/tasks";
 /// Longest Bistre follows one task before cancelling it.
 pub(crate) const MAX_TASK_WAIT: Duration = Duration::from_mins(30);
 /// Poll interval when the server suggests none.
@@ -31,66 +32,87 @@ const MAX_POLL: Duration = Duration::from_secs(10);
 const MAX_TASK_ID_CHARS: usize = 256;
 
 /// How a `tools/call` was answered.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub(crate) enum CallAnswer<'a> {
     /// The tool's result.
-    Result(&'a Value),
+    Result(&'a RawValue),
     /// A task to poll, first after `poll`.
     Task { task_id: String, poll: Duration },
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct CallAnswerWire<'a> {
+    #[serde(rename = "resultType")]
+    result_type: OptStr<'a>,
+    #[serde(rename = "taskId")]
+    task_id: OptStr<'a>,
+    #[serde(rename = "pollIntervalMs")]
+    poll_interval_ms: OptU64,
+}
+
 /// Reads a `tools/call` response: the complete result, or a task handle.
-pub(crate) fn read_call_answer(resp: &Value) -> BistreResult<CallAnswer<'_>> {
-    let result = resp.get("result");
-    if result
-        .and_then(|r| r.get("resultType"))
-        .and_then(Value::as_str)
-        != Some("task")
-    {
+pub(crate) fn read_call_answer(resp: &JsonRpcResponse) -> BistreResult<CallAnswer<'_>> {
+    let Some(raw) = resp.result.as_deref() else {
+        return complete_result(resp).map(CallAnswer::Result);
+    };
+    let wire = crate::ok_opt(serde_json::from_str::<CallAnswerWire<'_>>(raw.get()));
+    if wire.as_ref().and_then(|w| w.result_type.as_deref()) != Some("task") {
         return complete_result(resp).map(CallAnswer::Result);
     }
-    let task = result.ok_or_else(|| mcp_err("mcp_no_result"))?;
+    let Some(task) = wire else {
+        return Err(mcp_err("mcp_no_result"));
+    };
     let task_id = task
-        .get("taskId")
-        .and_then(Value::as_str)
+        .task_id
+        .as_deref()
         .filter(|id| !id.is_empty() && id.chars().count() <= MAX_TASK_ID_CHARS)
         .ok_or_else(|| mcp_err("mcp_task_id_invalid"))?;
     Ok(CallAnswer::Task {
         task_id: task_id.to_owned(),
-        poll: poll_interval(task),
+        poll: poll_interval(task.poll_interval_ms.0),
     })
 }
 
-fn poll_interval(task: &Value) -> Duration {
-    task.get("pollIntervalMs")
-        .and_then(Value::as_u64)
-        .map_or(DEFAULT_POLL, |ms| {
-            Duration::from_millis(ms).clamp(MIN_POLL, MAX_POLL)
-        })
+fn poll_interval(ms: Option<u64>) -> Duration {
+    ms.map_or(DEFAULT_POLL, |ms| {
+        Duration::from_millis(ms).clamp(MIN_POLL, MAX_POLL)
+    })
 }
 
 /// One `tasks/get` answer.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 enum TaskState {
     /// Finished: what `tools/call` would have returned.
-    Done(Value),
+    Done(Box<RawValue>),
     /// Still working: ask again after this long.
     Wait(Duration),
 }
 
-fn read_task_state(resp: &Value) -> BistreResult<TaskState> {
-    let task = complete_result(resp)?;
-    match task.get("status").and_then(Value::as_str) {
-        Some("working") => Ok(TaskState::Wait(poll_interval(task))),
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct TaskGetWire<'a> {
+    status: OptStr<'a>,
+    #[serde(rename = "pollIntervalMs")]
+    poll_interval_ms: OptU64,
+    result: Option<Box<RawValue>>,
+    error: Option<Box<RawValue>>,
+}
+
+fn read_task_state(resp: &JsonRpcResponse) -> BistreResult<TaskState> {
+    let raw = complete_result(resp)?;
+    let task = serde_json::from_str::<TaskGetWire<'_>>(raw.get())
+        .map_err(|_| mcp_err("mcp_task_status_unknown"))?;
+    match task.status.as_deref() {
+        Some("working") => Ok(TaskState::Wait(poll_interval(task.poll_interval_ms.0))),
         Some("completed") => task
-            .get("result")
-            .filter(|r| r.is_object())
-            .cloned()
+            .result
+            .filter(|r| r.get().trim_start().starts_with('{'))
             .map(TaskState::Done)
             .ok_or_else(|| mcp_err("mcp_task_no_result")),
         Some("failed") => {
-            if let Some(error) = task.get("error") {
-                crate::mcp::json_rpc_result(json!({ "error": error }))?;
+            if let Some(error) = task.error.as_deref() {
+                return Err(rpc_error_from_raw(error));
             }
             Err(mcp_err("mcp_task_failed"))
         }
@@ -106,26 +128,28 @@ pub(crate) trait TaskRpc {
     fn call(
         &mut self,
         method: &'static str,
-        params: Value,
+        params: TaskIdParams<'_>,
         cancel: &CancellationToken,
-    ) -> impl Future<Output = BistreResult<Value>> + Send;
+    ) -> impl Future<Output = BistreResult<JsonRpcResponse>> + Send;
 }
 
 /// Resolves a `tools/call` response (either an immediate result or an async task) into a parsed
 /// [`McpToolCallOutput`].
 pub(super) async fn resolve_call_output(
-    resp: &Value,
+    resp: &JsonRpcResponse,
     rpc: &mut (impl TaskRpc + Send),
     data_dir: Option<&Path>,
     cancel: &CancellationToken,
 ) -> BistreResult<McpToolCallOutput> {
-    let result = match read_call_answer(resp)? {
-        CallAnswer::Result(result) => result.clone(),
+    let owned;
+    let raw = match read_call_answer(resp)? {
+        CallAnswer::Result(result) => result,
         CallAnswer::Task { task_id, poll } => {
-            await_task(rpc, &task_id, poll, MAX_TASK_WAIT, cancel).await?
+            owned = await_task(rpc, &task_id, poll, MAX_TASK_WAIT, cancel).await?;
+            owned.as_ref()
         }
     };
-    Ok(parse_mcp_call_result(&result, data_dir))
+    parse_mcp_call_result_raw(raw, data_dir)
 }
 
 /// Follows `task_id` until it ends and returns its result. It polls at the server's interval
@@ -137,7 +161,7 @@ pub(crate) async fn await_task(
     first_poll: Duration,
     max_wait: Duration,
     cancel: &CancellationToken,
-) -> BistreResult<Value> {
+) -> BistreResult<Box<RawValue>> {
     let deadline = tokio::time::Instant::now() + max_wait;
     let mut wait = first_poll;
     loop {
@@ -153,7 +177,7 @@ pub(crate) async fn await_task(
             }
             res = async {
                 tokio::time::sleep(wait).await;
-                rpc.call("tasks/get", json!({ "taskId": task_id }), cancel).await
+                rpc.call("tasks/get", TaskIdParams { task_id }, cancel).await
             } => res?,
         };
         match read_task_state(&resp) {
@@ -171,7 +195,7 @@ pub(crate) async fn await_task(
 
 async fn cancel_best_effort(rpc: &mut (impl TaskRpc + Send), task_id: &str) {
     let uncanceled = CancellationToken::new();
-    let req = rpc.call("tasks/cancel", json!({ "taskId": task_id }), &uncanceled);
+    let req = rpc.call("tasks/cancel", TaskIdParams { task_id }, &uncanceled);
     match tokio::time::timeout(CANCEL_RPC_TIMEOUT, req).await {
         Ok(Ok(_)) => {}
         Ok(Err(err)) => {
@@ -186,6 +210,7 @@ async fn cancel_best_effort(rpc: &mut (impl TaskRpc + Send), task_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{Value, json};
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -199,17 +224,19 @@ mod tests {
         fn call(
             &mut self,
             method: &'static str,
-            _params: Value,
+            _params: TaskIdParams<'_>,
             _cancel: &CancellationToken,
-        ) -> impl Future<Output = BistreResult<Value>> + Send {
+        ) -> impl Future<Output = BistreResult<JsonRpcResponse>> + Send {
             self.methods.push(method);
             let answer = if method == "tasks/cancel" {
-                Ok(json!({ "result": { "resultType": "complete" } }))
+                JsonRpcResponse::from_json_str(r#"{ "result": { "resultType": "complete" } }"#)
             } else {
                 self.states
                     .pop_front()
-                    .map(|state| json!({ "result": state }))
                     .ok_or_else(|| mcp_err("script_done"))
+                    .and_then(|state| {
+                        JsonRpcResponse::from_json_str(&json!({ "result": state }).to_string())
+                    })
             };
             std::future::ready(answer)
         }
@@ -228,17 +255,18 @@ mod tests {
 
     #[test]
     fn a_task_handle_is_told_apart_from_a_result() -> TestResult {
-        let plain = json!({ "result": { "content": [] } });
+        let plain = JsonRpcResponse::from_json_str(r#"{ "result": { "content": [] } }"#)?;
         assert!(matches!(read_call_answer(&plain)?, CallAnswer::Result(_)));
-        let task = json!({ "result": { "resultType": "task", "taskId": "t1", "status": "working", "pollIntervalMs": 60000 } });
-        assert_eq!(
+        let task = JsonRpcResponse::from_json_str(
+            r#"{ "result": { "resultType": "task", "taskId": "t1", "status": "working", "pollIntervalMs": 60000 } }"#,
+        )?;
+        assert!(matches!(
             read_call_answer(&task)?,
-            CallAnswer::Task {
-                task_id: "t1".to_owned(),
-                poll: MAX_POLL
-            }
-        );
-        let no_id = json!({ "result": { "resultType": "task", "status": "working" } });
+            CallAnswer::Task { ref task_id, poll } if task_id == "t1" && poll == MAX_POLL
+        ));
+        let no_id = JsonRpcResponse::from_json_str(
+            r#"{ "result": { "resultType": "task", "status": "working" } }"#,
+        )?;
         assert_eq!(
             read_call_answer(&no_id)
                 .err()
@@ -260,7 +288,8 @@ mod tests {
         }
         let mut rpc = script(&[state("working"), state("working"), done]);
         let cancel = CancellationToken::new();
-        let result = await_task(&mut rpc, "t1", MIN_POLL, MAX_TASK_WAIT, &cancel).await?;
+        let raw = await_task(&mut rpc, "t1", MIN_POLL, MAX_TASK_WAIT, &cancel).await?;
+        let result: Value = serde_json::from_str(raw.get())?;
         assert_eq!(
             result.pointer("/content/0/text").and_then(Value::as_str),
             Some("built")

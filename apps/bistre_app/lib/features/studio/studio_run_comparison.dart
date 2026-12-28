@@ -459,46 +459,41 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
               )
             : copyBtn;
         return BistreSpacing.symV(4).pad(
-          bistreRow(
-            [
-              bistreWrap(
-                [
-                  InkText.caption(
-                    l10n.t(L10nKey.studioCompareDelta),
-                    color: theme.inkMuted,
-                    fontWeight: FontWeight.w600,
-                    singleLine: true,
-                  ),
+          bistreRow([
+            bistreWrap(
+              [
+                InkText.caption(
+                  l10n.t(L10nKey.studioCompareDelta),
+                  color: theme.inkMuted,
+                  fontWeight: FontWeight.w600,
+                  singleLine: true,
+                ),
+                StudioLtrMetricText(
+                  formatStudioDeltaMs(deltaMs),
+                  color: deltaColor(deltaMs),
+                  fontWeight: FontWeight.w600,
+                ),
+                StudioLtrMetricText(
+                  formatStudioDeltaUsd(l10n, deltaMicros),
+                  color: deltaColor(deltaMicros),
+                  fontWeight: FontWeight.w600,
+                ),
+                if (deltaSteps != 0)
                   StudioLtrMetricText(
-                    formatStudioDeltaMs(deltaMs),
-                    color: deltaColor(deltaMs),
-                    fontWeight: FontWeight.w600,
+                    '${deltaSteps > 0 ? '+' : ''}$deltaSteps',
+                    color: deltaColor(deltaSteps),
                   ),
-                  StudioLtrMetricText(
-                    formatStudioDeltaUsd(l10n, deltaMicros),
-                    color: deltaColor(deltaMicros),
-                    fontWeight: FontWeight.w600,
-                  ),
-                  if (deltaSteps != 0)
-                    StudioLtrMetricText(
-                      '${deltaSteps > 0 ? '+' : ''}$deltaSteps',
-                      color: deltaColor(deltaSteps),
-                    ),
-                ],
-                spacing: 8,
-                runSpacing: 2,
-                center: true,
-              ).exp,
-              RestAccessibleActions(
-                visible: showActions || _copiedTelemetry,
-                collapseWhenHidden: false,
-                reduceMotionOverride: widget.reduceMotionOverride,
-                child: wrappedCopy,
-              ),
-            ],
-            spacing: 6,
-            max: true,
-          ),
+              ],
+              spacing: 8,
+              runSpacing: 2,
+              center: true,
+            ).exp,
+            RestAccessibleActions(
+              visible: showActions || _copiedTelemetry,
+              reduceMotionOverride: widget.reduceMotionOverride,
+              child: BistreSpacing.only(s: 6).pad(wrappedCopy),
+            ),
+          ], max: true).constrain(minHeight: 28),
         );
       },
     );

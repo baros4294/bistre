@@ -5,6 +5,7 @@ import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -365,9 +366,8 @@ class _WelcomeStarterRow extends StatelessWidget {
                             singleLine: true,
                           ),
                         ),
-                      SizedBox(
-                        width: 18,
-                        height: 18,
+                      SizedBox.square(
+                        dimension: 18.0 * iconScaleOf(context),
                         child: Center(
                           child: icon.glyph(
                             15,

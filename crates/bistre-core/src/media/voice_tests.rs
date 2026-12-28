@@ -1,6 +1,7 @@
 //! Unit tests for TTS synthesis/pricing, Live Voice targets/WS framing, resampling, and billing.
 
 use bistre_protocol::EngineEvent;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::media::live_voice::{LiveStreamState, STREAM_CHUNK_PCM_BYTES};
@@ -607,5 +608,87 @@ fn openai_tts_typed_body_serializes_milli_speed_and_openrouter_privacy() -> Test
     );
     let spoofed_json: Value = serde_json::from_str(&serde_json::to_string(&spoofed)?)?;
     assert!(spoofed_json.get("provider").is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn gemini_tts_typed_request_and_camel_or_snake_response_roundtrip() -> TestResult {
+    use crate::test_support::{MockServer, Scripted, keys, provider};
+    let pcm = [1_u8, 2, 3, 4, 5, 6, 7, 8];
+    let b64 = base64::engine::general_purpose::STANDARD.encode(pcm);
+    let camel_resp = json!({
+        "candidates": [{
+            "content": {
+                "parts": [{
+                    "inlineData": { "mimeType": "audio/L16;rate=16000", "data": b64 }
+                }]
+            }
+        }]
+    });
+    let snake_resp = json!({
+        "candidates": [{
+            "content": {
+                "parts": [{
+                    "inline_data": { "mime_type": "audio/L16;rate=24000", "data": b64 }
+                }]
+            }
+        }]
+    });
+    let srv = MockServer::start(vec![
+        Scripted::json(200, &camel_resp),
+        Scripted::json(200, &snake_resp),
+    ])
+    .await?;
+    let http = crate::providers::build_http_client()?;
+    let prof = provider(ProviderDialect::GoogleGemini, srv.base());
+    let opts = SpeechOptions {
+        voice: Some("Aoede"),
+        ..SpeechOptions::default()
+    };
+
+    let wav1 = synthesize_speech_with_privacy(
+        &http,
+        &prof,
+        &keys(&["gem-key"]),
+        "models/test-tts",
+        "Hello Gemini",
+        &opts,
+    )
+    .await?;
+    assert_eq!(
+        parse_wav_info(&wav1).map(|i| i.sample_rate_hz),
+        Some(16_000)
+    );
+
+    let wav2 = synthesize_speech_with_privacy(
+        &http,
+        &prof,
+        &keys(&["gem-key"]),
+        "test-tts",
+        "Hello snake",
+        &opts,
+    )
+    .await?;
+    assert_eq!(
+        parse_wav_info(&wav2).map(|i| i.sample_rate_hz),
+        Some(24_000)
+    );
+
+    let reqs = srv.finish().await;
+    let first_body = reqs.first().ok_or("no request")?.body_json()?;
+    assert_eq!(
+        first_body,
+        json!({
+            "contents": [{ "role": "user", "parts": [{ "text": "Hello Gemini" }] }],
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": { "voiceName": "Aoede" }
+                    }
+                }
+            }
+        })
+    );
     Ok(())
 }
