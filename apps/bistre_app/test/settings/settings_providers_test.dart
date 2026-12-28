@@ -12,6 +12,8 @@ import 'package:bistre_app/features/settings/providers/providers_settings_rows.d
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
 import 'package:bistre_app/features/settings/shared/settings_rows.dart'
     show SettingsSubpageHeader;
+import 'package:bistre_app/features/settings/shell/settings_nav_rail.dart';
+import 'package:bistre_app/features/settings/shell/settings_workspace.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -808,6 +810,57 @@ void main() {
         ),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'clicking Test on a provider keeps all Settings sidebar items intact before, during, and after',
+    (t) async {
+      final probe = Completer<List<EngineProviderModel>>();
+      var failNext = false;
+      final gw = wireShareCodeGateway()
+        ..on<List<EngineProviderModel>>('fetchProviderModels', (_) {
+          if (failNext) throw StateError('diag.provider.auth_failed');
+          return probe.future;
+        });
+      await withShell(t, gw: gw, (s) async {
+        final nav = find.byType(SearchableSettingsNav);
+        void expectAllNavTabs() {
+          for (final (_, key, _) in kSettingsTabs) {
+            expect(
+              find.descendant(of: nav, matching: find.text(s.t(key))),
+              findsOneWidget,
+            );
+          }
+        }
+
+        s.controller.openSettings(SettingsTab.providers);
+        await t.pumpAndSettle();
+        await _tap(t, find.text('OpenAI').first);
+        expectAllNavTabs();
+
+        final testBtn = find.widgetWithText(
+          EngravedButton,
+          s.t(L10nKey.settingsProviderTestAction),
+        );
+        await t.tap(testBtn);
+        await t.pump(const Duration(milliseconds: 50));
+        expectAllNavTabs();
+
+        probe.complete(const [
+          EngineProviderModel(
+            id: kTestChatModel,
+            displayName: kTestChatModelName,
+          ),
+        ]);
+        await t.pumpAndSettle();
+        expectAllNavTabs();
+
+        failNext = true;
+        await t.tap(testBtn);
+        await t.pumpAndSettle();
+        expectAllNavTabs();
+      });
     },
   );
 }

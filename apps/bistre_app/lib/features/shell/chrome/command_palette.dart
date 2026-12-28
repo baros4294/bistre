@@ -12,6 +12,7 @@ import '../../../design/primitives/ink_text_style.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
+import '../../assistants/assistant_icon_catalog.dart';
 import '../controller/folio_controller.dart';
 import 'palette_modal_frame.dart';
 import 'shortcuts_overlay_parts.dart';
@@ -219,7 +220,7 @@ class _CommandPaletteState extends State<CommandPalette>
       for (final assistant in ctrl.assistants)
         (
           section: assistantsSection,
-          icon: BistreUiIcon.assistant,
+          icon: resolveAssistantIcon(assistant.iconSlug),
           label: assistant.name,
           shortcut: assistant.roleSubtitle,
           isKeyCombo: false,

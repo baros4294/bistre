@@ -106,6 +106,21 @@ abstract final class BistreContrast {
     return isDark ? pair.$2 : pair.$1;
   }
 
+  /// Distinct WCAG-checked, zero-red light/dark ARGB colors keyed by storage footprint category.
+  /// Spaced across blue, teal, amber, and violet hues so adjacent segments stay clearly legible.
+  static const Map<String, (int, int)> storageSegmentPalette =
+      <String, (int, int)>{
+        'database': (0xFF1D4ED8, 0xFF60A5FA),
+        'attachments': (0xFF0B5F58, 0xFF2DD4BF),
+        'cache': (0xFF8A5A00, 0xFFF59E0B),
+        'other': (0xFF6D28D9, 0xFFB084FC),
+      };
+
+  static int storageSegmentArgb(String kind, {required bool isDark}) {
+    final pair = storageSegmentPalette[kind] ?? (0xFF475569, 0xFFA8B3C2);
+    return isDark ? pair.$2 : pair.$1;
+  }
+
   /// Linear RGB blend of opaque [a] toward [b] by [t] in `0.0..1.0`.
   static int lerpArgb(int a, int b, double t) {
     final ct = t.clamp(0.0, 1.0);
