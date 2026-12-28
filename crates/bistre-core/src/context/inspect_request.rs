@@ -191,7 +191,7 @@ fn build_inspected_request(
     })
 }
 
-fn redacted_headers(headers: &http::header::HeaderMap) -> Vec<(String, String)> {
+fn redacted_headers(headers: &crate::http_types::HeaderMap) -> Vec<(String, String)> {
     const SECRET: [&str; 4] = ["authorization", "x-api-key", "x-goog-api-key", "api-key"];
     headers
         .iter()

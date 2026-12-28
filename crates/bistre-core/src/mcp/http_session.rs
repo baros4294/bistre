@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::BistreResult;
-use http::StatusCode;
-use http::header::HeaderMap;
 use serde_json::{Value, json};
+
+use crate::http_types::{HeaderMap, StatusCode};
 
 use super::client::{
     MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT, MCP_PROTOCOL_2025, MCP_PROTOCOL_2026,

@@ -16,8 +16,9 @@ use std::collections::HashMap;
 use std::hash::BuildHasher;
 
 use bistre_protocol::{DiagnosticKey, ProviderDialect};
-use http::header::{HeaderMap, HeaderValue};
 use serde_json::Value;
+
+use crate::http_types::{HeaderMap, HeaderValue};
 
 #[cfg(test)]
 pub(crate) use crate::provider_backoff::parse_imf_fixdate;

@@ -8,7 +8,6 @@ use std::time::{Duration, Instant, SystemTime};
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderModelInfo, ProviderProfile,
 };
-use http::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 
 use super::wire_prep::LazyFallbackBuilder;
 use crate::credentials::{KeyRing, is_key_failover_status};
@@ -18,6 +17,7 @@ use crate::error_policy::{
     try_apply_wire_heal_step, try_heal_header_error,
 };
 use crate::http_clients::{HttpClient, HttpRequestBuilder, HttpResponse};
+use crate::http_types::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue, Method};
 use crate::privacy_policy::{AuthMode, WireRequest};
 use crate::tool_spill::{err_invalid, err_provider};
 use crate::wire_parse::parse_models_payload_str;
@@ -144,7 +144,7 @@ pub(crate) fn build_attempt_request(
     if let (AuthMode::Query, Some(key)) = (wire.auth, key) {
         url.query_pairs_mut().append_pair("key", key);
     }
-    let mut req = client.request(wire.method.clone(), url);
+    let mut req = client.request(wire.method, url);
     if let Some(body) = &wire.body {
         let payload = body.to_json_vec().map_err(|_| err_invalid("json_encode"))?;
         if !headers.contains_key(CONTENT_TYPE) {
@@ -353,7 +353,7 @@ pub(crate) async fn fetch_models_with_auth(
     let url = format!("{base}{}", models_path(provider, keys));
     let wire = WireRequest {
         dialect: provider.dialect,
-        method: http::Method::GET,
+        method: Method::GET,
         url,
         headers,
         body: None,

@@ -239,7 +239,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
 
   /// Cached width measurement for the per-tool permission section (`TextPainter` memoization).
   Object? _permMeasureKey;
-  double _cachedSegWidth = 0, _cachedWidestLabel = 0;
+  double _cachedSegWidth = 0, _cachedWidestLabel = 0, _cachedDropWidth = 88;
 
   /// Each tool id core checks, with its name in words.
   static const List<(String, L10nKey)> _kPermissionTools = <(String, L10nKey)>[
@@ -384,14 +384,18 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         label: label,
         forceStacked: compact ? null : false,
         trailing: compact
-            ? BistreDropdown<String>(
-                key: ValueKey('tool_perm_dropdown_$tool'),
-                semanticsLabel: label,
-                searchable: true,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                selected: perm,
-                onSelected: onSelected,
-                options: settingsDropdownOptions(_l, _kPermPairs),
+            ? SizedBox(
+                width: _cachedDropWidth,
+                child: BistreDropdown<String>(
+                  key: ValueKey('tool_perm_dropdown_$tool'),
+                  semanticsLabel: label,
+                  expand: true,
+                  searchable: true,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  selected: perm,
+                  onSelected: onSelected,
+                  options: settingsDropdownOptions(_l, _kPermPairs),
+                ),
               )
             : BistreSegmentedControl<String>(
                 semanticsLabel: label,
@@ -604,11 +608,14 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
             textScaler: scaler,
           );
           final tp = _t.typography, ink = _t.inkPrimary;
-          _cachedSegWidth = _kPermPairs.fold(
-            72.0,
-            (a, p) =>
-                a + mw(p.$2, BistreTypography.captionMeta(ink, config: tp)),
-          );
+          final capStyle = BistreTypography.captionMeta(ink, config: tp);
+          var widestOpt = 0.0;
+          _cachedSegWidth = _kPermPairs.fold(72.0, (a, p) {
+            final w = mw(p.$2, capStyle);
+            if (w > widestOpt) widestOpt = w;
+            return a + w;
+          });
+          _cachedDropWidth = (widestOpt + 42.0).ceilToDouble();
           final ls = BistreTypography.bodyCompact(ink, config: tp);
           _cachedWidestLabel = _kPermissionTools
               .map((p) => mw(p.$2, ls))

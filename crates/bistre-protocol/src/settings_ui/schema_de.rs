@@ -1,11 +1,55 @@
-//! Direct `Deserialize` implementations for settings schema types without `serde::private::de::content`.
+//! Direct `Serialize` and `Deserialize` implementations for settings schema types without
+//! `serde::private::de::content` or `FlatMapSerializer`.
 
 use std::fmt;
 
 use serde::de::{self, Deserializer, MapAccess, Visitor};
+use serde::ser::{Serialize, SerializeMap, Serializer};
 use serde_json::Value;
 
 use super::schema::{SettingValue, UiPrefsRecord};
+
+impl Serialize for UiPrefsRecord {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(23 + self.extra.len()))?;
+        map.serialize_entry("chatDensity", &self.chat_density)?;
+        map.serialize_entry("messageNavVisibility", &self.message_nav_visibility)?;
+        map.serialize_entry("showUserAvatar", &self.show_user_avatar)?;
+        map.serialize_entry("renderUserMarkdown", &self.render_user_markdown)?;
+        map.serialize_entry("renderMathFormulas", &self.render_math_formulas)?;
+        map.serialize_entry("autoCollapseCodeBlocks", &self.auto_collapse_code_blocks)?;
+        map.serialize_entry("autoCollapseThinking", &self.auto_collapse_thinking)?;
+        map.serialize_entry("collapseLongMessages", &self.collapse_long_messages)?;
+        map.serialize_entry(
+            "confirmBeforeDeletingChat",
+            &self.confirm_before_deleting_chat,
+        )?;
+        map.serialize_entry(
+            "confirmBeforeRegenerating",
+            &self.confirm_before_regenerating,
+        )?;
+        map.serialize_entry("codeSyntaxThemeLight", &self.code_syntax_theme_light)?;
+        map.serialize_entry("codeSyntaxThemeDark", &self.code_syntax_theme_dark)?;
+        map.serialize_entry("desktopNotifyOnComplete", &self.desktop_notify_on_complete)?;
+        map.serialize_entry("desktopNotifyOnApproval", &self.desktop_notify_on_approval)?;
+        map.serialize_entry("desktopNotifyOnFailure", &self.desktop_notify_on_failure)?;
+        map.serialize_entry("desktopNotifySound", &self.desktop_notify_sound)?;
+        map.serialize_entry("runOnStartup", &self.run_on_startup)?;
+        map.serialize_entry("systemTrayEnabled", &self.system_tray_enabled)?;
+        map.serialize_entry("computerUseEnabled", &self.computer_use_enabled)?;
+        map.serialize_entry("newChatOnLaunch", &self.new_chat_on_launch)?;
+        map.serialize_entry(
+            "newChatOnAssistantSwitch",
+            &self.new_chat_on_assistant_switch,
+        )?;
+        map.serialize_entry("newChatAfterDelete", &self.new_chat_after_delete)?;
+        map.serialize_entry("followWhileStreaming", &self.follow_while_streaming)?;
+        for (key, value) in &self.extra {
+            map.serialize_entry(key, value)?;
+        }
+        map.end()
+    }
+}
 
 impl<'de> de::Deserialize<'de> for SettingValue {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {

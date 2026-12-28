@@ -4,8 +4,9 @@
 use std::collections::{HashMap, HashSet};
 
 use bistre_protocol::{NodeRecord, NodeRole, ProviderDialect, UsageMetrics};
-use http::header::{HeaderMap, HeaderValue};
 use serde_json::{Value, json};
+
+use crate::http_types::{HeaderMap, HeaderValue, Method};
 
 use crate::error_policy::{Http400Heal, try_apply_wire_heal};
 use crate::finish::FinishKind;
@@ -373,7 +374,7 @@ fn http_400_heals_clamp_budget_rewrite_gemini_level_strip_beta_and_drop_empty_bl
     );
     let mut wire = WireRequest {
         dialect: ProviderDialect::Anthropic,
-        method: http::Method::POST,
+        method: Method::POST,
         url: "https://api.anthropic.com/v1/messages".to_owned(),
         headers,
         body: Some(crate::privacy_policy::WireBody::JsonValue(
