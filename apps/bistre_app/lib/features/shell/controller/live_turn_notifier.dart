@@ -141,8 +141,14 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
       ? scrollThrottleInterval
       : minInterval;
 
+  /// When true, unpaced streamed chunks coalesce per vsync frame via
+  /// `SchedulerBinding.instance.scheduleFrameCallback` instead of flushing
+  /// synchronously on every intra-frame chunk.
+  bool coalescePerVsync = false;
+
   /// Whether text reveals at a reading pace (DESIGN §6); asked on every delta so a settings
-  /// change applies at once. Unpaced turns publish each batch as it arrives.
+  /// change applies at once. Unpaced turns publish each batch as it arrives (or per vsync
+  /// when [coalescePerVsync] is enabled).
   bool Function() shouldPace = _never;
 
   /// Reading pace while little text is waiting.
@@ -302,14 +308,15 @@ class LiveTurnNotifier extends ValueNotifier<LiveTurn?> {
           .disableAnimations;
 
   void _schedule() {
-    if (!_pacingActive && _effectiveMinInterval == Duration.zero) {
-      // Unpaced mode (Reduce motion / instant): Rust FFI already coalesces deltas per 16 ms
-      // frame, so publish immediately when no reading pace or throttle is active.
+    if (!coalescePerVsync &&
+        !shouldPace() &&
+        _effectiveMinInterval == Duration.zero) {
+      // Unpaced synchronous mode (pure unit tests without SchedulerBinding).
       flush();
       return;
     }
-    // Paced, scroll-throttled, and low-memory modes lock strictly to Flutter's VSync frame
-    // callback (zero raw `Timer` beat-frequency drift against display refresh).
+    // Paced, vsync-coalesced, reduce-motion, scroll-throttled, and low-memory modes
+    // lock strictly to Flutter's VSync frame callback (zero intra-frame redundant rebuilds).
     _frameCallbackId ??= SchedulerBinding.instance.scheduleFrameCallback(
       _onVsyncFrame,
     );

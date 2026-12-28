@@ -53,7 +53,7 @@ class _VoiceAcousticWaveformState extends State<VoiceAcousticWaveform>
   );
   late final AnimationController _energyController = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 220),
+    duration: BistreMotion.sidebar,
   );
   late Listenable _repaintListenable;
 

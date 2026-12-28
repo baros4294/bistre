@@ -305,6 +305,8 @@ void main() {
         size: const Size(420, 480),
         settle: true,
       );
+      // Indeterminate FolioProgressBar suppresses paint for 1.0 s per UI_DESIGN §6.
+      await t.pump(const Duration(seconds: 1));
       expect(
         find.descendant(
           of: find.byType(FolioProgressBar),

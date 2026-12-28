@@ -1,4 +1,3 @@
-import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
@@ -9,10 +8,9 @@ export 'bistre_interactive.dart' show PressableArea;
 /// 300 px row by 12 px, which reads as a jump rather than a press.
 const double kRowPressScale = 0.985;
 
-/// Spring press and hover feedback for every clickable control (`docs/DESIGN.md` §6).
-/// `kissClickable`): pressing scales to 0.96, hovering scales to 1.012 and lifts 0.75 px.
-/// Pointer events pass through untouched, so the action still fires on the event; the motion
-/// only describes it. Reduced motion (system or in-app setting) makes it instant.
+/// Utilitarian press and hover feedback (`docs/UI_DESIGN.md` §6):
+/// pressing snaps immediately (`0 ms`, zero bounce/overshoot), while hovering eases
+/// deterministically over `BistreMotion.hover` (`80 ms`). Reduced motion disables transforms.
 class PressFeedback extends StatefulWidget {
   const PressFeedback({
     super.key,
@@ -33,34 +31,26 @@ class PressFeedback extends StatefulWidget {
 final Matrix4 _kIdentityMatrix = Matrix4.identity();
 
 class _PressFeedbackState extends State<PressFeedback>
-    with TickerProviderStateMixin {
-  AnimationController? _scale, _lift;
+    with SingleTickerProviderStateMixin {
+  AnimationController? _hoverCtrl;
   bool _hovered = false, _pressed = false;
 
   void _tick() {
     if (mounted) setState(() {});
   }
 
-  void _spring(AnimationController c, SpringDescription d, double target) =>
-      c.animateWith(
-        SpringSimulation(
-          d,
-          c.value,
-          target,
-          c.velocity,
-          tolerance: BistreMotion.springTolerance,
-        ),
-      );
-
-  void _reset() {
-    _scale?.value = 1;
-    _lift?.value = 0;
+  void _resetHover() {
+    _hoverCtrl
+      ?..stop()
+      ..value = 0.0;
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_scale != null && BistreMotion.shouldReduceMotion(context)) _reset();
+    if (_hoverCtrl != null && BistreMotion.shouldReduceMotion(context)) {
+      _resetHover();
+    }
   }
 
   @override
@@ -68,46 +58,79 @@ class _PressFeedbackState extends State<PressFeedback>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.enabled && !widget.enabled) {
       _hovered = _pressed = false;
-      if (_scale != null) _sync();
+      if (_hoverCtrl != null) _sync(isPressChange: true);
     }
   }
 
   @override
   void dispose() {
-    _scale?.dispose();
-    _lift?.dispose();
+    _hoverCtrl?.dispose();
     super.dispose();
   }
 
-  void _sync() {
-    final enabled = widget.enabled;
-    final scale = !enabled
-        ? 1.0
-        : _pressed
-        ? widget.pressScale
-        : (_hovered ? widget.hoverScale : 1.0);
-    final lift = enabled && _hovered && !_pressed ? -0.75 : 0.0;
+  void _sync({required bool isPressChange}) {
     if (BistreMotion.shouldReduceMotion(context)) {
-      _reset();
+      _resetHover();
+      if (mounted) setState(() {});
       return;
     }
-    if (_scale == null && scale == 1.0 && lift == 0.0) return;
-    _scale ??= AnimationController.unbounded(vsync: this, value: 1)
-      ..addListener(_tick);
-    _lift ??= AnimationController.unbounded(vsync: this)..addListener(_tick);
-    _spring(_scale!, BistreMotion.pressScaleSpring, scale);
-    _spring(_lift!, BistreMotion.hoverLiftSpring, lift);
+    if (!widget.enabled) {
+      _resetHover();
+      if (mounted) setState(() {});
+      return;
+    }
+    if (isPressChange) {
+      // Press/active feedback is instant (`0 ms`, zero bounce/overshoot).
+      if (_pressed) {
+        _resetHover();
+      } else if (_hovered) {
+        (_hoverCtrl ??= AnimationController(
+            vsync: this,
+            duration: BistreMotion.hover,
+          )..addListener(_tick))
+          ..stop()
+          ..value = 1.0;
+      } else {
+        _resetHover();
+      }
+      if (mounted) setState(() {});
+      return;
+    }
+    if (_pressed) return;
+    if (_hoverCtrl == null && !_hovered) return;
+    final ctrl = _hoverCtrl ??= AnimationController(
+      vsync: this,
+      duration: BistreMotion.hover,
+    )..addListener(_tick);
+    ctrl.duration = BistreMotion.hover;
+    if (_hovered) {
+      ctrl.forward().ignore();
+    } else {
+      ctrl.reverse().ignore();
+    }
   }
 
   void _set(bool hover, bool v) {
     if (hover ? _hovered == v : _pressed == v) return;
     hover ? _hovered = v : _pressed = v;
-    _sync();
+    _sync(isPressChange: !hover);
   }
 
   @override
   Widget build(BuildContext context) {
-    final s = _scale?.value ?? 1.0, y = _lift?.value ?? 0.0;
+    final reduced = BistreMotion.shouldReduceMotion(context);
+    final double s, y;
+    if (reduced || !widget.enabled) {
+      s = 1.0;
+      y = 0.0;
+    } else if (_pressed) {
+      s = widget.pressScale;
+      y = 0.0;
+    } else {
+      final t = BistreMotion.easeOut.transform(_hoverCtrl?.value ?? 0.0);
+      s = 1.0 + (widget.hoverScale - 1.0) * t;
+      y = -0.75 * t;
+    }
     return MouseRegion(
       opaque: false,
       onEnter: (_) => _set(true, true),

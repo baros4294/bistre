@@ -199,12 +199,12 @@ class _FolioBannerMotionState extends State<FolioBannerMotion>
   late final AnimationController _controller = AnimationController(
     vsync: this,
     duration: widget.duration ?? BistreMotion.arriving,
-    reverseDuration: BistreMotion.micro,
+    reverseDuration: BistreMotion.close,
   );
   late final CurvedAnimation _progress = CurvedAnimation(
     parent: _controller,
     curve: BistreMotion.easeOut,
-    reverseCurve: Curves.easeIn,
+    reverseCurve: BistreMotion.easeIn,
   );
   late final Animation<Offset> _slide = Tween<Offset>(
     begin: widget.beginOffset,

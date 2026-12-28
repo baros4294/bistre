@@ -84,11 +84,11 @@ class _AudioWaveformScrubberState extends State<AudioWaveformScrubber>
   final FocusNode _focusNode = FocusNode(debugLabel: 'audio_waveform_scrubber');
   late final AnimationController _progressCtrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 96),
+    duration: BistreMotion.hover,
   );
   late final AnimationController _emphasisCtrl = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 140),
+    duration: BistreMotion.open,
   );
 
   bool _hovered = false, _dragging = false, _focused = false;
