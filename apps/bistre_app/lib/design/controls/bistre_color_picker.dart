@@ -13,10 +13,11 @@ import 'bistre_color_picker_painters.dart';
 import 'bistre_focus_ring.dart';
 import 'press_feedback.dart';
 
-/// Borderless archival-editorial WCAG contrast readout (`tabular-nums`, LTR-pinned).
+/// Borderless archival-editorial WCAG + APCA Lc contrast readout (`tabular-nums`, LTR-pinned).
 Widget buildColorContrastLedger(
   BistreThemeData theme,
   double ratio, {
+  double? apcaLc,
   bool compact = false,
 }) {
   final (String grade, Color tone) = ratio >= 7.0
@@ -43,6 +44,13 @@ Widget buildColorContrastLedger(
         tabularFigures: true,
         singleLine: true,
       ),
+      if (apcaLc != null)
+        InkText.caption(
+          'Lc ${apcaLc.abs().round()}',
+          color: theme.inkMuted,
+          tabularFigures: true,
+          singleLine: true,
+        ),
     ], spacing: compact ? 4 : 5),
   );
 }
@@ -415,6 +423,9 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     final ratio = against == null
         ? null
         : BistreAccentOption.contrastRatio(currentColor, against);
+    final apcaLc = against == null
+        ? null
+        : BistreAccentOption.apcaAbsLc(currentColor, against);
     final padHeight = widget.compact ? 120.0 : 136.0;
 
     final content = bistreColumn([
@@ -616,7 +627,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                 label: l10n.t(L10nKey.settingsAppearanceContrastRatio, {
                   'ratio': ratio.toStringAsFixed(1),
                 }),
-                child: buildColorContrastLedger(theme, ratio),
+                child: buildColorContrastLedger(theme, ratio, apcaLc: apcaLc),
               ),
             ),
         ],

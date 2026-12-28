@@ -6839,36 +6839,57 @@
       "placeholders": {}
     },
     "settings.appearance.accent_brass": {
-      "message": "Amber",
-      "context": "Warm amber accent preset",
+      "message": "Burnished Brass",
+      "context": "Warm burnished brass archival accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_cobalt": {
-      "message": "Cobalt",
-      "context": "Deep cobalt blue accent preset",
+      "message": "Iron Gall Indigo",
+      "context": "Archival iron gall indigo accent preset",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.appearance.accent_ochre": {
+      "message": "Warm Ochre",
+      "context": "Warm mineral ochre accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_pine": {
-      "message": "Forest",
-      "context": "Deep forest green accent preset",
+      "message": "Verdigris Sage",
+      "context": "Muted verdigris sage archival accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_plum": {
-      "message": "Plum",
-      "context": "Warm plum accent preset",
+      "message": "Mulberry Ink",
+      "context": "Muted mulberry ink accent preset",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.appearance.accent_slate": {
+      "message": "Slate Ink",
+      "context": "Calm mineral slate ink accent preset",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.appearance.accent_umber": {
+      "message": "Raw Umber",
+      "context": "Warm raw umber earth pigment accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_wax": {
-      "message": "Vermilion",
-      "context": "Warm vermilion accent preset",
+      "message": "Aged Bistre",
+      "context": "Deep archival soot-brown bistre accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}

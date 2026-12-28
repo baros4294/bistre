@@ -29,6 +29,7 @@ import '../design/wave76_chrome_sheets_toast_kinetics_test.dart' as s45;
 import '../design/wave77_color_studio_model_selector_export_test.dart' as s46;
 import '../design/wave78_prompt_slash_attachments_tool_trace_test.dart' as s48;
 import '../design/wave80_onboarding_empty_canvas_recovery_test.dart' as s49;
+import '../design/wave85_perceptual_color_system_test.dart' as s51;
 import '../feed_paging_test.dart' as s04;
 import '../feed_reveal_nav_rail_test.dart' as s10;
 import '../markdown/markdown_parser_scaling_test.dart' as s02;
@@ -120,6 +121,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
     s49.main,
   ),
   ShardSuite('chat/wave81_branch_tree_diff_compare_craft_test.dart', s50.main),
+  ShardSuite('design/wave85_perceptual_color_system_test.dart', s51.main),
 ];
 
 void main() => runShard(shard3Suites);

@@ -200,6 +200,10 @@ class AppearanceThemeCustomizer extends StatelessWidget {
       theme.inkPrimary,
       theme.bgCanvas,
     );
+    final inkApca = BistreAccentOption.apcaAbsLc(
+      theme.inkPrimary,
+      theme.bgCanvas,
+    );
     Widget well(
       Color bg,
       Color barPrimary,
@@ -261,7 +265,12 @@ class AppearanceThemeCustomizer extends StatelessWidget {
                     bistreDot(theme.statusErr, 7),
                   ], spacing: 5),
                   const SizedBox(width: 4),
-                  buildColorContrastLedger(theme, inkRatio, compact: true),
+                  buildColorContrastLedger(
+                    theme,
+                    inkRatio,
+                    apcaLc: inkApca,
+                    compact: true,
+                  ),
                 ],
                 spacing: 8,
                 max: true,
@@ -315,6 +324,11 @@ class AppearanceThemeCustomizer extends StatelessWidget {
         : isSurfaceToken
         ? BistreAccentOption.contrastRatio(theme.inkPrimary, liveColor)
         : null;
+    final double? rowApca = checkContrast
+        ? BistreAccentOption.apcaAbsLc(liveColor, theme.bgCanvas)
+        : isSurfaceToken
+        ? BistreAccentOption.apcaAbsLc(theme.inkPrimary, liveColor)
+        : null;
     final touchRow = isTouchPlatform || isTouchViewport(context);
     final wellBorder = theme.reducedEffects
         ? theme.borderControl
@@ -363,7 +377,12 @@ class AppearanceThemeCustomizer extends StatelessWidget {
           );
           final contrastWidget = rowRatio == null
               ? null
-              : buildColorContrastLedger(theme, rowRatio, compact: true);
+              : buildColorContrastLedger(
+                  theme,
+                  rowRatio,
+                  apcaLc: rowApca,
+                  compact: true,
+                );
           return EaseDecoration(
             decoration: BoxDecoration(
               color: fill,

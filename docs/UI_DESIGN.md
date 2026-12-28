@@ -18,27 +18,31 @@ Bistre's visual identity is a bespoke editorial atelier sheet, not a generic Saa
 
 ## Palette Tokens
 
-Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreThemePreset.presets` (`Warm Sepia`, `Deep Sepia`, `Warm Dark`, `Pure Black`). Surface separation uses 1px translucent hairline borders and stepped warm tonal layers (`bgCanvas` -> `bgSurface` -> `bgElevated`).
+Canonical presets live in `docs/tokens/sepia_palettes.json` and mirror `BistreThemePreset.presets` (`Warm Sepia`, `Deep Sepia`, `Warm Dark`, `Pure Black`). The entire color architecture is derived from perceptual OKLCH anchors (`apps/bistre_app/lib/design/theme/bistre_oklch.dart` and `bistre_contrast.dart`) rooted in Bistre's archival soot-and-sepia wash pigment identity, verified jointly against WCAG 2.2 AA/AAA and polarity-aware APCA-W3 `Lc` readability. Surface separation uses 1px translucent hairline borders and stepped warm tonal layers (`bgCanvas` -> `bgSurface` -> `bgElevated`, `delta L ~ 0.03-0.05`, restrained neutral chroma `C <= 0.015`).
 
-- `bgCanvas`: Warm Sepia `#FAF8F5`, Warm Dark `#1E1D1B` - Primary reading sheet / app backdrop
-- `bgSurface`: Warm Sepia `#EFEDE8`, Warm Dark `#262523` - Sidebar, message container, code frame
-- `bgElevated`: Warm Sepia `#FFFFFF`, Warm Dark `#31302D` - Composer sheet (`QuillInput`), popovers, overlays
-- `inkPrimary`: Warm Sepia `#1A1816`, Warm Dark `#F4F1EC` - Primary reading prose and headings
-- `inkSecondary`: Warm Sepia `#4A4640`, Warm Dark `#C8C3BA` - Secondary labels, speaker names, subtle prose
-- `inkMuted`: Warm Sepia `#5C5750`, Warm Dark `#A6A096` - Timestamps, token counts, hints
-- `accentWax`: Warm Sepia `#8E291A`, Warm Dark `#E5965A` - Default primary CTA and emphasis
-- `onAccentWax`: Warm Sepia `#FFFFFF`, Warm Dark `#161514` - High-contrast ink atop `accentWax` fills
-- `accentBrass`: Warm Sepia `#75480E`, Warm Dark `#ECB86E` - Focus rings, active tabs, interactive highlights
-- `statusOk`: Warm Sepia `#1E5D3A`, Warm Dark `#75CC98` - Verified status (paired with icon + text)
-- `statusWarn`: Warm Sepia `#804809`, Warm Dark `#EDB25B` - Budget warning, degraded fallback
-- `statusErr`: Warm Sepia `#9C2018`, Warm Dark `#F28274` - Hard block, signature failure, storage error
-- `borderHairline`: Warm Sepia `#1A1816` @ 14%, Warm Dark `#F4F1EC` @ 14% - 1px translucent ink dividers and outlines
-- `borderControl`: Warm Sepia `#6E6962`, Warm Dark `#938D84` - Interactive control outlines (>= 3.0:1)
-- `selectionFill`: Warm Sepia `#D4963B` @ 22%, Warm Dark `#ECB86E` @ 24% - Text selection highlight
-- `hoverTint`: Warm Sepia `#1A1816` @ 7%, Warm Dark `#F4F1EC` @ 8% - Subtle hover highlight on rows and buttons
-- `scrim`: Warm Sepia `#1A1816` @ 30%, Warm Dark `#0B0A09` @ 65% - Modal backdrop and mobile drawer scrim
+- `bgCanvas`: Warm Sepia `#F6F4F0`, Warm Dark `#1A1816` - Primary reading sheet / app backdrop
+- `bgSurface`: Warm Sepia `#EBE8E5`, Warm Dark `#24211F` - Sidebar, message container, code frame
+- `bgElevated`: Warm Sepia `#FDFBFA`, Warm Dark `#2E2B28` - Composer sheet (`QuillInput`), popovers, overlays
+- `inkPrimary`: Warm Sepia `#1C1814`, Warm Dark `#E6E1DB` - Primary reading prose and headings (anti-halation warm soot off-white in dark and OLED presets, `L ~ 0.89-0.91`)
+- `inkSecondary`: Warm Sepia `#4A433E`, Warm Dark `#C0BBB5` - Secondary labels, speaker names, subtle prose
+- `inkMuted`: Warm Sepia `#605954`, Warm Dark `#A39E98` - Timestamps, token counts, hints
+- `accentWax`: Warm Sepia `#57351C`, Warm Dark `#D6A675` - Default primary CTA and focal emphasis (Aged Bistre / Burnished Brass mineral accent, never alarming red)
+- `onAccentWax`: Warm Sepia `#FCFAF7`, Warm Dark `#161411` - High-contrast archival ink atop `accentWax` fills (`>= 7.0:1` AAA)
+- `accentBrass`: Warm Sepia `#794B0B`, Warm Dark `#E5BC80` - Focus rings, active tabs, interactive highlights
+- `statusOk`: Warm Sepia `#285E41`, Warm Dark `#86C49D` - Verified status (muted verdigris sage, paired with icon + text)
+- `statusWarn`: Warm Sepia `#7E4E11`, Warm Dark `#DFB173` - Budget warning, degraded fallback (warm mineral ochre)
+- `statusErr`: Warm Sepia `#862A2B`, Warm Dark `#DF8982` - Critical-only restrained archival carmine reserved strictly for fatal errors, danger warnings, and irreversible destructive actions
+- `borderHairline`: Warm Sepia `#1C1814` @ 14%, Warm Dark `#E6E1DB` @ 14% - 1px translucent ink dividers and outlines
+- `borderControl`: Warm Sepia `#6D6660`, Warm Dark `#938E88` - Interactive control outlines (`>= 3.0:1`, `>= 7.0:1` in High Contrast)
+- `selectionFill`: Warm Sepia `#C8923E` @ 21%, Warm Dark `#E5BC80` @ 24% - Text selection highlight
+- `hoverTint`: Warm Sepia `#1C1814` @ 7%, Warm Dark `#E6E1DB` @ 8% - Subtle hover highlight on rows and buttons
+- `scrim`: Warm Sepia `#1C1814` @ 30%, Warm Dark `#0B0A09` @ 65% - Modal backdrop and mobile drawer scrim
 
-`readableInk` enforces `>= 4.5:1` WCAG AA contrast for muted, accent, and status inks across all four reading surfaces (`bgCanvas`, `bgSurface`, `bgElevated`, and `hoverTint`). Day (`warmSepia`) follows a crisp gallery-grade archival paper luminance ladder (`bgElevated` `#FFFFFF` -> `bgCanvas` `#FAF8F5` -> `bgSurface` `#EFEDE8` -> `codeBg` `#EAE7E2`) with restrained neutral-warm stone steps and zero muddy yellow/brown cast. Recessed search wells, inactive switch tracks, and segmented tracks use `theme.recessedSurfaceOn(hostSurface)` (shading toward `inkPrimary` in Light themes and opaque `scrim` in Dark and Pure Black themes) rather than `inkPrimary.withValues(...)` so recessed troughs stay darker than their host surface across every preset.
+Perceptual and Cognitive Discipline:
+- OKLCH and APCA-W3 `Lc` engine: `BistreOklch` performs exact Oklab/OKLCH <-> sRGB conversion with binary-search sRGB gamut chroma clamping, while `BistrePerceptual` computes polarity-aware APCA `Lc` alongside WCAG 2.2 contrast ratios. `readableInk` and `solveThemeTokens` adjust perceptual lightness in OKLCH across all four reading surfaces (`bgCanvas`, `bgSurface`, `bgElevated`, and `hoverTint`), preserving hue and foveal comfort without garish clipping.
+- Anti-halation dark and OLED calibration: Dark (`Warm Dark`) and OLED (`Pure Black`) avoid pure `#FFFFFF` ink on `#000000` (which triggers astigmatic halation), calibrating `inkPrimary` to calm warm soot off-white (`L ~ 0.89-0.91`, `C <= 0.012`) over stepped warm charcoal surfaces.
+- Critical-only red hierarchy: Saturated red triggers pre-attentive threat signaling in human vision; everyday primary CTAs (`Save`, `Send`, `Switch to branch`, `Show`, active switches, focus rings, rubric rails) use calm archival Bistre mineral accents (`Aged Bistre`, `Burnished Brass`, `Raw Umber`, `Warm Ochre`, `Verdigris Sage`, `Iron Gall Indigo`, `Slate Ink`, `Mulberry Ink`), reserving restrained `statusErr` strictly for critical errors, destructive confirmations, and danger warnings.
+- Custom Color Studio and recessed wells: Custom Color Studio pairs curated archival mineral accents with live dual WCAG 2.2 + APCA `Lc` contrast ledgers (`buildColorContrastLedger`) and OKLCH-harmonized secondary accent and code-surface derivation. Day (`warmSepia`) follows a crisp gallery-grade archival paper luminance ladder (`bgElevated` `#FDFBFA` -> `bgCanvas` `#F6F4F0` -> `bgSurface` `#EBE8E5` -> `codeBg` `#E3E0DD`) with restrained neutral-warm stone steps and zero muddy yellow cast. Recessed search wells, inactive switch tracks, and segmented tracks use `theme.recessedSurfaceOn(hostSurface)` (shading toward `inkPrimary` in Light themes and opaque `scrim` in Dark and Pure Black themes) rather than `inkPrimary.withValues(...)` so recessed troughs stay darker than their host surface across every preset.
 
 ## Typography and Vector Icons
 

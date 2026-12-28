@@ -116,7 +116,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
 
   void _syncFieldsFromSettings({bool force = false}) {
     final s = widget.controller.settings, hexCtrl = _fields.ctrls[0];
-    final hex = s.customAccentHex.isNotEmpty ? s.customAccentHex : '#A83625';
+    final hex = s.customAccentHex.isNotEmpty ? s.customAccentHex : '#57351C';
     if (!force &&
         (hex == _syncedHex ||
             _fields.focus[0].hasFocus ||
@@ -340,6 +340,11 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
                   buildColorContrastLedger(
                     theme,
                     BistreAccentOption.contrastRatio(
+                      BistreAccentOption.tryParseHex(_fields.ctrls[0].text) ??
+                          theme.accentWax,
+                      theme.bgCanvas,
+                    ),
+                    apcaLc: BistreAccentOption.apcaAbsLc(
                       BistreAccentOption.tryParseHex(_fields.ctrls[0].text) ??
                           theme.accentWax,
                       theme.bgCanvas,

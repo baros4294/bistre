@@ -324,12 +324,24 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
                 labelKey: 'settings.appearance.accent_wax',
               ),
               EngineSettingChoice(
+                value: 'umber',
+                labelKey: 'settings.appearance.accent_umber',
+              ),
+              EngineSettingChoice(
+                value: 'ochre',
+                labelKey: 'settings.appearance.accent_ochre',
+              ),
+              EngineSettingChoice(
                 value: 'pine',
                 labelKey: 'settings.appearance.accent_pine',
               ),
               EngineSettingChoice(
                 value: 'cobalt',
                 labelKey: 'settings.appearance.accent_cobalt',
+              ),
+              EngineSettingChoice(
+                value: 'slate',
+                labelKey: 'settings.appearance.accent_slate',
               ),
               EngineSettingChoice(
                 value: 'plum',

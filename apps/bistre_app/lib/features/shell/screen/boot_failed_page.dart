@@ -119,7 +119,7 @@ class _BootFailedPageState extends State<BootFailedPage> {
               tabularFigures: true,
               singleLine: true,
             ),
-          ),
+          ).flexible,
           if (alwaysShowCopy)
             copyBtn
           else

@@ -6839,36 +6839,57 @@
       "placeholders": {}
     },
     "settings.appearance.accent_brass": {
-      "message": "Hổ phách",
-      "context": "Warm amber accent preset",
+      "message": "Đồng thau trầm",
+      "context": "Warm burnished brass archival accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_cobalt": {
-      "message": "Xanh cô-ban",
-      "context": "Deep cobalt blue accent preset",
+      "message": "Chàm mực sắt",
+      "context": "Archival iron gall indigo accent preset",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.appearance.accent_ochre": {
+      "message": "Hoàng thổ ấm",
+      "context": "Warm mineral ochre accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_pine": {
-      "message": "Xanh rừng",
-      "context": "Deep forest green accent preset",
+      "message": "Xanh rêu đồng",
+      "context": "Muted verdigris sage archival accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_plum": {
-      "message": "Tím mận",
-      "context": "Warm plum accent preset",
+      "message": "Mực dâu tằm",
+      "context": "Muted mulberry ink accent preset",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.appearance.accent_slate": {
+      "message": "Mực đá phiến",
+      "context": "Calm mineral slate ink accent preset",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.appearance.accent_umber": {
+      "message": "Nâu đất thô",
+      "context": "Warm raw umber earth pigment accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_wax": {
-      "message": "Đỏ son",
-      "context": "Warm vermilion accent preset",
+      "message": "Nâu muội cổ",
+      "context": "Deep archival soot-brown bistre accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
