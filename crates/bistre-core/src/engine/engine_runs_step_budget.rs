@@ -20,7 +20,7 @@ impl DurableRun<'_> {
         prov_adv: &ProviderAdvancedPrefs,
         loaded: &LoadedStep,
         tool_catalog: &ActiveToolCatalog,
-        tools_wire: &[serde_json::Value],
+        tools_wire: &[crate::agent_tools::WireTool],
         replay_ctx: &ReplayContext,
         store_enabled: bool,
         stream_prefs: &StepStreamPrefs,

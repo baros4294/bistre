@@ -2,6 +2,7 @@
 //! and output blob spilling (Spec 04 & Spec 06).
 
 mod dispatch;
+mod wire_tool;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -9,6 +10,8 @@ use std::path::PathBuf;
 use bistre_protocol::{BistreResult, NodeRecord, ProviderDialect, ThreadMode, TrustPreset};
 use bistre_storage::StorageHandle;
 use serde_json::{Value, json};
+
+pub use wire_tool::{WireFunctionDef, WireSchema, WireTool};
 
 pub(crate) use crate::agent_approvals::{
     ApprovalKey, ApprovalMemory, PendingApprovalMap, ThreadAutoApprovals, deliver_tool_approval,
@@ -124,10 +127,13 @@ impl ActiveToolCatalog {
     }
 
     /// Formats `canonical_schemas` into the exact wire shape expected by `dialect`.
-    pub fn wire_tools_for_dialect(&self, dialect: ProviderDialect) -> Vec<Value> {
+    pub fn wire_tools_for_dialect(&self, dialect: ProviderDialect) -> Vec<WireTool> {
+        if dialect == ProviderDialect::Unknown {
+            return Vec::new();
+        }
         let anthropic_native_defer =
             dialect == ProviderDialect::Anthropic && !self.deferred_mcp_schemas.is_empty();
-        let mut out: Vec<Value> = self
+        let mut out: Vec<WireTool> = self
             .canonical_schemas
             .iter()
             .filter_map(|t| {
@@ -137,32 +143,20 @@ impl ActiveToolCatalog {
                 {
                     return None;
                 }
-                let desc = t.get("description").and_then(Value::as_str).unwrap_or_default();
+                let desc = t
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 let params = t
                     .get("parameters")
-                    .cloned()
-                    .unwrap_or_else(|| json!({"type": "object", "properties": {}}));
-                Some(match dialect {
-                    ProviderDialect::OpenAi | ProviderDialect::GoogleGemini => {
-                        json!({"type": "function", "name": name, "description": desc, "parameters": params})
-                    }
-                    ProviderDialect::Anthropic => {
-                        json!({"name": name, "description": desc, "input_schema": params})
-                    }
-                    ProviderDialect::CustomOpenAi => json!({
-                        "type": "function",
-                        "function": {"name": name, "description": desc, "parameters": params}
-                    }),
-                    ProviderDialect::Unknown => return None,
-                })
+                    .map_or_else(WireSchema::default_object, WireSchema::from_value);
+                WireTool::for_dialect(dialect, name, desc, params)
             })
             .collect();
         if anthropic_native_defer {
-            out.extend(
-                crate::context::mcp_defer::anthropic_deferred_mcp_tools(&self.deferred_mcp_schemas)
-                    .into_iter()
-                    .filter_map(|tool| crate::ok_opt(serde_json::to_value(tool))),
-            );
+            out.extend(crate::context::mcp_defer::anthropic_deferred_mcp_tools(
+                &self.deferred_mcp_schemas,
+            ));
         }
         out
     }

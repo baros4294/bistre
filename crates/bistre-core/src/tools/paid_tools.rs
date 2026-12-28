@@ -6,6 +6,7 @@
 
 use bistre_protocol::ProviderDialect;
 use serde::Serialize;
+#[cfg(test)]
 use serde_json::Value;
 
 /// The provider's tools billed per call that a request sends.
@@ -96,8 +97,11 @@ pub(crate) fn paid_tool_wires(
 
 /// Returns `true` when `tool` is Bistre's `web_search` and replaced by a paid provider search tool.
 #[must_use]
-pub(crate) fn is_replaced_by_paid_search(paid: PaidTools, tool: &Value) -> bool {
-    paid.search && tool.get("name").and_then(Value::as_str) == Some("web_search")
+pub(crate) fn is_replaced_by_paid_search(
+    paid: PaidTools,
+    tool: &crate::agent_tools::WireTool,
+) -> bool {
+    paid.search && tool.name() == "web_search"
 }
 
 #[cfg(test)]
@@ -262,10 +266,11 @@ mod tests {
     }
 
     fn tools_of(dialect: ProviderDialect, paid: PaidTools) -> Vec<String> {
-        let local = vec![
-            json!({"name": "web_search", "description": "d", "input_schema": {"type": "object"}}),
-            json!({"name": "read", "description": "d", "input_schema": {"type": "object"}}),
-        ];
+        let schema = crate::WireSchema::from_value(&json!({"type": "object"}));
+        let local: Vec<crate::WireTool> = ["web_search", "read"]
+            .into_iter()
+            .filter_map(|name| crate::WireTool::for_dialect(dialect, name, "d", schema.clone()))
+            .collect();
         let options = StreamRequestOptions {
             tools_wire: Some(&local),
             paid_tools: paid,

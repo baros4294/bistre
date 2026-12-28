@@ -6,12 +6,12 @@ use std::path::Path;
 
 use bistre_protocol::{GenerationParams, NodeRecord, ProviderDialect, ReasoningEffort};
 use serde::Serialize;
-use serde_json::Value;
 
 use super::{
     MilliNumber, chain_skip, encode_typed_body, has_cap, needs_dom_finalization, service_tier_wire,
     trimmed_reply_prefill,
 };
+use crate::agent_tools::WireTool;
 use crate::capability_cache::CachedCapability;
 use crate::context::parsed_history::WireHistoryPrep;
 use crate::context::wire_history::{
@@ -47,7 +47,7 @@ pub(crate) fn openai_effort(effort: &ReasoningEffort) -> Option<&str> {
 #[serde(untagged)]
 enum OpenAiTool<'a> {
     Paid(PaidToolWire),
-    Borrowed(&'a Value),
+    Borrowed(&'a WireTool),
 }
 
 #[derive(Serialize)]
@@ -223,7 +223,7 @@ struct CacheControlEphemeral {
 #[derive(Serialize)]
 struct OpenAiCompatChatBody<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
-    tools: Option<&'a [Value]>,
+    tools: Option<&'a [WireTool]>,
     model: &'a str,
     messages: Vec<OpenAiCompatMessage<'a>>,
     stream: bool,

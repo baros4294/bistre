@@ -26,7 +26,7 @@ pub mod task_spawn;
 mod tests;
 pub(crate) mod tools;
 
-pub use agent::agent_tools::ToolPermission;
+pub use agent::agent_tools::{ToolPermission, WireFunctionDef, WireSchema, WireTool};
 #[cfg(feature = "desktop-host")]
 pub use agent::bg_tasks::BackgroundTaskManager;
 #[cfg(feature = "desktop-host")]

@@ -59,7 +59,11 @@ fn append_exchange(
 fn goal_check_respects_plan_mode_trust_off_and_bg_wakeups() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("goal_gate.sqlite"))?;
-    let wire = vec![json!({ "type": "function", "name": crate::goal::GOAL_COMPLETE })];
+    let wire = vec![crate::WireTool::openai(
+        crate::goal::GOAL_COMPLETE,
+        "",
+        crate::WireSchema::default_object(),
+    )];
 
     let plan = storage.create_thread(None, "Plan", ThreadMode::Plan, None, None)?;
     crate::goal::set_objective(&storage, &plan.id, "Ship plan")?;
@@ -143,10 +147,21 @@ fn goal_check_respects_plan_mode_trust_off_and_bg_wakeups() -> TestResult {
 fn goal_check_requires_goal_complete_wire_tool_and_resets_on_human_turn() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("goal_wire.sqlite"))?;
-    let wire_openai = vec![json!({ "type": "function", "name": crate::goal::GOAL_COMPLETE })];
-    let wire_custom =
-        vec![json!({ "type": "function", "function": { "name": crate::goal::GOAL_COMPLETE } })];
-    let wire_without = vec![json!({ "type": "function", "name": "read" })];
+    let wire_openai = vec![crate::WireTool::openai(
+        crate::goal::GOAL_COMPLETE,
+        "",
+        crate::WireSchema::default_object(),
+    )];
+    let wire_custom = vec![crate::WireTool::custom_openai(
+        crate::goal::GOAL_COMPLETE,
+        "",
+        crate::WireSchema::default_object(),
+    )];
+    let wire_without = vec![crate::WireTool::openai(
+        "read",
+        "",
+        crate::WireSchema::default_object(),
+    )];
     assert!(crate::goal::tools_wire_has_goal_complete(&wire_openai));
     assert!(crate::goal::tools_wire_has_goal_complete(&wire_custom));
     assert!(!crate::goal::tools_wire_has_goal_complete(&wire_without));
@@ -270,7 +285,11 @@ fn goal_reminder_keeps_system_hash_immutable_and_never_mutates_user_turn() -> Te
     let target = openai_replay_ctx(&thread.id, &prompt_a);
     assert_eq!(hash_none, target.system_hash);
 
-    let wire = vec![json!({ "type": "function", "name": crate::goal::GOAL_COMPLETE })];
+    let wire = vec![crate::WireTool::openai(
+        crate::goal::GOAL_COMPLETE,
+        "",
+        crate::WireSchema::default_object(),
+    )];
     assert!(crate::goal::inject_goal_reminder(
         &storage,
         &thread.id,
@@ -368,7 +387,11 @@ fn a_goal_opens_closes_with_its_summary_and_clears() -> TestResult {
 fn only_an_open_goal_reaches_the_prompt() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("goal_prompt.sqlite"))?;
-    let wire = vec![json!({ "type": "function", "name": crate::goal::GOAL_COMPLETE })];
+    let wire = vec![crate::WireTool::openai(
+        crate::goal::GOAL_COMPLETE,
+        "",
+        crate::WireSchema::default_object(),
+    )];
     crate::goal::set_objective(&storage, "t1", "Port the tests")?;
     let mut prompt = "Base".to_owned();
     assert!(crate::goal::append_prompt(

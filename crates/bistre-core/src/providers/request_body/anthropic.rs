@@ -7,11 +7,11 @@ use std::path::Path;
 use bistre_protocol::{GenerationParams, NodeRecord, ReasoningEffort};
 use serde::Serialize;
 use serde::ser::SerializeMap as _;
-use serde_json::{Map, Value};
 
 use super::{
     MilliNumber, encode_typed_body, has_cap, needs_dom_finalization, trimmed_reply_prefill,
 };
+use crate::agent_tools::WireTool;
 use crate::capability_cache::CachedCapability;
 use crate::context::parsed_history::WireHistoryPrep;
 use crate::context::wire_history::{
@@ -72,23 +72,39 @@ pub(crate) fn resolve_anthropic_token_budget(
     (max_tokens, effective_budget)
 }
 
-/// Streams a borrowed JSON tool object plus `"cache_control"` without cloning the schema map.
-struct AnthropicCachedBaseTool<'a> {
-    map: &'a Map<String, Value>,
-    cache_control: AnthropicCacheControl,
+/// Streams a borrowed typed [`WireTool`] with an optional trailing `"cache_control"` field.
+struct AnthropicBaseTool<'a> {
+    tool: &'a WireTool,
+    cache_control: Option<AnthropicCacheControl>,
 }
 
-impl Serialize for AnthropicCachedBaseTool<'_> {
+impl Serialize for AnthropicBaseTool<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let extra = usize::from(!self.map.contains_key("cache_control"));
-        let mut map = serializer.serialize_map(Some(self.map.len().saturating_add(extra)))?;
-        for (k, v) in self.map {
-            if k != "cache_control" {
-                map.serialize_entry(k, v)?;
+        let Some(cc) = &self.cache_control else {
+            return self.tool.serialize(serializer);
+        };
+        match self.tool {
+            WireTool::AnthropicFunction { def, defer_loading } => {
+                let len = if *defer_loading { 5 } else { 4 };
+                let mut map = serializer.serialize_map(Some(len))?;
+                if *defer_loading {
+                    map.serialize_entry("defer_loading", &true)?;
+                }
+                map.serialize_entry("description", &*def.description)?;
+                map.serialize_entry("input_schema", &def.parameters)?;
+                map.serialize_entry("name", &*def.name)?;
+                map.serialize_entry("cache_control", cc)?;
+                map.end()
             }
+            WireTool::AnthropicToolSearch { kind, name } => {
+                let mut map = serializer.serialize_map(Some(3))?;
+                map.serialize_entry("name", name)?;
+                map.serialize_entry("type", kind)?;
+                map.serialize_entry("cache_control", cc)?;
+                map.end()
+            }
+            other => other.serialize(serializer),
         }
-        map.serialize_entry("cache_control", &self.cache_control)?;
-        map.end()
     }
 }
 
@@ -119,38 +135,29 @@ enum AnthropicToolEntry<'a> {
         #[serde(skip_serializing_if = "Option::is_none")]
         cache_control: Option<AnthropicCacheControl>,
     },
-    Base(&'a Value),
-    BaseCached(AnthropicCachedBaseTool<'a>),
+    Base(AnthropicBaseTool<'a>),
 }
 
 impl AnthropicToolEntry<'_> {
-    fn is_deferred(&self) -> bool {
+    const fn is_deferred(&self) -> bool {
         match self {
-            Self::Base(v) => v.get("defer_loading").and_then(Value::as_bool) == Some(true),
+            Self::Base(base) => base.tool.is_deferred(),
             _ => false,
         }
     }
 
-    fn set_cache_control(&mut self, cc: AnthropicCacheControl) {
+    const fn set_cache_control(&mut self, cc: AnthropicCacheControl) {
         match self {
             Self::WebFetch { cache_control, .. }
             | Self::CodeExecution { cache_control, .. }
             | Self::PaidWebSearch { cache_control, .. } => *cache_control = Some(cc),
-            Self::Base(v) => {
-                if let Some(map) = v.as_object() {
-                    *self = Self::BaseCached(AnthropicCachedBaseTool {
-                        map,
-                        cache_control: cc,
-                    });
-                }
-            }
-            Self::BaseCached(cached) => cached.cache_control = cc,
+            Self::Base(base) => base.cache_control = Some(cc),
         }
     }
 }
 
 fn build_anthropic_tools<'a>(
-    base_tools: &'a [Value],
+    base_tools: &'a [WireTool],
     options: &StreamRequestOptions<'_>,
     cc: AnthropicCacheControl,
 ) -> Option<Vec<AnthropicToolEntry<'a>>> {
@@ -178,13 +185,16 @@ fn build_anthropic_tools<'a>(
         });
     }
     for tool in base_tools {
-        if options.provider_tools && tool.get("name").and_then(Value::as_str) == Some("web_fetch") {
+        if options.provider_tools && tool.name() == "web_fetch" {
             continue;
         }
         if is_replaced_by_paid_search(options.paid_tools, tool) {
             continue;
         }
-        t_arr.push(AnthropicToolEntry::Base(tool));
+        t_arr.push(AnthropicToolEntry::Base(AnthropicBaseTool {
+            tool,
+            cache_control: None,
+        }));
     }
     if t_arr.is_empty() {
         return None;

@@ -462,6 +462,8 @@ fn hash_tools_wire_matches_value_array_canonical_digest() {
     use bistre_protocol::replay::digest_canonical_json;
     use serde_json::{Value, json};
 
+    use crate::agent_tools::{WireSchema, WireTool};
+
     assert_eq!(
         super::hash_tools_wire(None),
         digest_canonical_json(&Value::Array(Vec::new()))
@@ -472,12 +474,24 @@ fn hash_tools_wire_matches_value_array_canonical_digest() {
     );
 
     let tools = vec![
-        json!({"type": "function", "name": "read", "parameters": {"z": 1, "a": true}}),
-        json!({"type": "function", "name": "write", "parameters": {"b": [2, 1], "a": "ok"}}),
+        WireTool::openai(
+            "read",
+            "Read file",
+            WireSchema::from_value(&json!({"z": 1, "a": true})),
+        ),
+        WireTool::openai(
+            "write",
+            "Write file",
+            WireSchema::from_value(&json!({"b": [2, 1], "a": "ok"})),
+        ),
+    ];
+    let expected_values = vec![
+        json!({"type": "function", "name": "read", "description": "Read file", "parameters": {"z": 1, "a": true}}),
+        json!({"type": "function", "name": "write", "description": "Write file", "parameters": {"b": [2, 1], "a": "ok"}}),
     ];
     assert_eq!(
         super::hash_tools_wire(Some(&tools)),
-        digest_canonical_json(&Value::Array(tools.clone()))
+        digest_canonical_json(&Value::Array(expected_values))
     );
     assert_eq!(super::hash_tools_wire(Some(&tools)).len(), 64);
 }

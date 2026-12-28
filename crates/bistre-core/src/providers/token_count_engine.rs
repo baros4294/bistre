@@ -3,9 +3,9 @@
 
 use bistre_protocol::token_count_wire::count_tokens_url;
 use bistre_protocol::{GenerationParams, NodeRecord, ProviderProfile};
-use serde_json::Value;
 
 use super::count_exact_input_tokens;
+use crate::agent_tools::WireTool;
 use crate::credentials::KeyRing;
 use crate::engine::execution_target::ExecutionTargetDeps;
 use crate::providers::StreamRequestOptions;
@@ -17,7 +17,7 @@ struct CountBranchContext {
     gen_params: GenerationParams,
     prompt: String,
     history: Vec<NodeRecord>,
-    tools_wire: Vec<Value>,
+    tools_wire: Vec<WireTool>,
     replay: crate::replay_policy::ReplayContext,
     store: bool,
     private_requests: bool,
