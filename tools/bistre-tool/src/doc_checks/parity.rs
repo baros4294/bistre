@@ -1,8 +1,9 @@
 //! Doc and skill mandate parity checks for `bistre-tool`.
 //!
-//! Verifies that core engineering and UI/UX mandates (masterpiece craft over timid
-//! incremental tweaks, show-don't-tell UI/UX, and unlimited-item scaling via vertical
-//! lists or fuzzy-searchable dropdowns) stay aligned across `SOUL.md`, `AGENTS.md`,
+//! Verifies that core engineering and UI/UX mandates (direct architectural
+//! replacement over timid incremental patches, anti-me-too competitor parity,
+//! show-don't-tell UI/UX, and unlimited-item scaling via vertical lists or
+//! fuzzy-searchable dropdowns) stay aligned across `SOUL.md`, `AGENTS.md`,
 //! active `docs/*.md`, and all `.agents/skills/*/SKILL.md` files.
 
 use std::path::Path;
@@ -31,14 +32,29 @@ fn is_ui_color_mandate_doc(rel: &str) -> bool {
     )
 }
 
-fn has_masterpiece_mandate(lower: &str) -> bool {
-    let has_masterpiece = lower.contains("masterpiece");
-    let rejects_timid = lower.contains("timid");
-    let has_bold_replacement = lower.contains("from-scratch")
+fn has_direct_replacement_mandate(lower: &str) -> bool {
+    let rejects_incremental = lower.contains("timid") || lower.contains("incremental");
+    let has_replacement = lower.contains("from-scratch")
         || lower.contains("from scratch")
         || lower.contains("replace weak layers")
-        || lower.contains("replace a weak");
-    has_masterpiece && rejects_timid && has_bold_replacement
+        || lower.contains("replace a weak")
+        || lower.contains("direct architectural replacement");
+    let has_baseline = lower.contains("baseline")
+        || lower.contains("ground-truth")
+        || lower.contains("ground truth");
+    rejects_incremental && has_replacement && has_baseline
+}
+
+fn has_anti_me_too_competitor_mandate(lower: &str) -> bool {
+    let has_reference = lower.contains("competitor") || lower.contains("mobbin");
+    let has_friction = lower.contains("friction");
+    let forbids_cloning = lower.contains("never clone")
+        || lower.contains("never copy")
+        || lower.contains("do not clone")
+        || lower.contains("do not copy");
+    let has_original_local_first =
+        lower.contains("original") && lower.contains("local-first") && lower.contains("workflow");
+    has_reference && has_friction && forbids_cloning && has_original_local_first
 }
 
 fn has_show_dont_tell_mandate(lower: &str) -> bool {
@@ -123,13 +139,13 @@ pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<
         return;
     }
     let lower = text.to_ascii_lowercase();
-    if !has_masterpiece_mandate(&lower) {
+    if !has_direct_replacement_mandate(&lower) {
         findings.push(Finding::error(
             rel,
             1,
             MANDATE_PARITY_RULE,
-            "Document is missing the masterpiece craft mandate (rejecting timid incremental tweaks in favor of bold, from-scratch replacement).",
-            "Align this document with the masterpiece mandate in `SOUL.md` and `AGENTS.md` invariant 3.",
+            "Document is missing the direct architectural replacement mandate (rejecting timid incremental patches in favor of from-scratch replacement verified against ground-truth baselines).",
+            "Align this document with the direct architectural replacement mandate in `SOUL.md` and `AGENTS.md` invariant 3.",
         ));
     }
     if !has_show_dont_tell_mandate(&lower) {
@@ -165,8 +181,17 @@ pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<
                 rel,
                 1,
                 MANDATE_PARITY_RULE,
-                "Document is missing the Bistre archival pigment soul and critical-only red mandate.",
-                "Align this document with the Bistre pigment soul and critical-only red standard in `SOUL.md`, `AGENTS.md` invariant 4, and `docs/UI_DESIGN.md`.",
+                "Document is missing the dark brown soot-and-sepia pigment palette and critical-only red mandate.",
+                "Align this document with the dark brown soot-and-sepia pigment palette and critical-only red standard in `SOUL.md`, `AGENTS.md` invariant 4, and `docs/UI_DESIGN.md`.",
+            ));
+        }
+        if !has_anti_me_too_competitor_mandate(&lower) {
+            findings.push(Finding::error(
+                rel,
+                1,
+                MANDATE_PARITY_RULE,
+                "Document is missing the anti-me-too competitor parity mandate (use competitors and Mobbin strictly to identify user friction; never clone or copy competitor UI; design original local-first workflows).",
+                "Align this document with the anti-me-too competitor parity standard in `SOUL.md`, `AGENTS.md` invariant 3, and `docs/UI_DESIGN.md`.",
             ));
         }
     }

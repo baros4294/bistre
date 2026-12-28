@@ -24,9 +24,9 @@ abstract final class BistreSwitchMetrics {
       SpringDescription.withDampingRatio(mass: 1.0, stiffness: 520.0);
 }
 
-/// Pure-Widgets Timeless Architectural toggle switch with a recessed hairline track,
-/// etched mechanical tile thumb, critically damped VSYNC spring glide, tactile press
-/// compression, RTL mirroring, WCAG 2.2 AA contrast, and zero `saveLayer` overhead.
+/// Pure-Widgets toggle switch with a recessed hairline track, mechanical tile
+/// thumb, critically damped VSYNC spring glide, tactile press compression, RTL
+/// mirroring, WCAG 2.2 AA contrast, and zero `saveLayer` overhead.
 class BistreSwitch extends StatefulWidget {
   const BistreSwitch({
     super.key,

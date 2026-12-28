@@ -96,6 +96,7 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     scan_forbidden_pretty_json(rel, text, findings);
     crate::slop_checks::scan_slop_file(rel, text, findings);
     crate::doc_checks::scan_minimal_markdown(rel, text, findings);
+    crate::doc_checks::scan_technical_writing(rel, text, findings);
     crate::doc_checks::scan_temporal_labels(rel, text, findings);
     crate::doc_checks::scan_duplicate_mp4_ffmpeg_spec(rel, text, findings);
     crate::doc_checks::scan_retired_dart_refs(rel, text, findings);
