@@ -367,6 +367,13 @@ class _DiagramViewerStageState extends State<DiagramViewerStage>
 
     final Widget content;
     if (widget.showHeader) {
+      final copyInk = BistreAccentOption.readableInk(
+        revealTools
+            ? (theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary)
+            : theme.inkMuted,
+        <Color>[sheetBg],
+        theme.inkPrimary,
+      );
       final header = buildArtifactHeaderStrip(
         theme,
         sheetSurface: sheetBg,
@@ -379,36 +386,31 @@ class _DiagramViewerStageState extends State<DiagramViewerStage>
           tabularFigures: true,
         ),
         actions: [
-          RestAccessibleActions(
-            visible: revealTools,
-            collapseWhenHidden: false,
-            reduceMotionOverride: widget.reduceMotionOverride,
-            child: bistreRow([
-              _buildZoomControls(
-                theme,
-                l10n,
-                phone: phone,
-                showResetAtRest: false,
+          bistreRow([
+            _buildZoomControls(
+              theme,
+              l10n,
+              phone: phone,
+              showResetAtRest: false,
+            ),
+            ...widget.leadingHeaderActions,
+            if (widget.onCopySource != null && widget.copySource != null)
+              BistreCopyIconButton(
+                key: const Key('diagram_copy_source'),
+                dimension: phone ? 30 : 26,
+                color: copyInk,
+                copiedColor: theme.statusOk,
+                deferChrome: true,
+                semanticsLabel:
+                    widget.copySemanticsLabel ??
+                    l10n.t(L10nKey.chatMermaidCopySource),
+                copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                onCopiedChanged: (v) {
+                  if (_copied != v && mounted) setState(() => _copied = v);
+                },
+                onCopy: () => widget.onCopySource!(widget.copySource!),
               ),
-              ...widget.leadingHeaderActions,
-              if (widget.onCopySource != null && widget.copySource != null)
-                BistreCopyIconButton(
-                  key: const Key('diagram_copy_source'),
-                  dimension: phone ? 30 : 26,
-                  color: theme.inkSecondary,
-                  copiedColor: theme.statusOk,
-                  deferChrome: true,
-                  semanticsLabel:
-                      widget.copySemanticsLabel ??
-                      l10n.t(L10nKey.chatMermaidCopySource),
-                  copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                  onCopiedChanged: (v) {
-                    if (_copied != v && mounted) setState(() => _copied = v);
-                  },
-                  onCopy: () => widget.onCopySource!(widget.copySource!),
-                ),
-            ], spacing: 2),
-          ),
+          ], spacing: 2),
         ],
       );
       content = widget.framed

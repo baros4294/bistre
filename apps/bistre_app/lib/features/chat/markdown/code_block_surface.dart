@@ -12,6 +12,7 @@ import '../../../design/theme/lazy_font_gate.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../feed/streaming_frame_scheduler.dart' show LiveTextRope;
 import 'code_block_controller.dart';
+import 'code_block_header_layout.dart' show CodeSurfaceChromeState;
 import 'code_wrap_scope.dart';
 import 'markdown_code_card.dart' show buildMarkdownCardFrame;
 import 'markdown_fenced_special_bodies.dart';
@@ -472,7 +473,12 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
   Widget _buildActionSemanticsOverlay(CodeSurfaceEnv env) {
     final l10n = env.l10n;
     final actionDim = StreamingCodeMetrics.actionBase * env.iconScale;
+    final headerHeight = CodeSurfaceChromeState.measureHeaderHeight(env);
+    final actionTop = (headerHeight - actionDim) / 2.0;
     final wrap = _effectiveWrap;
+    final svgText = _previewSvg
+        ? (l10n?.t(L10nKey.chatSvgSource) ?? 'Source')
+        : (l10n?.t(L10nKey.chatSvgPreview) ?? 'Preview');
     Widget target({
       required String label,
       required CodeActionKind kind,
@@ -521,11 +527,9 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
               ? (l10n?.t(L10nKey.chatSvgSourceHint) ?? 'Source')
               : (l10n?.t(L10nKey.chatSvgPreviewHint) ?? 'Preview'),
           kind: CodeActionKind.svgToggle,
-          width: 64.0 * env.iconScale,
+          width: CodeSurfaceChromeState.measureSvgToggleWidth(env, svgText),
           toggled: _previewSvg,
-          hiddenText: _previewSvg
-              ? (l10n?.t(L10nKey.chatSvgSource) ?? 'Source')
-              : (l10n?.t(L10nKey.chatSvgPreview) ?? 'Preview'),
+          hiddenText: svgText,
         ),
       if (env.wrapOverrides != null)
         target(
@@ -561,7 +565,7 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
       children.add(items[i]);
     }
     return PositionedDirectional(
-      top: StreamingCodeMetrics.padV,
+      top: actionTop,
       end: StreamingCodeMetrics.padEnd,
       child: Row(mainAxisSize: MainAxisSize.min, children: children),
     );

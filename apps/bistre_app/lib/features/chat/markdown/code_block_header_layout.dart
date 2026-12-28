@@ -103,10 +103,111 @@ final class CodeSurfaceChromeState {
     return totalW;
   }
 
+  static Color _headerSurfaceOf(BistreThemeData theme) => theme.reducedEffects
+      ? theme.bgSurface
+      : theme.recessedSurfaceOn(
+          theme.codeCardSurface,
+          lightDepth: 0.045,
+          darkDepth: 0.28,
+        );
+
+  static Object? _cachedHeaderKey;
+  static double _cachedHeaderHeight = 38.0;
+
+  /// Computes the exact header strip height shared between [layoutHeaderLabel]
+  /// and the semantics/hit-test overlay so action centers stay aligned across
+  /// every text scale and font family.
+  static double measureHeaderHeight(CodeSurfaceEnv env) {
+    final key = (
+      env.theme.typography,
+      env.textScaler,
+      env.boldText,
+      env.iconScale,
+      env.textDirection,
+    );
+    if (_cachedHeaderKey == key) return _cachedHeaderHeight;
+    final p = TextPainter(
+      textDirection: env.textDirection,
+      maxLines: 1,
+      text: TextSpan(
+        text: 'Ag',
+        style: resolveInkTextStyle(
+          InkTextRole.sectionEyebrow,
+          env.theme,
+          color: env.theme.inkPrimary,
+          boldText: env.boldText,
+          tabularFigures: true,
+          isRtl: env.textDirection == TextDirection.rtl,
+        ),
+      ),
+      textScaler: env.textScaler,
+    );
+    final double labelH;
+    try {
+      p.layout();
+      labelH = p.height;
+    } finally {
+      p.dispose();
+    }
+    final iconSize = StreamingCodeMetrics.iconBase * env.iconScale;
+    final actionDim = StreamingCodeMetrics.actionBase * env.iconScale;
+    final h =
+        StreamingCodeMetrics.padV * 2.0 +
+        math.max(actionDim, math.max(iconSize, labelH));
+    _cachedHeaderKey = key;
+    _cachedHeaderHeight = h;
+    return h;
+  }
+
+  static Object? _cachedSvgKey;
+  static double _cachedSvgWidth = 64.0;
+
+  /// Computes the exact SVG preview toggle button width shared between
+  /// [layoutHeaderActions] and the semantics/hit-test overlay.
+  static double measureSvgToggleWidth(CodeSurfaceEnv env, String text) {
+    final key = (
+      text,
+      env.theme.typography,
+      env.textScaler,
+      env.boldText,
+      env.iconScale,
+      env.textDirection,
+    );
+    if (_cachedSvgKey == key) return _cachedSvgWidth;
+    final tp = TextPainter(
+      textDirection: env.textDirection,
+      maxLines: 1,
+      text: TextSpan(
+        text: text,
+        style: resolveInkTextStyle(
+          InkTextRole.captionMeta,
+          env.theme,
+          color: env.theme.inkPrimary,
+          boldText: env.boldText,
+        ),
+      ),
+      textScaler: env.textScaler,
+    );
+    try {
+      tp.layout();
+      final w = 12.0 * env.iconScale + tp.width + 16.0;
+      _cachedSvgKey = key;
+      _cachedSvgWidth = w;
+      return w;
+    } finally {
+      tp.dispose();
+    }
+  }
+
   void _layoutSvgTogglePainter(CodeSurfaceEnv env, String text) {
     final tp = svgTogglePainter ??= TextPainter(
       textDirection: env.textDirection,
       maxLines: 1,
+    );
+    final labelColor = BistreAccentOption.readableInk(
+      env.theme.reducedEffects ? env.theme.inkPrimary : env.theme.inkSecondary,
+      <Color>[_headerSurfaceOf(env.theme)],
+      env.theme.inkPrimary,
     );
     tp
       ..textDirection = env.textDirection
@@ -115,7 +216,7 @@ final class CodeSurfaceChromeState {
         style: resolveInkTextStyle(
           InkTextRole.captionMeta,
           env.theme,
-          color: env.theme.inkSecondary,
+          color: labelColor,
           boldText: env.boldText,
         ),
       )
@@ -142,6 +243,11 @@ final class CodeSurfaceChromeState {
       maxLines: 1,
       ellipsis: '\u2026',
     );
+    final labelColor = BistreAccentOption.readableInk(
+      env.theme.reducedEffects ? env.theme.inkPrimary : env.theme.inkSecondary,
+      <Color>[_headerSurfaceOf(env.theme)],
+      env.theme.inkPrimary,
+    );
     p
       ..textDirection = env.textDirection
       ..text = TextSpan(
@@ -149,9 +255,7 @@ final class CodeSurfaceChromeState {
         style: resolveInkTextStyle(
           InkTextRole.sectionEyebrow,
           env.theme,
-          color: env.theme.reducedEffects
-              ? env.theme.inkPrimary
-              : env.theme.inkSecondary,
+          color: labelColor,
           boldText: env.boldText,
           tabularFigures: true,
           isRtl: env.textDirection == TextDirection.rtl,

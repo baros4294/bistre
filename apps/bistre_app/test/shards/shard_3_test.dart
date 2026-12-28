@@ -34,6 +34,7 @@ import '../design/wave83_mcp_permissions_sandbox_ledger_test.dart' as s52;
 import '../design/wave86_assistant_studio_automations_ledger_test.dart' as s54;
 import '../feed_paging_test.dart' as s04;
 import '../feed_reveal_nav_rail_test.dart' as s10;
+import '../markdown/markdown_code_attachment_alignment_test.dart' as s55;
 import '../markdown/markdown_parser_scaling_test.dart' as s02;
 import '../markdown/markdown_selection_copy_test.dart' as s01;
 import '../markdown/wave61_diagram_citation_craft_test.dart' as s37;
@@ -137,6 +138,10 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite(
     'design/wave86_assistant_studio_automations_ledger_test.dart',
     s54.main,
+  ),
+  ShardSuite(
+    'markdown/markdown_code_attachment_alignment_test.dart',
+    s55.main,
   ),
 ];
 
