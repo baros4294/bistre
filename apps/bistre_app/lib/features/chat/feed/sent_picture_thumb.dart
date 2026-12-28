@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
-import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -219,7 +218,14 @@ class SentAttachmentCard extends StatelessWidget {
               ],
             ], spacing: 6),
           );
-          final inspectGlyph = BistreUiIcon.eye.glyph(12, theme.inkMuted);
+          final inspectInk = BistreAccentOption.readableInk(
+            active
+                ? (theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary)
+                : theme.inkMuted,
+            <Color>[theme.bgSurface],
+            theme.inkPrimary,
+          );
+          final inspectGlyph = BistreUiIcon.eye.glyph(12, inspectInk);
           return Stack(
             children: [
               ColoredBox(
@@ -239,15 +245,7 @@ class SentAttachmentCard extends StatelessWidget {
                             nameWidget.exp,
                             meta,
                           ],
-                          if (!phone)
-                            RestAccessibleActions(
-                              visible: active,
-                              collapseWhenHidden: false,
-                              reduceMotionOverride: reduceMotionOverride,
-                              child: inspectGlyph,
-                            )
-                          else
-                            inspectGlyph,
+                          inspectGlyph,
                         ],
                         spacing: 8,
                         max: true,

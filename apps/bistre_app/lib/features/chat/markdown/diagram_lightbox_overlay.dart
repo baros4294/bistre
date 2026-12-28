@@ -152,12 +152,74 @@ class _DiagramLightboxOverlayState extends State<DiagramLightboxOverlay>
     return KeyEventResult.ignored;
   }
 
-  Widget _buildHeader(
+  List<Widget> _buildZoomWidgets(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     bool phone,
   ) {
     final pct = '${(_scale * 100).round()}%';
+    return <Widget>[
+      BistreIconButton(
+        key: const Key('diagram_lightbox_zoom_out'),
+        iconBuilder: (c) =>
+            DiagramGlyph(color: c, kind: DiagramGlyphKind.minus, size: 14),
+        size: 14,
+        dimension: 32,
+        deferChrome: true,
+        semanticsLabel: l10n.t(L10nKey.viewerZoomOut),
+        onPressed: _scale > kDiagramMinScale + 0.01
+            ? () => _animateToScale(_scale - kDiagramZoomStep)
+            : null,
+      ),
+      TapTargetExpander(
+        minSize: phone ? minTapTarget : 32,
+        child: BistreInteractive(
+          key: const Key('diagram_lightbox_zoom_reset'),
+          semanticsLabel: l10n.t(L10nKey.viewerZoomReset),
+          onTap: () => _animateToScale(1.0),
+          builder: (_, hovered, focused) => DecoratedBox(
+            decoration: BoxDecoration(
+              color: (hovered || focused) ? theme.hoverTint : null,
+              borderRadius: BistreRadius.tiny,
+            ),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 8,
+                vertical: 4,
+              ),
+              child: InkText.caption(
+                pct,
+                color: (_scale - 1.0).abs() > 0.01
+                    ? theme.accentBrass
+                    : theme.inkSecondary,
+                fontWeight: FontWeight.w600,
+                tabularFigures: true,
+                textDirection: TextDirection.ltr,
+              ),
+            ),
+          ),
+        ),
+      ),
+      BistreIconButton(
+        key: const Key('diagram_lightbox_zoom_in'),
+        icon: BistreUiIcon.plus,
+        size: 14,
+        dimension: 32,
+        deferChrome: true,
+        semanticsLabel: l10n.t(L10nKey.viewerZoomIn),
+        onPressed: _scale < kDiagramMaxScale - 0.01
+            ? () => _animateToScale(_scale + kDiagramZoomStep)
+            : null,
+      ),
+    ];
+  }
+
+  Widget _buildHeader(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    bool phone, {
+    required bool compactZoomBar,
+  }) {
     return Padding(
       padding: BistreSpacing.steb(16, 10, 10, 10),
       child: bistreRow(
@@ -169,58 +231,7 @@ class _DiagramLightboxOverlayState extends State<DiagramLightboxOverlay>
             singleLine: true,
             isHeader: true,
           ).exp,
-          BistreIconButton(
-            key: const Key('diagram_lightbox_zoom_out'),
-            iconBuilder: (c) =>
-                DiagramGlyph(color: c, kind: DiagramGlyphKind.minus, size: 14),
-            size: 14,
-            dimension: 32,
-            deferChrome: true,
-            semanticsLabel: l10n.t(L10nKey.viewerZoomOut),
-            onPressed: _scale > kDiagramMinScale + 0.01
-                ? () => _animateToScale(_scale - kDiagramZoomStep)
-                : null,
-          ),
-          TapTargetExpander(
-            minSize: phone ? minTapTarget : 32,
-            child: BistreInteractive(
-              key: const Key('diagram_lightbox_zoom_reset'),
-              semanticsLabel: l10n.t(L10nKey.viewerZoomReset),
-              onTap: () => _animateToScale(1.0),
-              builder: (_, hovered, focused) => DecoratedBox(
-                decoration: BoxDecoration(
-                  color: (hovered || focused) ? theme.hoverTint : null,
-                  borderRadius: BistreRadius.tiny,
-                ),
-                child: Padding(
-                  padding: const EdgeInsetsDirectional.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  child: InkText.caption(
-                    pct,
-                    color: (_scale - 1.0).abs() > 0.01
-                        ? theme.accentBrass
-                        : theme.inkSecondary,
-                    fontWeight: FontWeight.w600,
-                    tabularFigures: true,
-                    textDirection: TextDirection.ltr,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          BistreIconButton(
-            key: const Key('diagram_lightbox_zoom_in'),
-            icon: BistreUiIcon.plus,
-            size: 14,
-            dimension: 32,
-            deferChrome: true,
-            semanticsLabel: l10n.t(L10nKey.viewerZoomIn),
-            onPressed: _scale < kDiagramMaxScale - 0.01
-                ? () => _animateToScale(_scale + kDiagramZoomStep)
-                : null,
-          ),
+          if (!compactZoomBar) ..._buildZoomWidgets(theme, l10n, phone),
           if (widget.onCopySource != null && widget.copySource != null)
             BistreCopyIconButton(
               dimension: 32,
@@ -252,6 +263,7 @@ class _DiagramLightboxOverlayState extends State<DiagramLightboxOverlay>
     final l10n = BistreLocalizations.of(context);
     final media = MediaQuery.sizeOf(context);
     final phone = isPhoneWidth(context);
+    final compactZoomBar = phone || media.width < 480.0;
     final maxW = (media.width * (phone ? 0.96 : 0.90)).clamp(288.0, 1180.0);
     final maxH = (media.height * (phone ? 0.88 : 0.86)).clamp(260.0, 860.0);
 
@@ -285,7 +297,12 @@ class _DiagramLightboxOverlayState extends State<DiagramLightboxOverlay>
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _buildHeader(theme, l10n, phone),
+                        _buildHeader(
+                          theme,
+                          l10n,
+                          phone,
+                          compactZoomBar: compactZoomBar,
+                        ),
                         const FolioDivider(),
                         Flexible(
                           child: ColoredBox(
@@ -317,6 +334,19 @@ class _DiagramLightboxOverlayState extends State<DiagramLightboxOverlay>
                             ),
                           ),
                         ),
+                        if (compactZoomBar) ...[
+                          const FolioDivider(),
+                          Padding(
+                            padding: const EdgeInsetsDirectional.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: _buildZoomWidgets(theme, l10n, phone),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

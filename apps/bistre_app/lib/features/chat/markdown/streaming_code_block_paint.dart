@@ -191,13 +191,18 @@ void _paintHeader(
       ? offset.dx + size.width - StreamingCodeMetrics.padStart - iconSize
       : offset.dx + StreamingCodeMetrics.padStart;
   if (iconPicture != null) {
+    final langIconColor = BistreAccentOption.readableInk(
+      theme.accentBrass,
+      <Color>[headerSurface],
+      theme.inkPrimary,
+    );
     EngravedIcon.paintPicture(
       canvas,
       Rect.fromLTWH(iconLeft, iconTop, iconSize, iconSize),
       assetPath: icon.assetPath,
       pictureInfo: iconPicture,
       devicePixelRatio: dpr,
-      color: theme.accentBrass,
+      color: langIconColor,
       flipX: icon.mirrorsInRtl && isRtl,
     );
   }
@@ -215,6 +220,7 @@ void _paintHeader(
       slot,
       fillPaint: fillPaint,
       theme: theme,
+      headerSurface: headerSurface,
       isRtl: isRtl,
       iconSize: iconSize,
       dpr: dpr,
@@ -235,6 +241,7 @@ void _paintActionSlot(
   CodeActionSlot slot, {
   required Paint fillPaint,
   required BistreThemeData theme,
+  required Color headerSurface,
   required bool isRtl,
   required double iconSize,
   required double dpr,
@@ -260,7 +267,11 @@ void _paintActionSlot(
   if (slot.kind == CodeActionKind.svgToggle && svgTogglePainter != null) {
     final pic = actionPictures[slot.icon.assetPath];
     final svgIconSize = 12.0 * (iconSize / StreamingCodeMetrics.iconBase);
-    final iconColor = slot.active ? theme.accentWax : theme.accentBrass;
+    final iconColor = BistreAccentOption.readableInk(
+      slot.active ? theme.accentWax : theme.accentBrass,
+      <Color>[headerSurface],
+      theme.inkPrimary,
+    );
     final ix = rect.left + 6.0;
     final iy = rect.center.dy - svgIconSize / 2.0;
     if (pic != null) {
@@ -283,11 +294,21 @@ void _paintActionSlot(
     return;
   }
 
-  final baseInk = actionsProminent
-      ? theme.inkSecondary
-      : theme.inkMuted.withValues(alpha: theme.isDark ? 0.52 : 0.48);
+  final restInk = BistreAccentOption.readableInk(theme.inkMuted, <Color>[
+    headerSurface,
+  ], theme.inkPrimary);
+  final prominentInk = BistreAccentOption.readableInk(
+    theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary,
+    <Color>[headerSurface],
+    theme.inkPrimary,
+  );
+  final baseInk = (actionsProminent || hovered || slot.active)
+      ? prominentInk
+      : restInk;
   final iconColor = slot.kind == CodeActionKind.copy && copied
-      ? theme.statusOk
+      ? BistreAccentOption.readableInk(theme.statusOk, <Color>[
+          headerSurface,
+        ], theme.inkPrimary)
       : baseInk;
   final pic = actionPictures[slot.icon.assetPath];
   if (pic == null) return;
