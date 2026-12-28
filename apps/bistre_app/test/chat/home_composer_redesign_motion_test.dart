@@ -13,7 +13,7 @@ import '../support/test_helpers.dart';
 
 void main() {
   testWidgets(
-    'iconic Tools and Thinking controls omit verbose text pills while preserving full semantics and popover behavior',
+    'iconic Tools and integrated Model switcher omit verbose text pills while preserving full semantics and popover behavior',
     (t) async {
       await withShell(t, (s) async {
         final toolsLabel = s.t(L10nKey.chatToolsButton);
@@ -26,23 +26,17 @@ void main() {
         );
         expect(find.bySemanticsLabel(toolsLabel), findsOneWidget);
 
-        final adaptLabel = s.t(L10nKey.chatThinkingChip, {
-          'level': s.t(L10nKey.chatEffortAdaptive),
-        });
+        final switcher = find.byKey(const Key('composer_model_switcher'));
+        expect(
+          t.getSemantics(switcher).label,
+          contains(s.t(L10nKey.chatEffortAdaptive)),
+        );
         expect(
           find.descendant(
-            of: find.byType(ThinkingControl),
-            matching: find.text(adaptLabel),
+            of: find.byType(ComposerModelPill),
+            matching: find.byType(ThinkingDepthBars),
           ),
           findsNothing,
-        );
-        expect(find.bySemanticsLabel(adaptLabel), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byType(ThinkingControl),
-            matching: find.byType(CustomPaint),
-          ),
-          findsAtLeastNWidgets(1),
         );
 
         await t.tap(find.byType(ComposerToolsControl));
@@ -55,7 +49,7 @@ void main() {
   );
 
   testWidgets(
-    'unified FolioComposer embeds ComposerModelPill inline and Thinking depth morph respects reduceMotionOverride',
+    'unified FolioComposer embeds ComposerModelPill inline and ThinkingDepthBars morph respects reduceMotionOverride',
     (t) async {
       await withShell(t, (s) async {
         expect(
@@ -68,10 +62,18 @@ void main() {
         await s.controller.setReasoningEffort('high');
         await t.pump(const Duration(milliseconds: 16));
         await t.pumpAndSettle();
-        final highLabel = s.t(L10nKey.chatThinkingChip, {
-          'level': s.t(L10nKey.chatEffortHigh),
-        });
-        expect(find.bySemanticsLabel(highLabel), findsOneWidget);
+        final switcher = find.byKey(const Key('composer_model_switcher'));
+        expect(
+          t.getSemantics(switcher).label,
+          contains(s.t(L10nKey.chatEffortHigh)),
+        );
+        expect(
+          find.descendant(
+            of: find.byType(ComposerModelPill),
+            matching: find.byType(ThinkingDepthBars),
+          ),
+          findsOneWidget,
+        );
       });
 
       var val = 'low';
@@ -81,10 +83,11 @@ void main() {
         StatefulBuilder(
           builder: (_, setState) {
             setLocal = setState;
-            return ThinkingControl(
+            return ThinkingDepthBars(
               value: val,
+              activeColor: const Color(0xFF794B0B),
+              mutedColor: const Color(0x55605954),
               reduceMotionOverride: true,
-              onChanged: (_) {},
             );
           },
         ),
@@ -213,13 +216,10 @@ void main() {
         await withShell(t, layout: layout, (s) async {
           final modelBox = chipDecoration(find.byType(ComposerModelPill));
           final toolsBox = chipDecoration(find.byType(ComposerToolsControl));
-          final thinkBox = chipDecoration(find.byType(ThinkingControl));
           expect(modelBox.color, isNull);
           expect(modelBox.border, isNull);
           expect(toolsBox.color, isNull);
           expect(toolsBox.border, isNull);
-          expect(thinkBox.color, isNull);
-          expect(thinkBox.border, isNull);
 
           await t.tap(find.byType(ComposerToolsControl));
           await t.pumpAndSettle();

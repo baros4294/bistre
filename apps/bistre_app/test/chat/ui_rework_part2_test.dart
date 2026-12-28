@@ -2,7 +2,6 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
-import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
@@ -153,7 +152,7 @@ void main() {
   );
 
   testWidgets(
-    'clicking a thinking level in ModelPickerPopover updates ThinkingControl immediately while open across themes, RTL, and 200% scale',
+    'dragging thinking slider inside ModelPickerPopover updates effort immediately while open across themes, RTL, and 200% scale',
     (t) async {
       for (final (dark, locale, scale) in const [
         (false, 'en', 1.0),
@@ -170,20 +169,19 @@ void main() {
 
           final row = find.byKey(const Key('model_picker_reasoning_row'));
           expect(row, findsOneWidget);
-          ComposerGhostChip thinkingChip() => t.widget<ComposerGhostChip>(
-            find.descendant(of: row, matching: find.byType(ComposerGhostChip)),
-          );
-
           expect(
-            thinkingChip().semanticsLabel,
-            contains(s.t(L10nKey.chatEffortAdaptive)),
+            find.descendant(
+              of: row,
+              matching: find.byType(ThinkingEffortPicker),
+            ),
+            findsOneWidget,
           );
 
-          await t.tap(
-            find.descendant(of: row, matching: find.byType(ThinkingControl)),
+          final slider = find.descendant(
+            of: row,
+            matching: find.byType(BistreSlider),
           );
-          await t.pumpAndSettle();
-          final slider = find.byType(BistreSlider);
+          expect(slider, findsOneWidget);
           final width = t.getSize(slider).width;
           await t.drag(slider, Offset(locale == 'ar' ? -width : width, 0));
           await t.pumpAndSettle();
@@ -191,8 +189,11 @@ void main() {
           expect(ctrl.settings.reasoningEffort, 'max');
           expect(find.byType(ModelPickerPopover), findsOneWidget);
           expect(
-            thinkingChip().semanticsLabel,
-            contains(s.t(L10nKey.chatEffortMax)),
+            find.descendant(
+              of: find.byKey(const Key('composer_model_switcher')),
+              matching: find.byType(ThinkingDepthBars),
+            ),
+            findsOneWidget,
           );
           expect(t.takeException(), isNull);
         });

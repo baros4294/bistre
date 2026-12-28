@@ -425,29 +425,18 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             FolioComposer(controller: ctrl, focusNode: _composerFocus),
       ),
     );
-    final workspace = Builder(
-      builder: (context) {
-        final keyboardOpen = ViewportLayoutScope.keyboardOpenOf(context);
-        final tallEnough = ViewportLayoutScope.tallEnoughToCenterEmptyOf(
-          context,
-        );
-        return ListenableSelector<(bool, bool)>(
-          listenable: ctrl.stores.workspace,
-          selector: () {
-            final empty = ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming;
-            final hide = !ctrl.hasConfiguredProvider && empty;
-            return (empty && !hide && !keyboardOpen && tallEnough, hide);
-          },
-          builder: (context, state, _) => buildShellChatColumn(
-            centerEmpty: state.$1,
-            hideComposer: state.$2,
-            feed: feedLeaf,
-            composer: composerLeaf,
-            textScale: textScaleOf(context),
-            controller: ctrl,
-          ),
-        );
+    final workspace = ListenableSelector<bool>(
+      listenable: ctrl.stores.workspace,
+      selector: () {
+        final empty = ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming;
+        return !ctrl.hasConfiguredProvider && empty;
       },
+      builder: (context, hideComposer, _) => buildShellChatColumn(
+        hideComposer: hideComposer,
+        feed: feedLeaf,
+        composer: composerLeaf,
+        controller: ctrl,
+      ),
     );
 
     final panes = Builder(

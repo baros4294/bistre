@@ -23,7 +23,6 @@ import 'composer_toolbar_layout.dart';
 import 'composer_trigger_menu.dart';
 import 'context_gauge_ring.dart';
 import 'media_options_control.dart';
-import 'thinking_control.dart';
 
 export 'composer_slash_commands.dart'
     show flushImeComposition, runComposerArgumentCommand;
@@ -553,21 +552,6 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
   );
 }
 
-/// Builds the Thinking depth control when the active model supports text reasoning.
-Widget? buildComposerThinkingControl(
-  FolioController ctrl,
-  EngineModelCatalogInfo? info, {
-  required bool compact,
-}) => info == null || (info.writesText && info.reasoning != false)
-    ? ThinkingControl(
-        compact: compact,
-        value: ctrl.settings.reasoningEffort,
-        reduceMotionOverride: ctrl.reduceMotionOverride,
-        disabledLevels: ctrl.disabledThinkingLevels,
-        onChanged: (v) => unawaited(ctrl.setReasoningEffort(v)),
-      )
-    : null;
-
 /// Builds the Media format control when the active model exposes media options.
 Widget? buildComposerMediaControl(
   FolioController ctrl,
@@ -583,22 +567,14 @@ Widget? buildComposerMediaControl(
       )
     : null;
 
-/// The composer chips the active model's catalog entry calls for. Each shows for what the
-/// model does: a model that thinks and draws shows both; an unknown model keeps Thinking.
+/// Optional composer controls driven by the active model's catalog entry.
 List<Widget> buildComposerModelControls(
   FolioController ctrl,
   EngineModelCatalogInfo? info, {
   required bool compact,
 }) {
-  final thinking = buildComposerThinkingControl(ctrl, info, compact: compact);
   final media = buildComposerMediaControl(ctrl, info, compact: compact);
-  return <Widget>[
-    ?thinking,
-    if (media != null) ...[
-      if (thinking != null) const SizedBox(width: 2),
-      media,
-    ],
-  ];
+  return <Widget>[?media];
 }
 
 /// Builds the composer's [ContextGaugeRing] wired to live breakdown updates and MCP toggles.

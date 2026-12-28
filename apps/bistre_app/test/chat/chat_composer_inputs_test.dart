@@ -7,9 +7,9 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
-import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
@@ -91,48 +91,45 @@ void main() {
           expect(tools.top, greaterThanOrEqualTo(field.bottom - 1));
           expect(send.top, greaterThanOrEqualTo(field.bottom - 1));
           expect(find.byType(ComposerToolsControl).hitTestable(), findsOne);
-          expect(find.byType(ThinkingControl).hitTestable(), findsOne);
+          expect(
+            find.byKey(const Key('composer_model_switcher')).hitTestable(),
+            findsOne,
+          );
           expect(t.takeException(), isNull);
         });
       }
     },
   );
 
-  testWidgets('default and wide desktop keep full Thinking label in one row', (
-    t,
-  ) async {
-    await withShell(t, (s) async {
-      await t.pumpAndSettle();
-      String chip(L10nKey level) =>
-          s.t(L10nKey.chatThinkingChip, {'level': s.t(level)});
-      final send = find.bySemanticsLabel(s.t(L10nKey.shellComposerSend));
-      final adapt = chip(L10nKey.chatEffortAdaptive);
-      expect(find.bySemanticsLabel(adapt), findsOne);
-      expect(
-        t.getCenter(send).dy,
-        closeTo(t.getCenter(find.byType(ThinkingControl)).dy, 4),
-      );
+  testWidgets(
+    'default and wide desktop keep model switcher and send aligned in one row',
+    (t) async {
+      await withShell(t, (s) async {
+        await t.pumpAndSettle();
+        final send = find.bySemanticsLabel(s.t(L10nKey.shellComposerSend));
+        final switcher = find.byKey(const Key('composer_model_switcher'));
+        expect(
+          t.getSemantics(switcher).label,
+          contains(s.t(L10nKey.chatEffortAdaptive)),
+        );
+        expect(t.getCenter(send).dy, closeTo(t.getCenter(switcher).dy, 1.5));
 
-      t.view.physicalSize = const Size(2040, 1290);
-      await t.pumpAndSettle();
-      await t.pumpAndSettle();
-      expect(find.bySemanticsLabel(adapt), findsOne);
-      expect(
-        t.getCenter(send).dy,
-        closeTo(t.getCenter(find.byType(ThinkingControl)).dy, 4),
-      );
+        t.view.physicalSize = const Size(2040, 1290);
+        await t.pumpAndSettle();
+        await t.pumpAndSettle();
+        expect(t.getCenter(send).dy, closeTo(t.getCenter(switcher).dy, 1.5));
 
-      await s.controller.setReasoningEffort('xhigh');
-      await t.pumpAndSettle();
-      await t.pumpAndSettle();
-      final extra = chip(L10nKey.chatEffortExtra);
-      expect(find.bySemanticsLabel(extra), findsOne);
-      expect(
-        t.getCenter(send).dy,
-        closeTo(t.getCenter(find.byType(ThinkingControl)).dy, 4),
-      );
-    });
-  });
+        await s.controller.setReasoningEffort('xhigh');
+        await t.pumpAndSettle();
+        await t.pumpAndSettle();
+        expect(
+          t.getSemantics(switcher).label,
+          contains(s.t(L10nKey.chatEffortExtra)),
+        );
+        expect(t.getCenter(send).dy, closeTo(t.getCenter(switcher).dy, 1.5));
+      });
+    },
+  );
 
   testWidgets('paste handles short text, toolbar/long text, files, errors', (
     t,
@@ -575,63 +572,68 @@ void main() {
     testWidgets(
       'Popover chip reveals hint while underlying trigger stays suppressed and Escape closes hint first',
       (tester) async {
-        final l10n = await pumpFresh(
-          tester,
-          Center(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                BistreIconButton(
-                  icon: BistreUiIcon.search,
-                  semanticsLabel: 'Underlying action',
-                  onPressed: () {},
-                ),
-                const SizedBox(width: 16),
-                ThinkingControl(value: 'xhigh', onChanged: (_) {}),
-              ],
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        await withShell(tester, gw: gw, (s) async {
+          final l10n = await pumpFresh(
+            tester,
+            Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  BistreIconButton(
+                    icon: BistreUiIcon.search,
+                    semanticsLabel: 'Underlying action',
+                    onPressed: () {},
+                  ),
+                  const SizedBox(width: 16),
+                  ComposerModelPill(controller: s.controller),
+                ],
+              ),
             ),
-          ),
-          size: const Size(1280, 760),
-          settle: true,
-        );
+            size: const Size(1280, 760),
+            settle: true,
+          );
 
-        final trigger = tester.getCenter(find.byType(ThinkingControl));
-        final behind = tester.getCenter(find.byType(BistreIconButton));
-        final mouse = await createMouseAtOrigin(tester);
-        await tester.tapAt(trigger);
-        await tester.pumpAndSettle();
-        expect(find.byType(BistreSlider), findsOneWidget);
+          final trigger = tester.getCenter(
+            find.byKey(const Key('composer_model_switcher')),
+          );
+          final behind = tester.getCenter(find.byType(BistreIconButton));
+          final mouse = await createMouseAtOrigin(tester);
+          await tester.tapAt(trigger);
+          await tester.pumpAndSettle();
+          expect(find.byType(BistreSlider), findsOneWidget);
 
-        await mouse.moveTo(behind);
-        await tester.pump(const Duration(milliseconds: 600));
-        expect(find.text('Underlying action'), findsNothing);
+          await mouse.moveTo(behind);
+          await tester.pump(const Duration(milliseconds: 600));
+          expect(find.text('Underlying action'), findsNothing);
 
-        final chip = find.widgetWithText(
-          InkChip,
-          l10n.t(L10nKey.chatEffortAdaptive),
-        );
-        await mouse.moveTo(tester.getCenter(chip));
-        await tester.pump(const Duration(milliseconds: 550));
-        await tester.pumpAndSettle();
-        final hint = l10n.t(L10nKey.chatEffortAdaptiveHint);
-        expect(find.text(hint), findsOneWidget);
+          final chip = find.widgetWithText(
+            InkChip,
+            l10n.t(L10nKey.chatEffortAdaptive),
+          );
+          await mouse.moveTo(tester.getCenter(chip));
+          await tester.pump(const Duration(milliseconds: 550));
+          await tester.pumpAndSettle();
+          final hint = l10n.t(L10nKey.chatEffortAdaptiveHint);
+          expect(find.text(hint), findsOneWidget);
 
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pump();
-        expect(find.text(hint), findsNothing);
-        expect(find.byType(BistreSlider), findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pump();
+          expect(find.text(hint), findsNothing);
+          expect(find.byType(BistreSlider), findsOneWidget);
 
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pumpAndSettle();
-        expect(find.byType(BistreSlider), findsNothing);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(find.byType(BistreSlider), findsNothing);
 
-        await mouse.moveTo(behind);
-        await tester.pump(const Duration(milliseconds: 600));
-        expect(find.text('Underlying action'), findsNothing);
-        await mouse.moveTo(behind + const Offset(8, 0));
-        await tester.pump(const Duration(milliseconds: 600));
-        await tester.pumpAndSettle();
-        expect(find.text('Underlying action'), findsOneWidget);
+          await mouse.moveTo(behind);
+          await tester.pump(const Duration(milliseconds: 600));
+          expect(find.text('Underlying action'), findsNothing);
+          await mouse.moveTo(behind + const Offset(8, 0));
+          await tester.pump(const Duration(milliseconds: 600));
+          await tester.pumpAndSettle();
+          expect(find.text('Underlying action'), findsOneWidget);
+        });
       },
     );
 

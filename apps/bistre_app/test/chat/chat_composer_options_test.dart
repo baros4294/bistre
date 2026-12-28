@@ -178,7 +178,6 @@ void main() {
       ),
     );
     await withShell(t, gw: imgGw, (s) async {
-      expect(find.byType(ThinkingControl), findsOne);
       expect(find.byType(MediaOptionsControl), findsOne);
       expect(_formatChip('Default'), findsOne);
       await t.tap(find.byType(MediaOptionsControl));
@@ -214,7 +213,11 @@ void main() {
       '{"video":{"aspect_ratio":"16:9"}}',
     );
     await withShell(t, gw: vidGw, (s) async {
-      expect(find.byType(ThinkingControl), findsNothing);
+      await t.tap(find.byKey(const Key('composer_model_switcher')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('model_picker_reasoning_row')), findsNothing);
+      await t.tapAt(const Offset(8, 8));
+      await t.pumpAndSettle();
       expect(find.byType(MediaOptionsControl), findsOne);
       expect(s.controller.mediaOptions.video.aspectRatio, '16:9');
       await t.tap(find.byType(MediaOptionsControl));
@@ -242,7 +245,11 @@ void main() {
       const EngineModelCatalogInfo(writesText: false, writesAudio: true),
     );
     await withShell(t, gw: audGw, (s) async {
-      expect(find.byType(ThinkingControl), findsNothing);
+      await t.tap(find.byKey(const Key('composer_model_switcher')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('model_picker_reasoning_row')), findsNothing);
+      await t.tapAt(const Offset(8, 8));
+      await t.pumpAndSettle();
       expect(find.byType(MediaOptionsControl), findsOne);
       await t.tap(find.byType(MediaOptionsControl));
       await t.pumpAndSettle();
@@ -272,7 +279,7 @@ void main() {
         locale: loc,
         scale: scale,
         (_) async {
-          expect(find.byType(ThinkingControl), findsOne);
+          expect(find.byKey(const Key('composer_model_switcher')), findsOne);
           expect(find.byType(MediaOptionsControl), findsOne);
           await t.ensureVisible(find.byType(MediaOptionsControl));
           await t.tap(find.byType(MediaOptionsControl));
@@ -295,12 +302,14 @@ void main() {
     await withShell(t, gw: gw, (s) async {
       t.view.physicalSize = const Size(1700, 820);
       await t.pumpAndSettle();
-      String chip(L10nKey k) =>
-          s.t(L10nKey.chatThinkingChip, {'level': s.t(k)});
-      expect(find.bySemanticsLabel(chip(L10nKey.chatEffortAdaptive)), findsOne);
+      final switcher = find.byKey(const Key('composer_model_switcher'));
+      expect(
+        t.getSemantics(switcher).label,
+        contains(s.t(L10nKey.chatEffortAdaptive)),
+      );
 
       await s.controller.setReasoningEffort('default');
-      await t.tap(find.byType(ThinkingControl));
+      await t.tap(switcher);
       await t.pumpAndSettle();
       BistreSlider slider() => t.widget<BistreSlider>(
         find.descendant(
@@ -326,7 +335,10 @@ void main() {
       slider().onChanged(5);
       await t.pumpAndSettle();
       expect(s.controller.settings.reasoningEffort, 'xhigh');
-      expect(find.bySemanticsLabel(chip(L10nKey.chatEffortExtra)), findsOne);
+      expect(
+        t.getSemantics(switcher).label,
+        contains(s.t(L10nKey.chatEffortExtra)),
+      );
 
       final custom = find.descendant(
         of: find.byType(ThinkingEffortPicker),
@@ -336,7 +348,7 @@ void main() {
       await t.tap(find.text(s.t(L10nKey.chatThinkingCustomApply)));
       await t.pumpAndSettle();
       expect(s.controller.settings.reasoningEffort, '16384');
-      expect(find.bySemanticsLabel('Thinking: 16384'), findsOne);
+      expect(t.getSemantics(switcher).label, contains('Thinking: 16384'));
 
       await s.controller.toggleDisabledThinkingLevel('minimal');
       await s.controller.toggleDisabledThinkingLevel('max');

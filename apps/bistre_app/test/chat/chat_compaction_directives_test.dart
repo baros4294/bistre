@@ -447,10 +447,12 @@ void main() {
         final connected = await _makeController(gateway: connectedGw);
         await connected.fetchModelsForProvider('openai');
         await pumpFresh(t, host(connected));
-        final searchInput = find.descendant(
-          of: find.byType(ModelPickerPopover),
-          matching: find.byType(EditableText),
-        );
+        final searchInput = find
+            .descendant(
+              of: find.byType(ModelPickerPopover),
+              matching: find.byType(EditableText),
+            )
+            .first;
         await t.tap(searchInput);
         await t.pump();
         final focusBefore = FocusManager.instance.primaryFocus;
