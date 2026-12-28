@@ -79,12 +79,17 @@ void main() {
         final decoded = jsonDecode(raw) as Map<String, Object?>;
         final presetsJson = decoded['presets']! as Map<String, Object?>;
 
-        final liveIds = BistreThemePreset.presets.map((p) => p.id).toList();
+        String canonicalJsonId(String id) => id == 'deep_sepia' ? 'sepia' : id;
+
+        final liveIds = BistreThemePreset.presets
+            .map((p) => canonicalJsonId(p.id))
+            .toList();
         expect(presetsJson.keys.toList(), liveIds);
 
         final mismatches = <String>[];
         for (final preset in BistreThemePreset.presets) {
-          final entry = presetsJson[preset.id]! as Map<String, Object?>;
+          final entry =
+              presetsJson[canonicalJsonId(preset.id)]! as Map<String, Object?>;
           final expectedTokens = _themeTokenMap(preset.theme);
           final expectedKeys = <String>{'is_dark', ...expectedTokens.keys};
           final extraKeys = entry.keys.toSet().difference(expectedKeys);

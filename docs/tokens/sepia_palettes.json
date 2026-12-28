@@ -24,7 +24,7 @@
       "scrim": "#4D1C1814",
       "window_border": "#D5D0C8"
     },
-    "deep_sepia": {
+    "sepia": {
       "is_dark": false,
       "bg_canvas": "#EFE1CE",
       "bg_surface": "#E1D2BC",
