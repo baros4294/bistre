@@ -21,13 +21,6 @@ class ForbidInstantTransitionsRule extends AnalysisRule {
     severity: DiagnosticSeverity.ERROR,
   );
 
-  /// Narrow pre-migration baseline allowlist.
-  /// Phase 2 removes this allowlist once all route transitions migrate to smooth
-  /// critically damped vsync transitions.
-  static const Set<String> baselineAllowlist = <String>{
-    'apps/bistre_app/lib/app/bistre_root_app_shell.dart',
-  };
-
   static const Set<String> _forbiddenRawDialogCalls = <String>{
     'showDialog',
     'showGeneralDialog',
@@ -54,8 +47,6 @@ class ForbidInstantTransitionsRule extends AnalysisRule {
     RuleContext context,
   ) {
     if (!isBistreAppLib(context)) return;
-    final rel = repoRelativePath(normalizedRulePath(context));
-    if (baselineAllowlist.contains(rel)) return;
     final visitor = _InstantTransitionVisitor(this);
     registry.addInstanceCreationExpression(this, visitor);
     registry.addMethodInvocation(this, visitor);
@@ -68,12 +59,6 @@ class ForbidInstantTransitionsRule extends AnalysisRule {
     Set<String>? importPrefixes,
     String? filePath,
   }) {
-    if (filePath != null &&
-        baselineAllowlist.contains(
-          repoRelativePath(filePath.replaceAll('\\', '/')),
-        )) {
-      return false;
-    }
     final prefixes = importPrefixes ?? collectImportPrefixes(node);
     final target = extractCallTarget(node, prefixes);
     if (target == null) return false;

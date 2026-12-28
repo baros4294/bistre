@@ -28,10 +28,6 @@ const PRESETS_BASELINE_ALLOWLIST: &[&str] = &[
 const TEMPLATES_BASELINE_ALLOWLIST: &[&str] =
     &["apps/bistre_app/lib/features/assistants/system_prompt_workbench.dart"];
 
-/// Narrow pre-migration baseline allowlist for legacy instant route transitions.
-/// Removed once root shell routes migrate to critically damped vsync motion.
-const MOTION_BASELINE_ALLOWLIST: &[&str] = &["apps/bistre_app/lib/app/bistre_root_app_shell.dart"];
-
 const FORBIDDEN_EXTRA_PRESET_HOSTS: &[&str] = &[
     "api.deepseek.com",
     "api.groq.com",
@@ -119,7 +115,7 @@ pub fn scan_hardcode_and_motion_guards(rel: &str, text: &str, findings: &mut Vec
 
     let check_presets = !PRESETS_BASELINE_ALLOWLIST.contains(&rel);
     let check_templates = !TEMPLATES_BASELINE_ALLOWLIST.contains(&rel);
-    let check_motion = prod_dart && !MOTION_BASELINE_ALLOWLIST.contains(&rel);
+    let check_motion = prod_dart;
 
     for (idx, line) in body.lines().enumerate() {
         let trimmed = line.trim_start();

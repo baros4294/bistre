@@ -389,7 +389,6 @@ class _BranchSideBySideViewState extends State<BranchSideBySideView> {
       child: SingleChildScrollView(
         key: scrollKey,
         controller: scrollCtrl,
-        physics: const ClampingScrollPhysics(),
         child: BranchPaneBody(controller: widget.controller, node: node),
       ),
     ),

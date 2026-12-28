@@ -556,7 +556,7 @@ void main() {
       );
 
       testWidgets(
-        'BistreScrollBehavior delegates to standard Flutter wheel scrolling under normal and reduced motion',
+        'BistreScrollBehavior smooths discrete desktop wheel notches with critically damped spring and snaps in 0 ms under reduced motion',
         (tester) async {
           final sc = ScrollController();
           addTearDown(sc.dispose);
@@ -572,21 +572,25 @@ void main() {
           expect(sc.offset, 0.0);
           await sendWheelScroll(tester, mouse, 120);
           await tester.pump();
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(sc.offset, greaterThan(0.0));
+          expect(sc.offset, lessThan(120.0));
+          await tester.pumpAndSettle();
           expect(sc.offset, closeTo(120, 1.0));
           expect(scrollEnds, greaterThanOrEqualTo(1));
 
-          // Consecutive notches accumulate directly.
+          // Consecutive notches accumulate smoothly without overshoot.
           await sendWheelScroll(tester, mouse, 120);
           await sendWheelScroll(tester, mouse, 120);
-          await tester.pump();
+          await tester.pumpAndSettle();
           expect(sc.offset, closeTo(360, 1.0));
 
-          // Small/trackpad delta stays 1:1.
+          // Small/trackpad delta stays 1:1 without lag.
           await sendWheelScroll(tester, mouse, 8);
           await tester.pump();
           expect(sc.offset, closeTo(368, 1.0));
 
-          // Reduced motion scrolls immediately as well.
+          // Reduced motion scrolls immediately in 0 ms.
           await pumpSmoothScrollList(
             tester,
             controller: sc,

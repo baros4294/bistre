@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' show SystemChrome, SystemUiOverlayStyle;
 import 'package:flutter/widgets.dart';
 
 import '../design/controls/bistre_scrollbar.dart';
+import '../design/overlays/bistre_modal_dialog.dart';
 import '../design/theme/bistre_theme.dart';
 import '../features/shell/controller/folio_controller.dart';
 import '../l10n/bistre_localizations.dart';
@@ -308,11 +309,13 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
               debugShowCheckedModeBanner: false,
               pageRouteBuilder:
                   <T>(RouteSettings settings, WidgetBuilder builder) =>
-                      PageRouteBuilder<T>(
+                      BistrePageRoute<T>(
                         settings: settings,
-                        transitionDuration: BistreMotion.instant,
-                        reverseTransitionDuration: BistreMotion.instant,
-                        pageBuilder: (ctx, _, _) => builder(ctx),
+                        reduceMotion: BistreMotion.shouldReduceMotion(
+                          context,
+                          reduceMotionOverride: look.reduceMotion,
+                        ),
+                        pageBuilder: builder,
                       ),
               builder: (ctx, child) =>
                   _buildAppChild(ctx, child, reduceMotion: look.reduceMotion),

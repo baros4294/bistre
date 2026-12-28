@@ -5,6 +5,7 @@ import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/bistre_scrollbar.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
+import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -418,6 +419,18 @@ void main() {
       expect(BistreMotion.accordion, greaterThan(Duration.zero));
       expect(BistreMotion.sidebar, greaterThan(Duration.zero));
 
+      final smoothRoute = BistrePageRoute<void>(
+        pageBuilder: (_) => const SizedBox.shrink(),
+      );
+      final reducedRoute = BistrePageRoute<void>(
+        reduceMotion: true,
+        pageBuilder: (_) => const SizedBox.shrink(),
+      );
+      expect(smoothRoute.transitionDuration, BistreMotion.open);
+      expect(smoothRoute.reverseTransitionDuration, BistreMotion.close);
+      expect(reducedRoute.transitionDuration, Duration.zero);
+      expect(reducedRoute.reverseTransitionDuration, Duration.zero);
+
       late Duration openEnabled;
       late Duration openReduced;
       await pumpFresh(
@@ -537,6 +550,7 @@ void main() {
       );
 
       expect(activeBehavior, isA<BistreScrollBehavior>());
+      expect(activePhysics, isA<BistreSmoothScrollPhysics>());
       expect(activePhysics, isNot(isA<BouncingScrollPhysics>()));
       expect(activePhysics.parent, isNot(isA<BouncingScrollPhysics>()));
     },

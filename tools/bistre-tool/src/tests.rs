@@ -6528,20 +6528,29 @@ fn hardcode_and_motion_guards_flag_extra_presets_canned_templates_and_instant_ro
         "4 built-in providers and title_prompt_template must pass: {clean_findings:?}"
     );
 
-    // Pre-migration baseline allowlists remain green until Phase 2 cleanup.
+    // Pre-migration preset allowlist remains green until 4-provider KISS cleanup;
+    // motion allowlist is removed and bistre_root_app_shell.dart is strictly enforced.
     let mut allowlisted = Vec::new();
     crate::hardcode_checks::scan_hardcode_and_motion_guards(
         "crates/bistre-protocol/src/presets.rs",
         "const LEGACY: &str = \"https://api.deepseek.com/v1\";\n",
         &mut allowlisted,
     );
+    assert!(
+        allowlisted.is_empty(),
+        "preset baseline allowlisted files must pass: {allowlisted:?}"
+    );
+
+    let mut root_shell_findings = Vec::new();
     crate::hardcode_checks::scan_hardcode_and_motion_guards(
         "apps/bistre_app/lib/app/bistre_root_app_shell.dart",
         "final r = PageRouteBuilder(transitionDuration: BistreMotion.instant);\n",
-        &mut allowlisted,
+        &mut root_shell_findings,
     );
     assert!(
-        allowlisted.is_empty(),
-        "baseline allowlisted files must pass: {allowlisted:?}"
+        root_shell_findings
+            .iter()
+            .any(|f| f.rule == "no-instant-transition-bypass"),
+        "bistre_root_app_shell.dart must not bypass no-instant-transition-bypass: {root_shell_findings:?}"
     );
 }
