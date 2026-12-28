@@ -6,15 +6,16 @@ use std::path::Path;
 use std::sync::Arc;
 
 use bistre_protocol::{
-    CapabilityToken, EngineEvent, ToolApprovalDecision, ToolRiskTier, lock_or_recover,
+    CapabilityToken, DiagnosticKey, EngineEvent, ToolApprovalDecision, ToolRiskTier,
+    lock_or_recover,
 };
 use serde_json::Value;
 use tokio::sync::broadcast;
 
 use crate::agent::UnattendedApproval;
 use crate::agent::shell_prefix_allowlist::{
-    ShellApprovalContext, format_rejection_with_feedback, record_approval_grants,
-    register_pending_approval, resolve_shell_approval_context_off_worker,
+    ShellApprovalContext, format_rejection_with_feedback, register_pending_approval,
+    resolve_shell_approval_context_off_worker, save_shell_prefix_allowlist_off_worker,
 };
 use crate::agent_approvals::{ApprovalKey, PendingApprovalMap};
 use crate::agent_tools::{always_asks, wait_for_decision};
@@ -144,7 +145,7 @@ pub(super) async fn authorize_tool_call<'a>(
         ctx.storage,
         tool_name,
         risk,
-        parsed_args,
+        &call.arguments_json,
         primary_ws,
         trust_preset,
         explicit_perm,
@@ -274,18 +275,30 @@ async fn request_interactive_approval(
 
     match response.decision {
         ToolApprovalDecision::ApproveOnce | ToolApprovalDecision::ApproveForThread => {
-            record_approval_grants(
-                ctx.storage,
-                &ctx.services.thread_auto_approvals,
-                ctx.thread_id,
-                target.tool_name,
-                target.parsed_args,
-                target.risk,
-                target.primary_ws,
-                target.shell_ctx.eligible_allowlist_prefix.as_deref(),
-                &response,
-            )
-            .await;
+            if response.save_allowlist {
+                save_shell_prefix_allowlist_off_worker(
+                    ctx.storage,
+                    target.primary_ws,
+                    target.shell_ctx.eligible_allowlist_prefix.as_deref(),
+                )
+                .await;
+            }
+            if response.decision == ToolApprovalDecision::ApproveForThread
+                && target.tool_name != "computer_use"
+                && !lock_or_recover(&ctx.services.thread_auto_approvals, "approval_memory").grant(
+                    ctx.thread_id,
+                    target.tool_name,
+                    target.parsed_args,
+                    target.risk,
+                    target.primary_ws,
+                )
+            {
+                tracing::warn!(
+                    key = ?DiagnosticKey::ToolApprovalRequired,
+                    detail = "approval_memory_full",
+                    "chat grant not remembered; the next identical call asks again"
+                );
+            }
             let refreshed = reissue_approved_token(ctx, target.call, cancelled_while_waiting)?;
             Ok(InteractiveApprovalGrant {
                 permit: ctx.services.broker.issue(

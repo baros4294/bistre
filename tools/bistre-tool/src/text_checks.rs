@@ -96,6 +96,8 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     scan_forbidden_pretty_json(rel, text, findings);
     crate::slop_checks::scan_slop_file(rel, text, findings);
     crate::doc_checks::scan_minimal_markdown(rel, text, findings);
+    crate::doc_checks::scan_temporal_labels(rel, text, findings);
+    crate::doc_checks::scan_duplicate_mp4_ffmpeg_spec(rel, text, findings);
     crate::doc_checks::scan_retired_dart_refs(rel, text, findings);
     let cred_prefixes: [(String, usize); 5] = [
         (["sk-", "proj-"].concat(), 20),
@@ -149,13 +151,6 @@ pub fn scan_text_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     }
 }
 
-fn is_buzzword_scoped_file(rel: &str) -> bool {
-    matches!(rel, "SOUL.md" | "AGENTS.md")
-        || rel.starts_with("docs/")
-        || rel.starts_with(".agents/skills/")
-        || rel.starts_with(".github/PULL_REQUEST_TEMPLATE")
-}
-
 fn scan_forbidden_pretty_json(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     let is_prod_crate_rs = rel.starts_with("crates/")
         && rel.contains("/src/")
@@ -190,7 +185,7 @@ fn scan_forbidden_pretty_json(rel: &str, text: &str, findings: &mut Vec<Finding>
 }
 
 fn scan_banned_phrasing(rel: &str, text: &str, findings: &mut Vec<Finding>) {
-    if !is_buzzword_scoped_file(rel) {
+    if !crate::doc_checks::is_scoped_doc(rel) {
         return;
     }
     let Some(re) = BANNED_PHRASING_RE.as_ref() else {

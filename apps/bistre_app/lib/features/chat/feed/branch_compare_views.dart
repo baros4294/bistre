@@ -2,59 +2,175 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/action_stream.dart';
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_action_row.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../markdown/markdown_folio_view.dart';
+import 'branch_compare_pane.dart';
 import 'content_direction.dart';
 
-/// Formats a branch summary's timestamp and descendant turn count for metadata rows.
-String formatBranchMeta(
-  BistreLocalizationController l10n,
-  BranchSiblingSummary summary, {
-  bool includeModel = true,
-}) {
-  final timeLabel = summary.createdAtMs > 0
-      ? l10n.formatClockTime(
-          DateTime.fromMillisecondsSinceEpoch(summary.createdAtMs),
-        )
-      : '';
-  return l10n.joinMeta(<String>[
-    if (includeModel && summary.modelId.isNotEmpty)
-      l10n.isolate(summary.modelId),
-    if (timeLabel.isNotEmpty) l10n.isolate(timeLabel),
-    l10n.t(L10nKey.chatBranchCompareTurns, {'count': summary.descendantCount}),
-  ]);
-}
+export 'branch_compare_pane.dart'
+    show
+        BranchPaneBody,
+        BranchPaneHeader,
+        BranchPanePlate,
+        formatBranchMeta,
+        readableDiffColors;
 
-/// Full-width ordered line-diff view with semantic `+`/`-` gutters and unclipped code blocks.
-class BranchDiffHighlightView extends StatelessWidget {
+/// Full-width ordered line-diff view with WCAG AA/AAA semantic `+`/`-` gutters,
+/// archival eyebrow strip, quiet hover/focus Copy/Restore actions, and unclipped code blocks.
+class BranchDiffHighlightView extends StatefulWidget {
   const BranchDiffHighlightView({
     super.key,
     required this.rows,
     required this.fallbackContent,
+    this.compareSummary,
+    this.compareIsActive = false,
+    this.reduceMotionOverride = false,
+    this.onCopyCompare,
+    this.onRestoreCompare,
   });
 
   final List<BranchDiffRow> rows;
   final String fallbackContent;
+  final BranchSiblingSummary? compareSummary;
+  final bool compareIsActive, reduceMotionOverride;
+  final VoidCallback? onCopyCompare, onRestoreCompare;
+
+  @override
+  State<BranchDiffHighlightView> createState() =>
+      _BranchDiffHighlightViewState();
+}
+
+class _BranchDiffHighlightViewState extends State<BranchDiffHighlightView> {
+  bool _hovered = false;
+  bool _focusWithin = false;
+
+  Widget? _buildMetaBar(BuildContext context, BistreThemeData theme) {
+    final summary = widget.compareSummary;
+    if (summary == null &&
+        widget.onCopyCompare == null &&
+        widget.onRestoreCompare == null) {
+      return null;
+    }
+    final l10n = BistreLocalizations.of(context);
+    final hc = theme.reducedEffects;
+    final barBg = hc
+        ? theme.bgSurface
+        : theme.recessedSurfaceOn(
+            theme.bgElevated,
+            lightDepth: 0.025,
+            darkDepth: 0.22,
+          );
+    final ruleColor = hc ? theme.borderControl : theme.borderHairline;
+    final activeInk = hc ? theme.borderControl : theme.accentBrass;
+    final phone = ViewportLayoutScope.isTouchViewportOf(context);
+    final showActions = phone || _hovered || _focusWithin;
+    final title = summary == null
+        ? ''
+        : l10n.t(L10nKey.chatBranchCompareSibling, {
+            'index': summary.index + 1,
+          });
+    final meta = summary == null ? '' : formatBranchMeta(l10n, summary);
+
+    return DecoratedBox(
+      key: const ValueKey<String>('branch_diff_meta_bar'),
+      decoration: BoxDecoration(
+        color: barBg,
+        border: Border(bottom: BorderSide(color: ruleColor)),
+      ),
+      child: BistreSpacing.xy(10, 5).pad(
+        Row(
+          spacing: 6,
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (title.isNotEmpty)
+                    InkText(
+                      title,
+                      role: InkTextRole.sectionEyebrow,
+                      color: widget.compareIsActive
+                          ? activeInk
+                          : theme.inkPrimary,
+                      tabularFigures: true,
+                      singleLine: true,
+                    ),
+                  if (meta.isNotEmpty)
+                    InkText(
+                      meta,
+                      role: InkTextRole.sectionEyebrow,
+                      color: theme.inkMuted,
+                      tabularFigures: true,
+                      singleLine: true,
+                    ),
+                ],
+              ),
+            ),
+            if (widget.onCopyCompare != null ||
+                (!widget.compareIsActive && widget.onRestoreCompare != null))
+              RestAccessibleActions(
+                visible: showActions,
+                collapseWhenHidden: false,
+                reduceMotionOverride: widget.reduceMotionOverride,
+                onFocusWithinChanged: (v) {
+                  if (_focusWithin != v) setState(() => _focusWithin = v);
+                },
+                child: bistreRow([
+                  if (widget.onCopyCompare != null)
+                    BistreCopyIconButton(
+                      key: const ValueKey<String>('branch_diff_copy'),
+                      size: 12,
+                      dimension: 26,
+                      copiedColor: theme.statusOk,
+                      semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+                      copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                      onCopy: widget.onCopyCompare!,
+                    ),
+                  if (!widget.compareIsActive &&
+                      widget.onRestoreCompare != null)
+                    BistreIconButton(
+                      key: const ValueKey<String>('branch_diff_restore'),
+                      icon: BistreUiIcon.check,
+                      size: 12,
+                      dimension: 26,
+                      color: activeInk,
+                      semanticsLabel: l10n.t(L10nKey.chatBranchCompareSwitch),
+                      tooltip: l10n.t(L10nKey.chatBranchCompareSwitch),
+                      onPressed: widget.onRestoreCompare,
+                    ),
+                ], spacing: 2),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
-    if (rows.isEmpty) {
-      return OwnDirection(
-        text: fallbackContent,
-        child: InkText(fallbackContent, color: theme.inkPrimary),
+    final metaBar = _buildMetaBar(context, theme);
+    if (widget.rows.isEmpty) {
+      final fallback = OwnDirection(
+        text: widget.fallbackContent,
+        child: InkText(widget.fallbackContent, color: theme.inkPrimary),
       );
+      if (metaBar == null) return fallback;
+      return bistreColumn([metaBar, BistreSpacing.xy(10, 8).pad(fallback)]);
     }
 
-    final children = <Widget>[];
+    final children = <Widget>[?metaBar];
     var inFence = false;
-    for (var i = 0; i < rows.length; i++) {
-      final row = rows[i];
+    for (var i = 0; i < widget.rows.length; i++) {
+      final row = widget.rows[i];
       final trimmed = row.text.trimLeft();
       final isFenceLine = trimmed.startsWith('```');
       final isCode = inFence || isFenceLine;
@@ -68,7 +184,12 @@ class BranchDiffHighlightView extends StatelessWidget {
         ),
       );
     }
-    return bistreColumn(children, start: true);
+    return MouseRegion(
+      opaque: false,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: bistreColumn(children, start: true),
+    );
   }
 }
 
@@ -87,50 +208,16 @@ class _BranchDiffLineRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final hc = theme.reducedEffects;
-    final washAlpha = hc
-        ? (theme.isDark ? 0.22 : 0.15)
-        : (theme.isDark ? 0.16 : 0.10);
-    final (
-      Color? bg,
-      Color? stripe,
-      Color signColor,
-      String sign,
-    ) = switch (row.kind) {
-      BranchDiffRowKind.added => (
-        BistreHsv.blendOver(
-          theme.statusOk.withValues(alpha: washAlpha),
-          theme.bgCanvas,
-        ),
-        theme.statusOk,
-        theme.statusOk,
-        '+',
-      ),
-      BranchDiffRowKind.removed => (
-        BistreHsv.blendOver(
-          theme.statusErr.withValues(alpha: washAlpha),
-          theme.bgCanvas,
-        ),
-        theme.statusErr,
-        theme.statusErr,
-        '-',
-      ),
-      BranchDiffRowKind.unchanged => (
-        isCode ? (theme.codeBg ?? theme.bgSurface) : null,
-        isCode ? (hc ? theme.borderControl : theme.borderHairline) : null,
-        theme.inkMuted,
-        ' ',
-      ),
-    };
-
+    final colors = readableDiffColors(theme, row.kind, isCode: isCode);
     final gutterStyle =
         BistreTypography.codeBlock(
-          signColor,
+          colors.signInk,
           config: theme.typography,
         ).copyWith(
           fontWeight: FontWeight.w700,
           fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
         );
-    final textWidget = _buildLineContent(theme);
+    final textWidget = _buildLineContent(theme, colors.textInk);
     final markerKey = switch (row.kind) {
       BranchDiffRowKind.added => const ValueKey<String>('diff_marker_added'),
       BranchDiffRowKind.removed => const ValueKey<String>(
@@ -143,11 +230,11 @@ class _BranchDiffLineRow extends StatelessWidget {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: bg,
-        border: stripe != null || (hc && changed)
+        color: colors.bg,
+        border: colors.stripe != null || (hc && changed)
             ? BorderDirectional(
-                start: stripe != null
-                    ? BorderSide(color: stripe, width: stripeW)
+                start: colors.stripe != null
+                    ? BorderSide(color: colors.stripe!, width: stripeW)
                     : BorderSide.none,
                 bottom: hc && changed
                     ? BorderSide(color: theme.borderControl)
@@ -172,7 +259,7 @@ class _BranchDiffLineRow extends StatelessWidget {
                     width: 16 * iconScaleOf(context),
                     child: Text(
                       key: markerKey,
-                      sign,
+                      colors.sign,
                       textAlign: TextAlign.center,
                       textDirection: TextDirection.ltr,
                       style: gutterStyle,
@@ -186,13 +273,13 @@ class _BranchDiffLineRow extends StatelessWidget {
     );
   }
 
-  Widget _buildLineContent(BistreThemeData theme) {
+  Widget _buildLineContent(BistreThemeData theme, Color textInk) {
     if (row.text.trim().isEmpty) {
       return const SizedBox(height: 10);
     }
     if (isCode) {
       final codeStyle = BistreTypography.codeBlock(
-        isFenceDelimiter ? theme.inkMuted : theme.inkPrimary,
+        isFenceDelimiter ? theme.inkMuted : textInk,
         config: theme.typography,
       );
       return Directionality(
@@ -208,7 +295,7 @@ class _BranchDiffLineRow extends StatelessWidget {
     }
     final isHeading = row.text.trimLeft().startsWith('#');
     final proseStyle = BistreTypography.bodyProse(
-      theme.inkPrimary,
+      textInk,
       config: theme.typography,
     );
     return OwnDirection(
@@ -224,7 +311,7 @@ class _BranchDiffLineRow extends StatelessWidget {
   }
 }
 
-/// Synchronized side-by-side branch comparison panes with proportional scroll mapping.
+/// Synchronized side-by-side branch comparison plates with proportional scroll mapping.
 class BranchSideBySideView extends StatefulWidget {
   const BranchSideBySideView({
     super.key,
@@ -236,13 +323,18 @@ class BranchSideBySideView extends StatefulWidget {
     required this.baseIsActive,
     required this.compareIsActive,
     this.maxPaneHeight = 520,
+    this.reduceMotionOverride = false,
+    this.onCopyBranch,
+    this.onRestoreBranch,
   });
 
   final FolioController controller;
   final EngineNode baseNode, compareNode;
   final BranchSiblingSummary baseSummary, compareSummary;
-  final bool baseIsActive, compareIsActive;
+  final bool baseIsActive, compareIsActive, reduceMotionOverride;
   final double maxPaneHeight;
+  final ValueChanged<EngineNode>? onCopyBranch;
+  final ValueChanged<int>? onRestoreBranch;
 
   @override
   State<BranchSideBySideView> createState() => _BranchSideBySideViewState();
@@ -288,73 +380,66 @@ class _BranchSideBySideViewState extends State<BranchSideBySideView> {
     }
   }
 
+  Widget _buildScrollPlate({
+    required Key scrollKey,
+    required ScrollController scrollCtrl,
+    required EngineNode node,
+    required BranchSiblingSummary summary,
+    required bool isActive,
+  }) => BranchPanePlate(
+    summary: summary,
+    isActive: isActive,
+    inlineHeader: true,
+    reduceMotionOverride: widget.reduceMotionOverride,
+    onCopy: widget.onCopyBranch == null
+        ? null
+        : () => widget.onCopyBranch!(node),
+    onRestore: widget.onRestoreBranch == null
+        ? null
+        : () => widget.onRestoreBranch!(summary.index),
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: widget.maxPaneHeight),
+      child: SingleChildScrollView(
+        key: scrollKey,
+        controller: scrollCtrl,
+        physics: const ClampingScrollPhysics(),
+        child: BranchPaneBody(controller: widget.controller, node: node),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final ruleColor = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
-    final divider = BistreSpacing.sym(14)
-        .pad(SizedBox(width: 1, child: ColoredBox(color: ruleColor)));
-    return bistreColumn([
-      IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: BistreSpacing.only(b: BistreSpacing.s8).pad(
-                BranchPaneHeader(
-                  summary: widget.baseSummary,
-                  isActive: widget.baseIsActive,
-                  inlineLayout: true,
-                ),
-              ),
-            ),
-            divider,
-            Expanded(
-              child: BistreSpacing.only(b: BistreSpacing.s8).pad(
-                BranchPaneHeader(
-                  summary: widget.compareSummary,
-                  isActive: widget.compareIsActive,
-                  inlineLayout: true,
-                ),
-              ),
-            ),
-          ],
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: _buildScrollPlate(
+            scrollKey: const ValueKey<String>('branch_compare_scroll_base'),
+            scrollCtrl: _baseScroll,
+            node: widget.baseNode,
+            summary: widget.baseSummary,
+            isActive: widget.baseIsActive,
+          ),
         ),
-      ),
-      ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: widget.maxPaneHeight),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                key: const ValueKey<String>('branch_compare_scroll_base'),
-                controller: _baseScroll,
-                physics: const ClampingScrollPhysics(),
-                child: BranchPaneBody(
-                  controller: widget.controller,
-                  node: widget.baseNode,
-                ),
-              ),
-            ),
-            divider,
-            Expanded(
-              child: SingleChildScrollView(
-                key: const ValueKey<String>('branch_compare_scroll_compare'),
-                controller: _compareScroll,
-                physics: const ClampingScrollPhysics(),
-                child: BranchPaneBody(
-                  controller: widget.controller,
-                  node: widget.compareNode,
-                ),
-              ),
-            ),
-          ],
+        BistreSpacing.sym(10).pad(
+          SizedBox(width: 1, height: 32, child: ColoredBox(color: ruleColor)),
         ),
-      ),
-    ]);
+        Expanded(
+          child: _buildScrollPlate(
+            scrollKey: const ValueKey<String>('branch_compare_scroll_compare'),
+            scrollCtrl: _compareScroll,
+            node: widget.compareNode,
+            summary: widget.compareSummary,
+            isActive: widget.compareIsActive,
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -369,160 +454,33 @@ class BranchStackedView extends StatelessWidget {
     required this.compareSummary,
     required this.baseIsActive,
     required this.compareIsActive,
+    this.reduceMotionOverride = false,
+    this.onCopyBranch,
+    this.onRestoreBranch,
   });
 
   final FolioController controller;
   final EngineNode baseNode, compareNode;
   final BranchSiblingSummary baseSummary, compareSummary;
-  final bool baseIsActive, compareIsActive;
+  final bool baseIsActive, compareIsActive, reduceMotionOverride;
+  final ValueChanged<EngineNode>? onCopyBranch;
+  final ValueChanged<int>? onRestoreBranch;
 
-  Widget _pane(
-    BistreThemeData theme,
-    BranchSiblingSummary summary,
-    EngineNode node,
-    bool active,
-  ) => DecoratedBox(
-    decoration: BoxDecoration(
-      border: BorderDirectional(
-        start: BorderSide(
-          color: active
-              ? theme.accentBrass
-              : (theme.reducedEffects
-                    ? theme.borderControl
-                    : theme.borderHairline),
-          width: active ? 2 : 1,
-        ),
-      ),
-    ),
-    child: BistreSpacing.only(s: BistreSpacing.s12).pad(
-      bistreColumn(
-        [
-          BranchPaneHeader(summary: summary, isActive: active),
-          BranchPaneBody(controller: controller, node: node),
-        ],
-        spacing: BistreSpacing.s8,
-        start: true,
-      ),
-    ),
-  );
+  Widget _pane(BranchSiblingSummary summary, EngineNode node, bool active) =>
+      BranchPanePlate(
+        summary: summary,
+        isActive: active,
+        reduceMotionOverride: reduceMotionOverride,
+        onCopy: onCopyBranch == null ? null : () => onCopyBranch!(node),
+        onRestore: onRestoreBranch == null
+            ? null
+            : () => onRestoreBranch!(summary.index),
+        child: BranchPaneBody(controller: controller, node: node),
+      );
 
   @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return bistreColumn([
-      _pane(theme, baseSummary, baseNode, baseIsActive),
-      const FolioDivider(),
-      _pane(theme, compareSummary, compareNode, compareIsActive),
-    ], spacing: BistreSpacing.s12);
-  }
-}
-
-/// Compact metadata header above a Side-by-Side or Stacked branch pane.
-class BranchPaneHeader extends StatelessWidget {
-  const BranchPaneHeader({
-    super.key,
-    required this.summary,
-    required this.isActive,
-    this.inlineLayout = false,
-  });
-
-  final BranchSiblingSummary summary;
-  final bool isActive, inlineLayout;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final title = l10n.t(L10nKey.chatBranchCompareSibling, {
-      'index': summary.index + 1,
-    });
-    final meta = formatBranchMeta(l10n, summary);
-
-    final borderColor = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
-    final content = inlineLayout
-        ? bistreRow(
-            [
-              if (isActive) bistreDot(theme.accentBrass, 6),
-              Text.rich(
-                TextSpan(
-                  children: <InlineSpan>[
-                    TextSpan(
-                      text: title,
-                      style: BistreTypography.labelStrong(
-                        isActive ? theme.accentBrass : theme.inkPrimary,
-                        config: theme.typography,
-                      ),
-                    ),
-                    if (meta.isNotEmpty)
-                      TextSpan(
-                        text: '  $meta',
-                        style: BistreTypography.captionMeta(
-                          theme.inkMuted,
-                          config: theme.typography,
-                        ),
-                      ),
-                  ],
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ).exp,
-            ],
-            spacing: 6,
-            max: true,
-          )
-        : bistreWrap(
-            [
-              if (isActive) bistreDot(theme.accentBrass, 6),
-              InkText.label(
-                title,
-                color: isActive ? theme.accentBrass : theme.inkPrimary,
-              ),
-              if (meta.isNotEmpty) InkText.caption(meta, color: theme.inkMuted),
-            ],
-            spacing: 6,
-            runSpacing: 2,
-            center: true,
-          );
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: isActive ? theme.accentBrass : borderColor,
-            width: isActive ? 1.5 : 1,
-          ),
-        ),
-      ),
-      child: BistreSpacing.only(b: 6).pad(content).constrain(minHeight: 26),
-    );
-  }
-}
-
-/// Renders one branch body via [MarkdownFolioView] with per-content bidi direction.
-class BranchPaneBody extends StatelessWidget {
-  const BranchPaneBody({
-    super.key,
-    required this.controller,
-    required this.node,
-  });
-
-  final FolioController controller;
-  final EngineNode node;
-
-  @override
-  Widget build(BuildContext context) => Align(
-    alignment: AlignmentDirectional.topStart,
-    child: OwnDirection(
-      text: node.content,
-      child: MarkdownFolioView(
-        markdown: node.content,
-        onCopyCode: controller.copyCode,
-        onOpenLink: controller.openLink,
-        renderMath: controller.uiPrefs.renderMathFormulas,
-        foldCodeBlocks: controller.uiPrefs.autoCollapseCodeBlocks,
-      ),
-    ),
-  );
+  Widget build(BuildContext context) => bistreColumn([
+    _pane(baseSummary, baseNode, baseIsActive),
+    _pane(compareSummary, compareNode, compareIsActive),
+  ], spacing: BistreSpacing.s12);
 }

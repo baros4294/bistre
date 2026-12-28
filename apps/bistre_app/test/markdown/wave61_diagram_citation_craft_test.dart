@@ -269,15 +269,22 @@ void main() {
   test(
     'Wave 61 AGENTS.md docs parity removes stale 10 MiB MP4 cap wording',
     () {
-      final file = File('../../AGENTS.md').existsSync()
+      final agentsFile = File('../../AGENTS.md').existsSync()
           ? File('../../AGENTS.md')
           : File('AGENTS.md');
-      final content = file.readAsStringSync();
-      expect(content, isNot(contains('<= 10 MiB')));
-      expect(content, isNot(contains('--max-bytes')));
-      expect(content, contains('-crf 1'));
-      expect(content.split('\n').length, lessThan(60));
-      expect(file.lengthSync(), lessThan(7000));
+      final uiDesignFile = File('../../docs/UI_DESIGN.md').existsSync()
+          ? File('../../docs/UI_DESIGN.md')
+          : File('docs/UI_DESIGN.md');
+      final agentsContent = agentsFile.readAsStringSync();
+      final uiDesignContent = uiDesignFile.readAsStringSync();
+      expect(agentsContent, isNot(contains('<= 10 MiB')));
+      expect(agentsContent, isNot(contains('--max-bytes')));
+      expect(agentsContent, contains('docs/UI_DESIGN.md'));
+      expect(agentsContent.split('\n').length, lessThan(60));
+      expect(agentsFile.lengthSync(), lessThan(7000));
+      expect(uiDesignContent, isNot(contains('<= 10 MiB')));
+      expect(uiDesignContent, isNot(contains('--max-bytes')));
+      expect(uiDesignContent, contains('-crf 1'));
     },
   );
 }

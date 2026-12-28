@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use bistre_protocol::{BistreResult, SpeculativeEditRequest, validate_speculative_request};
 use bistre_storage::StorageHandle;
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::mcp::mcp_cancel::CancellationToken;
@@ -22,6 +23,24 @@ use crate::tools::secret_paths::{
 };
 use crate::tools::{ReadLedger, ToolExecutionOutput};
 
+#[derive(Debug, Default, Deserialize)]
+struct SpeculativeArgsProbe {
+    #[serde(default)]
+    operations: Vec<SpeculativeOpPathProbe>,
+    #[serde(default)]
+    verify: Vec<SpeculativeVerifyProbe>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct SpeculativeOpPathProbe {
+    path: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct SpeculativeVerifyProbe {
+    command: Option<String>,
+}
+
 /// Canonical JSON schema for the `speculative_edit` built-in tool.
 pub(crate) fn speculative_edit_schema() -> Value {
     crate::tools::dispatch::parse_schema(
@@ -30,29 +49,22 @@ pub(crate) fn speculative_edit_schema() -> Value {
 }
 
 /// Returns `true` when any operation path or verification command targets a forbidden secret or
-/// traversal path (used by `classify_tool_risk` to fail closed with `Tier3Blocked`).
+/// traversal path, or when the arguments fail typed deserialization (fail closed with `Tier3Blocked`).
 #[must_use]
 pub(crate) fn has_forbidden_speculative_args(args: &Value) -> bool {
-    let bad_path = args
-        .get("operations")
-        .and_then(Value::as_array)
-        .is_some_and(|ops| {
-            ops.iter().any(|op| {
-                op.get("path")
-                    .and_then(Value::as_str)
-                    .is_some_and(is_forbidden_secret_path)
-            })
-        });
-    let bad_cmd = args
-        .get("verify")
-        .and_then(Value::as_array)
-        .is_some_and(|checks| {
-            checks.iter().any(|c| {
-                c.get("command")
-                    .and_then(Value::as_str)
-                    .is_some_and(shell_command_targets_secret_path)
-            })
-        });
+    let Ok(probe) = bistre_protocol::from_json_value::<SpeculativeArgsProbe>(args) else {
+        return true;
+    };
+    let bad_path = probe
+        .operations
+        .iter()
+        .filter_map(|op| op.path.as_deref())
+        .any(is_forbidden_secret_path);
+    let bad_cmd = probe
+        .verify
+        .iter()
+        .filter_map(|check| check.command.as_deref())
+        .any(shell_command_targets_secret_path);
     bad_path || bad_cmd
 }
 

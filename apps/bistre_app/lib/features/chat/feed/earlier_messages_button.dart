@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/action_stream.dart';
+import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/overlays/context_menu.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -11,6 +13,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../model_picker/model_picker_popover.dart';
+import 'branch_navigator_popover.dart';
 import 'folio_passage_item.dart' show PassageItem;
 
 typedef PassageActionBtn = Widget? Function(
@@ -73,7 +76,8 @@ Widget regenerateWithModelTrigger({
   ),
 );
 
-/// Compact inline branch switcher (`< 1 / 2 >`) with optional side-by-side compare toggle.
+/// Compact inline branch switcher (`< 1 / 2 >`) with optional fork navigator
+/// popover trigger and side-by-side compare toggle.
 Widget buildPassageBranchPager(
   BistreThemeData theme,
   BistreLocalizationController l10n, {
@@ -81,21 +85,59 @@ Widget buildPassageBranchPager(
   required int total,
   required ValueChanged<int> onDelta,
   bool comparing = false,
+  bool navigatorOpen = false,
+  VoidCallback? onOpenNavigator,
   VoidCallback? onToggleCompare,
 }) {
-  final hairline = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
-  final borderColor = comparing
-      ? (theme.reducedEffects
+  final hc = theme.reducedEffects;
+  final active = comparing || navigatorOpen;
+  final hairline = hc ? theme.borderControl : theme.borderHairline;
+  final accentInk = hc ? theme.borderControl : theme.accentBrass;
+  final borderColor = active
+      ? (hc
             ? theme.borderControl
             : theme.accentBrass.withValues(alpha: theme.isDark ? 0.42 : 0.30))
       : const Color(0x00000000);
+  final indicatorLabel = l10n.t(L10nKey.chatBranchIndicator, {
+    'current': index + 1,
+    'total': total,
+  });
+  final counterText = Directionality(
+    textDirection: TextDirection.ltr,
+    child: BistreSpacing.sym(4).pad(
+      InkText.caption(
+        indicatorLabel,
+        color: active ? accentInk : theme.inkSecondary,
+        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+        singleLine: true,
+        tabularFigures: true,
+        textDirection: TextDirection.ltr,
+      ),
+    ),
+  );
+  final Widget counterWidget = onOpenNavigator == null
+      ? counterText
+      : AdaptiveTapTarget(
+          child: BistreInteractive(
+            key: const ValueKey<String>('passage_branch_counter'),
+            semanticsLabel: indicatorLabel,
+            onTap: onOpenNavigator,
+            builder: (_, hovered, focused) => DecoratedBox(
+              decoration: BoxDecoration(
+                color: hovered || focused || navigatorOpen
+                    ? theme.hoverTint
+                    : null,
+                borderRadius: BistreRadius.tiny,
+              ),
+              child: counterText,
+            ),
+          ),
+        );
   return DecoratedBox(
     key: const ValueKey<String>('passage_branch_pager'),
     decoration: BoxDecoration(
-      color: comparing
-          ? (theme.reducedEffects
+      color: active
+          ? (hc
                 ? theme.bgSurface
                 : BistreHsv.blendOver(
                     theme.accentBrass.withValues(
@@ -116,22 +158,7 @@ Widget buildPassageBranchPager(
           semanticsLabel: l10n.t(L10nKey.chatBranchPrev),
           onPressed: index > 0 ? () => onDelta(-1) : null,
         ),
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: BistreSpacing.sym(4).pad(
-            InkText.caption(
-              l10n.t(L10nKey.chatBranchIndicator, {
-                'current': index + 1,
-                'total': total,
-              }),
-              color: comparing ? theme.accentBrass : theme.inkSecondary,
-              fontWeight: comparing ? FontWeight.w600 : FontWeight.w500,
-              singleLine: true,
-              tabularFigures: true,
-              textDirection: TextDirection.ltr,
-            ),
-          ),
-        ),
+        counterWidget,
         BistreIconButton(
           icon: BistreUiIcon.chevronEnd,
           size: 12,
@@ -152,7 +179,7 @@ Widget buildPassageBranchPager(
             dimension: 24,
             active: comparing,
             toggled: comparing,
-            color: comparing ? theme.accentBrass : theme.inkMuted,
+            color: comparing ? accentInk : theme.inkMuted,
             semanticsLabel: l10n.t(
               comparing
                   ? L10nKey.chatBranchCompareClose
@@ -165,6 +192,71 @@ Widget buildPassageBranchPager(
     ),
   );
 }
+
+/// Anchors [BranchNavigatorPopover] to [buildPassageBranchPager]'s counter trigger.
+Widget buildPassageBranchNavigatorPager({
+  required FolioController controller,
+  required PickerAnchorSlot slot,
+  required BranchSlotInfo branch,
+  required ValueChanged<int> onDelta,
+  required ValueChanged<int> onSelectIndex,
+  required bool comparing,
+  required bool reduceMotionOverride,
+  VoidCallback? onToggleCompare,
+}) => anchoredPopoverTrigger(
+  targetKey: slot.key,
+  controller: slot.ctrl,
+  link: slot.link,
+  overlayBuilder: (ctx) => AnimatedBuilder(
+    animation: controller,
+    builder: (_, _) {
+      final nodes = controller.siblingNodesFor(branch.parentKey);
+      final comparedIdx = controller.compareSiblingIndexFor(branch.parentKey);
+      final summaries = <BranchSiblingSummary>[
+        for (var i = 0; i < nodes.length; i++)
+          BranchSiblingSummary(
+            id: nodes[i].id,
+            index: i,
+            total: nodes.length,
+            role: nodes[i].role,
+            modelId: nodes[i].usageMeta?.modelId ?? '',
+            preview: nodes[i].content,
+            createdAtMs: nodes[i].createdAtMs,
+            descendantCount: controller.descendantCountFor(nodes[i].id),
+            tokenCount:
+                (nodes[i].usageMeta?.inputTokens ?? 0) +
+                (nodes[i].usageMeta?.outputTokens ?? 0),
+            wordCount: 0,
+            isActive: i == branch.index,
+            isCompared: i == comparedIdx,
+          ),
+      ];
+      return BranchNavigatorPopover(
+        link: slot.link,
+        anchorContext: slot.key.currentContext ?? ctx,
+        siblings: summaries,
+        activeIndex: branch.index,
+        reduceMotionOverride: reduceMotionOverride,
+        onSelectBranch: onSelectIndex,
+        onCompareWith: (idx) {
+          controller.setCompareBranchIndex(branch.parentKey, idx);
+        },
+        onDismiss: slot.ctrl.hide,
+      );
+    },
+  ),
+  builder: (ctx, open) => buildPassageBranchPager(
+    BistreTheme.of(ctx),
+    BistreLocalizations.of(ctx),
+    index: branch.index,
+    total: branch.total,
+    onDelta: onDelta,
+    comparing: comparing,
+    navigatorOpen: open,
+    onOpenNavigator: slot.ctrl.toggle,
+    onToggleCompare: onToggleCompare,
+  ),
+);
 
 (BistreUiIcon, L10nKey) _excludeAction(bool excluded) => excluded
     ? (BistreUiIcon.eye, L10nKey.chatActionIncludeContext)
