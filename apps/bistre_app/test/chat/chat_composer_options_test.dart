@@ -540,7 +540,10 @@ void main() {
   ) async {
     await withShell(t, layout: ShellLayout.phone, (s) async {
       final ctrl = s.controller;
-      expect(find.text('Message Bistre...'), findsOne);
+      expect(
+        find.text('Ask anything, / for commands, @ for context...'),
+        findsOne,
+      );
       expect(find.bySemanticsLabel('Pin chat'), findsNothing);
       if (BistreDesktopHost.canDictateOrCaptureMic) {
         expect(

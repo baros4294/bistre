@@ -1,5 +1,6 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/controls/bistre_settings_section.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -43,7 +44,7 @@ void main() {
             find.byKey(const ValueKey('provider_endpoint_url_pill')),
             findsOneWidget,
           );
-          expect(find.byType(SettingsTwoColumnBand), findsWidgets);
+          expect(find.byType(BistreSettingsSection), findsWidgets);
         }
         expect(tester.takeException(), isNull);
       });

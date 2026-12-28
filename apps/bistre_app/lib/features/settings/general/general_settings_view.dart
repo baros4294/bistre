@@ -7,7 +7,6 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/primitives/user_avatar_thumb.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -16,7 +15,6 @@ import '../../shell/controller/folio_controller.dart';
 import '../shared/schema_settings_sheet.dart';
 import '../shared/settings_helpers.dart'
     show SettingsControllerListenerMixin, SettingsHubMixin;
-import '../shared/settings_layout_surface.dart';
 import '../shared/settings_rows.dart';
 
 /// Settings > General: Profile, Language, Shortcuts drill-down, Chat behavior,
@@ -110,61 +108,50 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
               widget.shortcutsBuilder!(ctrl),
             ]
           : [
-              SettingsTwoColumnBand(
-                start: bistreColumn(
-                  [
-                    SchemaSettingsSheet(
-                      controller: ctrl,
-                      sectionIds: const ['general.profile', 'general.language'],
-                      sectionExtraChildren: {
-                        'general.profile': [_buildAvatarRow(l10n, ctrl)],
-                      },
+              SchemaSettingsSheet(
+                controller: ctrl,
+                sectionIds: const ['general.profile', 'general.language'],
+                sectionExtraChildren: {
+                  'general.profile': [_buildAvatarRow(l10n, ctrl)],
+                },
+              ),
+              if (widget.shortcutsBuilder != null)
+                BistreSettingsSection(
+                  children: [
+                    SettingsDrilldownRow(
+                      key: const ValueKey<String>('general_shortcuts_row'),
+                      anchorKey: 'appearance.shortcuts',
+                      icon: BistreUiIcon.keyboard,
+                      label: l10n.t(L10nKey.settingsTabShortcuts),
+                      onTap: () => openSubpage(true),
                     ),
-                    if (widget.shortcutsBuilder != null)
-                      BistreSettingsSection(
-                        children: [
-                          SettingsDrilldownRow(
-                            key: const ValueKey<String>(
-                              'general_shortcuts_row',
-                            ),
-                            anchorKey: 'appearance.shortcuts',
-                            icon: BistreUiIcon.keyboard,
-                            label: l10n.t(L10nKey.settingsTabShortcuts),
-                            onTap: () => openSubpage(true),
-                          ),
-                        ],
-                      ),
                   ],
-                  spacing: isPhoneWidth(context) || textScaleOf(context) >= 1.5
-                      ? 14.0
-                      : 20.0,
                 ),
-                end: SchemaSettingsSheet(
-                  controller: ctrl,
-                  sectionIds: const [
-                    'general.behavior',
-                    'general.rendering',
-                    'general.desktop',
-                  ],
-                  rowBottomBuilders: {
-                    'desktop_notify_sound': (_) => EngravedButton(
-                      label: l10n.t(L10nKey.settingsDesktopNotifyPreview),
-                      compact: true,
-                      onPressed: () => unawaited(
-                        (BistreHostBridge.desktop?.playNotificationSound() ??
-                                Future<bool>.value(false))
-                            .then((ok) {
-                              if (!ok && !ctrl.session.disposed) {
-                                ctrl.showToast(
-                                  L10nKey.toastNotificationSoundFailed,
-                                  tone: ToastTone.error,
-                                );
-                              }
-                            }),
-                      ),
-                    ).align(AlignmentDirectional.centerStart),
-                  },
-                ),
+              SchemaSettingsSheet(
+                controller: ctrl,
+                sectionIds: const [
+                  'general.behavior',
+                  'general.rendering',
+                  'general.desktop',
+                ],
+                rowBottomBuilders: {
+                  'desktop_notify_sound': (_) => EngravedButton(
+                    label: l10n.t(L10nKey.settingsDesktopNotifyPreview),
+                    compact: true,
+                    onPressed: () => unawaited(
+                      (BistreHostBridge.desktop?.playNotificationSound() ??
+                              Future<bool>.value(false))
+                          .then((ok) {
+                            if (!ok && !ctrl.session.disposed) {
+                              ctrl.showToast(
+                                L10nKey.toastNotificationSoundFailed,
+                                tone: ToastTone.error,
+                              );
+                            }
+                          }),
+                    ),
+                  ).align(AlignmentDirectional.centerStart),
+                },
               ),
             ],
     );
