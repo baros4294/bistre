@@ -7,6 +7,7 @@ import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/primitives/folio_async_panel.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/shell/controller/live_turn_notifier.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
@@ -272,6 +273,59 @@ void main() {
         expect(notifications, 1);
         expect(notifier.value?.text, contains('tok19'));
         expect(notifier.value?.thinking, contains('th19'));
+      },
+    );
+
+    testWidgets(
+      'streaming MarkdownFolioView renders VSYNC-coalesced tokens with zero fade-in and zero word-burst chunking',
+      (tester) async {
+        final notifier = LiveTurnNotifier()
+          ..coalescePerVsync = true
+          ..shouldPace = () => false;
+        addTearDown(notifier.dispose);
+        notifier.start('t1', 'n-stream');
+
+        await tester.pumpWidget(
+          _motionHarness(
+            child: MarkdownFolioView(
+              markdown: '',
+              streamId: 'n-stream',
+              liveTurnListenable: notifier,
+              isStreaming: true,
+              onCopyCode: (_) {},
+            ),
+          ),
+        );
+        notifier
+          ..appendText('t1', 'Alpha ')
+          ..appendText('t1', 'beta ')
+          ..appendText('t1', 'gamma');
+        // Still buffered until the next VSYNC frame callback fires.
+        expect(notifier.value?.text, isEmpty);
+
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(notifier.value?.text, 'Alpha beta gamma');
+        expect(
+          find.descendant(
+            of: find.byType(MarkdownFolioView),
+            matching: find.byType(FadeTransition),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(MarkdownFolioView),
+            matching: find.byType(AnimatedOpacity),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(MarkdownFolioView),
+            matching: find.byType(Opacity),
+          ),
+          findsNothing,
+        );
       },
     );
 
