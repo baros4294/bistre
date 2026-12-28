@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bytes::Bytes;
-use http::StatusCode;
-use http::header::{HeaderMap, HeaderName, HeaderValue};
 use tokio::sync::{Notify, mpsc, oneshot};
+
+use crate::http_types::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 
 use super::client::{HttpError, TransportConfig, TransportRequest, TransportResponse};
 use super::curl_ffi::{
@@ -206,7 +206,7 @@ fn configure_easy(
     };
     easy.setopt_cstr(CURLOPT_URL, &url_c);
     easy.setopt_cstr(CURLOPT_CUSTOMREQUEST, &method_c);
-    if req.method == http::Method::HEAD {
+    if req.method == Method::HEAD {
         easy.setopt_long(CURLOPT_NOBODY, 1);
     }
     if !req.body.is_empty() {

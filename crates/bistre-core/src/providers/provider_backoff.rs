@@ -6,9 +6,8 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use http::header::HeaderMap;
-
 use crate::error_policy::MAX_ERROR_BODY_SCAN_BYTES;
+use crate::http_types::HeaderMap;
 use crate::platform::civil_date::days_from_civil;
 
 /// The most providers tracked at once (entries are dropped when they expire).

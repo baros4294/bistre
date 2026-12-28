@@ -15,11 +15,10 @@ use bistre_protocol::token_count_wire::{
     parse_count_tokens_response,
 };
 use bistre_protocol::{GenerationParams, NodeRecord, ProviderDialect, ProviderProfile};
-use http::Method;
-use http::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 
 use crate::credentials::{KeyRing, is_key_failover_status};
 use crate::http_clients::{HttpClient, HttpResponse};
+use crate::http_types::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue, Method};
 use crate::providers::{StreamRequestOptions, WireRequest, build_attempt_request, request_body};
 
 /// Maximum wall-clock wait for an exact pre-send token count request before falling back.

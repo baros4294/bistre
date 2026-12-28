@@ -4,10 +4,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use bytes::Bytes;
-use http::StatusCode;
-use http::header::{HeaderMap, HeaderName, HeaderValue};
 use jni_sys::{JNIEnv, JavaVM, jobject, jstring};
 use tokio::sync::{mpsc, oneshot};
+
+use crate::http_types::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 
 use super::client::{HttpError, TransportConfig, TransportRequest, TransportResponse};
 use super::jni_raw::{GlobalRef, JniEnv, JniError, LocalRef, RawJavaVm, jval_int, jval_obj};
