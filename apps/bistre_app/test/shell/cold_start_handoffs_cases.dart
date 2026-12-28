@@ -9,7 +9,11 @@ import 'package:bistre_app/features/shell/screen/folio_shell_overlays.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_screen.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:bistre_app/main_android.dart' show BistreAndroidBootGate;
+import 'package:bistre_app/main_desktop.dart'
+    show scheduleDesktopBootstrapAfterRunApp;
 import 'package:bistre_app/platform/android_host_contract.dart';
+import 'package:bistre_app/platform/vault_key_contract.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -420,5 +424,95 @@ void registerColdStartHandoffsCases() {
     expect(sessionNotifications, greaterThanOrEqualTo(1));
     expect(ctrl.attachments, isEmpty);
     expect(ctrl.workspaceRootPath, isEmpty);
+  });
+
+  testWidgets(
+    'BistreAndroidBootGate paints ColoredBox before creating controllers until onFlutterUiDisplayed',
+    (tester) async {
+      BistreAndroidHostCallbacks.resetBootstrapPrewarmForTest();
+      addTearDown(BistreAndroidHostCallbacks.resetBootstrapPrewarmForTest);
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.seedThread(title: 'Android Boot', updatedAtMs: 2000);
+      var controllerBuildCount = 0;
+      AndroidBootstrapPrewarm? capturedPrewarm;
+
+      await tester.pumpWidget(
+        BistreAndroidBootGate(
+          bootClock: Stopwatch()..start(),
+          ensureChannelHandler: () {},
+          createControllers: (clock) {
+            controllerBuildCount++;
+            final l10n = BistreLocalizationController.fromPlatformLocale();
+            final ctrl = FolioController(
+              gateway: gw,
+              defaultThreadTitle: l10n.t(L10nKey.sidebarNewFolio),
+              translateKey: l10n.t,
+            );
+            return (
+              bootClock: clock,
+              l10nController: l10n,
+              folioController: ctrl,
+            );
+          },
+          onStartBootstrap: (_, prewarm) => capturedPrewarm = prewarm,
+        ),
+      );
+
+      expect(controllerBuildCount, 0);
+      expect(find.byType(ColoredBox), findsOneWidget);
+      expect(find.byType(WidgetsApp), findsNothing);
+
+      BistreAndroidHostCallbacks.handleHostCall(
+        const MethodCall(
+          AndroidHostContract.callbackFlutterUiDisplayed,
+          <String, Object?>{
+            AndroidHostContract.bootstrapKeyDataDir:
+                '/data/user/0/dev.bistre/files/bistre_data',
+          },
+        ),
+      );
+      await tester.pump();
+
+      expect(controllerBuildCount, 1);
+      expect(
+        capturedPrewarm?.dataDir,
+        '/data/user/0/dev.bistre/files/bistre_data',
+      );
+      expect(capturedPrewarm?.vaultKey, isA<AndroidVaultKeyDeferred>());
+    },
+  );
+
+  test('scheduleDesktopBootstrapAfterRunApp defers past synchronous turn and VaultKeyHooks unlocks lazily', () async {
+    var ranSync = false;
+    scheduleDesktopBootstrapAfterRunApp(() => ranSync = true);
+    expect(ranSync, isFalse);
+    await Future<void>.microtask(() {});
+    expect(ranSync, isTrue);
+
+    var obtainCalls = 0;
+    final unlockedKeys = <String>[];
+    VaultKeyHooks.register(
+      takePrewarmed: () => null,
+      obtainKey: () async {
+        obtainCalls++;
+        return AndroidVaultKeyReady(
+          Uint8List.fromList(List<int>.filled(32, 9)),
+        );
+      },
+      ensureTlsVerifier: () async {},
+    );
+    VaultKeyHooks.markDeferredVaultPending(true);
+    addTearDown(() => VaultKeyHooks.markDeferredVaultPending(false));
+
+    await VaultKeyHooks.ensureVaultUnlockedIfDeferred((b64) async {
+      unlockedKeys.add(b64);
+    });
+    await VaultKeyHooks.ensureVaultUnlockedIfDeferred((b64) async {
+      unlockedKeys.add(b64);
+    });
+
+    expect(obtainCalls, 1);
+    expect(unlockedKeys, hasLength(1));
+    expect(VaultKeyHooks.isDeferredVaultPending, isFalse);
   });
 }

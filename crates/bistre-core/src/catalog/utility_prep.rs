@@ -43,7 +43,7 @@ pub(crate) struct UtilitySettlement {
     pub(crate) thread_id: Option<String>,
     pub(crate) provider: ProviderProfile,
     pub(crate) model: String,
-    pub(crate) applied_heals: Vec<String>,
+    pub(crate) applied_heals: Vec<crate::error_policy::HealEvent>,
     pub(crate) usage: UsageMetrics,
 }
 
@@ -397,8 +397,8 @@ fn settle_utility_spend(
 /// Records applied capability heals and settles utility spend after a completed stream.
 pub(crate) fn finish_utility_billing(storage: &StorageHandle, settlement: UtilitySettlement) {
     let cap_now_ms = utc_now_unix_ms();
-    for code in &settlement.applied_heals {
-        if let Some(cap) = CachedCapability::from_heal_code(code) {
+    for &heal in &settlement.applied_heals {
+        if let Some(cap) = CachedCapability::from_heal_event(heal) {
             record_capability(
                 storage,
                 settlement.provider.dialect,

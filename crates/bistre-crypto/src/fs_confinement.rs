@@ -350,6 +350,20 @@ pub fn unlink_confined_file(root: &Path, rel: &Path) -> io::Result<()> {
     std::fs::remove_file(&target)
 }
 
+/// Atomically renames `src` to `dst` inside `dir` without overwriting an existing `dst`
+/// and without escaping the `cap_std::fs::Dir` capability handle.
+#[cfg(feature = "cap-fs")]
+pub fn rename_noreplace_in_dir(dir: &Dir, src: &Path, dst: &Path) -> io::Result<()> {
+    dir.hard_link(src, dir, dst).map_err(map_cap_err)?;
+    if let Err(err) = dir.remove_file(src).map_err(map_cap_err) {
+        if let Err(clean) = dir.remove_file(dst) {
+            debug_assert_eq!(clean.kind(), io::ErrorKind::NotFound);
+        }
+        return Err(err);
+    }
+    Ok(())
+}
+
 /// Atomically renames `src` to `dst` without overwriting an existing `dst`.
 pub fn rename_noreplace(src: &Path, dst: &Path) -> io::Result<()> {
     std::fs::hard_link(src, dst)?;

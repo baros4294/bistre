@@ -14,7 +14,9 @@ use super::wire_parse::{
     WireAnnotation, WireUsage, absorb_wire_annotation, is_non_empty_json_object,
     merge_anthropic_usage, opt_usize_index,
 };
-use super::wire_stream::{AnthropicBlockAcc, DecodedFrame, StreamState};
+use super::wire_stream::{
+    AnthropicBlockAcc, DecodedFrame, ResponseFraming, StreamState, UsageCompleteness,
+};
 use crate::finish::FinishKind;
 use crate::replay_policy::ReasoningBlock;
 
@@ -297,18 +299,18 @@ impl StreamState {
             }
             "content_block_stop" => {
                 let idx = opt_usize_index(frame.index.get(), 0);
-                if let Some(blk) = self.anthropic_blocks.remove(&idx) {
+                if let Some(blk) = self.dialect.anthropic_mut().blocks.remove(&idx) {
                     self.commit_anthropic_block(blk);
                 }
             }
             "message_delta" => {
-                self.anthropic_message_delta_seen = true;
+                self.dialect.anthropic_mut().message_delta_seen = true;
                 if frame.usage.is_some() {
-                    self.out.final_usage_seen = true;
+                    self.out.usage_completeness = UsageCompleteness::Final;
                 }
             }
             "message_stop" => {
-                self.anthropic_message_stop_seen = true;
+                self.dialect.anthropic_mut().message_stop_seen = true;
                 self.clear_server_tools();
                 out.mark_hard();
             }
@@ -325,7 +327,7 @@ impl StreamState {
     }
 
     fn capture_anthropic_block_start(&mut self, idx: usize, cb: &AnthropicContentBlock<'_>) {
-        if let Some(prev) = self.anthropic_blocks.remove(&idx) {
+        if let Some(prev) = self.dialect.anthropic_mut().blocks.remove(&idx) {
             self.commit_anthropic_block(prev);
         }
         if let Some(citations) = cb.citations.as_deref() {
@@ -375,7 +377,7 @@ impl StreamState {
             },
             _ => AnthropicBlockAcc::Ignored,
         };
-        self.anthropic_blocks.insert(idx, acc);
+        self.dialect.anthropic_mut().blocks.insert(idx, acc);
     }
 
     fn decode_anthropic_block_delta(
@@ -400,7 +402,8 @@ impl StreamState {
         match d_type {
             "thinking_delta" => {
                 if let Some(t) = delta.thinking.as_deref() {
-                    match self.anthropic_blocks.get_mut(&idx) {
+                    let blocks = &mut self.dialect.anthropic_mut().blocks;
+                    match blocks.get_mut(&idx) {
                         Some(AnthropicBlockAcc::Thinking { text, .. }) => text.push_str(t),
                         Some(
                             AnthropicBlockAcc::RedactedThinking { .. }
@@ -410,7 +413,7 @@ impl StreamState {
                             | AnthropicBlockAcc::Ignored,
                         ) => {}
                         None => {
-                            self.anthropic_blocks.insert(
+                            blocks.insert(
                                 idx,
                                 AnthropicBlockAcc::Thinking {
                                     text: t.to_owned(),
@@ -424,7 +427,8 @@ impl StreamState {
             }
             "signature_delta" => {
                 if let Some(s) = delta.signature.as_deref() {
-                    match self.anthropic_blocks.get_mut(&idx) {
+                    let blocks = &mut self.dialect.anthropic_mut().blocks;
+                    match blocks.get_mut(&idx) {
                         Some(AnthropicBlockAcc::Thinking { signature, .. }) => {
                             signature.push_str(s);
                         }
@@ -436,7 +440,7 @@ impl StreamState {
                             | AnthropicBlockAcc::Ignored,
                         ) => {}
                         None => {
-                            self.anthropic_blocks.insert(
+                            blocks.insert(
                                 idx,
                                 AnthropicBlockAcc::Thinking {
                                     text: String::new(),
@@ -449,7 +453,8 @@ impl StreamState {
             }
             "input_json_delta" => {
                 if let Some(j) = delta.partial_json.as_deref() {
-                    let record_delta = match self.anthropic_blocks.get_mut(&idx) {
+                    let blocks = &mut self.dialect.anthropic_mut().blocks;
+                    let record_delta = match blocks.get_mut(&idx) {
                         Some(AnthropicBlockAcc::ToolUse { input_json, .. }) => {
                             input_json.push_str(j);
                             !j.is_empty()
@@ -462,7 +467,7 @@ impl StreamState {
                             | AnthropicBlockAcc::Ignored,
                         ) => false,
                         None => {
-                            self.anthropic_blocks.insert(
+                            blocks.insert(
                                 idx,
                                 AnthropicBlockAcc::ToolUse {
                                     id: String::new(),
@@ -480,7 +485,8 @@ impl StreamState {
             }
             "compaction_delta" => {
                 if let Some(c) = delta.content.as_deref() {
-                    match self.anthropic_blocks.get_mut(&idx) {
+                    let blocks = &mut self.dialect.anthropic_mut().blocks;
+                    match blocks.get_mut(&idx) {
                         Some(AnthropicBlockAcc::Compaction { text }) => text.push_str(c),
                         Some(
                             AnthropicBlockAcc::Thinking { .. }
@@ -490,7 +496,7 @@ impl StreamState {
                             | AnthropicBlockAcc::Ignored,
                         ) => {}
                         None => {
-                            self.anthropic_blocks
+                            blocks
                                 .insert(idx, AnthropicBlockAcc::Compaction { text: c.to_owned() });
                         }
                     }
@@ -508,8 +514,8 @@ impl StreamState {
         if frame.stop_reason.as_deref().is_some() {
             out.soft_terminal = true;
         }
-        self.out.plain_json_response = true;
-        self.out.final_usage_seen = true;
+        self.out.response_framing = ResponseFraming::PlainJson;
+        self.out.usage_completeness = UsageCompleteness::Final;
         if let Some(id) = frame.id.as_deref() {
             self.out.provider_response_id = Some(id.to_owned());
         }

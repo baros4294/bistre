@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::engine_runs::RunExitOutcome;
 use crate::events::{emit, emit_logged};
 use crate::providers::{AtomicStopSignal, RunStopReason};
-use crate::run_machine::transitions::is_terminal_run_status;
 use crate::{AgentRunRecord, BistreResult, EngineEvent, InProcessEngine, broadcast};
 use bistre_protocol::lock_or_recover;
 
@@ -26,7 +25,68 @@ impl InProcessEngine {
             lock_or_recover(&self.unpriced_allowed, "unpriced_allowed").remove(thread_id);
         let (done_tx, stop_signal, power_lease) =
             self.register_run_handles(thread_id, title, durable_run, &stream_node_id, &wake);
-        Ok(Box::new(ActiveRunGuard {
+        Ok(self.build_active_run_guard(
+            thread_id,
+            run_id,
+            stream_node_id,
+            services,
+            stop_signal,
+            maintenance_permit,
+            power_lease,
+            done_tx,
+        ))
+    }
+
+    pub(super) fn try_acquire_active_run_guard_if_vacant(
+        &self,
+        thread: (&str, &str),
+        durable_run: AgentRunRecord,
+        stream_node_id: String,
+        maintenance_permit: tokio::sync::OwnedRwLockReadGuard<()>,
+    ) -> BistreResult<Option<Box<ActiveRunGuard>>> {
+        let (thread_id, title) = thread;
+        let run_id = durable_run.id.clone();
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let mut services = self.stream_services(&wake)?;
+        let Some((done_tx, stop_signal, power_lease)) = self.try_register_run_handles_if_vacant(
+            thread_id,
+            title,
+            durable_run,
+            &stream_node_id,
+            &wake,
+        ) else {
+            return Ok(None);
+        };
+        services.unpriced_allowed =
+            lock_or_recover(&self.unpriced_allowed, "unpriced_allowed").remove(thread_id);
+        Ok(Some(self.build_active_run_guard(
+            thread_id,
+            run_id,
+            stream_node_id,
+            services,
+            stop_signal,
+            maintenance_permit,
+            power_lease,
+            done_tx,
+        )))
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Assembles owned ActiveRunGuard handles after registry acquisition."
+    )]
+    fn build_active_run_guard(
+        &self,
+        thread_id: &str,
+        run_id: String,
+        stream_node_id: String,
+        services: crate::engine_runs::StreamServices,
+        stop_signal: Arc<AtomicStopSignal>,
+        maintenance_permit: tokio::sync::OwnedRwLockReadGuard<()>,
+        power_lease: crate::power::PowerRunLease,
+        done_tx: Arc<tokio::sync::watch::Sender<bool>>,
+    ) -> Box<ActiveRunGuard> {
+        Box::new(ActiveRunGuard {
             state: Some(ActiveRunState {
                 run_registry: Arc::clone(&self.run_registry),
                 active_runs: Arc::clone(&self.active_runs),
@@ -42,7 +102,7 @@ impl InProcessEngine {
                 power_lease,
                 done_tx,
             }),
-        }))
+        })
     }
 }
 
@@ -63,8 +123,13 @@ pub(super) struct ActiveRunState {
     done_tx: Arc<tokio::sync::watch::Sender<bool>>,
 }
 
+enum TeardownExit {
+    Finished(RunExitOutcome),
+    Dropped,
+}
+
 impl ActiveRunState {
-    fn teardown(self, exit: RunExitOutcome, stop_reason: RunStopReason) {
+    fn teardown(self, exit: TeardownExit) {
         let Self {
             run_registry,
             active_runs,
@@ -72,13 +137,31 @@ impl ActiveRunState {
             storage,
             events_tx,
             power,
+            stop_signal,
             thread_id,
             run_id,
+            stream_node_id,
             maintenance_permit,
             power_lease,
             done_tx,
-            ..
         } = self;
+
+        // Detach the registry slot before sampling `stop_signal` and reconciling SQLite so any
+        // concurrent `cancel_active_run_inner` either sets `UserCancel` before `detach_slot`
+        // (observed below) or sees no slot and cancels parked runs directly in SQLite.
+        let detached_slot = run_registry.detach_slot(&thread_id, &run_id, done_tx);
+        let stop_reason = stop_signal.load();
+        let exit = match exit {
+            TeardownExit::Finished(outcome) => outcome,
+            TeardownExit::Dropped => {
+                let (cancelled, failed) = match stop_reason {
+                    RunStopReason::UserCancel => (true, false),
+                    RunStopReason::SuspendPause => (false, false),
+                    RunStopReason::None => (false, true),
+                };
+                RunExitOutcome::new(stream_node_id, cancelled, failed)
+            }
+        };
 
         let (cancelled, failed) = reconcile_exiting_run(
             &storage,
@@ -92,7 +175,6 @@ impl ActiveRunState {
         lock_or_recover(&services.thread_auto_approvals, "approval_memory").end_run(&run_id);
         services.host_actions.clear_run(&run_id);
         active_runs.fetch_sub(1, Ordering::SeqCst);
-        let detached_slot = run_registry.detach_slot(&thread_id, &run_id, done_tx);
         drop(maintenance_permit);
         drop(power_lease);
 
@@ -128,9 +210,8 @@ impl ActiveRunGuard {
         let Some(state) = self.state.take() else {
             return;
         };
-        let stop_reason = state.stop_signal.load();
         if let Err(join_err) = crate::off_worker::blocking(move || {
-            state.teardown(exit, stop_reason);
+            state.teardown(TeardownExit::Finished(exit));
             Ok(())
         })
         .await
@@ -145,22 +226,15 @@ impl Drop for ActiveRunGuard {
         let Some(state) = self.state.take() else {
             return;
         };
-        let stop_reason = state.stop_signal.load();
-        let (cancelled, failed) = match stop_reason {
-            RunStopReason::UserCancel => (true, false),
-            RunStopReason::SuspendPause => (false, false),
-            RunStopReason::None => (false, true),
-        };
-        let exit = RunExitOutcome::new(state.stream_node_id.clone(), cancelled, failed);
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             drop(crate::task_spawn::spawn_blocking_on_erased(
                 &handle,
                 move || {
-                    state.teardown(exit, stop_reason);
+                    state.teardown(TeardownExit::Dropped);
                 },
             ));
         } else {
-            state.teardown(exit, stop_reason);
+            state.teardown(TeardownExit::Dropped);
         }
     }
 }
@@ -185,7 +259,7 @@ fn reconcile_exiting_run(
             return fallback;
         }
     };
-    if is_terminal_run_status(run.status) {
+    if run.status.is_terminal() {
         return match run.status {
             bistre_protocol::RunStatus::Cancelled => (true, false),
             bistre_protocol::RunStatus::Failed => (false, true),
@@ -193,7 +267,7 @@ fn reconcile_exiting_run(
         };
     }
     let user_cancelled = exit.cancelled || stop_reason == RunStopReason::UserCancel;
-    if !user_cancelled && is_preserved_exiting_status(run.status) {
+    if !user_cancelled && run.status.is_preserved_exiting() {
         return (false, false);
     }
     let (target_status, error_key, flags, label) = if user_cancelled {
@@ -240,20 +314,6 @@ fn reconcile_exiting_run(
         crate::events::warn_err(&err, label);
     }
     flags
-}
-
-const fn is_preserved_exiting_status(status: bistre_protocol::RunStatus) -> bool {
-    matches!(
-        status,
-        bistre_protocol::RunStatus::SleepPaused
-            | bistre_protocol::RunStatus::WaitingApproval
-            | bistre_protocol::RunStatus::BackoffWait
-            | bistre_protocol::RunStatus::Interrupted
-            | bistre_protocol::RunStatus::Stopped
-            | bistre_protocol::RunStatus::IndeterminateHalt
-            | bistre_protocol::RunStatus::ReviewPending
-            | bistre_protocol::RunStatus::ConflictPreserved
-    )
 }
 
 /// Transitions a newly created `agent_runs` row to `Failed` if worker spawn fails or unwinds.

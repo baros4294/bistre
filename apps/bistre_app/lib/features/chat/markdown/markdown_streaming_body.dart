@@ -119,6 +119,10 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
 
   CodeSurfaceEnv? _surfaceEnv;
   SelectionRegistrar? _innerRegistrar;
+  CodeSurfaceEnv? _cachedCodeEnv;
+  CodeSurfaceEnv? _cachedCodeEnvBase;
+  TextDirection? _cachedCodeEnvDir;
+  SelectionRegistrar? _cachedCodeEnvRegistrar;
   bool _hasSearch = false;
   Object? _visualKey;
   Widget? _cachedStack;
@@ -184,11 +188,24 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
 
   CodeSurfaceEnv _effectiveCodeEnv() {
     final env = _surfaceEnv!;
-    final dir = _tracker.contentDir ?? env.textDirection;
-    final withDir = env.withTextDirection(dir);
-    return _innerRegistrar != null
-        ? withDir.withSelectionRegistrar(_innerRegistrar)
+    final dir = _tracker.contentDir;
+    final reg = _innerRegistrar;
+    final cached = _cachedCodeEnv;
+    if (cached != null &&
+        identical(_cachedCodeEnvBase, env) &&
+        _cachedCodeEnvDir == dir &&
+        identical(_cachedCodeEnvRegistrar, reg)) {
+      return cached;
+    }
+    final withDir = env.withTextDirection(dir ?? env.textDirection);
+    final resolved = reg != null
+        ? withDir.withSelectionRegistrar(reg)
         : withDir;
+    _cachedCodeEnvBase = env;
+    _cachedCodeEnvDir = dir;
+    _cachedCodeEnvRegistrar = reg;
+    _cachedCodeEnv = resolved;
+    return resolved;
   }
 
   void _onLiveTurnTick() => _syncSourceFromPropsOrListenable(notify: true);
@@ -463,9 +480,7 @@ class _MarkdownStreamingBodyState extends State<MarkdownStreamingBody> {
       _cachedStack = null;
     }
     if (_cachedStack != null) return _cachedStack!;
-    final stackEnv = innerReg != null
-        ? env.withSelectionRegistrar(innerReg)
-        : env;
+    final stackEnv = _effectiveCodeEnv();
     MarkdownStreamingBody.debugStackBuildCount++;
     _syncStackChildren(innerContext, stackEnv);
     _cachedStack = _stackChildren.isEmpty

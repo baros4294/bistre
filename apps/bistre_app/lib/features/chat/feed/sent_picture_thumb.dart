@@ -536,18 +536,24 @@ class SentAttachmentStrip extends StatelessWidget {
                                         12,
                                         theme.accentBrass,
                                       ),
-                                      Directionality(
-                                        textDirection: TextDirection.ltr,
-                                        child: InkText.caption(
-                                          l10n.t(
+                                      InkText.caption(
+                                        () {
+                                          final raw = l10n.t(
                                             L10nKey.viewerMoreAttachments,
                                             {'count': overflow},
-                                          ),
-                                          color: theme.inkSecondary,
-                                          fontWeight: FontWeight.w500,
-                                          singleLine: true,
-                                          tabularFigures: true,
-                                        ),
+                                          );
+                                          return l10n.textDirection ==
+                                                  TextDirection.rtl
+                                              ? raw.replaceFirst(
+                                                  '+$overflow',
+                                                  l10n.isolateLtr('+$overflow'),
+                                                )
+                                              : raw;
+                                        }(),
+                                        color: theme.inkSecondary,
+                                        fontWeight: FontWeight.w500,
+                                        singleLine: true,
+                                        tabularFigures: true,
                                       ).exp,
                                     ],
                                     spacing: 8,

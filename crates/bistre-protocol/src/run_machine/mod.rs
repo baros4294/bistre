@@ -6,6 +6,7 @@
 
 pub mod continuation_types;
 pub mod replay_types;
+pub mod status;
 mod step_helpers;
 pub mod stream_stitch;
 pub mod transitions;
@@ -16,6 +17,10 @@ pub use continuation_types::{
     ContinuationPlan, ContinuationTier, IncompleteReason, MAX_AUTO_CONTINUATIONS, RunDisposition,
 };
 pub use replay_types::{ManualClock, ProviderStreamRequest, RuntimeClock, continuation_tier_label};
+pub use status::{
+    ACTIVE_RUN_STATUS_SQL_LIST, ALL_RUN_STATUSES, DAEMON_KEEP_ALIVE_RUN_STATUS_SQL_LIST,
+    UNREAD_DONE_EXCLUDED_RUN_STATUS_SQL_LIST, WORKTREE_PROTECTED_RUN_STATUS_SQL_LIST,
+};
 use stream_stitch::{
     canonical_tool_batch_signature, detect_tool_cycle, record_tool_batch_signature,
 };

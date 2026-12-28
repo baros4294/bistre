@@ -22,7 +22,7 @@ use crate::providers::idle_timeout::StreamIdleTracker;
 use crate::replay_policy::StoredToolCall;
 use crate::sse::SseFramer;
 use crate::tools::{OutputTrustPolicy, ToolExecutionOutput};
-use crate::wire_stream::{StreamOutcome, StreamState};
+use crate::wire_stream::{ResponseFraming, StreamDisposition, StreamOutcome, StreamState};
 
 pub(crate) use super::wire_tap::record_tool_outcome;
 
@@ -179,10 +179,16 @@ fn replay_turn_with_pipeline(
             detail_code: detail_code
                 .clone()
                 .or_else(|| Some(format!("http_{status}"))),
+            retry_meta: Some(bistre_protocol::HttpRetryMeta {
+                status: *status,
+                transient: matches!(*status, 408 | 429 | 500..=599),
+                retry_after_ms: None,
+                reason: None,
+            }),
         });
     }
 
-    let mut state = StreamState::default();
+    let mut state = StreamState::for_dialect(turn.dialect);
     state.out.dispatched = true;
     state.allowed_tool_names = allowed_tool_names;
     let mut idle_tracker = StreamIdleTracker::for_effort(effort, tokio::time::Instant::now());
@@ -191,7 +197,7 @@ fn replay_turn_with_pipeline(
 
     for frame in &turn.frames {
         let wire_bytes = if frame.is_plain_json {
-            state.out.plain_json_response = true;
+            state.out.response_framing = ResponseFraming::PlainJson;
             frame.data.as_bytes().to_vec()
         } else {
             encode_sse_frame_bytes(frame)
@@ -229,11 +235,11 @@ fn apply_turn_terminal(turn: &ReplayedProviderTurn, state: &mut StreamState) -> 
     match &turn.terminal {
         ExchangeTerminal::Completed | ExchangeTerminal::HttpError { .. } => Ok(()),
         ExchangeTerminal::Cancelled { .. } => {
-            state.out.cancelled = true;
+            state.out.disposition = StreamDisposition::Cancelled;
             Ok(())
         }
         ExchangeTerminal::MidStreamEof { .. } => {
-            state.out.interrupted = true;
+            state.out.disposition = StreamDisposition::Interrupted;
             Ok(())
         }
         ExchangeTerminal::StreamError {
@@ -251,9 +257,10 @@ fn apply_turn_terminal(turn: &ReplayedProviderTurn, state: &mut StreamState) -> 
                 return Err(BistreError {
                     key,
                     detail_code: detail_code.clone(),
+                    retry_meta: None,
                 });
             }
-            state.out.interrupted = true;
+            state.out.disposition = StreamDisposition::Interrupted;
             Ok(())
         }
     }
@@ -420,6 +427,7 @@ impl ToolExecutionTransport for WireReplayDriver {
                 } => Err(BistreError {
                     key: diagnostic_key,
                     detail_code,
+                    retry_meta: None,
                 }),
                 RecordedToolOutcome::Cancelled { detail, .. } => {
                     crate::providers::trigger_cancel(cancel_flag);

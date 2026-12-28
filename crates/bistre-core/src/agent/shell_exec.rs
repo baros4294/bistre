@@ -181,10 +181,183 @@ fn has_unsafe_arg(exe: &str, argv: &[&str]) -> bool {
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RgFlagKind {
+    Bool,
+    Count,
+    Value,
+    Color,
+    Sort,
+}
+
+impl RgFlagKind {
+    fn from_long(name: &str) -> Option<Self> {
+        match name {
+            "--ignore-case"
+            | "--case-sensitive"
+            | "--smart-case"
+            | "--fixed-strings"
+            | "--word-regexp"
+            | "--line-regexp"
+            | "--invert-match"
+            | "--line-number"
+            | "--no-line-number"
+            | "--column"
+            | "--no-column"
+            | "--with-filename"
+            | "--no-filename"
+            | "--heading"
+            | "--no-heading"
+            | "--count"
+            | "--count-matches"
+            | "--files-with-matches"
+            | "--files-without-match"
+            | "--files"
+            | "--only-matching"
+            | "--quiet"
+            | "--stats"
+            | "--json"
+            | "--vimgrep"
+            | "--multiline"
+            | "--multiline-dotall"
+            | "--pcre2"
+            | "--text"
+            | "--binary"
+            | "--no-messages"
+            | "--trim"
+            | "--passthru"
+            | "--passthrough"
+            | "--version"
+            | "--help"
+            | "--type-list" => Some(Self::Bool),
+            "--context" | "--after-context" | "--before-context" | "--max-count"
+            | "--max-depth" | "--max-columns" | "--threads" => Some(Self::Count),
+            "--regexp" | "--type" | "--type-not" | "--glob" | "--iglob" => Some(Self::Value),
+            "--color" => Some(Self::Color),
+            "--sort" | "--sortr" => Some(Self::Sort),
+            _ => None,
+        }
+    }
+
+    fn from_short(ch: char) -> Option<Self> {
+        match ch {
+            'i' | 's' | 'S' | 'F' | 'w' | 'x' | 'v' | 'n' | 'N' | 'H' | 'I' | 'c' | 'l' | 'o'
+            | 'q' | 'U' | 'P' | 'a' | 'V' | 'h' => Some(Self::Bool),
+            'C' | 'A' | 'B' | 'm' | 'd' | 'M' | 'j' => Some(Self::Count),
+            'e' | 't' | 'T' | 'g' => Some(Self::Value),
+            _ => None,
+        }
+    }
+
+    fn is_valid_value(self, val: &str) -> bool {
+        match self {
+            Self::Bool => false,
+            Self::Count => {
+                !val.is_empty()
+                    && val.bytes().all(|b| b.is_ascii_digit())
+                    && val.parse::<u32>().is_ok()
+            }
+            Self::Value => !val.is_empty() && !is_unsafe_path_token("rg", val),
+            Self::Color => matches!(val, "never" | "auto" | "always" | "ansi"),
+            Self::Sort => matches!(val, "none" | "path" | "modified" | "accessed" | "created"),
+        }
+    }
+}
+
+fn validate_rg_args(argv: &[&str]) -> Option<String> {
+    let mut after_dd = false;
+    let mut it = argv.iter().copied();
+    while let Some(arg) = it.next() {
+        if after_dd || !arg.starts_with('-') {
+            continue;
+        }
+        if arg == "--" {
+            after_dd = true;
+            continue;
+        }
+        if arg.starts_with("--") {
+            let (name, eq_val) = arg
+                .split_once('=')
+                .map_or((arg, None), |(n, v)| (n, Some(v)));
+            let kind = RgFlagKind::from_long(name)?;
+            if kind == RgFlagKind::Bool {
+                if eq_val.is_some() {
+                    return None;
+                }
+            } else {
+                let val = match eq_val {
+                    Some(v) => v,
+                    None => it.next().filter(|v| !v.starts_with('-'))?,
+                };
+                if !kind.is_valid_value(val) {
+                    return None;
+                }
+            }
+            continue;
+        }
+        let short = arg.strip_prefix('-').filter(|r| !r.is_empty())?;
+        for (idx, ch) in short.char_indices() {
+            let kind = RgFlagKind::from_short(ch)?;
+            if kind == RgFlagKind::Bool {
+                continue;
+            }
+            let rest = short.get(idx + ch.len_utf8()..)?;
+            let val = if rest.is_empty() {
+                it.next().filter(|v| !v.starts_with('-'))?
+            } else {
+                rest
+            };
+            if !kind.is_valid_value(val) {
+                return None;
+            }
+            break;
+        }
+    }
+    Some("rg".to_owned())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DartFlutterSubcommand<'a> {
+    TopLevel(&'a str),
+    Pub(&'a str),
+}
+
+impl<'a> DartFlutterSubcommand<'a> {
+    fn parse(argv: &[&'a str]) -> Option<Self> {
+        match *argv.first()? {
+            sub @ ("test" | "analyze" | "format" | "doctor") => Some(Self::TopLevel(sub)),
+            "pub" => match *argv.get(1)? {
+                sub2 @ ("get" | "deps" | "outdated") => Some(Self::Pub(sub2)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn scope_key(self, exe: &str) -> String {
+        match self {
+            Self::TopLevel(sub) => format!("{exe} {sub}"),
+            Self::Pub(sub2) => format!("{exe} pub {sub2}"),
+        }
+    }
+}
+
+fn validate_dart_flutter_args(exe: &str, argv: &[&str]) -> Option<String> {
+    let sub = DartFlutterSubcommand::parse(argv)?;
+    if has_blocked_flag(argv, "--directory --working-directory", "Cd", None) {
+        return None;
+    }
+    Some(sub.scope_key(exe))
+}
+
+fn validate_version_only_tool(exe: &str, argv: &[&str]) -> Option<String> {
+    match argv {
+        ["--version" | "-V"] => Some(format!("{exe} --version")),
+        _ => None,
+    }
+}
+
 fn validate_safe_subcommand_and_flags(exe: &str, argv: &[&str]) -> Option<String> {
-    const RG: &str = "--pre --pre-glob --preprocessor --follow --search-zip \
-        --hidden --no-ignore --no-ignore-dot --no-ignore-vcs --no-ignore-parent \
-        --no-ignore-global --unrestricted";
     const FD: &str = "--exec --exec-batch --follow --base-directory --search-path \
         --hidden --no-ignore --no-ignore-dot --no-ignore-vcs --no-ignore-parent \
         --no-ignore-global --unrestricted";
@@ -192,8 +365,10 @@ fn validate_safe_subcommand_and_flags(exe: &str, argv: &[&str]) -> Option<String
         return None;
     }
     match exe {
-        "rg" => (!has_blocked_flag(argv, RG, "Lz.u", None)).then(|| "rg".to_owned()),
+        "rg" => validate_rg_args(argv),
         "fd" => (!has_blocked_flag(argv, FD, "xXLHIu.", None)).then(|| "fd".to_owned()),
+        "cmake" | "rustc" => validate_version_only_tool(exe, argv),
+        "flutter" | "dart" => validate_dart_flutter_args(exe, argv),
         "go" => validate_go_args(argv),
         "npm" | "pnpm" | "yarn" => validate_js_pkg_manager_args(exe, argv),
         "pytest" => validate_pytest_args(argv),
@@ -471,10 +646,6 @@ fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
         --open-files-in-pager --no-index";
     const CARGO: &str = "--config --config-env --target-dir --manifest-path --out-dir \
         --artifact-dir --lockfile-path --target";
-    const RUSTC: &str = "--out-dir --extern --emit --dep-info --sysroot \
-        --remap-path-prefix --codegen --target --crate-name --crate-type";
-    const CMAKE: &str = "--toolchain --build --install --open --preset --install-prefix \
-        --trace-redirect --profiling-output --profiling-format --graphviz --fresh --file";
     let sub = argv.first().copied().filter(|s| !s.starts_with('-'))?;
     let sub2 = argv.get(1).copied().unwrap_or("");
     let blocked = match exe {
@@ -486,22 +657,12 @@ fn validate_other_scoped_tool(exe: &str, argv: &[&str]) -> Option<String> {
             !has_word("test check clippy build doc fmt tree metadata nextest", sub)
                 || has_blocked_flag(argv, CARGO, "Z", None)
         }
-        "cmake" => {
-            argv.iter().any(|a| a.contains('='))
-                || has_blocked_flag(argv, CMAKE, "PSBCDUGTAE", Some(&[]))
-        }
         "dotnet" => {
             !has_word("test build restore format list", sub) || has_dangerous_dotnet_arg(argv)
         }
-        "rustc" => has_blocked_flag(argv, RUSTC, "oZCLl", Some(&[])),
         "rustup" => {
             !(has_word("show which check", sub)
                 || (has_word("toolchain target component", sub) && sub2 == "list"))
-        }
-        "flutter" | "dart" => {
-            let ok_sub = has_word("test analyze format doctor", sub)
-                || (sub == "pub" && has_word("get deps outdated upgrade", sub2));
-            !ok_sub || has_blocked_flag(argv, "--directory --working-directory", "Cd", None)
         }
         _ => true,
     };

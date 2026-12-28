@@ -20,10 +20,10 @@ pub(crate) fn try_apply_wire_heal<S: BuildHasher>(
     heal_cursor: &mut usize,
     body_text: &str,
     extracted_files: &HashMap<String, String, S>,
-    applied_heals: &mut Vec<String>,
+    applied_heals: &mut Vec<HealEvent>,
     notices: &mut Vec<(DiagnosticKey, String)>,
 ) -> bool {
-    let mut speculative = None;
+    let mut speculative = Vec::new();
     let applied = try_apply_wire_heal_step(
         wire,
         heal_cursor,
@@ -33,9 +33,7 @@ pub(crate) fn try_apply_wire_heal<S: BuildHasher>(
         &mut speculative,
         notices,
     );
-    if let Some(code) = speculative {
-        applied_heals.push(code);
-    }
+    applied_heals.extend(speculative);
     applied
 }
 
@@ -128,7 +126,7 @@ fn retry_hint_priority_and_formats() {
     );
     let err = failure_error(FailureKind::RateLimited, 429, Some(4_000), None);
     assert_eq!(
-        retry_after_from_detail(err.detail_code.as_deref()),
+        err.retry_meta.as_ref().and_then(|m| m.retry_after_ms),
         Some(4_000)
     );
 }
@@ -292,7 +290,7 @@ fn try_apply_wire_heal_injects_extracted_text_for_rejected_input_file() {
         &mut heals,
         &mut notices,
     ));
-    assert_eq!(heals, vec!["heal_fallback_input_file".to_owned()]);
+    assert_eq!(heals, vec![HealEvent::FallbackInputFileToExtractedText]);
     let body = wire.body_value();
     let text = body
         .pointer("/input/0/content/0/text")
@@ -550,13 +548,14 @@ fn user_visible_heal_codes_match_flutter_composer_notice() -> std::io::Result<()
         | Http400Heal::DropReasoning => all_heals.contains(&heal),
     };
 
+    let empty_body = json!({});
     let mut expected_codes: Vec<&str> = all_heals
         .into_iter()
         .filter(|heal| {
             assert!(is_listed(*heal));
             heal.is_user_visible()
         })
-        .map(Http400Heal::code)
+        .map(|heal| heal_event_for_step(heal, &empty_body, "").code())
         .collect();
     expected_codes.extend(["heal_drop_reasoning_once", "heal_drop_server_chain"]);
 
@@ -598,15 +597,15 @@ fn files_api_header_heal_and_toggle_max_tokens_direction_never_poison_cache() {
         r#"{"error":{"message":"Unsupported beta header: files-api-2025-04-14"}}"#,
         &mut heals,
     ));
-    assert_eq!(heals, ["heal_strip_files_api_beta"]);
-    assert!(CachedCapability::from_heal_code("heal_strip_files_api_beta").is_none());
+    assert_eq!(heals, [HealEvent::StripFilesApiBeta]);
+    assert!(CachedCapability::from_heal_event(HealEvent::StripFilesApiBeta).is_none());
     assert!(wire.body_value().get("context_management").is_some());
 
     // Toggle max_completion_tokens -> max_tokens must not cache UseMaxCompletionTokens.
     let empty: HashMap<String, String> = HashMap::new();
     let mut notices = Vec::new();
     let mut cursor = 0;
-    let mut pending = None;
+    let mut pending = Vec::new();
     let mut wire_oai = WireRequest {
         dialect: ProviderDialect::CustomOpenAi,
         method: Method::POST,
@@ -628,11 +627,11 @@ fn files_api_header_heal_and_toggle_max_tokens_direction_never_poison_cache() {
         &mut pending,
         &mut notices,
     ));
-    assert_eq!(applied, Vec::<String>::new());
-    assert_eq!(pending.as_deref(), Some("heal_use_max_tokens"));
-    assert!(CachedCapability::from_heal_code("heal_use_max_tokens").is_none());
+    assert_eq!(applied, Vec::new());
+    assert_eq!(pending, [HealEvent::UseMaxTokens]);
+    assert!(CachedCapability::from_heal_event(HealEvent::UseMaxTokens).is_none());
     assert_eq!(
-        CachedCapability::from_heal_code("heal_use_max_completion_tokens"),
+        CachedCapability::from_heal_event(HealEvent::UseMaxCompletionTokens),
         Some(CachedCapability::UseMaxCompletionTokens)
     );
 }

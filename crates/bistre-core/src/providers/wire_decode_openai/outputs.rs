@@ -146,7 +146,9 @@ impl StreamState {
             Some("function_call") => {
                 if item.status.as_deref().is_some_and(|s| s != "completed") {
                     if let Some(cid) = item.call_id.non_empty().or_else(|| item.id.non_empty()) {
-                        self.openai_calls_by_slot
+                        self.dialect
+                            .openai_mut()
+                            .calls_by_slot
                             .retain(|_, acc| acc.call_id != cid);
                     }
                     self.out.dropped_incomplete_tool_calls = true;
@@ -163,7 +165,8 @@ impl StreamState {
                     })
                     .unwrap_or_default()
                     .to_owned();
-                if from_completed && call_id.is_empty() && self.openai_streamed_calls {
+                if from_completed && call_id.is_empty() && self.dialect.openai_mut().streamed_calls
+                {
                     return;
                 }
                 let name = item
@@ -186,7 +189,9 @@ impl StreamState {
                     })
                     .unwrap_or_default();
                 if !call_id.is_empty() {
-                    self.openai_calls_by_slot
+                    self.dialect
+                        .openai_mut()
+                        .calls_by_slot
                         .retain(|_, acc| acc.call_id != call_id);
                 }
                 self.finalize_completed_openai_tool_call(

@@ -133,6 +133,8 @@ class AndroidBootstrapPrewarm {
         permanent: permanent,
         message: raw[_C.bootstrapKeyVaultErrorMessage] as String?,
       );
+    } else if (dataDir.isNotEmpty) {
+      vaultKey = const AndroidVaultKeyDeferred();
     }
     return dataDir.isEmpty && vaultKey == null
         ? null

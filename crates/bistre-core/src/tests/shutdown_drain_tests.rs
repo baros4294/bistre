@@ -144,6 +144,7 @@ async fn deferred_integrity_emits_corrupt_diagnostic() -> TestResult {
     let err = bistre_protocol::BistreError {
         key: fault.0,
         detail_code: fault.1,
+        retry_meta: None,
     };
     assert_eq!(
         bistre_storage::durability::classify_storage_error(&err),

@@ -295,7 +295,7 @@ void main() {
                     e.key,
           ),
           isTrue,
-          reason: e.key.name,
+          reason: 'L10nKey(#${e.key.index})',
         );
       }
     });

@@ -20,6 +20,9 @@ mixin FrbVaultRpcMixin implements EngineVaultGateway {
     Future<AndroidVaultKeyResult>? preloadedKey,
   }) async {
     final keyResult = await (preloadedKey ?? VaultKeyHooks.obtainKey());
+    VaultKeyHooks.markDeferredVaultPending(
+      keyResult is AndroidVaultKeyDeferred,
+    );
     final key = keyResult is AndroidVaultKeyReady ? keyResult.bytes : null;
     try {
       await frb.initRuntime(dataDir: dataDir, vaultKey: key);
@@ -58,7 +61,7 @@ mixin FrbVaultRpcMixin implements EngineVaultGateway {
 
   Future<String?> _resolveAndroidVaultKeyBase64() async =>
       switch (await VaultKeyHooks.obtainKey()) {
-        AndroidVaultKeyNotApplicable() => null,
+        AndroidVaultKeyNotApplicable() || AndroidVaultKeyDeferred() => null,
         AndroidVaultKeyReady(:final bytes) => _encodeAndWipe(bytes),
         AndroidVaultKeyFailure(:final diagnosticDetail) => throw StateError(
           'Android vault key unavailable: $diagnosticDetail',

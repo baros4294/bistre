@@ -8,25 +8,28 @@
 //! - Streaming tool/function calls across all 4 dialects (`OpenAI` `function_call`, Anthropic
 //!   `tool_use`, Gemini `functionCall`, `CustomOpenAi` `delta.tool_calls`)
 
+mod dialect;
 mod dispatch;
 mod finalize;
 mod outcome;
 mod tool_args;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::time::Instant;
 
+use bistre_protocol::ProviderDialect;
 #[cfg(test)]
-use bistre_protocol::{DiagnosticKey, ProviderDialect, UsageMetrics};
+use bistre_protocol::{DiagnosticKey, UsageMetrics};
 #[cfg(test)]
 use serde_json::Value;
 
-pub use outcome::StreamOutcome;
+pub(crate) use dialect::DialectAccumulator;
 pub(crate) use outcome::{
     ActiveServerTools, CallSlotKey, GeminiPartialCallAcc, OPENAI_HOSTED_TOOL_TYPES, OpenAiToolAcc,
     is_openai_hosted_tool_type,
 };
 pub(super) use outcome::{AnthropicBlockAcc, DecodedFrame};
+pub use outcome::{ResponseFraming, StreamDisposition, StreamOutcome, UsageCompleteness};
 pub(crate) use tool_args::{is_valid_json, is_valid_json_object, normalize_tool_args};
 
 #[cfg(test)]
@@ -36,10 +39,6 @@ use crate::replay_policy::ReasoningBlock;
 use crate::sse::StreamingTextBuffer;
 
 /// Mutable accumulator for one streamed reply across all 4 dialects.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "Independent per-dialect streaming and protocol ordering flags."
-)]
 #[derive(Debug, Default)]
 pub struct StreamState {
     pub(crate) out: StreamOutcome,
@@ -54,33 +53,10 @@ pub struct StreamState {
     pub(crate) output_chunks: u32,
     pub(crate) visible_chunks: u32,
     pub(crate) terminal: crate::finish::StreamTerminal,
-    pub(super) anthropic_blocks: BTreeMap<usize, AnthropicBlockAcc>,
-    pub(super) openai_calls_by_slot: BTreeMap<CallSlotKey, OpenAiToolAcc>,
-    pub(super) chat_calls_by_index: BTreeMap<usize, OpenAiToolAcc>,
-    pub(super) chat_wire_to_slot: BTreeMap<usize, usize>,
-    pub(crate) gemini_calls_by_slot: BTreeMap<CallSlotKey, OpenAiToolAcc>,
-    pub(crate) gemini_classic_partial_call: Option<GeminiPartialCallAcc>,
-    pub(crate) gemini_thought_buf: String,
-    pub(crate) gemini_thought_sig: Option<String>,
-    pub(crate) gemini_latest_thought_sig: Option<String>,
-    /// The latest signature seen on a plain text part (classic `generateContent`).
-    pub(crate) gemini_text_sig: Option<String>,
-    /// One per picture part of a Gemini reply, empty when it carried no signature.
-    pub(crate) gemini_picture_sigs: Vec<String>,
-    /// Streamed Gemini text/thinking tracked to suppress duplicate terminal summary re-emission.
-    pub(super) gemini_streamed_text: String,
-    pub(super) gemini_streamed_thinking: String,
-    /// `OpenRouter` `reasoning_details` fragments of this reply.
-    pub(super) reasoning_details: crate::reasoning_details::DetailsAssembler,
+    pub(crate) dialect: DialectAccumulator,
     media: crate::media_wire::MediaCollector,
     raw_tool_call_ids: HashSet<String>,
     sanitized_tool_call_ids: HashSet<String>,
-    pub(super) openai_streamed_calls: bool,
-    pub(crate) gemini_streamed_calls: bool,
-    pub(super) anthropic_message_delta_seen: bool,
-    pub(super) anthropic_message_stop_seen: bool,
-    pub(super) highest_sequence_number: Option<u64>,
-    pub(super) seen_gemini_event_ids: HashSet<String>,
     pub(crate) last_semantic_phase: Option<crate::providers::idle_timeout::IdlePhase>,
     pub(crate) semantic_delta_count: u64,
     pub(crate) allowed_tool_names: Option<HashSet<String>>,
@@ -88,6 +64,13 @@ pub struct StreamState {
 }
 
 impl StreamState {
+    #[must_use]
+    pub(crate) fn for_dialect(dialect: ProviderDialect) -> Self {
+        Self {
+            dialect: DialectAccumulator::for_dialect(dialect),
+            ..Self::default()
+        }
+    }
     #[must_use]
     pub const fn outcome(&self) -> &StreamOutcome {
         &self.out
@@ -231,7 +214,7 @@ impl StreamState {
         let span_ms = |a: Instant, b: Instant| {
             u64::try_from(b.saturating_duration_since(a).as_millis()).unwrap_or(u64::MAX)
         };
-        if self.out.plain_json_response {
+        if self.out.is_plain_json() {
             (
                 self.out.usage.first_token_ms,
                 self.out.usage.first_visible_ms,
@@ -266,10 +249,11 @@ impl StreamState {
     }
 
     pub(super) fn record_openai_seq(&mut self, seq: u64) -> bool {
-        if self.highest_sequence_number.is_some_and(|hi| seq <= hi) {
+        let acc = self.dialect.openai_mut();
+        if acc.highest_sequence_number.is_some_and(|hi| seq <= hi) {
             return true;
         }
-        self.highest_sequence_number = Some(seq);
+        acc.highest_sequence_number = Some(seq);
         self.out.last_sequence_number = Some(seq);
         false
     }

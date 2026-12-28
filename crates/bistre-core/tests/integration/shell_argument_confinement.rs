@@ -115,7 +115,7 @@ fn shell_risk_tier_blocks_secret_paths() {
 
 const SCOPED_TOOL_PREFIXES: &[&str] = &[
     "cargo check",
-    "rustc main.rs",
+    "rustc --version",
     "rustup show",
     "flutter test",
     "dart analyze",
@@ -130,7 +130,7 @@ const SCOPED_TOOL_PREFIXES: &[&str] = &[
     "gradle test",
     "gradlew test",
     "make all",
-    "cmake build",
+    "cmake --version",
     "rg pattern",
     "fd pattern",
 ];
@@ -374,7 +374,8 @@ fn build_runners_allow_benign_invocations() {
             "gradlew :app:testDebugUnitTest --offline",
             "gradlew :app:testDebugUnitTest",
         ),
-        ("cmake build", "cmake build"),
+        ("cmake --version", "cmake --version"),
+        ("cmake -V", "cmake --version"),
     ] {
         let unix = parse_direct_invocation_syntax(cmd, false);
         assert_eq!(
@@ -628,6 +629,11 @@ fn rustc_blocks_bypass_flags() {
         "rustc src/main.rs --out-d out",
         "rustc src/main.rs -l foo",
         "rustc src/main.rs -lfoo",
+        "rustc main.rs",
+        "rustc src/main.rs",
+        "rustc src/main.rs --edition 2021",
+        "rustc src/main.rs --test",
+        "rustc --version src/main.rs",
     ] {
         assert_eq!(
             parse_direct_invocation_syntax(blocked, false),
@@ -640,17 +646,19 @@ fn rustc_blocks_bypass_flags() {
             "{blocked}"
         );
     }
-    for benign in [
-        "rustc src/main.rs",
-        "rustc src/main.rs --edition 2021",
-        "rustc src/main.rs --test",
-    ] {
-        assert!(
-            parse_direct_invocation_syntax(benign, false).is_some(),
+    for benign in ["rustc --version", "rustc -V"] {
+        assert_eq!(
+            parse_direct_invocation_syntax(benign, false)
+                .as_ref()
+                .map(|p| p.scope_key.as_str()),
+            Some("rustc --version"),
             "{benign}"
         );
-        assert!(
-            parse_direct_invocation_syntax(benign, true).is_some(),
+        assert_eq!(
+            parse_direct_invocation_syntax(benign, true)
+                .as_ref()
+                .map(|p| p.scope_key.as_str()),
+            Some("rustc --version"),
             "{benign}"
         );
     }
@@ -837,6 +845,141 @@ fn pytest_binds_single_target_and_rejects_extra_positionals() {
             "pytest tests/test_foo.py::test_bar",
         ),
         ("pytest -q -x", "pytest"),
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(cmd, false)
+                .as_ref()
+                .map(|p| p.scope_key.as_str()),
+            Some(expected_scope),
+            "{cmd}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(cmd, true)
+                .as_ref()
+                .map(|p| p.scope_key.as_str()),
+            Some(expected_scope),
+            "{cmd}"
+        );
+    }
+}
+
+#[test]
+fn rg_typed_allowlist_blocks_exec_and_unknown_flags() {
+    for blocked in [
+        "rg --hyperlink-format=default --hostname-bin=id foo src",
+        "rg --hostname-bin id foo src",
+        "rg --hostname-bin=sh foo src",
+        "rg --hyperlink-format default foo src",
+        "rg --pre sh foo src",
+        "rg --preprocessor sh foo src",
+        "rg --unknown-future-flag foo src",
+        "rg --color=evil foo src",
+        "rg -Z foo src",
+        "rg -Cfoo src/main.rs",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, false),
+            None,
+            "{blocked}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+    for benign in [
+        "rg -in foo src/main.rs",
+        "rg -C3 foo src/main.rs",
+        "rg --context=2 --ignore-case foo src/main.rs",
+        "rg -t rust -n foo src",
+        "rg --color=never --sort=path foo src",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(benign, false)
+                .as_ref()
+                .map(|p| p.scope_key.as_str()),
+            Some("rg"),
+            "{benign}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(benign, true)
+                .as_ref()
+                .map(|p| p.scope_key.as_str()),
+            Some("rg"),
+            "{benign}"
+        );
+    }
+}
+
+#[test]
+fn cmake_and_rustc_reject_build_and_compile_positionals() {
+    for blocked in [
+        "cmake .",
+        "cmake build",
+        "cmake --version .",
+        "rustc main.rs",
+        "rustc src/main.rs",
+        "rustc src/main.rs --test",
+        "rustc -V main.rs",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, false),
+            None,
+            "{blocked}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+    for (cmd, expected) in [
+        ("cmake --version", "cmake --version"),
+        ("cmake -V", "cmake --version"),
+        ("rustc --version", "rustc --version"),
+        ("rustc -V", "rustc --version"),
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(cmd, false)
+                .as_ref()
+                .map(|p| p.scope_key.as_str()),
+            Some(expected),
+            "{cmd}"
+        );
+    }
+}
+
+#[test]
+fn flutter_and_dart_pub_isolate_scopes_and_reject_upgrade() {
+    for blocked in [
+        "flutter pub upgrade",
+        "dart pub upgrade",
+        "flutter pub upgrade --major-versions",
+        "dart pub upgrade --dry-run",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, false),
+            None,
+            "{blocked}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+    for (cmd, expected_scope) in [
+        ("flutter pub deps", "flutter pub deps"),
+        ("flutter pub outdated", "flutter pub outdated"),
+        ("flutter pub get", "flutter pub get"),
+        ("dart pub deps", "dart pub deps"),
+        ("dart pub outdated", "dart pub outdated"),
+        ("dart pub get", "dart pub get"),
+        ("flutter test", "flutter test"),
+        ("dart analyze", "dart analyze"),
+        ("flutter format lib", "flutter format"),
+        ("flutter doctor", "flutter doctor"),
     ] {
         assert_eq!(
             parse_direct_invocation_syntax(cmd, false)

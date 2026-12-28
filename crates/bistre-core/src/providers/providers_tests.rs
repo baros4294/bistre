@@ -210,7 +210,10 @@ async fn dispatch_fails_over_keys_then_heals_http_400_once_per_step() -> TestRes
     .await?;
     let seen = server.finish().await;
     assert_eq!(outcome.full_text, "hi");
-    assert_eq!(outcome.applied_heals, ["heal_strip_stream_options"]);
+    assert_eq!(
+        outcome.applied_heals,
+        [crate::error_policy::HealEvent::StripStreamOptions]
+    );
     assert!(
         !outcome
             .notices
@@ -273,7 +276,7 @@ async fn a_stream_that_breaks_after_output_is_kept_not_retried() -> TestResult {
     assert_eq!(server.finish().await.len(), 1, "never retried");
     assert_eq!(outcome.full_text, "partial");
     assert!(
-        outcome.interrupted,
+        outcome.is_interrupted(),
         "a broken stream with output is an interrupted reply, not an error"
     );
     Ok(())
@@ -320,7 +323,7 @@ async fn stop_interrupts_a_request_waiting_for_its_first_token() -> TestResult {
         |_| {},
     )
     .await?;
-    assert!(outcome.cancelled);
+    assert!(outcome.is_cancelled());
     // Stop at 150 ms plus at most one poll interval, far below the 300 s first-token budget.
     assert!(started.elapsed() <= Duration::from_millis(200));
     drop(server.finish().await);
@@ -534,7 +537,7 @@ async fn a_buffer_cap_after_output_marks_the_reply_interrupted_instead_of_retryi
     drop(server.finish().await);
     let outcome = outcome?;
     assert_eq!(outcome.full_text, "hi");
-    assert!(outcome.interrupted, "kept and marked interrupted");
+    assert!(outcome.is_interrupted(), "kept and marked interrupted");
     Ok(())
 }
 
@@ -892,7 +895,7 @@ async fn a_stream_stalled_across_a_resume_ends_when_the_app_comes_back() -> Test
     .await
     .map_err(|_| "stalled stream still waiting after resume")??;
     let out = res?;
-    assert!(resumed && out.full_text == "half" && out.interrupted);
+    assert!(resumed && out.full_text == "half" && out.is_interrupted());
     Ok(())
 }
 
@@ -1037,7 +1040,7 @@ async fn partial_output_before_disconnect_marks_interrupted_instead_of_retrying(
     )
     .await?;
     let text_out = text_res?;
-    assert!(text_out.interrupted);
+    assert!(text_out.is_interrupted());
     assert_eq!(text_out.full_text, "partial");
     assert_eq!(text_out.provider_response_id.as_deref(), Some("resp_text"));
 
@@ -1052,7 +1055,7 @@ async fn partial_output_before_disconnect_marks_interrupted_instead_of_retrying(
     )
     .await?;
     let think_out = think_res?;
-    assert!(think_out.interrupted);
+    assert!(think_out.is_interrupted());
     assert_eq!(think_out.thinking_text, "hmm");
     assert_eq!(think_out.provider_response_id.as_deref(), Some("int_think"));
 
@@ -1068,7 +1071,7 @@ async fn partial_output_before_disconnect_marks_interrupted_instead_of_retrying(
     )
     .await?;
     let tool_out = tool_res?;
-    assert!(tool_out.interrupted);
+    assert!(tool_out.is_interrupted());
     assert_eq!(tool_out.tool_calls.len(), 1);
     assert_eq!(tool_out.provider_response_id.as_deref(), Some("resp_tool"));
     Ok(())
@@ -1197,7 +1200,7 @@ async fn high_effort_stream_survives_300s() -> TestResult {
     .await?;
     srv.abort();
     assert_eq!(out.full_text, "deep");
-    assert!(!out.interrupted);
+    assert!(!out.is_interrupted());
 
     let (stall_base, stall_srv) =
         spawn_delayed_http_server(Duration::from_secs(650), "", Duration::ZERO, "").await?;
@@ -1265,7 +1268,7 @@ async fn assert_server_tool_stall_timeout(
     )
     .await?;
     srv.abort();
-    assert!(out.interrupted);
+    assert!(out.is_interrupted());
     assert!(start.elapsed() >= Duration::from_secs(600));
     Ok(())
 }
@@ -1331,7 +1334,7 @@ async fn anthropic_server_tool_survives_post_stop() -> TestResult {
     .await?;
     srv.abort();
     assert_eq!(out.full_text, "checking found");
-    assert!(!out.interrupted);
+    assert!(!out.is_interrupted());
     Ok(())
 }
 
@@ -1377,7 +1380,7 @@ async fn openai_hosted_tools_drop_marks_interrupted_instead_of_retrying() -> Tes
     )
     .await?;
     let out = res?;
-    assert!(out.interrupted);
+    assert!(out.is_interrupted());
     assert_eq!(requests, 1);
 
     let code_io = concat!(
@@ -1391,7 +1394,7 @@ async fn openai_hosted_tools_drop_marks_interrupted_instead_of_retrying() -> Tes
     )
     .await?;
     let out = res?;
-    assert!(out.interrupted);
+    assert!(out.is_interrupted());
     assert_eq!(requests, 1);
 
     let mcp_err = concat!(
@@ -1402,7 +1405,7 @@ async fn openai_hosted_tools_drop_marks_interrupted_instead_of_retrying() -> Tes
     let (res, requests) =
         stream_dialect_bg(ProviderDialect::OpenAi, "/v1", vec![Scripted::sse(mcp_err)]).await?;
     let out = res?;
-    assert!(out.interrupted);
+    assert!(out.is_interrupted());
     assert_eq!(requests, 1);
     Ok(())
 }
@@ -1424,7 +1427,7 @@ async fn anthropic_and_gemini_hosted_tools_drop_mark_interrupted_instead_of_retr
         vec![Scripted::sse(anth_eof)],
     )
     .await?;
-    assert!(res?.interrupted);
+    assert!(res?.is_interrupted());
     assert_eq!(requests, 1);
 
     let gem_io = concat!(
@@ -1438,7 +1441,7 @@ async fn anthropic_and_gemini_hosted_tools_drop_mark_interrupted_instead_of_retr
         vec![Scripted::sse(gem_io).truncated(4096)],
     )
     .await?;
-    assert!(res?.interrupted);
+    assert!(res?.is_interrupted());
     assert_eq!(requests, 1);
     Ok(())
 }

@@ -189,7 +189,7 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
     _RunTelemetrySnapshot snap,
   ) {
     final modeKey = runModeKey(snap.run.mode);
-    final elapsed = formatStudioDurationMs(snap.durationMs);
+    final elapsed = formatStudioDurationMs(l10n, snap.durationMs);
     final label = l10n.joinMeta(<String>[
       snap.title,
       l10n.t(L10nKey.studioRunStep, {'step': snap.run.stepIndex + 1}),
@@ -228,17 +228,20 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
       l10n,
       cand.run.updatedAtMs,
     );
-    final deltaMs = formatStudioDeltaMs(cand.durationMs - base.durationMs);
+    final deltaMs = formatStudioDeltaMs(
+      l10n,
+      cand.durationMs - base.durationMs,
+    );
     final deltaUsd = formatStudioDeltaUsd(
       l10n,
       cand.run.costMicros - base.run.costMicros,
     );
     final summary =
         'Baseline: ${base.title} (${base.statusLabel}, '
-        '${formatStudioDurationMs(base.durationMs)}, '
+        '${formatStudioDurationMs(l10n, base.durationMs)}, '
         '${formatLocalizedUsd(l10n, base.run.costMicros)}, $baseTs)\n'
         'Candidate: ${cand.title} (${cand.statusLabel}, '
-        '${formatStudioDurationMs(cand.durationMs)}, '
+        '${formatStudioDurationMs(l10n, cand.durationMs)}, '
         '${formatLocalizedUsd(l10n, cand.run.costMicros)}, $candTs)\n'
         'Delta: $deltaMs | $deltaUsd';
     final reduced = BistreMotion.shouldReduceMotion(
@@ -338,10 +341,10 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
     required String keyPrefix,
   }) {
     final durationText = snap.durationMs > 0
-        ? formatStudioDurationMs(snap.durationMs)
-        : '0 ms';
+        ? formatStudioDurationMs(l10n, snap.durationMs)
+        : l10n.formatDuration(0, showMilliseconds: true);
     final latencyText = snap.avgToolLatencyMs > 0
-        ? formatStudioDurationMs(snap.avgToolLatencyMs)
+        ? formatStudioDurationMs(l10n, snap.avgToolLatencyMs)
         : '-';
     final ts = formatStudioIsoTimestamp(context, l10n, snap.run.updatedAtMs);
     return StudioRubricRow(
@@ -469,7 +472,7 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
                   singleLine: true,
                 ),
                 StudioLtrMetricText(
-                  formatStudioDeltaMs(deltaMs),
+                  formatStudioDeltaMs(l10n, deltaMs),
                   color: deltaColor(deltaMs),
                   fontWeight: FontWeight.w600,
                 ),

@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use bistre_protocol::{BistreError, DiagnosticKey, MemoryScopeKind};
+use bistre_protocol::{
+    BistreError, CronJobRecord, DiagnosticKey, MemoryEntryRecord, MemoryScopeKind, ThreadMode,
+    UnattendedPolicy, WorkspaceCheckpointRecord,
+};
 use rusqlite::{params_from_iter, types::Value};
 
 use crate::scoped_search::{
@@ -10,11 +13,7 @@ use crate::scoped_search::{
 };
 use crate::search::SqlQuery;
 
-use super::{
-    BistreResult, Connection, CronJobRecord, MemoryEntryRecord, StorageHandle, Uuid,
-    WorkspaceCheckpointRecord, map_checkpoint_row, map_cron_job_row, map_memory_row, now_unix_ms,
-    params,
-};
+use super::{BistreResult, Connection, StorageHandle, Uuid, now_unix_ms, params};
 use crate::thread_repo::exec_cached;
 
 /// Conflict policy for `memory_entries.source_thread_id` on `id` collision.
@@ -378,3 +377,63 @@ const DURABLE_WORK_COUNTS_SQL: &str = concat!(
     crate::harness::daemon_keep_alive_run_status_sql!(),
     "), (SELECT COUNT(*) FROM cron_jobs WHERE enabled != 0)"
 );
+
+fn map_checkpoint_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceCheckpointRecord> {
+    Ok(WorkspaceCheckpointRecord {
+        id: row.get(0)?,
+        thread_id: row.get(1)?,
+        run_id: row.get(2)?,
+        node_id: row.get(3)?,
+        file_path: row.get(4)?,
+        before_blake3: row.get(5)?,
+        after_blake3: row.get(6)?,
+        pre_image_blob: row.get(7)?,
+        created_at_ms: row.get(8)?,
+    })
+}
+
+pub(crate) fn map_memory_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryEntryRecord> {
+    Ok(MemoryEntryRecord {
+        id: row.get(0)?,
+        scope: crate::query_util::parse_sql_enum(
+            1,
+            &row.get::<_, String>(1)?,
+            MemoryScopeKind::try_parse,
+            "memory_scope",
+        )?,
+        scope_id: row.get(2)?,
+        key: row.get(3)?,
+        content: row.get(4)?,
+        source_thread_id: row.get(5)?,
+        pinned: row.get::<_, i64>(6)? != 0,
+        updated_at_ms: row.get(7)?,
+    })
+}
+
+fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJobRecord> {
+    Ok(CronJobRecord {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        workspace_id: row.get(2)?,
+        assistant_id: row.get(3)?,
+        schedule_expr: row.get(4)?,
+        prompt: row.get(5)?,
+        mode: crate::query_util::parse_sql_enum(
+            6,
+            &row.get::<_, String>(6)?,
+            ThreadMode::try_parse,
+            "thread_mode",
+        )?,
+        unattended_policy: UnattendedPolicy::parse(&row.get::<_, String>(7)?),
+        use_worktree: row.get::<_, i64>(8)? != 0,
+        enabled: row.get::<_, i64>(9)? != 0,
+        next_run_ms: row.get(10)?,
+        last_run_id: row.get(11)?,
+        last_status: crate::query_util::parse_sql_enum(
+            12,
+            &row.get::<_, String>(12)?,
+            bistre_protocol::CronJobStatus::try_parse,
+            "cron_job_status",
+        )?,
+    })
+}

@@ -9,7 +9,24 @@ import '../../../design/motion/scroll_edge_fade.dart'
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/engraved_icon.dart';
 import '../../../design/theme/bistre_theme.dart';
+import 'code_block_bands.dart' show CodeLineBand;
 import 'code_block_controller.dart' show CodeActionKind, CodeActionSlot;
+import 'code_block_header_layout.dart' show GutterBand;
+
+/// Cached theme-derived chrome colors resolved once per theme change on
+/// `CodeSurfaceChromeState` so paint frames perform zero contrast searches.
+typedef CodeChromeColors = ({
+  Color headerSurface,
+  Color gutterBg,
+  Color gutterInk,
+  Color langIconColor,
+  Color labelColor,
+  Color restInk,
+  Color prominentInk,
+  Color copiedInk,
+  Color svgToggleIconColor,
+  Color svgToggleActiveIconColor,
+});
 
 /// Shared geometry constants matching `CodeBlockSurface` to sub-pixel precision.
 abstract final class StreamingCodeMetrics {
@@ -36,12 +53,13 @@ abstract final class StreamingCodeMetrics {
 /// Paints the unified code card surface, tonal header strip, action buttons,
 /// divider, line-number gutter, selection highlights, syntax-highlighted bands,
 /// horizontal scroll fade/thumb, and hairline border directly on [canvas].
-void paintCodeBlockSurface(
+({int codeBands, int gutterBands}) paintCodeBlockSurface(
   Canvas canvas,
   Offset offset,
   Size size, {
   required Paint fillPaint,
   required BistreThemeData theme,
+  required CodeChromeColors chromeColors,
   required TextDirection textDirection,
   required double iconScale,
   required double textScale,
@@ -62,17 +80,23 @@ void paintCodeBlockSurface(
   required Map<String, PictureInfo?> actionPictures,
   required TextPainter? svgTogglePainter,
   required double gutterWidth,
-  required TextPainter? gutterPainter,
+  required List<GutterBand> gutterBands,
+  required TextPainter? activeGutterPainter,
+  required bool hasActiveGutter,
+  required double activeGutterHeight,
   required double codeLeftX,
   required double scrollOffsetX,
   required double maxScrollExtentX,
   required List<Rect> selectionRects,
   required Color selectionColor,
-  required Iterable<({TextPainter? painter, double height})> bands,
+  required List<CodeLineBand> bands,
   required TextPainter? activePainter,
   required bool hasActiveLine,
+  required double activeHeight,
 }) {
-  if (!size.isFinite || size.isEmpty) return;
+  if (!size.isFinite || size.isEmpty) {
+    return (codeBands: 0, gutterBands: 0);
+  }
   final cardRect = offset & size;
   final cardRRect = BistreRadius.surface.toRRect(cardRect);
   final codeSurface = theme.codeCardSurface;
@@ -95,7 +119,7 @@ void paintCodeBlockSurface(
     size,
     fillPaint: fillPaint,
     theme: theme,
-    codeSurface: codeSurface,
+    chromeColors: chromeColors,
     textDirection: textDirection,
     iconScale: iconScale,
     dpr: dpr,
@@ -113,18 +137,22 @@ void paintCodeBlockSurface(
     actionPictures: actionPictures,
     svgTogglePainter: svgTogglePainter,
   );
+  var painted = (codeBands: 0, gutterBands: 0);
   if (!foldedClosed) {
-    _paintBody(
+    painted = _paintBody(
       canvas,
       offset,
       size,
-      cardRRect: cardRRect,
       fillPaint: fillPaint,
       theme: theme,
+      chromeColors: chromeColors,
       codeSurface: codeSurface,
       headerHeight: headerHeight,
       gutterWidth: gutterWidth,
-      gutterPainter: gutterPainter,
+      gutterBands: gutterBands,
+      activeGutterPainter: activeGutterPainter,
+      hasActiveGutter: hasActiveGutter,
+      activeGutterHeight: activeGutterHeight,
       codeLeftX: codeLeftX,
       scrollOffsetX: scrollOffsetX,
       maxScrollExtentX: maxScrollExtentX,
@@ -134,9 +162,11 @@ void paintCodeBlockSurface(
       bands: bands,
       activePainter: activePainter,
       hasActiveLine: hasActiveLine,
+      activeHeight: activeHeight,
     );
   }
   canvas.restore();
+  return painted;
 }
 
 void _paintHeader(
@@ -145,7 +175,7 @@ void _paintHeader(
   Size size, {
   required Paint fillPaint,
   required BistreThemeData theme,
-  required Color codeSurface,
+  required CodeChromeColors chromeColors,
   required TextDirection textDirection,
   required double iconScale,
   required double dpr,
@@ -163,13 +193,6 @@ void _paintHeader(
   required Map<String, PictureInfo?> actionPictures,
   required TextPainter? svgTogglePainter,
 }) {
-  final headerSurface = theme.reducedEffects
-      ? theme.bgSurface
-      : theme.recessedSurfaceOn(
-          codeSurface,
-          lightDepth: 0.045,
-          darkDepth: 0.28,
-        );
   final headerRect = Rect.fromLTWH(
     offset.dx,
     offset.dy,
@@ -181,7 +204,7 @@ void _paintHeader(
       : BorderRadius.vertical(top: BistreRadius.surface.topLeft);
   canvas.drawRRect(
     headerRadius.toRRect(headerRect),
-    fillPaint..color = headerSurface,
+    fillPaint..color = chromeColors.headerSurface,
   );
 
   final iconSize = StreamingCodeMetrics.iconBase * iconScale;
@@ -191,18 +214,13 @@ void _paintHeader(
       ? offset.dx + size.width - StreamingCodeMetrics.padStart - iconSize
       : offset.dx + StreamingCodeMetrics.padStart;
   if (iconPicture != null) {
-    final langIconColor = BistreAccentOption.readableInk(
-      theme.accentBrass,
-      <Color>[headerSurface],
-      theme.inkPrimary,
-    );
     EngravedIcon.paintPicture(
       canvas,
       Rect.fromLTWH(iconLeft, iconTop, iconSize, iconSize),
       assetPath: icon.assetPath,
       pictureInfo: iconPicture,
       devicePixelRatio: dpr,
-      color: langIconColor,
+      color: chromeColors.langIconColor,
       flipX: icon.mirrorsInRtl && isRtl,
     );
   }
@@ -220,7 +238,7 @@ void _paintHeader(
       slot,
       fillPaint: fillPaint,
       theme: theme,
-      headerSurface: headerSurface,
+      chromeColors: chromeColors,
       isRtl: isRtl,
       iconSize: iconSize,
       dpr: dpr,
@@ -241,7 +259,7 @@ void _paintActionSlot(
   CodeActionSlot slot, {
   required Paint fillPaint,
   required BistreThemeData theme,
-  required Color headerSurface,
+  required CodeChromeColors chromeColors,
   required bool isRtl,
   required double iconSize,
   required double dpr,
@@ -267,11 +285,9 @@ void _paintActionSlot(
   if (slot.kind == CodeActionKind.svgToggle && svgTogglePainter != null) {
     final pic = actionPictures[slot.icon.assetPath];
     final svgIconSize = 12.0 * (iconSize / StreamingCodeMetrics.iconBase);
-    final iconColor = BistreAccentOption.readableInk(
-      slot.active ? theme.accentWax : theme.accentBrass,
-      <Color>[headerSurface],
-      theme.inkPrimary,
-    );
+    final iconColor = slot.active
+        ? chromeColors.svgToggleActiveIconColor
+        : chromeColors.svgToggleIconColor;
     final ix = rect.left + 6.0;
     final iy = rect.center.dy - svgIconSize / 2.0;
     if (pic != null) {
@@ -294,21 +310,11 @@ void _paintActionSlot(
     return;
   }
 
-  final restInk = BistreAccentOption.readableInk(theme.inkMuted, <Color>[
-    headerSurface,
-  ], theme.inkPrimary);
-  final prominentInk = BistreAccentOption.readableInk(
-    theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary,
-    <Color>[headerSurface],
-    theme.inkPrimary,
-  );
   final baseInk = (actionsProminent || hovered || slot.active)
-      ? prominentInk
-      : restInk;
+      ? chromeColors.prominentInk
+      : chromeColors.restInk;
   final iconColor = slot.kind == CodeActionKind.copy && copied
-      ? BistreAccentOption.readableInk(theme.statusOk, <Color>[
-          headerSurface,
-        ], theme.inkPrimary)
+      ? chromeColors.copiedInk
       : baseInk;
   final pic = actionPictures[slot.icon.assetPath];
   if (pic == null) return;
@@ -367,26 +373,30 @@ void _paintActionSlot(
   );
 }
 
-void _paintBody(
+({int codeBands, int gutterBands}) _paintBody(
   Canvas canvas,
   Offset offset,
   Size size, {
-  required RRect cardRRect,
   required Paint fillPaint,
   required BistreThemeData theme,
+  required CodeChromeColors chromeColors,
   required Color codeSurface,
   required double headerHeight,
   required double gutterWidth,
-  required TextPainter? gutterPainter,
+  required List<GutterBand> gutterBands,
+  required TextPainter? activeGutterPainter,
+  required bool hasActiveGutter,
+  required double activeGutterHeight,
   required double codeLeftX,
   required double scrollOffsetX,
   required double maxScrollExtentX,
   required double textScale,
   required List<Rect> selectionRects,
   required Color selectionColor,
-  required Iterable<({TextPainter? painter, double height})> bands,
+  required List<CodeLineBand> bands,
   required TextPainter? activePainter,
   required bool hasActiveLine,
+  required double activeHeight,
 }) {
   final dividerTop = offset.dy + headerHeight;
   final bodyTop = dividerTop + StreamingCodeMetrics.dividerH;
@@ -410,18 +420,16 @@ void _paintBody(
     )
     ..save();
 
+  final clip = canvas.getLocalClipBounds();
+  final bandStartY = bodyTop + StreamingCodeMetrics.codeV;
+  var paintedGutterBands = 0;
+  var paintedCodeBands = 0;
+
   if (gutterWidth > 0.0) {
-    final gutterBg = theme.reducedEffects
-        ? codeSurface
-        : theme.recessedSurfaceOn(
-            codeSurface,
-            lightDepth: 0.035,
-            darkDepth: 0.24,
-          );
     canvas
       ..drawRect(
         Rect.fromLTWH(offset.dx, bodyTop, gutterWidth, bodyH),
-        fillPaint..color = gutterBg,
+        fillPaint..color = chromeColors.gutterBg,
       )
       ..drawRect(
         Rect.fromLTWH(
@@ -432,14 +440,21 @@ void _paintBody(
         ),
         fillPaint..color = dividerColor,
       );
-    if (gutterPainter != null) {
-      gutterPainter.paint(
-        canvas,
-        Offset(
-          offset.dx + StreamingCodeMetrics.gutterPadL,
-          bodyTop + StreamingCodeMetrics.codeV,
-        ),
-      );
+    final gutterX = offset.dx + StreamingCodeMetrics.gutterPadL;
+    var gy = bandStartY;
+    for (final gb in gutterBands) {
+      if (gy > clip.bottom) break;
+      if (gy + gb.height >= clip.top) {
+        gb.painter?.paint(canvas, Offset(gutterX, gy));
+        paintedGutterBands++;
+      }
+      gy += gb.height;
+    }
+    if (hasActiveGutter &&
+        gy <= clip.bottom &&
+        gy + activeGutterHeight >= clip.top) {
+      activeGutterPainter?.paint(canvas, Offset(gutterX, gy));
+      paintedGutterBands++;
     }
   }
 
@@ -457,13 +472,18 @@ void _paintBody(
   }
 
   final x = offset.dx + codeLeftX - scrollOffsetX;
-  var y = bodyTop + StreamingCodeMetrics.codeV;
+  var y = bandStartY;
   for (final band in bands) {
-    band.painter?.paint(canvas, Offset(x, y));
+    if (y > clip.bottom) break;
+    if (y + band.height >= clip.top) {
+      band.painter?.paint(canvas, Offset(x, y));
+      paintedCodeBands++;
+    }
     y += band.height;
   }
-  if (hasActiveLine) {
+  if (hasActiveLine && y <= clip.bottom && y + activeHeight >= clip.top) {
     activePainter?.paint(canvas, Offset(x, y));
+    paintedCodeBands++;
   }
 
   if (maxScrollExtentX > 0.5 && codeClipWidth > 24.0) {
@@ -484,6 +504,7 @@ void _paintBody(
   canvas
     ..restore()
     ..restore();
+  return (codeBands: paintedCodeBands, gutterBands: paintedGutterBands);
 }
 
 void _paintHorizontalScrollChrome(

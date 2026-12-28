@@ -255,7 +255,7 @@ fn encode_assistant_meta_json(
         && res.tool_calls.is_empty()
         && !had_media
         && !res.thinking_text.trim().is_empty();
-    let interrupted = res.interrupted || thinking_only_stop;
+    let interrupted = res.is_interrupted() || thinking_only_stop;
     let usage =
         StreamUsageMeta::from_outcome(ctx.provider.dialect, res, ctx.elapsed_ms, ctx.cost_known);
     let (continuation_segments, reasoning_blocks) = if res.continuation_segments.len() >= 2 {
@@ -277,7 +277,7 @@ fn encode_assistant_meta_json(
         icon_slug: &ctx.provider.icon_slug,
         model_id: ctx.model,
         request_id: ctx.request_id,
-        cancelled: res.cancelled,
+        cancelled: res.is_cancelled(),
         interrupted,
         truncated,
         run_id: ctx.run_id,
@@ -344,7 +344,7 @@ pub(crate) fn commit_assistant_reply(
     mut wallet: Option<PendingWalletSettlement>,
     failed_key: &mut Option<String>,
 ) -> Option<String> {
-    if res.cancelled || args.strip_unexecuted_tools {
+    if res.is_cancelled() || args.strip_unexecuted_tools {
         res.tool_calls.clear();
     }
     res.continuation_segments.clear();

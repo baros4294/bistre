@@ -123,7 +123,10 @@ pub(crate) fn compute_retry_backoff(
     if !is_auto_retryable(err) || attempt >= max_retries {
         return None;
     }
-    let hint = crate::error_policy::retry_after_from_detail(err.detail_code.as_deref())
+    let hint = err
+        .retry_meta
+        .as_ref()
+        .and_then(|m| m.retry_after_ms)
         .map(|ms| ms.div_ceil(1000));
     let waited = started.get_or_insert_with(Instant::now).elapsed().as_secs();
     let max_wait = crate::agent::RETRY_WATCHDOG_MAX_WAIT_SECS;

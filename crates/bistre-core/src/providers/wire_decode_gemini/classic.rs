@@ -165,9 +165,11 @@ impl StreamState {
             }
             if !is_thought
                 && part.inline_data.is_some()
-                && self.gemini_picture_sigs.len() < crate::media_wire::MAX_MEDIA_ITEMS
+                && self.dialect.gemini_mut().picture_sigs.len() < crate::media_wire::MAX_MEDIA_ITEMS
             {
-                self.gemini_picture_sigs
+                self.dialect
+                    .gemini_mut()
+                    .picture_sigs
                     .push(part_sig.clone().unwrap_or_default());
             }
             if let Some(ref sig) = part_sig
@@ -175,18 +177,19 @@ impl StreamState {
                 && !is_call
                 && part.text.as_deref().is_some()
             {
-                self.gemini_text_sig = Some(sig.clone());
+                self.dialect.gemini_mut().text_sig = Some(sig.clone());
             }
             if is_thought {
-                if self.gemini_thought_sig.is_some() && part_sig.is_some() {
+                if self.dialect.gemini_mut().thought_sig.is_some() && part_sig.is_some() {
                     self.flush_gemini_thought_block();
                 }
                 if let Some(t) = part.text.as_deref() {
-                    self.gemini_thought_buf.push_str(t);
+                    self.dialect.gemini_mut().thought_buf.push_str(t);
                 }
                 if let Some(sig) = part_sig.clone() {
-                    self.gemini_thought_sig = Some(sig.clone());
-                    self.gemini_latest_thought_sig = Some(sig);
+                    let gem = self.dialect.gemini_mut();
+                    gem.thought_sig = Some(sig.clone());
+                    gem.latest_thought_sig = Some(sig);
                     self.flush_gemini_thought_block();
                 }
             }
@@ -210,36 +213,49 @@ impl StreamState {
         self.clear_server_tools();
         let will_continue = fc.will_continue.is_true();
         let partial_args = fc.partial_args;
-        if will_continue || partial_args.is_some() || self.gemini_classic_partial_call.is_some() {
-            let acc = self
-                .gemini_classic_partial_call
-                .get_or_insert_with(GeminiPartialCallAcc::default);
-            if let Some(name) = fc.name.as_deref().filter(|s| !s.is_empty()) {
-                name.clone_into(&mut acc.name);
-            }
-            if let Some(cid) = fc.id.as_deref().filter(|s| !s.is_empty()) {
-                cid.clone_into(&mut acc.call_id);
-            }
-            if part_sig.is_some() {
-                acc.thought_signature = part_sig;
-            }
-            let delta_chunk = if let Some(pa) = partial_args {
-                merge_gemini_partial_args(acc, pa);
-                Some(pa.get())
-            } else if let Some(args) = fc.args {
-                acc.args_map.clear();
-                acc.raw_arguments = Some(args.get().to_owned());
-                Some(args.get())
-            } else {
-                None
+        if will_continue
+            || partial_args.is_some()
+            || self.dialect.gemini_mut().classic_partial_call.is_some()
+        {
+            let delta_chunk = {
+                let acc = self
+                    .dialect
+                    .gemini_mut()
+                    .classic_partial_call
+                    .get_or_insert_with(GeminiPartialCallAcc::default);
+                if let Some(name) = fc.name.as_deref().filter(|s| !s.is_empty()) {
+                    name.clone_into(&mut acc.name);
+                }
+                if let Some(cid) = fc.id.as_deref().filter(|s| !s.is_empty()) {
+                    cid.clone_into(&mut acc.call_id);
+                }
+                if part_sig.is_some() {
+                    acc.thought_signature = part_sig;
+                }
+                if let Some(pa) = partial_args {
+                    merge_gemini_partial_args(acc, pa);
+                    Some(pa.get())
+                } else if let Some(args) = fc.args {
+                    acc.args_map.clear();
+                    acc.raw_arguments = Some(args.get().to_owned());
+                    Some(args.get())
+                } else {
+                    None
+                }
             };
             if let Some(chunk) = delta_chunk.filter(|s| !s.is_empty()) {
                 self.mark_tool_args_token(chunk);
             }
-            if !will_continue && let Some(d) = self.gemini_classic_partial_call.take() {
-                let sig = d
-                    .thought_signature
-                    .or_else(|| self.gemini_latest_thought_sig.clone());
+            let finished = if will_continue {
+                None
+            } else {
+                let gem = self.dialect.gemini_mut();
+                gem.classic_partial_call
+                    .take()
+                    .map(|d| (d, gem.latest_thought_sig.clone()))
+            };
+            if let Some((d, fallback_sig)) = finished {
+                let sig = d.thought_signature.or(fallback_sig);
                 let call_id = d.call_id;
                 let name = d.name;
                 let args = if let Some(raw) = d.raw_arguments {
@@ -269,7 +285,7 @@ impl StreamState {
             .filter(|s| !s.is_empty())
             .unwrap_or("")
             .to_owned();
-        let sig = part_sig.or_else(|| self.gemini_latest_thought_sig.clone());
+        let sig = part_sig.or_else(|| self.dialect.gemini_mut().latest_thought_sig.clone());
         self.push_validated_tool_call(&cid, name, &args, sig, false);
     }
 }

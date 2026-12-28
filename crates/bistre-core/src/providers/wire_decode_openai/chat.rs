@@ -12,7 +12,9 @@ use serde_json::value::RawValue;
 use super::super::wire_parse::{
     WireAnnotation, WireUsage, absorb_wire_annotation, merge_openai_usage, opt_usize_index,
 };
-use super::super::wire_stream::{DecodedFrame, StreamState, is_valid_json_object};
+use super::super::wire_stream::{
+    DecodedFrame, ResponseFraming, StreamState, UsageCompleteness, is_valid_json_object,
+};
 use crate::finish::FinishKind;
 
 #[derive(Default, Deserialize)]
@@ -96,7 +98,7 @@ impl StreamState {
         out: &mut DecodedFrame,
     ) {
         if has_usage {
-            self.out.final_usage_seen = true;
+            self.out.usage_completeness = UsageCompleteness::Final;
         }
         let Some(choice) = choices.and_then(|c| c.first()) else {
             return;
@@ -107,7 +109,7 @@ impl StreamState {
         let delta = choice.delta.as_ref();
         let message = choice.message.as_ref();
         if message.is_some() && delta.is_none() {
-            self.out.plain_json_response = true;
+            self.out.response_framing = ResponseFraming::PlainJson;
         }
         if let Some(content) = delta
             .and_then(|d| d.content.as_deref())
@@ -130,8 +132,9 @@ impl StreamState {
         let need_detail_thinking = out.thinking.is_none() && plain_reasoning.is_none();
         let mut detail_thinking = String::new();
         if let Some(list) = holder.reasoning_details.as_deref() {
+            let acc = self.dialect.custom_openai_mut();
             for raw in list {
-                self.reasoning_details
+                acc.reasoning_details
                     .push_raw(raw, need_detail_thinking.then_some(&mut detail_thinking));
             }
         }
@@ -162,7 +165,12 @@ impl StreamState {
             let incoming_id = call.id.as_deref().filter(|s| !s.is_empty());
             let incoming_name = raw_name.filter(|s| !s.is_empty());
             let slot = self.resolve_chat_tool_slot(wire_idx, incoming_id, incoming_name);
-            let entry = self.chat_calls_by_index.entry(slot).or_default();
+            let entry = self
+                .dialect
+                .custom_openai_mut()
+                .chat_calls_by_index
+                .entry(slot)
+                .or_default();
             if let Some(id) = incoming_id {
                 id.clone_into(&mut entry.call_id);
             }
@@ -185,14 +193,15 @@ impl StreamState {
         incoming_id: Option<&str>,
         incoming_name: Option<&str>,
     ) -> usize {
-        let next_free = self
+        let acc = self.dialect.custom_openai_mut();
+        let next_free = acc
             .chat_calls_by_index
             .keys()
             .next_back()
             .map_or(0, |k| k.saturating_add(1));
-        let slot = match self.chat_wire_to_slot.get(&wire_idx).copied() {
+        let slot = match acc.chat_wire_to_slot.get(&wire_idx).copied() {
             Some(slot)
-                if !self.chat_calls_by_index.get(&slot).is_some_and(|e| {
+                if !acc.chat_calls_by_index.get(&slot).is_some_and(|e| {
                     incoming_id.map_or_else(
                         || {
                             incoming_name.is_some()
@@ -206,10 +215,10 @@ impl StreamState {
                 return slot;
             }
             Some(_) => next_free,
-            None if self.chat_calls_by_index.contains_key(&wire_idx) => next_free,
+            None if acc.chat_calls_by_index.contains_key(&wire_idx) => next_free,
             None => wire_idx,
         };
-        self.chat_wire_to_slot.insert(wire_idx, slot);
+        acc.chat_wire_to_slot.insert(wire_idx, slot);
         slot
     }
 }

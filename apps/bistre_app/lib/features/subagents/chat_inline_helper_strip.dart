@@ -172,7 +172,7 @@ class _ChatInlineHelperStripState extends State<ChatInlineHelperStrip>
     final approvals = pendingSubagentApprovalsFor(widget.controller, run);
     final statusLabel = l10n.t(subagentStatusKey(run.status));
     final metrics = l10n.joinMeta([
-      formatSubagentElapsed(run, widget.controller.now()),
+      formatSubagentElapsed(l10n, run, widget.controller.now()),
       formatMicrosUsd(
         run.costMicros,
         showSubCent: true,
