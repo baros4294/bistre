@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use std::time::Instant;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ToolRiskTier};
-use serde_json::{Value, json};
+use serde_json::{Map, Value};
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission, WireFunctionDef, WireSchema};
 use crate::context_breakdown::{McpServerUsage, McpToolUsage};
@@ -206,7 +206,7 @@ pub(crate) async fn dispatch_mcp_call(
         return Err(crate::tool_spill::err_tier("mcp_tool_disabled"));
     }
     let inner_args = match args.get("arguments") {
-        None | Some(Value::Null) => json!({}),
+        None | Some(Value::Null) => Value::Object(Map::new()),
         Some(v @ Value::Object(_)) => v.clone(),
         Some(_) => return Err(invalid_input("mcp_call_arguments_must_be_object")),
     };

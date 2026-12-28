@@ -1,6 +1,7 @@
 use super::*;
 use crate::tool_spill::spill_off_worker;
 use bistre_protocol::{EngineEvent, NodeRole, ToolApprovalDecision, ToolRiskTier};
+use serde_json::json;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tempfile::tempdir;

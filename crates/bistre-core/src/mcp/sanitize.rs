@@ -8,7 +8,7 @@ use bistre_protocol::finish::{OptBool, OptStr};
 use bistre_protocol::{BistreResult, StoredAttachment};
 use serde::Deserialize;
 use serde_json::value::RawValue;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::mcp::MAX_MCP_TOOL_RESULT_BYTES;
 use crate::mcp::mcp_support::mcp_err;
@@ -58,7 +58,11 @@ impl SchemaBudget {
 /// object root, depth, property, node, and 16 KiB serialized-size caps.
 #[must_use]
 pub(crate) fn sanitize_mcp_input_schema(raw: Option<Value>) -> Value {
-    let fallback = || json!({ "type": "object" });
+    let fallback = || {
+        let mut obj = Map::with_capacity(1);
+        obj.insert("type".to_owned(), Value::String("object".to_owned()));
+        Value::Object(obj)
+    };
     let Some(Value::Object(root)) = raw else {
         return fallback();
     };

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use bistre_protocol::{BistreResult, NodeRecord, ProviderDialect, ThreadMode, TrustPreset};
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
+use serde_json::{Map, Value};
 
 pub use wire_tool::{WireFunctionDef, WireSchema, WireTool};
 
@@ -285,7 +285,7 @@ pub(crate) fn load_tool_permissions(
 /// Tool-call arguments as a JSON object; an empty string means no arguments.
 pub(crate) fn parse_tool_arguments(raw: &str) -> Option<Value> {
     if raw.trim().is_empty() {
-        return Some(json!({}));
+        return Some(Value::Object(Map::new()));
     }
     crate::ok_opt(serde_json::from_str::<Value>(raw)).filter(Value::is_object)
 }

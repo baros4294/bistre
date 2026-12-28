@@ -335,9 +335,13 @@ fn downgrade_anthropic_top_level_cache(obj: &mut serde_json::Map<String, Value>)
         match last_msg.get_mut("content") {
             Some(Value::String(text)) if !text.is_empty() => {
                 let s = core::mem::take(text);
+                let mut block = serde_json::Map::with_capacity(3);
+                block.insert("type".to_owned(), Value::String("text".to_owned()));
+                block.insert("text".to_owned(), Value::String(s));
+                block.insert("cache_control".to_owned(), cc);
                 last_msg.insert(
                     "content".to_owned(),
-                    serde_json::json!([{ "type": "text", "text": s, "cache_control": cc }]),
+                    Value::Array(vec![Value::Object(block)]),
                 );
             }
             Some(Value::Array(blocks)) => {
@@ -430,7 +434,10 @@ fn fallback_input_files_map<S: BuildHasher>(
                             "[Attached file `{name}` could not be passed natively by this endpoint]"
                         )
                     });
-                *part = serde_json::json!({ "type": "input_text", "text": text });
+                let mut replacement = serde_json::Map::with_capacity(2);
+                replacement.insert("type".to_owned(), Value::String("input_text".to_owned()));
+                replacement.insert("text".to_owned(), Value::String(text));
+                *part = Value::Object(replacement);
                 changed = true;
             }
         }
