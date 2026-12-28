@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../bridge/bistre_engine.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/motion/scroll_edge_fade.dart';
+import '../../design/overlays/hover_hint.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/bistre_live_status.dart';
 import '../../design/primitives/folio_async_panel.dart';
@@ -345,21 +347,32 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         : l10n.t(_controlErrorKey!);
     final panel = _buildDrawerPanel(context, theme, l10n, run, controlError);
     if (widget.docked) {
+      final dockedBody = FocusTraversalGroup(
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent &&
+                event.logicalKey == LogicalKeyboardKey.escape &&
+                !isPrimaryFocusImeComposing()) {
+              if (HoverHint.dismissActive()) return KeyEventResult.handled;
+              widget.onClose();
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: ColoredBox(color: theme.bgElevated, child: panel),
+        ),
+      );
       final explicitWidth = widget.dockedWidth;
       if (explicitWidth != null) {
-        return SizedBox(
-          width: explicitWidth,
-          child: ColoredBox(color: theme.bgElevated, child: panel),
-        );
+        return SizedBox(width: explicitWidth, child: dockedBody);
       }
       final dockedWidth = (MediaQuery.sizeOf(context).width - 32.0).clamp(
         280.0,
         400.0,
       );
-      return ColoredBox(
-        color: theme.bgElevated,
-        child: panel,
-      ).constrain(maxWidth: dockedWidth);
+      return dockedBody.constrain(maxWidth: dockedWidth);
     }
 
     return FolioModalBackdrop(

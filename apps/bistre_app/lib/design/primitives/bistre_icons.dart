@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
+import '../controls/bistre_focus_ring.dart';
 import '../controls/bistre_interactive.dart';
 import '../controls/press_feedback.dart';
 import '../overlays/hover_hint.dart';
@@ -192,7 +193,8 @@ class _BistreIconButtonState extends State<BistreIconButton> {
     if (_pressed != v) setState(() => _pressed = v);
   }
 
-  void _promoteChrome() {
+  void _promoteChrome({bool pointer = false}) {
+    if (pointer) BistreFocusModality.markPointer();
     if (!_chromePromoted) setState(() => _chromePromoted = true);
   }
 
@@ -253,13 +255,11 @@ class _BistreIconButtonState extends State<BistreIconButton> {
             excludeSemantics: true,
             label: widget.semanticsLabel,
             onTap: enabled ? widget.onPressed : null,
-            child: Listener(
-              onPointerDown: enabled ? (_) => _promoteChrome() : null,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: enabled ? widget.onPressed : null,
-                child: _buildGlyph(fg),
-              ),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: enabled ? (_) => _promoteChrome(pointer: true) : null,
+              onTap: enabled ? widget.onPressed : null,
+              child: _buildGlyph(fg),
             ),
           ),
         ),

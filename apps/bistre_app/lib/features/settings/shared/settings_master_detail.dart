@@ -87,6 +87,7 @@ class SettingsDrilldownRow extends StatelessWidget {
 /// Shared hover + press-feedback + keyboard-accessible row wrapper for Settings items.
 Widget buildSettingsHoverTile({
   Key? key,
+  FocusNode? focusNode,
   required String label,
   required VoidCallback onTap,
   required Widget Function(BuildContext context, bool hovered) builder,
@@ -98,6 +99,7 @@ Widget buildSettingsHoverTile({
 }) {
   final tile = BistreInteractive(
     key: key,
+    focusNode: focusNode,
     semanticsLabel: label,
     selected: selected,
     excludeSemantics: excludeSemantics,
