@@ -249,4 +249,52 @@ mod build_linker_tests {
             Some("/usr/bin/mold"),
         ));
     }
+
+    #[test]
+    fn selects_lld10_compatible_discard_script_without_insert_after() {
+        assert_eq!(
+            build_linker::detect_linker_kind(
+                Some("--remap-path-prefix=/work=/bistre\x1f-C\x1flink-arg=-fuse-ld=lld"),
+                None,
+                Some("clang"),
+                false,
+            ),
+            build_linker::LinkerKind::Lld,
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind(
+                None,
+                Some("-C link-arg=-fuse-ld=lld-10"),
+                None,
+                false,
+            ),
+            build_linker::LinkerKind::Lld,
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind(None, None, Some("/usr/bin/ld.lld"), false),
+            build_linker::LinkerKind::Lld,
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind(None, None, None, true),
+            build_linker::LinkerKind::Lld,
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind(None, None, Some("clang"), false),
+            build_linker::LinkerKind::Other,
+        );
+
+        let lld_script = build_linker::discard_eh_frame_script(build_linker::LinkerKind::Lld);
+        assert!(lld_script.is_some_and(|s| s.contains("/DISCARD/") && s.contains("*(.eh_frame)")));
+        assert!(
+            lld_script.is_some_and(|s| !s.contains("INSERT AFTER") && !s.contains("INSERT BEFORE"))
+        );
+
+        let gnu_script = build_linker::discard_eh_frame_script(build_linker::LinkerKind::Other);
+        assert!(gnu_script.is_some_and(|s| s.contains("INSERT AFTER .text;")));
+
+        assert_eq!(
+            build_linker::discard_eh_frame_script(build_linker::LinkerKind::Mold),
+            None,
+        );
+    }
 }

@@ -4066,9 +4066,29 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
                 f"{wf_name} must pass --obfuscate and --split-debug-info for Windows desktop release builds",
             )
             self.assertIn(
-                'CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}"',
+                'CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /DSQLITE_OMIT_EXPLAIN /Gy /Gw"',
                 wf_text,
-                f"{wf_name} must enable MSVC COMDAT /Gy /Gw for Windows release Rust C objects",
+                f"{wf_name} must set target-prefixed CFLAGS_x86_64_pc_windows_msvc for Windows release daemon C objects",
+            )
+            self.assertIn(
+                'CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /Gy /Gw"',
+                wf_text,
+                f"{wf_name} must set target-prefixed CFLAGS_x86_64_pc_windows_msvc for Windows release FFI C objects",
+            )
+            self.assertIn(
+                'CFLAGS_x86_64_unknown_linux_gnu="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables"',
+                wf_text,
+                f"{wf_name} must set target-prefixed CFLAGS_x86_64_unknown_linux_gnu for Linux release daemon C objects",
+            )
+            self.assertIn(
+                'CFLAGS_x86_64_unknown_linux_gnu="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables"',
+                wf_text,
+                f"{wf_name} must set target-prefixed CFLAGS_x86_64_unknown_linux_gnu for Linux release FFI C objects",
+            )
+            self.assertNotRegex(
+                wf_text,
+                r'(?m)^\s*CFLAGS="',
+                f"{wf_name} must not set bare CFLAGS= because .cargo/config.toml target-prefixed CFLAGS_<target> takes precedence in cc-rs",
             )
             self.assertIn(
                 "-C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE",
@@ -4094,6 +4114,10 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
 
         linux_cmake = (REPO_ROOT / "apps/bistre_app/linux/CMakeLists.txt").read_text(
             encoding="utf-8"
+        )
+        self.assertIn(
+            "target_compile_options(${TARGET} PRIVATE -std=gnu++14 -Wall -Werror)",
+            linux_cmake,
         )
         self.assertIn(
             "$<$<NOT:$<CONFIG:Debug>>:-O3;-ffunction-sections;-fdata-sections>",
@@ -4597,6 +4621,99 @@ class InstallRustScriptTests(unittest.TestCase):
         self.assertIn("env BISTRE_GOLDENS=write flutter test -P gallery test/gallery_test.dart", wf_text)
         self.assertIn("env BISTRE_GOLDENS=compare flutter test -P gallery test/gallery_test.dart", wf_text)
         self._assert_ffi_and_flutter_cache_invariants("sync-goldens.yml", wf_text)
+
+    def test_linux_runner_enforces_cpp14_for_ubuntu_2004_compat(self) -> None:
+        linux_cmake = (REPO_ROOT / "apps/bistre_app/linux/CMakeLists.txt").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            "target_compile_options(${TARGET} PRIVATE -std=gnu++14 -Wall -Werror)",
+            linux_cmake,
+            "Linux runner CMakeLists.txt must enforce -std=gnu++14 -Wall -Werror to match ubuntu:20.04 clang-10",
+        )
+        runner_cc = (REPO_ROOT / "apps/bistre_app/linux/runner/my_application.cc").read_text(
+            encoding="utf-8"
+        )
+        runner_dir = REPO_ROOT / "apps/bistre_app/linux/runner"
+        cpp17_init_stmt = re.compile(r"\b(?:if|switch)\s*\([^;()\n]*;[^()\n]*\)")
+        for path in sorted(runner_dir.iterdir()):
+            if path.suffix not in {".cc", ".h"}:
+                continue
+            src = runner_cc if path.name == "my_application.cc" else path.read_text(encoding="utf-8")
+            stripped = re.sub(r"//.*", "", src)
+            stripped = re.sub(r"/\*.*?\*/", "", stripped, flags=re.S)
+            self.assertIsNone(
+                cpp17_init_stmt.search(stripped),
+                f"{path.relative_to(REPO_ROOT)} uses a C++17 if/switch init-statement incompatible with ubuntu:20.04 clang-10",
+            )
+
+    def test_discard_eh_frame_linker_script_lld10_compat(self) -> None:
+        linker_rs = (REPO_ROOT / "crates/bistre-ffi/build_linker.rs").read_text(encoding="utf-8")
+        daemon_build_rs = (REPO_ROOT / "crates/bistre-daemon/build.rs").read_text(encoding="utf-8")
+        ffi_build_rs = (REPO_ROOT / "crates/bistre-ffi/build.rs").read_text(encoding="utf-8")
+
+        self.assertIn("LinkerKind::Lld", linker_rs)
+        self.assertIn("pub(crate) const fn discard_eh_frame_script", linker_rs)
+        self.assertIn("LinkerKind::Lld => Some(DISCARD_EH_FRAME_LLD_LD),", linker_rs)
+        lld_const = linker_rs.split("const DISCARD_EH_FRAME_LLD_LD: &str =", 1)[1].split(";", 1)[0]
+        self.assertIn("/DISCARD/", lld_const)
+        self.assertNotIn("INSERT AFTER", lld_const)
+        self.assertNotIn("INSERT BEFORE", lld_const)
+
+        for name, src in (
+            ("crates/bistre-daemon/build.rs", daemon_build_rs),
+            ("crates/bistre-ffi/build.rs", ffi_build_rs),
+        ):
+            self.assertIn("build_linker::detect_linker_kind", src, f"{name} must detect linker kind")
+            self.assertIn(
+                "build_linker::discard_eh_frame_script",
+                src,
+                f"{name} must select linker script via build_linker::discard_eh_frame_script",
+            )
+            self.assertNotIn("INSERT AFTER", src, f"{name} must not hardcode INSERT AFTER")
+            self.assertNotIn("INSERT BEFORE", src, f"{name} must not hardcode INSERT BEFORE")
+
+    def test_release_and_ci_desktop_build_flags_stay_in_sync(self) -> None:
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+
+        ci_gen_opts = re.findall(r"--extra-gen-snapshot-options=(\S+)", ci_text)
+        rel_gen_opts = re.findall(r"--extra-gen-snapshot-options=(\S+)", release_text)
+        self.assertTrue(ci_gen_opts, "Expected --extra-gen-snapshot-options in ci.yml")
+        self.assertTrue(rel_gen_opts, "Expected --extra-gen-snapshot-options in release.yml")
+        self.assertEqual(
+            set(ci_gen_opts),
+            set(rel_gen_opts),
+            "ci.yml and release.yml must pass identical --extra-gen-snapshot-options",
+        )
+        self.assertEqual(len(set(ci_gen_opts)), 1, "All --extra-gen-snapshot-options flags must match")
+        self.assertIn("--no-inline-alloc", next(iter(set(ci_gen_opts))))
+
+        desktop_ci = ci_text.split("  flutter-desktop:\n", 1)[1].split("  android-apk-verify:\n", 1)[0]
+        desktop_rel = release_text.split("  build-desktop-and-attest:\n", 1)[1].split(
+            "  build-android:\n", 1
+        )[0]
+
+        for env_var in ("CFLAGS_x86_64_unknown_linux_gnu", "CFLAGS_x86_64_pc_windows_msvc"):
+            ci_vals = re.findall(rf'{env_var}="([^"]+)"', desktop_ci)
+            rel_vals = re.findall(rf'{env_var}="([^"]+)"', desktop_rel)
+            self.assertEqual(
+                ci_vals,
+                rel_vals,
+                f"ci.yml flutter-desktop and release.yml build-desktop-and-attest drifted on {env_var}",
+            )
+            self.assertEqual(len(ci_vals), 2, f"Expected daemon and FFI {env_var} entries")
+
+        ci_rustflags = [
+            f.replace(" -C link-arg=-Wl,-z,pack-relative-relocs", "")
+            for f in re.findall(r'RUSTFLAGS="([^"]+)"', desktop_ci)
+        ]
+        rel_rustflags = re.findall(r'RUSTFLAGS="([^"]+)"', desktop_rel)
+        self.assertEqual(
+            ci_rustflags,
+            rel_rustflags,
+            "ci.yml flutter-desktop and release.yml build-desktop-and-attest drifted on RUSTFLAGS",
+        )
 
 
 if __name__ == "__main__":

@@ -196,6 +196,18 @@ class BistreLocaleCatalog {
     required this.direction,
     List<String> messages = const <String>[],
   }) : _messages = messages,
+       _packedMessages = null,
+       _bytes = null,
+       _offsets = null,
+       _lengths = null,
+       _cache = null;
+
+  const BistreLocaleCatalog.packed({
+    required this.locale,
+    required this.direction,
+    required String packedMessages,
+  }) : _messages = null,
+       _packedMessages = packedMessages,
        _bytes = null,
        _offsets = null,
        _lengths = null,
@@ -208,22 +220,42 @@ class BistreLocaleCatalog {
     required Uint32List offsets,
     required Uint32List lengths,
   }) : _messages = null,
+       _packedMessages = null,
        _bytes = bytes,
        _offsets = offsets,
        _lengths = lengths,
        _cache = <int, String>{};
 
   static const int kMaxDecodedCacheEntries = 256;
+  static String? _lastPackedSource;
+  static List<String>? _lastUnpacked;
+
+  static List<String> _unpack(String packed) {
+    if (identical(_lastPackedSource, packed) && _lastUnpacked != null) {
+      return _lastUnpacked!;
+    }
+    final decoded = packed.isEmpty
+        ? ''
+        : utf8.decode(gzip.decode(packed.codeUnits));
+    final list = decoded.isEmpty ? const <String>[] : decoded.split('\x00');
+    _lastPackedSource = packed;
+    _lastUnpacked = list;
+    return list;
+  }
 
   final String locale;
   final TextDirection direction;
   final List<String>? _messages;
+  final String? _packedMessages;
   final Uint8List? _bytes;
   final Uint32List? _offsets;
   final Uint32List? _lengths;
   final Map<int, String>? _cache;
 
-  int get length => _offsets?.length ?? _messages!.length;
+  List<String>? get _resolvedMessages =>
+      _messages ?? (_packedMessages == null ? null : _unpack(_packedMessages));
+
+  int get length => _offsets?.length ?? _resolvedMessages!.length;
   bool get isEmpty => length == 0;
   bool get isNotEmpty => length > 0;
 
@@ -236,7 +268,7 @@ class BistreLocaleCatalog {
   /// Returns the non-empty message for [key], or `null` if absent or empty.
   String? lookup(L10nKey key) {
     final idx = key.index;
-    final messages = _messages;
+    final messages = _resolvedMessages;
     if (messages != null) {
       if (idx >= messages.length) return null;
       final msg = messages[idx];
@@ -337,12 +369,13 @@ class BistreLocalizationController extends ChangeNotifier {
     return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
   }
 
-  /// Uncompressed default English catalog embedded synchronously in Dart.
-  static const BistreLocaleCatalog embeddedEnglishCatalog = BistreLocaleCatalog(
-    locale: 'en',
-    direction: TextDirection.ltr,
-    messages: kEnglishMessages,
-  );
+  /// Gzip-compressed default English catalog embedded synchronously in Dart.
+  static const BistreLocaleCatalog embeddedEnglishCatalog =
+      BistreLocaleCatalog.packed(
+        locale: 'en',
+        direction: TextDirection.ltr,
+        packedMessages: kEnglishMessagesGzipLatin1,
+      );
 
   /// Creates a zero-I/O controller initialized from the platform locale.
   factory BistreLocalizationController.fromPlatformLocale({
