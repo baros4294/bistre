@@ -548,7 +548,6 @@ class _FolioComposerState extends State<FolioComposer> {
             actions,
           ],
           max: true,
-          crossAxisAlignment: CrossAxisAlignment.end,
         );
       },
     );
@@ -792,13 +791,13 @@ class _FolioComposerState extends State<FolioComposer> {
                   runSpacing: 4,
                   center: true,
                 ).exp,
-                SizedBox(width: 34, child: _gauge(true).centered),
+                SizedBox(width: 36, child: _gauge(true).centered),
               ],
               spacing: 4,
               max: true,
             ),
           ),
-          BistreSpacing.steb(7, 2, 10, 8).pad(
+          BistreSpacing.steb(8, 2, 10, 8).pad(
             ComposerToolbarLayout(
               gap: 0,
               trailingGap: 4,

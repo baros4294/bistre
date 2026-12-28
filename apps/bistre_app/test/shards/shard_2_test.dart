@@ -22,6 +22,7 @@ import '../design/primitive_semantics_test.dart' as s10;
 import '../design/sibling_action_row_semantics_test.dart' as s11;
 import '../design/wave26_empty_loading_craft_test.dart' as s27;
 import '../design/wave39_model_provider_selector_test.dart' as s31;
+import '../design/workspace_control_alignment_test.dart' as s43;
 import '../markdown/markdown_edge_cases_test.dart' as s01;
 import '../markdown/markdown_preprocessing_semantics_test.dart' as s16;
 import '../markdown/wave24_editorial_markdown_test.dart' as s25;
@@ -101,6 +102,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
     'settings/wave72_settings_appearance_safety_data_test.dart',
     s42.main,
   ),
+  ShardSuite('design/workspace_control_alignment_test.dart', s43.main),
 ];
 
 void main() => runShard(shard2Suites);

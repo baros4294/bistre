@@ -569,7 +569,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
   ) {
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: BistreSpacing.topBarHeight),
-      child: BistreSpacing.steb(12, 8, 10, 8).pad(
+      child: BistreSpacing.steb(12, 8, 12, 8).pad(
         bistreRow([
           bistrePanel(
             theme.reducedEffects

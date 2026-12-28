@@ -233,6 +233,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
             trailing: BistreDropdown<String>(
               key: const ValueKey('appearance_accent_dropdown'),
               semanticsLabel: tr(L10nKey.settingsAppearanceAccent),
+              minTriggerWidth: kSettingsTrailingDropdownWidth,
               searchable: true,
               reduceMotionOverride: ctrl.reduceMotionOverride,
               selected: s.accentPreset == 'custom'

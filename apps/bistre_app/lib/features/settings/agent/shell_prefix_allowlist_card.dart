@@ -64,7 +64,6 @@ Widget buildAgentRemovableListRow(
           if (onCopy != null && copyLabel != null)
             RestAccessibleActions(
               visible: hovered || focused || isTouchViewport(ctx),
-              collapseWhenHidden: false,
               reduceMotionOverride: reduceMotionOverride,
               child: AdaptiveTapTarget(
                 compact: true,

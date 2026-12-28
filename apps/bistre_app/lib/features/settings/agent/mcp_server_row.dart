@@ -360,7 +360,6 @@ class _McpServerRowState extends State<McpServerRow> {
               if (endpoint.isNotEmpty)
                 RestAccessibleActions(
                   visible: hovered || focused || isTouchViewport(context),
-                  collapseWhenHidden: false,
                   reduceMotionOverride: widget.controller.reduceMotionOverride,
                   child: AdaptiveTapTarget(
                     compact: true,

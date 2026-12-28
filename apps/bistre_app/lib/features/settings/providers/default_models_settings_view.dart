@@ -241,6 +241,7 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                         semanticsLabel: t(
                           L10nKey.settingsAssistantsDefaultProvider,
                         ),
+                        minTriggerWidth: kSettingsTrailingDropdownWidth,
                         searchable: true,
                         reduceMotionOverride: ctrl.reduceMotionOverride,
                         selected: globalPid.isNotEmpty

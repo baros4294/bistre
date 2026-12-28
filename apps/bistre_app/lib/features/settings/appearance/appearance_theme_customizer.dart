@@ -34,6 +34,7 @@ Widget buildSyntaxThemeRow(BuildContext context, FolioController ctrl) {
     trailing: BistreDropdown<String>(
       key: const ValueKey('prefs_syntax_theme_dropdown'),
       semanticsLabel: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
+      minTriggerWidth: kSettingsTrailingDropdownWidth,
       searchable: true,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       selected: activeSyntaxId,

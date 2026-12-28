@@ -47,6 +47,7 @@ class BistreDropdown<T> extends StatefulWidget {
     required this.onSelected,
     this.semanticsLabel,
     this.minMenuWidth = 136,
+    this.minTriggerWidth,
     this.alignStart = false,
     this.preferAbove = false,
     this.expand = false,
@@ -67,6 +68,7 @@ class BistreDropdown<T> extends StatefulWidget {
   final String? semanticsLabel, searchPlaceholder;
   final Key? searchFieldKey;
   final double minMenuWidth;
+  final double? minTriggerWidth;
 
   final bool alignStart,
       preferAbove,
@@ -288,6 +290,8 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                 size: isForm ? 13 : 11,
                 color: widget.active ? theme.accentBrass : theme.inkSecondary,
               );
+              final fillWidth =
+                  widget.expand || widget.minTriggerWidth != null;
               final box = EaseDecoration(
                 decoration: bistreBox(
                   color: fill,
@@ -308,16 +312,14 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                               ))
                         .pad(
                           Row(
-                            mainAxisSize: widget.expand
+                            mainAxisSize: fillWidth
                                 ? MainAxisSize.max
                                 : MainAxisSize.min,
                             spacing: isForm ? BistreSpacing.s8 : 6,
                             children: [
                               if (current?.leading != null) current!.leading!,
                               Flexible(
-                                fit: widget.expand
-                                    ? FlexFit.tight
-                                    : FlexFit.loose,
+                                fit: fillWidth ? FlexFit.tight : FlexFit.loose,
                                 child:
                                     (isForm
                                     ? InkText.compact
@@ -353,7 +355,14 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                           ),
                         ),
               );
-              return isForm ? box.constrain(minHeight: 40) : box;
+              final sized = isForm
+                  ? box.constrain(minHeight: 40)
+                  : (isQuiet ? box : box.constrain(minHeight: 32));
+              if (widget.minTriggerWidth case final minW?
+                  when !widget.expand) {
+                return SizedBox(width: minW, child: sized);
+              }
+              return sized;
             },
           ),
         ),

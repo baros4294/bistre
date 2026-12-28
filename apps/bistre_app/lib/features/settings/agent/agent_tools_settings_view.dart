@@ -464,7 +464,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           ).exp,
           RestAccessibleActions(
             visible: hovered || focused || isTouchViewport(ctx),
-            collapseWhenHidden: false,
             reduceMotionOverride: ctrl.reduceMotionOverride,
             child: AdaptiveTapTarget(
               compact: true,
