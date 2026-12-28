@@ -347,11 +347,9 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
     BistreLocalizationController? l10n, {
     required bool prominent,
   }) {
-    final restInk = BistreAccentOption.readableInk(
-      theme.inkMuted,
-      <Color>[theme.bgCanvas],
-      theme.inkPrimary,
-    );
+    final restInk = BistreAccentOption.readableInk(theme.inkMuted, <Color>[
+      theme.bgCanvas,
+    ], theme.inkPrimary);
     final prominentInk = BistreAccentOption.readableInk(
       theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary,
       <Color>[theme.bgCanvas],

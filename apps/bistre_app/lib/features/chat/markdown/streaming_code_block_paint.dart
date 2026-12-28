@@ -294,11 +294,9 @@ void _paintActionSlot(
     return;
   }
 
-  final restInk = BistreAccentOption.readableInk(
-    theme.inkMuted,
-    <Color>[headerSurface],
-    theme.inkPrimary,
-  );
+  final restInk = BistreAccentOption.readableInk(theme.inkMuted, <Color>[
+    headerSurface,
+  ], theme.inkPrimary);
   final prominentInk = BistreAccentOption.readableInk(
     theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary,
     <Color>[headerSurface],
@@ -308,11 +306,9 @@ void _paintActionSlot(
       ? prominentInk
       : restInk;
   final iconColor = slot.kind == CodeActionKind.copy && copied
-      ? BistreAccentOption.readableInk(
-          theme.statusOk,
-          <Color>[headerSurface],
-          theme.inkPrimary,
-        )
+      ? BistreAccentOption.readableInk(theme.statusOk, <Color>[
+          headerSurface,
+        ], theme.inkPrimary)
       : baseInk;
   final pic = actionPictures[slot.icon.assetPath];
   if (pic == null) return;

@@ -141,10 +141,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
     'design/wave86_assistant_studio_automations_ledger_test.dart',
     s55.main,
   ),
-  ShardSuite(
-    'markdown/markdown_code_attachment_alignment_test.dart',
-    s56.main,
-  ),
+  ShardSuite('markdown/markdown_code_attachment_alignment_test.dart', s56.main),
 ];
 
 void main() => runShard(shard3Suites);

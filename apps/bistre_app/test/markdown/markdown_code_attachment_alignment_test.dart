@@ -201,7 +201,9 @@ void main() {
           blocks: <DisplayBlock>[
             ParagraphDisplayBlock(
               id: 'p-$i',
-              runs: <DisplayRun>[DisplayRun(kind: 'text', text: 'Item ${i + 1}')],
+              runs: <DisplayRun>[
+                DisplayRun(kind: 'text', text: 'Item ${i + 1}'),
+              ],
               plain: 'Item ${i + 1}',
             ),
           ],
