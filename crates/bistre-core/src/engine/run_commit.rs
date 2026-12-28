@@ -133,7 +133,6 @@ fn cleanup_orphan_media(paths: &[PathBuf]) {
 }
 
 /// Zero-DOM typed payload serialized directly into `provider_meta_json` on assistant nodes.
-#[derive(Serialize)]
 struct AssistantProviderMeta<'a> {
     provider_id: &'a str,
     provider_name: &'a str,
@@ -145,24 +144,53 @@ struct AssistantProviderMeta<'a> {
     truncated: bool,
     run_id: &'a str,
     origin: &'a TurnOriginMeta,
-    #[serde(flatten)]
     usage: StreamUsageMeta,
-    #[serde(skip_serializing_if = "Option::is_none")]
     server_state: Option<ServerStateMeta>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     continuation_segments: Option<&'a [ContinuationSegment]>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     reasoning_blocks: Option<&'a [ReasoningBlock]>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     tool_calls: Option<&'a [StoredToolCall]>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     attachments: Option<&'a [StoredAttachment]>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     grounding: Option<GroundingMeta<'a>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     thinking_text: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     thinking_duration_ms: Option<i64>,
+}
+
+fn opt_field<S: serde::ser::SerializeStruct, T: Serialize>(
+    s: &mut S,
+    k: &'static str,
+    v: Option<T>,
+) -> Result<(), S::Error> {
+    if let Some(val) = v {
+        s.serialize_field(k, &val)?;
+    }
+    Ok(())
+}
+
+impl Serialize for AssistantProviderMeta<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut s = serializer.serialize_struct("AssistantProviderMeta", 26)?;
+        s.serialize_field("provider_id", self.provider_id)?;
+        s.serialize_field("provider_name", self.provider_name)?;
+        s.serialize_field("icon_slug", self.icon_slug)?;
+        s.serialize_field("model_id", self.model_id)?;
+        s.serialize_field("request_id", self.request_id)?;
+        s.serialize_field("cancelled", &self.cancelled)?;
+        s.serialize_field("interrupted", &self.interrupted)?;
+        s.serialize_field("truncated", &self.truncated)?;
+        s.serialize_field("run_id", self.run_id)?;
+        s.serialize_field("origin", self.origin)?;
+        self.usage.serialize_fields(&mut s)?;
+        opt_field(&mut s, "server_state", self.server_state.as_ref())?;
+        opt_field(&mut s, "continuation_segments", self.continuation_segments)?;
+        opt_field(&mut s, "reasoning_blocks", self.reasoning_blocks)?;
+        opt_field(&mut s, "tool_calls", self.tool_calls)?;
+        opt_field(&mut s, "attachments", self.attachments)?;
+        opt_field(&mut s, "grounding", self.grounding.as_ref())?;
+        opt_field(&mut s, "thinking_text", self.thinking_text)?;
+        opt_field(&mut s, "thinking_duration_ms", self.thinking_duration_ms)?;
+        s.end()
+    }
 }
 
 fn store_commit_media(
