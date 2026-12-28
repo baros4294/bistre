@@ -202,7 +202,13 @@ void main() {
           settle: true,
         );
         expect(find.byType(VSyncDisclosureChevron), findsWidgets);
-        expect(find.byType(InkChip), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(ListView),
+            matching: find.byType(InkChip),
+          ),
+          findsNothing,
+        );
         expect(tester.takeException(), isNull);
       }
 

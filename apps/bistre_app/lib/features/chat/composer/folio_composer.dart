@@ -23,6 +23,7 @@ import 'composer_folder_button.dart';
 import 'composer_model_pill.dart';
 import 'composer_notice.dart';
 import 'composer_phone_controls.dart';
+import 'composer_plus_control.dart';
 import 'composer_popover_anchor.dart';
 import 'composer_slash_commands.dart' show canApplyAsyncComposerInsert;
 import 'composer_toolbar_layout.dart'
@@ -306,6 +307,45 @@ class _FolioComposerState extends State<FolioComposer> {
     if (!mounted || (_triggerPrefix.isEmpty && _triggerQuery.isEmpty)) return;
     setState(() => _triggerPrefix = _triggerQuery = '');
     _triggerSelectedIndex = 0;
+  }
+
+  void _openSlashMenu() {
+    if (!mounted) return;
+    final cur = _textController.text;
+    final trimmed = cur.trimLeft();
+    if (trimmed.isEmpty) {
+      _textController.setTextCollapsed('/');
+      _handleTextChanged('/');
+    } else if (trimmed.startsWith('/') && !trimmed.contains(RegExp(r'\s'))) {
+      _handleTextChanged(cur);
+    } else {
+      unawaited(
+        widget.controller.memoryCronController.refreshDiscoveredSkills(),
+      );
+      setState(() {
+        _triggerPrefix = '/';
+        _triggerQuery = '';
+        _triggerSelectedIndex = 0;
+      });
+    }
+    widget.focusNode.requestFocus();
+  }
+
+  void _openMentionMenu() {
+    if (!mounted) return;
+    final cur = _textController.text;
+    final next = cur.isEmpty
+        ? '@'
+        : RegExp(r'(?:^|\s)@$').hasMatch(cur)
+        ? cur
+        : RegExp(r'\s$').hasMatch(cur)
+        ? '$cur@'
+        : '$cur @';
+    if (next != cur) {
+      _textController.setTextCollapsed(next);
+    }
+    _handleTextChanged(next);
+    widget.focusNode.requestFocus();
   }
 
   bool _applyHighlightedTrigger(BistreLocalizationController l10n) {
@@ -617,7 +657,12 @@ class _FolioComposerState extends State<FolioComposer> {
         short = isCompactHeight(context),
         shortCompact = compact && short;
     List<Widget> leadingFor(bool c) => <Widget>[
-      ..._baseLeadingButtons(l10n),
+      ComposerPlusControl(
+        controller: ctrl,
+        compact: c,
+        onTriggerSlash: _openSlashMenu,
+        onTriggerMention: _openMentionMenu,
+      ),
       if (ctrl.hasConfiguredProvider && ctrl.activeProvider != null) ...[
         const SizedBox(width: 2),
         ComposerModelPill(controller: ctrl, compact: c),
@@ -708,11 +753,6 @@ class _FolioComposerState extends State<FolioComposer> {
     );
 
     final hPad = shortCompact ? 10.0 : (compact ? 14.0 : 20.0);
-    final thinkingCompact = buildComposerThinkingControl(
-      ctrl,
-      info,
-      compact: true,
-    );
     final mediaCompact = buildComposerMediaControl(ctrl, info, compact: true);
     final sheetBody = bistreColumn([
       if (_restoredDraftBannerVisible)
@@ -762,7 +802,7 @@ class _FolioComposerState extends State<FolioComposer> {
         ),
       BistreSpacing.steb(
         hPad,
-        shortCompact ? 9 : (compact ? 11 : 13),
+        shortCompact ? 9 : (compact ? 10 : 13),
         hPad,
         shortCompact ? 7 : (compact ? 2 : 6),
       ).pad(
@@ -774,7 +814,7 @@ class _FolioComposerState extends State<FolioComposer> {
         _buildCompactTray(context, l10n, info)
       else if (compact)
         bistreColumn([
-          BistreSpacing.steb(8, 0, 10, 2).pad(
+          BistreSpacing.steb(8, 0, 10, 0).pad(
             bistreRow(
               [
                 bistreWrap(
@@ -788,13 +828,13 @@ class _FolioComposerState extends State<FolioComposer> {
                   runSpacing: 4,
                   center: true,
                 ).exp,
-                SizedBox(width: 36, child: _gauge(true).centered),
+                SizedBox(width: 34, child: _gauge(true).centered),
               ],
               spacing: 4,
               max: true,
             ),
           ),
-          BistreSpacing.steb(8, 2, 10, 8).pad(
+          BistreSpacing.steb(10, 2, 10, 8).pad(
             FocusTraversalGroup(
               child: ComposerToolbarLayout(
                 gap: 0,
@@ -802,10 +842,15 @@ class _FolioComposerState extends State<FolioComposer> {
                 rowGap: 4,
                 leading: bistreWrap(
                   [
-                    ..._baseLeadingButtons(l10n),
+                    ComposerPlusControl(
+                      controller: ctrl,
+                      compact: true,
+                      onTriggerSlash: _openSlashMenu,
+                      onTriggerMention: _openMentionMenu,
+                    ),
                     ComposerToolsControl(controller: ctrl, compact: true),
-                    ?thinkingCompact,
                   ],
+                  spacing: 2,
                   runSpacing: 4,
                   center: true,
                 ),
@@ -823,7 +868,7 @@ class _FolioComposerState extends State<FolioComposer> {
       else
         BistreSpacing.steb(12, 2, 12, 10).pad(
           ComposerToolbar(
-            // The model decides which chips show (Model pill, Thinking, Format). Streaming
+            // The model decides which chips show (Model pill, Format). Streaming
             // stays out of the key so starting a reply never bounces the toolbar
             // back through form 0 -> 1 -> 2 across the first streaming frames.
             measureKey: (
@@ -831,6 +876,7 @@ class _FolioComposerState extends State<FolioComposer> {
               l10n.activeLocale,
               ctrl.activeProviderModelDisplay,
               ctrl.activeThreadMode == 'plan',
+              isExplicitThinkingValue(ctrl.settings.reasoningEffort),
               info?.writesText,
               info?.reasoning,
               info?.hasMediaChoices,

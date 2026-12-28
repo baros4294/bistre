@@ -12,6 +12,7 @@ import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_critical_red.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
 import 'package:bistre_lints/src/forbid_perf_slop_widgets.dart';
+import 'package:bistre_lints/src/forbid_settings_multi_column.dart';
 import 'package:bistre_lints/src/forbid_ui_kits.dart';
 import 'package:bistre_lints/src/forbid_undisposed_resources.dart';
 import 'package:bistre_lints/src/require_finite_custom_painter.dart';
@@ -41,6 +42,7 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> aiSlopChrome = <AstNode>[];
   final List<AstNode> nonCriticalReds = <AstNode>[];
   final List<AstNode> deepNesting = <AstNode>[];
+  final List<AstNode> settingsMultiColumn = <AstNode>[];
 
   void _checkCall(AstNode node, ArgumentList args) {
     final prefixes = collectImportPrefixes(node);
@@ -127,6 +129,13 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
       filePath: filePath,
     )) {
       nonCriticalReds.add(node);
+    }
+    if (ForbidSettingsMultiColumnRule.isCallViolation(
+      node,
+      args,
+      importPrefixes: prefixes,
+    )) {
+      settingsMultiColumn.add(node);
     }
   }
 
@@ -906,5 +915,38 @@ int flatWithGuards(bool a, bool b, List<int> items, int mode) {
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/flat.dart');
     expect(good.deepNesting, isEmpty);
+  });
+
+  test('bistre_forbid_settings_multi_column flags two-column bands, grids, and side-by-side section rows', () {
+    final bad = _analyze('''
+Widget buildBad() {
+  return Column(children: [
+    SettingsTwoColumnBand(start: a(), end: b()),
+    SettingsTwoColumnGrid(children: [a(), b()]),
+    GridView.count(crossAxisCount: 2, children: [a(), b()]),
+    Row(children: [
+      Expanded(child: BistreSettingsSection(children: [a()])),
+      Expanded(child: BistreSettingsSection(children: [b()])),
+    ]),
+    bistreRow([
+      SchemaSettingsSheet(sectionIds: const ['a']),
+      SchemaSettingsSheet(sectionIds: const ['b']),
+    ]),
+  ]);
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/settings/bad.dart');
+    expect(bad.settingsMultiColumn, hasLength(5));
+
+    final good = _analyze('''
+Widget buildGood() {
+  return bistreColumn([
+    BistreSettingsSection(children: [
+      Row(children: [Text('Label'), Button()]),
+    ]),
+    SchemaSettingsSheet(sectionIds: const ['a', 'b']),
+  ]);
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/settings/good.dart');
+    expect(good.settingsMultiColumn, isEmpty);
   });
 }

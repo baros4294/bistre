@@ -1,11 +1,11 @@
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_text_style.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/composer/composer_folder_button.dart';
 import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
+import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
+import 'package:bistre_app/features/chat/composer/composer_plus_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
-import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/chat/overlays/pinned_replies_ledger.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
@@ -200,11 +200,11 @@ void main() {
           tester.getRect(desktopHeaderBtns.at(i)),
       ]);
       _expectAlignedCenterY([
-        tester.getRect(find.byType(ComposerFolderButton).first),
+        tester.getRect(find.byType(ComposerPlusControl).first),
         tester.getRect(find.byType(ComposerModelPill).first),
         tester.getRect(find.byType(ComposerToolsControl).first),
-        tester.getRect(find.byType(ThinkingControl).first),
         tester.getRect(find.byType(ContextGaugeRing).first),
+        tester.getRect(find.byType(ComposerCircleAction).first),
       ]);
 
       tester.view.physicalSize = const Size(1080, 2340);
@@ -225,8 +225,9 @@ void main() {
         tester.getRect(find.byType(ContextGaugeRing).first),
       ]);
       _expectAlignedCenterY([
+        tester.getRect(find.byType(ComposerPlusControl).first),
         tester.getRect(find.byType(ComposerToolsControl).first),
-        tester.getRect(find.byType(ThinkingControl).first),
+        tester.getRect(find.byType(ComposerCircleAction).first),
       ]);
       expect(tester.takeException(), isNull);
 

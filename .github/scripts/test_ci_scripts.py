@@ -524,8 +524,14 @@ strong-leaf = { path = "../strong-leaf", optional = true }
 
         emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
         self.assertNotIn("Run Clippy for Android code paths (x86_64)", emu_job)
+        self.assertIn("id: android-ffi-x64-cache", emu_job)
+        self.assertIn("bistre-ffi-android-x64-v1-", emu_job)
+        self.assertIn("if: steps.android-ffi-x64-cache.outputs.cache-hit != 'true'", emu_job)
+        self.assertIn("ANDROID_FFI_X64_CACHE_HIT: ${{ steps.android-ffi-x64-cache.outputs.cache-hit }}", emu_job)
+        self.assertIn("Using cached Android x86_64 libbistre_ffi.so:", emu_job)
+        self.assertIn("Save cached Android x86_64 libbistre_ffi library on main", emu_job)
         self.assertIn("components: rust-src", emu_job)
-        self.assertIn("cache-shared-key: android-x64-v1", emu_job)
+        self.assertIn("cache-shared-key: android-x64-v2", emu_job)
         save_if_line = next(line for line in emu_job.splitlines() if "cache-save-if:" in line)
         self.assertIn("github.ref == 'refs/heads/main'", save_if_line)
         self.assertIn("github.event_name == 'push'", save_if_line)
@@ -543,9 +549,10 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         self.assertIn('Using cached ColoredBox floor APK:', emu_job)
         self.assertIn("Save cached ColoredBox floor APK on main", emu_job)
         build_step_idx = emu_job.index("Build Android x86_64 emulator release APK")
-        build_step = emu_job[build_step_idx:].split("      - name: Save cached ColoredBox floor APK on main", 1)[0]
+        build_step = emu_job[build_step_idx:].split("      - name: Save cached Android x86_64 libbistre_ffi library on main", 1)[0]
         self.assertIn(': > "$gates_tsv"', build_step)
         self.assertIn(': > "$fail_log"', build_step)
+        self.assertIn('ANDROID_EMU_USE_RUNNING="1"', build_step)
 
     def test_plan_single_pr_callgrind_core_crate_routing(self) -> None:
         trigger_paths = [
@@ -2160,6 +2167,169 @@ class AndroidEmulatorPerfTests(unittest.TestCase):
             self.assertTrue((avd_home / "bistre_ci_perf.ini").is_file())
             self.assertEqual(calls_log.read_text(encoding="utf-8").splitlines(), ["avdmanager"])
 
+    def test_emulator_perf_boot_only_and_reuse_running_emulator_handoff(self) -> None:
+        import signal
+        import zipfile
+
+        script = SCRIPTS_DIR / "run-android-emulator-perf.sh"
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            sdk_root = root / "android-sdk"
+            avd_home = root / "avd"
+            adb_log = root / "adb_calls.jsonl"
+            emu_calls_log = root / "emu_calls.log"
+            state_file = root / "emu-state.env"
+            emu_daemon_log = root / "emu-daemon.log"
+            apk_path = root / "app-x86_64-release.apk"
+            floor_apk_path = root / "coloredbox-floor-x86_64-release.apk"
+            json_out = root / "perf.json"
+
+            with zipfile.ZipFile(apk_path, "w") as zf:
+                zf.writestr("assets/dexopt/baseline.prof", b"stub-prof")
+            floor_apk_path.write_bytes(b"stub-floor-apk")
+
+            (sdk_root / "system-images/android-35/default/x86_64").mkdir(parents=True)
+            sdkmanager = sdk_root / "cmdline-tools/latest/bin/sdkmanager"
+            avdmanager = sdk_root / "cmdline-tools/latest/bin/avdmanager"
+            emulator = sdk_root / "emulator/emulator"
+            adb = sdk_root / "platform-tools/adb"
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                tool.parent.mkdir(parents=True, exist_ok=True)
+
+            sdkmanager.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            avdmanager.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "mkdir -p \"${ANDROID_AVD_HOME}\"\n"
+                "printf 'avd.ini.encoding=UTF-8\\n' > \"${ANDROID_AVD_HOME}/bistre_ci_perf.ini\"\n",
+                encoding="utf-8",
+            )
+            emulator.write_text(
+                "#!/usr/bin/env bash\n"
+                f"echo emulator >> {str(emu_calls_log)!r}\n"
+                "exec sleep 60\n",
+                encoding="utf-8",
+            )
+            adb.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, pathlib, sys\n"
+                f"log = pathlib.Path({str(adb_log)!r})\n"
+                "args = sys.argv[1:]\n"
+                "with log.open('a', encoding='utf-8') as f:\n"
+                "    f.write(json.dumps(args) + '\\n')\n"
+                "if args[:3] == ['shell', 'getprop', 'sys.boot_completed']:\n"
+                "    print('1')\n"
+                "elif args[:3] == ['shell', 'getprop', 'dev.bootcomplete']:\n"
+                "    print('1')\n"
+                "elif args[:3] == ['shell', 'am', 'start']:\n"
+                "    print('Status: ok')\n"
+                "    print('LaunchState: COLD')\n"
+                "    print('TotalTime: 900' if 'coloredbox_floor' in args[-1] else 'TotalTime: 940')\n"
+                "elif args == ['logcat', '-d']:\n"
+                "    print('12-25 08:09:09.590  1234  1256 I BistrePerf: [BISTRE_PERF] phase=process_start epoch_ms=100000')\n"
+                "    print('12-25 08:09:09.770  1234  1256 I BistrePerf: [BISTRE_PERF] phase=ffi_dlopen epoch_ms=100180 dur_ms=45')\n"
+                "    print('12-25 08:09:09.880  1234  1256 I flutter : [BISTRE_PERF] phase=dart_isolate_ready epoch_ms=100290')\n"
+                "    print('12-25 08:09:10.100  1234  1256 I flutter : [BISTRE_PERF] phase=first_frame epoch_ms=100510 first_frame_ms=220 rss_bytes=10485760')\n"
+                "    print('12-25 08:09:10.145   567   612 I ActivityTaskManager: Displayed dev.bistre.app/dev.bistre.bistre_app.MainActivity: +510ms')\n"
+                "elif args[:3] == ['shell', 'dumpsys', 'meminfo']:\n"
+                "    print('TOTAL PSS:   55296')\n",
+                encoding="utf-8",
+            )
+            for tool in (sdkmanager, avdmanager, emulator, adb):
+                os.chmod(tool, stat.S_IRWXU)
+
+            base_env = {
+                **os.environ,
+                "ANDROID_HOME": str(sdk_root),
+                "ANDROID_SDK_ROOT": str(sdk_root),
+                "ANDROID_USER_HOME": str(root / "dot-android"),
+                "ANDROID_AVD_HOME": str(avd_home),
+                "ANDROID_EMU_STATE_FILE": str(state_file),
+                "ANDROID_EMU_LOG_FILE": str(emu_daemon_log),
+                "ANDROID_COLOREDBOX_FLOOR_APK": str(floor_apk_path),
+            }
+            emu_pid: int | None = None
+            try:
+                boot_proc = subprocess.run(
+                    ["bash", str(script), "--boot-only"],
+                    env=base_env,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                self.assertEqual(boot_proc.returncode, 0, boot_proc.stderr)
+                self.assertIn("Booted Android emulator 'bistre_ci_perf'", boot_proc.stdout)
+                self.assertTrue(state_file.is_file())
+
+                state = dict(
+                    line.split("=", 1)
+                    for line in state_file.read_text(encoding="utf-8").splitlines()
+                    if "=" in line
+                )
+                self.assertEqual(state["coloredbox_preinstalled"], "1")
+                emu_pid = int(state["emu_pid"])
+                os.kill(emu_pid, 0)
+
+                measure_env = {
+                    **base_env,
+                    "ANDROID_EMU_USE_RUNNING": "1",
+                    "ANDROID_PERF_RUNS": "2",
+                    "ANDROID_PERF_SETTLE_S": "0",
+                    "ANDROID_PERF_JSON_OUT": str(json_out),
+                }
+                measure_proc = subprocess.run(
+                    ["bash", str(script), str(apk_path)],
+                    env=measure_env,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                self.assertEqual(measure_proc.returncode, 0, measure_proc.stderr)
+                self.assertEqual(emu_calls_log.read_text(encoding="utf-8").splitlines(), ["emulator"])
+
+                adb_calls = [
+                    json.loads(line)
+                    for line in adb_log.read_text(encoding="utf-8").splitlines()
+                ]
+                floor_installs = [
+                    cmd for cmd in adb_calls if cmd == ["install", "-r", "-g", str(floor_apk_path)]
+                ]
+                self.assertEqual(len(floor_installs), 1)
+                self.assertIn(["emu", "kill"], adb_calls)
+
+                data = json.loads(json_out.read_text(encoding="utf-8"))
+                self.assertEqual(data["coloredbox_floor_ms"], 900)
+                self.assertEqual(data["median_cold_start_ms"], 940)
+                self.assertEqual(data["coloredbox_delta_ms"], 40)
+
+                # Fail closed when ANDROID_EMU_USE_RUNNING=1 points at an exited emulator PID.
+                dead_proc = subprocess.run(
+                    ["bash", str(script), str(apk_path)],
+                    env=measure_env,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+                self.assertNotEqual(dead_proc.returncode, 0)
+                self.assertIn("exited before measurement started", dead_proc.stderr)
+            finally:
+                if emu_pid is not None:
+                    try:
+                        os.kill(emu_pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
+    def test_build_android_ffi_uses_thin_lto_for_x86_64_and_fat_lto_for_arm64(self) -> None:
+        script_text = (SCRIPTS_DIR / "build-android-ffi.sh").read_text(encoding="utf-8")
+        self.assertIn('if [ "$abi" = "x86_64" ]; then', script_text)
+        self.assertIn('export CARGO_PROFILE_RELEASE_LTO="thin"', script_text)
+        self.assertIn('export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16"', script_text)
+        self.assertIn('export CARGO_PROFILE_RELEASE_LTO="fat"', script_text)
+        self.assertIn('export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1"', script_text)
+
     def test_emulator_perf_reports_startup_trace_and_enforces_thresholds(self) -> None:
         import zipfile
 
@@ -3758,7 +3928,7 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
         self.assertIn("-x copyFlutterAssetsDebug", apk_job)
 
         emu_job = ci_text.split("  android-emulator-perf:\n", 1)[1].split("  packaging-validate:\n", 1)[0]
-        self.assertIn("run-android-emulator-perf.sh --prepare-only", emu_job)
+        self.assertIn("run-android-emulator-perf.sh --boot-only", emu_job)
         self.assertIn("run-android-emulator-perf.sh \"${ci_dir}/app-x86_64-release.apk\"", emu_job)
 
     def test_gradlew_compile_flutter_debug_exclusion_also_excludes_copy_assets(self) -> None:

@@ -10,6 +10,7 @@ import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_critical_red.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
 import 'package:bistre_lints/src/forbid_perf_slop_widgets.dart';
+import 'package:bistre_lints/src/forbid_settings_multi_column.dart';
 import 'package:bistre_lints/src/forbid_ui_kits.dart';
 import 'package:bistre_lints/src/forbid_undisposed_resources.dart';
 import 'package:bistre_lints/src/require_finite_custom_painter.dart';
@@ -40,5 +41,6 @@ class BistreLintsPlugin extends Plugin {
     registry.registerLintRule(ForbidAiSlopChromeRule());
     registry.registerLintRule(ForbidNonCriticalRedRule());
     registry.registerLintRule(ForbidDeepNestingRule());
+    registry.registerLintRule(ForbidSettingsMultiColumnRule());
   }
 }

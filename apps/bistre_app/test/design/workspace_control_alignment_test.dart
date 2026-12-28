@@ -4,11 +4,12 @@ import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/composer/composer_folder_button.dart';
 import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
+import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
+import 'package:bistre_app/features/chat/composer/composer_plus_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
-import 'package:bistre_app/features/chat/composer/thinking_control.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
@@ -76,13 +77,16 @@ void main() {
           tester.getRect(headerBtns.at(i)),
       ]);
 
-      // 2. Composer toolbar controls share vertical center.
+      // 2. Composer toolbar controls share vertical center and dock stays bottom-anchored.
+      final desktopComposerRect = tester.getRect(find.byType(FolioComposer));
+      expect(desktopComposerRect.bottom, greaterThanOrEqualTo(720.0 - 24.0));
+      expect(desktopComposerRect.bottom, lessThanOrEqualTo(720.5));
       _expectAlignedCenterY([
-        tester.getRect(find.byType(ComposerFolderButton).first),
+        tester.getRect(find.byType(ComposerPlusControl).first),
         tester.getRect(find.byType(ComposerModelPill).first),
         tester.getRect(find.byType(ComposerToolsControl).first),
-        tester.getRect(find.byType(ThinkingControl).first),
         tester.getRect(find.byType(ContextGaugeRing).first),
+        tester.getRect(find.byType(ComposerCircleAction).first),
       ]);
 
       // 3. UnifiedThinkingToolDrawer places chevron trailing and vertically centered with label.
@@ -204,15 +208,17 @@ void main() {
           tester.getRect(mHeaderBtns.at(i)),
       ]);
 
-      // Mobile 2-row composer: row 1 (modelPill + gauge) and row 2 (tools + thinking) align vertically,
-      // and top-row gauge centerX aligns over the 36 dp send circle centerX.
+      // Mobile 2-row composer stays bottom-anchored and aligns sibling controls per row.
+      final mobileComposerRect = tester.getRect(find.byType(FolioComposer));
+      expect(mobileComposerRect.bottom, greaterThanOrEqualTo(780.0 - 24.0));
+      expect(mobileComposerRect.bottom, lessThanOrEqualTo(780.5));
       final modelRect = tester.getRect(find.byType(ComposerModelPill).first);
       final gaugeRect = tester.getRect(find.byType(ContextGaugeRing).first);
       _expectAlignedCenterY([modelRect, gaugeRect]);
 
       final toolsRect = tester.getRect(find.byType(ComposerToolsControl).first);
-      final thinkingRect = tester.getRect(find.byType(ThinkingControl).first);
-      _expectAlignedCenterY([toolsRect, thinkingRect]);
+      final sendRect = tester.getRect(find.byType(ComposerCircleAction).first);
+      _expectAlignedCenterY([toolsRect, sendRect]);
 
       // Arabic RTL + 320 dp @ 200% text scale: zero overflow and mirrored trailing chevron.
       l10n.setLocale('ar');

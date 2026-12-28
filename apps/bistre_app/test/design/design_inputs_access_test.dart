@@ -5,6 +5,7 @@ import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -289,36 +290,36 @@ void main() {
         await tester.pump();
         expect(find.text('Send message'), findsNothing);
 
-        final mouse = await createMouseAtOrigin(tester);
-        final l10n = await pumpFresh(
-          tester,
-          Center(
-            child: ThinkingControl(
-              value: 'xhigh',
-              compact: true,
-              onChanged: (_) {},
-            ),
-          ),
-          size: const Size(1280, 760),
-          settle: true,
-        );
-        final fullLabel = l10n.t(L10nKey.chatThinkingChip, {
-          'level': thinkingDisplayLabel(l10n, 'xhigh'),
+        final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+        gw.settings = gw.settings.copyWith(reasoningEffort: 'xhigh');
+        await withShell(tester, gw: gw, (s) async {
+          final mouse = await createMouseAtOrigin(tester);
+          final l10n = await pumpFresh(
+            tester,
+            Center(child: ComposerModelPill(controller: s.controller)),
+            size: const Size(1280, 760),
+            settle: true,
+          );
+          final fullLabel = l10n.t(L10nKey.chatThinkingChip, {
+            'level': thinkingDisplayLabel(l10n, 'xhigh'),
+          });
+          final center = tester.getCenter(
+            find.byKey(const Key('composer_model_switcher')),
+          );
+          await mouse.moveTo(center);
+          await tester.tapAt(center);
+          await tester.pumpAndSettle();
+          expect(find.byType(BistreSlider), findsOneWidget);
+          await tester.tapAt(const Offset(20, 20));
+          await tester.pumpAndSettle();
+          expect(find.byType(BistreSlider), findsNothing);
+          await mouse.moveTo(center);
+          await tester.pump(const Duration(milliseconds: 650));
+          expect(find.textContaining(fullLabel), findsNothing);
+          await mouse.moveTo(center + const Offset(10, 0));
+          await tester.pump(const Duration(milliseconds: 650));
+          expect(find.textContaining(fullLabel), findsOneWidget);
         });
-        final center = tester.getCenter(find.byType(ThinkingControl));
-        await mouse.moveTo(center);
-        await tester.tapAt(center);
-        await tester.pumpAndSettle();
-        expect(find.byType(BistreSlider), findsOneWidget);
-        await tester.tapAt(const Offset(20, 20));
-        await tester.pumpAndSettle();
-        expect(find.byType(BistreSlider), findsNothing);
-        await mouse.moveTo(center);
-        await tester.pump(const Duration(milliseconds: 650));
-        expect(find.text(fullLabel), findsNothing);
-        await mouse.moveTo(center + const Offset(10, 0));
-        await tester.pump(const Duration(milliseconds: 650));
-        expect(find.text(fullLabel), findsOneWidget);
       },
     );
 

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
@@ -426,13 +425,7 @@ class HeaderModelSubtitle extends StatelessWidget {
 enum _ChatColumnSlot { feed, helper, composer }
 
 class _ShellChatColumnDelegate extends MultiChildLayoutDelegate {
-  _ShellChatColumnDelegate({
-    required this.centerEmpty,
-    required this.textScale,
-  });
-
-  final bool centerEmpty;
-  final double textScale;
+  _ShellChatColumnDelegate();
 
   @override
   void performLayout(Size size) {
@@ -454,14 +447,10 @@ class _ShellChatColumnDelegate extends MultiChildLayoutDelegate {
         BoxConstraints(minWidth: size.width, maxWidth: size.width),
       ).height;
     }
-    final remaining = (size.height - composerHeight - helperHeight).clamp(
+    final feedHeight = (size.height - composerHeight - helperHeight).clamp(
       0.0,
       size.height,
     );
-    final minCenteredFeed = 420.0 * textScale;
-    final feedHeight = centerEmpty
-        ? math.min(remaining, math.max(remaining * 0.68, minCenteredFeed))
-        : remaining;
     if (hasChild(_ChatColumnSlot.feed)) {
       layoutChild(
         _ChatColumnSlot.feed,
@@ -481,28 +470,21 @@ class _ShellChatColumnDelegate extends MultiChildLayoutDelegate {
   }
 
   @override
-  bool shouldRelayout(covariant _ShellChatColumnDelegate oldDelegate) =>
-      oldDelegate.centerEmpty != centerEmpty ||
-      oldDelegate.textScale != textScale;
+  bool shouldRelayout(covariant _ShellChatColumnDelegate oldDelegate) => false;
 }
 
-/// Primary feed + optional composer column inside the shell workspace.
+/// Primary feed + bottom-anchored composer column inside the shell workspace.
 Widget buildShellChatColumn({
-  required bool centerEmpty,
   required bool hideComposer,
   required Widget feed,
   required Widget composer,
-  double textScale = 1.0,
   FolioController? controller,
   Widget? helperStrip,
 }) => SidebarDockSlideFollower(
   leadingFactor: 0.5,
   trailingFactor: 0.5,
   child: CustomMultiChildLayout(
-    delegate: _ShellChatColumnDelegate(
-      centerEmpty: centerEmpty,
-      textScale: textScale,
-    ),
+    delegate: _ShellChatColumnDelegate(),
     children: [
       LayoutId(id: _ChatColumnSlot.feed, child: feed),
       if (helperStrip != null)

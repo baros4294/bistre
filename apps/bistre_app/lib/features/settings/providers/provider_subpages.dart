@@ -12,7 +12,6 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/composer/thinking_control.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_helpers.dart';
-import '../shared/settings_layout_surface.dart';
 import '../shared/settings_ledger_widgets.dart';
 import '../shared/settings_rows.dart';
 import 'provider_model_config_row.dart' show ProviderFieldRow;
@@ -425,9 +424,10 @@ class _ProviderAdvancedSubpageState extends State<ProviderAdvancedSubpage> {
         ignoring: !loaded,
         child: ExcludeFocus(
           excluding: !loaded,
-          child: SettingsTwoColumnBand(
-            start: protocolCol,
-            end: reasoningSection,
+          child: bistreColumn(
+            [protocolCol, reasoningSection],
+            spacing: BistreSpacing.s16,
+            max: true,
           ),
         ),
       ),
@@ -644,52 +644,50 @@ class _ProviderModelConfigSubpageState
               : () => unawaited(_fillFromCatalog()),
         ),
       ),
-      SettingsTwoColumnBand(
-        start: BistreSettingsSection(
-          title: l10n.t(L10nKey.settingsModelLimitsHeading),
-          children: [
+      BistreSettingsSection(
+        title: l10n.t(L10nKey.settingsModelLimitsHeading),
+        children: [
+          _fieldRow(
+            l10n,
+            0,
+            L10nKey.settingsModelContextLimit,
+            L10nKey.placeholderNumberTokens,
+          ),
+          _fieldRow(
+            l10n,
+            1,
+            L10nKey.settingsModelReplyLimit,
+            L10nKey.placeholderNumberTokens,
+          ),
+          settingsDropdownRow(
+            dropdownKey: const ValueKey('model_output_kind_dropdown'),
+            label: l10n.t(L10nKey.settingsModelOutputKind),
+            selected: _outputKind,
+            searchable: true,
+            onSelected: (v) => setState(() => _outputKind = v),
+            options: settingsDropdownOptions(l10n, _outputKinds),
+          ),
+        ],
+      ),
+      BistreSettingsSection(
+        title: l10n.t(L10nKey.settingsModelPricingHeading),
+        children: [
+          for (var i = 0; i < _priceLabels.length; i++)
             _fieldRow(
               l10n,
-              0,
-              L10nKey.settingsModelContextLimit,
-              L10nKey.placeholderNumberTokens,
+              i + 2,
+              _priceLabels[i],
+              L10nKey.placeholderPricePerMillion,
             ),
-            _fieldRow(
-              l10n,
-              1,
-              L10nKey.settingsModelReplyLimit,
-              L10nKey.placeholderNumberTokens,
-            ),
-            settingsDropdownRow(
-              dropdownKey: const ValueKey('model_output_kind_dropdown'),
-              label: l10n.t(L10nKey.settingsModelOutputKind),
-              selected: _outputKind,
-              searchable: true,
-              onSelected: (v) => setState(() => _outputKind = v),
-              options: settingsDropdownOptions(l10n, _outputKinds),
-            ),
-          ],
-        ),
-        end: BistreSettingsSection(
-          title: l10n.t(L10nKey.settingsModelPricingHeading),
-          children: [
-            for (var i = 0; i < _priceLabels.length; i++)
-              _fieldRow(
-                l10n,
-                i + 2,
-                _priceLabels[i],
-                L10nKey.placeholderPricePerMillion,
-              ),
-            BistreSpacing.xy(BistreSpacing.s4, 14).pad(
-              EngravedButton(
-                label: l10n.t(L10nKey.threadSave),
-                primary: true,
-                compact: true,
-                onPressed: widget.configLoaded ? _save : null,
-              ).align(AlignmentDirectional.centerEnd),
-            ),
-          ],
-        ),
+          BistreSpacing.xy(BistreSpacing.s4, 14).pad(
+            EngravedButton(
+              label: l10n.t(L10nKey.threadSave),
+              primary: true,
+              compact: true,
+              onPressed: widget.configLoaded ? _save : null,
+            ).align(AlignmentDirectional.centerEnd),
+          ),
+        ],
       ),
     ], spacing: BistreSpacing.s16);
   }

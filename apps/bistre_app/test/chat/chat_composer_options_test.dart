@@ -6,9 +6,10 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/composer/composer_folder_button.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
+import 'package:bistre_app/features/chat/composer/composer_plus_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/media_options_control.dart';
@@ -177,7 +178,6 @@ void main() {
       ),
     );
     await withShell(t, gw: imgGw, (s) async {
-      expect(find.byType(ThinkingControl), findsOne);
       expect(find.byType(MediaOptionsControl), findsOne);
       expect(_formatChip('Default'), findsOne);
       await t.tap(find.byType(MediaOptionsControl));
@@ -213,7 +213,11 @@ void main() {
       '{"video":{"aspect_ratio":"16:9"}}',
     );
     await withShell(t, gw: vidGw, (s) async {
-      expect(find.byType(ThinkingControl), findsNothing);
+      await t.tap(find.byKey(const Key('composer_model_switcher')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('model_picker_reasoning_row')), findsNothing);
+      await t.tapAt(const Offset(8, 8));
+      await t.pumpAndSettle();
       expect(find.byType(MediaOptionsControl), findsOne);
       expect(s.controller.mediaOptions.video.aspectRatio, '16:9');
       await t.tap(find.byType(MediaOptionsControl));
@@ -241,7 +245,11 @@ void main() {
       const EngineModelCatalogInfo(writesText: false, writesAudio: true),
     );
     await withShell(t, gw: audGw, (s) async {
-      expect(find.byType(ThinkingControl), findsNothing);
+      await t.tap(find.byKey(const Key('composer_model_switcher')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('model_picker_reasoning_row')), findsNothing);
+      await t.tapAt(const Offset(8, 8));
+      await t.pumpAndSettle();
       expect(find.byType(MediaOptionsControl), findsOne);
       await t.tap(find.byType(MediaOptionsControl));
       await t.pumpAndSettle();
@@ -271,7 +279,7 @@ void main() {
         locale: loc,
         scale: scale,
         (_) async {
-          expect(find.byType(ThinkingControl), findsOne);
+          expect(find.byKey(const Key('composer_model_switcher')), findsOne);
           expect(find.byType(MediaOptionsControl), findsOne);
           await t.ensureVisible(find.byType(MediaOptionsControl));
           await t.tap(find.byType(MediaOptionsControl));
@@ -294,12 +302,14 @@ void main() {
     await withShell(t, gw: gw, (s) async {
       t.view.physicalSize = const Size(1700, 820);
       await t.pumpAndSettle();
-      String chip(L10nKey k) =>
-          s.t(L10nKey.chatThinkingChip, {'level': s.t(k)});
-      expect(find.bySemanticsLabel(chip(L10nKey.chatEffortAdaptive)), findsOne);
+      final switcher = find.byKey(const Key('composer_model_switcher'));
+      expect(
+        t.getSemantics(switcher).label,
+        contains(s.t(L10nKey.chatEffortAdaptive)),
+      );
 
       await s.controller.setReasoningEffort('default');
-      await t.tap(find.byType(ThinkingControl));
+      await t.tap(switcher);
       await t.pumpAndSettle();
       BistreSlider slider() => t.widget<BistreSlider>(
         find.descendant(
@@ -325,7 +335,10 @@ void main() {
       slider().onChanged(5);
       await t.pumpAndSettle();
       expect(s.controller.settings.reasoningEffort, 'xhigh');
-      expect(find.bySemanticsLabel(chip(L10nKey.chatEffortExtra)), findsOne);
+      expect(
+        t.getSemantics(switcher).label,
+        contains(s.t(L10nKey.chatEffortExtra)),
+      );
 
       final custom = find.descendant(
         of: find.byType(ThinkingEffortPicker),
@@ -335,7 +348,7 @@ void main() {
       await t.tap(find.text(s.t(L10nKey.chatThinkingCustomApply)));
       await t.pumpAndSettle();
       expect(s.controller.settings.reasoningEffort, '16384');
-      expect(find.bySemanticsLabel('Thinking: 16384'), findsOne);
+      expect(t.getSemantics(switcher).label, contains('Thinking: 16384'));
 
       await s.controller.toggleDisabledThinkingLevel('minimal');
       await s.controller.toggleDisabledThinkingLevel('max');
@@ -539,7 +552,10 @@ void main() {
   ) async {
     await withShell(t, layout: ShellLayout.phone, (s) async {
       final ctrl = s.controller;
-      expect(find.text('Message Bistre...'), findsOne);
+      expect(
+        find.text('Ask anything, / for commands, @ for context...'),
+        findsOne,
+      );
       expect(find.bySemanticsLabel('Pin chat'), findsNothing);
       if (BistreDesktopHost.canDictateOrCaptureMic) {
         expect(
@@ -635,7 +651,7 @@ void main() {
         );
         expect(find.text(s.t(L10nKey.chatToolsWebSearch)), findsOneWidget);
         expect(find.text(s.t(L10nKey.modeAct)), findsOneWidget);
-        expect(find.byType(ComposerFolderButton), findsOneWidget);
+        expect(find.byType(ComposerPlusControl), findsOneWidget);
 
         await c.assistantCatalogController.setEffectiveWebSearchEndpoint(
           'auto',
@@ -686,24 +702,93 @@ void main() {
           of: composer,
           matching: find.byType(ComposerToolsControl),
         );
+        final plusFinder = find.descendant(
+          of: composer,
+          matching: find.byType(ComposerPlusControl),
+        );
         final gaugeFinder = find.descendant(
           of: composer,
           matching: find.byType(ContextGaugeRing),
         );
         expect(modelFinder, findsOneWidget);
+        expect(plusFinder, findsOneWidget);
         expect(toolsFinder, findsOneWidget);
         expect(gaugeFinder, findsOneWidget);
         expect(t.widget<ComposerToolsControl>(toolsFinder).compact, isTrue);
 
         final modelRect = t.getRect(modelFinder);
+        final plusRect = t.getRect(plusFinder);
         final toolsRect = t.getRect(toolsFinder);
         final gaugeRect = t.getRect(gaugeFinder);
         expect(gaugeRect.left, greaterThanOrEqualTo(modelRect.right));
         expect(gaugeRect.left, greaterThanOrEqualTo(toolsRect.right));
         expect((gaugeRect.center.dy - modelRect.center.dy).abs(), lessThan(24));
         expect(toolsRect.top, greaterThanOrEqualTo(modelRect.bottom - 2));
+        expect((plusRect.center.dy - toolsRect.center.dy).abs(), lessThan(4));
         expect(t.takeException(), isNull);
       });
+    },
+  );
+
+  testWidgets(
+    'ComposerPlusControl groups file, folder, slash commands, and context mentions on desktop and mobile',
+    (t) async {
+      await withShell(t, (s) async {
+        await tapSettled(t, find.byKey(const Key('composer_plus_button')));
+        expect(find.byKey(const Key('composer_plus_menu')), findsOneWidget);
+        expect(find.text(s.t(L10nKey.composerAttachFile)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.settingsAgentAddFolder)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.composerSlashTitle)), findsOneWidget);
+        expect(find.text(s.t(L10nKey.composerMentionTitle)), findsOneWidget);
+
+        await tapSettled(t, find.byKey(const Key('composer_plus_slash')));
+        expect(find.byKey(const Key('composer_plus_menu')), findsNothing);
+        expect(find.byType(ComposerTriggerMenu), findsOneWidget);
+        expect(find.text('/clear'), findsOneWidget);
+
+        await t.enterText(find.byKey(const Key('composer_input')), 'Review');
+        await t.pumpAndSettle();
+        await tapSettled(t, find.byKey(const Key('composer_plus_button')));
+        await tapSettled(t, find.byKey(const Key('composer_plus_mention')));
+        expect(find.byType(ComposerTriggerMenu), findsOneWidget);
+        expect(find.text('@diff'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'ComposerPlusControl opens cleanly on mobile 360dp at 200% text scale and Arabic RTL',
+    (t) async {
+      for (final (locale, scale) in const [('en', 1.0), ('ar', 2.0)]) {
+        await withShell(
+          t,
+          layout: ShellLayout.phone,
+          locale: locale,
+          scale: scale,
+          (s) async {
+            t.view.physicalSize = const Size(360, 780);
+            await t.pumpAndSettle();
+            expect(
+              find.byKey(const Key('composer_model_switcher')),
+              findsOneWidget,
+            );
+            await tapSettled(t, find.byKey(const Key('composer_plus_button')));
+            expect(find.byKey(const Key('composer_plus_menu')), findsOneWidget);
+            expect(find.text(s.t(L10nKey.composerAttachFile)), findsOneWidget);
+            expect(
+              find.text(s.t(L10nKey.settingsAgentAddFolder)),
+              findsOneWidget,
+            );
+            expect(find.text(s.t(L10nKey.composerSlashTitle)), findsOneWidget);
+            expect(
+              find.text(s.t(L10nKey.composerMentionTitle)),
+              findsOneWidget,
+            );
+            expect(t.takeException(), isNull);
+          },
+        );
+      }
     },
   );
 
