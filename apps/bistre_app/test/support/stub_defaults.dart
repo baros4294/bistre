@@ -39,6 +39,7 @@ final Map<String, Object? Function(_Gw, String)> _kDefaults = {
   'listStorageFiles': _empty<EngineStorageFileEntry>,
   'listMemoryEntries': _empty<EngineMemoryEntry>,
   'listCronJobs': _empty<EngineCronJob>,
+  'startScheduledRun': _c('scheduled_thread_stub'),
   'pendingToolApprovals': _empty<BistreEvent>,
   'synthesizeSpeech': _empty<int>,
   'fetchProviderModels': _c(kDefaultModels),

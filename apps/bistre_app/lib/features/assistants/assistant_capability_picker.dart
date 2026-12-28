@@ -351,72 +351,75 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
     );
     final isCustom = perm != null;
 
-    return BistreInteractive(
-      key: ValueKey<String>('assistant_cap_row_${item.key}'),
-      onTap: () => _cyclePermission(item.key),
-      semanticsLabel: '${item.label}, $permLabel',
-      builder: (_, hovered, focused) {
-        final showWash = hovered || focused || highlighted;
-        final activeRail =
-            railColor ??
-            (showWash
-                ? (theme.reducedEffects
-                      ? theme.borderControl
-                      : theme.accentBrass)
-                : null);
-        return Stack(
-          children: [
-            EaseDecoration(
-              decoration: BoxDecoration(
-                color: showWash ? theme.hoverTint : null,
-                borderRadius: BistreRadius.chip,
-              ),
-              child: BistreSpacing.steb(10, 7, 8, 7).pad(
-                bistreRow(
-                  [
-                    item.icon.glyph(
-                      13,
-                      isCustom ? permInk : theme.inkSecondary,
-                    ),
-                    bistreColumn([
-                      InkText.compact(
-                        item.label,
-                        color: theme.inkPrimary,
+    return AdaptiveTapTarget(
+      compact: true,
+      child: BistreInteractive(
+        key: ValueKey<String>('assistant_cap_row_${item.key}'),
+        onTap: () => _cyclePermission(item.key),
+        semanticsLabel: '${item.label}, $permLabel',
+        builder: (_, hovered, focused) {
+          final showWash = hovered || focused || highlighted;
+          final Color? activeRail = (railColor != null || showWash)
+              ? (theme.reducedEffects
+                    ? theme.borderControl
+                    : (railColor ?? theme.accentBrass))
+              : null;
+          return Stack(
+            children: [
+              EaseDecoration(
+                decoration: BoxDecoration(
+                  color: showWash ? theme.hoverTint : null,
+                  borderRadius: BistreRadius.chip,
+                ),
+                child: BistreSpacing.steb(10, 7, 8, 7).pad(
+                  bistreRow(
+                    [
+                      item.icon.glyph(
+                        13,
+                        isCustom ? permInk : theme.inkSecondary,
+                      ),
+                      bistreColumn([
+                        InkText.compact(
+                          item.label,
+                          color: theme.inkPrimary,
+                          fontWeight: isCustom
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          singleLine: true,
+                        ),
+                        InkText.caption(
+                          item.kindLabel,
+                          color: theme.inkMuted,
+                          singleLine: true,
+                        ),
+                      ], spacing: 1).exp,
+                      InkText.caption(
+                        permLabel,
+                        key: ValueKey<String>('assistant_cap_perm_${item.key}'),
+                        color: permInk,
                         fontWeight: isCustom
                             ? FontWeight.w600
                             : FontWeight.w500,
                         singleLine: true,
                       ),
-                      InkText.caption(
-                        item.kindLabel,
-                        color: theme.inkMuted,
-                        singleLine: true,
-                      ),
-                    ], spacing: 1).exp,
-                    InkText.caption(
-                      permLabel,
-                      key: ValueKey<String>('assistant_cap_perm_${item.key}'),
-                      color: permInk,
-                      fontWeight: isCustom ? FontWeight.w600 : FontWeight.w500,
-                      singleLine: true,
-                    ),
-                  ],
-                  spacing: BistreSpacing.s8,
-                  max: true,
+                    ],
+                    spacing: BistreSpacing.s8,
+                    max: true,
+                  ),
                 ),
               ),
-            ),
-            if (activeRail != null)
-              PositionedDirectional(
-                start: 0,
-                top: 4,
-                bottom: 4,
-                width: 2.0,
-                child: ColoredBox(color: activeRail),
-              ),
-          ],
-        );
-      },
+              if (activeRail != null)
+                PositionedDirectional(
+                  start: 0,
+                  top: 4,
+                  bottom: 4,
+                  width: 2.5,
+                  child: ColoredBox(color: activeRail),
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -469,29 +472,32 @@ class _AssistantCapabilityPickerState extends State<AssistantCapabilityPicker> {
                       singleLine: true,
                     ),
                   ),
-                  BistreInteractive(
-                    key: const Key('assistant_capabilities_reset_btn'),
-                    onTap: () => widget.onChanged(AssistantToolConfig.empty),
-                    semanticsLabel: l10n.t(
-                      L10nKey.settingsAssistantsCapabilitiesReset,
-                    ),
-                    builder: (_, hovered, focused) => EaseDecoration(
-                      decoration: bistreBox(
-                        color: hovered ? theme.hoverTint : null,
-                        radius: BistreRadius.chip,
-                        borderColor: focused
-                            ? theme.accentBrass
-                            : (theme.reducedEffects
-                                  ? theme.borderControl
-                                  : null),
-                        borderWidth: 1,
+                  AdaptiveTapTarget(
+                    compact: true,
+                    child: BistreInteractive(
+                      key: const Key('assistant_capabilities_reset_btn'),
+                      onTap: () => widget.onChanged(AssistantToolConfig.empty),
+                      semanticsLabel: l10n.t(
+                        L10nKey.settingsAssistantsCapabilitiesReset,
                       ),
-                      child: BistreSpacing.xy(6, 3).pad(
-                        InkText.caption(
-                          l10n.t(L10nKey.settingsAssistantsCapabilitiesReset),
-                          color: theme.inkSecondary,
-                          fontWeight: FontWeight.w500,
-                          singleLine: true,
+                      builder: (_, hovered, focused) => EaseDecoration(
+                        decoration: bistreBox(
+                          color: hovered ? theme.hoverTint : null,
+                          radius: BistreRadius.chip,
+                          borderColor: focused
+                              ? theme.accentBrass
+                              : (theme.reducedEffects
+                                    ? theme.borderControl
+                                    : null),
+                          borderWidth: 1,
+                        ),
+                        child: BistreSpacing.xy(6, 3).pad(
+                          InkText.caption(
+                            l10n.t(L10nKey.settingsAssistantsCapabilitiesReset),
+                            color: theme.inkSecondary,
+                            fontWeight: FontWeight.w500,
+                            singleLine: true,
+                          ),
                         ),
                       ),
                     ),

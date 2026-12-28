@@ -182,7 +182,8 @@ class _McpServerRowState extends State<McpServerRow> {
   double _measurePermDropdownWidth(
     BuildContext context,
     BistreThemeData theme,
-    List<BistreDropdownOption<String>> options,
+    BistreLocalizationController l10n,
+    String inherited,
   ) {
     final dir = Directionality.of(context);
     final scaler = MediaQuery.textScalerOf(context);
@@ -190,18 +191,17 @@ class _McpServerRowState extends State<McpServerRow> {
       theme.inkPrimary,
       config: theme.typography,
     );
-    var maxLabel = 0.0;
-    for (final opt in options) {
+    var widest = 0.0;
+    for (final opt in _permOptions(l10n, inherited)) {
       final w = measureSingleLineWidth(
         opt.label,
         style,
         textDirection: dir,
         textScaler: scaler,
       );
-      if (w > maxLabel) maxLabel = w;
+      if (w > widest) widest = w;
     }
-    // 20 px horizontal padding + 6 px spacing + 11 px chevron + 4 px border/slack.
-    return (maxLabel + 41.0).clamp(96.0, 220.0);
+    return (widest + 42.0).ceilToDouble();
   }
 
   Widget _permRow(
@@ -210,14 +210,13 @@ class _McpServerRowState extends State<McpServerRow> {
     String key,
     String label,
     String permKey,
-    String inherited, {
+    String inherited,
+    double dropdownWidth, {
     bool isTool = false,
   }) {
     final override = mcpPermissionOverrideFor(widget.controller, permKey);
     final effective = override == 'inherit' ? inherited : override;
     final policyRailColor = resolvePermissionPolicyRailColor(theme, effective);
-    final options = _permOptions(l10n, inherited);
-    final dropdownWidth = _measurePermDropdownWidth(context, theme, options);
     final row = LabelControlLayout(
       gap: 8,
       stackGap: 4,
@@ -245,7 +244,7 @@ class _McpServerRowState extends State<McpServerRow> {
           onSelected: (v) => unawaited(
             setMcpPermissionOverride(widget.controller, permKey, v),
           ),
-          options: options,
+          options: _permOptions(l10n, inherited),
         ),
       ),
     );
@@ -419,6 +418,7 @@ class _McpServerRowState extends State<McpServerRow> {
     BistreLocalizationController l10n,
     BistreThemeData theme,
     List<String> tools,
+    double dropdownWidth,
   ) {
     final sid = widget.server.id;
     final inherited = effectiveMcpServerPermissionFor(widget.controller, sid);
@@ -435,6 +435,7 @@ class _McpServerRowState extends State<McpServerRow> {
         tool,
         mcpToolPermissionKey(sid, tool),
         inherited,
+        dropdownWidth,
         isTool: true,
       ),
     );
@@ -546,6 +547,23 @@ class _McpServerRowState extends State<McpServerRow> {
     final tools = widget.report?.toolNames.isNotEmpty == true
         ? (widget.report!.toolNames.toSet().toList()..sort())
         : cachedMcpToolsFor(ctrl, s.id);
+    final serverInherited = ctrl.threadWorkspaceController.toolPermissionFor(
+      'mcp',
+    );
+    final toolInherited = effectiveMcpServerPermissionFor(ctrl, s.id);
+    final serverDropW = _measurePermDropdownWidth(
+      context,
+      theme,
+      l10n,
+      serverInherited,
+    );
+    final toolDropW = _measurePermDropdownWidth(
+      context,
+      theme,
+      l10n,
+      toolInherited,
+    );
+    final dropdownWidth = serverDropW > toolDropW ? serverDropW : toolDropW;
     return bistreColumn([
       _buildHeader(
         theme,
@@ -560,11 +578,12 @@ class _McpServerRowState extends State<McpServerRow> {
         'mcp_server_perm_${s.id}',
         l10n.t(L10nKey.settingsAgentMcpServerPerm),
         mcpServerPermissionKey(s.id),
-        ctrl.threadWorkspaceController.toolPermissionFor('mcp'),
+        serverInherited,
+        dropdownWidth,
       ),
       if (tools.isNotEmpty) ...[
         const FolioDivider(),
-        _buildToolsSection(l10n, theme, tools),
+        _buildToolsSection(l10n, theme, tools, dropdownWidth),
       ],
       const FolioDivider(),
       if (s.transport == 'stdio')

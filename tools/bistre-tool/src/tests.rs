@@ -5348,8 +5348,8 @@ fn doc_mandate_parity_enforces_psychology_and_bistre_pigment_critical_red() -> R
     assert!(
         findings.iter().any(|f| f.file == "docs/UI_DESIGN.md"
             && f.rule == "doc-mandate-parity"
-            && f.message.contains("anti-me-too")),
-        "missing anti-me-too competitor parity in UI_DESIGN.md must fail: {findings:?}"
+            && f.message.contains("original local-first")),
+        "missing original local-first design mandate in UI_DESIGN.md must fail: {findings:?}"
     );
     assert!(
         findings.iter().any(|f| {
@@ -5672,8 +5672,8 @@ fn doc_technical_writing_flags_buzzwords_and_allows_code_and_soul_filename() {
             .collect();
         assert_eq!(
             tw_lines,
-            vec![2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5],
-            "expected all 13 banned terms flagged by doc-technical-writing in {rel}, got: {findings:?}"
+            vec![2, 2, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5],
+            "expected all 14 banned terms flagged by doc-technical-writing in {rel}, got: {findings:?}"
         );
     }
 
@@ -5767,4 +5767,144 @@ fn doc_mandate_parity_enforces_stretch_targets_ui_verification_and_technical_wri
         "missing strict technical writing mandate must fail parity: {findings:?}"
     );
     Ok(())
+}
+
+#[test]
+fn doc_technical_writing_blocks_me_too_parity_editorial_polish_and_allows_code_identifiers() {
+    let bad_cases = [
+        ("# Me-Too Title\n", "me-too"),
+        ("## Me Too Parity Heading\n", "me too"),
+        ("Avoid me-too parity in product specs.\n", "me-too"),
+        ("Avoid me-too parity in product specs.\n", "parity"),
+        (
+            "Ship a breakthrough editorial layout with polish.\n",
+            "breakthrough",
+        ),
+        (
+            "Ship a breakthrough editorial layout with polish.\n",
+            "editorial",
+        ),
+        (
+            "Ship a breakthrough editorial layout with polish.\n",
+            "polish",
+        ),
+        (
+            "Elevate craftsmanship and delight with seamless magic.\n",
+            "elevate",
+        ),
+        (
+            "Elevate craftsmanship and delight with seamless magic.\n",
+            "craftsmanship",
+        ),
+        (
+            "Elevate craftsmanship and delight with seamless magic.\n",
+            "delight",
+        ),
+        (
+            "Elevate craftsmanship and delight with seamless magic.\n",
+            "seamless",
+        ),
+        (
+            "Bespoke soulful world-class cutting-edge next-gen game-changer.\n",
+            "soulful",
+        ),
+        (
+            "Bespoke soulful world-class cutting-edge next-gen game-changer.\n",
+            "cutting-edge",
+        ),
+        (
+            "Bespoke soulful world-class cutting-edge next-gen game-changer.\n",
+            "next-gen",
+        ),
+        (
+            "Bespoke soulful world-class cutting-edge next-gen game-changer.\n",
+            "game-changer",
+        ),
+        (
+            "Paradigm synergy holistic leverage empower unlock revolutionize.\n",
+            "paradigm",
+        ),
+        (
+            "Paradigm synergy holistic leverage empower unlock revolutionize.\n",
+            "synergy",
+        ),
+        (
+            "Paradigm synergy holistic leverage empower unlock revolutionize.\n",
+            "holistic",
+        ),
+        (
+            "Paradigm synergy holistic leverage empower unlock revolutionize.\n",
+            "leverage",
+        ),
+        (
+            "Paradigm synergy holistic leverage empower unlock revolutionize.\n",
+            "empower",
+        ),
+        (
+            "Paradigm synergy holistic leverage empower unlock revolutionize.\n",
+            "unlock",
+        ),
+        (
+            "Paradigm synergy holistic leverage empower unlock revolutionize.\n",
+            "revolutionize",
+        ),
+        (
+            "Supercharge turbocharge skyrocket unleash north star tapestry symphony beacon.\n",
+            "supercharge",
+        ),
+        (
+            "Supercharge turbocharge skyrocket unleash north star tapestry symphony beacon.\n",
+            "turbocharge",
+        ),
+        (
+            "Supercharge turbocharge skyrocket unleash north star tapestry symphony beacon.\n",
+            "skyrocket",
+        ),
+        (
+            "Supercharge turbocharge skyrocket unleash north star tapestry symphony beacon.\n",
+            "unleash",
+        ),
+        (
+            "Supercharge turbocharge skyrocket unleash north star tapestry symphony beacon.\n",
+            "north star",
+        ),
+        (
+            "Supercharge turbocharge skyrocket unleash north star tapestry symphony beacon.\n",
+            "tapestry",
+        ),
+        (
+            "Supercharge turbocharge skyrocket unleash north star tapestry symphony beacon.\n",
+            "symphony",
+        ),
+        (
+            "Supercharge turbocharge skyrocket unleash north star tapestry symphony beacon.\n",
+            "beacon",
+        ),
+    ];
+
+    for (doc, term) in bad_cases {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file("docs/UI_DESIGN.md", doc, &mut findings);
+        assert!(
+            findings.iter().any(|f| {
+                f.rule == "doc-technical-writing"
+                    && f.message
+                        .to_ascii_lowercase()
+                        .contains(&format!("`{term}`"))
+            }),
+            "expected `{term}` in {doc:?} to fail doc-technical-writing, got: {findings:?}"
+        );
+    }
+
+    let valid_doc = concat!(
+        "# Surface Elevation and Rule Alignment\n",
+        "Check `doc-mandate-parity`, `settings-ui-parity`, `EditorialCitationBadge`, and `SettingsEditorialGrid`.\n",
+        "Keep elevated surfaces and elevation steps aligned with 1:1 coverage checks.\n",
+    );
+    let mut clean = Vec::new();
+    crate::text_checks::scan_text_file("docs/UI_DESIGN.md", valid_doc, &mut clean);
+    assert!(
+        !clean.iter().any(|f| f.rule == "doc-technical-writing"),
+        "inline code identifiers and technical elevation terms must not false-positive: {clean:?}"
+    );
 }

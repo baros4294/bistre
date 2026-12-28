@@ -634,4 +634,126 @@ void main() {
       });
     },
   );
+
+  testWidgets(
+    'MCP inspector desktop permission dropdowns share uniform width and left/right edges alongside centered header controls',
+    (tester) => _assertMcpDropdownAndHeaderAlignment(
+      tester,
+      physicalSize: const Size(1920, 1080),
+      dpr: 1.5,
+      expectCopyVisibleAtRest: false,
+    ),
+  );
+
+  testWidgets(
+    'MCP inspector mobile permission dropdowns share uniform width and left/right edges alongside centered header controls',
+    (tester) => _assertMcpDropdownAndHeaderAlignment(
+      tester,
+      physicalSize: const Size(1080, 2340),
+      dpr: 3.0,
+      expectCopyVisibleAtRest: true,
+    ),
+  );
+}
+
+Future<void> _assertMcpDropdownAndHeaderAlignment(
+  WidgetTester tester, {
+  required Size physicalSize,
+  required double dpr,
+  required bool expectCopyVisibleAtRest,
+}) async {
+  final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+  await withShell(tester, gw: gw, (s) async {
+    await _seedMcpAndSandbox(s.controller);
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    tester.view
+      ..physicalSize = physicalSize
+      ..devicePixelRatio = dpr;
+    addTearDown(tester.view.reset);
+
+    const outcomes = <String, McpDiscoveryOutcome>{
+      'srv_fs': (
+        report: EngineMcpDiscoveryReport(
+          negotiatedProtocol: '2025-03-26',
+          toolNames: <String>[
+            'read_file',
+            'write_file',
+            'delete_file',
+            'list_dir',
+          ],
+        ),
+        failure: null,
+      ),
+    };
+
+    await tester.pumpWidget(
+      _wrapEnv(
+        tester,
+        s.l10n,
+        ViewportLayoutScope(
+          child: McpDirectoryWorkspace(
+            controller: s.controller,
+            outcomes: outcomes,
+            discoveringBusy: false,
+            registryOpen: false,
+            addBtnFocus: focus,
+            onOpenAdd: () {},
+            onToggleRegistry: () {},
+            onDiscoverServer: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mcp_tools_toggle_srv_fs')));
+    await tester.pumpAndSettle();
+
+    final swRect = tester.getRect(
+      find.byKey(const ValueKey('mcp_enabled_srv_fs')),
+    );
+    final refreshRect = tester.getRect(
+      find.widgetWithText(EngravedButton, 'Refresh tools').first,
+    );
+    final removeRect = tester.getRect(
+      find.byKey(const ValueKey<String>('mcp_remove_srv_fs')),
+    );
+    expect(
+      (swRect.center.dy - refreshRect.center.dy).abs(),
+      lessThanOrEqualTo(1.5),
+    );
+    expect(
+      (swRect.center.dy - removeRect.center.dy).abs(),
+      lessThanOrEqualTo(1.5),
+    );
+    if (expectCopyVisibleAtRest) {
+      final copyRect = tester.getRect(
+        find.byKey(const ValueKey<String>('mcp_copy_endpoint_srv_fs')),
+      );
+      expect(
+        (swRect.center.dy - copyRect.center.dy).abs(),
+        lessThanOrEqualTo(1.5),
+      );
+    }
+
+    // Default permission (`Inherit (Ask)`) and all four tool states (`Allow`,
+    // `Ask`, `Off`, `Inherit (Ask)`) form one crisp vertical column.
+    final serverPermRect = tester.getRect(
+      find.byKey(const ValueKey('mcp_server_perm_srv_fs')),
+    );
+    for (final tool in const [
+      'read_file',
+      'write_file',
+      'delete_file',
+      'list_dir',
+    ]) {
+      final rect = tester.getRect(
+        find.byKey(ValueKey('mcp_tool_perm_srv_fs_$tool')),
+      );
+      expect((rect.width - serverPermRect.width).abs(), lessThanOrEqualTo(1.0));
+      expect((rect.left - serverPermRect.left).abs(), lessThanOrEqualTo(1.0));
+      expect((rect.right - serverPermRect.right).abs(), lessThanOrEqualTo(1.0));
+    }
+    expect(tester.takeException(), isNull);
+  });
 }

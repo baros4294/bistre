@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/overlays/bistre_modal_dialog.dart';
 import '../../../design/overlays/popover_placement.dart';
@@ -15,19 +16,21 @@ import '../shared/settings_helpers.dart';
 import '../shared/settings_rows.dart';
 import 'schedule_words.dart';
 
-/// Modal dialog for creating a scheduled task with searchable cadence presets
-/// and a live 24-hour/locale-aware cadence preview.
+/// Modal dialog for creating or editing a scheduled task with searchable
+/// cadence presets and a live 24-hour/locale-aware cadence preview.
 class AddScheduleDialog extends StatefulWidget {
   const AddScheduleDialog({
     super.key,
     required this.controller,
     required this.workspaceId,
     required this.onClose,
+    this.initial,
   });
 
   final FolioController controller;
   final String workspaceId;
   final VoidCallback onClose;
+  final EngineCronJob? initial;
 
   @override
   State<AddScheduleDialog> createState() => _AddScheduleDialogState();
@@ -36,6 +39,8 @@ class AddScheduleDialog extends StatefulWidget {
 class _AddScheduleDialogState extends State<AddScheduleDialog> {
   final SettingsTextFields _fields = SettingsTextFields(3);
   final List<L10nKey?> _errors = List<L10nKey?>.filled(2, null);
+
+  bool get _isEdit => widget.initial != null;
 
   static const _kPresets = <(L10nKey, String, List<String>)>[
     (L10nKey.automationsPresetHourly, 'every 1h', <String>['hour', 'interval']),
@@ -51,6 +56,12 @@ class _AddScheduleDialogState extends State<AddScheduleDialog> {
   @override
   void initState() {
     super.initState();
+    final existing = widget.initial;
+    if (existing != null) {
+      _fields.ctrls[0].text = existing.name;
+      _fields.ctrls[1].text = existing.scheduleExpr;
+      _fields.ctrls[2].text = existing.prompt;
+    }
     restoreFocusNextFrame(_fields.focus[0]);
   }
 
@@ -77,13 +88,31 @@ class _AddScheduleDialogState extends State<AddScheduleDialog> {
     }
     final ctrl = widget.controller;
     final rawName = _fields.ctrls[0].text.trim();
+    final resolvedName = rawName.isEmpty ? prompt.split('\n').first : rawName;
+    final existing = widget.initial;
+    ctrl.clearDiagnostic();
+    if (existing != null) {
+      await ctrl.memoryCronController.updateCronJob(
+        existing,
+        name: resolvedName,
+        scheduleExpr: expr,
+        prompt: prompt,
+      );
+      if (!mounted) return;
+      if (ctrl.lastDiagnosticKey == null) {
+        widget.onClose();
+      } else {
+        _setErrors(L10nKey.automationsInvalidSchedule);
+        _fields.focus[1].requestFocus();
+      }
+      return;
+    }
     final beforeIds = ctrl.memoryCronController.cronJobs
         .map((j) => j.id)
         .toSet();
     final beforeCount = ctrl.memoryCronController.cronJobs.length;
-    ctrl.clearDiagnostic();
     await ctrl.memoryCronController.createCronJob(
-      name: rawName.isEmpty ? prompt.split('\n').first : rawName,
+      name: resolvedName,
       scheduleExpr: expr,
       prompt: prompt,
       workspaceId: widget.workspaceId,
@@ -212,33 +241,47 @@ class _AddScheduleDialogState extends State<AddScheduleDialog> {
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context);
     final l = BistreLocalizations.of(context);
+    final titleKey = _isEdit
+        ? L10nKey.automationsEditTitle
+        : L10nKey.automationsAddAction;
+    final submitKey = _isEdit
+        ? L10nKey.settingsAssistantsSaveAction
+        : L10nKey.automationsAddAction;
     return BistreModalDialog(
-      title: l.t(L10nKey.automationsAddAction),
+      key: const Key('schedule_editor_dialog'),
+      title: l.t(titleKey),
       icon: BistreUiIcon.refresh,
       closeLabel: l.t(L10nKey.threadCancel),
       onClose: widget.onClose,
       showDivider: true,
+      recessedHeader: true,
       maxWidth: 520,
       maxHeight: MediaQuery.sizeOf(context).height * 0.85,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       debugLabel: 'add_schedule',
       footer: bistreWrap(
         [
-          EngravedButton(
-            label: l.t(L10nKey.threadCancel),
-            compact: true,
-            onPressed: widget.onClose,
+          AdaptiveTapTarget(
+            child: EngravedButton(
+              key: const Key('schedule_cancel_btn'),
+              label: l.t(L10nKey.threadCancel),
+              compact: true,
+              onPressed: widget.onClose,
+            ),
           ),
-          EngravedButton(
-            key: const Key('schedule_add_btn'),
-            label: l.t(L10nKey.automationsAddAction),
-            primary: true,
-            compact: true,
-            onPressed: () => unawaited(_submit()),
+          AdaptiveTapTarget(
+            child: EngravedButton(
+              key: const Key('schedule_add_btn'),
+              label: l.t(submitKey),
+              primary: true,
+              compact: true,
+              onPressed: () => unawaited(_submit()),
+            ),
           ),
         ],
         spacing: BistreSpacing.s8,
         alignment: WrapAlignment.end,
+        center: true,
       ),
       child: SingleChildScrollView(
         child: bistreColumn([

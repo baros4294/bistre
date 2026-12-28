@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -18,6 +19,20 @@ import 'schedule_create_dialog.dart';
 import 'schedule_ledger_row.dart';
 
 export 'schedule_ledger_row.dart' show ScheduleLedgerRow;
+
+/// Filter values for [SharedScheduleList]'s vertical searchable cadence/status
+/// dropdown.
+abstract final class ScheduleLedgerFilter {
+  static const String all = 'all';
+  static const String active = 'active';
+  static const String paused = 'paused';
+  static const String failed = 'failed';
+  static const String hourly = 'hourly';
+  static const String daily = 'daily';
+  static const String weekdays = 'weekdays';
+  static const String weekly = 'weekly';
+  static const String custom = 'custom';
+}
 
 /// Shared editorial scheduled-task ledger with modal creation used by
 /// Settings > Agent > Schedules.
@@ -52,6 +67,7 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode(debugLabel: 'schedule_search');
   String _query = '';
+  String _filter = ScheduleLedgerFilter.all;
   bool _searchFocused = false;
   late FuzzySearchIndex<EngineCronJob> _index;
 
@@ -93,15 +109,105 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
 
   void _clearSearch() {
     _searchCtrl.clear();
-    setState(() => _query = '');
+    setState(() {
+      _query = '';
+      _filter = ScheduleLedgerFilter.all;
+    });
   }
 
-  Future<void> _openCreateModal() async {
+  static bool _isFailed(String status) {
+    final norm = status.trim().toLowerCase();
+    return norm.isNotEmpty &&
+        norm != 'idle' &&
+        norm != 'triggered' &&
+        norm != 'started' &&
+        norm != 'completed' &&
+        norm != 'succeeded' &&
+        norm != 'success' &&
+        norm != 'ok';
+  }
+
+  static String _cadenceBucket(String expr) {
+    final norm = expr.trim().toLowerCase();
+    if (norm == 'every 1h' || norm.startsWith('every ') && norm.endsWith('h')) {
+      return ScheduleLedgerFilter.hourly;
+    }
+    final parts = norm.split(RegExp(r'\s+'));
+    if (parts.length == 5) {
+      if (parts[2] == '*' && parts[3] == '*' && parts[4] == '*') {
+        return ScheduleLedgerFilter.daily;
+      }
+      if (parts[2] == '*' && parts[3] == '*' && parts[4] == '1-5') {
+        return ScheduleLedgerFilter.weekdays;
+      }
+      if (parts[2] == '*' && parts[3] == '*' && parts[4] != '*') {
+        return ScheduleLedgerFilter.weekly;
+      }
+    }
+    return ScheduleLedgerFilter.custom;
+  }
+
+  bool _matchesFilter(EngineCronJob job) => switch (_filter) {
+    ScheduleLedgerFilter.all => true,
+    ScheduleLedgerFilter.active => job.enabled && !_isFailed(job.lastStatus),
+    ScheduleLedgerFilter.paused => !job.enabled,
+    ScheduleLedgerFilter.failed => _isFailed(job.lastStatus),
+    ScheduleLedgerFilter.hourly ||
+    ScheduleLedgerFilter.daily ||
+    ScheduleLedgerFilter.weekdays ||
+    ScheduleLedgerFilter.weekly ||
+    ScheduleLedgerFilter.custom => _cadenceBucket(job.scheduleExpr) == _filter,
+    _ => true,
+  };
+
+  List<BistreDropdownOption<String>> _filterOptions(
+    BistreLocalizationController l,
+  ) => <BistreDropdownOption<String>>[
+    BistreDropdownOption<String>(
+      value: ScheduleLedgerFilter.all,
+      label: l.t(L10nKey.shortcutsSectionAll),
+    ),
+    BistreDropdownOption<String>(
+      value: ScheduleLedgerFilter.active,
+      label: l.t(L10nKey.sidebarScopeActive),
+    ),
+    BistreDropdownOption<String>(
+      value: ScheduleLedgerFilter.paused,
+      label: l.t(L10nKey.audioStatePaused),
+    ),
+    BistreDropdownOption<String>(
+      value: ScheduleLedgerFilter.failed,
+      label: l.t(L10nKey.automationsLastFailed),
+    ),
+    BistreDropdownOption<String>(
+      value: ScheduleLedgerFilter.hourly,
+      label: l.t(L10nKey.automationsPresetHourly),
+    ),
+    BistreDropdownOption<String>(
+      value: ScheduleLedgerFilter.daily,
+      label: l.t(L10nKey.automationsPresetDaily),
+    ),
+    BistreDropdownOption<String>(
+      value: ScheduleLedgerFilter.weekdays,
+      label: l.t(L10nKey.automationsPresetWeekdays),
+    ),
+    BistreDropdownOption<String>(
+      value: ScheduleLedgerFilter.weekly,
+      label: l.t(L10nKey.automationsPresetWeekly),
+    ),
+    BistreDropdownOption<String>(
+      value: ScheduleLedgerFilter.custom,
+      label: l.t(L10nKey.automationsPresetCustom),
+    ),
+  ];
+
+  Future<void> _openScheduleModal({EngineCronJob? initial}) async {
     await pushBistreModal(
       context,
       (onClose) => AddScheduleDialog(
         controller: widget.controller,
         workspaceId: widget.workspaceId,
+        initial: initial,
         onClose: onClose,
       ),
       reduceMotionOverride: widget.controller.reduceMotionOverride,
@@ -122,38 +228,65 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
     final searchBorder = _searchFocused
         ? t.accentBrass
         : (t.reducedEffects ? t.borderControl : t.borderHairline);
-    final isFiltering = _query.trim().isNotEmpty;
+    final isFiltering =
+        _query.trim().isNotEmpty || _filter != ScheduleLedgerFilter.all;
     return BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s12).pad(
       bistreColumn([
-        bistreWrap(
-          [
-            EngravedButton(
-              key: const Key('schedule_add_open_btn'),
-              focusNode: _addBtnFocus,
-              label: l.t(L10nKey.projectWorkspaceAddSchedule),
-              primary: true,
-              compact: true,
-              icon: BistreUiIcon.plus,
-              iconColor: t.onAccentWax,
-              onPressed: () => unawaited(_openCreateModal()),
-            ),
-            if (totalCount > 0)
-              Directionality(
-                textDirection: TextDirection.ltr,
-                child: InkText.caption(
-                  isFiltering ? '$visibleCount / $totalCount' : '$totalCount',
-                  key: const Key('schedule_match_count'),
-                  color: t.inkMuted,
-                  fontWeight: FontWeight.w600,
-                  tabularFigures: true,
-                  singleLine: true,
+        SizedBox(
+          width: double.infinity,
+          child: bistreWrap(
+            [
+              AdaptiveTapTarget(
+                child: EngravedButton(
+                  key: const Key('schedule_add_open_btn'),
+                  focusNode: _addBtnFocus,
+                  label: l.t(L10nKey.projectWorkspaceAddSchedule),
+                  primary: true,
+                  compact: true,
+                  icon: BistreUiIcon.plus,
+                  iconColor: t.onAccentWax,
+                  onPressed: () => unawaited(_openScheduleModal()),
                 ),
               ),
-          ],
-          spacing: BistreSpacing.s12,
-          runSpacing: BistreSpacing.s8,
-          alignment: WrapAlignment.spaceBetween,
-          center: true,
+              if (totalCount > 0)
+                bistreRow([
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 168),
+                    child: BistreDropdown<String>(
+                      key: const Key('schedule_filter_dropdown'),
+                      options: _filterOptions(l),
+                      selected: _filter,
+                      onSelected: (v) => setState(() => _filter = v),
+                      semanticsLabel: l.t(L10nKey.automationsPresetLabel),
+                      searchable: true,
+                      searchPlaceholder: l.t(
+                        L10nKey.automationsPresetSearchPlaceholder,
+                      ),
+                      minMenuWidth: 196,
+                      reduceMotionOverride:
+                          widget.controller.reduceMotionOverride,
+                    ),
+                  ),
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: InkText.caption(
+                      isFiltering
+                          ? '$visibleCount / $totalCount'
+                          : '$totalCount',
+                      key: const Key('schedule_match_count'),
+                      color: t.inkMuted,
+                      fontWeight: FontWeight.w600,
+                      tabularFigures: true,
+                      singleLine: true,
+                    ),
+                  ),
+                ], spacing: BistreSpacing.s8),
+            ],
+            spacing: BistreSpacing.s12,
+            runSpacing: BistreSpacing.s8,
+            alignment: WrapAlignment.spaceBetween,
+            center: true,
+          ),
         ),
         if (showSearch)
           EaseDecoration(
@@ -204,6 +337,7 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
     controller: widget.controller,
     job: job,
     rowPadding: widget.rowPadding,
+    onEdit: () => unawaited(_openScheduleModal(initial: job)),
   );
 
   @override
@@ -213,7 +347,13 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
     final showSearch =
         widget.jobs.length >= _kSearchThreshold || _query.isNotEmpty;
     final trimmed = _query.trim();
-    final visible = trimmed.isEmpty ? widget.jobs : _index.search(trimmed);
+    final searched = trimmed.isEmpty ? widget.jobs : _index.search(trimmed);
+    final visible = _filter == ScheduleLedgerFilter.all
+        ? searched
+        : [
+            for (final j in searched)
+              if (_matchesFilter(j)) j,
+          ];
 
     return bistreColumn([
       _buildHeader(
@@ -236,14 +376,13 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
           ),
         )
       else if (visible.isEmpty)
-        BistreSpacing.xy(BistreSpacing.s16, 20).pad(
-          Center(
-            child: InkText.caption(
-              l.t(L10nKey.commonNoMatches),
-              key: const Key('schedules_search_empty'),
-              color: t.inkMuted,
-            ),
-          ),
+        FolioEmptyState.compact(
+          key: const Key('schedules_search_empty'),
+          icon: BistreUiIcon.search,
+          title: l.t(L10nKey.commonNoMatches),
+          actionLabel: l.t(L10nKey.settingsClearSearch),
+          onAction: _clearSearch,
+          padding: BistreSpacing.xy(BistreSpacing.s16, 20),
         )
       else if (visible.length > _kVirtualizeThreshold)
         SizedBox(

@@ -53,6 +53,92 @@ FULL_RANGE_SCALE_VF = "scale=in_range=full:out_color_matrix=bt709:out_range=full
 FRAME_PATTERN = re.compile(r"^frame_(\d{4})\.png$")
 FPS_MODE_PATTERN = re.compile(r"(?:^|\s)-fps_mode(?:[:\s\[]|$)")
 
+EM_DASH = chr(0x2014)
+ESCAPED_EM_DASH_TOKENS = ("\\" + "u2014", "\\" + "u{2014}")
+MAX_CAPTION_CHARS = 54
+EXPECTED_CAPTION_BAR_HEIGHT_DP = 36.0
+MIN_CAPTION_DWELL_FRAMES = 30
+
+BANNED_CAPTION_BUZZWORDS: tuple[str, ...] = (
+    "me-too",
+    "me too",
+    "parity",
+    "breakthrough",
+    "editorial",
+    "polish",
+    "craftsmanship",
+    "elevate",
+    "delight",
+    "seamless",
+    "magic",
+    "bespoke",
+    "soulful",
+    "world-class",
+    "cutting-edge",
+    "next-gen",
+    "game-changer",
+    "masterpiece",
+    "thin glass",
+)
+
+OUTDATED_CAPTION_TERMS: tuple[str, ...] = (
+    "warm sepia",
+    "warm dark",
+    "runs, tools",
+)
+
+ACTIVE_CAPTION_VERBS = frozenset(
+    {
+        "adjust",
+        "browse",
+        "compare",
+        "configure",
+        "create",
+        "edit",
+        "export",
+        "filter",
+        "find",
+        "follow",
+        "inspect",
+        "jump",
+        "navigate",
+        "open",
+        "pick",
+        "read",
+        "review",
+        "run",
+        "search",
+        "select",
+        "send",
+        "speak",
+        "start",
+        "switch",
+        "talk",
+        "toggle",
+        "track",
+        "type",
+        "view",
+        "write",
+    }
+)
+
+_CAPTION_LIST_RE = re.compile(
+    r"const\s+List<DemoCaptionCue>\s+(kDesktopDemoCaptions|kMobileDemoCaptions)\s*="
+    r"\s*<DemoCaptionCue>\[(.*?)\];",
+    re.DOTALL,
+)
+_CAPTION_CUE_RE = re.compile(
+    r"DemoCaptionCue\(\s*'([^']+)'\s*,\s*'([^']*)'\s*,?\s*\)",
+    re.DOTALL,
+)
+_SHOW_CUE_RE = re.compile(
+    r"_showCaptionCue\(\s*rec\s*,\s*cap\s*,\s*(kDesktopDemoCaptions|kMobileDemoCaptions)\s*,\s*'([^']+)'\s*,?\s*\)",
+    re.DOTALL,
+)
+_CAPTION_BAR_HEIGHT_RE = re.compile(
+    r"const\s+double\s+kDemoCaptionBarHeight\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*;"
+)
+
 ALLOWED_PIX_FMTS = frozenset({"yuv420p", "yuvj420p"})
 
 REQUIRED_STREAM_FIELDS: dict[str, Any] = {
@@ -293,6 +379,172 @@ def compute_image_mean_abs_diff(
     return sum(abs(a - b) for a, b in zip(raw_a, raw_b)) / len(raw_a)
 
 
+def _dedupe_consecutive(items: Sequence[str]) -> list[str]:
+    out: list[str] = []
+    for item in items:
+        if not out or out[-1] != item:
+            out.append(item)
+    return out
+
+
+def extract_demo_captions(
+    dart_source: str,
+) -> tuple[dict[str, list[tuple[str, str]]], dict[str, list[str]]]:
+    """Parse desktop/mobile DemoCaptionCue lists and invoked _showCaptionCue order from demo_capture.dart."""
+    declared: dict[str, list[tuple[str, str]]] = {}
+    for list_name, body in _CAPTION_LIST_RE.findall(dart_source):
+        cues = [(m.group(1), m.group(2)) for m in _CAPTION_CUE_RE.finditer(body)]
+        declared[list_name] = cues
+
+    invoked: dict[str, list[str]] = {
+        "kDesktopDemoCaptions": [],
+        "kMobileDemoCaptions": [],
+    }
+    for list_name, scene_id in _SHOW_CUE_RE.findall(dart_source):
+        invoked[list_name].append(scene_id)
+    return declared, invoked
+
+
+def validate_caption_text(
+    text: str, *, label: str = "caption"
+) -> list[str]:
+    """Validate a single demo subtitle against technical writing, em-dash, and buzzword rules."""
+    violations: list[str] = []
+    stripped = text.strip()
+    if not stripped:
+        return [f"{label}: caption text is empty"]
+    if stripped != text or "\n" in text or "\r" in text:
+        violations.append(f"{label}: caption must be single-line without outer whitespace")
+    if len(stripped) > MAX_CAPTION_CHARS:
+        violations.append(
+            f"{label}: length {len(stripped)} exceeds {MAX_CAPTION_CHARS}-char 36 dp bar budget ({stripped!r})"
+        )
+    if EM_DASH in stripped or any(tok in stripped for tok in ESCAPED_EM_DASH_TOKENS):
+        violations.append(f"{label}: forbidden U+2014 em dash in {stripped!r}")
+
+    lower = stripped.lower()
+    for term in BANNED_CAPTION_BUZZWORDS:
+        if re.search(rf"(?<!\w){re.escape(term)}(?!\w)", lower):
+            violations.append(f"{label}: banned buzzword {term!r} in {stripped!r}")
+    for outdated in OUTDATED_CAPTION_TERMS:
+        if outdated in lower:
+            violations.append(f"{label}: outdated UI term {outdated!r} in {stripped!r}")
+
+    first_word = re.match(r"([A-Za-z]+)", stripped)
+    if first_word is None or first_word.group(1).lower() not in ACTIVE_CAPTION_VERBS:
+        violations.append(
+            f"{label}: must start with a direct active verb (got {stripped!r})"
+        )
+    return violations
+
+
+def validate_demo_captions(
+    dart_source: str, overlay_source: str | None = None
+) -> list[str]:
+    """Validate all desktop and mobile demo subtitles, scene ordering, and 36 dp caption bar config."""
+    violations: list[str] = []
+    declared, invoked = extract_demo_captions(dart_source)
+
+    for list_name in ("kDesktopDemoCaptions", "kMobileDemoCaptions"):
+        cues = declared.get(list_name)
+        if not cues:
+            violations.append(f"{list_name}: missing or empty DemoCaptionCue list")
+            continue
+
+        seen_ids: set[str] = set()
+        declared_ids: list[str] = []
+        for scene_id, text in cues:
+            if scene_id in seen_ids:
+                violations.append(f"{list_name}: duplicate scene_id {scene_id!r}")
+            seen_ids.add(scene_id)
+            declared_ids.append(scene_id)
+            violations.extend(
+                validate_caption_text(text, label=f"{list_name}[{scene_id}]")
+            )
+
+        actual_order = _dedupe_consecutive(invoked.get(list_name, []))
+        if actual_order != declared_ids:
+            violations.append(
+                f"{list_name}: invoked scene order {actual_order!r} does not match "
+                f"declared cues {declared_ids!r}"
+            )
+
+    if overlay_source is not None:
+        match = _CAPTION_BAR_HEIGHT_RE.search(overlay_source)
+        if match is None:
+            violations.append(
+                "demo_caption_overlay.dart: missing kDemoCaptionBarHeight constant"
+            )
+        else:
+            height = float(match.group(1))
+            if height != EXPECTED_CAPTION_BAR_HEIGHT_DP:
+                violations.append(
+                    f"demo_caption_overlay.dart: kDemoCaptionBarHeight={height} "
+                    f"(expected {EXPECTED_CAPTION_BAR_HEIGHT_DP})"
+                )
+    return violations
+
+
+def validate_caption_manifest(
+    manifest_path: Path, *, expected_frame_count: int | None = None
+) -> list[str]:
+    """Validate a captured captions.json timeline manifest for monotonic non-overlapping spans."""
+    violations: list[str] = []
+    try:
+        payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [f"{manifest_path}: failed to read manifest ({exc})"]
+
+    total_frames = payload.get("total_frames")
+    if not isinstance(total_frames, int) or total_frames <= 0:
+        violations.append(f"{manifest_path}: invalid total_frames={total_frames!r}")
+    elif expected_frame_count is not None and total_frames != expected_frame_count:
+        violations.append(
+            f"{manifest_path}: total_frames={total_frames} != frame_count={expected_frame_count}"
+        )
+
+    spans = payload.get("captions")
+    if not isinstance(spans, list) or not spans:
+        violations.append(f"{manifest_path}: captions list is missing or empty")
+        return violations
+
+    prev_end = 0
+    for idx, span in enumerate(spans):
+        if not isinstance(span, dict):
+            violations.append(f"{manifest_path}[{idx}]: entry must be an object")
+            continue
+        scene_id = str(span.get("scene_id", f"idx_{idx}"))
+        text = str(span.get("text", ""))
+        start_f = span.get("start_frame")
+        end_f = span.get("end_frame")
+        violations.extend(
+            validate_caption_text(text, label=f"{manifest_path.name}[{scene_id}]")
+        )
+        if not isinstance(start_f, int) or not isinstance(end_f, int):
+            violations.append(
+                f"{manifest_path.name}[{scene_id}]: start_frame/end_frame must be integers"
+            )
+            continue
+        if start_f <= 0:
+            violations.append(
+                f"{manifest_path.name}[{scene_id}]: start_frame={start_f} must be > 0 so frame 0 stays clean"
+            )
+        if start_f < prev_end:
+            violations.append(
+                f"{manifest_path.name}[{scene_id}]: overlapping span start_frame={start_f} < prev_end={prev_end}"
+            )
+        if end_f - start_f < MIN_CAPTION_DWELL_FRAMES:
+            violations.append(
+                f"{manifest_path.name}[{scene_id}]: dwell {end_f - start_f} frames < {MIN_CAPTION_DWELL_FRAMES}"
+            )
+        if isinstance(total_frames, int) and end_f >= total_frames:
+            violations.append(
+                f"{manifest_path.name}[{scene_id}]: end_frame={end_f} must be < total_frames={total_frames} for clean loop wrap"
+            )
+        prev_end = end_f
+    return violations
+
+
 def audit_source_frames(
     frames_dir: Path,
     *,
@@ -337,6 +589,17 @@ def audit_source_frames(
         if loop_diff >= max_loop_diff:
             raise DemoMp4Error(
                 f"FAIL-CLOSED: source loop_wrap_diff_mean={loop_diff:.4f} >= {max_loop_diff}"
+            )
+
+    manifest_path = frames_dir / "captions.json"
+    if manifest_path.is_file():
+        manifest_violations = validate_caption_manifest(
+            manifest_path, expected_frame_count=frame_count
+        )
+        if manifest_violations:
+            raise DemoMp4Error(
+                "FAIL-CLOSED: demo caption manifest audit failed:\n  - "
+                + "\n  - ".join(manifest_violations)
             )
 
     return {

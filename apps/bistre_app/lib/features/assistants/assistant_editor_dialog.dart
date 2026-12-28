@@ -400,43 +400,54 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
     final canDelete = _isEdit && widget.controller.assistants.length > 1;
     final secondaryActions = <Widget>[
       if (_isEdit)
-        EngravedButton(
-          key: const Key('assistant_editor_duplicate_btn'),
-          label: l10n.t(L10nKey.settingsAssistantsDuplicate),
-          compact: true,
-          icon: BistreUiIcon.copy,
-          onPressed: _saving ? null : () => unawaited(_duplicate(l10n)),
+        AdaptiveTapTarget(
+          child: EngravedButton(
+            key: const Key('assistant_editor_duplicate_btn'),
+            label: l10n.t(L10nKey.settingsAssistantsDuplicate),
+            compact: true,
+            icon: BistreUiIcon.copy,
+            onPressed: _saving ? null : () => unawaited(_duplicate(l10n)),
+          ),
         ),
       if (canDelete)
-        EngravedButton(
-          key: const Key('assistant_editor_delete_btn'),
-          label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
-          compact: true,
-          destructive: true,
-          icon: BistreUiIcon.trash,
-          onPressed: _saving ? null : () => unawaited(_confirmDelete(l10n)),
+        AdaptiveTapTarget(
+          child: EngravedButton(
+            key: const Key('assistant_editor_delete_btn'),
+            label: l10n.t(L10nKey.settingsAssistantsDeleteAction),
+            compact: true,
+            destructive: true,
+            icon: BistreUiIcon.trash,
+            onPressed: _saving ? null : () => unawaited(_confirmDelete(l10n)),
+          ),
         ),
     ];
     final primaryActions = bistreWrap(
       [
-        EngravedButton(
-          key: const Key('assistant_editor_cancel_btn'),
-          label: l10n.t(L10nKey.threadCancel),
-          onPressed: _saving ? null : widget.onClose,
-        ),
-        EngravedButton(
-          key: const Key('assistant_editor_save_btn'),
-          label: l10n.t(
-            _isEdit
-                ? L10nKey.settingsAssistantsSaveAction
-                : L10nKey.settingsAssistantsCreateAction,
+        AdaptiveTapTarget(
+          child: EngravedButton(
+            key: const Key('assistant_editor_cancel_btn'),
+            label: l10n.t(L10nKey.threadCancel),
+            compact: true,
+            onPressed: _saving ? null : widget.onClose,
           ),
-          primary: true,
-          onPressed: _saving ? null : () => unawaited(_submit()),
+        ),
+        AdaptiveTapTarget(
+          child: EngravedButton(
+            key: const Key('assistant_editor_save_btn'),
+            label: l10n.t(
+              _isEdit
+                  ? L10nKey.settingsAssistantsSaveAction
+                  : L10nKey.settingsAssistantsCreateAction,
+            ),
+            primary: true,
+            compact: true,
+            onPressed: _saving ? null : () => unawaited(_submit()),
+          ),
         ),
       ],
       spacing: BistreSpacing.s8,
       runSpacing: BistreSpacing.s8,
+      center: true,
     );
 
     return bistreWrap(
@@ -489,6 +500,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
         closeLabel: l10n.t(L10nKey.shellClose),
         onClose: _saving ? null : widget.onClose,
         showDivider: true,
+        recessedHeader: true,
         maxWidth: viewport.width >= 600
             ? (viewport.width - 64).clamp(520.0, 980.0)
             : (viewport.width - 24).clamp(240.0, 520.0),
