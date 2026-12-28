@@ -337,3 +337,60 @@ fn resolve_confined_dir_canonicalizes_child_and_rejects_symlink_escape() -> Test
     );
     Ok(())
 }
+
+#[cfg(feature = "cap-fs")]
+#[test]
+fn rename_noreplace_in_dir_confines_moves_and_blocks_symlinks() -> TestResult {
+    use bistre_crypto::fs_confinement::rename_noreplace_in_dir;
+    use cap_std::ambient_authority;
+    use cap_std::fs::Dir;
+    use std::io::ErrorKind;
+    use std::path::Path;
+
+    let ws = tempdir()?;
+    let outside = tempdir()?;
+    atomic_write_bytes(&ws.path().join("src.txt"), b"payload")?;
+    atomic_write_bytes(&ws.path().join("existing.txt"), b"keep")?;
+
+    let dir = Dir::open_ambient_dir(ws.path(), ambient_authority())?;
+    let clash = rename_noreplace_in_dir(&dir, Path::new("src.txt"), Path::new("existing.txt"));
+    assert_eq!(
+        clash.err().map(|e| e.kind()),
+        Some(ErrorKind::AlreadyExists)
+    );
+    assert_eq!(
+        std::fs::read_to_string(ws.path().join("existing.txt"))?,
+        "keep"
+    );
+
+    let escape_link = ws.path().join("escape_dir");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(outside.path(), &escape_link)?;
+    #[cfg(windows)]
+    if let Err(err) = std::os::windows::fs::symlink_dir(outside.path(), &escape_link) {
+        if err.raw_os_error() == Some(1314) {
+            return Ok(());
+        }
+        return Err(err.into());
+    }
+
+    let escape_err = rename_noreplace_in_dir(
+        &dir,
+        Path::new("src.txt"),
+        Path::new("escape_dir/moved.txt"),
+    );
+    assert_eq!(
+        escape_err.err().map(|e| e.kind()),
+        Some(ErrorKind::PermissionDenied)
+    );
+    assert!(std::fs::symlink_metadata(outside.path().join("moved.txt")).is_err());
+    assert!(std::fs::symlink_metadata(ws.path().join("src.txt")).is_ok());
+
+    rename_noreplace_in_dir(&dir, Path::new("src.txt"), Path::new("moved.txt"))?;
+    assert!(std::fs::symlink_metadata(ws.path().join("src.txt")).is_err());
+    assert_eq!(
+        std::fs::read_to_string(ws.path().join("moved.txt"))?,
+        "payload"
+    );
+    Ok(())
+}

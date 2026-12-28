@@ -400,3 +400,43 @@ fn fs_tools_reject_malformed_typed_arguments_fail_closed() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn fs_move_blocks_symlinked_ancestor_escape() -> TestResult {
+    let (tmp, storage, ws, thread) = setup()?;
+    let ledger = ReadLedger::default();
+    let outer = tmp.path().join("outer");
+    std::fs::create_dir_all(&outer)?;
+    bistre_protocol::atomic_write_bytes(&outer.join("canary.txt"), b"untouched")?;
+
+    let linked_dir = ws.join("escape_dir");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outer, &linked_dir)?;
+    #[cfg(windows)]
+    if let Err(err) = std::os::windows::fs::symlink_dir(&outer, &linked_dir) {
+        if err.raw_os_error() == Some(1314) {
+            return Ok(());
+        }
+        return Err(err.into());
+    }
+
+    let err = call(
+        &storage,
+        &ledger,
+        &ws,
+        &thread,
+        "fs_move",
+        &json!({ "from": "src/a.txt", "to": "escape_dir/pwned.txt" }),
+    );
+    assert_eq!(
+        err.err().map(|e| e.key),
+        Some(DiagnosticKey::ToolTierBlocked)
+    );
+    assert!(std::fs::symlink_metadata(outer.join("pwned.txt")).is_err());
+    assert_eq!(
+        std::fs::read_to_string(outer.join("canary.txt"))?,
+        "untouched"
+    );
+    assert!(std::fs::symlink_metadata(ws.join("src/a.txt")).is_ok());
+    Ok(())
+}
