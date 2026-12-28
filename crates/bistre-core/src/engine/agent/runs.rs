@@ -220,8 +220,11 @@ impl InProcessEngine {
         let prepared =
             crate::off_worker::blocking(move || prepare_auto_resume_blocking(&deps, &rid, &tid))
                 .await;
-        let result = prepared.and_then(|(turn, durable_run, parent_node_id, hydration)| {
-            self.spawn_hydrated_run_worker(turn, durable_run, parent_node_id, hydration)
+        let result = prepared.and_then(|maybe| match maybe {
+            Some((turn, durable_run, parent_node_id, hydration)) => {
+                self.spawn_auto_resumed_run_worker(turn, durable_run, parent_node_id, hydration)
+            }
+            None => Ok(None),
         });
         if let Err(err) = result {
             fail_auto_resume_async(
@@ -245,11 +248,13 @@ impl InProcessEngine {
             return;
         }
         let deps = self.execution_target_deps();
-        let result = prepare_auto_resume_blocking(&deps, run_id, thread_id).and_then(
-            |(turn, durable_run, parent_node_id, hydration)| {
-                self.spawn_hydrated_run_worker(turn, durable_run, parent_node_id, hydration)
-            },
-        );
+        let result =
+            prepare_auto_resume_blocking(&deps, run_id, thread_id).and_then(|maybe| match maybe {
+                Some((turn, durable_run, parent_node_id, hydration)) => {
+                    self.spawn_auto_resumed_run_worker(turn, durable_run, parent_node_id, hydration)
+                }
+                None => Ok(None),
+            });
         if let Err(err) = result {
             fail_auto_resume_with(&self.storage, &self.events_tx, run_id, thread_id, &err);
         }
@@ -296,21 +301,38 @@ impl InProcessEngine {
         Ok(())
     }
 
-    fn spawn_hydrated_run_worker(
+    fn spawn_auto_resumed_run_worker(
         &self,
         turn: crate::engine::engine_queries::PreparedTurn,
         durable_run: AgentRunRecord,
         parent_user_node_id: String,
         hydration: crate::run_machine::interpreter::RunMachineHydration,
-    ) -> BistreResult<String> {
+    ) -> BistreResult<Option<String>> {
         let permit = self.try_acquire_maintenance_read("run_store_swap_in_progress")?;
-        self.spawn_hydrated_run_worker_with_permit(
-            turn,
+        let pending_id = Uuid::now_v7().to_string();
+        let max_steps = durable_run.max_steps;
+        let Some(guard) = self.try_acquire_active_run_guard_if_vacant(
+            (&turn.thread.id, &turn.thread.title),
             durable_run,
-            parent_user_node_id,
-            hydration,
+            pending_id.clone(),
             permit,
-        )
+        )?
+        else {
+            return Ok(None);
+        };
+        let input = Box::new(RunWorkerInput {
+            provider: turn.provider,
+            api_key: turn.api_key,
+            model: turn.model,
+            system_prompt: turn.system_prompt,
+            gen_params: turn.gen_params,
+            stateless_default: turn.stateless_default,
+            parent_user_node_id,
+            max_steps,
+            hydration,
+        });
+        self.spawn_tracked_run_task(run_worker_task(guard, input));
+        Ok(Some(pending_id))
     }
 
     fn spawn_hydrated_run_worker_with_permit(

@@ -574,7 +574,6 @@ async fn teardown_sqlite_write_barrier_blocks_overlapping_workers()
         .ok_or("missing done_rx")?;
 
     let barrier = SqliteWriteBarrier::spawn(std::sync::Arc::clone(&engine.storage))?;
-    drop(guard);
 
     let engine_for_stop = std::sync::Arc::clone(&engine);
     let tid_for_stop = thread_id.clone();
@@ -583,11 +582,11 @@ async fn teardown_sqlite_write_barrier_blocks_overlapping_workers()
         assert!(stop_res.is_ok(), "stop_previous_run failed: {stop_res:?}");
     });
     tokio::task::yield_now().await;
+    drop(guard);
+    tokio::task::yield_now().await;
 
-    assert!(engine.run_registry.is_active(&thread_id));
     assert!(!*done_rx.borrow());
     assert!(!stop_task.is_finished());
-    engine.resume_auto_resumed_run(&run_id, &thread_id);
     assert_eq!(
         engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
         1
@@ -605,14 +604,14 @@ async fn teardown_sqlite_write_barrier_blocks_overlapping_workers()
         &mut events_rx,
         &thread_id,
         "node-barrier",
-        false,
-        true
+        true,
+        false
     ));
     let stored = engine
         .storage
         .get_agent_run(&run_id)?
         .ok_or("missing agent_run row")?;
-    assert_eq!(stored.status, bistre_protocol::RunStatus::Failed);
+    assert_eq!(stored.status, bistre_protocol::RunStatus::Cancelled);
     Ok(())
 }
 
@@ -1425,5 +1424,263 @@ async fn memory_rpc_boundaries_reject_invalid_scope_strings()
         listed.first().map(|m| m.id.as_str()),
         Some(saved.id.as_str())
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancel_active_run_racing_with_teardown_never_leaves_waiting_approval_parked()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+
+    for idx in 0..16 {
+        let (thread_id, run_id, guard) =
+            setup_guard_test_run(&engine, &format!("cancel-race-{idx}"), "node-race")?;
+        let mut done_rx = engine
+            .run_registry
+            .done_receiver(&thread_id)
+            .ok_or("missing done_rx")?;
+        engine.storage.update_agent_run(
+            run_id.clone(),
+            crate::AgentRunUpdate {
+                status: Some(bistre_protocol::RunStatus::WaitingApproval),
+                ..crate::AgentRunUpdate::default()
+            },
+        )?;
+
+        let eng_cancel = std::sync::Arc::clone(&engine);
+        let tid_cancel = thread_id.clone();
+        let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+        let cancel_fut = crate::task_spawn::spawn_erased(async move {
+            let res = eng_cancel.cancel_active_run_inner(&tid_cancel).await;
+            drop(cancel_tx.send(res));
+        });
+        (*guard)
+            .finish(crate::engine_runs::RunExitOutcome::new(
+                "node-race".to_owned(),
+                false,
+                false,
+            ))
+            .await;
+        done_rx.wait_for(|d| *d).await?;
+        cancel_fut.await?;
+        let cancelled = cancel_rx.await??;
+        assert!(cancelled, "cancel_active_run_inner must return Ok(true)");
+        let stored = engine
+            .storage
+            .get_agent_run(&run_id)?
+            .ok_or("missing agent_run row")?;
+        assert_eq!(stored.status, bistre_protocol::RunStatus::Cancelled);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancel_parked_runs_cancels_waiting_approval_and_fails_pending_intents()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let thread = engine.storage.create_thread(
+        None,
+        "parked-approval",
+        bistre_protocol::ThreadMode::Act,
+        None,
+        None,
+    )?;
+    let run = engine
+        .storage
+        .create_agent_run(crate::CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: None,
+            mode: bistre_protocol::ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+            worktree_path: None,
+        })?;
+    engine.storage.update_agent_run(
+        run.id.clone(),
+        crate::AgentRunUpdate {
+            status: Some(bistre_protocol::RunStatus::WaitingApproval),
+            ..crate::AgentRunUpdate::default()
+        },
+    )?;
+    engine
+        .storage
+        .upsert_tool_execution_intent(bistre_storage::ToolExecutionIntent {
+            run_id: run.id.clone(),
+            tool_call_id: "call-approval-1".to_owned(),
+            idempotency_key: "idem-approval-1".to_owned(),
+            replay_safe: false,
+            state: bistre_storage::ToolIntentState::Pending,
+            updated_at_ms: 1,
+        })?;
+
+    assert!(engine.cancel_active_run_inner(&thread.id).await?);
+    let stored = engine
+        .storage
+        .get_agent_run(&run.id)?
+        .ok_or("missing parked run")?;
+    assert_eq!(stored.status, bistre_protocol::RunStatus::Cancelled);
+    let intents = engine.storage.list_tool_execution_intents(&run.id)?;
+    assert_eq!(intents.len(), 1);
+    assert_eq!(
+        intents.first().map(|i| i.state),
+        Some(bistre_storage::ToolIntentState::Failed)
+    );
+    Ok(())
+}
+
+async fn setup_resume_race_thread(
+    engine: &InProcessEngine,
+    title: &str,
+) -> Result<(ThreadSummary, String), Box<dyn std::error::Error>> {
+    let provider = engine
+        .create_provider(
+            "Mock".to_owned(),
+            bistre_protocol::ProviderDialect::OpenAi,
+            "http://127.0.0.1:1/v1".to_owned(),
+            "test-chat-model".to_owned(),
+            "openai".to_owned(),
+            String::new(),
+            Some("sk-test".to_owned()),
+        )
+        .await?;
+    let thread = engine.storage.create_thread(
+        None,
+        title,
+        bistre_protocol::ThreadMode::Act,
+        Some(&provider.id),
+        Some("test-chat-model"),
+    )?;
+    let user_node = engine.storage.append_node(
+        thread.id.clone(),
+        None,
+        bistre_protocol::NodeRole::User,
+        "hello".to_owned(),
+        None,
+    )?;
+    Ok((thread, user_node.id))
+}
+
+#[tokio::test]
+async fn delayed_auto_resume_does_not_revive_cancelled_run()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let (thread, user_node_id) = setup_resume_race_thread(&engine, "resume-cancelled").await?;
+    let cancelled_run = engine
+        .storage
+        .create_agent_run(crate::CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: Some(user_node_id),
+            mode: bistre_protocol::ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+            worktree_path: None,
+        })?;
+    engine.storage.update_agent_run(
+        cancelled_run.id.clone(),
+        crate::AgentRunUpdate {
+            status: Some(bistre_protocol::RunStatus::Cancelled),
+            ..crate::AgentRunUpdate::default()
+        },
+    )?;
+    engine
+        .resume_auto_resumed_run_async(&cancelled_run.id, &thread.id)
+        .await;
+    assert!(engine.run_registry.is_empty());
+    assert_eq!(
+        engine
+            .storage
+            .get_agent_run(&cancelled_run.id)?
+            .map(|r| r.status),
+        Some(bistre_protocol::RunStatus::Cancelled)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn delayed_auto_resume_does_not_displace_live_user_turn()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+    let (thread, user_node_id) = setup_resume_race_thread(&engine, "resume-live-turn").await?;
+    let stale_run = engine
+        .storage
+        .create_agent_run(crate::CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: Some(user_node_id.clone()),
+            mode: bistre_protocol::ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+            worktree_path: None,
+        })?;
+    engine.storage.update_agent_run(
+        stale_run.id.clone(),
+        crate::AgentRunUpdate {
+            status: Some(bistre_protocol::RunStatus::SleepPaused),
+            ..crate::AgentRunUpdate::default()
+        },
+    )?;
+    let live_run = engine
+        .storage
+        .create_agent_run(crate::CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: Some(user_node_id),
+            mode: bistre_protocol::ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: bistre_protocol::UnattendedPolicy::PauseAndNotify,
+            worktree_path: None,
+        })?;
+    let live_permit = engine.try_acquire_maintenance_read("live_turn")?;
+    let live_guard = engine.acquire_active_run_guard(
+        (&thread.id, &thread.title),
+        live_run,
+        "live-node".to_owned(),
+        live_permit,
+    )?;
+    let live_stop = engine
+        .run_registry
+        .stop_signal(&thread.id)
+        .ok_or("missing live stop signal")?;
+
+    let wake = std::sync::Arc::new(tokio::sync::Notify::new());
+    assert!(
+        engine
+            .run_registry
+            .try_register_if_vacant(&thread.id, stale_run.id.clone(), wake)
+            .is_none()
+    );
+    engine
+        .resume_auto_resumed_run_async(&stale_run.id, &thread.id)
+        .await;
+    assert!(!live_stop.is_stopped());
+    assert_eq!(
+        engine.active_runs.load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
+    assert_eq!(
+        engine
+            .storage
+            .get_agent_run(&stale_run.id)?
+            .map(|r| r.status),
+        Some(bistre_protocol::RunStatus::SleepPaused)
+    );
+
+    (*live_guard)
+        .finish(crate::engine_runs::RunExitOutcome::new(
+            "live-node".to_owned(),
+            false,
+            false,
+        ))
+        .await;
     Ok(())
 }
