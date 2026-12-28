@@ -7551,6 +7551,13 @@
         }
       }
     },
+    "settings.assistants.discard_message": {
+      "message": "تجاهل التعديلات غير المحفوظة لهذا المساعد؟",
+      "context": "Confirmation prompt shown before closing the assistant editor with unsaved changes",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "settings.assistants.duplicate": {
       "message": "تكرار",
       "context": "Assistant editor button: make a copy of this assistant",

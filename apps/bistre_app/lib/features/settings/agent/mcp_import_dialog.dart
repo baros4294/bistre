@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/overlays/bistre_modal_dialog.dart';
+import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -36,6 +37,12 @@ class _McpImportDialogState extends State<_McpImportDialog> {
   final FocusNode _jsonFocus = FocusNode();
   bool _busy = false;
   L10nKey? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    restoreFocusNextFrame(_jsonFocus);
+  }
 
   @override
   void dispose() {
@@ -98,7 +105,7 @@ class _McpImportDialogState extends State<_McpImportDialog> {
       title: l10n.t(L10nKey.settingsAgentImportMcpJson),
       icon: BistreUiIcon.mcpPlug,
       closeLabel: l10n.t(L10nKey.threadCancel),
-      onClose: widget.onClose,
+      onClose: _busy ? null : widget.onClose,
       recessedHeader: true,
       maxWidth: 520,
       maxHeight: MediaQuery.sizeOf(context).height * 0.82,

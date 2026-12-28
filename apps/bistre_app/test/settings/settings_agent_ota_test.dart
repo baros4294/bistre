@@ -533,7 +533,9 @@ void main() {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true)
         ..on<EngineCronJob>('upsertCronJob', (call) {
           final job = call.arg(0) as EngineCronJob;
-          if (job.scheduleExpr == 'bad expr') throw StateError('invalid');
+          if (job.scheduleExpr == 'bad expr') {
+            throw StateError('diag.validation.invalid_input');
+          }
           return job;
         });
       await withShell(t, gw: gw, (s) async {
