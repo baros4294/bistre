@@ -35,6 +35,22 @@ class OwnDirection extends StatelessWidget {
   }
 }
 
+/// A multi-line block or composite surface laid out in its own direction
+/// ([contentDirection]) across full available width without shrink-wrapping.
+class DirectionalBlock extends StatelessWidget {
+  const DirectionalBlock({super.key, required this.text, required this.child});
+
+  final String text;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final own = contentDirection(text);
+    if (own == null || own == Directionality.of(context)) return child;
+    return Directionality(textDirection: own, child: child);
+  }
+}
+
 /// Hebrew, Arabic, Syriac, Thaana, NKo, Samaritan, Mandaic, their presentation forms, and the
 /// supplementary RTL blocks.
 bool _isStrongRtl(int r) =>

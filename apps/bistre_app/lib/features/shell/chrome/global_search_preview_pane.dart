@@ -86,24 +86,28 @@ class GlobalSearchPreviewPane extends StatelessWidget {
         textDirection: dir,
       );
     }
-    return Stack(
-      children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(14, 2, 2, 2),
-          child: body,
-        ),
-        PositionedDirectional(
-          start: 0,
-          top: 2,
-          bottom: 2,
-          width: 2.5,
-          child: ColoredBox(
-            color: theme.reducedEffects
-                ? theme.borderControl
-                : theme.accentBrass,
+    return DirectionalBlock(
+      text: snippet,
+      child: Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(14, 2, 2, 2),
+            child: body,
           ),
-        ),
-      ],
+          PositionedDirectional(
+            start: 0,
+            top: 2,
+            bottom: 2,
+            width: 2.5,
+            child: ColoredBox(
+              key: const ValueKey<String>('global_search_preview_rail'),
+              color: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.accentBrass,
+            ),
+          ),
+        ],
+      ),
     );
   }
 

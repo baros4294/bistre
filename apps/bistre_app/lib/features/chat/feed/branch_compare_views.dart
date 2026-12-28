@@ -159,7 +159,7 @@ class _BranchDiffHighlightViewState extends State<BranchDiffHighlightView> {
     final theme = BistreTheme.of(context);
     final metaBar = _buildMetaBar(context, theme);
     if (widget.rows.isEmpty) {
-      final fallback = OwnDirection(
+      final fallback = DirectionalBlock(
         text: widget.fallbackContent,
         child: InkText(widget.fallbackContent, color: theme.inkPrimary),
       );
@@ -299,7 +299,7 @@ class _BranchDiffLineRow extends StatelessWidget {
       config: theme.typography,
       isRtl: contentDirection(row.text) == TextDirection.rtl,
     );
-    return OwnDirection(
+    return DirectionalBlock(
       text: row.text,
       child: Text(
         row.text,

@@ -282,13 +282,13 @@ L10nKey subagentDiagKey(Object error) =>
     L10nKey.tryFromKey(FolioControllerBase.extractDiagKey(error).trim()) ??
     L10nKey.diagInternalError;
 
-String formatSubagentElapsed(EngineAgentRun run, DateTime now) {
+String formatSubagentElapsed(
+  BistreLocalizationController l10n,
+  EngineAgentRun run,
+  DateTime now,
+) {
   final endMs = run.isActive ? now.millisecondsSinceEpoch : run.updatedAtMs;
-  final secs = ((endMs - run.createdAtMs) / 1000).floor();
-  if (secs < 1) return '<1s';
-  if (secs < 60) return '${secs}s';
-  final rem = secs % 60;
-  return rem == 0 ? '${secs ~/ 60}m' : '${secs ~/ 60}m ${rem}s';
+  return l10n.formatDuration(endMs - run.createdAtMs, showSubSecond: true);
 }
 
 /// Formats an epoch millisecond timestamp using [BistreLocalizationController]'s
