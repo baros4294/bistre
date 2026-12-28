@@ -3799,7 +3799,7 @@ fn doc_mandate_parity_flags_missing_mandates_and_passes_complete_docs() -> Resul
         "# Complete Doc\n",
         "Direct architectural replacement mandate: reject timid incremental patches, replace weak layers from scratch, beat ground-truth baselines, and never relax stretch targets.\n",
         "Objective human visual psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\n",
-        "Anti-me-too competitor parity: use competitors and Mobbin strictly to identify user friction; never clone competitor UI; design original local-first workflows.\n",
+        "Original local-first design: analyze user friction directly; never clone competitor UI; design original local-first workflows.\n",
         "Preserve Bistre dark brown soot-and-sepia pigment palette and reserve red strictly for critical or destructive actions.\n",
         "Empirical code architecture: Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
         "Rust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n",
@@ -5324,7 +5324,7 @@ fn doc_mandate_parity_enforces_psychology_and_bistre_pigment_critical_red() -> R
         "Show-don't-tell UI/UX: communicate visually.\n",
         "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
     );
-    let anti_me_too = "Use competitors and Mobbin strictly to identify user friction; never clone competitor UI; design original local-first workflows.\n";
+    let anti_me_too = "Analyze user friction directly; never clone competitor UI; design original local-first workflows.\n";
     let ui_verify = "UI verification: 60 fps MP4 walkthroughs at 16 ms VSYNC steps with PNG screenshots and Linux gallery goldens.\n";
     let tech_writing =
         "Strict technical writing: minimal markdown, zero U+2014 em dashes, and zero buzzwords.\n";
@@ -5733,7 +5733,7 @@ fn doc_mandate_parity_enforces_stretch_targets_ui_verification_and_technical_wri
         "Show-don't-tell UI/UX: communicate visually.\n",
         "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
         "Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\n",
-        "Use competitors and Mobbin strictly to identify user friction; never clone competitor UI; design original local-first workflows.\n",
+        "Analyze user friction directly; never clone competitor UI; design original local-first workflows.\n",
         "Preserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\n",
         "Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
     );

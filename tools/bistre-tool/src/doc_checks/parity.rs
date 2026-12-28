@@ -51,7 +51,7 @@ fn has_direct_replacement_mandate(lower: &str) -> bool {
 }
 
 fn has_original_competitor_research_mandate(lower: &str) -> bool {
-    let has_reference = lower.contains("competitor") || lower.contains("mobbin");
+    let has_reference = lower.contains("competitor");
     let has_friction = lower.contains("friction");
     let forbids_cloning = lower.contains("never clone")
         || lower.contains("never copy")
@@ -235,7 +235,7 @@ pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<
                 rel,
                 1,
                 MANDATE_PARITY_RULE,
-                "Document is missing the original local-first design mandate (use competitors and Mobbin strictly to identify user friction; never clone or copy competitor UI; design original local-first workflows).",
+                "Document is missing the original local-first design mandate (analyze user friction directly; never clone or copy competitor UI; design original local-first workflows).",
                 "Align this document with the original local-first design standard in `SOUL.md`, `AGENTS.md` invariant 3, and `docs/UI_DESIGN.md`.",
             ));
         }
