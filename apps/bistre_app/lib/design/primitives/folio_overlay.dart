@@ -123,13 +123,14 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
     duration: BistreMotion.arriving,
     reverseDuration: BistreMotion.leaving,
   );
-  late final Animation<double> _curved = CurvedAnimation(
+  late final CurvedAnimation _curved = CurvedAnimation(
     parent: _opacity,
     curve: BistreMotion.easeOut,
     reverseCurve: BistreMotion.easeIn,
   );
   bool _closing = false, _started = false;
   int _overlayDepth = 0;
+  VoidCallback? _pendingHideDone;
 
   bool get _reduce => BistreMotion.shouldReduceMotion(
     context,
@@ -143,6 +144,13 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
     _overlayDepth = HoverHint.beginOverlay();
   }
 
+  void _completePendingHide() {
+    final done = _pendingHideDone;
+    _pendingHideDone = null;
+    _endOverlay();
+    if (_closing && done != null) done();
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -150,6 +158,11 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
       if (_opacity.isAnimating) _opacity.stop();
       _opacity.value = _closing ? 0 : 1;
       _started = true;
+      if (_closing && _pendingHideDone != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _completePendingHide();
+        });
+      }
       return;
     }
     if (_started) return;
@@ -159,15 +172,18 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
 
   @override
   void dispose() {
+    _pendingHideDone = null;
     if (identical(widget.controller._fade, this)) {
       widget.controller._fade = null;
     }
     _endOverlay();
+    _curved.dispose();
     _opacity.dispose();
     super.dispose();
   }
 
   void _resetVisible() {
+    _pendingHideDone = null;
     final reopened = _overlayDepth == 0;
     if (reopened) _overlayDepth = HoverHint.beginOverlay();
     if ((_closing || reopened) && mounted) setState(() => _closing = false);
@@ -191,11 +207,9 @@ class _FolioOverlayFadeState extends State<FolioOverlayFade>
       done();
       return;
     }
+    _pendingHideDone = done;
     setState(() => _closing = true);
-    _opacity.reverse().then((_) {
-      _endOverlay();
-      if (_closing) done();
-    }).ignore();
+    _opacity.reverse().then((_) => _completePendingHide()).ignore();
   }
 
   @override

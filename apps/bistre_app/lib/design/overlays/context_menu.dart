@@ -6,7 +6,6 @@ import 'package:flutter/widgets.dart';
 import '../controls/bistre_haptics.dart';
 import '../controls/bistre_interactive.dart';
 import '../controls/press_feedback.dart';
-import '../motion/bistre_motion_widgets.dart';
 import '../motion/scroll_edge_fade.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
@@ -144,6 +143,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     if (menu == null) return region;
     return FolioOverlay(
       controller: menu,
+      scaleChild: false,
       overlayBuilder: _buildMenu,
       child: region,
     );
@@ -180,40 +180,67 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     return KeyEventResult.handled;
   }
 
-  Widget _buildMenuSurface(BistreThemeData theme, double maxH) =>
-      IntrinsicWidth(
-        child: FolioFadeSlide(
-          beginOffset: const Offset(0, -0.02),
-          child: Focus(
-            canRequestFocus: false,
-            skipTraversal: true,
-            onKeyEvent: _handleMenuArrowKey,
-            child: BistreOverlayFocusTrap(
-              focusScopeNode: _menuScope,
-              debugLabel: 'context_menu',
-              onDismiss: _dismiss,
-              restoreFocus: false,
-              child: FolioSurface(
-                tone: FolioTone.elevated,
-                borderRadius: BistreRadius.r12,
-                padding: const EdgeInsetsDirectional.all(6),
-                boxShadow: theme.floatingShadow,
-                child: ScrollEdgeFade(
-                  child: contextMenuEntryList(
-                    _activeEntries,
-                    _chooseEntry,
-                    autofocusFirst: _openedByKeyboard,
-                  ),
-                ),
-              ),
+  Widget _buildMenuSurface(
+    BuildContext context,
+    BistreThemeData theme,
+    double maxH,
+  ) {
+    final dir = Directionality.of(context);
+    final reduced = BistreMotion.shouldReduceMotion(context);
+    final parentAnim = FolioOverlayFade.maybeAnimationOf(context);
+    final Widget surface = Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _handleMenuArrowKey,
+      child: BistreOverlayFocusTrap(
+        focusScopeNode: _menuScope,
+        debugLabel: 'context_menu',
+        onDismiss: _dismiss,
+        restoreFocus: false,
+        child: FolioSurface(
+          tone: FolioTone.elevated,
+          borderRadius: BistreRadius.r12,
+          padding: const EdgeInsetsDirectional.all(6),
+          boxShadow: theme.floatingShadow,
+          child: ScrollEdgeFade(
+            child: contextMenuEntryList(
+              _activeEntries,
+              _chooseEntry,
+              autofocusFirst: _openedByKeyboard,
             ),
           ),
         ),
-      ).constrain(
-        minWidth: _menuMinWidth,
-        maxWidth: _menuMaxWidth,
-        maxHeight: maxH,
-      );
+      ),
+    );
+    final Widget animated = reduced || parentAnim == null
+        ? surface
+        : RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: parentAnim,
+              child: surface,
+              builder: (_, child) {
+                final t = parentAnim.value;
+                final s = 0.96 + 0.04 * t;
+                final dy = -0.02 * (1.0 - t);
+                return FractionalTranslation(
+                  translation: Offset(0, dy),
+                  child: Transform(
+                    alignment: AlignmentDirectional.topStart.resolve(dir),
+                    transform: s == 1.0
+                        ? Matrix4.identity()
+                        : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
+                    child: child,
+                  ),
+                );
+              },
+            ),
+          );
+    return IntrinsicWidth(child: animated).constrain(
+      minWidth: _menuMinWidth,
+      maxWidth: _menuMaxWidth,
+      maxHeight: maxH,
+    );
+  }
 
   Widget _buildMenu(BuildContext context) {
     final maxH = math.max(
@@ -238,7 +265,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
           // measured, so rows can grow with the text and it still stays inside the window.
           CustomSingleChildLayout(
             delegate: _MenuAt(_at, Directionality.of(context)),
-            child: _buildMenuSurface(BistreTheme.of(context), maxH),
+            child: _buildMenuSurface(context, BistreTheme.of(context), maxH),
           ),
         ],
       ),

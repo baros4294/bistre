@@ -50,7 +50,7 @@ class _InlineFindBarHostState extends State<InlineFindBarHost>
     reverseDuration: BistreMotion.leaving,
     value: widget.visible ? 1.0 : 0.0,
   );
-  late final Animation<double> _curve = CurvedAnimation(
+  late final CurvedAnimation _curve = CurvedAnimation(
     parent: _controller,
     curve: BistreMotion.easeOut,
     reverseCurve: BistreMotion.easeIn,
@@ -105,6 +105,7 @@ class _InlineFindBarHostState extends State<InlineFindBarHost>
   @override
   void dispose() {
     _controller.removeStatusListener(_handleStatus);
+    _curve.dispose();
     _controller.dispose();
     super.dispose();
   }

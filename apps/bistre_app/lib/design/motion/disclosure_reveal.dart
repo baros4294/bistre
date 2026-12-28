@@ -152,9 +152,14 @@ mixin _DisclosureSpringStateMixin<T extends _DisclosureWidget>
   );
 
   bool _snapIfReduced() {
-    if (!_progress.isAnimating || !_reduceMotion()) return false;
+    if (!_reduceMotion() ||
+        (!_progress.isAnimating && _progress.value == _target)) {
+      return false;
+    }
     _runToken++;
-    _progress.value = _target;
+    _progress
+      ..stop()
+      ..value = _target;
     return true;
   }
 
@@ -219,6 +224,7 @@ mixin _DisclosureSpringStateMixin<T extends _DisclosureWidget>
 class _DisclosureRevealState extends State<DisclosureReveal>
     with SingleTickerProviderStateMixin, _DisclosureSpringStateMixin {
   static const double _glideOffsetPx = 8.0;
+  final GlobalKey _childKey = GlobalKey(debugLabel: 'disclosure_reveal_child');
   Widget? _lazyChild;
 
   @override
@@ -237,18 +243,22 @@ class _DisclosureRevealState extends State<DisclosureReveal>
         }
         final resolvedChild =
             child ?? (_lazyChild ??= widget.childBuilder!(context));
-        final body = t < 1
-            ? RepaintBoundary(child: resolvedChild)
-            : resolvedChild;
+        final Widget keyedChild = KeyedSubtree(
+          key: _childKey,
+          child: resolvedChild,
+        );
+        if (t >= 1.0) return keyedChild;
         final dy = reduced ? 0.0 : -_glideOffsetPx * (1.0 - t);
         return ClipRect(
-          clipBehavior: t < 1 ? Clip.hardEdge : Clip.none,
           child: _PixelSnappedDisclosureBox(
             factor: t,
             dpr: dpr,
-            child: t < 1 && dy != 0.0
-                ? Transform.translate(offset: Offset(0, dy), child: body)
-                : body,
+            child: RepaintBoundary(
+              child: Transform.translate(
+                offset: Offset(0, dy),
+                child: keyedChild,
+              ),
+            ),
           ),
         );
       },
@@ -305,7 +315,7 @@ class _RenderPixelSnappedDisclosureBox extends RenderShiftedBox
       size = constraints.smallest;
       return;
     }
-    child.layout(constraints.loosen(), parentUsesSize: true);
+    child.layout(constraints.copyWith(minHeight: 0.0), parentUsesSize: true);
     final rawH = child.size.height * _factor;
     final snappedH = snapLogicalToPhysicalPixel(rawH, _dpr);
     size = constraints.constrain(Size(child.size.width, snappedH));

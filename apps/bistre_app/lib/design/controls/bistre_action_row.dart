@@ -234,9 +234,15 @@ class _FadingRestAccessibleActionsState
         animation: _fade ?? kAlwaysCompleteAnimation,
         child: KeyedSubtree(key: _childKey, child: widget.child),
         builder: (_, child) {
+          if (reduced) {
+            return RestAccessibleActions._buildVisibility(
+              child!,
+              widget.visible,
+            );
+          }
           final v = _fade?.value ?? (widget.visible ? 1.0 : 0.0);
           final show = widget.visible || v > 0.0;
-          final animating = !reduced && (_fade?.isAnimating ?? false);
+          final animating = _fade?.isAnimating ?? false;
           Widget painted = RestAccessibleActions._buildVisibility(child!, show);
           if (animating &&
               widget.revealOffset != Offset.zero &&
@@ -293,7 +299,7 @@ class _BistreSavedHairlinePulseState extends State<BistreSavedHairlinePulse>
     duration: BistreMotion.micro,
     reverseDuration: BistreMotion.leaving,
   );
-  late final Animation<double> _curved = CurvedAnimation(
+  late final CurvedAnimation _curved = CurvedAnimation(
     parent: _controller,
     curve: BistreMotion.easeOut,
     reverseCurve: BistreMotion.easeIn,
@@ -333,6 +339,7 @@ class _BistreSavedHairlinePulseState extends State<BistreSavedHairlinePulse>
 
   @override
   void dispose() {
+    _curved.dispose();
     _controller.dispose();
     super.dispose();
   }
