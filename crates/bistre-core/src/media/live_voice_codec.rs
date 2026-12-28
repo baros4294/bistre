@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use base64::Engine as _;
 use bistre_protocol::{BistreResult, EngineEvent, ProviderDialect};
-use serde::{Serialize, ser::SerializeMap as _};
+use serde::{Deserialize, Serialize, ser::SerializeMap as _};
 use tokio::sync::broadcast;
 
 use super::live_voice::emit_live_state;
@@ -31,7 +31,7 @@ impl Serialize for EmptyObject {
     }
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct GeminiLiveEvent<'a> {
     #[serde(borrow)]
@@ -41,20 +41,20 @@ pub(super) struct GeminiLiveEvent<'a> {
     pub(super) server_content: Option<GeminiServerContent<'a>>,
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 pub(super) struct GeminiLiveError<'a> {
     #[serde(borrow)]
     pub(super) message: Option<Cow<'a, str>>,
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct GeminiUsageMetadata {
     pub(super) prompt_token_count: Option<u64>,
     pub(super) candidates_token_count: Option<u64>,
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct GeminiServerContent<'a> {
     pub(super) interrupted: Option<bool>,
@@ -67,19 +67,19 @@ pub(super) struct GeminiServerContent<'a> {
     pub(super) model_turn: Option<GeminiModelTurn<'a>>,
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 pub(super) struct GeminiTranscription<'a> {
     #[serde(borrow)]
     pub(super) text: Option<Cow<'a, str>>,
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 pub(super) struct GeminiModelTurn<'a> {
     #[serde(borrow)]
     pub(super) parts: Option<Vec<GeminiPart<'a>>>,
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct GeminiPart<'a> {
     #[serde(borrow)]
@@ -88,7 +88,7 @@ pub(super) struct GeminiPart<'a> {
     pub(super) inline_data: Option<GeminiInlineData<'a>>,
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct GeminiInlineData<'a> {
     #[serde(borrow)]

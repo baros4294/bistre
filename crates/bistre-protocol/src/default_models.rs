@@ -1,6 +1,6 @@
 //! Persisted default model slot routing preferences (`kv_meta['settings.default_models']`).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 const DEFAULT_TRANSLATION_LANGUAGE: &str = "English";
 
@@ -13,7 +13,7 @@ fn default_translation_target_language() -> String {
 }
 
 /// Canonical Rust representation of `kv_meta['settings.default_models']`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DefaultModelsPrefs {
     #[serde(default)]

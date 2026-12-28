@@ -2,7 +2,7 @@
 //! `GroundingSource`, `NodeGrounding`, `ChatFile`) used across `bistre-core`,
 //! `bistre-ipc-client`, `bistre-ffi`, and binary IPC codecs.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     BackgroundTaskRecord, BistreError, BistreResult, CheckpointMetadata, DiagnosticKey, GoalStatus,
@@ -15,7 +15,7 @@ const fn default_max_checks() -> u32 {
 }
 
 /// The goal set for one chat (strictly distinct from `todo_write` working checklists).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadGoal {
     pub objective: String,
     pub completed: bool,
@@ -51,7 +51,7 @@ impl ThreadGoal {
 }
 
 /// One web page a reply used. Only `http`/`https` URLs exist; text fields are bounded.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GroundingSource {
     pub url: String,
     pub title: String,
@@ -80,14 +80,14 @@ impl GroundingSource {
 }
 
 /// The web sources one assistant reply used.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeGrounding {
     pub node_id: String,
     pub sources: Vec<GroundingSource>,
 }
 
 /// One file of a chat and the message it came with.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatFile {
     pub node_id: String,
     /// You sent it; otherwise a reply or a tool made it.

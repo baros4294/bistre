@@ -74,7 +74,7 @@ pub enum FinishKind {
 }
 
 /// Typed zero-DOM representation of a structured provider error object.
-#[derive(Debug, Default, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 pub struct WireErrorObj<'a> {
     #[serde(rename = "type")]
@@ -224,12 +224,12 @@ pub fn sanitize_reason(raw: &str) -> String {
 /// The human message of a provider error body, if it has one (zero-DOM).
 #[must_use]
 pub fn provider_reason(body: &str) -> Option<String> {
-    #[derive(Default, bistre_protocol_macros::MapDeserialize)]
+    #[derive(Default, Deserialize)]
     #[serde(default, bound(deserialize = "'de: 'a"))]
     struct InnerResp<'a> {
         error: Option<WireError<'a>>,
     }
-    #[derive(Default, bistre_protocol_macros::MapDeserialize)]
+    #[derive(Default, Deserialize)]
     #[serde(default, bound(deserialize = "'de: 'a"))]
     struct ReasonFrame<'a> {
         error: Option<WireError<'a>>,
@@ -395,46 +395,46 @@ pub fn finish_from_gemini_interaction_status(
     }
 }
 
-#[derive(Default, bistre_protocol_macros::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct FinishIncomplete<'a> {
     reason: OptStr<'a>,
 }
 
-#[derive(Default, bistre_protocol_macros::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct FinishResp<'a> {
     incomplete_details: Option<FinishIncomplete<'a>>,
     error: Option<WireError<'a>>,
 }
 
-#[derive(Default, bistre_protocol_macros::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct FinishDelta<'a> {
     stop_reason: OptStr<'a>,
 }
 
-#[derive(Default, bistre_protocol_macros::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct FinishChoice<'a> {
     finish_reason: OptStr<'a>,
 }
 
-#[derive(Default, bistre_protocol_macros::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct FinishCandidate<'a> {
     #[serde(rename = "finishReason")]
     finish_reason: OptStr<'a>,
 }
 
-#[derive(Default, bistre_protocol_macros::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct FinishInteraction<'a> {
     status: OptStr<'a>,
     error: Option<WireError<'a>>,
 }
 
-#[derive(Default, bistre_protocol_macros::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct FinishFrame<'a> {
     #[serde(rename = "type")]

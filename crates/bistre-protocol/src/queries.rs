@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     AppHealthSnapshot, AppSettings, AssistantRecord, BackgroundTaskRecord, MoneyMicros, NodeRecord,
@@ -13,9 +13,7 @@ use crate::{
 
 /// Delivery lane for a queued message on an active run (`steer` at next tool boundary vs
 /// `follow_up` after the current assistant reply completes).
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SteeringLane {
     Steer,
@@ -57,7 +55,7 @@ impl TryFrom<&str> for SteeringLane {
 }
 
 /// Queued mid-stream user steering message injected cleanly at the next step or turn boundary without cancelling the run.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SteeringMessage {
     pub id: String,
     pub thread_id: String,
@@ -79,7 +77,7 @@ const fn default_snapshot_card_flag() -> bool {
 }
 
 /// Request parameters for the single-transaction `load_thread_snapshot` RPC.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "Wire DTO carries independent UI display and optional panel flags for load_thread_snapshot"
@@ -154,7 +152,7 @@ pub struct BootSnapshot {
 }
 
 /// Metadata-only projection of a workspace checkpoint (omits `pre_image_blob`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CheckpointMetadata {
     pub id: String,
     pub thread_id: String,
@@ -168,7 +166,7 @@ pub struct CheckpointMetadata {
 }
 
 /// One thread that has a finished, non-cancelled run newer than its last-viewed revision.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnreadDoneEntry {
     pub thread_id: String,
     pub latest_rev: i64,
@@ -178,7 +176,7 @@ pub struct UnreadDoneEntry {
 }
 
 /// Lightweight thread counts, token usage, and settled spend for inspector and dock UIs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadNodeSummary {
     pub thread_id: String,
     pub total_nodes: u64,
@@ -192,7 +190,7 @@ pub struct ThreadNodeSummary {
 }
 
 /// Compact node entry for tree navigation overlays without full bodies or metadata.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TreeOutlineNode {
     pub id: String,
     pub parent_id: Option<String>,

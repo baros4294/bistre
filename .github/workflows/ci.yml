@@ -157,9 +157,9 @@ jobs:
                 echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":1}]'
                 echo "ffi_roundtrip=false"
                 echo "flutter=true"
-                echo "desktop_linux=true"
+                echo "desktop_linux=false"
                 echo "desktop_windows=false"
-                echo 'desktop_os_matrix=["ubuntu-24.04"]'
+                echo 'desktop_os_matrix=[]'
                 echo "android=false"
                 echo "android_clippy=true"
                 echo "android_perf=true"
@@ -169,7 +169,7 @@ jobs:
                 echo 'impacted_crates=[]'
                 echo "pr_scoped_dispatch=${pr_scoped_dispatch:-false}"
               } >> "$GITHUB_OUTPUT"
-              printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux","flutter-desktop-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true,"android_clippy":true,"android_perf":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"true","desktop_windows":"false","android":"false","android_clippy":"true","android_perf":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
+              printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true,"android_clippy":true,"android_perf":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","android_clippy":"true","android_perf":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
               exit 0
             fi
             local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":1},{"os":"windows-2025","shard":1,"shards":4},{"os":"windows-2025","shard":2,"shards":4},{"os":"windows-2025","shard":3,"shards":4},{"os":"windows-2025","shard":4,"shards":4}]'
@@ -1894,7 +1894,7 @@ jobs:
   flutter-desktop:
     name: Desktop Release & Perf
     needs: [plan]
-    if: (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    if: (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     strategy:
       fail-fast: false
       matrix:
@@ -1999,8 +1999,8 @@ jobs:
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
                 CARGO_PROFILE_RELEASE_DAEMON_STRIP=none \
-                CFLAGS_x86_64_unknown_linux_gnu="-Oz -DSQLITE_OMIT_EXPLAIN -DSQLITE_OMIT_JSON -DSQLITE_OMIT_DEPRECATED -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
-                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C llvm-args=-inline-threshold=0 -C llvm-args=-enable-machine-outliner=always -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
+                CFLAGS_x86_64_unknown_linux_gnu="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
+                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
                   cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
                 serde_content_syms="$(nm -C target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon | grep -E 'serde(_core)?::__private::de::.*Content|ContentDeserializer|ContentVisitor' || true)"
                 if [ -n "$serde_content_syms" ]; then
@@ -2015,8 +2015,8 @@ jobs:
               else
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-                CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /DSQLITE_OMIT_EXPLAIN /DSQLITE_OMIT_JSON /DSQLITE_OMIT_DEPRECATED /Gy /Gw" \
-                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C llvm-args=-inline-threshold=0 -C llvm-args=-enable-machine-outliner=always -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
+                CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /DSQLITE_OMIT_EXPLAIN /Gy /Gw" \
+                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
                   cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
                 mkdir -p target/release-daemon
                 cp -f target/x86_64-pc-windows-msvc/release-daemon/bistre-daemon.exe target/release-daemon/bistre-daemon.exe
@@ -2027,7 +2027,7 @@ jobs:
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
                 CFLAGS_x86_64_unknown_linux_gnu="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
-                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C llvm-args=-inline-threshold=0 -C llvm-args=-enable-machine-outliner=always -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
+                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
                   cargo build --locked --profile release-ffi --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
                 mkdir -p target/release-ffi
                 cp -f target/x86_64-unknown-linux-gnu/release-ffi/libbistre_ffi.so target/release-ffi/libbistre_ffi.so
@@ -2038,7 +2038,7 @@ jobs:
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
                 CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /Gy /Gw" \
-                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C llvm-args=-inline-threshold=0 -C llvm-args=-enable-machine-outliner=always -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
+                RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
                   cargo build --locked --profile release-ffi --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
                 mkdir -p target/release-ffi
                 cp -f target/x86_64-pc-windows-msvc/release-ffi/bistre_ffi.dll target/release-ffi/bistre_ffi.dll
@@ -3219,7 +3219,7 @@ jobs:
       PLAN_BENCH_STRESS: ${{ (needs.plan.outputs.rust_callgrind == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))) || (needs.plan.outputs.rust_linux == 'true' && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))) }}
       PLAN_BUILD_FFI_DEBUG: ${{ needs.plan.outputs.flutter == 'true' && needs.plan.outputs.ffi_cache_hit != 'true' }}
       PLAN_FLUTTER: ${{ needs.plan.outputs.flutter }}
-      PLAN_DESKTOP: ${{ (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
+      PLAN_DESKTOP: ${{ (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       PLAN_ANDROID: ${{ needs.plan.outputs.android == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
       PLAN_ANDROID_PERF: ${{ (needs.plan.outputs.android_perf == 'true' && (github.event_name == 'pull_request' || needs.plan.outputs.pr_scoped_dispatch == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))) || ((needs.plan.outputs.android == 'true' || needs.plan.outputs.android_perf == 'true') && (github.event_name == 'schedule' || github.event_name == 'merge_group' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))) }}
       RES_GUARD: ${{ needs.guard-and-lint.result }}

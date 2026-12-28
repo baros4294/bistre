@@ -7,7 +7,7 @@ use std::{collections::HashMap, path::PathBuf};
 
 use bistre_protocol::{BistreResult, TrustPreset};
 use bistre_storage::StorageHandle;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// `kv_meta` key prefix for per-assistant tool and agent overrides (`<prefix><assistant_id>`).
 pub(crate) const ASSISTANT_TOOLS_KV_PREFIX: &str = "assistant.tools:";
@@ -16,7 +16,7 @@ pub(crate) const ASSISTANT_TOOLS_KV_PREFIX: &str = "assistant.tools:";
 pub(crate) const MAX_ASSISTANT_TOOLS_BYTES: usize = 16 * 1024;
 
 /// Optional per-assistant overrides overlaid onto global tool settings.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct AssistantToolOverrides {
     /// Override global `TrustPreset` (`None` inherits global).

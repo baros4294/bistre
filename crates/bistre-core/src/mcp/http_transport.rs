@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use bistre_protocol::finish::OptStr;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use serde::Serialize;
 use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 use crate::http_clients::{HttpClient, HttpResponse};
@@ -241,7 +241,7 @@ pub(super) fn text_signals_expired_session(text: &str) -> bool {
             || lower.contains("missing"))
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 #[serde(bound(deserialize = "'de: 'a"))]
 struct HttpJsonRpcErrorBody<'a> {
     code: i64,
@@ -249,7 +249,7 @@ struct HttpJsonRpcErrorBody<'a> {
     message: OptStr<'a>,
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 #[serde(bound(deserialize = "'de: 'a"))]
 struct HttpJsonRpcErrorEnvelope<'a> {
     #[serde(rename = "jsonrpc")]
@@ -382,7 +382,7 @@ pub(super) async fn stream_mcp_sse_response(
     Err(mcp_err("mcp_sse_empty"))
 }
 
-#[derive(Default, bistre_protocol::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct McpSseEnvelope<'a> {
     #[serde(borrow)]

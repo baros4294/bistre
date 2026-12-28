@@ -31,18 +31,7 @@ pub const RECENCY_HALF_LIFE_DAYS: f64 = 14.0;
 const MS_PER_DAY: f64 = 86_400_000.0;
 
 /// Origin store of a unified hybrid search hit.
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    Serialize,
-    bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HybridSourceKind {
     DagNode,
@@ -63,18 +52,7 @@ impl HybridSourceKind {
 }
 
 /// Scope tier of a persistent `memory_entries` row.
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    Serialize,
-    bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryScopeKind {
     Thread,
@@ -149,18 +127,7 @@ impl DagBranchRelation {
 }
 
 /// Explicit ground-truth tool-result outcome signal from DAG node metadata or masking state.
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    Serialize,
-    bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolOutcomeSignal {
     /// Verified/successful tool output (`is_error == false` and unmasked).
@@ -188,7 +155,7 @@ impl ToolOutcomeSignal {
 }
 
 /// Transparent per-signal score breakdown for a ranked hybrid search hit.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct HybridScoreBreakdown {
     pub bm25_lexical: f64,
     pub branch_ancestry: f64,
@@ -199,7 +166,7 @@ pub struct HybridScoreBreakdown {
 }
 
 /// Unified search hit returned by DAG-native hybrid search across `nodes` and `memory_entries`.
-#[derive(Debug, Clone, PartialEq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HybridSearchHit {
     pub id: String,
     pub source_kind: HybridSourceKind,
@@ -334,19 +301,19 @@ pub fn classify_tool_outcome(
     ToolOutcomeSignal::Success
 }
 
-#[derive(bistre_protocol_macros::MapDeserialize)]
+#[derive(Deserialize)]
 struct ProviderMetaToolResult {
     #[serde(default)]
     tool_result: Option<ToolResultErrorFlag>,
 }
 
-#[derive(bistre_protocol_macros::MapDeserialize)]
+#[derive(Deserialize)]
 struct ToolResultErrorFlag {
     #[serde(default)]
     is_error: Option<bool>,
 }
 
-#[derive(bistre_protocol_macros::MapDeserialize)]
+#[derive(Deserialize)]
 struct PayloadErrorFlag {
     #[serde(default)]
     is_error: Option<bool>,

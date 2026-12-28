@@ -183,7 +183,7 @@ struct HistorySearchResponse {
     more: bool,
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 struct HistorySearchArgs<'a> {
     #[serde(default)]
     query: Option<&'a str>,
@@ -283,7 +283,7 @@ impl<'de> Deserialize<'de> for RawOffset {
     }
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 struct HistoryOpenArgs<'a> {
     id: &'a str,
     #[serde(default)]
@@ -310,13 +310,13 @@ fn unwrap_tool_content(node: &NodeRecord) -> (Option<String>, String) {
     }
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(serde::Deserialize)]
 struct ToolResultNameMeta<'a> {
     #[serde(default, borrow)]
     tool_result: Option<ToolResultNameOnly<'a>>,
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(serde::Deserialize)]
 struct ToolResultNameOnly<'a> {
     #[serde(default, borrow)]
     name: Option<std::borrow::Cow<'a, str>>,

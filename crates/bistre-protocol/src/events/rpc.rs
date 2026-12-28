@@ -1,13 +1,13 @@
 //! Daemon RPC envelopes, durable cursor event records, and event stream framing types.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{BistreError, DiagnosticKey};
 
 use super::EngineEvent;
 
 /// Monotonically ordered persisted event envelope enabling lossless IPC / FGS resume (`resume_after_cursor`).
-#[derive(Debug, Clone, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CursorEventRecord {
     pub cursor: u64,
     pub thread_id: Option<String>,
@@ -26,7 +26,7 @@ impl PartialEq for CursorEventRecord {
 
 impl Eq for CursorEventRecord {}
 
-#[derive(bistre_protocol_macros::MapDeserialize)]
+#[derive(Deserialize)]
 struct EventKindTag<'a> {
     #[serde(default, borrow)]
     kind: Option<std::borrow::Cow<'a, str>>,
@@ -71,17 +71,7 @@ impl CursorEventRecord {
 /// Event-stream cursor paired with a monotonic epoch (`daemon_epoch + storage_epoch`).
 /// Whenever the epoch changes (database swap or daemon restart/wipe), cursors from the prior
 /// epoch are reset rather than taking `max`.
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    Default,
-    PartialEq,
-    Eq,
-    Hash,
-    Serialize,
-    bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct EventStreamCursor {
     #[serde(default)]
     pub epoch: u64,
@@ -96,7 +86,7 @@ pub const IPC_PROTOCOL_VERSION: u32 = 4;
 
 /// One call from `LocalIpcEngine` to `bistre-daemon`: an `EngineClient` method by name, with its
 /// arguments as a JSON array in parameter order and an optional raw binary body.
-#[derive(Debug, Clone, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DaemonRpcRequest {
     #[serde(default)]
     pub protocol_version: u32,
@@ -122,7 +112,7 @@ impl Eq for DaemonRpcRequest {}
 
 /// The daemon's answer to one [`DaemonRpcRequest`]: the method's value, compact binary payload,
 /// or its error.
-#[derive(Debug, Clone, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DaemonRpcResponse {
     #[serde(default)]
     pub protocol_version: u32,
@@ -200,7 +190,7 @@ impl Eq for DaemonRpcResponse {}
 /// monotonically across restarts; `cursor` is the durable event log position the app has seen
 /// through (a reconnect replays what was logged after it); `event` is `None` for the initial
 /// stream-ready handshake and periodic liveness heartbeats.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonEventFrame {
     #[serde(default)]
     pub protocol_version: u32,
@@ -213,7 +203,7 @@ pub struct DaemonEventFrame {
 /// Engine event paired with its optional daemon envelope metadata (`daemon_epoch`, `event_seq`).
 /// Preserves monotonic daemon cursor ordering separately from payload fields like
 /// `SubagentMailboxUpdated.seq`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SequencedEngineEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub daemon_epoch: Option<u64>,

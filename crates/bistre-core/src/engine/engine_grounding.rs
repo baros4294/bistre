@@ -19,7 +19,7 @@ use crate::replay_policy::{StoredToolCall, StoredToolResult};
 pub use bistre_protocol::NodeGrounding;
 
 /// Subset of `provider_meta_json` needed for grounding aggregation, parsed in one pass.
-#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub(crate) struct GroundingNodeMeta {
     #[serde(default, deserialize_with = "lenient_or_default")]
     pub(crate) tool_calls: Vec<StoredToolCall>,
@@ -29,7 +29,7 @@ pub(crate) struct GroundingNodeMeta {
     pub(crate) grounding: Vec<GroundingSource>,
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 struct WireGroundingSource {
     #[serde(default, deserialize_with = "lenient_or_default")]
     url: String,
@@ -39,7 +39,7 @@ struct WireGroundingSource {
     cited_text: Option<String>,
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 struct WireGroundingPayload<'a> {
     #[serde(default)]
     v: Option<u64>,

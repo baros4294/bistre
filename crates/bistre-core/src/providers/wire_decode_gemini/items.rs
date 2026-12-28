@@ -2,7 +2,6 @@
 
 use std::borrow::Cow;
 
-use bistre_protocol::MapDeserialize;
 use bistre_protocol::finish::OptStr;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
@@ -15,7 +14,7 @@ use super::interactions::{
 };
 use crate::replay_policy::ReasoningBlock;
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct GeminiTextPart<'a> {
     #[serde(rename = "type")]
@@ -101,7 +100,7 @@ impl<'de: 'a, 'a> Deserialize<'de> for GeminiThoughtSummary<'a> {
     }
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct GeminiStep<'a> {
     #[serde(rename = "type")]
@@ -121,7 +120,7 @@ pub(super) struct GeminiStep<'a> {
     pub(super) annotations: Option<Vec<WireAnnotation<'a>>>,
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct GeminiDelta<'a> {
     #[serde(rename = "type")]

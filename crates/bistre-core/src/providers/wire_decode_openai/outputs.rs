@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use bistre_protocol::finish::OptStr;
+use serde::Deserialize;
 
 use super::super::wire_parse::absorb_wire_annotation;
 use super::super::wire_stream::{
@@ -12,7 +13,7 @@ use super::super::wire_stream::{
 use super::OpenAiOutputItem;
 use crate::replay_policy::{RawJsonValue, ReasoningBlock};
 
-#[derive(Default, bistre_protocol::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct OpenAiTextLeaf<'a> {
     text: OptStr<'a>,

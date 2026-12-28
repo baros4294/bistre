@@ -3,6 +3,8 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 
+use serde::Deserialize;
+
 use crate::{
     AppSettings, AssistantRecord, BistreError, BistreResult, CronJobRecord, DiagnosticKey,
     HtmlExportLocale, MemoryEntryRecord, NodeRecord, NodeRole, ThreadMode, ThreadSummary,
@@ -218,7 +220,7 @@ pub fn format_thread_html(
     html
 }
 
-#[derive(bistre_protocol_macros::MapDeserialize)]
+#[derive(Deserialize)]
 struct NodeExportMeta<'a> {
     #[serde(default, borrow)]
     thinking_text: Option<Cow<'a, str>>,
@@ -230,7 +232,7 @@ struct NodeExportMeta<'a> {
     continuation_segments: Option<Vec<ContinuationSegmentMeta<'a>>>,
 }
 
-#[derive(bistre_protocol_macros::MapDeserialize)]
+#[derive(Deserialize)]
 struct ContinuationSegmentMeta<'a> {
     #[serde(default, borrow)]
     thinking_text: Option<Cow<'a, str>>,

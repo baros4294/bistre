@@ -333,7 +333,7 @@ impl<'de: 'a, 'a> Deserialize<'de> for BoundedContent<'a> {
     }
 }
 
-#[derive(Default, bistre_protocol::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct McpCallResultWire<'a> {
     #[serde(rename = "isError")]
@@ -342,7 +342,7 @@ struct McpCallResultWire<'a> {
     content: BoundedContent<'a>,
 }
 
-#[derive(Default, bistre_protocol::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct ContentItemWire<'a> {
     #[serde(rename = "type")]
@@ -357,7 +357,7 @@ struct ContentItemWire<'a> {
     resource: Option<&'a RawValue>,
 }
 
-#[derive(Default, bistre_protocol::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct ResourceWire<'a> {
     uri: OptStr<'a>,

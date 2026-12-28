@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::sync::{LazyLock, Mutex};
 
 use bistre_protocol::lock_or_recover;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Requests kept; the oldest is dropped first.
 pub(crate) const MAX_RAW_EXCHANGES: usize = 16;
@@ -19,7 +19,7 @@ pub(crate) const MAX_RAW_BYTES: usize = 256 * 1024;
 const SHARE_CODE_SCRUB_MARGIN: usize = 4 * 1024;
 
 /// One request as it was built and the bytes its response streamed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RawExchange {
     /// The reply's `request_id` metadata (`<run>:llm:<step>`).
     pub request_id: String,

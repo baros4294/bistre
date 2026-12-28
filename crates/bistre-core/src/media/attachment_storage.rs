@@ -8,6 +8,7 @@ use base64::Engine as _;
 use bistre_protocol::{
     AttachmentInput, BistreError, BistreResult, DiagnosticKey, ProviderDialect, StoredAttachment,
 };
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::attachments::{
@@ -133,7 +134,7 @@ pub fn read_attachment_bytes(
     }
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 struct NodeAttachmentsMeta {
     #[serde(default)]
     attachments: Vec<StoredAttachment>,

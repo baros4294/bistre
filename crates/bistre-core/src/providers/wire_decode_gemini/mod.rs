@@ -8,11 +8,11 @@ mod partial_args;
 #[cfg(test)]
 mod tests;
 
-use bistre_protocol::MapDeserialize;
 use bistre_protocol::finish::{
     OptCode, OptStr, OptU64, WireError, error_kind_from_parts, extract_error_message,
     finish_from_gemini_interaction_status, finish_from_gemini_reason,
 };
+use serde::Deserialize;
 
 #[cfg(test)]
 pub(crate) use partial_args::apply_gemini_partial_entry;
@@ -24,7 +24,7 @@ use crate::replay_policy::ReasoningBlock;
 use classic::GeminiCandidate;
 use items::{GeminiDelta, GeminiStep};
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiInteraction<'a> {
     id: OptStr<'a>,
@@ -36,7 +36,7 @@ struct GeminiInteraction<'a> {
     error: Option<WireError<'a>>,
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiFrame<'a> {
     #[serde(rename = "type")]

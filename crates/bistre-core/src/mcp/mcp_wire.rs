@@ -2,7 +2,7 @@
 
 use bistre_protocol::finish::OptStr;
 use bistre_protocol::{BistreError, BistreResult};
-use serde::{Serialize, ser::SerializeMap};
+use serde::{Deserialize, Serialize, ser::SerializeMap};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
@@ -97,7 +97,7 @@ impl<'a, P: Serialize> JsonRpcNotification<'a, P> {
 
 /// Inbound JSON-RPC 2.0 response envelope keeping `result` and `error` as raw JSON slices
 /// until the caller deserializes only the fields it needs.
-#[derive(Debug, Clone, Default, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct JsonRpcResponse {
     #[serde(default)]
     pub(crate) id: Option<Box<RawValue>>,
@@ -107,7 +107,7 @@ pub(crate) struct JsonRpcResponse {
     pub(crate) error: Option<Box<RawValue>>,
 }
 
-#[derive(Default, bistre_protocol::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct JsonRpcErrorBody<'a> {
     #[serde(deserialize_with = "deserialize_opt_i64")]

@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{BistreResult, NodeRecord, NodeRole};
@@ -40,9 +40,7 @@ const PLACEHOLDERS: &[&str] = &[
 ];
 
 /// Explicit, compact stage-handoff ledgers carried across compaction and subagent boundaries.
-#[derive(
-    Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageHandoffLedgers {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub solved_locked: Vec<String>,
@@ -284,7 +282,7 @@ fn split_ledger_sections(text: &str) -> (String, StageHandoffLedgers) {
     (kept.join("\n").trim().to_owned(), out)
 }
 
-#[derive(bistre_protocol_macros::MapDeserialize)]
+#[derive(Deserialize)]
 struct BorrowedStageHandoffLedgers<'a> {
     #[serde(default, borrow)]
     solved_locked: Vec<Cow<'a, str>>,
@@ -292,19 +290,19 @@ struct BorrowedStageHandoffLedgers<'a> {
     dismissed: Vec<Cow<'a, str>>,
 }
 
-#[derive(bistre_protocol_macros::MapDeserialize)]
+#[derive(Deserialize)]
 struct SummaryStageHandoffMeta<'a> {
     #[serde(default, borrow)]
     stage_handoff: Option<BorrowedStageHandoffLedgers<'a>>,
 }
 
-#[derive(bistre_protocol_macros::MapDeserialize)]
+#[derive(Deserialize)]
 struct ToolResultDelegateMeta<'a> {
     #[serde(default, borrow)]
     tool_result: Option<ToolResultDelegateName<'a>>,
 }
 
-#[derive(bistre_protocol_macros::MapDeserialize)]
+#[derive(Deserialize)]
 struct ToolResultDelegateName<'a> {
     #[serde(default, borrow)]
     name: Option<Cow<'a, str>>,

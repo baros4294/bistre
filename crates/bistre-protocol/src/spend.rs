@@ -1,13 +1,11 @@
 //! What each paid request was for, so background use can be shown apart from chat.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::MoneyMicros;
 
 /// The reason a request was paid for; stored on every `wallet_ledger` row.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpendPurpose {
     /// Read-only helpers a run started (`agent_delegate`).
@@ -57,7 +55,7 @@ impl SpendPurpose {
 }
 
 /// Settled spend for one purpose over a time window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PurposeUsage {
     pub purpose: SpendPurpose,
     pub requests: u64,
@@ -67,7 +65,7 @@ pub struct PurposeUsage {
 }
 
 /// Settled spend and token totals for one model or provider over a time window.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpendBreakdownRow {
     pub key: String,
     pub requests: u64,
@@ -77,7 +75,7 @@ pub struct SpendBreakdownRow {
 }
 
 /// Settled spend and token totals for one UTC calendar day (`YYYY-MM-DD`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DailySpendRow {
     pub day_utc: String,
     pub requests: u64,
@@ -87,9 +85,7 @@ pub struct DailySpendRow {
 }
 
 /// Unified settled spend breakdown across models, providers, purposes, and UTC days over a time window.
-#[derive(
-    Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WalletSpendBreakdown {
     pub total_requests: u64,
     pub total_input_tokens: u64,

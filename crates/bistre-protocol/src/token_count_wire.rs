@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
 
@@ -84,7 +84,7 @@ fn is_non_empty_json_array(raw: Option<&RawValue>) -> bool {
     !rest.trim_start().starts_with(']')
 }
 
-#[derive(bistre_protocol_macros::MapDeserialize, Serialize)]
+#[derive(Deserialize, Serialize)]
 struct AnthropicCountBody<'a> {
     #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
     context_management: Option<&'a RawValue>,
@@ -117,7 +117,7 @@ fn build_anthropic_count_body(stream_body: &str) -> Option<Vec<u8>> {
     }
 }
 
-#[derive(bistre_protocol_macros::MapDeserialize)]
+#[derive(Deserialize)]
 struct GeminiStreamFields<'a> {
     #[serde(default, borrow, rename = "cachedContent")]
     cached_content: Option<&'a RawValue>,
@@ -179,7 +179,7 @@ fn build_gemini_count_body(model: &str, stream_body: &str) -> Option<Vec<u8>> {
     }
 }
 
-#[derive(bistre_protocol_macros::MapDeserialize, Serialize)]
+#[derive(Deserialize, Serialize)]
 struct OpenAiCountBody<'a> {
     #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
     input: Option<&'a RawValue>,
@@ -216,12 +216,12 @@ fn build_openai_count_body(stream_body: &str) -> Option<Vec<u8>> {
     }
 }
 
-#[derive(bistre_protocol_macros::MapDeserialize)]
+#[derive(Deserialize)]
 struct InputTokensResponse {
     input_tokens: Option<u64>,
 }
 
-#[derive(bistre_protocol_macros::MapDeserialize)]
+#[derive(Deserialize)]
 struct GeminiTotalTokensResponse {
     #[serde(rename = "totalTokens")]
     total_tokens: Option<u64>,

@@ -1,13 +1,10 @@
 //! Typed DTOs for Rust-side `@file`, `@diff`, `@memory`, `@thread`, and `@mcp`
 //! context mention resolution shared across core, daemon IPC, and FFI.
 
-use bistre_protocol_macros::MapDeserialize;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Supported `@` context mention kinds resolved natively in Rust.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ContextMentionKind {
     File,
@@ -48,7 +45,7 @@ impl ContextMentionKind {
 }
 
 /// One mention token requested for resolution (for example `@file:src/lib.rs`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextMentionRequest {
     pub kind: ContextMentionKind,
     /// Target path, query, thread ID, or `server_id:resource_uri` depending on `kind`.
@@ -57,7 +54,7 @@ pub struct ContextMentionRequest {
 }
 
 /// Resolved context payload returned by the Rust engine.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResolvedContextItem {
     pub kind: ContextMentionKind,
     pub target: String,
@@ -72,7 +69,7 @@ pub struct ResolvedContextItem {
 }
 
 /// Compact UI chip metadata projected from a resolved context attachment without its 32 KiB body.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextAttachmentChip {
     pub kind: ContextMentionKind,
     #[serde(default)]
@@ -140,9 +137,7 @@ fn escape_xml_attr(raw: &str) -> String {
 }
 
 /// Batch resolution response for one composer turn.
-#[derive(
-    Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResolveContextResponse {
     pub items: Vec<ResolvedContextItem>,
 }

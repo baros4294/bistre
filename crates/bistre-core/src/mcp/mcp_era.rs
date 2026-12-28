@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use bistre_protocol::finish::{OptStr, OptU64};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
+use serde::Deserialize;
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 use tokio::sync::Mutex as AsyncMutex;
@@ -136,7 +137,7 @@ pub(crate) fn stdio_session_fingerprint(
     hasher.finalize().to_hex().to_string()
 }
 
-#[derive(Default, bistre_protocol::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct InitResultWire<'a> {
     #[serde(rename = "protocolVersion")]
@@ -163,7 +164,7 @@ pub(crate) struct InputRequired {
     pub input_requests: Map<String, Value>,
 }
 
-#[derive(Default, bistre_protocol::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct InputRequiredWire<'a> {
     #[serde(rename = "resultType")]
@@ -211,7 +212,7 @@ fn rpc_error_code(err: &BistreError) -> Option<i64> {
     Some(code)
 }
 
-#[derive(Default, bistre_protocol::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct DiscoverResultWire<'a> {
     #[serde(rename = "supportedVersions")]
@@ -278,7 +279,7 @@ impl ListCache {
     }
 }
 
-#[derive(Default, bistre_protocol::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct ToolsListPageWire<'a> {
     tools: Option<Vec<Value>>,
@@ -314,7 +315,7 @@ pub(crate) fn take_tools_page(
         .map(str::to_owned)
 }
 
-#[derive(Default, bistre_protocol::MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct ResultTypeProbe<'a> {
     #[serde(rename = "resultType")]

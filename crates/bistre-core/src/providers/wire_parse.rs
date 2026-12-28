@@ -5,7 +5,7 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use bistre_protocol::finish::{OptStr, OptU64};
-use bistre_protocol::{MapDeserialize, ProviderDialect, ProviderModelInfo, UsageMetrics};
+use bistre_protocol::{ProviderDialect, ProviderModelInfo, UsageMetrics};
 use serde::Deserialize;
 use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
@@ -106,14 +106,14 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for LenientObjectArray<T> {
     }
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct ModelsEnvelope<'a> {
     models: LenientObjectArray<ModelEntry<'a>>,
     data: LenientObjectArray<ModelEntry<'a>>,
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct ModelEntry<'a> {
     id: OptStr<'a>,
@@ -187,7 +187,7 @@ pub(crate) fn parse_models_payload(
 }
 
 /// Shared zero-DOM grounding annotation / citation wire struct across all 4 dialects.
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct WireAnnotation<'a> {
     #[serde(rename = "type")]
@@ -198,7 +198,7 @@ pub(super) struct WireAnnotation<'a> {
     pub(super) url_citation: Option<WireNestedCitation<'a>>,
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct WireNestedCitation<'a> {
     pub(super) url: OptStr<'a>,
@@ -227,13 +227,13 @@ pub(super) fn absorb_wire_annotation(grounding: &mut GroundingCollector, ann: &W
     grounding.push(url, title, ann.cited_text.as_deref());
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default)]
 pub(super) struct WireCacheWriteDetails {
     pub(super) ttl_12h_tokens: OptU64,
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default)]
 pub(super) struct WireInputTokenDetails {
     pub(super) cached_tokens: OptU64,
@@ -241,7 +241,7 @@ pub(super) struct WireInputTokenDetails {
     pub(super) cache_write_tokens_details: Option<WireCacheWriteDetails>,
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default)]
 pub(super) struct WireOutputTokenDetails {
     #[serde(rename = "reasoning_tokens")]
@@ -252,19 +252,19 @@ pub(super) struct WireOutputTokenDetails {
     pub(super) audio: OptU64,
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default)]
 pub(super) struct WireAnthropicCacheCreation {
     pub(super) ephemeral_1h_input_tokens: OptU64,
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default)]
 pub(super) struct WireAnthropicServerToolUse {
     pub(super) web_search_requests: OptU64,
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct WireGeminiModalityToken<'a> {
     pub(super) modality: OptStr<'a>,
@@ -273,7 +273,7 @@ pub(super) struct WireGeminiModalityToken<'a> {
     pub(super) token_count: OptU64,
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct WireUsage<'a> {
     pub(super) input_tokens: OptU64,

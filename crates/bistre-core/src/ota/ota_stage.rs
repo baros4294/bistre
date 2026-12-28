@@ -26,7 +26,7 @@ const OTA_PROGRESS_MIN_INTERVAL: Duration = Duration::from_millis(100);
 /// Receipt written atomically to `<data_dir>/ota_staging/staged.json` once a payload passes
 /// SHA-256 verification. Carries the signed manifest & Ed25519 signature so `ota_install`
 /// never trusts unsigned disk metadata.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct StagedUpdateReceipt {
     pub version: String,
     pub payload_path: String,

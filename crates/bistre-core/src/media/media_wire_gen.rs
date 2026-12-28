@@ -1,8 +1,8 @@
 //! Typed Serde request/response wire codecs for dedicated image endpoints and `OpenRouter`
 //! media privacy routing (ADR-0019, Spec 02 §7).
 
-use serde::Serialize;
 use serde::ser::SerializeMap;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::media_pick::{ImagePick, ImageWireFields, MAX_IMAGE_COUNT};
@@ -231,12 +231,12 @@ pub(crate) fn openai_image_edits_multipart(
 }
 
 /// Typed reply of an image generation endpoint (`data[]` with `b64_json` or `url`).
-#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub(crate) struct ImageReply {
     pub(crate) data: Option<Vec<ImageReplyItem>>,
 }
 
-#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub(crate) struct ImageReplyItem {
     pub(crate) b64_json: Option<String>,
     pub(crate) url: Option<String>,

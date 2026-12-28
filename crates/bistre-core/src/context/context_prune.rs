@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 
 use bistre_protocol::{BistreResult, NodeRecord, NodeRole, ThreadMode, ToolRiskTier, TrustPreset};
 use bistre_storage::StorageHandle;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::value::RawValue;
 
@@ -25,7 +25,7 @@ mod recovery;
 pub(crate) use recovery::prune_thread_context;
 
 /// Result of a single-shot [`prune_thread_context`] recovery pass.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PruneThreadContextResult {
     pub pruned: bool,
     pub tokens_before: u64,
@@ -171,12 +171,12 @@ fn schema() -> crate::agent_tools::WireFunctionDef {
     CONTEXT_PRUNE_SCHEMA.clone()
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 struct ContextPruneActionArgs {
     action: String,
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 struct ContextPruneMaskArgs {
     node_ids: Vec<Value>,
 }

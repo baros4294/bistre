@@ -2,7 +2,6 @@
 
 use std::borrow::Cow;
 
-use bistre_protocol::MapDeserialize;
 use bistre_protocol::finish::{
     OptCode, OptStr, OptU64, WireError, error_kind_from_parts, extract_error_message,
     finish_from_anthropic_stop_reason,
@@ -21,7 +20,7 @@ use super::wire_stream::{
 use crate::finish::FinishKind;
 use crate::replay_policy::ReasoningBlock;
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct AnthropicMessageStart<'a> {
     id: OptStr<'a>,
@@ -107,7 +106,7 @@ impl<'de: 'a, 'a> Deserialize<'de> for AnthropicBlockContent<'a> {
     }
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct AnthropicContentBlock<'a> {
     #[serde(rename = "type")]
@@ -124,7 +123,7 @@ struct AnthropicContentBlock<'a> {
     citations: Option<Vec<WireAnnotation<'a>>>,
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct AnthropicDelta<'a> {
     #[serde(rename = "type")]
@@ -139,7 +138,7 @@ struct AnthropicDelta<'a> {
     citations: Option<Vec<WireAnnotation<'a>>>,
 }
 
-#[derive(Default, MapDeserialize)]
+#[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct AnthropicFrame<'a> {
     #[serde(rename = "type")]

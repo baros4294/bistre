@@ -10,7 +10,7 @@ use bistre_protocol::{
     TodoProofLink, TodoStatus, ToolRiskTier, UpdateTodoPatch,
 };
 use bistre_storage::StorageHandle;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::agent_tools::WireFunctionDef;
@@ -24,7 +24,7 @@ static TODO_TOOL_SCHEMA: LazyLock<WireFunctionDef> = LazyLock::new(|| {
     )
 });
 
-#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct TodoToolArgs {
     action: Option<String>,
     id: Option<String>,
@@ -35,7 +35,7 @@ struct TodoToolArgs {
     proof_links: Option<Vec<TodoProofLinkArg>>,
 }
 
-#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Default, Deserialize)]
 struct TodoProofLinkArg {
     kind: Option<String>,
     target: Option<String>,

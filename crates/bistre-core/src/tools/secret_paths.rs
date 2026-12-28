@@ -134,7 +134,7 @@ pub fn is_forbidden_secret_path(raw: &str) -> bool {
     false
 }
 
-#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Default, serde::Deserialize)]
 struct ToolPathProbe {
     slug: Option<String>,
     path: Option<String>,

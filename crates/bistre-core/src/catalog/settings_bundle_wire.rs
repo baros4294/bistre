@@ -38,7 +38,7 @@ pub(crate) fn parse_raw_json(raw: &str) -> Result<RawJson, serde_json::Error> {
     Ok(RawJson(boxed))
 }
 
-#[derive(Debug, Clone, Default, Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct SettingsBundleV2 {
     pub(crate) version: u32,
@@ -163,7 +163,7 @@ impl<'de> Deserialize<'de> for ExportedAssistant {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct ExportedAgentSettings {
     pub(crate) web_search: Option<String>,

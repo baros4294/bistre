@@ -3,7 +3,6 @@
 use super::{
     MemoryScopeKind, MoneyMicros, NodeRole, ProviderDialect, ThreadMode, UnattendedPolicy,
 };
-use bistre_protocol_macros::MapDeserialize;
 use serde::{Deserialize, Serialize};
 
 /// Exact integer token usage and estimated micro-USD spend captured from provider SSE streams.
@@ -11,7 +10,7 @@ use serde::{Deserialize, Serialize};
     clippy::struct_excessive_bools,
     reason = "Independent wire usage and service-tier flags serialized with serde defaults."
 )]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UsageMetrics {
     pub input_tokens: u64,
@@ -74,7 +73,7 @@ impl UsageMetrics {
     clippy::struct_excessive_bools,
     reason = "Flat provider DTO mirroring independent SQLite boolean columns and vault key presence."
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderProfile {
     pub id: String,
     pub name: String,
@@ -102,7 +101,7 @@ impl ProviderProfile {
 }
 
 /// Optional fields for atomically updating a provider profile.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderPatch {
     pub name: Option<String>,
     pub base_url: Option<String>,
@@ -117,7 +116,7 @@ pub struct ProviderPatch {
 pub use crate::generation::{ModelCatalogInfo, ProviderModelInfo};
 
 /// Attachment selected by the user to be ingested into Bistre's content-addressed blob store.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttachmentInput {
     pub name: String,
     pub mime_type: String,
@@ -125,7 +124,7 @@ pub struct AttachmentInput {
 }
 
 /// Canonical attachment stored inside `<data_dir>/attachments/` and linked from a user node.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredAttachment {
     pub id: String,
     pub name: String,
@@ -136,17 +135,7 @@ pub struct StoredAttachment {
 }
 
 /// Closed storage category for files inside Bistre's data directory.
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    Default,
-    Serialize,
-    bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StorageFileCategory {
     Database,
@@ -192,7 +181,7 @@ impl StorageFileCategory {
 }
 
 /// File entry reported by the Storage & File Manager inside Bistre's data directory.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StorageFileEntry {
     pub rel_path: String,
     pub category: StorageFileCategory,
@@ -202,7 +191,7 @@ pub struct StorageFileEntry {
 }
 
 /// Assistant persona persisted in SQLite (`default_assistant` created on fresh install if empty).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssistantRecord {
     pub id: String,
     pub name: String,
@@ -231,7 +220,7 @@ fn deserialize_double_option<'de, T: Deserialize<'de>, D: serde::Deserializer<'d
 }
 
 /// Optional fields for updating an assistant atomically.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssistantPatch {
     pub name: Option<String>,
     pub role_subtitle: Option<String>,
@@ -263,7 +252,7 @@ pub struct AssistantPatch {
 }
 
 /// Summary row for a conversation thread.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadSummary {
     pub id: String,
     pub workspace_id: String,
@@ -284,7 +273,7 @@ pub struct ThreadSummary {
 }
 
 /// Optional fields for updating thread metadata atomically.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadPatch {
     #[serde(default)]
     pub workspace_id: Option<String>,
@@ -332,7 +321,7 @@ pub struct ThreadPatch {
 }
 
 /// Detailed local storage and runtime diagnostics exposed to Storage & Updates UI.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StorageStats {
     pub data_dir: String,
     pub db_size_bytes: u64,
@@ -345,7 +334,7 @@ pub struct StorageStats {
 }
 
 /// Zero-telemetry Track-A / Track-B OTA update check snapshot.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdateCheckResult {
     pub current_version: String,
     pub latest_version: String,
@@ -362,7 +351,7 @@ pub struct UpdateCheckResult {
 }
 
 /// Canonical DAG node stored in local SQLite history.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeRecord {
     pub id: String,
     pub thread_id: String,
@@ -374,7 +363,7 @@ pub struct NodeRecord {
 }
 
 /// Persistent unsent composer draft stored per thread.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DraftRecord {
     pub thread_id: String,
     pub text: String,
@@ -383,16 +372,14 @@ pub struct DraftRecord {
 
 /// Full-text search hit across canonical history nodes.
 /// Incremental streaming chunk coalesced across the FFI / IPC boundary.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamChunk {
     pub node_id: String,
     pub text_delta: String,
 }
 
 /// Lifecycle status of a durable SQLite-journaled long-horizon agent run.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunStatus {
     Running,
@@ -468,9 +455,7 @@ impl TryFrom<&str> for RunStatus {
 }
 
 /// Static + dynamic tool risk tier (Spec 06).
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolRiskTier {
     Tier0ReadOnly,
@@ -496,9 +481,7 @@ impl ToolRiskTier {
 }
 
 /// Kind of journaled step inside an `agent_runs` execution trace.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunStepKind {
     LlmCall,
@@ -552,7 +535,7 @@ impl TryFrom<&str> for RunStepKind {
 }
 
 /// Individual step journaled inside `run_steps` with deterministic idempotency metadata.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunStepRecord {
     pub id: String,
     pub run_id: String,
@@ -570,7 +553,7 @@ pub struct RunStepRecord {
 }
 
 /// Pre-edit workspace file snapshot enabling instant 1-click Rewind.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceCheckpointRecord {
     pub id: String,
     pub thread_id: String,
@@ -584,7 +567,7 @@ pub struct WorkspaceCheckpointRecord {
 }
 
 /// Persistent cross-chat / workspace / assistant memory item (`memory_entries` table).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryEntryRecord {
     pub id: String,
     pub scope: MemoryScopeKind,
@@ -597,7 +580,7 @@ pub struct MemoryEntryRecord {
 }
 
 /// Scheduled recurring cron or one-shot automation record (`cron_jobs` table).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CronJobRecord {
     pub id: String,
     pub name: String,
@@ -619,7 +602,7 @@ pub struct CronJobRecord {
     clippy::struct_excessive_bools,
     reason = "Cross-platform OS sleep/daemon status snapshot with independent runtime flags."
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PowerGuardStatus {
     pub platform: String,
     pub keep_awake_active: bool,

@@ -151,13 +151,13 @@ pub(crate) struct ShellApprovalContext {
 }
 
 #[cfg(feature = "desktop-host")]
-#[derive(Debug, Clone, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, serde::Deserialize)]
 struct SpeculativeVerifyCheck {
     command: String,
 }
 
 #[cfg(feature = "desktop-host")]
-#[derive(Debug, Clone, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, serde::Deserialize)]
 struct SpeculativeVerifyArgs {
     verify: Vec<SpeculativeVerifyCheck>,
 }

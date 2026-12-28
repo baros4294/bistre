@@ -6,7 +6,7 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, NodeRecord, NodeRole,
 };
 use bistre_storage::StorageHandle;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 use crate::engine::engine_impl::async_methods;
@@ -34,7 +34,7 @@ const SIDE_QUESTION_PROMPT: &str = "Answer the side question about the conversat
 /// Translation prompt; `{lang}` is the target language.
 pub(crate) const TRANSLATE_PROMPT: &str = "Translate the message into {lang} as a native speaker of {lang} writes. Keep its Markdown, code blocks, links, and meaning. Reply with the translation alone.";
 
-#[derive(Default, bistre_protocol::MapDeserialize, Serialize)]
+#[derive(Default, Deserialize, Serialize)]
 struct EditedReplyMeta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     provider_id: Option<Box<RawValue>>,

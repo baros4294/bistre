@@ -11,7 +11,6 @@
 //!   policy enums (`TrustPreset`, `ToolRiskTier`, `ToolApprovalDecision`, `UnattendedPolicy`)
 //!   intentionally remain fail-closed.
 
-pub use bistre_protocol_macros::MapDeserialize;
 use core::fmt;
 use serde::{Deserialize, Serialize};
 
@@ -294,9 +293,7 @@ impl MoneyMicros {
 /// Stable, localization-keyed diagnostic codes emitted by pure Rust crates.
 ///
 /// UI layers resolve each dot-key through the active ICU localization catalog.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum DiagnosticKey {
     #[serde(rename = "diag.ok")]
@@ -542,7 +539,7 @@ impl DiagnosticKey {
 }
 
 /// Typed HTTP retry metadata carried on provider HTTP failure errors.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HttpRetryMeta {
     pub status: u16,
     pub transient: bool,
@@ -573,7 +570,7 @@ impl HttpRetryMeta {
 }
 
 /// Structured domain error pairing a typed `DiagnosticKey` with an optional non-localized technical code.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BistreError {
     pub key: DiagnosticKey,
     pub detail_code: Option<String>,
@@ -630,9 +627,7 @@ pub type BistreResult<T> = Result<T, BistreError>;
 
 /// Universal conversation interaction mode for a thread: `Act` (full replies and tool
 /// execution) or `Plan` (read-only analysis, research, and planning).
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThreadMode {
     Plan,
@@ -669,9 +664,7 @@ impl TryFrom<&str> for ThreadMode {
 }
 
 /// Role of a canonical DAG node in local conversation history.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NodeRole {
     System,
@@ -716,9 +709,7 @@ impl TryFrom<&str> for NodeRole {
 }
 
 /// Runtime health state of the node-local secret vault.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VaultState {
     /// Vault key is loaded and verified; reads and writes succeed.
@@ -734,7 +725,7 @@ pub enum VaultState {
 }
 
 /// Live health and telemetry-free diagnostic snapshot of the Rust engine & SQLite WAL store.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppHealthSnapshot {
     pub core_version: String,
     pub schema_version: u32,

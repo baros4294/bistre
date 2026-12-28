@@ -9,7 +9,7 @@ pub(crate) use crate::context::cost::{InvariantBreakdown, InvariantBreakdownCach
 
 use bistre_protocol::{BistreResult, MoneyMicros, NodeRecord};
 use bistre_storage::StorageHandle;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::agent_tools::WireFunctionDef;
 use crate::compaction;
@@ -19,7 +19,7 @@ const MAX_SERVERS: usize = 64;
 const MAX_TOOLS: usize = 512;
 
 /// A row of the breakdown, in display order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ContextCategoryKind {
     Messages,
@@ -39,7 +39,7 @@ pub enum ContextCategoryKind {
     DeferredMcpTools,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextCategory {
     pub kind: ContextCategoryKind,
     pub tokens: u64,
@@ -49,7 +49,7 @@ pub struct ContextCategory {
     pub sent: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpToolUsage {
     pub name: String,
     pub tokens: u64,
@@ -58,7 +58,7 @@ pub struct McpToolUsage {
     pub disabled: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpServerUsage {
     pub server_id: String,
     pub label: String,
@@ -66,7 +66,7 @@ pub struct McpServerUsage {
 }
 
 /// The whole breakdown; rows with 0 tokens are left out.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextBreakdown {
     pub categories: Vec<ContextCategory>,
     /// The model's context window, when known.

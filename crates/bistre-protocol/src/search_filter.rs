@@ -1,16 +1,16 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::NodeRole;
 
 /// UTF-16 code-unit highlight range `[start, end)` within a [`SearchHit::snippet`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchHighlightRange {
     pub start: u32,
     pub end: u32,
 }
 
 /// Full-text search match returned by `search_nodes` and `search_nodes_filtered`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchHit {
     pub node_id: String,
     pub thread_id: String,
@@ -26,9 +26,7 @@ pub struct SearchHit {
 }
 
 /// Optional SQLite FTS5 pre-limit filters for `search_nodes_filtered`.
-#[derive(
-    Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchNodesFilter {
     #[serde(default)]
     pub workspace_id: Option<String>,

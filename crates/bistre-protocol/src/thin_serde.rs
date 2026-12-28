@@ -116,7 +116,6 @@ macro_rules! impl_tagged_deserialize {
         }
     ) => {
         impl<'de> serde::Deserialize<'de> for $enum_name {
-            #[inline(never)]
             fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
                 struct TaggedVisitor;
 

@@ -3,14 +3,14 @@
 use core::fmt;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::path_confinement::{has_path_escape, normalize_root, path_is_within};
 use super::{CapabilityError, NetworkHostScope, ToolScope};
 use crate::{MoneyMicros, ToolRiskTier, TrustPreset};
 
 /// Canonical claims bound inside an unforgeable [`CapabilityToken`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CapabilityClaims {
     pub turn_id: String,
     pub thread_id: String,
@@ -28,7 +28,7 @@ pub struct CapabilityClaims {
 }
 
 /// Unforgeable per-turn capability token sealed with a keyed BLAKE3 MAC.
-#[derive(Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CapabilityToken {
     claims: CapabilityClaims,
     mac: [u8; 32],

@@ -13,7 +13,7 @@ use bistre_protocol::{BistreResult, NodeRole, ThreadMode};
 use bistre_storage::{
     ImportedNodeInput, ImportedThreadInput, StorageHandle, sanitize_portable_meta,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::archive_validate::validate_and_collect_attachments_meta;
 use crate::{internal_err, invalid_input};
@@ -40,7 +40,7 @@ struct ChatArchiveBundle {
     threads: Vec<ExportedThreadBundle>,
 }
 
-#[derive(Debug, Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 struct ExportedThreadBundle {
     title: String,
     mode: ThreadMode,
@@ -53,7 +53,7 @@ struct ExportedThreadBundle {
     nodes: Vec<ExportedNodeBundle>,
 }
 
-#[derive(Debug, Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 struct ExportedNodeBundle {
     id: String,
     #[serde(default)]
@@ -64,7 +64,7 @@ struct ExportedNodeBundle {
     provider_meta_json: Option<String>,
 }
 
-#[derive(Debug, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Deserialize)]
 struct ExportedThreadMeta {
     title: String,
     mode: ThreadMode,
@@ -80,7 +80,7 @@ struct ExportedThreadMeta {
 /// 1. `ChatArchiveBundle` (`format_version` + `exported_at_ms` + `threads`)
 /// 2. Single-thread bundle (`title` + `mode` + `nodes` + optional metadata)
 /// 3. Legacy `{thread, nodes}` export format
-#[derive(Debug, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Deserialize)]
 struct RawChatArchiveEnvelope {
     format_version: Option<u32>,
     exported_at_ms: Option<i64>,
@@ -94,12 +94,12 @@ struct RawChatArchiveEnvelope {
     nodes: Option<Vec<ExportedNodeBundle>>,
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 struct AttachmentBlobRef {
     blob_rel_path: String,
 }
 
-#[derive(bistre_protocol::MapDeserialize)]
+#[derive(Deserialize)]
 struct NodeMetaAttachments {
     #[serde(default)]
     attachments: Vec<AttachmentBlobRef>,

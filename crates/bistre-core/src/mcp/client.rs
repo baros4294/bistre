@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::BistreResult;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::http_session::{McpAuth, McpSession};
@@ -48,7 +48,7 @@ fn validate_mcp_url(url: &str) -> BistreResult<&str> {
 }
 
 /// Persisted MCP server profile (`stdio` or Streamable `http`).
-#[derive(Clone, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpServerConfig {
     pub id: String,
     pub name: String,
@@ -87,7 +87,7 @@ impl std::fmt::Debug for McpServerConfig {
 }
 
 /// Discovered MCP tool descriptor (the MCP `Tool` fields Bistre uses).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpDiscoveredTool {
     pub server_id: String,
     pub name: String,
@@ -102,7 +102,7 @@ pub struct McpDiscoveredTool {
 }
 
 /// Discovery report including negotiated MCP revision and any quarantined noisy stdout lines.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpDiscoveryReport {
     pub negotiated_protocol: String,
     pub tools: Vec<McpDiscoveredTool>,

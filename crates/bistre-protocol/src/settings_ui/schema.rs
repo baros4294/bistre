@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::AppSettings;
@@ -33,9 +33,7 @@ pub const ACCENT_PRESET_CHOICES: &[(&str, &str)] = &[
 ];
 
 /// Stable identifier for every schema-projected user setting.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, bistre_protocol_macros::MapDeserialize,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SettingId {
     UserDisplayName,
@@ -288,7 +286,7 @@ pub enum SettingValue {
 }
 
 /// Single setting mutation request sent from Flutter or produced by `/` verb parsing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingMutation {
     pub id: SettingId,
     pub value: SettingValue,
