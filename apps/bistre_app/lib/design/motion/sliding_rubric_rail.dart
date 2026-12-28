@@ -35,7 +35,7 @@ class VSyncDisclosureChevron extends StatelessWidget {
         : (open ? (isRtl ? -0.25 : 0.25) : 0.0);
     final icon = vertical ? BistreUiIcon.chevronDown : BistreUiIcon.chevronEnd;
     final glyph = icon.glyph(size, color ?? theme.inkMuted);
-    final duration = BistreMotion.overlayDuration(
+    final duration = BistreMotion.accordionDuration(
       context,
       reduceMotionOverride: reduceMotionOverride,
     );

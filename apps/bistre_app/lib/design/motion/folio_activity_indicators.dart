@@ -217,7 +217,8 @@ class _FolioStreamingCursorState extends State<FolioStreamingCursor>
 
 /// Vsync-driven determinate or indeterminate hairline progress bar.
 /// Pass [progress] in `0.0..1.0` for determinate progress, or `null` / `< 0` for indeterminate.
-/// Snaps cleanly without animation when system or user Reduce motion is active.
+/// Suppresses indeterminate progress bars until [revealDelay] (`1.0 s` default) elapses so
+/// fast operations never flash a loading bar. Snaps cleanly under Reduce motion.
 class FolioProgressBar extends StatefulWidget {
   const FolioProgressBar({
     super.key,
@@ -227,6 +228,7 @@ class FolioProgressBar extends StatefulWidget {
     this.borderless = false,
     this.reduceMotionOverride = false,
     this.semanticsLabel,
+    this.revealDelay = BistreMotion.loadingRevealDelay,
   });
 
   final double? progress;
@@ -235,6 +237,7 @@ class FolioProgressBar extends StatefulWidget {
   final bool borderless;
   final bool reduceMotionOverride;
   final String? semanticsLabel;
+  final Duration revealDelay;
 
   @override
   State<FolioProgressBar> createState() => _FolioProgressBarState();
@@ -250,8 +253,41 @@ class _FolioProgressBarState extends State<FolioProgressBar>
   late double _from = _isIndeterminate ? 0.0 : widget.progress!.clamp(0.0, 1.0),
       _to = _from;
   bool _reduceMotion = false;
+  Timer? _revealTimer;
+  bool _indeterminateRevealed = false;
 
   bool get _isIndeterminate => widget.progress == null || widget.progress! < 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncIndeterminateReveal();
+  }
+
+  void _cancelRevealTimer() {
+    _revealTimer?.cancel();
+    _revealTimer = null;
+  }
+
+  void _syncIndeterminateReveal() {
+    if (!_isIndeterminate) {
+      _cancelRevealTimer();
+      _indeterminateRevealed = true;
+      return;
+    }
+    if (widget.revealDelay <= Duration.zero) {
+      _cancelRevealTimer();
+      _indeterminateRevealed = true;
+      return;
+    }
+    if (_indeterminateRevealed || _revealTimer != null) return;
+    _revealTimer = Timer(widget.revealDelay, () {
+      _revealTimer = null;
+      if (!mounted) return;
+      setState(() => _indeterminateRevealed = true);
+      _syncMotion(oldProgress: widget.progress);
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -262,6 +298,15 @@ class _FolioProgressBarState extends State<FolioProgressBar>
   @override
   void didUpdateWidget(covariant FolioProgressBar oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final wasIndeterminate =
+        oldWidget.progress == null || oldWidget.progress! < 0;
+    if (wasIndeterminate != _isIndeterminate ||
+        oldWidget.revealDelay != widget.revealDelay) {
+      _cancelRevealTimer();
+      _indeterminateRevealed =
+          !_isIndeterminate || widget.revealDelay <= Duration.zero;
+      _syncIndeterminateReveal();
+    }
     _syncMotion(oldProgress: oldWidget.progress);
   }
 
@@ -271,7 +316,7 @@ class _FolioProgressBarState extends State<FolioProgressBar>
       reduceMotionOverride: widget.reduceMotionOverride,
     );
     if (_isIndeterminate) {
-      if (_reduceMotion) {
+      if (!_indeterminateRevealed || _reduceMotion) {
         if (_controller.isAnimating) _controller.stop();
       } else {
         _controller.duration = BistreMotion.progressIndeterminate;
@@ -299,6 +344,7 @@ class _FolioProgressBarState extends State<FolioProgressBar>
 
   @override
   void dispose() {
+    _cancelRevealTimer();
     _controller.dispose();
     super.dispose();
   }
@@ -335,6 +381,14 @@ class _FolioProgressBarState extends State<FolioProgressBar>
 
   @override
   Widget build(BuildContext context) {
+    if (_isIndeterminate && !_indeterminateRevealed) {
+      return Semantics(
+        label: widget.semanticsLabel,
+        child: RepaintBoundary(
+          child: SizedBox(width: double.infinity, height: widget.height),
+        ),
+      );
+    }
     final theme = BistreTheme.of(context);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final key = (_isIndeterminate, _reduceMotion, isRtl, _from, _to);

@@ -4376,27 +4376,29 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
                 self.assertIn(flag, wf_block, f"{wf_name} must preserve {flag}")
             self.assertNotIn("-Wl,--icf=safe", wf_block, f"{wf_name} should use --icf=all for desktop release binaries")
 
-        match = re.search(r"DESKTOP_DAEMON_HARD_FAIL_BYTES:\s*u64\s*=\s*([0-9_]+)\s*\*\s*1024", size_check_text)
-        self.assertIsNotNone(match, "Expected DESKTOP_DAEMON_HARD_FAIL_BYTES in size_check.rs")
-        hard_fail_bytes = int(match.group(1).replace("_", "")) * 1024
-        self.assertEqual(
-            re.findall(r"max_daemon_bytes=\d+", desktop_job),
-            [],
-            "flutter-desktop must derive max_daemon_bytes from size_check.rs instead of hardcoding it",
+        daemon_match = re.search(
+            r"DESKTOP_DAEMON_HARD_FAIL_BYTES:\s*u64\s*=\s*([0-9_]+)\s*\*\s*1024",
+            size_check_text,
         )
-        awk_match = re.search(
-            r"max_daemon_bytes=\"\$\(awk '([^']+)' tools/bistre-tool/src/size_check\.rs\)\"",
+        self.assertIsNotNone(daemon_match, "Expected DESKTOP_DAEMON_HARD_FAIL_BYTES in size_check.rs")
+        ffi_match = re.search(
+            r"DESKTOP_FFI_HARD_FAIL_BYTES:\s*u64\s*=\s*([0-9_]+)\s*\*\s*1024",
+            size_check_text,
+        )
+        self.assertIsNotNone(ffi_match, "Expected DESKTOP_FFI_HARD_FAIL_BYTES in size_check.rs")
+        self.assertNotIn(
+            "max_daemon_bytes",
             desktop_job,
+            "flutter-desktop must delegate daemon size enforcement to bistre-tool size-check",
         )
-        self.assertIsNotNone(
-            awk_match,
-            "Expected flutter-desktop to parse DESKTOP_DAEMON_HARD_FAIL_BYTES from tools/bistre-tool/src/size_check.rs",
+        self.assertNotIn(
+            "max_ffi_bytes",
+            desktop_job,
+            "flutter-desktop must delegate FFI size enforcement to bistre-tool size-check",
         )
-        resolved = subprocess.check_output(
-            ["awk", awk_match.group(1), str(size_check_path)],
-            text=True,
-        ).strip()
-        self.assertEqual(int(resolved), hard_fail_bytes)
+        self.assertIn('"$tool_bin" size-check', desktop_job)
+        self.assertIn('"$tool_bin" size-check', release_text)
+        self.assertIn("Binary ELF & SQLite Guard", desktop_job)
         self.assertNotIn("\u2014", desktop_job)
         self.assertNotIn("\u2014", release_text)
 
@@ -4899,6 +4901,25 @@ class InstallRustScriptTests(unittest.TestCase):
             ci_rustflags,
             rel_rustflags,
             "ci.yml flutter-desktop and release.yml build-desktop-and-attest drifted on RUSTFLAGS",
+        )
+
+    def test_release_desktop_job_title_excludes_container_digest(self) -> None:
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        desktop_rel = release_text.split("  build-desktop-and-attest:\n", 1)[1].split(
+            "  build-android:\n", 1
+        )[0]
+        pinned_image = "ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214"
+        self.assertIn("    name: Build & Attest Desktop\n", desktop_rel)
+        matrix_block = desktop_rel.split("    runs-on:", 1)[0]
+        self.assertNotIn(
+            pinned_image,
+            matrix_block,
+            "build-desktop-and-attest must keep the pinned container digest out of matrix keys so GitHub Actions job titles stay concise",
+        )
+        self.assertIn(
+            f"container: ${{{{ matrix.target == 'linux-x64' && '{pinned_image}' || '' }}}}",
+            desktop_rel,
+            "build-desktop-and-attest must preserve the SHA-256 pinned ubuntu:20.04 container for linux-x64",
         )
 
 
