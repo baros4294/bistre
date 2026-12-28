@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -461,8 +462,10 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   onPressed: () =>
                       setState(() => _showOtaDetails = !_showOtaDetails),
                 ),
-                if (_showOtaDetails)
-                  InkText(
+                DisclosureReveal(
+                  open: _showOtaDetails,
+                  reduceMotionOverride: ctrl.reduceMotionOverride,
+                  child: InkText(
                     [
                       otaDiag,
                       ?ctrl.otaStorageController.lastOtaDetail,
@@ -470,6 +473,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                     role: InkTextRole.codeBlock,
                     color: theme.inkMuted,
                   ),
+                ),
               ],
               spacing: 6,
               start: true,

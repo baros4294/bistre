@@ -150,6 +150,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
       color: theme.bgCanvas,
       child: FolioFadeSlide(
         beginOffset: const Offset(0, 0.015),
+        beginOpacity: 0.40,
         fade: true,
         reduceMotionOverride: ctrl.reduceMotionOverride,
         child: LayoutBuilder(

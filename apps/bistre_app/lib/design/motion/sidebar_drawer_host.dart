@@ -577,9 +577,11 @@ class _SidebarDockState extends State<SidebarDock>
               onDismiss: dismissOverlay,
               child: _reduceMotion
                   ? ColoredBox(color: theme.scrim)
-                  : FadeTransition(
-                      opacity: _unitSlide,
-                      child: ColoredBox(color: theme.scrim),
+                  : RepaintBoundary(
+                      child: FadeTransition(
+                        opacity: _unitSlide,
+                        child: ColoredBox(color: theme.scrim),
+                      ),
                     ),
             ),
           )
@@ -768,6 +770,14 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
   @override
   void didUpdateWidget(covariant InteractiveSidebarHost oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
+        _anim.isAnimating &&
+        _reduced) {
+      _dragging = false;
+      _anim
+        ..stop()
+        ..value = _openState ? 1.0 : 0.0;
+    }
     if (oldWidget.controller != widget.controller) {
       if (oldWidget.controller._state == this) {
         oldWidget.controller._state = null;

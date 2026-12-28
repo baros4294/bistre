@@ -100,6 +100,10 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
     vsync: this,
     duration: BistreMotion.travelling,
   );
+  late final CurvedAnimation _arcCurve = CurvedAnimation(
+    parent: _arcController,
+    curve: Curves.easeOutCubic,
+  );
   late final AnimationController _activeController = AnimationController(
     vsync: this,
     duration: BistreMotion.micro,
@@ -164,9 +168,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
       return;
     }
     final begin = _arcAnimation.value;
-    _arcAnimation = Tween<double>(begin: begin, end: next).animate(
-      CurvedAnimation(parent: _arcController, curve: Curves.easeOutCubic),
-    );
+    _arcAnimation = Tween<double>(begin: begin, end: next).animate(_arcCurve);
     _arcController.forward(from: 0);
   }
 
@@ -174,6 +176,7 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
   void dispose() {
     _popover.openListenable.removeListener(_syncActiveMorph);
     _activeController.dispose();
+    _arcCurve.dispose();
     _arcController.dispose();
     super.dispose();
   }

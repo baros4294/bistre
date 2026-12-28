@@ -125,9 +125,10 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   Widget build(BuildContext context) => Focus(
     focusNode: _focus,
     onKeyEvent: _onKey,
-    child: FolioFadeSlide(
-      key: ValueKey<bool>(_mcpPage),
+    child: FolioSwitchTransition(
+      transitionKey: _mcpPage,
       beginOffset: _mcpPage ? const Offset(0.06, 0) : const Offset(-0.06, 0),
+      beginOpacity: 1.0,
       child: _mcpPage
           ? buildContextMcpPage(
               context,

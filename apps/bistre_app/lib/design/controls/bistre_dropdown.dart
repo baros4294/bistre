@@ -308,6 +308,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                 vertical: true,
                 size: isForm ? 13 : 11,
                 color: widget.active ? theme.accentBrass : theme.inkSecondary,
+                reduceMotionOverride: widget.reduceMotionOverride,
               );
               final fillWidth = widget.expand || widget.minTriggerWidth != null;
               final box = EaseDecoration(
