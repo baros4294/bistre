@@ -185,6 +185,12 @@ void main() {
       expect(find.text('Shape'), findsOne);
       expect(find.text('Size'), findsOne);
       expect(find.text('Length'), findsNothing);
+      await t.tap(
+        find.byWidgetPredicate(
+          (w) => w is BistreDropdown && w.semanticsLabel == 'Shape',
+        ),
+      );
+      await t.pumpAndSettle();
       await t.tap(find.text('16:9'));
       await t.pumpAndSettle();
       expect(jsonDecode((await imgGw.getKvMeta(MediaOptions.kvKey))!), {
@@ -212,10 +218,16 @@ void main() {
       expect(s.controller.mediaOptions.video.aspectRatio, '16:9');
       await t.tap(find.byType(MediaOptionsControl));
       await t.pumpAndSettle();
-      expect(find.text('8 s'), findsOne);
+      expect(find.text('Length'), findsOne);
       expect(find.text('Soundtrack'), findsOne);
-      await t.ensureVisible(find.text('8 s'));
+      final lengthDropdown = find.byWidgetPredicate(
+        (w) => w is BistreDropdown && w.semanticsLabel == 'Length',
+      );
+      await t.ensureVisible(lengthDropdown);
       await t.pumpAndSettle();
+      await t.tap(lengthDropdown);
+      await t.pumpAndSettle();
+      expect(find.text('8 s'), findsOne);
       await t.tap(find.text('8 s'));
       await t.pumpAndSettle();
       expect(s.controller.mediaOptions.video.durationS, 8);
