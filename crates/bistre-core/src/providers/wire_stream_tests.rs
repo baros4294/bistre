@@ -586,7 +586,12 @@ fn openai_responses_handles_sequence_numbers_and_suppresses_duplicates() {
     assert_eq!(emitted, ["Hello", " world"]);
     assert_eq!(st.out.full_text, "Hello world");
     assert_eq!(st.out.last_sequence_number, Some(2));
-    assert_eq!(st.highest_sequence_number, Some(2));
+    assert_eq!(
+        st.dialect
+            .openai()
+            .and_then(|acc| acc.highest_sequence_number),
+        Some(2)
+    );
 }
 
 #[test]
@@ -751,7 +756,7 @@ fn plain_json_fallbacks_mark_terminal_preserve_finish_usage()
         r#"{"id":"msg_1","type":"message","stop_reason":"max_tokens","content":[{"type":"text","text":"cut"}],"usage":{"input_tokens":10,"output_tokens":5}}"#,
     )?;
     assert!(anth.terminal.is_seen());
-    assert!(!anth.out.interrupted);
+    assert!(!anth.out.is_interrupted());
     assert_eq!(anth.out.finish, Some(FinishKind::Length));
 
     let oai = run_plain(
@@ -759,7 +764,7 @@ fn plain_json_fallbacks_mark_terminal_preserve_finish_usage()
         r#"{"id":"resp_1","object":"response","status":"completed","output":[{"type":"web_search_call","id":"ws_1","status":"completed"},{"type":"message","content":[{"type":"output_text","text":"found"}]}],"usage":{"input_tokens":12,"output_tokens":6}}"#,
     )?;
     assert!(oai.terminal.is_seen());
-    assert!(!oai.out.interrupted);
+    assert!(!oai.out.is_interrupted());
     assert_eq!(oai.out.finish, Some(FinishKind::Stop));
     assert_eq!(oai.out.usage.web_searches, 1);
 
@@ -768,7 +773,7 @@ fn plain_json_fallbacks_mark_terminal_preserve_finish_usage()
         r#"{"id":"int_1","status":"completed","outputs":[{"type":"google_search_call","id":"gs_1"},{"type":"text","text":"done"}],"usage":{"input_tokens":8,"output_tokens":4}}"#,
     )?;
     assert!(gem.terminal.is_seen());
-    assert!(!gem.out.interrupted);
+    assert!(!gem.out.is_interrupted());
     assert_eq!(gem.out.finish, Some(FinishKind::Stop));
     assert_eq!(gem.out.usage.web_searches, 1);
     assert_eq!(gem.out.provider_response_id.as_deref(), Some("int_1"));
@@ -828,7 +833,7 @@ fn gemini_media_only_eof_preserves_image_as_interrupted() -> Result<(), Box<dyn 
     assert!(st.has_media());
     crate::long_decode::finish_stream(ProviderDialect::GoogleGemini, &mut st)?;
     assert_eq!(st.out.media.len(), 1);
-    assert!(st.out.interrupted);
+    assert!(st.out.is_interrupted());
     Ok(())
 }
 
@@ -1463,7 +1468,7 @@ fn finish_stream_blocks_retry_after_server_tool_but_retries_clean_stream()
         &mut |_| {},
     );
     crate::long_decode::finish_stream(ProviderDialect::OpenAi, &mut mcp_eof)?;
-    assert!(mcp_eof.out.interrupted);
+    assert!(mcp_eof.out.is_interrupted());
 
     let mut anth_err = StreamState::default();
     anth_err.handle_payload(
@@ -1479,7 +1484,7 @@ fn finish_stream_blocks_retry_after_server_tool_but_retries_clean_stream()
         &mut |_| {},
     );
     crate::long_decode::finish_stream(ProviderDialect::Anthropic, &mut anth_err)?;
-    assert!(anth_err.out.interrupted);
+    assert!(anth_err.out.is_interrupted());
     Ok(())
 }
 
@@ -1755,7 +1760,7 @@ fn anthropic_plain_json_all_block_variants_and_server_tool_use() {
     st.handle_payload(ProviderDialect::Anthropic, plain, &mut |_| {}, &mut |_| {});
     st.finalize(ProviderDialect::Anthropic);
 
-    assert!(st.out.plain_json_response);
+    assert!(st.out.is_plain_json());
     assert!(st.server_tool_observed);
     assert_eq!(st.out.full_text, "Done.");
     assert_eq!(st.out.thinking_text, "plain thought");
@@ -1783,4 +1788,31 @@ fn anthropic_plain_json_all_block_variants_and_server_tool_use() {
         )),
         Some(("toolu_plain", "grep", r#"{"pattern": "enum"}"#))
     );
+}
+
+#[test]
+fn gemini_event_id_ring_window_evicts_oldest_and_deduplicates_latest_8192() {
+    let mut st = StreamState::for_dialect(ProviderDialect::GoogleGemini);
+    for idx in 0..8_192 {
+        assert!(!st.record_gemini_event_id(&format!("ev_{idx}")));
+    }
+    assert_eq!(
+        st.dialect.gemini().map(|acc| acc.seen_event_ids.len()),
+        Some(8_192)
+    );
+    // Duplicate inside the active 8192-entry window is rejected.
+    assert!(st.record_gemini_event_id("ev_0"));
+    assert!(st.record_gemini_event_id("ev_8191"));
+
+    // Inserting the 8193rd unique ID evicts the oldest (ev_0) while keeping ev_1..=ev_8192.
+    assert!(!st.record_gemini_event_id("ev_8192"));
+    assert_eq!(
+        st.dialect.gemini().map(|acc| acc.seen_event_ids.len()),
+        Some(8_192)
+    );
+    assert!(st.record_gemini_event_id("ev_1"));
+    assert!(st.record_gemini_event_id("ev_8191"));
+    assert!(st.record_gemini_event_id("ev_8192"));
+    // Evicted oldest ID is no longer considered a duplicate.
+    assert!(!st.record_gemini_event_id("ev_0"));
 }

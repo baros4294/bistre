@@ -6,8 +6,9 @@ use std::time::Instant;
 
 use bistre_protocol::ProviderDialect;
 
+use super::dialect::DialectAccumulator;
 use super::tool_args::normalize_tool_args;
-use super::{AnthropicBlockAcc, StreamState};
+use super::{AnthropicBlockAcc, StreamDisposition, StreamState};
 use crate::finish::FinishKind;
 use crate::replay_policy::{ReasoningBlock, StoredToolCall};
 use crate::tool_call_ids::sanitize_tool_calls_filtered;
@@ -19,22 +20,24 @@ impl StreamState {
     ///
     /// Chat Completions (`CustomOpenAi` / Chat fallback) does not emit per-call completion frames
     /// (`output_item.done` / `content_block_stop`), so `chat_calls_by_index` promotes ONLY on a
-    /// clean terminal finish with valid JSON arguments; interrupted streams drop partial calls.
+    /// clean terminal finish with valid JSON arguments; cancelled or interrupted streams drop
+    /// partial calls.
     pub fn finalize(&mut self, dialect: ProviderDialect) {
         self.out
             .grounding
             .extend(core::mem::take(&mut self.grounding).into_sources());
         if dialect == ProviderDialect::Anthropic
-            && self.anthropic_message_stop_seen
-            && !self.anthropic_message_delta_seen
-            && !self.out.plain_json_response
-            && !self.out.cancelled
+            && let DialectAccumulator::Anthropic(ref acc) = self.dialect
+            && acc.message_stop_seen
+            && !acc.message_delta_seen
+            && !self.out.is_plain_json()
+            && !self.out.is_cancelled()
             && !matches!(self.out.finish, Some(FinishKind::Error { .. }))
             && (!self.out.full_text.is_empty()
                 || !self.out.thinking_text.is_empty()
                 || !self.out.tool_calls.is_empty())
         {
-            self.out.interrupted = true;
+            self.out.disposition = StreamDisposition::Interrupted;
         }
         self.finalize_pending_blocks_and_tools();
         self.finalize_media_and_reasoning();
@@ -43,47 +46,64 @@ impl StreamState {
     }
 
     fn finalize_pending_blocks_and_tools(&mut self) {
-        let pending_anth = core::mem::take(&mut self.anthropic_blocks);
-        for (_, blk) in pending_anth {
-            match blk {
-                AnthropicBlockAcc::ToolUse {
-                    ref name,
-                    ref input_json,
-                    ..
-                } => {
-                    let can_finalize = !self.out.interrupted
-                        && !name.trim().is_empty()
-                        && (!input_json.trim().is_empty()
-                            || self.terminal.is_seen()
-                            || self.out.finish == Some(FinishKind::ToolUse));
-                    if can_finalize {
-                        self.commit_anthropic_block(blk);
+        let is_completed = self.out.disposition.is_completed();
+        match &mut self.dialect {
+            DialectAccumulator::Anthropic(acc) => {
+                let pending_anth = core::mem::take(&mut acc.blocks);
+                for (_, blk) in pending_anth {
+                    match blk {
+                        AnthropicBlockAcc::ToolUse {
+                            ref name,
+                            ref input_json,
+                            ..
+                        } => {
+                            let can_finalize = is_completed
+                                && !name.trim().is_empty()
+                                && (!input_json.trim().is_empty()
+                                    || self.terminal.is_seen()
+                                    || self.out.finish == Some(FinishKind::ToolUse));
+                            if can_finalize {
+                                self.commit_anthropic_block(blk);
+                            } else {
+                                self.out.dropped_incomplete_tool_calls = true;
+                            }
+                        }
+                        AnthropicBlockAcc::Thinking { .. }
+                        | AnthropicBlockAcc::RedactedThinking { .. }
+                        | AnthropicBlockAcc::Compaction { .. }
+                        | AnthropicBlockAcc::ServerToolUse
+                        | AnthropicBlockAcc::Ignored => self.commit_anthropic_block(blk),
+                    }
+                }
+            }
+            DialectAccumulator::Gemini(_) => {
+                self.finalize_gemini_state();
+            }
+            DialectAccumulator::OpenAi(acc) => {
+                if !acc.calls_by_slot.is_empty() {
+                    acc.calls_by_slot.clear();
+                    self.out.dropped_incomplete_tool_calls = true;
+                }
+            }
+            DialectAccumulator::CustomOpenAi(acc) => {
+                let chat_items = core::mem::take(&mut acc.chat_calls_by_index);
+                let chat_clean = is_completed
+                    && (self.out.finish == Some(FinishKind::ToolUse)
+                        || self.terminal.is_seen()
+                        || self.out.is_plain_json());
+                for (_, item) in chat_items {
+                    if chat_clean && !item.name.trim().is_empty() {
+                        self.push_validated_tool_call(
+                            &item.call_id,
+                            item.name,
+                            &item.arguments,
+                            None,
+                            false,
+                        );
                     } else {
                         self.out.dropped_incomplete_tool_calls = true;
                     }
                 }
-                AnthropicBlockAcc::Thinking { .. }
-                | AnthropicBlockAcc::RedactedThinking { .. }
-                | AnthropicBlockAcc::Compaction { .. }
-                | AnthropicBlockAcc::ServerToolUse
-                | AnthropicBlockAcc::Ignored => self.commit_anthropic_block(blk),
-            }
-        }
-        self.finalize_gemini_state();
-        if !self.openai_calls_by_slot.is_empty() {
-            self.openai_calls_by_slot.clear();
-            self.out.dropped_incomplete_tool_calls = true;
-        }
-        let chat_items = core::mem::take(&mut self.chat_calls_by_index);
-        let chat_clean = !self.out.interrupted
-            && (self.out.finish == Some(FinishKind::ToolUse)
-                || self.terminal.is_seen()
-                || self.out.plain_json_response);
-        for (_, acc) in chat_items {
-            if chat_clean && !acc.name.trim().is_empty() {
-                self.push_validated_tool_call(&acc.call_id, acc.name, &acc.arguments, None, false);
-            } else {
-                self.out.dropped_incomplete_tool_calls = true;
             }
         }
     }
@@ -98,11 +118,13 @@ impl StreamState {
             );
         }
         self.out.media.extend(media.finish());
-        let details = core::mem::take(&mut self.reasoning_details).finish();
-        if !details.is_empty() {
-            self.out
-                .reasoning_blocks
-                .push(ReasoningBlock::OpenRouterDetails { details });
+        if let DialectAccumulator::CustomOpenAi(acc) = &mut self.dialect {
+            let details = core::mem::take(&mut acc.reasoning_details).finish();
+            if !details.is_empty() {
+                self.out
+                    .reasoning_blocks
+                    .push(ReasoningBlock::OpenRouterDetails { details });
+            }
         }
         if self.out.reasoning_blocks.is_empty() && !self.out.thinking_text.trim().is_empty() {
             self.out
@@ -114,7 +136,8 @@ impl StreamState {
     }
 
     fn finalize_xml_and_dedup_tools(&mut self, dialect: ProviderDialect) {
-        if self.out.tool_calls.is_empty()
+        if self.out.disposition.is_completed()
+            && self.out.tool_calls.is_empty()
             && dialect == ProviderDialect::CustomOpenAi
             && (self.out.full_text.contains("<tool_call>")
                 || self.out.full_text.contains("<function_call>"))

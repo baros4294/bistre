@@ -85,11 +85,13 @@ pub(super) fn dedup_gemini_delta(
 
 impl StreamState {
     pub(super) fn record_gemini_event_id(&mut self, ev_id: &str) -> bool {
-        if self.seen_gemini_event_ids.contains(ev_id) {
+        if self
+            .dialect
+            .gemini_mut()
+            .seen_event_ids
+            .insert_or_duplicate(ev_id)
+        {
             return true;
-        }
-        if self.seen_gemini_event_ids.len() < 8_192 {
-            self.seen_gemini_event_ids.insert(ev_id.to_owned());
         }
         self.out.last_event_id = Some(ev_id.to_owned());
         false
@@ -180,7 +182,7 @@ impl StreamState {
         }
         self.decode_gemini_summary_and_classic(&frame, event_type, &mut out);
         if drain_pending_calls {
-            let pending = core::mem::take(&mut self.gemini_calls_by_slot);
+            let pending = core::mem::take(&mut self.dialect.gemini_mut().calls_by_slot);
             for (_, acc) in pending {
                 self.promote_gemini_call_acc(acc);
             }
@@ -227,35 +229,48 @@ impl StreamState {
 
     pub(super) fn finalize_gemini_state(&mut self) {
         self.flush_gemini_thought_block();
-        if let Some(signature) = self.gemini_text_sig.take() {
+        let (text_sig, signatures, dropped_calls) = {
+            let gem = self.dialect.gemini_mut();
+            let text_sig = gem.text_sig.take();
+            let signatures = core::mem::take(&mut gem.picture_sigs);
+            let dropped = !gem.calls_by_slot.is_empty() || gem.classic_partial_call.is_some();
+            if dropped {
+                gem.calls_by_slot.clear();
+                gem.classic_partial_call = None;
+            }
+            (text_sig, signatures, dropped)
+        };
+        if let Some(signature) = text_sig {
             self.out
                 .reasoning_blocks
                 .push(ReasoningBlock::GeminiTextSignature { signature });
         }
-        let signatures = core::mem::take(&mut self.gemini_picture_sigs);
         if !signatures.is_empty() {
             self.out
                 .reasoning_blocks
                 .push(ReasoningBlock::GeminiPictureSignatures { signatures });
         }
-        if !self.gemini_calls_by_slot.is_empty() || self.gemini_classic_partial_call.is_some() {
-            self.gemini_calls_by_slot.clear();
-            self.gemini_classic_partial_call = None;
+        if dropped_calls {
             self.out.dropped_incomplete_tool_calls = true;
         }
     }
 
     /// Flushes any buffered Gemini thought text/signature into `reasoning_blocks` in arrival order,
-    /// preserving `gemini_latest_thought_sig` for subsequent function calls in the same turn.
+    /// preserving `latest_thought_sig` for subsequent function calls in the same turn.
     pub(crate) fn flush_gemini_thought_block(&mut self) {
-        if let Some(ref sig) = self.gemini_thought_sig {
-            self.gemini_latest_thought_sig = Some(sig.clone());
-        }
-        if self.gemini_thought_buf.is_empty() && self.gemini_thought_sig.is_none() {
-            return;
-        }
-        let text = core::mem::take(&mut self.gemini_thought_buf);
-        let signature = self.gemini_thought_sig.take();
+        let (text, signature) = {
+            let gem = self.dialect.gemini_mut();
+            if let Some(ref sig) = gem.thought_sig {
+                gem.latest_thought_sig = Some(sig.clone());
+            }
+            if gem.thought_buf.is_empty() && gem.thought_sig.is_none() {
+                return;
+            }
+            (
+                core::mem::take(&mut gem.thought_buf),
+                gem.thought_sig.take(),
+            )
+        };
         if let Some(ref sig) = signature
             && let Some(ReasoningBlock::GeminiThought {
                 text: prev_text,

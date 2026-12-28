@@ -71,24 +71,37 @@ impl CachedCapability {
         }
     }
 
-    /// Maps an applied `Http400Heal` code to the capability quirk worth caching for 24 h.
+    /// Maps an applied [`crate::error_policy::HealEvent`] to the capability quirk worth caching
+    /// for 24 h.
     #[must_use]
-    pub(crate) fn from_heal_code(code: &str) -> Option<Self> {
-        Some(match code {
-            "heal_gemini_step_list" => Self::GeminiStepList,
-            "heal_gemini_turn_list" => Self::GeminiTurnList,
-            "heal_strip_stream_options" => Self::NoStreamOptions,
-            "heal_use_max_completion_tokens" => Self::UseMaxCompletionTokens,
-            "heal_strip_sampling_params" => Self::NoSamplingWithThinking,
-            "heal_strip_thinking_display" => Self::NoAnthropicThinkingDisplay,
-            "heal_thinking_level_to_budget" => Self::GeminiThinkingBudget,
-            "heal_drop_reasoning" => Self::NoReasoning,
-            "heal_strip_service_tier" => Self::NoServiceTier,
-            "heal_strip_adaptive_thinking" => Self::NoAnthropicAdaptiveThinking,
-            "heal_downgrade_anthropic_top_cache" => Self::NoAnthropicTopLevelCache,
-            "heal_strip_gemini_api_revision" => Self::NoGeminiApiRevision,
-            _ => return None,
-        })
+    pub(crate) const fn from_heal_event(event: crate::error_policy::HealEvent) -> Option<Self> {
+        use crate::error_policy::HealEvent as H;
+        match event {
+            H::ConvertGeminiTurnsToSteps => Some(Self::GeminiStepList),
+            H::ConvertGeminiStepsToTurns => Some(Self::GeminiTurnList),
+            H::StripStreamOptions => Some(Self::NoStreamOptions),
+            H::UseMaxCompletionTokens => Some(Self::UseMaxCompletionTokens),
+            H::StripSamplingParams => Some(Self::NoSamplingWithThinking),
+            H::StripAnthropicThinkingDisplay => Some(Self::NoAnthropicThinkingDisplay),
+            H::GeminiThinkingLevelToBudget => Some(Self::GeminiThinkingBudget),
+            H::DropReasoning => Some(Self::NoReasoning),
+            H::StripServiceTier => Some(Self::NoServiceTier),
+            H::StripAnthropicAdaptiveThinking => Some(Self::NoAnthropicAdaptiveThinking),
+            H::DowngradeAnthropicTopLevelCacheToBlock => Some(Self::NoAnthropicTopLevelCache),
+            H::StripGeminiApiRevision => Some(Self::NoGeminiApiRevision),
+            H::StripOpaqueThoughtSignatures
+            | H::StripContextManagement
+            | H::StripAllAnthropicBeta
+            | H::StripFilesApiBeta
+            | H::StripReplyPrefill
+            | H::StripPromptCacheControl
+            | H::StripInclude
+            | H::FallbackInputFileToExtractedText
+            | H::UseMaxTokens
+            | H::StripBuiltinTools
+            | H::DropReasoningOnce
+            | H::FallbackGeminiGenerateContent => None,
+        }
     }
 }
 

@@ -14,7 +14,7 @@ use crate::providers::idle_timeout::StreamIdleTracker;
 use crate::run_machine::wire_tap::WireExchangeTap;
 use crate::sse::SseFramer;
 use crate::tool_spill::err_stream;
-use crate::wire_stream::{StreamOutcome, StreamState};
+use crate::wire_stream::{StreamDisposition, StreamOutcome, StreamState};
 
 pub(super) struct StreamCallbacks<'a> {
     pub(super) on_delta: &'a mut (dyn FnMut(&str) + Send),
@@ -35,7 +35,7 @@ pub(super) async fn read_sse_stream(
     let mut last_byte = Instant::now();
     loop {
         if req.cancel_flag.is_stopped() {
-            state.out.cancelled = true;
+            state.out.disposition = StreamDisposition::Cancelled;
             break;
         }
         let waited = tokio::select! {
@@ -45,7 +45,7 @@ pub(super) async fn read_sse_stream(
             r = idle_tracker.next_chunk(resp.chunk()) => Some(r.map(|c| c.map_err(Some))),
         };
         let Some(waited) = waited else {
-            state.out.cancelled = true;
+            state.out.disposition = StreamDisposition::Cancelled;
             break;
         };
         let next_chunk = match waited {
@@ -62,7 +62,7 @@ pub(super) async fn read_sse_stream(
                     wire_tap.finish_stream_error(&err, true);
                     return Err(err);
                 }
-                state.out.interrupted = true;
+                state.out.disposition = StreamDisposition::Interrupted;
                 break;
             }
         };
@@ -79,7 +79,7 @@ pub(super) async fn read_sse_stream(
             );
         }
         if req.cancel_flag.is_stopped() {
-            state.out.cancelled = true;
+            state.out.disposition = StreamDisposition::Cancelled;
             break;
         }
         if !process_sse_bytes(
@@ -129,7 +129,7 @@ fn process_sse_bytes(
                 &err,
                 "stream stopped after output; reply kept as interrupted",
             );
-            state.out.interrupted = true;
+            state.out.disposition = StreamDisposition::Interrupted;
             return Ok(false);
         }
     };
@@ -155,29 +155,32 @@ fn finish_sse_stream(
     #[cfg(any(test, feature = "replay-harness"))] wire_tap: &mut WireExchangeTap<'_>,
     callbacks: &mut StreamCallbacks<'_>,
 ) -> BistreResult<StreamOutcome> {
-    if state.out.cancelled {
-        #[cfg(any(test, feature = "replay-harness"))]
-        wire_tap.finish_outcome(true, state.out.interrupted, &Ok(()));
-        return Ok(std::mem::take(&mut state.out));
-    }
-    for frame in sse.finish_frames() {
-        #[cfg(any(test, feature = "replay-harness"))]
-        wire_tap.push_frame(&frame);
-        state.handle_frame(
-            wire_dialect,
-            &frame,
-            &mut callbacks.on_delta,
-            &mut callbacks.on_thinking,
-        );
+    if !state.out.is_cancelled() {
+        for frame in sse.finish_frames() {
+            #[cfg(any(test, feature = "replay-harness"))]
+            wire_tap.push_frame(&frame);
+            state.handle_frame(
+                wire_dialect,
+                &frame,
+                &mut callbacks.on_delta,
+                &mut callbacks.on_thinking,
+            );
+        }
     }
     let tail = state.text_norm.finish();
     if !tail.is_empty() {
         state.out.full_text.push_str(&tail);
-        (callbacks.on_delta)(&tail);
+        if !state.out.is_cancelled() {
+            (callbacks.on_delta)(&tail);
+        }
     }
     let finish_res = crate::long_decode::finish_stream(wire_dialect, state);
     #[cfg(any(test, feature = "replay-harness"))]
-    wire_tap.finish_outcome(state.out.cancelled, state.out.interrupted, &finish_res);
+    wire_tap.finish_outcome(
+        state.out.is_cancelled(),
+        state.out.is_interrupted(),
+        &finish_res,
+    );
     finish_res?;
     Ok(std::mem::take(&mut state.out))
 }

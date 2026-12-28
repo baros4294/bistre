@@ -14,7 +14,8 @@ use super::wire_parse::{
     WireAnnotation, WireUsage, absorb_wire_annotation, merge_openai_usage, merge_service_tier_str,
 };
 use super::wire_stream::{
-    CallSlotKey, DecodedFrame, OPENAI_HOSTED_TOOL_TYPES, StreamState, is_openai_hosted_tool_type,
+    CallSlotKey, DecodedFrame, OPENAI_HOSTED_TOOL_TYPES, ResponseFraming, StreamState,
+    UsageCompleteness, is_openai_hosted_tool_type,
 };
 use crate::finish::FinishKind;
 use chat::ChatChoice;
@@ -198,8 +199,8 @@ impl StreamState {
             out.soft_terminal = true;
         }
         if let Some(outputs) = frame.output.as_deref() {
-            self.out.plain_json_response = true;
-            self.out.final_usage_seen = true;
+            self.out.response_framing = ResponseFraming::PlainJson;
+            self.out.usage_completeness = UsageCompleteness::Final;
             self.process_openai_plain_outputs(outputs, out);
         }
         self.decode_chat_choice(frame.usage.is_some(), frame.choices.as_deref(), out);
@@ -212,7 +213,12 @@ impl StreamState {
         match item.kind.as_deref() {
             Some("function_call") => {
                 let key = openai_call_key(frame, Some(item));
-                let entry = self.openai_calls_by_slot.entry(key).or_default();
+                let entry = self
+                    .dialect
+                    .openai_mut()
+                    .calls_by_slot
+                    .entry(key)
+                    .or_default();
                 if let Some(cid) = item.call_id.as_deref() {
                     cid.clone_into(&mut entry.call_id);
                 }
@@ -236,7 +242,9 @@ impl StreamState {
             if !delta.is_empty() {
                 self.mark_tool_args_token(delta);
             }
-            self.openai_calls_by_slot
+            self.dialect
+                .openai_mut()
+                .calls_by_slot
                 .entry(key)
                 .or_default()
                 .arguments
@@ -247,7 +255,15 @@ impl StreamState {
     fn handle_openai_args_done(&mut self, frame: &OpenAiFrame<'_>) {
         let key = openai_call_key(frame, None);
         if let Some(args) = frame.arguments.non_empty() {
-            args.clone_into(&mut self.openai_calls_by_slot.entry(key).or_default().arguments);
+            args.clone_into(
+                &mut self
+                    .dialect
+                    .openai_mut()
+                    .calls_by_slot
+                    .entry(key)
+                    .or_default()
+                    .arguments,
+            );
         }
     }
 
@@ -263,8 +279,9 @@ impl StreamState {
                 None
             }
             Some("function_call") => {
-                self.openai_streamed_calls = true;
-                self.openai_calls_by_slot
+                let acc = self.dialect.openai_mut();
+                acc.streamed_calls = true;
+                acc.calls_by_slot
                     .remove(&openai_call_key(frame, Some(item)))
             }
             _ => None,
@@ -274,7 +291,7 @@ impl StreamState {
 
     fn handle_openai_completed(&mut self, frame: &OpenAiFrame<'_>) {
         self.clear_server_tools();
-        self.out.final_usage_seen = true;
+        self.out.usage_completeness = UsageCompleteness::Final;
         if let Some(outputs) = frame.response.as_ref().and_then(|r| r.output.as_deref()) {
             self.observe_openai_hosted_outputs(outputs);
             let mut paid = PaidCallCounter::default();
@@ -286,7 +303,7 @@ impl StreamState {
             }
             paid.apply(&mut self.out.usage);
         }
-        let pending = core::mem::take(&mut self.openai_calls_by_slot);
+        let pending = core::mem::take(&mut self.dialect.openai_mut().calls_by_slot);
         for (_, acc) in pending {
             self.finalize_completed_openai_tool_call(&acc.call_id, acc.name, &acc.arguments, false);
         }

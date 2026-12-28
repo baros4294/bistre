@@ -365,8 +365,11 @@ impl DurableRun<'_> {
         err: &BistreError,
         mut partial: providers::StreamOutcome,
     ) -> IncompleteReason {
-        partial.cancelled |= state.cancelled;
-        partial.interrupted |= !state.cancelled;
+        partial.disposition = if state.cancelled || partial.is_cancelled() {
+            crate::wire_stream::StreamDisposition::Cancelled
+        } else {
+            crate::wire_stream::StreamDisposition::Interrupted
+        };
         self.complete_error_step(step_rec_id, "incomplete", err, elapsed_ms, None);
         let reason = state
             .incomplete_reason

@@ -629,7 +629,7 @@ async fn gemini_interactions_sends_native_step_list_and_exits_on_keep_alive_term
         started.elapsed() < Duration::from_secs(3),
         "stream stalled on terminal frame"
     );
-    assert_eq!(out.applied_heals, Vec::<String>::new());
+    assert_eq!(out.applied_heals, Vec::new());
     assert_eq!(out.notices, Vec::new());
 
     let recorded = server.finish().await;
@@ -690,8 +690,7 @@ async fn gemini_step_list_400_never_silently_downgrades_while_404_falls_back_and
     assert!(started.elapsed() < Duration::from_secs(3));
     assert!(
         out.applied_heals
-            .iter()
-            .any(|h| h == "fallback_gemini_generate_content")
+            .contains(&crate::error_policy::HealEvent::FallbackGeminiGenerateContent)
     );
     let fb_reqs = fallback_server.finish().await;
     assert_eq!(fb_reqs.len(), 2);

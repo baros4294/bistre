@@ -300,7 +300,7 @@ fn anthropic_protocol_states_ordering_and_version_validation() {
     }
     ctx_over.finalize(ProviderDialect::Anthropic);
     assert_eq!(ctx_over.out.finish, Some(FinishKind::ContextWindowExceeded));
-    assert!(!ctx_over.out.interrupted);
+    assert!(!ctx_over.out.is_interrupted());
 
     // message_stop without preceding message_delta marks stream interrupted.
     let mut unordered = StreamState::default();
@@ -312,7 +312,7 @@ fn anthropic_protocol_states_ordering_and_version_validation() {
         unordered.handle_payload(ProviderDialect::Anthropic, frame, &mut |_| {}, &mut |_| {});
     }
     unordered.finalize(ProviderDialect::Anthropic);
-    assert!(unordered.out.interrupted);
+    assert!(unordered.out.is_interrupted());
 
     assert!(is_verified_protocol_date("2023-06-01"));
     assert!(!is_verified_protocol_date("2099-01-01"));
@@ -500,7 +500,7 @@ async fn openai_responses_fallback_to_chat_completions_propagates_dialect_withou
     .await?;
     let seen = server.finish().await;
     assert_eq!(seen.len(), 2);
-    assert!(!outcome.interrupted);
+    assert!(!outcome.is_interrupted());
     assert_eq!(outcome.tool_calls.len(), 1);
     assert_eq!(
         outcome.tool_calls.first().map(|c| c.name.as_str()),
@@ -558,8 +558,134 @@ async fn speculative_compat_ladder_caches_only_confirmed_winning_heal()
     .await?;
     let _seen = server.finish().await;
     assert_eq!(outcome.full_text, "ok");
-    // Step 1 (StripStreamOptions) failed with 400; step 2 (ToggleMaxTokensField -> max_completion_tokens) won.
-    assert_eq!(outcome.applied_heals, ["heal_use_max_completion_tokens"]);
+    // Both speculative heals (StripStreamOptions and ToggleMaxTokensField -> max_completion_tokens)
+    // remain active on the winning request and are committed on HTTP 200.
+    assert_eq!(
+        outcome.applied_heals,
+        [
+            crate::error_policy::HealEvent::StripStreamOptions,
+            crate::error_policy::HealEvent::UseMaxCompletionTokens,
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn chained_speculative_and_targeted_heals_persist_and_generic_beta_preserves_context_management()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::capability_cache::{CachedCapability, active_capabilities, record_capability};
+    use crate::error_policy::{HealEvent, try_heal_header_error};
+    use crate::http_types::{HeaderMap, HeaderValue, Method};
+    use crate::providers::{
+        AuthMode, StreamCompletionRequest, StreamRequestOptions, WireRequest, stream_completion,
+    };
+    use crate::test_support::{MockServer, Scripted, keys, provider, user_turn};
+    use bistre_protocol::GenerationParams;
+
+    let server = MockServer::start(vec![
+        Scripted::json(400, &json!({"error": {"message": "bad request"}})),
+        Scripted::json(
+            400,
+            &json!({"error": {"message": "Unsupported parameter: temperature is not supported"}}),
+        ),
+        Scripted::sse(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n",
+        ),
+    ])
+    .await?;
+    let http = crate::providers::build_http_client()?;
+    let base_url = format!("{}/v1", server.base());
+    let profile = provider(ProviderDialect::CustomOpenAi, &base_url);
+    let ring = keys(&["test-key"]);
+    let cancel = crate::providers::AtomicStopSignal::new();
+    let params = GenerationParams {
+        temperature_milli: Some(500),
+        ..GenerationParams::default()
+    };
+    let opts = StreamRequestOptions {
+        private_requests: true,
+        ..StreamRequestOptions::default()
+    };
+    let outcome = stream_completion(
+        StreamCompletionRequest {
+            client: &http,
+            provider: &profile,
+            keys: &ring,
+            model: "test-chat-model",
+            system_prompt: "",
+            history: &user_turn("hi"),
+            gen_params: params,
+            data_dir: None,
+            options: &opts,
+            cancel_flag: &cancel,
+        },
+        |_| {},
+        |_| {},
+    )
+    .await?;
+    let _seen = server.finish().await;
+    assert_eq!(outcome.full_text, "ok");
+    assert_eq!(
+        outcome.applied_heals,
+        [
+            HealEvent::StripSamplingParams,
+            HealEvent::StripStreamOptions
+        ]
+    );
+
+    let dir = tempfile::tempdir()?;
+    let storage = bistre_storage::StorageHandle::open(dir.path().join("cap_cache.sqlite"))?;
+    let now_ms = 1_700_000_000_000;
+    for heal in outcome.applied_heals {
+        if let Some(cap) = CachedCapability::from_heal_event(heal) {
+            record_capability(
+                &storage,
+                profile.dialect,
+                &profile.base_url,
+                "test-chat-model",
+                cap,
+                now_ms,
+            );
+        }
+    }
+    let caps = active_capabilities(
+        &storage,
+        profile.dialect,
+        &profile.base_url,
+        "test-chat-model",
+        now_ms,
+    );
+    assert!(caps.contains(&CachedCapability::NoStreamOptions));
+    assert!(caps.contains(&CachedCapability::NoSamplingWithThinking));
+
+    // Unrelated Anthropic beta header error strips anthropic-beta via StripAllAnthropicBeta
+    // without removing context_management or recording StripContextManagement.
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "anthropic-beta",
+        HeaderValue::from_static("context-management-2025-06-27,interleaved-thinking-2025-05-14"),
+    );
+    let mut wire = WireRequest {
+        dialect: ProviderDialect::Anthropic,
+        method: Method::POST,
+        url: "https://api.anthropic.com/v1/messages".to_owned(),
+        headers,
+        body: Some(crate::privacy_policy::WireBody::JsonValue(
+            json!({"model": "claude-test", "context_management": {"edits": []}}),
+        )),
+        auth: AuthMode::Native,
+        allow_insecure_http: false,
+    };
+    let mut header_heals = Vec::new();
+    assert!(try_heal_header_error(
+        &mut wire,
+        r#"{"error":{"message":"Invalid beta header: interleaved-thinking-2025-05-14"}}"#,
+        &mut header_heals,
+    ));
+    assert_eq!(header_heals, [HealEvent::StripAllAnthropicBeta]);
+    assert!(wire.headers.get("anthropic-beta").is_none());
+    assert!(wire.body_value().get("context_management").is_some());
+    assert!(CachedCapability::from_heal_event(HealEvent::StripAllAnthropicBeta).is_none());
     Ok(())
 }
 

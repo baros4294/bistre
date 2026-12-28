@@ -6,10 +6,10 @@ pub(crate) fn classify_incomplete(
     outcome: &crate::wire_stream::StreamOutcome,
 ) -> Option<bistre_protocol::run_machine::IncompleteReason> {
     use bistre_protocol::run_machine::IncompleteReason;
-    if outcome.cancelled {
+    if outcome.is_cancelled() {
         return None;
     }
-    if outcome.interrupted {
+    if outcome.is_interrupted() {
         return Some(IncompleteReason::StreamInterrupted);
     }
     match outcome.finish {
