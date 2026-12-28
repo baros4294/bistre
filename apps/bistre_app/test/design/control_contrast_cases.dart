@@ -309,7 +309,7 @@ void registerControlContrastCases() {
 
           final composerFrame = find.descendant(
             of: find.byType(FolioComposer),
-            matching: _boxMatching((b) => b.borderRadius == BistreRadius.sheet),
+            matching: _boxMatching((b) => b.borderRadius == BistreRadius.modal),
           );
           final composerBox = _boxOf(tester, composerFrame);
           if (theme.reducedEffects) {

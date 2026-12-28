@@ -13,17 +13,34 @@ abstract final class BistreFocusModality {
   static final ValueNotifier<bool> pointerSuppressed = ValueNotifier<bool>(
     false,
   );
+  static bool _highlightModeBound = false;
 
-  /// True when pointer input should suppress focus rings (ignored when
+  /// True when pointer or touch input should suppress focus rings (ignored when
   /// [FocusHighlightStrategy.alwaysTraditional] is explicitly forced).
-  static bool get isSuppressed =>
-      pointerSuppressed.value &&
-      FocusManager.instance.highlightStrategy !=
-          FocusHighlightStrategy.alwaysTraditional;
+  static bool get isSuppressed {
+    if (FocusManager.instance.highlightStrategy ==
+        FocusHighlightStrategy.alwaysTraditional) {
+      return false;
+    }
+    return pointerSuppressed.value;
+  }
 
   static void ensureInitialized() {
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
+    if (!_highlightModeBound) {
+      _highlightModeBound = true;
+      pointerSuppressed.value =
+          FocusManager.instance.highlightMode != FocusHighlightMode.traditional;
+      FocusManager.instance.addHighlightModeListener(_onHighlightModeChanged);
+    }
+  }
+
+  static void _onHighlightModeChanged(FocusHighlightMode mode) {
+    final suppressed = mode != FocusHighlightMode.traditional;
+    if (pointerSuppressed.value != suppressed) {
+      pointerSuppressed.value = suppressed;
+    }
   }
 
   static bool _onHardwareKey(KeyEvent event) {

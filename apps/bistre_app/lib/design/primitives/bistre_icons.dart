@@ -164,6 +164,7 @@ class BistreIconButton extends StatefulWidget {
     this.morphIcon = false,
     this.activeBackgroundColor,
     this.activeBorderColor,
+    this.borderRadius = BistreRadius.control,
   }) : assert(icon != null || iconBuilder != null);
 
   final BistreUiIcon? icon;
@@ -173,6 +174,7 @@ class BistreIconButton extends StatefulWidget {
   final VoidCallback? onPressed;
   final double size, dimension;
   final Color? color, activeBackgroundColor, activeBorderColor;
+  final BorderRadius borderRadius;
   final bool? active, toggled, expanded, selected;
   final FocusNode? focusNode;
   final bool deferChrome, morphIcon;
@@ -189,9 +191,8 @@ class _BistreIconButtonState extends State<BistreIconButton> {
   FocusNode get _effectiveFocusNode =>
       widget.focusNode ?? (_internalFocusNode ??= FocusNode());
 
-  void _setPressed(bool v) {
-    if (_pressed != v) setState(() => _pressed = v);
-  }
+  void _setPressed(bool v) =>
+      _pressed != v ? setState(() => _pressed = v) : null;
 
   void _promoteChrome({bool pointer = false}) {
     if (pointer) BistreFocusModality.markPointer();
@@ -202,9 +203,8 @@ class _BistreIconButtonState extends State<BistreIconButton> {
   void didUpdateWidget(covariant BistreIconButton oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.deferChrome) _chromePromoted = true;
-    if (widget.focusNode != null) {
-      _internalFocusNode?.dispose();
-      _internalFocusNode = null;
+    if (widget.focusNode != null && _internalFocusNode != null) {
+      _internalFocusNode = (_internalFocusNode!..dispose(), null).$2;
     }
   }
 
@@ -314,6 +314,7 @@ class _BistreIconButtonState extends State<BistreIconButton> {
                 decoration: bistreBox(
                   color: bg,
                   borderColor: borderColor,
+                  radius: widget.borderRadius,
                   boxShadow: focused ? dualFocusRingShadows(theme) : null,
                 ),
                 child: _buildGlyph(fg),
@@ -356,10 +357,8 @@ class LabIconEntry {
     required this.displayName,
     this.isMonochromeBrand = false,
   });
-
   final String slug, displayName;
   final bool isMonochromeBrand;
-
   String get assetPath => 'assets/icons/labs/$slug.vec';
 }
 
@@ -411,11 +410,10 @@ class LabIconCatalog {
     for (final entry in _probeAliases) {
       if (probe.contains(entry.$1)) return _bySlug[entry.$2];
     }
-    if (probe.contains('gpt-') ||
-        _oSeries.hasMatch(modelId?.toLowerCase() ?? '')) {
-      return _bySlug['openai'];
-    }
-    return null;
+    return probe.contains('gpt-') ||
+            _oSeries.hasMatch(modelId?.toLowerCase() ?? '')
+        ? _bySlug['openai']
+        : null;
   }
 
   static final List<(String, String)> _probeAliases =
@@ -466,50 +464,44 @@ class LabIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final customPath = customIconPath?.trim() ?? '';
-    Widget mark;
-
-    if (customPath.isNotEmpty && _customIconExists(customPath)) {
-      mark = ClipRRect(
-        borderRadius: BistreRadius.tiny,
-        // Decoded at the size it is drawn, never the file's full size.
-        child: Image.file(
-          File(customPath),
-          width: size,
-          height: size,
-          cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).ceil(),
-          fit: BoxFit.contain,
-          errorBuilder: (_, _, _) =>
-              BistreIcon(BistreUiIcon.server, size: size),
-        ),
-      );
-    } else {
-      final entry = LabIconCatalog.resolve(
-        iconSlug: iconSlug,
-        dialect: dialect,
-        providerName: providerName,
-        modelId: modelId,
-      );
-      mark = entry != null
-          ? EngravedIcon(
+    final Widget mark = customPath.isNotEmpty && _customIconExists(customPath)
+        ? ClipRRect(
+            borderRadius: BistreRadius.tiny,
+            child: Image.file(
+              File(customPath),
+              width: size,
+              height: size,
+              cacheWidth: (size * MediaQuery.devicePixelRatioOf(context))
+                  .ceil(),
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) =>
+                  BistreIcon(BistreUiIcon.server, size: size),
+            ),
+          )
+        : switch (LabIconCatalog.resolve(
+            iconSlug: iconSlug,
+            dialect: dialect,
+            providerName: providerName,
+            modelId: modelId,
+          )) {
+            final entry? => EngravedIcon(
               assetPath: entry.assetPath,
               semanticsLabel: entry.displayName,
               size: size,
-              // Full-color labs keep native brand colors; monochrome brands adapt to active ink.
               color: entry.isMonochromeBrand ? theme.inkPrimary : null,
-            )
-          : BistreUiIcon.server.glyph(size, theme.inkSecondary);
-    }
-
-    if (!framed) return mark;
-
-    return SizedBox.square(
-      dimension: size + 12,
-      child: bistrePanel(
-        theme.bgElevated,
-        radius: BistreRadius.control,
-        border: theme.borderHairline,
-        child: mark.centered,
-      ),
-    );
+            ),
+            null => BistreUiIcon.server.glyph(size, theme.inkSecondary),
+          };
+    return !framed
+        ? mark
+        : SizedBox.square(
+            dimension: size + 12,
+            child: bistrePanel(
+              theme.bgElevated,
+              radius: BistreRadius.control,
+              border: theme.borderHairline,
+              child: mark.centered,
+            ),
+          );
   }
 }

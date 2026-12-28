@@ -589,7 +589,7 @@ class _FolioComposerState extends State<FolioComposer> {
       open: _trayOpen,
       child: bistrePanel(
         theme.bgSurface.withValues(alpha: theme.isDark ? 0.45 : 0.50),
-        radius: const BorderRadius.vertical(bottom: Radius.circular(15)),
+        radius: const BorderRadius.vertical(bottom: Radius.circular(13)),
         child: BistreSpacing.sym(10, 7).pad(
           bistreRow(
             [
@@ -622,14 +622,13 @@ class _FolioComposerState extends State<FolioComposer> {
         l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller, quote = ctrl.quotedExcerpt;
     final assistant = ctrl.activeAssistant, info = ctrl.activeModelInfo;
-    final readingWidth = theme.typography.readingWidthPx.clamp(
-      BistreSpacing.readingWidthMin,
-      BistreSpacing.readingWidthMax,
-    );
     final scale = textScaleOf(context),
         compact = isCompactViewport(context),
         short = isCompactHeight(context),
-        shortCompact = compact && short;
+        shortCompact = compact && short,
+        keyboardOpen =
+            ViewportLayoutScope.keyboardOpenOf(context) ||
+            MediaQuery.viewInsetsOf(context).bottom > 0;
     List<Widget> leadingFor(bool c) => <Widget>[
       ComposerAddControl(
         controller: ctrl,
@@ -709,12 +708,12 @@ class _FolioComposerState extends State<FolioComposer> {
           placeholderMaxLines: 1,
           maxLines: compact && scale >= kHeaderStackTextScale
               ? 2
-              : (compact ? 4 : 6),
+              : (compact ? 5 : 8),
           submitOnEnter: ctrl.sendOnEnter,
           frameless: true,
           showFocusBorder: false,
           scrollEdgeFade: true,
-          scrollEdgeFadeColor: theme.bgElevated,
+          scrollEdgeFadeColor: theme.bgSurface,
           contentInsertionConfiguration: _contentInsertion,
           onSubmitted: () => unawaited(_submit()),
           onChanged: _handleTextChanged,
@@ -783,9 +782,11 @@ class _FolioComposerState extends State<FolioComposer> {
       if (shortCompact)
         _buildCompactTray(context, l10n, info)
       else if (compact)
-        BistreSpacing.steb(8, 2, 10, 8).pad(
+        BistreSpacing.steb(8, 2, 8, 6).pad(
           FocusTraversalGroup(
             child: ComposerToolbarLayout(
+              key: const Key('composer_action_bar'),
+              minHeight: 44,
               gap: 4,
               trailingGap: 4,
               rowGap: 4,
@@ -815,8 +816,10 @@ class _FolioComposerState extends State<FolioComposer> {
           ),
         )
       else
-        BistreSpacing.steb(12, 2, 12, 10).pad(
+        BistreSpacing.steb(8, 2, 8, 6).pad(
           ComposerToolbar(
+            key: const Key('composer_action_bar'),
+            minHeight: 36,
             // The model decides which chips show (Model pill, Format). Streaming
             // stays out of the key so starting a reply never bounces the toolbar
             // back through form 0 -> 1 -> 2 across the first streaming frames.
@@ -851,54 +854,52 @@ class _FolioComposerState extends State<FolioComposer> {
       ),
     );
     final outerH = compact ? 12.0 : 24.0;
+    final bottomMargin = (compact && (keyboardOpen || short)) ? 8.0 : 12.0;
     return BistreSpacing.steb(
-          outerH,
-          short ? 6 : (scale >= kHeaderStackTextScale ? 8 : 6),
-          outerH,
-          short ? 8 : 12,
-        )
-        .pad(
-          bistreColumn([
-            FolioBannerMotion(
-              visible: ctrl.backoffRetryAt != null,
-              bottomSpacing: 8,
-              duration: BistreMotion.arriving,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              child: ctrl.backoffRetryAt == null
-                  ? null
-                  : ComposerBackoffNotice(
-                      retryAt: ctrl.backoffRetryAt!,
-                      attempt: ctrl.sessionOpsController.backoffAttempt,
-                      reasonDetail: ctrl.sessionOpsController.retryReasonDetail,
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      onRetryNow: () => unawaited(ctrl.retryNow()),
-                    ),
-            ),
-            if (ComposerAsides.shows(ctrl))
-              BistreSpacing.only(b: 8).pad(ComposerAsides(controller: ctrl)),
-            FolioBannerMotion(
-              visible: ComposerNotice.shows(ctrl),
-              beginOffset: const Offset(0, 0.10),
-              bottomSpacing: 8,
-              duration: BistreMotion.arriving,
-              reduceMotionOverride: ctrl.reduceMotionOverride,
-              child: ComposerNotice.shows(ctrl)
-                  ? ComposerNotice(controller: ctrl, animate: false)
-                  : null,
-            ),
-            if (ctrl.activeTodos.isNotEmpty)
-              BistreSpacing.only(b: 8).pad(
-                SharedTodoLedgerBar(
-                  todos: ctrl.activeTodos,
+      outerH,
+      short ? 6 : (scale >= kHeaderStackTextScale ? 8 : 6),
+      outerH,
+      bottomMargin,
+    ).pad(
+      bistreColumn([
+        FolioBannerMotion(
+          visible: ctrl.backoffRetryAt != null,
+          bottomSpacing: 8,
+          duration: BistreMotion.arriving,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          child: ctrl.backoffRetryAt == null
+              ? null
+              : ComposerBackoffNotice(
+                  retryAt: ctrl.backoffRetryAt!,
+                  attempt: ctrl.sessionOpsController.backoffAttempt,
+                  reasonDetail: ctrl.sessionOpsController.retryReasonDetail,
                   reduceMotionOverride: ctrl.reduceMotionOverride,
+                  onRetryNow: () => unawaited(ctrl.retryNow()),
                 ),
-              ),
-            if (_triggerPrefix.isNotEmpty)
-              BistreSpacing.only(b: 8).pad(_buildTriggerMenu(l10n)),
-            sheet,
-          ]),
-        )
-        .constrain(maxWidth: readingWidth)
-        .centered;
+        ),
+        if (ComposerAsides.shows(ctrl))
+          BistreSpacing.only(b: 8).pad(ComposerAsides(controller: ctrl)),
+        FolioBannerMotion(
+          visible: ComposerNotice.shows(ctrl),
+          beginOffset: const Offset(0, 0.10),
+          bottomSpacing: 8,
+          duration: BistreMotion.arriving,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          child: ComposerNotice.shows(ctrl)
+              ? ComposerNotice(controller: ctrl, animate: false)
+              : null,
+        ),
+        if (ctrl.activeTodos.isNotEmpty)
+          BistreSpacing.only(b: 8).pad(
+            SharedTodoLedgerBar(
+              todos: ctrl.activeTodos,
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+            ),
+          ),
+        if (_triggerPrefix.isNotEmpty)
+          BistreSpacing.only(b: 8).pad(_buildTriggerMenu(l10n)),
+        sheet,
+      ]).constrain(maxWidth: 720.0).centered,
+    );
   }
 }

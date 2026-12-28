@@ -42,6 +42,7 @@ class ComposerToolbar extends StatefulWidget {
     required this.leading,
     required this.trailing,
     required this.gauge,
+    this.minHeight = 36,
   });
 
   /// Anything that changes the controls' widths (text size, locale, streaming, which
@@ -50,6 +51,7 @@ class ComposerToolbar extends StatefulWidget {
   final List<Widget> Function(bool compact) leading;
   final List<Widget> Function(bool compact) trailing;
   final Widget Function(bool compact) gauge;
+  final double minHeight;
 
   @override
   State<ComposerToolbar> createState() => _ComposerToolbarState();
@@ -128,6 +130,7 @@ class _ComposerToolbarState extends State<ComposerToolbar> {
     }
     return FocusTraversalGroup(
       child: ComposerToolbarLayout(
+        minHeight: widget.minHeight,
         onMeasured: _onMeasured,
         leading: _cachedLeading!,
         gauge: widget.gauge(form >= 1),
