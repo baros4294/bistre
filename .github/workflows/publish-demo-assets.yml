@@ -35,7 +35,7 @@ concurrency:
 
 jobs:
   capture-and-encode:
-    name: Capture & Encode Demo Assets
+    name: Capture Demo (${{ matrix.preset }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -43,15 +43,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        include:
-          - preset: desktop
-            test_name: "demo: deterministic 60 fps end-to-end Bistre showcase"
-            mp4: bistre-demo-60fps.mp4
-            png: bistre-demo-desktop.png
-          - preset: mobile
-            test_name: "demo: deterministic 60 fps mobile Bistre showcase"
-            mp4: bistre-demo-mobile-60fps.mp4
-            png: bistre-demo-mobile.png
+        preset: [desktop, mobile]
     steps:
       - name: Verify refs/heads/main target
         shell: bash
@@ -139,19 +131,43 @@ jobs:
         working-directory: apps/bistre_app
         shell: bash
         env:
-          DEMO_TEST_NAME: ${{ matrix.test_name }}
+          DEMO_PRESET: ${{ matrix.preset }}
         run: |
           set -euo pipefail
+          case "$DEMO_PRESET" in
+            desktop)
+              DEMO_TEST_NAME="demo: deterministic 60 fps end-to-end Bistre showcase"
+              ;;
+            mobile)
+              DEMO_TEST_NAME="demo: deterministic 60 fps mobile Bistre showcase"
+              ;;
+            *)
+              echo "ERROR: unsupported demo preset: ${DEMO_PRESET}" >&2
+              exit 1
+              ;;
+          esac
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
           BISTRE_CAPTURE_DEMO=1 flutter test --no-pub --timeout=none --plain-name "$DEMO_TEST_NAME" test/demo_capture.dart
       - name: Assemble, audit, and stage demo preset
         shell: bash
         env:
           DEMO_PRESET: ${{ matrix.preset }}
-          DEMO_MP4: ${{ matrix.mp4 }}
-          DEMO_PNG: ${{ matrix.png }}
         run: |
           set -euo pipefail
+          case "$DEMO_PRESET" in
+            desktop)
+              DEMO_MP4="bistre-demo-60fps.mp4"
+              DEMO_PNG="bistre-demo-desktop.png"
+              ;;
+            mobile)
+              DEMO_MP4="bistre-demo-mobile-60fps.mp4"
+              DEMO_PNG="bistre-demo-mobile.png"
+              ;;
+            *)
+              echo "ERROR: unsupported demo preset: ${DEMO_PRESET}" >&2
+              exit 1
+              ;;
+          esac
           python3 tools/assemble_demo_mp4.py --preset "$DEMO_PRESET"
           stage_dir="${RUNNER_TEMP}/demo-assets-preset"
           rm -rf "$stage_dir"
