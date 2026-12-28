@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
@@ -451,10 +452,12 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                   label: tr(L10nKey.settingsOtaTechnicalDetails),
                   compact: true,
                   expanded: _showOtaDetails,
-                  icon: _showOtaDetails
-                      ? BistreUiIcon.chevronUp
-                      : BistreUiIcon.chevronDown,
-                  iconSize: 12,
+                  trailing: VSyncDisclosureChevron(
+                    open: _showOtaDetails,
+                    vertical: true,
+                    color: theme.inkMuted,
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                  ),
                   onPressed: () =>
                       setState(() => _showOtaDetails = !_showOtaDetails),
                 ),

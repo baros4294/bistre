@@ -13,10 +13,13 @@ import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/settings/providers/provider_diagnostics_ledger.dart';
+import 'package:bistre_app/features/settings/shared/settings_ledger_widgets.dart';
 import 'package:bistre_app/features/settings/shared/settings_rows.dart';
+import 'package:bistre_app/features/settings/shell/storage_footprint_ledger.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/main.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,7 +27,9 @@ import 'package:flutter_test/flutter_test.dart';
 import '../gallery_sheets.dart' show seedMultiKeyProvider;
 import '../support/gallery_harness.dart';
 import '../support/gallery_scenes.dart';
+import '../support/ota_fixtures.dart';
 import '../support/shell_harness.dart';
+import '../support/studio_fixtures.dart';
 import '../support/test_helpers.dart';
 
 double _centerY(Rect r) => (r.top + r.bottom) / 2.0;
@@ -320,6 +325,222 @@ void main() {
       );
       expect(dChev.left, greaterThan(dText.right));
       _expectAlignedCenterY([dText, dChev]);
+    },
+  );
+
+  testWidgets(
+    'Settings Data surfaces: DiagnosticLogCard, StorageFootprintLedger, and OTA technical details align within 1.5 dp',
+    (tester) async {
+      final (logGw, _) = wireOtaLogGateway();
+      await withShell(tester, gw: logGw, (s) async {
+        final ctrl = s.controller;
+        await openSettingsTab(
+          tester,
+          ctrl,
+          SettingsTab.data,
+          sectionKey: 'storage',
+        );
+        ctrl.catalog.storageFiles = const <EngineStorageFileEntry>[
+          EngineStorageFileEntry(
+            relPath: 'attachments/spec-sheet.pdf',
+            category: 'attachments',
+            sizeBytes: 184320,
+            modifiedMs: 1735296000000,
+            deletable: true,
+          ),
+          EngineStorageFileEntry(
+            relPath: 'cache/model-index.json',
+            category: 'cache',
+            sizeBytes: 65536,
+            modifiedMs: 1735299600000,
+            deletable: true,
+          ),
+        ];
+        ctrl.notify(StoreMask.catalog);
+        await tester.pumpAndSettle();
+
+        // 1. StorageFootprintLedger metrics bistreWrap uses center cross-axis alignment.
+        final footprint = find.byType(StorageFootprintLedger);
+        expect(footprint, findsOneWidget);
+        final footprintWraps = find.descendant(
+          of: footprint,
+          matching: find.byType(Wrap),
+        );
+        expect(footprintWraps.evaluate().length, greaterThanOrEqualTo(2));
+        for (var i = 0; i < footprintWraps.evaluate().length; i++) {
+          final wrapFinder = footprintWraps.at(i);
+          expect(
+            tester.widget<Wrap>(wrapFinder).crossAxisAlignment,
+            WrapCrossAlignment.center,
+          );
+          final metrics = find.descendant(
+            of: wrapFinder,
+            matching: find.byType(SettingsLtrMetricText),
+          );
+          if (metrics.evaluate().length >= 2) {
+            _expectAlignedCenterY([
+              for (var j = 0; j < metrics.evaluate().length; j++)
+                tester.getRect(metrics.at(j)),
+            ]);
+          }
+        }
+
+        // 2. DiagnosticLogCard header, metadata strip, log entry header, and footer align cleanly.
+        final logCard = await scrollToDiagnosticLog(tester);
+        final copyBtn = find.byKey(const Key('diagnostic_log_copy_btn'));
+        final toggleBtn = find.byKey(const Key('diagnostic_log_toggle_btn'));
+        _expectAlignedCenterY([
+          tester.getRect(copyBtn),
+          tester.getRect(toggleBtn),
+        ]);
+        final toggleChev = find.descendant(
+          of: toggleBtn,
+          matching: find.byType(VSyncDisclosureChevron),
+        );
+        final toggleText = find.descendant(
+          of: toggleBtn,
+          matching: find.byType(Text),
+        );
+        expect(
+          tester.getRect(toggleChev).left,
+          greaterThan(tester.getRect(toggleText).right),
+        );
+        _expectAlignedCenterY([
+          tester.getRect(toggleText),
+          tester.getRect(toggleChev),
+        ]);
+
+        // Expand DiagnosticLogCard and verify metadata strip, entry header, and footer bar.
+        await tapVisible(tester, toggleBtn);
+        final logWraps = find.descendant(
+          of: logCard,
+          matching: find.byType(Wrap),
+        );
+        expect(logWraps.evaluate().length, greaterThanOrEqualTo(4));
+        for (var i = 0; i < logWraps.evaluate().length; i++) {
+          expect(
+            tester.widget<Wrap>(logWraps.at(i)).crossAxisAlignment,
+            WrapCrossAlignment.center,
+          );
+        }
+
+        // Metadata strip items on the first line share vertical center.
+        final metaWrap = find.descendant(
+          of: find.ancestor(
+            of: find.byKey(const Key('diagnostic_log_rubric')),
+            matching: find.byType(SettingsRubricRow),
+          ),
+          matching: find.byType(Wrap),
+        );
+        final metaMetrics = find.descendant(
+          of: metaWrap,
+          matching: find.byType(SettingsLtrMetricText),
+        );
+        expect(metaMetrics.evaluate().length, greaterThanOrEqualTo(2));
+        final firstLineTop = tester.getRect(metaMetrics.first).top;
+        final firstLineRects = <Rect>[
+          for (var i = 0; i < metaMetrics.evaluate().length; i++)
+            if ((tester.getRect(metaMetrics.at(i)).top - firstLineTop).abs() <
+                8.0)
+              tester.getRect(metaMetrics.at(i)),
+        ];
+        if (firstLineRects.length >= 2) {
+          _expectAlignedCenterY(firstLineRects);
+        }
+
+        // Log entry header (timestamp + subsystem) shares vertical center.
+        final entryMessage = find.descendant(
+          of: logCard,
+          matching: find.textContaining('heal_gemini_step_list'),
+        );
+        expect(entryMessage, findsOneWidget);
+        final entryHeaderWrap = find
+            .descendant(
+              of: find
+                  .ancestor(of: entryMessage, matching: find.byType(Column))
+                  .first,
+              matching: find.byType(Wrap),
+            )
+            .first;
+        final entryHeaderTexts = find.descendant(
+          of: entryHeaderWrap,
+          matching: find.byType(Text),
+        );
+        expect(entryHeaderTexts.evaluate().length, greaterThanOrEqualTo(2));
+        _expectAlignedCenterY([
+          for (var i = 0; i < entryHeaderTexts.evaluate().length; i++)
+            tester.getRect(entryHeaderTexts.at(i)),
+        ]);
+
+        // Footer action bar (Refresh / Export log / Clear) shares vertical center.
+        final refreshBtn = find.ancestor(
+          of: find.descendant(
+            of: logCard,
+            matching: find.text(s.t(L10nKey.settingsStorageRefreshFiles)),
+          ),
+          matching: find.byType(SettingsQuietActionButton),
+        );
+        final exportBtn = find.byKey(const Key('diagnostic_log_export_btn'));
+        final clearBtn = find.byKey(const Key('diagnostic_log_clear_btn'));
+        await tester.ensureVisible(clearBtn);
+        await tester.pumpAndSettle();
+        _expectAlignedCenterY([
+          tester.getRect(refreshBtn),
+          tester.getRect(exportBtn),
+          tester.getRect(clearBtn),
+        ]);
+        expect(tester.takeException(), isNull);
+      });
+
+      // 3. UpdatesStorageSettingsView places OTA technical details chevron trailing (LTR & RTL).
+      final errGw = wireOtaCheckGateway(
+        error: 'diag.ota.integrity_failed:asset_mismatch',
+      );
+      await withShell(tester, gw: errGw, (s) async {
+        final ctrl = s.controller;
+        await ctrl.checkForUpdates();
+        await tester.pump();
+        await openSettingsTab(
+          tester,
+          ctrl,
+          SettingsTab.data,
+          sectionKey: 'updates',
+        );
+
+        final techLabel = find.text(s.t(L10nKey.settingsOtaTechnicalDetails));
+        final techBtn = find.ancestor(
+          of: techLabel,
+          matching: find.byType(EngravedButton),
+        );
+        final techChev = find.descendant(
+          of: techBtn,
+          matching: find.byType(VSyncDisclosureChevron),
+        );
+        expect(techChev, findsOneWidget);
+        final chevRect = tester.getRect(techChev);
+        final labelRect = tester.getRect(techLabel);
+        expect(chevRect.left, greaterThan(labelRect.right));
+        _expectAlignedCenterY([labelRect, chevRect]);
+
+        // Arabic RTL mirrors the trailing chevron to the left of the label.
+        s.l10n.setLocale('ar');
+        await tester.pumpAndSettle();
+        final rtlLabel = find.text(s.t(L10nKey.settingsOtaTechnicalDetails));
+        final rtlBtn = find.ancestor(
+          of: rtlLabel,
+          matching: find.byType(EngravedButton),
+        );
+        final rtlChev = find.descendant(
+          of: rtlBtn,
+          matching: find.byType(VSyncDisclosureChevron),
+        );
+        expect(rtlChev, findsOneWidget);
+        final rtlChevRect = tester.getRect(rtlChev);
+        final rtlLabelRect = tester.getRect(rtlLabel);
+        expect(rtlChevRect.right, lessThanOrEqualTo(rtlLabelRect.left + 1.0));
+        _expectAlignedCenterY([rtlLabelRect, rtlChevRect]);
+        expect(tester.takeException(), isNull);
+      });
     },
   );
 }

@@ -197,6 +197,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
               ],
               spacing: 12,
               runSpacing: 4,
+              center: true,
             ),
     );
   }
@@ -403,7 +404,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
             ),
             onPressed: () => unawaited(_toggle()),
           ),
-        ], spacing: 4),
+        ], spacing: 4, center: true),
       ),
       DisclosureReveal(
         open: _expanded,
@@ -461,7 +462,7 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                       onConfirmed: () => unawaited(_clear()),
                     ),
                   ),
-                ], spacing: 6),
+                ], spacing: 6, center: true),
               ], spacing: 8),
             ),
       ),
@@ -506,6 +507,7 @@ class _DiagnosticLogEntryRow extends StatelessWidget {
                   ],
                   spacing: 8,
                   runSpacing: 2,
+                  center: true,
                 ),
                 InkText(
                   entry.message,
