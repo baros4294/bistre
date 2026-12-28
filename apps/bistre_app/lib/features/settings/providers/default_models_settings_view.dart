@@ -234,24 +234,31 @@ class _DefaultModelsSettingsViewState extends State<DefaultModelsSettingsView> {
                 label: t(L10nKey.settingsAssistantsDefaultProvider),
                 trailing: providers.isEmpty
                     ? null
-                    : BistreDropdown(
-                        key: const ValueKey(
-                          'default_models_global_provider_dropdown',
+                    : SizedBox(
+                        width: (MediaQuery.sizeOf(context).width - 48.0).clamp(
+                          140.0,
+                          settingsTrailingDropdownWidth(context),
                         ),
-                        semanticsLabel: t(
-                          L10nKey.settingsAssistantsDefaultProvider,
+                        child: BistreDropdown(
+                          key: const ValueKey(
+                            'default_models_global_provider_dropdown',
+                          ),
+                          semanticsLabel: t(
+                            L10nKey.settingsAssistantsDefaultProvider,
+                          ),
+                          minTriggerWidth: kSettingsTrailingDropdownWidth,
+                          expand: true,
+                          searchable: true,
+                          reduceMotionOverride: ctrl.reduceMotionOverride,
+                          selected: globalPid.isNotEmpty
+                              ? globalPid
+                              : providers.first.id,
+                          onSelected: (id) {
+                            unawaited(_warmProviderModels(id));
+                            _patch(dm.copyWith(globalProviderId: id));
+                          },
+                          options: providerDropdownOptions(providers),
                         ),
-                        minTriggerWidth: kSettingsTrailingDropdownWidth,
-                        searchable: true,
-                        reduceMotionOverride: ctrl.reduceMotionOverride,
-                        selected: globalPid.isNotEmpty
-                            ? globalPid
-                            : providers.first.id,
-                        onSelected: (id) {
-                          unawaited(_warmProviderModels(id));
-                          _patch(dm.copyWith(globalProviderId: id));
-                        },
-                        options: providerDropdownOptions(providers),
                       ),
               ),
               BistreSettingRow(

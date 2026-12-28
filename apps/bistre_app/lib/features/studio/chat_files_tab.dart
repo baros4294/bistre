@@ -267,6 +267,7 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
             BistreDropdown<ChatFileFilter>(
               key: const ValueKey<String>('studio_files_filter_dropdown'),
               alignStart: true,
+              searchable: true,
               semanticsLabel: l10n.t(L10nKey.studioTabFiles),
               reduceMotionOverride: ctrl.reduceMotionOverride,
               selected: _filter,

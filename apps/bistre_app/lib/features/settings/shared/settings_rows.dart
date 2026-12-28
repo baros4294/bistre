@@ -4,6 +4,7 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -97,8 +98,15 @@ Widget settingsToggleRow({
   ),
 );
 
-/// Uniform width for trailing [BistreDropdown] controls down vertical Settings columns.
-const double kSettingsTrailingDropdownWidth = 168.0;
+/// Uniform base width for trailing [BistreDropdown] controls down vertical Settings columns.
+const double kSettingsTrailingDropdownWidth = 176.0;
+
+/// Text-scaled uniform width for trailing [BistreDropdown] controls down Settings columns.
+double settingsTrailingDropdownWidth(BuildContext context) =>
+    (kSettingsTrailingDropdownWidth * textScaleOf(context)).clamp(
+      kSettingsTrailingDropdownWidth,
+      260.0,
+    );
 
 /// Standard Settings row pairing a label/description with a [BistreDropdown].
 Widget settingsDropdownRow<T>({
@@ -116,31 +124,38 @@ Widget settingsDropdownRow<T>({
   Key? searchFieldKey,
   bool reduceMotionOverride = false,
   double? controlWidth,
-}) {
-  final dropdown = BistreDropdown<T>(
-    key: dropdownKey,
-    semanticsLabel: label,
-    minTriggerWidth: kSettingsTrailingDropdownWidth,
-    selected: selected,
-    onSelected: onSelected,
-    options: options,
-    expand: controlWidth != null,
-    searchable: searchable,
-    searchPlaceholder: searchPlaceholder,
-    searchFieldKey: searchFieldKey,
-    reduceMotionOverride: reduceMotionOverride,
-  );
-  return BistreSettingRow(
-    key: key,
-    label: label,
-    description: description,
-    bottom: bottom,
-    anchorKey: anchorKey,
-    trailing: controlWidth == null
-        ? dropdown
-        : SizedBox(width: controlWidth, child: dropdown),
-  );
-}
+}) => BistreSettingRow(
+  key: key,
+  label: label,
+  description: description,
+  bottom: bottom,
+  anchorKey: anchorKey,
+  trailing: Builder(
+    builder: (context) {
+      final target = controlWidth ?? settingsTrailingDropdownWidth(context);
+      final clamped = (MediaQuery.sizeOf(context).width - 48.0).clamp(
+        140.0,
+        target,
+      );
+      return SizedBox(
+        width: clamped,
+        child: BistreDropdown<T>(
+          key: dropdownKey,
+          semanticsLabel: label,
+          minTriggerWidth: kSettingsTrailingDropdownWidth,
+          selected: selected,
+          onSelected: onSelected,
+          options: options,
+          expand: true,
+          searchable: searchable,
+          searchPlaceholder: searchPlaceholder,
+          searchFieldKey: searchFieldKey,
+          reduceMotionOverride: reduceMotionOverride,
+        ),
+      );
+    },
+  ),
+);
 
 /// Caption-labeled [QuillInput] column shared by multi-field Settings forms.
 class SettingsLabeledInput extends StatelessWidget {

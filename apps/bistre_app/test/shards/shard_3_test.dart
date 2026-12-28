@@ -17,6 +17,7 @@ import '../chat/wave73_composer_voice_draft_kinetics_test.dart' as s43;
 import '../chat/wave79_gallery_lightbox_audio_file_craft_test.dart' as s47;
 import '../chat/wave81_branch_tree_diff_compare_craft_test.dart' as s50;
 import '../design/anti_slop_ui_guard_test.dart' as s23;
+import '../design/color_studio_selectors_alignment_test.dart' as s61;
 import '../design/keyboard_focus_semantics_audit_test.dart' as s58;
 import '../design/perceptual_color_audit_regression_test.dart' as s57;
 import '../design/typography_text_scale_rtl_l10n_test.dart' as s59;
@@ -61,7 +62,7 @@ import '../studio/wave33_studio_workbench_test.dart' as s24;
 import '../studio/wave58_studio_comparison_telemetry_test.dart' as s36;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (60 suites, lightweight warmup first).
+/// Balanced Flutter test shard 3 (61 suites, lightweight warmup first).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_selection_copy_test.dart', s01.main),
   ShardSuite('markdown/markdown_parser_scaling_test.dart', s02.main),
@@ -150,6 +151,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('design/keyboard_focus_semantics_audit_test.dart', s58.main),
   ShardSuite('design/typography_text_scale_rtl_l10n_test.dart', s59.main),
   ShardSuite('design/widget_architecture_simplification_test.dart', s60.main),
+  ShardSuite('design/color_studio_selectors_alignment_test.dart', s61.main),
 ];
 
 void main() => runShard(shard3Suites);

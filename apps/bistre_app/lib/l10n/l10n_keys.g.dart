@@ -896,6 +896,7 @@ enum L10nKey {
   settingsAppearanceCodeWrapOff,
   settingsAppearanceCodeWrapOn,
   settingsAppearanceColorHue,
+  settingsAppearanceColorLightness,
   settingsAppearanceColorSv,
   settingsAppearanceContrastRatio,
   settingsAppearanceCustomAccentHex,

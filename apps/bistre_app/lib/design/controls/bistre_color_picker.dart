@@ -8,6 +8,7 @@ import '../overlays/hover_hint.dart';
 import '../overlays/popover_placement.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_color_picker_painters.dart';
 import 'bistre_focus_ring.dart';
@@ -165,8 +166,8 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
     link: _link,
     onDismiss: _popover.hide,
     preferredWidth: 268,
-    preferredMaxHeight: 320,
-    minAboveBeforeFlip: 270,
+    preferredMaxHeight: 380,
+    minAboveBeforeFlip: 310,
     alignStart: widget.alignStart,
     reduceMotionOverride: widget.reduceMotionOverride,
     surfaceKey: const ValueKey('bistre_color_picker_popover'),
@@ -216,7 +217,10 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
   late BistreHsv _hsv;
   final TextEditingController _hexCtrl = TextEditingController();
   final FocusNode _hexFocus = FocusNode();
-  bool _svFocused = false, _hueFocused = false, _hexInvalid = false;
+  bool _svFocused = false,
+      _hueFocused = false,
+      _lightnessFocused = false,
+      _hexInvalid = false;
   bool _frameEmitScheduled = false;
   String? _pendingFrameHex;
 
@@ -367,6 +371,140 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     commit: true,
   );
 
+  void _applyOklchLightness(
+    double nextL, {
+    required bool coalesce,
+    bool commit = false,
+  }) {
+    final oklch = BistreHsv.oklchFromColor(_hsv.toColor());
+    final nextColor = BistreHsv.oklchToColor(
+      oklch.withLightness(nextL.clamp(0.0, 1.0)),
+    );
+    _updateHsv(
+      BistreHsv.fromColor(nextColor),
+      coalesce: coalesce,
+      commit: commit,
+    );
+  }
+
+  void _onLightnessPointer(
+    Offset local,
+    Size size,
+    TextDirection dir, {
+    required bool coalesce,
+    bool commit = false,
+  }) {
+    if (size.width <= 0) return;
+    _applyOklchLightness(
+      _normX(local, size, dir),
+      coalesce: coalesce,
+      commit: commit,
+    );
+  }
+
+  Widget _buildOklchLightnessBar(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    BistreOklch oklch,
+    TextDirection dir,
+  ) {
+    final pct = (oklch.l * 100.0).round();
+    return Semantics(
+      slider: true,
+      label: l10n.t(L10nKey.settingsAppearanceColorLightness),
+      value: '$pct%',
+      increasedValue: '${(pct + 5).clamp(0, 100)}%',
+      decreasedValue: '${(pct - 5).clamp(0, 100)}%',
+      onIncrease: () =>
+          _applyOklchLightness(oklch.l + 0.05, coalesce: false, commit: true),
+      onDecrease: () =>
+          _applyOklchLightness(oklch.l - 0.05, coalesce: false, commit: true),
+      child: FocusableActionDetector(
+        key: const ValueKey<String>('color_picker_oklch_lightness'),
+        onShowFocusHighlight: (v) => setState(() => _lightnessFocused = v),
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.arrowLeft): _PickerStepIntent(
+            -0.02,
+            0,
+          ),
+          SingleActivator(LogicalKeyboardKey.arrowRight): _PickerStepIntent(
+            0.02,
+            0,
+          ),
+          SingleActivator(LogicalKeyboardKey.pageDown): _PickerStepIntent(
+            -0.10,
+            0,
+          ),
+          SingleActivator(LogicalKeyboardKey.pageUp): _PickerStepIntent(
+            0.10,
+            0,
+          ),
+          SingleActivator(LogicalKeyboardKey.home): _PickerStepIntent(-2, 0),
+          SingleActivator(LogicalKeyboardKey.end): _PickerStepIntent(2, 0),
+        },
+        actions: <Type, Action<Intent>>{
+          _PickerStepIntent: CallbackAction<_PickerStepIntent>(
+            onInvoke: (intent) {
+              if (intent.dx.abs() >= 2) {
+                _applyOklchLightness(
+                  intent.dx < 0 ? 0.0 : 1.0,
+                  coalesce: false,
+                  commit: true,
+                );
+                return null;
+              }
+              final step = dir == TextDirection.rtl ? -intent.dx : intent.dx;
+              _applyOklchLightness(
+                oklch.l + step,
+                coalesce: false,
+                commit: true,
+              );
+              return null;
+            },
+          ),
+        },
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final barSize = Size(constraints.maxWidth, 16);
+            return _buildDragSurface(
+              onPointer: (pos, {required coalesce, commit = false}) =>
+                  _onLightnessPointer(
+                    pos,
+                    barSize,
+                    dir,
+                    coalesce: coalesce,
+                    commit: commit,
+                  ),
+              child: AdaptiveTapTarget(
+                child: SizedBox(
+                  height: isTouchPlatform || isTouchViewport(context) ? 48 : 30,
+                  child: _buildGradientTrack(
+                    theme,
+                    radius: BistreRadius.pill,
+                    focused: _lightnessFocused,
+                    size: barSize,
+                    bg: OklchLightnessPainter(
+                      chroma: oklch.c,
+                      hue: oklch.h,
+                      textDirection: dir,
+                    ),
+                    fg: OklchThumbPainter(
+                      lightness: oklch.l,
+                      thumbStroke: theme.bgElevated,
+                      thumbOuter: theme.inkPrimary,
+                      textDirection: dir,
+                    ),
+                  ).centered,
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   BistreHsv _steppedValue(double delta) =>
       _hsvWith(val: (_hsv.value + delta).clamp(0.0, 1.0));
 
@@ -434,6 +572,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
     final l10n = BistreLocalizations.of(context);
     final dir = Directionality.of(context);
     final currentColor = _hsv.toColor();
+    final oklch = BistreHsv.oklchFromColor(currentColor);
     final thumbStroke = BistreHsv.pickerThumbStroke(currentColor);
     final against = widget.contrastAgainst;
     final ratio = against == null
@@ -609,6 +748,8 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
           ),
         ),
       ),
+      const SizedBox(height: BistreSpacing.s4),
+      _buildOklchLightnessBar(context, theme, l10n, oklch, dir),
       const SizedBox(height: BistreSpacing.s8),
       bistreWrap(
         [
@@ -621,7 +762,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
             ),
           ),
           SizedBox(
-            width: 112,
+            width: textScaledWidth(context, 108).clamp(108.0, 168.0),
             child: QuillInput(
               controller: _hexCtrl,
               focusNode: _hexFocus,
@@ -648,7 +789,19 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
             ),
         ],
         spacing: BistreSpacing.s8,
+        runSpacing: BistreSpacing.s4,
         center: true,
+      ),
+      const SizedBox(height: BistreSpacing.s4),
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: InkText.caption(
+          'L ${(oklch.l * 100).round()}% · C ${oklch.c.toStringAsFixed(2)} · H ${oklch.h.round()}°',
+          key: const ValueKey<String>('color_picker_oklch_readout'),
+          color: theme.inkMuted,
+          tabularFigures: true,
+          singleLine: true,
+        ),
       ),
       if (_hexInvalid)
         QuillInlineError(

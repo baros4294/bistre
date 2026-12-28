@@ -2,12 +2,13 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import 'bistre_contrast.dart';
+import 'bistre_oklch.dart';
 import 'bistre_theme_metrics.dart';
 export 'bistre_contrast.dart';
 export 'bistre_oklch.dart';
 export 'bistre_theme_metrics.dart';
 
-/// HSV color space helper and gradient stop provider for [BistreColorPicker].
+/// HSV and OKLCH color-space helper and gradient stop provider for [BistreColorPicker].
 ///
 /// Keeps all raw `Color` / `HSVColor` math strictly inside `bistre_theme.dart`.
 @immutable
@@ -40,6 +41,20 @@ class BistreHsv {
 
   static String colorToHex(Color c) =>
       '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+
+  static BistreOklch oklchFromColor(Color color) =>
+      BistreOklch.fromArgb(color.toARGB32());
+
+  static Color oklchToColor(BistreOklch oklch) => Color(oklch.toArgb());
+
+  static List<Color> oklchLightnessRampColors(
+    double chroma,
+    double hue, {
+    int stops = 9,
+  }) => <Color>[
+    for (var i = 0; i < stops; i++)
+      Color(BistreOklch(i / (stops - 1), chroma, hue).toArgb()),
+  ];
 
   static List<Color> hueSpectrumColors() => const <Color>[
     Color(0xFFFF0000),

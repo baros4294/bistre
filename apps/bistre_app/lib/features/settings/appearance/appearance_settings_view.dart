@@ -215,7 +215,7 @@ class _AppearanceSettingsViewState extends State<AppearanceSettingsView>
   ) {
     final tr = l10n.t, s = ctrl.settings;
     final compact = textScaleOf(context) >= 1.5;
-    final dropdownWidth = (176.0 * textScaleOf(context)).clamp(176.0, 260.0);
+    final dropdownWidth = settingsTrailingDropdownWidth(context);
     final themeSection = BistreSettingsSection(
       title: tr(L10nKey.settingsAppearanceThemeSection),
       children: [

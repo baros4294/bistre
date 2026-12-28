@@ -68,7 +68,12 @@ class SvThumbPainter extends CustomPainter {
     final xFrac = textDirection == TextDirection.rtl
         ? 1.0 - saturation
         : saturation;
-    final center = Offset(xFrac * size.width, (1.0 - value) * size.height);
+    final rawX = xFrac * size.width;
+    final rawY = (1.0 - value) * size.height;
+    final center = Offset(
+      size.width > 16 ? rawX.clamp(8.0, size.width - 8.0) : rawX,
+      size.height > 16 ? rawY.clamp(8.0, size.height - 8.0) : rawY,
+    );
     canvas.drawCircle(
       center,
       7.5,
@@ -142,6 +147,64 @@ class HueThumbPainter extends CustomPainter {
   @override
   bool shouldRepaint(HueThumbPainter oldDelegate) =>
       oldDelegate.hue != hue ||
+      oldDelegate.thumbStroke != thumbStroke ||
+      oldDelegate.thumbOuter != thumbOuter ||
+      oldDelegate.textDirection != textDirection;
+}
+
+class OklchLightnessPainter extends CustomPainter {
+  const OklchLightnessPainter({
+    required this.chroma,
+    required this.hue,
+    required this.textDirection,
+  });
+
+  final double chroma, hue;
+  final TextDirection textDirection;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.isFinite) return;
+    _drawDirectionalGradient(
+      canvas,
+      Offset.zero & size,
+      BistreHsv.oklchLightnessRampColors(chroma, hue),
+      textDirection,
+    );
+  }
+
+  @override
+  bool shouldRepaint(OklchLightnessPainter oldDelegate) =>
+      oldDelegate.chroma != chroma ||
+      oldDelegate.hue != hue ||
+      oldDelegate.textDirection != textDirection;
+}
+
+class OklchThumbPainter extends CustomPainter {
+  const OklchThumbPainter({
+    required this.lightness,
+    required this.thumbStroke,
+    required this.thumbOuter,
+    required this.textDirection,
+  });
+
+  final double lightness;
+  final Color thumbStroke, thumbOuter;
+  final TextDirection textDirection;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!size.isFinite) return;
+    final t = lightness.clamp(0.0, 1.0);
+    final x = (textDirection == TextDirection.rtl ? 1.0 - t : t) * size.width;
+    final center = Offset(x.clamp(8.0, size.width - 8.0), size.height / 2.0);
+    canvas.drawCircle(center, 7.5, Paint()..color = thumbOuter);
+    canvas.drawCircle(center, 5.5, Paint()..color = thumbStroke);
+  }
+
+  @override
+  bool shouldRepaint(OklchThumbPainter oldDelegate) =>
+      oldDelegate.lightness != lightness ||
       oldDelegate.thumbStroke != thumbStroke ||
       oldDelegate.thumbOuter != thumbOuter ||
       oldDelegate.textDirection != textDirection;
