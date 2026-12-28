@@ -283,8 +283,8 @@ class BistreTypography {
 class BistreMotion {
   const BistreMotion._();
 
-  /// Zero duration for 100+/day and keyboard-initiated interactions.
-  static const Duration instant = Duration.zero;
+  /// Zero duration for press/active feedback, 100+/day interactions, and reduced motion.
+  static const Duration instant = Duration.zero, press = Duration.zero;
 
   static bool shouldReduceMotion(
     BuildContext context, {
@@ -296,29 +296,36 @@ class BistreMotion {
       (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
       (MediaQuery.maybeAccessibleNavigationOf(context) ?? false);
 
-  /// Motion timings tuned for 60/120 Hz displays (`docs/UI_DESIGN.md` §6):
-  /// 120 ms micro-interactions, 150 ms arriving, 110 ms leaving, 180 ms travelling,
-  /// 240 ms panel slide (keeps peak 60 Hz step <= ~31 px).
-  static const Duration micro = Duration(milliseconds: 120),
-      arriving = Duration(milliseconds: 150),
-      leaving = Duration(milliseconds: 110),
-      travelling = Duration(milliseconds: 180),
-      panelSlide = Duration(milliseconds: 240),
+  /// Utilitarian motion timings (`docs/UI_DESIGN.md` §6):
+  /// 0 ms press, 80 ms hover/focus, 140 ms open, 100 ms close, 160 ms accordion,
+  /// 200 ms sidebar/drawer, and 1000 ms skeleton/spinner reveal delay.
+  static const Duration hover = Duration(milliseconds: 80),
+      open = Duration(milliseconds: 140),
+      close = Duration(milliseconds: 100),
+      accordion = Duration(milliseconds: 160),
+      sidebar = Duration(milliseconds: 200),
+      loadingRevealDelay = Duration(milliseconds: 1000),
+      micro = hover,
+      arriving = open,
+      leaving = close,
+      travelling = accordion,
+      panelSlide = sidebar,
       pulsePeriod = Duration(milliseconds: 750),
       cursorPeriod = Duration(milliseconds: 700),
       progressIndeterminate = Duration(milliseconds: 1200),
       progressStep = Duration(milliseconds: 140),
       copiedFeedback = Duration(milliseconds: 1400);
   static const Curve panelSlideCurve = Cubic(0.22, 0.61, 0.36, 1.0);
+  static const Curve linear = Curves.linear;
 
   static SpringDescription _spring(double s, [double r = 1]) =>
       SpringDescription.withDampingRatio(mass: 1, stiffness: s, ratio: r);
 
-  /// Shared spring physics specs (single source of truth across all design primitives).
-  static final SpringDescription pressScaleSpring = _spring(680, 0.78),
+  /// Critically damped (ratio >= 1.0, zero overshoot) spring physics specs.
+  static final SpringDescription pressScaleSpring = _spring(680),
       hoverLiftSpring = _spring(560),
       sliderThumbSpring = _spring(520),
-      segmentedPillSpring = _spring(520, 0.92),
+      segmentedPillSpring = _spring(520),
       disclosureSpring = _spring(420),
       toastPopSpring = _spring(580);
   static const SpringDescription drawerSettleSpring = SpringDescription(
@@ -335,37 +342,73 @@ class BistreMotion {
   static Duration _dur(BuildContext c, bool o, Duration d) =>
       shouldReduceMotion(c, reduceMotionOverride: o) ? Duration.zero : d;
 
-  /// Snappy micro-interaction duration (`micro`), or zero under reduced motion.
+  /// Press/active feedback duration (`0 ms`).
+  static Duration pressDuration(
+    BuildContext context, {
+    bool reduceMotionOverride = false,
+  }) => press;
+
+  /// Hover/focus transition duration (`80 ms`), or zero under reduced motion.
+  static Duration hoverDuration(
+    BuildContext context, {
+    bool reduceMotionOverride = false,
+  }) => _dur(context, reduceMotionOverride, hover);
+
+  /// Snappy micro-interaction duration (`hover` = `80 ms`), or zero under reduced motion.
   static Duration microDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
   }) => _dur(context, reduceMotionOverride, micro);
 
-  /// `leaving`, or zero under reduced motion.
+  /// Popover/menu/dialog/overlay close duration (`100 ms`), or zero under reduced motion.
+  static Duration closeDuration(
+    BuildContext context, {
+    bool reduceMotionOverride = false,
+  }) => _dur(context, reduceMotionOverride, close);
+
+  /// `leaving` (`100 ms`), or zero under reduced motion.
   static Duration leaveDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
   }) => _dur(context, reduceMotionOverride, leaving);
 
-  /// Crisp ease-out entrance for overlays, popovers, and toasts (transform/opacity only).
+  /// Popover/menu/dialog/overlay open duration (`140 ms`), or zero under reduced motion.
+  static Duration openDuration(
+    BuildContext context, {
+    bool reduceMotionOverride = false,
+  }) => _dur(context, reduceMotionOverride, open);
+
+  /// Crisp ease-out entrance for overlays, popovers, and toasts (`140 ms`).
   static Duration overlayDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
   }) => _dur(context, reduceMotionOverride, arriving);
 
-  /// Spatial transition duration (`travelling`), or zero under reduced motion.
+  /// Accordion/disclosure/collapsible trace expand/collapse duration (`160 ms`).
+  static Duration accordionDuration(
+    BuildContext context, {
+    bool reduceMotionOverride = false,
+  }) => _dur(context, reduceMotionOverride, accordion);
+
+  /// Spatial transition duration (`travelling` = `160 ms`), or zero under reduced motion.
   static Duration travellingDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
   }) => _dur(context, reduceMotionOverride, travelling);
 
-  /// Smooth GPU-composited slide/fade duration for drawers and spatial panels (transform/opacity only).
+  /// Sidebar/drawer transition duration (`200 ms`), or zero under reduced motion.
+  static Duration sidebarDuration(
+    BuildContext context, {
+    bool reduceMotionOverride = false,
+  }) => _dur(context, reduceMotionOverride, sidebar);
+
+  /// Smooth GPU-composited slide/fade duration for drawers and spatial panels (`200 ms`).
   static Duration panelDuration(
     BuildContext context, {
     bool reduceMotionOverride = false,
   }) => _dur(context, reduceMotionOverride, panelSlide);
 
-  /// Emphasized decelerate/accelerate curves tuned for crisp 60/120 Hz settle.
+  /// Deterministic zero-overshoot decelerate/accelerate curves for 60/120 Hz settle.
   static const Curve easeOut = Cubic(0.16, 1.0, 0.3, 1.0),
       easeIn = Cubic(0.4, 0.0, 1.0, 1.0);
 }

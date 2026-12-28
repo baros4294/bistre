@@ -2,6 +2,8 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/motion/folio_activity_indicators.dart'
     show FolioProgressBar;
+import 'package:bistre_app/design/motion/folio_toast_banner.dart';
+import 'package:bistre_app/design/motion/folio_top_banner.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -95,6 +97,49 @@ bool _hasAnyBorder(BoxBorder? border) {
   return false;
 }
 
+bool _isColorizedAccentColor(Color c) {
+  if (c.a <= 0) return false;
+  final hi = c.r > c.g ? (c.r > c.b ? c.r : c.b) : (c.g > c.b ? c.g : c.b);
+  final lo = c.r < c.g ? (c.r < c.b ? c.r : c.b) : (c.g < c.b ? c.g : c.b);
+  return (hi - lo) > 0.12;
+}
+
+String? _colorizedBlockquoteBorderViolation(
+  BoxBorder? border, {
+  bool allowCodeDiffGutter = false,
+}) {
+  if (border is Border) {
+    if (!_sideVisible(border.left) || _hasAllFourBorders(border)) return null;
+    if (border.left.width > 1.5) {
+      return 'Colorized left-border blockquote/callout bar found (width=${border.left.width})';
+    }
+    final leftOnly =
+        !_sideVisible(border.right) &&
+        !_sideVisible(border.top) &&
+        !_sideVisible(border.bottom);
+    if (!allowCodeDiffGutter &&
+        leftOnly &&
+        _isColorizedAccentColor(border.left.color)) {
+      return 'Colorized left-only blockquote/callout stripe found';
+    }
+  } else if (border is BorderDirectional) {
+    if (!_sideVisible(border.start) || _hasAllFourBorders(border)) return null;
+    if (border.start.width > 1.5) {
+      return 'Colorized start-border blockquote/callout bar found (width=${border.start.width})';
+    }
+    final startOnly =
+        !_sideVisible(border.end) &&
+        !_sideVisible(border.top) &&
+        !_sideVisible(border.bottom);
+    if (!allowCodeDiffGutter &&
+        startOnly &&
+        _isColorizedAccentColor(border.start.color)) {
+      return 'Colorized start-only blockquote/callout stripe found';
+    }
+  }
+  return null;
+}
+
 bool _isPillRadius(BorderRadiusGeometry? radius) {
   if (radius is BorderRadius) {
     return radius.topLeft.x >= 99 &&
@@ -124,7 +169,12 @@ List<String> _auditAntiSlopSubtree(
   final violations = <String>[];
   final rootEl = tester.element(root.first);
 
-  void visit(Element el, int borderedCardDepth, bool insideControl) {
+  void visit(
+    Element el,
+    int borderedCardDepth,
+    bool insideControl,
+    bool insideCodeDiffGutter,
+  ) {
     final widget = el.widget;
     final nextInsideControl =
         insideControl ||
@@ -133,6 +183,7 @@ List<String> _auditAntiSlopSubtree(
         widget is BistreDropdown ||
         widget is EngravedButton ||
         widget is FolioProgressBar;
+    final nextInsideCodeDiff = insideCodeDiffGutter || widget is ToolDiffViewer;
 
     if (forbidWaxSealBadge && widget is WaxSealBadge) {
       violations.add('WaxSealBadge("${widget.label}") found inside surface');
@@ -157,6 +208,13 @@ List<String> _auditAntiSlopSubtree(
             }
           }
         }
+      }
+      final blockquoteHit = _colorizedBlockquoteBorderViolation(
+        box.border,
+        allowCodeDiffGutter: nextInsideCodeDiff,
+      );
+      if (blockquoteHit != null) {
+        violations.add(blockquoteHit);
       }
       if (forbidOutlinedPills &&
           !nextInsideControl &&
@@ -195,10 +253,12 @@ List<String> _auditAntiSlopSubtree(
       }
     }
 
-    el.visitChildren((child) => visit(child, nextDepth, nextInsideControl));
+    el.visitChildren(
+      (child) => visit(child, nextDepth, nextInsideControl, nextInsideCodeDiff),
+    );
   }
 
-  visit(rootEl, 0, false);
+  visit(rootEl, 0, false, false);
   return violations;
 }
 
@@ -684,7 +744,7 @@ void main() {
   );
 
   testWidgets(
-    'Anti-slop auditor flags nested cards, WaxSealBadge, gradients, glowing shadows, and boilerplate copy',
+    'Anti-slop auditor flags nested cards, WaxSealBadge, gradients, glowing shadows, boilerplate copy, and colorized left-border blockquote bars',
     (tester) async {
       await pumpThemed(
         tester,
@@ -702,9 +762,25 @@ void main() {
             ),
             child: const Column(
               mainAxisSize: MainAxisSize.min,
-              children: [
+              children: <Widget>[
                 WaxSealBadge(label: 'NEW'),
                 Text('Get started with our AI-powered workspace'),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      left: BorderSide(color: Color(0xFF794B0B), width: 3.0),
+                    ),
+                  ),
+                  child: Text('Thick left-border callout'),
+                ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: BorderDirectional(
+                      start: BorderSide(color: Color(0xFF794B0B), width: 1.5),
+                    ),
+                  ),
+                  child: Text('Colorized start-only quote'),
+                ),
               ],
             ),
           ),
@@ -721,6 +797,77 @@ void main() {
       expect(findings.any((f) => f.contains('gradient')), isTrue);
       expect(findings.any((f) => f.contains('Glowing BoxShadow')), isTrue);
       expect(findings.any((f) => f.contains('SaaS boilerplate')), isTrue);
+      expect(
+        findings.any((f) => f.contains('Colorized left-border blockquote')),
+        isTrue,
+      );
+      expect(
+        findings.any((f) => f.contains('Colorized start-only blockquote')),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'FolioSurface.callout, FolioTopBanner, and FolioToastBanner use rounded-rectangle uniform 1px hairline borders with zero colorized blockquote bars',
+    (tester) async {
+      await pumpThemed(
+        tester,
+        Center(
+          child: SizedBox(
+            width: 640,
+            child: Column(
+              key: const Key('rounded_callout_guard_column'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const FolioSurface.callout(
+                  key: Key('guard_callout_surface'),
+                  child: Text('Rounded callout body'),
+                ),
+                const SizedBox(height: 8),
+                FolioTopBanner(
+                  visible: true,
+                  icon: BistreUiIcon.info,
+                  message: 'Offline mode active',
+                  reduceMotionOverride: true,
+                  onDismiss: () {},
+                ),
+                const SizedBox(height: 8),
+                FolioToastBanner(
+                  message: 'Saved changes',
+                  reduceMotionOverride: true,
+                  onDismiss: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+        settle: true,
+      );
+
+      final calloutBox =
+          tester
+                  .widget<DecoratedBox>(
+                    find
+                        .descendant(
+                          of: find.byKey(const Key('guard_callout_surface')),
+                          matching: find.byType(DecoratedBox),
+                        )
+                        .first,
+                  )
+                  .decoration
+              as BoxDecoration;
+      expect(calloutBox.borderRadius, isNotNull);
+      expect(_hasAllFourBorders(calloutBox.border), isTrue);
+      expect(
+        _auditAntiSlopSubtree(
+          tester,
+          find.byKey(const Key('rounded_callout_guard_column')),
+          forbidAllShadows: true,
+        ),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 

@@ -521,9 +521,7 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
     }
     return BistreSpacing.steb(6, 4, 0, 4).pad(
       _startBorderBox(
-        _t.reducedEffects
-            ? _t.borderControl
-            : _t.accentBrass.withValues(alpha: 0.55),
+        _t.reducedEffects ? _t.borderControl : _t.borderHairline,
         1.0,
         10,
         bistreColumn([

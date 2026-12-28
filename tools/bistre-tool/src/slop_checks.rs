@@ -187,6 +187,9 @@ pub fn scan_slop_file(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     if prod_dart || arb {
         scan_ui_text_slop(rel, text, findings);
     }
+    if prod_dart {
+        crate::slop_blockquote::scan_colorized_blockquote_borders(rel, text, findings);
+    }
     if doc_md {
         scan_doc_marketing_slop(rel, text, findings);
     }

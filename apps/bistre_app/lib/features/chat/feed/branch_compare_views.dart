@@ -226,50 +226,36 @@ class _BranchDiffLineRow extends StatelessWidget {
       BranchDiffRowKind.unchanged => null,
     };
     final changed = row.kind != BranchDiffRowKind.unchanged;
-    final stripeW = changed ? (hc ? 3.0 : 2.5) : 1.0;
 
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.bg,
-        border: colors.stripe != null || (hc && changed)
-            ? BorderDirectional(
-                start: colors.stripe != null
-                    ? BorderSide(color: colors.stripe!, width: stripeW)
-                    : BorderSide.none,
-                bottom: hc && changed
-                    ? BorderSide(color: theme.borderControl)
-                    : BorderSide.none,
-              )
+        border: hc && changed
+            ? Border(bottom: BorderSide(color: theme.borderControl))
             : null,
       ),
-      child:
-          BistreSpacing.steb(
-            changed ? 6 : 8.5,
-            isCode ? 2 : 3,
-            10,
-            isCode ? 2 : 3,
-          ).pad(
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 4,
-              children: [
-                Directionality(
+      child: BistreSpacing.steb(8.5, isCode ? 2 : 3, 10, isCode ? 2 : 3).pad(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 4,
+          children: [
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: SizedBox(
+                width: 16 * iconScaleOf(context),
+                child: Text(
+                  key: markerKey,
+                  colors.sign,
+                  textAlign: TextAlign.center,
                   textDirection: TextDirection.ltr,
-                  child: SizedBox(
-                    width: 16 * iconScaleOf(context),
-                    child: Text(
-                      key: markerKey,
-                      colors.sign,
-                      textAlign: TextAlign.center,
-                      textDirection: TextDirection.ltr,
-                      style: gutterStyle,
-                    ),
-                  ),
+                  style: gutterStyle,
                 ),
-                Expanded(child: textWidget),
-              ],
+              ),
             ),
-          ),
+            Expanded(child: textWidget),
+          ],
+        ),
+      ),
     );
   }
 

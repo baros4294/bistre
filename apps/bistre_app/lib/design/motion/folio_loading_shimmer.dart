@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
@@ -21,19 +22,22 @@ enum FolioSkeletonVariant {
 
 /// Calm GPU-composited loading skeleton (zero `saveLayer`, `size.isFinite` guarded).
 ///
-/// Drives a warm-ink directional VSYNC sweep across skeleton bars and cleanly freezes to
-/// static warm tonal bars under `reducedEffects` or `MediaQuery.disableAnimations`.
+/// Suppresses skeleton rendering until [revealDelay] (`1.0 s` default) elapses so fast loads
+/// never flash a skeleton. Drives a warm-ink directional VSYNC sweep across skeleton bars and
+/// cleanly freezes to static warm tonal bars under `reducedEffects` or `MediaQuery.disableAnimations`.
 class FolioLoadingShimmer extends StatefulWidget {
   const FolioLoadingShimmer({
     super.key,
     this.lines = 3,
     this.variant = FolioSkeletonVariant.prose,
     this.reduceMotionOverride = false,
+    this.revealDelay = BistreMotion.loadingRevealDelay,
   });
 
   final int lines;
   final FolioSkeletonVariant variant;
   final bool reduceMotionOverride;
+  final Duration revealDelay;
 
   @override
   State<FolioLoadingShimmer> createState() => _FolioLoadingShimmerState();
@@ -45,8 +49,36 @@ class _FolioLoadingShimmerState extends State<FolioLoadingShimmer>
     vsync: this,
     duration: BistreMotion.progressIndeterminate,
   );
+  Timer? _revealTimer;
+  bool _revealed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleReveal();
+  }
+
+  void _scheduleReveal() {
+    _revealTimer?.cancel();
+    _revealTimer = null;
+    if (widget.revealDelay <= Duration.zero) {
+      _revealed = true;
+      return;
+    }
+    _revealed = false;
+    _revealTimer = Timer(widget.revealDelay, () {
+      _revealTimer = null;
+      if (!mounted) return;
+      setState(() => _revealed = true);
+      _syncMotion();
+    });
+  }
 
   void _syncMotion() {
+    if (!_revealed) {
+      if (_controller.isAnimating) _controller.stop();
+      return;
+    }
     if (BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: widget.reduceMotionOverride,
@@ -68,11 +100,16 @@ class _FolioLoadingShimmerState extends State<FolioLoadingShimmer>
   @override
   void didUpdateWidget(covariant FolioLoadingShimmer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.revealDelay != widget.revealDelay) {
+      _scheduleReveal();
+    }
     _syncMotion();
   }
 
   @override
   void dispose() {
+    _revealTimer?.cancel();
+    _revealTimer = null;
     _controller.dispose();
     super.dispose();
   }
@@ -93,6 +130,13 @@ class _FolioLoadingShimmerState extends State<FolioLoadingShimmer>
     );
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final count = widget.lines.clamp(1, 5);
+    if (!_revealed) {
+      return ExcludeSemantics(
+        child: RepaintBoundary(
+          child: SizedBox(width: double.infinity, height: _totalHeight(count)),
+        ),
+      );
+    }
     final baseColor = theme.reducedEffects
         ? theme.borderControl.withValues(alpha: theme.isDark ? 0.34 : 0.24)
         : theme.inkMuted.withValues(alpha: theme.isDark ? 0.14 : 0.105);

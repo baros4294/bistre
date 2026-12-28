@@ -951,9 +951,9 @@ Widget buildGood() {
     expect(good.settingsMultiColumn, isEmpty);
   });
 
-  test('bistre_forbid_ai_slop_chrome flags >1.5dp left/start border callout bars while allowing <=1.5dp hairlines and rounded Border.all containers', () {
+  test('bistre_forbid_ai_slop_chrome flags >1.5dp left/start borders and left-only colorized blockquote stripes while allowing neutral <=1.5dp hairlines and rounded Border.all containers', () {
     final bad = _analyze('''
-Widget buildBad() {
+Widget buildBad(dynamic theme, bool hc) {
   return Column(children: [
     DecoratedBox(
       decoration: BoxDecoration(
@@ -963,30 +963,44 @@ Widget buildBad() {
     ),
     DecoratedBox(
       decoration: BoxDecoration(
-        border: BorderDirectional(start: BorderSide(color: c, width: 2)),
+        border: BorderDirectional(start: BorderSide(color: c, width: hc ? 3 : 2)),
       ),
       child: Text('callout'),
+    ),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(left: BorderSide(color: theme.accentBrass)),
+      ),
+      child: Text('left-only accent quote'),
+    ),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(
+          start: BorderSide(color: theme.statusWarn.withValues(alpha: 0.65), width: 1.5),
+        ),
+      ),
+      child: Text('start-only status callout'),
     ),
   ]);
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_quote.dart');
-    expect(bad.aiSlopChrome, hasLength(2));
+    expect(bad.aiSlopChrome, hasLength(4));
 
     final good = _analyze('''
-Widget buildGood() {
+Widget buildGood(dynamic theme) {
   return Column(children: [
     DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: c),
+        border: Border.all(color: theme.borderHairline),
       ),
       child: Text('rounded callout'),
     ),
     DecoratedBox(
       decoration: BoxDecoration(
-        border: BorderDirectional(start: BorderSide(color: c, width: 1.5)),
+        border: BorderDirectional(start: BorderSide(color: theme.borderHairline, width: 1.5)),
       ),
-      child: Text('diff stripe'),
+      child: Text('neutral hairline divider'),
     ),
   ]);
 }

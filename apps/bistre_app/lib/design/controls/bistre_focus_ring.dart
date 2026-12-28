@@ -92,14 +92,14 @@ class _BistreFocusRingState extends State<BistreFocusRing>
     if (_controller case final existing?) return existing;
     final ctrl = AnimationController(
       vsync: this,
-      duration: BistreMotion.micro,
-      reverseDuration: BistreMotion.leaving,
+      duration: BistreMotion.hover,
+      reverseDuration: BistreMotion.hover,
       value: widget.focused ? 1.0 : 0.0,
     )..addStatusListener(_onStatus);
     final opacity = CurvedAnimation(
       parent: ctrl,
       curve: BistreMotion.easeOut,
-      reverseCurve: Curves.easeIn,
+      reverseCurve: BistreMotion.easeIn,
     );
     _controller = ctrl;
     _opacity = opacity;
