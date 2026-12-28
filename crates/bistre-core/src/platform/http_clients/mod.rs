@@ -13,6 +13,8 @@
 //! - **public web**: model-directed fetches through `PublicWebTransport` (public-IP pinning).
 
 #[cfg(target_os = "android")]
+mod android_jni_bridge;
+#[cfg(target_os = "android")]
 mod android_tls;
 mod client;
 #[cfg(target_os = "linux")]
@@ -55,6 +57,10 @@ use bistre_protocol::BistreResult;
 use crate::tool_spill::err_internal;
 
 #[cfg(target_os = "android")]
+pub use android_jni_bridge::{
+    android_jstring_to_string, register_android_class_loader, register_android_jvm,
+};
+#[cfg(target_os = "android")]
 pub(crate) use android_tls::connect_tls_stream;
 pub(crate) use client::{HttpClient, HttpError, HttpRequestBuilder};
 #[cfg(target_os = "linux")]
@@ -66,10 +72,6 @@ pub(crate) use ota::{ota_client, validate_ota_initial_url};
 pub(crate) use pool::http_pool_generation;
 pub(crate) use pool::{SwappableHttpPool, evict_idle_http_pools, shared_provider_client};
 pub(crate) use response::{HttpResponse, read_body_capped};
-#[cfg(target_os = "android")]
-pub use transport_android::{
-    android_jstring_to_string, register_android_class_loader, register_android_jvm,
-};
 #[cfg(windows)]
 pub(crate) use winhttp_ws::connect_winhttp_ws;
 
