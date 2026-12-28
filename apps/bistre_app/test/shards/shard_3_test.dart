@@ -64,6 +64,7 @@ import '../shell/shell_settings_chat_nav_test.dart' as s15;
 import '../studio/studio_subagents_editorial_test.dart' as s20;
 import '../studio/wave33_studio_workbench_test.dart' as s24;
 import '../studio/wave58_studio_comparison_telemetry_test.dart' as s36;
+import '../ui_guards/ui_design_spec_guards_test.dart' as s66;
 import 'shard_harness.dart';
 
 /// Balanced Flutter test shard 3 (64 suites, lightweight warmup first).
@@ -160,6 +161,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('settings/agent_dialog_rpc_ledger_hardening_test.dart', s63.main),
   ShardSuite('design/rtl_primitives_telemetry_formatters_test.dart', s64.main),
   ShardSuite('design/utilitarian_motion_conformance_test.dart', s65.main),
+  ShardSuite('ui_guards/ui_design_spec_guards_test.dart', s66.main),
 ];
 
 void main() => runShard(shard3Suites);
