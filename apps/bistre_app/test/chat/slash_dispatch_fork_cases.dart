@@ -247,25 +247,25 @@ void registerSlashDispatchAndForkTests() {
         ]);
 
         final trigger = parseActionTrigger('check @wal');
-        expect(trigger.trigger, 'mention');
+        expect(trigger.trigger, ActionTriggerKind.mention);
         expect(trigger.query, 'wal');
 
         final ranked = queryActionStream(
-          trigger: 'palette',
+          trigger: ActionTriggerKind.palette,
           query: 'cmp',
           items: const <ActionItemInput>[
             ActionItemInput(
               id: 'compare',
-              trigger: 'slash',
-              source: 'slash_command',
+              trigger: ActionTriggerKind.slash,
+              source: ActionSourceKind.slashCommand,
               token: '/compare',
               label: 'Compare Branches',
               description: 'Inspect sibling DAG branches inline',
             ),
             ActionItemInput(
               id: 'clear',
-              trigger: 'slash',
-              source: 'slash_command',
+              trigger: ActionTriggerKind.slash,
+              source: ActionSourceKind.slashCommand,
               token: '/clear',
               label: 'Clear Chat',
               description: 'Start a fresh conversation',

@@ -524,10 +524,14 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
     inputs.add(
       ActionItemInput(
         id: id,
-        trigger: isSlash ? 'slash' : 'mention',
+        trigger: isSlash ? ActionTriggerKind.slash : ActionTriggerKind.mention,
         source: isSlash
-            ? (c.group == skillsGroup ? 'skill' : 'slash_command')
-            : (c.badge != null ? 'mention_kind' : 'workspace_file'),
+            ? (c.group == skillsGroup
+                  ? ActionSourceKind.skill
+                  : ActionSourceKind.slashCommand)
+            : (c.badge != null
+                  ? ActionSourceKind.mentionKind
+                  : ActionSourceKind.workspaceFile),
         token: c.token,
         label: c.label,
         description: c.description,
@@ -536,7 +540,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
     );
   }
   final proj = queryActionStream(
-    trigger: isSlash ? 'slash' : 'mention',
+    trigger: isSlash ? ActionTriggerKind.slash : ActionTriggerKind.mention,
     query: query,
     items: inputs,
   );

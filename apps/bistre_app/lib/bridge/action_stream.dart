@@ -7,47 +7,57 @@ export 'branch_compare_wire.dart';
 
 const int _kActionStreamBinVersion = 1;
 
-int _triggerKindToU8(String trigger) => switch (trigger) {
-  'palette' => 0,
-  'slash' => 1,
-  'mention' => 2,
-  _ => 3,
-};
+/// Trigger surface routing an action-stream query (matches Rust `ActionTriggerKind`).
+enum ActionTriggerKind {
+  palette(0),
+  slash(1),
+  mention(2),
+  unknown(3);
 
-String _readTriggerKind(BinReader r) => switch (r.readU8()) {
-  0 => 'palette',
-  1 => 'slash',
-  2 => 'mention',
-  3 => 'unknown',
-  _ => throw const FormatException('binary_action_trigger_tag'),
-};
+  const ActionTriggerKind(this.wireTag);
 
-int _sourceKindToU8(String source) => switch (source) {
-  'builtin_command' => 0,
-  'slash_command' => 1,
-  'skill' => 2,
-  'mention_kind' => 3,
-  'workspace_file' => 4,
-  'thread' => 5,
-  'assistant' => 6,
-  'mcp_server' => 7,
-  'branch_fork' => 8,
-  _ => 9,
-};
+  final int wireTag;
 
-String _readSourceKind(BinReader r) => switch (r.readU8()) {
-  0 => 'builtin_command',
-  1 => 'slash_command',
-  2 => 'skill',
-  3 => 'mention_kind',
-  4 => 'workspace_file',
-  5 => 'thread',
-  6 => 'assistant',
-  7 => 'mcp_server',
-  8 => 'branch_fork',
-  9 => 'unknown',
-  _ => throw const FormatException('binary_action_source_tag'),
-};
+  static ActionTriggerKind fromWireTag(int tag) => switch (tag) {
+    0 => ActionTriggerKind.palette,
+    1 => ActionTriggerKind.slash,
+    2 => ActionTriggerKind.mention,
+    3 => ActionTriggerKind.unknown,
+    _ => throw const FormatException('binary_action_trigger_tag'),
+  };
+}
+
+/// Origin category of an indexed action item (matches Rust `ActionSourceKind`).
+enum ActionSourceKind {
+  builtinCommand(0),
+  slashCommand(1),
+  skill(2),
+  mentionKind(3),
+  workspaceFile(4),
+  thread(5),
+  assistant(6),
+  mcpServer(7),
+  branchFork(8),
+  unknown(9);
+
+  const ActionSourceKind(this.wireTag);
+
+  final int wireTag;
+
+  static ActionSourceKind fromWireTag(int tag) => switch (tag) {
+    0 => ActionSourceKind.builtinCommand,
+    1 => ActionSourceKind.slashCommand,
+    2 => ActionSourceKind.skill,
+    3 => ActionSourceKind.mentionKind,
+    4 => ActionSourceKind.workspaceFile,
+    5 => ActionSourceKind.thread,
+    6 => ActionSourceKind.assistant,
+    7 => ActionSourceKind.mcpServer,
+    8 => ActionSourceKind.branchFork,
+    9 => ActionSourceKind.unknown,
+    _ => throw const FormatException('binary_action_source_tag'),
+  };
+}
 
 /// Parsed trigger route returned by Rust `bistre_protocol::parse_action_trigger`.
 final class ActionTriggerRoute {
@@ -60,18 +70,19 @@ final class ActionTriggerRoute {
   });
 
   static const ActionTriggerRoute empty = ActionTriggerRoute(
-    trigger: 'palette',
+    trigger: ActionTriggerKind.palette,
     prefix: '',
     query: '',
     replaceStart: 0,
     replaceEnd: 0,
   );
 
-  final String trigger, prefix, query;
+  final ActionTriggerKind trigger;
+  final String prefix, query;
   final int replaceStart, replaceEnd;
 
   factory ActionTriggerRoute.fromBin(BinReader r) => ActionTriggerRoute(
-    trigger: _readTriggerKind(r),
+    trigger: ActionTriggerKind.fromWireTag(r.readU8()),
     prefix: r.readString(),
     query: r.readString(),
     replaceStart: r.readU32(),
@@ -105,8 +116,9 @@ final class ActionItemInput {
     this.iconKey = '',
   });
 
-  final String id, trigger, source, token, label, description, section, badge;
-  final String shortcut, iconKey;
+  final ActionTriggerKind trigger;
+  final ActionSourceKind source;
+  final String id, token, label, description, section, badge, shortcut, iconKey;
   final List<String> keywords;
   final int usageCount, recencyMs;
   final bool isKeyCombo;
@@ -114,8 +126,8 @@ final class ActionItemInput {
   void writeTo(BinWriter w) {
     w
       ..writeString(id)
-      ..writeU8(_triggerKindToU8(trigger))
-      ..writeU8(_sourceKindToU8(source))
+      ..writeU8(trigger.wireTag)
+      ..writeU8(source.wireTag)
       ..writeString(token)
       ..writeString(label)
       ..writeString(description)
@@ -146,14 +158,14 @@ final class ActionStreamItem {
     required this.score,
   });
 
-  final String id, source, token, label, description, section, badge, shortcut;
-  final String iconKey;
+  final ActionSourceKind source;
+  final String id, token, label, description, section, badge, shortcut, iconKey;
   final bool isKeyCombo;
   final int score;
 
   factory ActionStreamItem.fromBin(BinReader r) => ActionStreamItem(
     id: r.readString(),
-    source: _readSourceKind(r),
+    source: ActionSourceKind.fromWireTag(r.readU8()),
     token: r.readString(),
     label: r.readString(),
     description: r.readString(),
@@ -208,7 +220,7 @@ final class ActionStreamProjection {
 
 /// Encodes an action-stream query request into compact binary wire bytes.
 Uint8List encodeActionQueryRequest({
-  required String trigger,
+  required ActionTriggerKind trigger,
   required String query,
   String? rawInput,
   required List<ActionItemInput> items,
@@ -216,7 +228,7 @@ Uint8List encodeActionQueryRequest({
 }) {
   final w = BinWriter()
     ..writeU8(_kActionStreamBinVersion)
-    ..writeU8(_triggerKindToU8(trigger))
+    ..writeU8(trigger.wireTag)
     ..writeString(query)
     ..writeOptString(rawInput)
     ..writeU32(limit)
@@ -236,7 +248,7 @@ ActionTriggerRoute parseActionTrigger(String rawInput) {
 
 /// Queries the single Rust-indexed action stream for `@`, `/`, or Command Palette.
 ActionStreamProjection queryActionStream({
-  required String trigger,
+  required ActionTriggerKind trigger,
   required String query,
   required List<ActionItemInput> items,
   int limit = 64,
