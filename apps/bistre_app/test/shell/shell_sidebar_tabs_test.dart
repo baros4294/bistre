@@ -4,7 +4,7 @@ import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/settings/providers/model_picker_field.dart';
@@ -171,7 +171,8 @@ void main() {
         () => c.threadWorkspaceController.setToolPermission('shell', 'off'),
       );
       expect(c.threadWorkspaceController.toolPermissionFor('shell'), 'off');
-      await tapSettled(t, find.byType(ComposerToolsControl));
+      await tapSettled(t, find.byType(ComposerAddControl));
+      await tapSettled(t, find.byKey(const Key('composer_add_tools')));
       expect(_txt(s.t(L10nKey.chatToolsTitle)), findsOne);
       expect(_txt(s.t(L10nKey.chatToolsWebSearch)), findsOne);
     });

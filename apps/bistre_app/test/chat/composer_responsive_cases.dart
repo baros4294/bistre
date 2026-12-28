@@ -4,8 +4,8 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/layout/label_control_layout.dart';
 import 'package:bistre_app/design/motion/scroll_edge_fade.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_asides.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/shared_todo_ledger_bar.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -211,7 +211,10 @@ void registerComposerResponsiveCases() {
           t,
           Align(
             alignment: AlignmentDirectional.bottomCenter,
-            child: ComposerToolsControl(controller: ctrl),
+            child: ComposerAddControl(
+              controller: ctrl,
+              onInsertTrigger: (_) {},
+            ),
           ),
           size: const Size(320, 640),
           textScale: 2.0,
@@ -220,7 +223,9 @@ void registerComposerResponsiveCases() {
           settle: true,
         );
 
-        await t.tap(find.byType(ComposerToolsControl));
+        await t.tap(find.byType(ComposerAddControl));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('composer_add_tools')));
         await t.pumpAndSettle();
 
         expect(t.takeException(), isNull);

@@ -1,8 +1,8 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
@@ -114,7 +114,9 @@ void main() {
         );
         await t.pumpAndSettle();
 
-        await t.tap(find.byType(ComposerToolsControl));
+        await t.tap(find.byType(ComposerAddControl));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('composer_add_tools')));
         await t.pumpAndSettle();
 
         BistreDropdown<String> dropdown() => t.widget<BistreDropdown<String>>(
@@ -198,6 +200,71 @@ void main() {
           expect(t.takeException(), isNull);
         });
       }
+    },
+  );
+
+  testWidgets(
+    'ModelPickerPopover and + Tools popover use a single continuous scrolling column with zero nested scroll views',
+    (t) async {
+      final gw = seedTripGateway();
+      await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
+        // 1. ModelPickerPopover: exactly one vertical Scrollable (no nested ListView inside SingleChildScrollView).
+        await t.tap(find.byKey(const Key('composer_model_switcher')));
+        await t.pumpAndSettle();
+        final picker = find.byType(ModelPickerPopover);
+        expect(picker, findsOneWidget);
+        expect(
+          find.descendant(
+            of: picker,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Scrollable &&
+                  (w.axisDirection == AxisDirection.down ||
+                      w.axisDirection == AxisDirection.up),
+            ),
+          ),
+          findsOneWidget,
+        );
+        final reasoningRect = t.getRect(
+          find.byKey(const Key('model_picker_reasoning_row')),
+        );
+        final pickerRect = t.getRect(
+          find.descendant(of: picker, matching: find.byType(CustomScrollView)),
+        );
+        expect(reasoningRect.left, greaterThanOrEqualTo(pickerRect.left));
+        expect(reasoningRect.right, lessThanOrEqualTo(pickerRect.right));
+
+        // Dismiss model picker and open + menu -> Tools sub-panel.
+        await t.tapAt(const Offset(10, 10));
+        await t.pumpAndSettle();
+        expect(find.byType(ModelPickerPopover), findsNothing);
+
+        await t.tap(find.byKey(const Key('composer_add_button')));
+        await t.pumpAndSettle();
+        // Main + menu: single vertical column, single Scrollable.
+        final attachRect = t.getRect(
+          find.byKey(const Key('composer_add_attach_file')),
+        );
+        final folderRect = t.getRect(
+          find.byKey(const Key('composer_add_folder')),
+        );
+        final toolsRect = t.getRect(
+          find.byKey(const Key('composer_add_tools')),
+        );
+        expect(folderRect.top, greaterThanOrEqualTo(attachRect.bottom));
+        expect(toolsRect.top, greaterThan(folderRect.bottom));
+        expect(
+          (attachRect.left - toolsRect.left).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+
+        // Tools sub-panel replaces + menu in-place (zero double/split menu).
+        await t.tap(find.byKey(const Key('composer_add_tools')));
+        await t.pumpAndSettle();
+        expect(find.byKey(const Key('composer_add_attach_file')), findsNothing);
+        expect(find.byKey(const Key('composer_tools_back')), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
     },
   );
 }

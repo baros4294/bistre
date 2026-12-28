@@ -2,7 +2,7 @@
 /// desktop Settings, and full-app `highContrast` gallery scenes for `gallery_test.dart`.
 library;
 
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/widgets.dart';
@@ -57,7 +57,8 @@ Future<void> _shootPhone320(GalleryShooter g) async {
     size: GallerySize.phone320,
     prepare: (s) async {
       await s.openComposerTray();
-      await s.tap(find.byType(ComposerToolsControl));
+      await s.tap(find.byType(ComposerAddControl));
+      await s.tap(find.byKey(const Key('composer_add_tools')));
     },
   );
 }
@@ -84,7 +85,10 @@ Future<void> _shootRtlPopoversModalsSettings(GalleryShooter g) async {
   await g.shoot(
     'rtl-popover-composer-tools-ar',
     locale: 'ar',
-    prepare: (s) => s.tap(find.byType(ComposerToolsControl)),
+    prepare: (s) async {
+      await s.tap(find.byType(ComposerAddControl));
+      await s.tap(find.byKey(const Key('composer_add_tools')));
+    },
   );
   await g.shoot(
     'rtl-popover-model-picker-ar',

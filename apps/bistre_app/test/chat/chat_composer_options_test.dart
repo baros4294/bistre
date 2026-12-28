@@ -6,9 +6,10 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
-import 'package:bistre_app/features/chat/composer/composer_plus_control.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/composer_tools_control.dart'
+    show isComposerToolsActive;
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
@@ -375,7 +376,9 @@ void main() {
       s.controller.closeSettings();
       await t.pumpAndSettle();
 
-      await t.tap(find.byType(ComposerToolsControl));
+      await t.tap(find.byType(ComposerAddControl));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('composer_add_tools')));
       await t.pumpAndSettle();
       final toolAccess = find.byKey(
         const ValueKey<String>('composer_tool_access_dropdown'),
@@ -636,28 +639,23 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
 
-        ComposerGhostChip toolsChip() => t.widget<ComposerGhostChip>(
-          find.descendant(
-            of: find.byType(ComposerToolsControl),
-            matching: find.byType(ComposerGhostChip),
-          ),
-        );
-        expect(toolsChip().active, isFalse);
+        expect(isComposerToolsActive(c), isFalse);
 
-        await tapSettled(t, find.byType(ComposerToolsControl));
+        await tapSettled(t, find.byType(ComposerAddControl));
+        expect(find.byKey(const Key('composer_add_folder')), findsOneWidget);
+        await tapSettled(t, find.byKey(const Key('composer_add_tools')));
         expect(
           find.byKey(const ValueKey<String>('composer_tool_access_dropdown')),
           findsOneWidget,
         );
         expect(find.text(s.t(L10nKey.chatToolsWebSearch)), findsOneWidget);
         expect(find.text(s.t(L10nKey.modeAct)), findsOneWidget);
-        expect(find.byType(ComposerPlusControl), findsOneWidget);
 
         await c.assistantCatalogController.setEffectiveWebSearchEndpoint(
           'auto',
         );
         await t.pumpAndSettle();
-        expect(toolsChip().active, isTrue);
+        expect(isComposerToolsActive(c), isTrue);
       });
     },
   );
@@ -675,7 +673,7 @@ void main() {
         await withShell(t, scale: scale, (s) async {
           t.view.physicalSize = Size(width, 820);
           await t.pumpAndSettle();
-          expect(find.byType(ComposerToolsControl), findsOneWidget);
+          expect(find.byType(ComposerAddControl), findsOneWidget);
           expect(
             find.byKey(const ValueKey<String>('composer_plan_mode_pill')),
             findsNothing,
@@ -698,58 +696,57 @@ void main() {
           of: composer,
           matching: find.byKey(const Key('composer_model_switcher')),
         );
-        final toolsFinder = find.descendant(
+        final addFinder = find.descendant(
           of: composer,
-          matching: find.byType(ComposerToolsControl),
-        );
-        final plusFinder = find.descendant(
-          of: composer,
-          matching: find.byType(ComposerPlusControl),
+          matching: find.byType(ComposerAddControl),
         );
         final gaugeFinder = find.descendant(
           of: composer,
           matching: find.byType(ContextGaugeRing),
         );
         expect(modelFinder, findsOneWidget);
-        expect(plusFinder, findsOneWidget);
-        expect(toolsFinder, findsOneWidget);
+        expect(addFinder, findsOneWidget);
         expect(gaugeFinder, findsOneWidget);
-        expect(t.widget<ComposerToolsControl>(toolsFinder).compact, isTrue);
+        expect(t.widget<ComposerAddControl>(addFinder).compact, isTrue);
 
         final modelRect = t.getRect(modelFinder);
-        final plusRect = t.getRect(plusFinder);
-        final toolsRect = t.getRect(toolsFinder);
+        final addRect = t.getRect(addFinder);
         final gaugeRect = t.getRect(gaugeFinder);
         expect(gaugeRect.left, greaterThanOrEqualTo(modelRect.right));
-        expect(gaugeRect.left, greaterThanOrEqualTo(toolsRect.right));
+        expect(gaugeRect.left, greaterThanOrEqualTo(addRect.right));
         expect((gaugeRect.center.dy - modelRect.center.dy).abs(), lessThan(24));
-        expect(toolsRect.top, greaterThanOrEqualTo(modelRect.bottom - 2));
-        expect((plusRect.center.dy - toolsRect.center.dy).abs(), lessThan(4));
+        expect(
+          (addRect.center.dy - modelRect.center.dy).abs(),
+          lessThanOrEqualTo(1.5),
+        );
         expect(t.takeException(), isNull);
       });
     },
   );
 
   testWidgets(
-    'ComposerPlusControl groups file, folder, slash commands, and context mentions on desktop and mobile',
+    'ComposerAddControl groups file, folder, slash commands, and context mentions on desktop and mobile',
     (t) async {
       await withShell(t, (s) async {
-        await tapSettled(t, find.byKey(const Key('composer_plus_button')));
-        expect(find.byKey(const Key('composer_plus_menu')), findsOneWidget);
+        await tapSettled(t, find.byKey(const Key('composer_add_button')));
+        expect(
+          find.byKey(const Key('composer_add_attach_file')),
+          findsOneWidget,
+        );
         expect(find.text(s.t(L10nKey.composerAttachFile)), findsOneWidget);
         expect(find.text(s.t(L10nKey.settingsAgentAddFolder)), findsOneWidget);
         expect(find.text(s.t(L10nKey.composerSlashTitle)), findsOneWidget);
         expect(find.text(s.t(L10nKey.composerMentionTitle)), findsOneWidget);
 
-        await tapSettled(t, find.byKey(const Key('composer_plus_slash')));
-        expect(find.byKey(const Key('composer_plus_menu')), findsNothing);
+        await tapSettled(t, find.byKey(const Key('composer_add_slash')));
+        expect(find.byKey(const Key('composer_add_attach_file')), findsNothing);
         expect(find.byType(ComposerTriggerMenu), findsOneWidget);
         expect(find.text('/clear'), findsOneWidget);
 
         await t.enterText(find.byKey(const Key('composer_input')), 'Review');
         await t.pumpAndSettle();
-        await tapSettled(t, find.byKey(const Key('composer_plus_button')));
-        await tapSettled(t, find.byKey(const Key('composer_plus_mention')));
+        await tapSettled(t, find.byKey(const Key('composer_add_button')));
+        await tapSettled(t, find.byKey(const Key('composer_add_mention')));
         expect(find.byType(ComposerTriggerMenu), findsOneWidget);
         expect(find.text('@diff'), findsOneWidget);
         expect(t.takeException(), isNull);
@@ -758,7 +755,7 @@ void main() {
   );
 
   testWidgets(
-    'ComposerPlusControl opens cleanly on mobile 360dp at 200% text scale and Arabic RTL',
+    'ComposerAddControl opens cleanly on mobile 360dp at 200% text scale and Arabic RTL',
     (t) async {
       for (final (locale, scale) in const [('en', 1.0), ('ar', 2.0)]) {
         await withShell(
@@ -773,8 +770,15 @@ void main() {
               find.byKey(const Key('composer_model_switcher')),
               findsOneWidget,
             );
-            await tapSettled(t, find.byKey(const Key('composer_plus_button')));
-            expect(find.byKey(const Key('composer_plus_menu')), findsOneWidget);
+            expect(
+              find.text(s.t(L10nKey.shellComposerMessageBistre)),
+              findsOneWidget,
+            );
+            await tapSettled(t, find.byKey(const Key('composer_add_button')));
+            expect(
+              find.byKey(const Key('composer_add_attach_file')),
+              findsOneWidget,
+            );
             expect(find.text(s.t(L10nKey.composerAttachFile)), findsOneWidget);
             expect(
               find.text(s.t(L10nKey.settingsAgentAddFolder)),

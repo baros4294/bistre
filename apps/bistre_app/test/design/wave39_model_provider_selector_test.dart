@@ -120,8 +120,8 @@ void main() {
         settle: true,
       );
 
-      // 22 * 6 = 132 models rendered via virtualized ListView with FolioDivider hairlines.
-      expect(find.byType(ListView), findsOneWidget);
+      // 22 * 6 = 132 models rendered via virtualized SliverList with FolioDivider hairlines.
+      expect(find.byType(SliverList), findsOneWidget);
       expect(find.byType(FolioDivider), findsWidgets);
       expect(find.text('132'), findsOneWidget);
       expect(find.text('128k'), findsWidgets);

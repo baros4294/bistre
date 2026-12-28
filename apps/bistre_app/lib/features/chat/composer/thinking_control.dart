@@ -254,7 +254,7 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
         SizedBox(height: widget.compact ? BistreSpacing.s4 : BistreSpacing.s8),
         _buildSliderBlock(l10n, levels, at),
       ],
-      SizedBox(height: widget.compact ? BistreSpacing.s8 : BistreSpacing.s12),
+      SizedBox(height: widget.compact ? 6.0 : BistreSpacing.s12),
       if (!widget.compact) ...[
         InkText.caption(l10n.t(L10nKey.chatThinkingCustomLabel)),
         const SizedBox(height: BistreSpacing.s4),

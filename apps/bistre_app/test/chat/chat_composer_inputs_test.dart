@@ -7,9 +7,10 @@ import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/overlays/hover_hint.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
@@ -70,12 +71,12 @@ void main() {
       (2.0, 'ar', true),
     ]) {
       await withShell(t, scale: scale, locale: locale, (s) async {
-        final tools = t.getCenter(find.byType(ComposerToolsControl));
+        final addBtn = t.getCenter(find.byType(ComposerAddControl));
         final send = t.getCenter(
           find.bySemanticsLabel(s.t(L10nKey.shellComposerSend)),
         );
-        expect(send.dy, closeTo(tools.dy, 4));
-        if (rtl) expect(send.dx, lessThan(tools.dx));
+        expect(send.dy, closeTo(addBtn.dy, 4));
+        if (rtl) expect(send.dx, lessThan(addBtn.dx));
       });
     }
   });
@@ -86,11 +87,15 @@ void main() {
       for (final scale in const [1.0, 2.0]) {
         await withShell(t, layout: ShellLayout.phone, scale: scale, (s) async {
           final field = t.getRect(find.byKey(const Key('composer_input')));
-          final tools = t.getRect(find.byType(ComposerToolsControl));
+          final addBtn = t.getRect(find.byType(ComposerAddControl));
+          final model = t.getRect(
+            find.byKey(const Key('composer_model_switcher')),
+          );
           final send = t.getRect(find.byType(ComposerCircleAction));
-          expect(tools.top, greaterThanOrEqualTo(field.bottom - 1));
+          expect(addBtn.top, greaterThanOrEqualTo(field.bottom - 1));
+          expect(model.top, greaterThanOrEqualTo(field.bottom - 1));
           expect(send.top, greaterThanOrEqualTo(field.bottom - 1));
-          expect(find.byType(ComposerToolsControl).hitTestable(), findsOne);
+          expect(find.byType(ComposerAddControl).hitTestable(), findsOne);
           expect(
             find.byKey(const Key('composer_model_switcher')).hitTestable(),
             findsOne,
@@ -127,6 +132,54 @@ void main() {
           contains(s.t(L10nKey.chatEffortExtra)),
         );
         expect(t.getCenter(send).dy, closeTo(t.getCenter(switcher).dy, 1.5));
+      });
+    },
+  );
+
+  testWidgets(
+    'composer + menu groups file, folder, slash commands, mentions, and Tools sub-panel',
+    (t) async {
+      await withShell(t, (s) async {
+        await t.tap(find.byKey(const Key('composer_add_button')));
+        await t.pumpAndSettle();
+        expect(find.byKey(const Key('composer_add_attach_file')), findsOne);
+        expect(find.byKey(const Key('composer_add_folder')), findsOne);
+        expect(find.byKey(const Key('composer_add_slash')), findsOne);
+        expect(find.byKey(const Key('composer_add_mention')), findsOne);
+        expect(find.byKey(const Key('composer_add_tools')), findsOne);
+        expect(find.text('/'), findsOne);
+        expect(find.text('@'), findsOne);
+
+        // Selecting Commands inserts '/' and opens the slash command trigger menu.
+        await t.tap(find.byKey(const Key('composer_add_slash')));
+        await t.pumpAndSettle();
+        final editable = find.descendant(
+          of: find.byKey(const Key('composer_input')),
+          matching: find.byType(EditableText),
+        );
+        expect(t.widget<EditableText>(editable).controller.text, '/');
+        expect(find.byType(ComposerTriggerMenu), findsOne);
+
+        // Clear input, then select Insert context to insert '@' and open mention menu.
+        await t.enterText(editable, '');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('composer_add_button')));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('composer_add_mention')));
+        await t.pumpAndSettle();
+        expect(t.widget<EditableText>(editable).controller.text, '@');
+        expect(find.byType(ComposerTriggerMenu), findsOne);
+
+        // Tools sub-panel opens inline and back button returns to '+' menu.
+        await t.tap(find.byKey(const Key('composer_add_button')));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('composer_add_tools')));
+        await t.pumpAndSettle();
+        expect(find.text(s.t(L10nKey.chatToolsTitle)), findsOne);
+        await t.tap(find.byKey(const Key('composer_tools_back')));
+        await t.pumpAndSettle();
+        expect(find.byKey(const Key('composer_add_attach_file')), findsOne);
       });
     },
   );
