@@ -21,8 +21,7 @@ pub(crate) use tools::run_workspace_file_tool_unsupported;
 #[cfg(feature = "desktop-host")]
 pub(crate) use tools::{WorkspaceToolRun, run_workspace_file_tool, skill_load_schema};
 pub(crate) use tools::{
-    agent_memory_schema, opt_usize, req_str, resolve_thread_project, resolve_thread_workspace,
-    run_agent_memory,
+    agent_memory_schema, opt_usize, req_str, resolve_thread_workspace, run_agent_memory,
 };
 
 const MAX_SAVED_MEMORY_BYTES: usize = 8 * 1024;
@@ -315,10 +314,8 @@ pub(crate) fn append_agent_prompt_context_with_home(
         }
     }
 
-    let project_id = resolve_thread_project(storage, thread_id);
     let workspace_id = resolve_thread_workspace(storage, thread_id);
-    let access = MemoryAccessScope::new(thread_id, project_id.as_deref())
-        .with_workspace(workspace_id.as_deref());
+    let access = MemoryAccessScope::new(thread_id, workspace_id.as_deref());
     if let Some(entries) = crate::events::ok_or_warn(
         storage.list_memory_entries_scoped(None, &access),
         "saved memory entries unavailable for prompt context",
@@ -393,6 +390,10 @@ mod tests {
         assert_eq!(
             mem_params.pointer("/required/0").and_then(Value::as_str),
             Some("action")
+        );
+        assert_eq!(
+            mem_params.pointer("/properties/scope/enum"),
+            Some(&serde_json::json!(["thread", "workspace", "global"]))
         );
         Ok(())
     }

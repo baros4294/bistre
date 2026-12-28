@@ -546,10 +546,8 @@ fn search(
         return Err(crate::tool_spill::err_invalid("empty_query"));
     }
     let condensed = crate::compaction::from_pin(branch, pin);
-    let project_id = crate::agent_context::resolve_thread_project(storage, thread_id);
     let mut hq = HybridSearchQuery::new(query.trim(), thread_id);
     hq.workspace_id = Some(workspace_id);
-    hq.project_id = project_id.as_deref();
     hq.allow_cross_thread = allow_cross_thread;
     hq.include_memories = include_memories;
     hq.limit = u32::try_from(MAX_MATCHES * 4).unwrap_or(80);

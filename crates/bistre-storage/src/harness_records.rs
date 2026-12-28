@@ -201,24 +201,17 @@ impl StorageHandle {
             .unwrap_or_else(|| Uuid::now_v7().to_string());
         entry.updated_at_ms = now_unix_ms();
         let to_write = entry.clone();
-        let owner = access.map(|a| {
-            (
-                a.thread_id.to_owned(),
-                a.project_id.map(str::to_owned),
-                a.workspace_id.map(str::to_owned),
-            )
-        });
+        let owner = access.map(|a| (a.thread_id.to_owned(), a.workspace_id.map(str::to_owned)));
         let shared = Arc::clone(&self.shared);
         self.write_node_change_tx(move |tx| {
-            if let (Some((tid, pid, wid)), Some(existing_id)) = (&owner, &caller_id) {
+            if let (Some((tid, wid)), Some(existing_id)) = (&owner, &caller_id) {
                 let existing: Option<(String, String)> = crate::query_opt(
                     tx,
                     "SELECT scope, scope_id FROM memory_entries WHERE id = ?1",
                     [existing_id],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )?;
-                let guard =
-                    MemoryAccessScope::new(tid, pid.as_deref()).with_workspace(wid.as_deref());
+                let guard = MemoryAccessScope::new(tid, wid.as_deref());
                 if existing.is_some_and(|(s, id)| !guard.allows(&s, &id)) {
                     return Err(denied());
                 }

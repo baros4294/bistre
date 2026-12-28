@@ -25,30 +25,21 @@ pub struct ScopedHistoryQuery<'a> {
 
 /// Caller-scoped access predicate for `memory_entries`: permits only `'global'` (isolated to
 /// caller workspace when `workspace_id` is set and `source_thread_id` is present),
-/// `('thread', thread_id)`, `('workspace', workspace_id)` (when assigned), and
-/// `('project', project_id)` (when assigned).
+/// `('thread', thread_id)`, and `('workspace', workspace_id)` (when assigned).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MemoryAccessScope<'a> {
     pub thread_id: &'a str,
-    pub project_id: Option<&'a str>,
     pub workspace_id: Option<&'a str>,
 }
 
 impl<'a> MemoryAccessScope<'a> {
     #[must_use]
-    pub fn new(thread_id: &'a str, project_id: Option<&'a str>) -> Self {
-        let project_id = project_id.map(str::trim).filter(|s| !s.is_empty());
+    pub fn new(thread_id: &'a str, workspace_id: Option<&'a str>) -> Self {
+        let workspace_id = workspace_id.map(str::trim).filter(|s| !s.is_empty());
         Self {
             thread_id,
-            project_id,
-            workspace_id: None,
+            workspace_id,
         }
-    }
-
-    #[must_use]
-    pub fn with_workspace(mut self, workspace_id: Option<&'a str>) -> Self {
-        self.workspace_id = workspace_id.map(str::trim).filter(|s| !s.is_empty());
-        self
     }
 
     #[must_use]
@@ -57,7 +48,6 @@ impl<'a> MemoryAccessScope<'a> {
             "global" => true,
             "thread" => scope_id == self.thread_id,
             "workspace" => self.workspace_id.is_some_and(|w| w == scope_id),
-            "project" => self.project_id.is_some_and(|p| p == scope_id),
             _ => false,
         }
     }
@@ -274,16 +264,8 @@ pub(crate) fn append_memory_access(
     q.bind(
         &format!(" OR ({p}scope = 'thread' AND {p}scope_id = ?"),
         Value::Text(access.thread_id.to_owned()),
-        ")",
+        "))",
     );
-    if let Some(pid) = access.project_id.map(str::trim).filter(|s| !s.is_empty()) {
-        q.bind(
-            &format!(" OR ({p}scope = 'project' AND {p}scope_id = ?"),
-            Value::Text(pid.to_owned()),
-            ")",
-        );
-    }
-    q.sql.push(')');
 }
 
 pub(crate) fn append_memory_filter(q: &mut SqlQuery, p: &str, filter: MemoryScopeFilter<'_>) {
