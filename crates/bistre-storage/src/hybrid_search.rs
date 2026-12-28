@@ -11,6 +11,7 @@ use bistre_protocol::{
 };
 use rusqlite::{Connection, types::Value};
 
+use crate::query_util::parse_sql_enum;
 use crate::scoped_search::{
     MemoryAccessScope, MemoryFtsIndex, MemoryScopeFilter, ScopedHistoryQuery, append_memory_access,
     append_scope_predicates, build_memory_fts_query,
@@ -77,7 +78,7 @@ struct RawNodeCandidate {
 
 struct RawMemoryCandidate {
     id: String,
-    scope: String,
+    scope: MemoryScopeKind,
     key: String,
     content: String,
     source_thread_id: Option<String>,
@@ -299,7 +300,7 @@ fn map_raw_node_candidate(
     Ok(RawNodeCandidate {
         id: r.get(0)?,
         thread_id: r.get(1)?,
-        role: NodeRole::parse(&r.get::<_, String>(2)?),
+        role: parse_sql_enum(2, &r.get::<_, String>(2)?, NodeRole::try_parse, "node_role")?,
         content: r.get(3)?,
         provider_meta_json: r.get(4)?,
         payload_json: r.get(5)?,
@@ -361,7 +362,12 @@ fn map_raw_memory_candidate(
 ) -> rusqlite::Result<RawMemoryCandidate> {
     Ok(RawMemoryCandidate {
         id: r.get(0)?,
-        scope: r.get(1)?,
+        scope: parse_sql_enum(
+            1,
+            &r.get::<_, String>(1)?,
+            MemoryScopeKind::try_parse,
+            "memory_scope",
+        )?,
         key: r.get(2)?,
         content: r.get(3)?,
         source_thread_id: r.get(4)?,
@@ -444,7 +450,7 @@ fn build_memory_candidate(
     query_lower: &str,
     terms_lower: &[String],
 ) -> HybridCandidate {
-    let scope_kind = MemoryScopeKind::parse(&row.scope);
+    let scope_kind = row.scope;
     let bm25_lexical = row.bm25_raw.map_or_else(
         || {
             let combined = format!("{} {}", row.key, row.content);

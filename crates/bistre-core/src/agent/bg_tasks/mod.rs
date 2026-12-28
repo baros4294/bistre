@@ -7,6 +7,8 @@
 
 #[cfg(feature = "desktop-host")]
 mod launch;
+#[cfg(feature = "desktop-host")]
+mod launch_guard;
 pub(crate) mod lifecycle;
 #[cfg(feature = "desktop-host")]
 mod supervisor;

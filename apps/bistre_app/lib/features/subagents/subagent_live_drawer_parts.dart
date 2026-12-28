@@ -84,7 +84,8 @@ Widget buildSubagentDrawerHeader(
   final heldKey = subagentHeldByKey(run.heldBy);
   final telemetry = l10n.joinMeta([
     if (run.maxSteps > 0) '${run.stepIndex}/${run.maxSteps}',
-    if (now != null && run.createdAtMs > 0) formatSubagentElapsed(run, now),
+    if (now != null && run.createdAtMs > 0)
+      formatSubagentElapsed(l10n, run, now),
     if (context != null && run.createdAtMs > 0)
       formatSubagentClockTimestamp(context, l10n, run.createdAtMs, now: now),
   ]);

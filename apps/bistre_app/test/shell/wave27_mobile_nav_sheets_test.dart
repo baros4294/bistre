@@ -34,7 +34,8 @@ void main() {
           InteractiveSidebarHost(
             key: ValueKey('drawer_${rtl}_$hc'),
             controller: ctrl,
-            sidebar: const SizedBox.expand(child: InkText('Drawer')),
+            sidebarBuilder: (_) =>
+                const SizedBox.expand(child: InkText('Drawer')),
             child: const SizedBox.expand(child: InkText('Canvas')),
           ),
           size: const Size(360, 780),

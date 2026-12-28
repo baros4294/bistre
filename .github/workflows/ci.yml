@@ -1999,7 +1999,7 @@ jobs:
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
                 CARGO_PROFILE_RELEASE_DAEMON_STRIP=none \
-                CFLAGS="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
+                CFLAGS_x86_64_unknown_linux_gnu="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
                 RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
                   cargo build --locked --profile release-daemon --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
                 serde_content_syms="$(nm -C target/x86_64-unknown-linux-gnu/release-daemon/bistre-daemon | grep -E 'serde(_core)?::__private::de::.*Content|ContentDeserializer|ContentVisitor' || true)"
@@ -2015,7 +2015,7 @@ jobs:
               else
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_DAEMON_PANIC=immediate-abort \
-                CFLAGS="/O1 /DSQLITE_OMIT_EXPLAIN /Gy /Gw ${CFLAGS:-}" \
+                CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /DSQLITE_OMIT_EXPLAIN /Gy /Gw" \
                 RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
                   cargo build --locked --profile release-daemon --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-daemon
                 mkdir -p target/release-daemon
@@ -2026,7 +2026,7 @@ jobs:
                 cp -f target/release-daemon/bistre-daemon target/release/bistre-daemon
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
-                CFLAGS="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables ${CFLAGS:-}" \
+                CFLAGS_x86_64_unknown_linux_gnu="-Oz -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables" \
                 RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C force-unwind-tables=no -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--icf=all -C link-arg=-Wl,--exclude-libs,ALL -C link-arg=-Wl,--no-eh-frame-hdr -C link-arg=-Wl,-z,pack-relative-relocs -C link-arg=-Wl,-O2" \
                   cargo build --locked --profile release-ffi --target x86_64-unknown-linux-gnu -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
                 mkdir -p target/release-ffi
@@ -2037,7 +2037,7 @@ jobs:
                 cp -f target/release-daemon/bistre-daemon.exe target/release/bistre-daemon.exe
                 RUSTC_BOOTSTRAP=1 \
                 CARGO_PROFILE_RELEASE_FFI_PANIC=immediate-abort \
-                CFLAGS="/O1 /Gy /Gw ${CFLAGS:-}" \
+                CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /Gy /Gw" \
                 RUSTFLAGS="${RUSTFLAGS} -Z location-detail=none -Z fmt-debug=none -Z merge-functions=aliases -C llvm-args=-inlinehint-threshold=5 -C link-arg=/OPT:REF -C link-arg=/OPT:ICF -C link-arg=/DEBUG:NONE" \
                   cargo build --locked --profile release-ffi --target x86_64-pc-windows-msvc -Z panic-immediate-abort -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size -p bistre-ffi
                 mkdir -p target/release-ffi
@@ -2060,13 +2060,13 @@ jobs:
             cd apps/bistre_app
             if [ "$RUNNER_OS_NAME" = "Linux" ]; then
               flutter build linux --release --no-pub --analyze-size -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=linux
-              flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=linux --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false
+              flutter build linux --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=linux --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
               rm -f build/linux/x64/release/bundle/data/flutter_assets/NOTICES.Z \
                     build/linux/x64/release/bundle/data/flutter_assets/shaders/ink_sparkle.frag \
                     build/linux/x64/release/bundle/data/flutter_assets/shaders/stretch_effect.frag
             else
               flutter build windows --release --no-pub --analyze-size -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=windows
-              flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=windows --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false
+              flutter build windows --release --no-pub --obfuscate --split-debug-info=build/debug-info -t lib/main_desktop.dart --dart-define=BISTRE_TARGET_PLATFORM=windows --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
               rm -f build/windows/x64/runner/Release/data/flutter_assets/NOTICES.Z \
                     build/windows/x64/runner/Release/data/flutter_assets/shaders/ink_sparkle.frag \
                     build/windows/x64/runner/Release/data/flutter_assets/shaders/stretch_effect.frag
@@ -2481,7 +2481,7 @@ jobs:
             set -euo pipefail
             bash ../../.github/scripts/build-android-ffi.sh arm64-v8a
             bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --analyze-size -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android
-            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false
+            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/debug-info -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
           ) 2>&1 | tee "$log_tmp"
           rc="${PIPESTATUS[0]}"
           set -e
@@ -2689,12 +2689,19 @@ jobs:
           set -euo pipefail
           mkdir -p "${HOME}/.gradle/init.d"
           cp .github/scripts/gradle-maven-mirror.init.gradle.kts "${HOME}/.gradle/init.d/gradle-maven-mirror.init.gradle.kts"
+      - name: Restore cached Android x86_64 libbistre_ffi library
+        id: android-ffi-x64-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/bistre_app/android/app/src/main/jniLibs/x86_64/libbistre_ffi.so
+          key: bistre-ffi-android-x64-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-ndk${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-core/**', 'crates/bistre-storage/**', 'crates/bistre-crypto/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/**', '.github/scripts/build-android-ffi.sh') }}
       - name: Setup Rust toolchain and Android x86_64 cache
+        if: steps.android-ffi-x64-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
           components: rust-src
           target: x86_64-linux-android
-          cache-shared-key: android-x64-v1
+          cache-shared-key: android-x64-v2
           cache-workspace-crates: "false"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
       - name: Setup Flutter SDK
@@ -2726,34 +2733,82 @@ jobs:
         with:
           path: ${{ runner.temp }}/bistre-ci/coloredbox-floor-x86_64-release.apk
           key: coloredbox-floor-apk-v1-${{ runner.os }}-flutter${{ env.FLUTTER_VERSION }}-api${{ env.ANDROID_COMPILE_SDK }}-ndk${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties') }}
-      - name: Build Android x86_64 emulator release APK and prepare emulator image in parallel
-        working-directory: apps/bistre_app
+      - name: Restore Android perf main_best_delta baseline cache
+        id: android-perf-baseline-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bistre-ci/android-perf-baseline.json
+          key: android-perf-baseline-v2-${{ github.sha }}
+          restore-keys: |
+            android-perf-baseline-v2-
+      - name: Build Android x86_64 emulator release APK, boot emulator in parallel, and measure perf
+        id: android-perf-measure
         shell: bash
         env:
           BISTRE_ALLOW_DEBUG_SIGNING: "1"
+          ANDROID_FFI_X64_CACHE_HIT: ${{ steps.android-ffi-x64-cache.outputs.cache-hit }}
           COLOREDBOX_FLOOR_CACHE_HIT: ${{ steps.coloredbox-floor-cache.outputs.cache-hit }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_SCOPED_DISPATCH: ${{ needs.plan.outputs.pr_scoped_dispatch }}
+          GITHUB_REF_NAME_FULL: ${{ github.ref }}
         run: |
           set -euo pipefail
           ci_dir="${RUNNER_TEMP}/bistre-ci"
           mkdir -p "$ci_dir"
           gates_tsv="${ci_dir}/gates.tsv"
           fail_log="${ci_dir}/failure.log"
+          perf_log="${ci_dir}/android-perf.log"
+          perf_json="${ci_dir}/android-perf.json"
+          baseline_json="${ci_dir}/android-perf-baseline.json"
+          emu_state_file="${ci_dir}/emu-boot-state.env"
+          emu_daemon_log="${ci_dir}/emu-daemon.log"
           : > "$gates_tsv"
           : > "$fail_log"
+          : > "$perf_log"
+          rm -f "$emu_state_file" "$emu_daemon_log"
           t0="$(date +%s)"
           apk_log="$(mktemp)"
           emu_prep_log="$(mktemp)"
-          trap 'rm -f "$apk_log" "$emu_prep_log"' EXIT
+          cleanup_step() {
+            if [ -f "$emu_state_file" ]; then
+              local stale_pid=""
+              while IFS='=' read -r k v; do
+                if [ "$k" = "emu_pid" ]; then
+                  stale_pid="$v"
+                fi
+              done < "$emu_state_file"
+              if [ -n "$stale_pid" ] && kill -0 "$stale_pid" 2>/dev/null; then
+                "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platform-tools/adb" emu kill >/dev/null 2>&1 || true
+                kill "$stale_pid" 2>/dev/null || true
+                wait "$stale_pid" 2>/dev/null || true
+              fi
+            fi
+            rm -f "$apk_log" "$emu_prep_log" "$emu_state_file" "$emu_daemon_log"
+          }
+          trap cleanup_step EXIT
 
-          # Overlap system image download and AVD creation with APK compilation;
-          # both finish before booting the emulator so perf measurements have zero build contention.
-          bash ../../.github/scripts/run-android-emulator-perf.sh --prepare-only >"$emu_prep_log" 2>&1 &
+          # Overlap system image download, AVD creation, emulator cold boot, and cached ColoredBox
+          # floor preinstall with APK compilation. Both finish before perf measurements begin so
+          # measurements run on an idle host with zero build contention.
+          preinstall_floor_apk=""
+          if [ "${COLOREDBOX_FLOOR_CACHE_HIT:-}" = "true" ] && [ -s "${ci_dir}/coloredbox-floor-x86_64-release.apk" ]; then
+            preinstall_floor_apk="${ci_dir}/coloredbox-floor-x86_64-release.apk"
+          fi
+          ANDROID_EMU_STATE_FILE="$emu_state_file" \
+          ANDROID_EMU_LOG_FILE="$emu_daemon_log" \
+          ANDROID_COLOREDBOX_FLOOR_APK="$preinstall_floor_apk" \
+          bash .github/scripts/run-android-emulator-perf.sh --boot-only >"$emu_prep_log" 2>&1 &
           pid_emu_prep=$!
 
           (
             set -euo pipefail
-            bash ../../.github/scripts/build-android-ffi.sh x86_64
-            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --obfuscate --split-debug-info=build/debug-info-x64 -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false
+            cd apps/bistre_app
+            if [ "${ANDROID_FFI_X64_CACHE_HIT:-}" = "true" ] && [ -s "android/app/src/main/jniLibs/x86_64/libbistre_ffi.so" ]; then
+              echo "Using cached Android x86_64 libbistre_ffi.so: android/app/src/main/jniLibs/x86_64/libbistre_ffi.so"
+            else
+              bash ../../.github/scripts/build-android-ffi.sh x86_64
+            fi
+            bash ../../.github/scripts/with-download-retry.sh flutter build apk --release --target-platform android-x64 --obfuscate --split-debug-info=build/debug-info-x64 -t lib/main_android.dart --dart-define=BISTRE_TARGET_PLATFORM=android --extra-gen-snapshot-options=--inlining_size_threshold=0,--inlining_small_leaf_size_threshold=0,--inlining_callee_size_threshold=0,--inlining_depth_threshold=1,--inline_getters_setters_smaller_than=4,--inlining_callee_call_sites_threshold=0,--enable_multiple_entrypoints=false,--no-inline-alloc
             if [ "${COLOREDBOX_FLOOR_CACHE_HIT:-}" = "true" ] && [ -s "${ci_dir}/coloredbox-floor-x86_64-release.apk" ]; then
               echo "Using cached ColoredBox floor APK: ${ci_dir}/coloredbox-floor-x86_64-release.apk"
             else
@@ -2791,6 +2846,10 @@ jobs:
               )
               cp -f "${ci_dir}/coloredbox-floor/build/app/outputs/flutter-apk/app-release.apk" "${ci_dir}/coloredbox-floor-x86_64-release.apk"
             fi
+            (
+              cd android
+              ./gradlew --stop >/dev/null 2>&1 || true
+            )
           ) >"$apk_log" 2>&1 &
           pid_apk=$!
 
@@ -2800,14 +2859,14 @@ jobs:
           echo "::group::build-android-ffi.sh x86_64 + flutter build apk --release --target-platform android-x64 (Bistre + ColoredBox baseline)"
           cat "$apk_log"
           echo "::endgroup::"
-          echo "::group::Prepare x86_64 Android emulator image and AVD"
+          echo "::group::Prepare and boot x86_64 Android emulator in parallel"
           cat "$emu_prep_log"
           echo "::endgroup::"
 
           t1="$(date +%s)"
           dur=$((t1 - t0))
           if [ "$rc_apk" -eq 0 ] && [ "$rc_emu_prep" -eq 0 ]; then
-            cp -f build/app/outputs/flutter-apk/app-release.apk "${ci_dir}/app-x86_64-release.apk"
+            cp -f apps/bistre_app/build/app/outputs/flutter-apk/app-release.apk "${ci_dir}/app-x86_64-release.apk"
             test -s "${ci_dir}/coloredbox-floor-x86_64-release.apk"
             printf 'Build x86_64 Emulator APK\tpass\t%s\tcd apps/bistre_app && flutter build apk --release --target-platform android-x64\tok\n' "$dur" >> "$gates_tsv"
           elif [ "$rc_apk" -ne 0 ]; then
@@ -2815,41 +2874,11 @@ jobs:
             tail -n 60 "$apk_log" > "$fail_log"
             exit "$rc_apk"
           else
-            printf 'Prepare x86_64 Emulator Image\tfail\t%s\tbash .github/scripts/run-android-emulator-perf.sh --prepare-only\texit %s\n' "$dur" "$rc_emu_prep" >> "$gates_tsv"
+            printf 'Prepare and Boot x86_64 Emulator\tfail\t%s\tbash .github/scripts/run-android-emulator-perf.sh --boot-only\texit %s\n' "$dur" "$rc_emu_prep" >> "$gates_tsv"
             tail -n 60 "$emu_prep_log" > "$fail_log"
             exit "$rc_emu_prep"
           fi
-      - name: Save cached ColoredBox floor APK on main
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.coloredbox-floor-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/bistre-ci/coloredbox-floor-x86_64-release.apk
-          key: coloredbox-floor-apk-v1-${{ runner.os }}-flutter${{ env.FLUTTER_VERSION }}-api${{ env.ANDROID_COMPILE_SDK }}-ndk${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties') }}
-      - name: Restore Android perf main_best_delta baseline cache
-        id: android-perf-baseline-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/bistre-ci/android-perf-baseline.json
-          key: android-perf-baseline-v2-${{ github.sha }}
-          restore-keys: |
-            android-perf-baseline-v2-
-      - name: Measure Android cold start and TOTAL PSS on headless x86_64 emulator
-        id: android-perf-measure
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_SCOPED_DISPATCH: ${{ needs.plan.outputs.pr_scoped_dispatch }}
-          GITHUB_REF_NAME_FULL: ${{ github.ref }}
-        run: |
-          set -euo pipefail
-          ci_dir="${RUNNER_TEMP}/bistre-ci"
-          mkdir -p "$ci_dir"
-          gates_tsv="${ci_dir}/gates.tsv"
-          fail_log="${ci_dir}/failure.log"
-          perf_log="${ci_dir}/android-perf.log"
-          perf_json="${ci_dir}/android-perf.json"
-          baseline_json="${ci_dir}/android-perf-baseline.json"
-          : > "$perf_log"
+
           is_pr_mode="false"
           if [ "$EVENT_NAME" = "pull_request" ] || [ "${PR_SCOPED_DISPATCH:-false}" = "true" ]; then
             is_pr_mode="true"
@@ -2861,9 +2890,11 @@ jobs:
           elif [ "${GITHUB_REF_NAME_FULL:-}" = "refs/heads/main" ]; then
             update_baseline="$baseline_json"
           fi
-          t0="$(date +%s)"
-          echo "::group::Boot x86_64 Android emulator and run perf probe (${perf_mode})"
+          t2="$(date +%s)"
+          echo "::group::Run Android cold start and TOTAL PSS perf probe (${perf_mode})"
           set +e
+          ANDROID_EMU_USE_RUNNING="1" \
+          ANDROID_EMU_STATE_FILE="$emu_state_file" \
           ANDROID_PERF_MODE="$perf_mode" \
           ANDROID_PERF_RUNS="5" \
           ANDROID_COLOREDBOX_FLOOR_APK="${ci_dir}/coloredbox-floor-x86_64-release.apk" \
@@ -2880,15 +2911,27 @@ jobs:
           else
             echo "baseline_updated=false" >> "$GITHUB_OUTPUT"
           fi
-          t1="$(date +%s)"
-          dur=$((t1 - t0))
+          t3="$(date +%s)"
+          dur_perf=$((t3 - t2))
           if [ "$rc" -eq 0 ]; then
-            printf 'Android Emulator Perf\tpass\t%s\tbash .github/scripts/run-android-emulator-perf.sh\tmeasured\n' "$dur" >> "$gates_tsv"
+            printf 'Android Emulator Perf\tpass\t%s\tbash .github/scripts/run-android-emulator-perf.sh\tmeasured\n' "$dur_perf" >> "$gates_tsv"
           else
-            printf 'Android Emulator Perf\tfail\t%s\tbash .github/scripts/run-android-emulator-perf.sh\texit %s\n' "$dur" "$rc" >> "$gates_tsv"
+            printf 'Android Emulator Perf\tfail\t%s\tbash .github/scripts/run-android-emulator-perf.sh\texit %s\n' "$dur_perf" "$rc" >> "$gates_tsv"
             tail -n 60 "$perf_log" > "$fail_log"
             exit "$rc"
           fi
+      - name: Save cached Android x86_64 libbistre_ffi library on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.android-ffi-x64-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/bistre_app/android/app/src/main/jniLibs/x86_64/libbistre_ffi.so
+          key: bistre-ffi-android-x64-v1-${{ runner.os }}-${{ env.RUST_VERSION }}-ndk${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('crates/bistre-ffi/**', 'crates/bistre-core/**', 'crates/bistre-storage/**', 'crates/bistre-crypto/**', 'crates/bistre-protocol/**', 'crates/bistre-protocol-macros/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/**', '.github/scripts/build-android-ffi.sh') }}
+      - name: Save cached ColoredBox floor APK on main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.coloredbox-floor-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bistre-ci/coloredbox-floor-x86_64-release.apk
+          key: coloredbox-floor-apk-v1-${{ runner.os }}-flutter${{ env.FLUTTER_VERSION }}-api${{ env.ANDROID_COMPILE_SDK }}-ndk${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('apps/bistre_app/android/gradle/wrapper/gradle-wrapper.properties') }}
       - name: Save Android perf main_best_delta baseline cache on main
         if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.android-perf-baseline-cache.outputs.cache-hit != 'true' && steps.android-perf-measure.outputs.baseline_updated == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

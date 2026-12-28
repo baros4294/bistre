@@ -4,6 +4,7 @@ mod dag_tests;
 mod durability_tests;
 mod export_tests;
 mod grounding_query_tests;
+mod hardening_regression_tests;
 mod hybrid_search_tests;
 mod memory_cjk_search_tests;
 mod query_plan_tests;

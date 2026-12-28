@@ -93,15 +93,15 @@ pub(crate) fn reclaim_allocator_memory() {
     }
 }
 
-/// Registers the Android `JavaVM` and `AndroidHttpBridge` class reference when `libbistre_ffi.so`
-/// is loaded so `bistre-core` can bridge HTTP and TLS through Android platform APIs.
+/// Registers only the Android `JavaVM` when `libbistre_ffi.so` is loaded; `AndroidHttpBridge`
+/// is resolved lazily inside `bistre-core` on the first HTTP request.
 ///
 /// # Safety
 /// Must only be invoked by the Android ART runtime during `System.loadLibrary` with a valid `vm_ptr`.
 #[cfg(all(target_os = "android", feature = "in-process-engine"))]
 #[expect(
     unsafe_code,
-    reason = "JNI_OnLoad entrypoint required by Android JVM to capture JavaVM and cache AndroidHttpBridge class."
+    reason = "JNI_OnLoad entrypoint required by Android JVM to capture JavaVM for lazy HTTP bridge lookup."
 )]
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn JNI_OnLoad(
@@ -114,8 +114,31 @@ pub unsafe extern "system" fn JNI_OnLoad(
     if let Ok(true) = ok {
         jni_sys::JNI_VERSION_1_6
     } else {
-        tracing::error!("failed to initialize Android JNI HTTP/TLS bridge in JNI_OnLoad");
+        tracing::error!("failed to capture Android JavaVM in JNI_OnLoad");
         jni_sys::JNI_ERR
+    }
+}
+
+/// Registers the Android application `ClassLoader` so Rust worker threads can lazily resolve
+/// `AndroidHttpBridge` on the first HTTP request.
+#[cfg(all(target_os = "android", feature = "in-process-engine"))]
+#[expect(
+    unsafe_code,
+    reason = "JNI entrypoint exported for Android MainActivity lazy ClassLoader registration."
+)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_bistre_bistre_1app_MainActivity_nativeRegisterClassLoader(
+    env: *mut jni_sys::JNIEnv,
+    _class: jni_sys::jclass,
+    class_loader: jni_sys::jobject,
+) -> jni_sys::jboolean {
+    if let Ok(registered) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        bistre_core::register_android_class_loader(env, class_loader)
+    })) {
+        registered
+    } else {
+        tracing::error!("panic caught at Android JNI ClassLoader registration boundary");
+        false
     }
 }
 
@@ -248,5 +271,76 @@ mod build_linker_tests {
             None,
             Some("/usr/bin/mold"),
         ));
+    }
+
+    #[test]
+    fn selects_safe_discard_script_for_modern_lld_android_and_skips_legacy_lld10() {
+        assert_eq!(
+            build_linker::parse_lld_major_version("LLD 10.0.0 (compatible with GNU linkers)"),
+            Some(10),
+        );
+        assert_eq!(
+            build_linker::parse_lld_major_version(
+                "Ubuntu LLD 18.1.3 (compatible with GNU linkers)"
+            ),
+            Some(18),
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind_with_probe(
+                Some("--remap-path-prefix=/work=/bistre\x1f-C\x1flink-arg=-fuse-ld=lld"),
+                None,
+                Some("clang"),
+                false,
+                |_| Some(10),
+            ),
+            build_linker::LinkerKind::LldLegacy,
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind_with_probe(
+                Some("--remap-path-prefix=/work=/bistre\x1f-C\x1flink-arg=-fuse-ld=lld"),
+                None,
+                Some("clang"),
+                false,
+                |_| Some(18),
+            ),
+            build_linker::LinkerKind::Lld,
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind(
+                None,
+                Some("-C link-arg=-fuse-ld=lld-10"),
+                None,
+                false,
+            ),
+            build_linker::LinkerKind::LldLegacy,
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind(None, None, Some("/usr/bin/ld.lld-18"), false,),
+            build_linker::LinkerKind::Lld,
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind(None, None, None, true),
+            build_linker::LinkerKind::Lld,
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind(None, None, Some("clang"), false),
+            build_linker::LinkerKind::Other,
+        );
+
+        let lld_script = build_linker::discard_eh_frame_script(build_linker::LinkerKind::Lld);
+        assert!(lld_script.is_some_and(|s| s.contains("/DISCARD/") && s.contains("*(.eh_frame)")));
+        assert!(lld_script.is_some_and(|s| s.contains("INSERT AFTER .text;")));
+
+        let gnu_script = build_linker::discard_eh_frame_script(build_linker::LinkerKind::Other);
+        assert!(gnu_script.is_some_and(|s| s.contains("INSERT AFTER .text;")));
+
+        assert_eq!(
+            build_linker::discard_eh_frame_script(build_linker::LinkerKind::LldLegacy),
+            None,
+        );
+        assert_eq!(
+            build_linker::discard_eh_frame_script(build_linker::LinkerKind::Mold),
+            None,
+        );
     }
 }

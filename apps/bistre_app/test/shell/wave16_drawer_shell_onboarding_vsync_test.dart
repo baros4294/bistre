@@ -99,7 +99,7 @@ void main() {
             height: 760,
             child: InteractiveSidebarHost(
               controller: ctrl,
-              sidebar: const SizedBox(
+              sidebarBuilder: (_) => const SizedBox(
                 key: Key('mobile_drawer'),
                 child: Text('Drawer'),
               ),

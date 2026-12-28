@@ -335,8 +335,7 @@ async fn lazy_fallback_dispatches_gemini_generate_content_with_heal_telemetry()
     assert_eq!(out.full_text, "Gemini fallback ok");
     assert!(
         out.applied_heals
-            .iter()
-            .any(|h| h == "fallback_gemini_generate_content")
+            .contains(&crate::error_policy::HealEvent::FallbackGeminiGenerateContent)
     );
     let reqs = server.finish().await;
     assert_eq!(reqs.len(), 2);

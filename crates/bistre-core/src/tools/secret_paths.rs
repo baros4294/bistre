@@ -11,12 +11,12 @@ mod io_helpers;
 
 #[cfg(feature = "desktop-host")]
 pub(crate) use io_helpers::{
-    atomic_write_in_workspace, ensure_target_absent, rename_with_rollback,
-    verify_no_reparse_ancestors,
+    atomic_write_in_workspace, ensure_target_absent, verify_no_reparse_ancestors,
 };
 #[cfg(feature = "desktop-host")]
 pub use io_helpers::{
-    open_workspace_file_confined, read_workspace_file_confined, verify_workspace_target_writable,
+    open_workspace_file_confined, read_workspace_file_confined, rename_with_rollback,
+    verify_workspace_target_writable,
 };
 
 const FORBIDDEN_SECRET_DIRS: &[&str] = &[".git", ".ssh", ".gnupg", ".aws", ".kube", ".docker"];

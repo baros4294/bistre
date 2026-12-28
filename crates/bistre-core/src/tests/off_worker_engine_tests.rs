@@ -416,7 +416,7 @@ async fn cron_start_scheduled_run_offloads_when_read_pool_is_quiesced() -> TestR
             enabled: true,
             next_run_ms: 1,
             last_run_id: None,
-            last_status: "started".to_owned(),
+            last_status: bistre_protocol::CronJobStatus::Started,
             workspace_id: String::new(),
         })
         .await?;
@@ -431,8 +431,107 @@ async fn cron_start_scheduled_run_offloads_when_read_pool_is_quiesced() -> TestR
         .iter()
         .find(|j| j.id == "job-offload-check")
         .ok_or("missing cron job")?;
-    assert!(saved.last_status.starts_with("failed:"));
+    assert!(matches!(
+        saved.last_status,
+        bistre_protocol::CronJobStatus::Failed(Some(_))
+    ));
 
+    engine.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn newly_offloaded_agent_and_vault_rpcs_do_not_block_current_thread() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine = open_test_engine(dir.path())?;
+    let thread = engine
+        .create_thread(None, "OffloadRPCs".to_owned(), ThreadMode::Act, None, None)
+        .await?;
+
+    let health = run_while_read_pool_quiesced(&engine, engine.health()).await?;
+    assert!(health.wal_mode_active);
+
+    let cursor = run_while_read_pool_quiesced(&engine, engine.latest_event_cursor()).await?;
+    assert_eq!(cursor.cursor, 0);
+
+    engine
+        .set_kv_meta("offload.test.key".to_owned(), "ok".to_owned())
+        .await?;
+    let kv =
+        run_while_read_pool_quiesced(&engine, engine.get_kv_meta("offload.test.key".to_owned()))
+            .await?;
+    assert_eq!(kv.as_deref(), Some("ok"));
+
+    let rev =
+        run_while_read_pool_quiesced(&engine, engine.thread_history_rev(thread.id.clone())).await?;
+    assert_eq!(rev, 0);
+
+    let steering =
+        run_while_read_pool_quiesced(&engine, engine.list_pending_steering(thread.id.clone()))
+            .await?;
+    assert_eq!(steering.len(), 0);
+
+    let runs = run_while_read_pool_quiesced(
+        &engine,
+        engine.list_agent_runs(Some(thread.id.clone()), false, 10),
+    )
+    .await?;
+    assert_eq!(runs.len(), 0);
+
+    let tasks = run_while_read_pool_quiesced(
+        &engine,
+        engine.list_background_tasks(Some(thread.id.clone()), 10),
+    )
+    .await?;
+    assert_eq!(tasks.len(), 0);
+
+    let crons = run_while_read_pool_quiesced(&engine, engine.list_cron_jobs()).await?;
+    assert_eq!(crons.len(), 0);
+
+    let memories = run_while_read_pool_quiesced(&engine, engine.list_memory_entries(None)).await?;
+    assert_eq!(memories.len(), 0);
+
+    let cps = run_while_read_pool_quiesced(
+        &engine,
+        engine.list_checkpoints_metadata(thread.id.clone(), 10),
+    )
+    .await?;
+    assert_eq!(cps.len(), 0);
+
+    engine.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn spend_reservation_drop_releases_without_blocking_current_thread() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let engine = open_test_engine(dir.path())?;
+    let storage = engine.storage();
+    let reservation = crate::wallet::SpendReservation::reserve(
+        &storage,
+        None,
+        "prov".to_owned(),
+        TEST_CHAT_MODEL.to_owned(),
+        bistre_protocol::MoneyMicros::from_micros(500),
+        None,
+        0,
+    )?;
+    assert_eq!(
+        engine.storage().sum_wallet_spend_since_micros(0)?,
+        bistre_protocol::MoneyMicros::from_micros(500)
+    );
+    drop(reservation);
+    for _ in 0..200 {
+        if engine.storage().sum_wallet_spend_since_micros(0)? == bistre_protocol::MoneyMicros::ZERO
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(
+        engine.storage().sum_wallet_spend_since_micros(0)?,
+        bistre_protocol::MoneyMicros::ZERO
+    );
     engine.shutdown().await?;
     Ok(())
 }

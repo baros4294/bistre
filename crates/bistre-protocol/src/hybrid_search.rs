@@ -61,6 +61,19 @@ pub enum MemoryScopeKind {
     Global,
 }
 
+impl TryFrom<&str> for MemoryScopeKind {
+    type Error = crate::BistreError;
+
+    fn try_from(raw: &str) -> crate::BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "invalid_memory_scope",
+            )
+        })
+    }
+}
+
 impl MemoryScopeKind {
     /// Parses a canonical memory scope string (`"thread"`, `"workspace"`, `"global"`), failing
     /// closed with `None` on unknown or empty inputs.
@@ -72,11 +85,6 @@ impl MemoryScopeKind {
             "global" => Some(Self::Global),
             _ => None,
         }
-    }
-
-    #[must_use]
-    pub fn parse(raw: &str) -> Self {
-        Self::try_parse(raw).unwrap_or(Self::Global)
     }
 
     #[must_use]

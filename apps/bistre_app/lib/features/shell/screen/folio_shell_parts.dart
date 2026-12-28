@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/formatters.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/sidebar_drawer_host.dart';
 import '../../../design/overlays/hover_hint.dart';
@@ -225,21 +226,26 @@ String updateProgressLabel(
   BistreLocalizationController l10n,
   UpdateDownloadProgress s,
 ) {
-  final dl = UpdateDownloadProgress.formatBytes(s.downloadedBytes);
-  return s.isVerifying
-      ? l10n.t(L10nKey.settingsOtaVerifying, {'version': s.version})
-      : s.totalBytes > 0
-      ? l10n.t(L10nKey.settingsOtaDownloadingProgress, {
-          'version': s.version,
-          'percent':
-              '${((s.downloadedBytes * 100) ~/ s.totalBytes).clamp(0, 100)}',
-          'downloaded': dl,
-          'total': UpdateDownloadProgress.formatBytes(s.totalBytes),
-        })
-      : l10n.t(L10nKey.settingsOtaDownloadingBytes, {
-          'version': s.version,
-          'downloaded': dl,
-        });
+  final rtl = l10n.textDirection == TextDirection.rtl;
+  final version = rtl ? l10n.isolateLtr(s.version) : s.version;
+  final dl = l10n.fileSize(s.downloadedBytes);
+  if (s.isVerifying) {
+    return l10n.t(L10nKey.settingsOtaVerifying, {'version': version});
+  }
+  if (s.totalBytes > 0) {
+    final pct = '${((s.downloadedBytes * 100) ~/ s.totalBytes).clamp(0, 100)}';
+    final raw = l10n.t(L10nKey.settingsOtaDownloadingProgress, {
+      'version': version,
+      'percent': pct,
+      'downloaded': dl,
+      'total': l10n.fileSize(s.totalBytes),
+    });
+    return isolateRtlPercent(l10n, raw, pct);
+  }
+  return l10n.t(L10nKey.settingsOtaDownloadingBytes, {
+    'version': version,
+    'downloaded': dl,
+  });
 }
 
 /// Editable chat title with inline Regenerate title and Pin controls in the top header.

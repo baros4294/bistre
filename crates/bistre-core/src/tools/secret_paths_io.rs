@@ -183,24 +183,33 @@ pub(crate) fn ensure_target_absent(dir: &Dir, to: &str) -> BistreResult<()> {
     }
 }
 
-/// Atomically renames `from` to `to` without overwrite inside `canon_root`, rolling back any
+/// Atomically renames `from` to `to` without overwrite inside `dir`, rolling back any
 /// newly created empty parent directory on failure.
-pub(crate) fn rename_with_rollback(
-    canon_root: &Path,
-    dir: &Dir,
-    from: &str,
-    to: &str,
-) -> BistreResult<()> {
+pub fn rename_with_rollback(dir: &Dir, from: &str, to: &str) -> BistreResult<()> {
     let parent = Path::new(to).parent().filter(|p| !p.as_os_str().is_empty());
-    let created_parent = parent.is_some_and(|p| dir.symlink_metadata(p).is_err());
-    if let Some(p) = parent {
-        dir.create_dir_all(p)
-            .map_err(|_| err_internal("parent_create"))?;
-    }
-    let Err(err) = bistre_crypto::fs_confinement::rename_noreplace(
-        &canon_root.join(from),
-        &canon_root.join(to),
-    ) else {
+    let created_parent = match parent {
+        Some(p) => match dir.symlink_metadata(p) {
+            Ok(_) => false,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                dir.create_dir_all(p).map_err(|create_err| {
+                    if create_err.kind() == io::ErrorKind::PermissionDenied {
+                        map_confined_io_err(&create_err, "parent_create")
+                    } else {
+                        err_internal("parent_create")
+                    }
+                })?;
+                true
+            }
+            Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
+                return Err(map_confined_io_err(&err, "parent_create"));
+            }
+            Err(_) => return Err(err_internal("parent_create")),
+        },
+        None => false,
+    };
+    let Err(err) =
+        bistre_crypto::fs_confinement::rename_noreplace_in_dir(dir, Path::new(from), Path::new(to))
+    else {
         return Ok(());
     };
     if created_parent
@@ -211,6 +220,8 @@ pub(crate) fn rename_with_rollback(
     }
     if err.kind() == io::ErrorKind::AlreadyExists {
         Err(err_invalid("move_target_exists"))
+    } else if err.kind() == io::ErrorKind::PermissionDenied {
+        Err(map_confined_io_err(&err, "move_failed"))
     } else {
         Err(err_internal("move_failed"))
     }

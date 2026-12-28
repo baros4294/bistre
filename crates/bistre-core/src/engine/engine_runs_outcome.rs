@@ -24,14 +24,14 @@ impl DurableRun<'_> {
         let step_incomplete = classify_incomplete(&combined);
         let (paused_turn, abnormal_stop) =
             self.classify_finish_diagnostics(&combined, step_incomplete);
-        let pending_tool_calls = if combined.cancelled {
+        let pending_tool_calls = if combined.is_cancelled() {
             Vec::new()
         } else {
             combined.tool_calls.clone()
         };
-        let effective_paused = paused_turn && !combined.cancelled;
+        let effective_paused = paused_turn && !combined.is_cancelled();
         let will_gate = state.will_gate_tools(&pending_tool_calls, effective_paused);
-        let strip = will_gate || combined.cancelled;
+        let strip = will_gate || combined.is_cancelled();
         let (committed_id, commit_fail) = self.commit_reply_if_nonempty(
             Some(step),
             request_id,
@@ -47,14 +47,14 @@ impl DurableRun<'_> {
             && let Some(fail_key) = commit_fail
         {
             return RunEvent::StreamCompleted(StreamHopResult {
-                cancelled: combined.cancelled,
+                cancelled: combined.is_cancelled(),
                 cost_delta,
                 commit_failed_key: Some(fail_key),
                 ..StreamHopResult::default()
             });
         }
         let check_steering = !will_gate
-            && !combined.cancelled
+            && !combined.is_cancelled()
             && self.queue_post_commit_work(
                 state,
                 step,
@@ -66,7 +66,7 @@ impl DurableRun<'_> {
             assistant_node_id: committed_id,
             pending_tool_calls,
             paused_turn: effective_paused,
-            cancelled: combined.cancelled,
+            cancelled: combined.is_cancelled(),
             cost_delta,
             incomplete_reason: step_incomplete,
             continuation_plan: None,
@@ -206,17 +206,23 @@ impl DurableRun<'_> {
         elapsed_ms: i64,
         res: &providers::StreamOutcome,
     ) -> Option<crate::run_commit::PendingWalletSettlement> {
-        let (status, settle_status) = if res.cancelled {
-            ("cancelled", "cancelled")
+        let (status, settle_status) = if res.is_cancelled() {
+            (
+                bistre_protocol::RunStepStatus::Cancelled,
+                bistre_protocol::WalletLedgerStatus::Cancelled,
+            )
         } else {
-            ("completed", "settled")
+            (
+                bistre_protocol::RunStepStatus::Completed,
+                bistre_protocol::WalletLedgerStatus::Settled,
+            )
         };
         if let Some(id) = step_rec_id {
             let (i, o) = (res.usage.input_tokens, res.usage.output_tokens);
             let out = format!("{{\"input_tokens\":{i},\"output_tokens\":{o}}}");
-            let r =
-                self.storage
-                    .complete_run_step(id.to_owned(), status.to_owned(), out, elapsed_ms);
+            let r = self
+                .storage
+                .complete_run_step(id.to_owned(), status, out, elapsed_ms);
             note_write("run_step_complete", r);
         }
         let u = &res.usage;

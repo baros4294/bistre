@@ -82,7 +82,7 @@ impl DurableRun<'_> {
                     model,
                     crate::ToolRiskTier::Tier0ReadOnly,
                     req_id,
-                    "running".to_owned(),
+                    bistre_protocol::RunStepStatus::Running,
                     input,
                     "{}".to_owned(),
                     0,

@@ -138,12 +138,35 @@ pub(crate) fn opt_i64_to_u32(val: Option<i64>) -> Option<u32> {
     }
 }
 
+pub(crate) fn parse_sql_enum<T>(
+    col: usize,
+    raw: &str,
+    parse: fn(&str) -> Option<T>,
+    label: &'static str,
+) -> rusqlite::Result<T> {
+    parse(raw).ok_or_else(|| {
+        rusqlite::Error::FromSqlConversionFailure(
+            col,
+            rusqlite::types::Type::Text,
+            Box::new(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("invalid {label}: {raw:?}"),
+            )),
+        )
+    })
+}
+
 pub(crate) fn map_thread_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ThreadSummary> {
     Ok(ThreadSummary {
         id: row.get(0)?,
         workspace_id: row.get(1)?,
         title: row.get(2)?,
-        mode: ThreadMode::parse(&row.get::<_, String>(3)?),
+        mode: parse_sql_enum(
+            3,
+            &row.get::<_, String>(3)?,
+            ThreadMode::try_parse,
+            "thread_mode",
+        )?,
         topic: row.get(4)?,
         assistant_id: row.get(5)?,
         is_pinned: row.get::<_, i64>(6)? != 0,

@@ -33,6 +33,25 @@ import '../support/studio_fixtures.dart' show tapSettled, wireOtaCheckGateway;
 import '../support/test_helpers.dart';
 import 'thread_export_test_cases.dart';
 
+class _CountingNotifier extends ChangeNotifier {
+  _CountingNotifier({required this.onAdd, required this.onRemove});
+
+  final VoidCallback onAdd;
+  final VoidCallback onRemove;
+
+  @override
+  void addListener(VoidCallback listener) {
+    onAdd();
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    onRemove();
+  }
+}
+
 Finder _in(Finder of, Finder m) => find.descendant(of: of, matching: m);
 Finder _txt(String s) => find.text(s);
 Finder _sem(String s) => find.bySemanticsLabel(s);
@@ -487,7 +506,7 @@ void main() {
         InteractiveSidebarHost(
           controller: drawerCtrl,
           reduceMotionOverride: true,
-          sidebar: SizedBox(
+          sidebarBuilder: (_) => SizedBox(
             width: 260,
             child: EngravedButton(label: 'Drawer Item', onPressed: () {}),
           ),
@@ -509,6 +528,80 @@ void main() {
       await t.tapAt(const Offset(360, 400));
       await t.pumpAndSettle();
       expect(drawerCtrl.isOpen, isFalse);
+    },
+  );
+
+  testWidgets(
+    'InteractiveSidebarHost unmounts FolioSidebar at idle and mounts on demand during drag or open',
+    (t) async {
+      final drawerCtrl = InteractiveSidebarController();
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      gw.seedThread(title: 'Lazy sidebar thread');
+      final folioCtrl = FolioController(
+        gateway: gw,
+        defaultThreadTitle: 'New chat',
+      );
+      await folioCtrl.lifecycleController.bootstrap('/tmp/test');
+      var listenerCount = 0;
+      final sidebarSignals = _CountingNotifier(
+        onAdd: () => listenerCount++,
+        onRemove: () => listenerCount--,
+      );
+      addTearDown(() async {
+        drawerCtrl.dispose();
+        sidebarSignals.dispose();
+        folioCtrl.dispose();
+        await gw.shutdown();
+      });
+
+      await pumpFresh(
+        t,
+        InteractiveSidebarHost(
+          controller: drawerCtrl,
+          sidebarBuilder: (_) => ListenableBuilder(
+            listenable: sidebarSignals,
+            builder: (_, _) => FolioSidebar(
+              controller: folioCtrl,
+              width: double.infinity,
+              onSelectThreadComplete: drawerCtrl.close,
+              onCloseSidebar: drawerCtrl.close,
+            ),
+          ),
+          child: const Center(child: InkText('Mobile Canvas')),
+        ),
+        size: const Size(390, 844),
+        settle: true,
+      );
+
+      // Closed mobile shell retains zero FolioSidebar elements and zero listeners.
+      expect(find.byType(FolioSidebar), findsNothing);
+      expect(find.byType(Offstage), findsNothing);
+      expect(listenerCount, 0);
+
+      // Edge drag mounts FolioSidebar on the first drag frame.
+      final drag = await t.startGesture(const Offset(12, 320));
+      await drag.moveBy(const Offset(48, 0));
+      await t.pump();
+      expect(find.byType(FolioSidebar), findsOneWidget);
+      expect(listenerCount, 1);
+
+      // Dragging back to 0.0 and releasing unmounts FolioSidebar again.
+      await drag.moveBy(const Offset(-48, 0));
+      await drag.up();
+      await t.pumpAndSettle();
+      expect(find.byType(FolioSidebar), findsNothing);
+      expect(listenerCount, 0);
+
+      // Programmatic open mounts FolioSidebar; close unmounts it again.
+      drawerCtrl.open();
+      await t.pumpAndSettle();
+      expect(find.byType(FolioSidebar), findsOneWidget);
+      expect(listenerCount, 1);
+
+      drawerCtrl.close();
+      await t.pumpAndSettle();
+      expect(find.byType(FolioSidebar), findsNothing);
+      expect(listenerCount, 0);
     },
   );
 

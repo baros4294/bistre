@@ -8,8 +8,13 @@ import re
 CATEGORY_ORDER: tuple[tuple[str, str], ...] = (
     ("native_heap_kb", "Native Heap"),
     ("dalvik_heap_kb", "Dalvik Heap"),
+    ("dalvik_other_kb", "Dalvik Other"),
     ("so_mmap_kb", ".so mmap"),
     ("dex_oat_mmap_kb", ".dex/.oat mmap"),
+    ("apk_mmap_kb", ".apk mmap"),
+    ("ttf_mmap_kb", ".ttf mmap"),
+    ("art_mmap_kb", ".art mmap"),
+    ("other_mmap_kb", "Other mmap"),
     ("graphics_egl_gl_kb", "Graphics/EGL/GL"),
     ("stack_kb", "Stack"),
     ("ashmem_kb", "Ashmem"),
@@ -75,8 +80,13 @@ def parse_meminfo_pss(text: str) -> dict[str, int | None]:
         return {
             "native_heap_kb": None,
             "dalvik_heap_kb": None,
+            "dalvik_other_kb": None,
             "so_mmap_kb": None,
             "dex_oat_mmap_kb": None,
+            "apk_mmap_kb": None,
+            "ttf_mmap_kb": None,
+            "art_mmap_kb": None,
+            "other_mmap_kb": None,
             "graphics_egl_gl_kb": app_summary_graphics_kb,
             "stack_kb": None,
             "ashmem_kb": None,
@@ -87,10 +97,15 @@ def parse_meminfo_pss(text: str) -> dict[str, int | None]:
 
     native_heap_kb = raw_rows.pop("Native Heap", 0)
     dalvik_heap_kb = raw_rows.pop("Dalvik Heap", 0)
+    dalvik_other_kb = raw_rows.pop("Dalvik Other", 0)
     so_mmap_kb = raw_rows.pop(".so mmap", 0)
     dex_mmap_kb = raw_rows.pop(".dex mmap", 0)
     oat_mmap_kb = raw_rows.pop(".oat mmap", 0)
     dex_oat_mmap_kb = dex_mmap_kb + oat_mmap_kb
+    apk_mmap_kb = raw_rows.pop(".apk mmap", 0)
+    ttf_mmap_kb = raw_rows.pop(".ttf mmap", 0)
+    art_mmap_kb = raw_rows.pop(".art mmap", 0)
+    other_mmap_kb = raw_rows.pop("Other mmap", 0)
 
     has_gfx_rows = any(k in raw_rows for k in ("Gfx dev", "EGL mtrack", "GL mtrack"))
     gfx_dev_kb = raw_rows.pop("Gfx dev", 0)
@@ -112,8 +127,13 @@ def parse_meminfo_pss(text: str) -> dict[str, int | None]:
         total_pss_kb = (
             native_heap_kb
             + dalvik_heap_kb
+            + dalvik_other_kb
             + so_mmap_kb
             + dex_oat_mmap_kb
+            + apk_mmap_kb
+            + ttf_mmap_kb
+            + art_mmap_kb
+            + other_mmap_kb
             + graphics_egl_gl_kb
             + stack_kb
             + ashmem_kb
@@ -124,8 +144,13 @@ def parse_meminfo_pss(text: str) -> dict[str, int | None]:
     return {
         "native_heap_kb": native_heap_kb,
         "dalvik_heap_kb": dalvik_heap_kb,
+        "dalvik_other_kb": dalvik_other_kb,
         "so_mmap_kb": so_mmap_kb,
         "dex_oat_mmap_kb": dex_oat_mmap_kb,
+        "apk_mmap_kb": apk_mmap_kb,
+        "ttf_mmap_kb": ttf_mmap_kb,
+        "art_mmap_kb": art_mmap_kb,
+        "other_mmap_kb": other_mmap_kb,
         "graphics_egl_gl_kb": graphics_egl_gl_kb,
         "stack_kb": stack_kb,
         "ashmem_kb": ashmem_kb,

@@ -185,10 +185,12 @@ class MainActivityTest {
     }
 
     @Test
-    fun onCreatePrewarmsNativeLibAndVaultKeyWhileDeferringTlsVerifierAndMaintenance() {
+    fun onCreateDefersNativeLibAndVaultKeyUntilFlutterUiDisplayedAndSkipsKeystoreOnCleanInstall() {
         val nativeLoadCalls = AtomicInteger(0)
         val tlsInitCalls = AtomicInteger(0)
         val profileInstallCalls = AtomicInteger(0)
+        val kekCalls = AtomicInteger(0)
+        val delegateBackend = InMemoryAesKeyBackend()
         MainActivity.nativeLibLoadHook = {
             nativeLoadCalls.incrementAndGet()
         }
@@ -199,7 +201,16 @@ class MainActivityTest {
         MainActivity.profileInstallHook = {
             profileInstallCalls.incrementAndGet()
         }
-        VaultKeyStore.backendOverride = InMemoryAesKeyBackend()
+        VaultKeyStore.backendOverride = object : VaultKeyStore.KeyBackend {
+            override fun loadOrCreateKek(): SecretKey {
+                kekCalls.incrementAndGet()
+                return delegateBackend.loadOrCreateKek()
+            }
+
+            override fun deleteKek() = delegateBackend.deleteKek()
+            override fun wrap(kek: SecretKey, dataKey: ByteArray): ByteArray = delegateBackend.wrap(kek, dataKey)
+            override fun unwrap(kek: SecretKey, stored: ByteArray): ByteArray = delegateBackend.unwrap(kek, stored)
+        }
         val wrappedFile = File(app.noBackupFilesDir, VaultKeyStore.WRAPPED_FILE)
         val pickedDir = File(app.cacheDir, SharedFiles.SAF_PICKED_DIR).apply { mkdirs() }
         val staleFile = File(pickedDir, "stale.tmp").apply {
@@ -212,35 +223,52 @@ class MainActivityTest {
         val activity = ctrl.get()
         val messenger = FakeBinaryMessenger()
         activity.registerMethodChannels(messenger)
-        activity.awaitPrewarmForTest()
 
-        assertEquals("Native library must prewarm on background executor in onCreate", 1, nativeLoadCalls.get())
-        assertTrue("Vault key must prewarm on background executor in onCreate", wrappedFile.exists())
-        assertTrue("App data dir must prewarm in onCreate", File(app.filesDir, "bistre_data").isDirectory)
+        // Zero pre-frame native library load or Keystore IPC in onCreate.
+        assertEquals("Native library must not load in onCreate", 0, nativeLoadCalls.get())
+        assertEquals("VaultKeyStore must not run in onCreate", 0, kekCalls.get())
+        assertFalse("Wrapped vault file must not be created in onCreate", wrappedFile.exists())
         assertEquals("TLS verifier must not init in onCreate", 0, tlsInitCalls.get())
         assertEquals("Baseline profile write must not run in onCreate", 0, profileInstallCalls.get())
         assertTrue("Stale cache must not be pruned in onCreate", staleFile.exists())
         assertFalse("Audio player must stay lazy during onCreate", activity.isAudioPlayerInitializedForTest)
 
-        // Single direct handoff on onFlutterUiDisplayed (no Choreographer/postMain waterfall).
+        // Single direct handoff on onFlutterUiDisplayed (second call is idempotent).
         activity.onFlutterUiDisplayed()
         activity.onFlutterUiDisplayed()
+
+        val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+        while (messenger.outgoingCalls.none { (ch, call) ->
+                ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
+                    call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
+            }
+        ) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            if (System.nanoTime() > deadlineNs) {
+                throw AssertionError("Timed out waiting for post-display bootstrap callback")
+            }
+            Thread.sleep(10)
+        }
 
         val displayCalls = messenger.outgoingCalls.filter { (ch, call) ->
             ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
                 call.method == AndroidHostContract.CALLBACK_FLUTTER_UI_DISPLAYED
         }
-        assertEquals("onFlutterUiDisplayed callback must be emitted once directly to Dart", 1, displayCalls.size)
+        assertEquals("onFlutterUiDisplayed callback must be emitted once to Dart", 1, displayCalls.size)
+        assertEquals("Native library must load once after onFlutterUiDisplayed", 1, nativeLoadCalls.get())
+        assertEquals("Clean install must skip AndroidKeyStore Binder IPC on startup", 0, kekCalls.get())
+        assertFalse("Clean install must not create wrapped vault key on startup", wrappedFile.exists())
         @Suppress("UNCHECKED_CAST")
         val payload = displayCalls[0].second.arguments as? Map<String, Any?>
-        assertNotNull("onFlutterUiDisplayed must carry prewarmed bootstrap payload", payload)
+        assertNotNull("onFlutterUiDisplayed must carry bootstrap payload", payload)
         assertEquals(
             File(app.filesDir, "bistre_data").absolutePath,
             payload!![AndroidHostContract.BOOTSTRAP_KEY_DATA_DIR],
         )
-        val prewarmedBytes = payload[AndroidHostContract.BOOTSTRAP_KEY_VAULT_KEY] as? ByteArray
-        assertNotNull("onFlutterUiDisplayed must carry prewarmed vault key bytes", prewarmedBytes)
-        assertEquals(VaultKeyStore.DATA_KEY_LEN, prewarmedBytes!!.size)
+        assertNull(
+            "Clean install payload must omit vaultKey until first secret write",
+            payload[AndroidHostContract.BOOTSTRAP_KEY_VAULT_KEY],
+        )
         assertEquals("TLS verifier must stay uninitialized after onFlutterUiDisplayed", 0, tlsInitCalls.get())
 
         // Deferred maintenance (baseline profile + cache pruning) still waits for main looper idle.
@@ -254,34 +282,28 @@ class MainActivityTest {
         assertEquals("Baseline profile write must run once after display", 1, profileInstallCalls.get())
         assertFalse("Stale cache must be pruned after display", staleFile.exists())
 
+        // First secret write explicitly calls obtainDataKey, creating and persisting the wrapped key.
         val keyOutcome = messenger.invokeAsync("dev.bistre.app/vault_key", "obtainDataKey")
-        assertTrue("Expected fallback vault key success, got $keyOutcome", keyOutcome is ChannelOutcome.Success)
+        assertTrue("Expected vault key success on explicit write, got $keyOutcome", keyOutcome is ChannelOutcome.Success)
         val keyBytes = (keyOutcome as ChannelOutcome.Success).value as ByteArray
         assertEquals(VaultKeyStore.DATA_KEY_LEN, keyBytes.size)
+        assertTrue("Explicit obtainDataKey must persist wrapped vault key", wrappedFile.exists())
         assertEquals("obtainDataKey must not eagerly initialize TLS verifier", 0, tlsInitCalls.get())
     }
 
     @Test
-    fun onCreatePrewarmRunsLoadLibraryAndVaultKeyInParallelAndDeliversNonBlockingly() {
-        val bothStarted = CountDownLatch(2)
+    fun onFlutterUiDisplayedUnwrapsExistingVaultKeyAsynchronouslyWithoutBlocking() {
         val allowFinish = CountDownLatch(1)
+        val loadStarted = CountDownLatch(1)
         val delegateBackend = InMemoryAesKeyBackend()
-        MainActivity.nativeLibLoadHook = {
-            bothStarted.countDown()
-            assertTrue("loadLibrary must run concurrently with VaultKeyStore", bothStarted.await(3, TimeUnit.SECONDS))
-            assertTrue("Expected release gate for loadLibrary", allowFinish.await(3, TimeUnit.SECONDS))
-        }
-        VaultKeyStore.backendOverride = object : VaultKeyStore.KeyBackend {
-            override fun loadOrCreateKek(): SecretKey {
-                bothStarted.countDown()
-                assertTrue("VaultKeyStore must run concurrently with loadLibrary", bothStarted.await(3, TimeUnit.SECONDS))
-                assertTrue("Expected release gate for VaultKeyStore", allowFinish.await(3, TimeUnit.SECONDS))
-                return delegateBackend.loadOrCreateKek()
-            }
+        VaultKeyStore.backendOverride = delegateBackend
+        // Seed an existing wrapped vault key on disk before Activity creation.
+        VaultKeyStore.obtainDataKey(app)
+        assertTrue(File(app.noBackupFilesDir, VaultKeyStore.WRAPPED_FILE).exists())
 
-            override fun deleteKek() = delegateBackend.deleteKek()
-            override fun wrap(kek: SecretKey, dataKey: ByteArray): ByteArray = delegateBackend.wrap(kek, dataKey)
-            override fun unwrap(kek: SecretKey, stored: ByteArray): ByteArray = delegateBackend.unwrap(kek, stored)
+        MainActivity.nativeLibLoadHook = {
+            loadStarted.countDown()
+            assertTrue("Expected release gate for post-display loadLibrary", allowFinish.await(3, TimeUnit.SECONDS))
         }
 
         val ctrl = Robolectric.buildActivity(MainActivity::class.java).create()
@@ -290,12 +312,13 @@ class MainActivityTest {
         val messenger = FakeBinaryMessenger()
         activity.registerMethodChannels(messenger)
 
-        assertTrue("Both prewarm tasks must enter concurrently during onCreate", bothStarted.await(3, TimeUnit.SECONDS))
+        assertEquals("Native library must not start loading during onCreate", 1, loadStarted.count)
 
-        // onFlutterUiDisplayed must return immediately without blocking on pending prewarm.
+        // onFlutterUiDisplayed must return immediately without blocking on background I/O.
         activity.onFlutterUiDisplayed()
+        assertTrue("Post-display native load must start on background executor", loadStarted.await(3, TimeUnit.SECONDS))
         assertEquals(
-            "Bootstrap callback must not fire before both parallel tasks finish",
+            "Bootstrap callback must not fire before post-display I/O finishes",
             0,
             messenger.outgoingCalls.count { (ch, call) ->
                 ch == AndroidHostContract.DESKTOP_HOST_CHANNEL &&
@@ -312,7 +335,7 @@ class MainActivityTest {
         ) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             if (System.nanoTime() > deadlineNs) {
-                throw AssertionError("Timed out waiting for async bootstrap callback after prewarm completion")
+                throw AssertionError("Timed out waiting for async bootstrap callback after post-display load")
             }
             Thread.sleep(10)
         }
@@ -326,7 +349,7 @@ class MainActivityTest {
         assertNotNull(payload)
         assertEquals(File(app.filesDir, "bistre_data").absolutePath, payload!![AndroidHostContract.BOOTSTRAP_KEY_DATA_DIR])
         val keyBytes = payload[AndroidHostContract.BOOTSTRAP_KEY_VAULT_KEY] as? ByteArray
-        assertNotNull(keyBytes)
+        assertNotNull("Existing vault key must be unwrapped and delivered post-display", keyBytes)
         assertEquals(VaultKeyStore.DATA_KEY_LEN, keyBytes!!.size)
     }
 
@@ -723,6 +746,39 @@ class MainActivityTest {
             profileLatch.countDown()
             MainActivity.profileInstallHook = null
         }
+    }
+
+    @Test
+    fun trimHostMemoryWaitsForUiAndRasterDrainAfterLowMemoryWarning() {
+        val (activity, messenger) = createActivityWithChannels()
+        val events = mutableListOf<String>()
+        var pendingDrain: Runnable? = null
+        activity.lowMemoryWarningHookForTest = { events.add("low_memory_warning") }
+        activity.postTrimDrainHookForTest = { next ->
+            events.add("drain_scheduled")
+            pendingDrain = next
+        }
+
+        val pending = messenger.invokeDeferred(
+            AndroidHostContract.DESKTOP_HOST_CHANNEL,
+            AndroidHostContract.METHOD_TRIM_HOST_MEMORY,
+        )
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(listOf("low_memory_warning", "drain_scheduled"), events)
+        assertNull(
+            "trimHostMemory must stay pending until UI/Raster drain finishes",
+            pending.get(),
+        )
+
+        requireNotNull(pendingDrain).run()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+        while (pending.get() == null && System.nanoTime() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertEquals(ChannelOutcome.Success(true), pending.get())
+        assertEquals(1, activity.hostMemoryTrimCountForTest.get())
     }
 
     private sealed interface ChannelOutcome {

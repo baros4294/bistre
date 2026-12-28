@@ -557,7 +557,7 @@ async fn cron_run_survives_suspend_without_duplicate_launch_and_settles_on_resum
         enabled: true,
         next_run_ms: t0 - 60_000,
         last_run_id: None,
-        last_status: "idle".to_owned(),
+        last_status: bistre_protocol::CronJobStatus::Idle,
     })?;
     let poll_first = poll_due_cron_jobs_with_next_due(&engine.storage(), t0)?;
     assert_eq!(poll_first.due_jobs.len(), 1);
@@ -583,7 +583,10 @@ async fn cron_run_survives_suspend_without_duplicate_launch_and_settles_on_resum
         .iter()
         .find(|j| j.id == saved.id)
         .ok_or("missing paused job")?;
-    assert_eq!(paused_job.last_status, "started");
+    assert_eq!(
+        paused_job.last_status,
+        bistre_protocol::CronJobStatus::Started
+    );
 
     let poll_while_paused = poll_due_cron_jobs_with_next_due(&engine.storage(), t0 + 120_000)?;
     assert_eq!(poll_while_paused.due_jobs.len(), 0);
@@ -595,18 +598,18 @@ async fn cron_run_survives_suspend_without_duplicate_launch_and_settles_on_resum
     let (cancelled, failed) = wait_for_run_finished(&mut rx, &thread_id).await?;
     assert!(!cancelled && !failed);
 
-    let mut settled = String::new();
+    let mut settled = None;
     for _ in 0..50 {
         let jobs = engine.storage().list_cron_jobs()?;
         if let Some(job) = jobs.iter().find(|j| j.id == saved.id)
-            && job.last_status == "completed"
+            && job.last_status == bistre_protocol::CronJobStatus::Completed
         {
-            settled = job.last_status.clone();
+            settled = Some(job.last_status.clone());
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert_eq!(settled, "completed");
+    assert_eq!(settled, Some(bistre_protocol::CronJobStatus::Completed));
 
     let poll_after = poll_due_cron_jobs_with_next_due(&engine.storage(), t0 + 300_000)?;
     assert_eq!(poll_after.due_jobs.len(), 1);

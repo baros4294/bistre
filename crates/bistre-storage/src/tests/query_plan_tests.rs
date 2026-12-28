@@ -298,7 +298,7 @@ fn load_boot_snapshot_window_meta_spend() -> TestResult {
         MoneyMicros::from_micros(42_000),
         10,
         20,
-        "settled".to_owned(),
+        bistre_protocol::WalletLedgerStatus::Settled,
         SpendPurpose::Chat,
     )?;
 
@@ -384,6 +384,62 @@ fn load_boot_snapshot_window_meta_spend() -> TestResult {
     assert_eq!(boot_proj.rows.len(), expected.len());
     assert!(boot_proj.has_earlier);
     assert!(paged.active_history_rev > 0);
+    Ok(())
+}
+
+#[test]
+fn load_boot_snapshot_caps_preprojection_at_8_rows_and_older_rows_project_lazily() -> TestResult {
+    let dir = tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("boot_cap.sqlite"))?;
+    let t = storage.create_thread(None, "Long Boot Thread", ThreadMode::Act, None, None)?;
+    let mut parent = None;
+    for i in 0..12 {
+        let role = if i % 2 == 0 {
+            NodeRole::User
+        } else {
+            NodeRole::Assistant
+        };
+        let n = storage.append_node(
+            t.id.clone(),
+            parent,
+            role,
+            format!("**Message {i}** with `markdown`"),
+            None,
+        )?;
+        parent = Some(n.id);
+    }
+
+    let snap = storage.load_boot_snapshot(24)?;
+    let proj = snap
+        .active_render_projection
+        .as_ref()
+        .ok_or("missing active_render_projection")?;
+    assert_eq!(proj.rows.len(), 12);
+
+    // Older 4 rows remain unprojected during synchronous boot snapshot load.
+    for row in proj.rows.iter().take(4) {
+        assert!(
+            row.display_frame_bin.is_none(),
+            "older row {} must remain lazily unprojected on boot",
+            row.key
+        );
+        let lazy_frame = bistre_protocol::project_markdown_display_frame(&row.body, false);
+        assert!(
+            !lazy_frame.blocks.is_empty(),
+            "lazy projection of older row {} must produce display blocks",
+            row.key
+        );
+    }
+
+    // Newest 8 rows (visible viewport tail) are synchronously pre-projected.
+    for row in proj.rows.iter().skip(4) {
+        let bin = row
+            .display_frame_bin
+            .as_deref()
+            .ok_or("newest 8 rows must carry pre-projected display_frame_bin")?;
+        let decoded = bistre_protocol::decode_display_frame(bin)?;
+        assert_ne!(decoded.blocks.len(), 0);
+    }
     Ok(())
 }
 

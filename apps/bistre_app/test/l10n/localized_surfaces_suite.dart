@@ -305,8 +305,8 @@ void main() {
           final enText = en.t(key, args);
           final arText = ar.t(key, args);
           final viText = vi.t(key, args);
-          expect(arText, isNot(enText), reason: 'ar ${key.name}');
-          expect(viText, isNot(enText), reason: 'vi ${key.name}');
+          expect(arText, isNot(enText), reason: 'ar #${key.index}');
+          expect(viText, isNot(enText), reason: 'vi #${key.index}');
           expect(arText, isNot(contains('{')));
           expect(viText, isNot(contains('{')));
         }

@@ -20,6 +20,9 @@ Future<T> frbRpcBin<T>(
   if (kNetworkRpcMethods.contains(method)) {
     await VaultKeyHooks.ensureTlsVerifierInitialized();
   }
+  if (kVaultWriteRpcMethods.contains(method)) {
+    await ensureDeferredAndroidVaultUnlocked();
+  }
   return decode(
     await frb.rpcCallBin(
       method: method,

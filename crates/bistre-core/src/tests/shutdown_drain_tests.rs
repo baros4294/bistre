@@ -144,6 +144,7 @@ async fn deferred_integrity_emits_corrupt_diagnostic() -> TestResult {
     let err = bistre_protocol::BistreError {
         key: fault.0,
         detail_code: fault.1,
+        retry_meta: None,
     };
     assert_eq!(
         bistre_storage::durability::classify_storage_error(&err),
@@ -223,7 +224,7 @@ async fn shutdown_drains_inflight_cron_completion_watcher_before_closing_storage
         enabled: true,
         next_run_ms: 0,
         last_run_id: None,
-        last_status: "idle".to_owned(),
+        last_status: bistre_protocol::CronJobStatus::Idle,
     };
     let saved = storage.upsert_cron_job(job)?;
     let _tid = engine.start_scheduled_run(saved.clone()).await?;
@@ -239,7 +240,8 @@ async fn shutdown_drains_inflight_cron_completion_watcher_before_closing_storage
         .find(|j| j.id == saved.id)
         .ok_or("cron job missing after shutdown")?;
     assert_eq!(
-        reconciled.last_status, "cancelled",
+        reconciled.last_status,
+        bistre_protocol::CronJobStatus::Cancelled,
         "shutdown must drain cron completion watcher before closing storage"
     );
     reopened.shutdown()?;

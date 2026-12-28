@@ -404,7 +404,7 @@ async fn suspend_resume_reconciles_tier2_indeterminate_halt_and_wallet_shield_pr
                 "shell".to_owned(),
                 ToolRiskTier::Tier2ExternalSideEffect,
                 "idem-shell-1".to_owned(),
-                "running".to_owned(),
+                bistre_protocol::RunStepStatus::Running,
                 "{\"cmd\":\"deploy\"}".to_owned(),
                 "{}".to_owned(),
                 0,
@@ -931,8 +931,8 @@ async fn active_work_summary_unifies_runs_parked_states_and_bg_tasks() -> TestRe
         RunStatus::Running,
         RunStatus::WaitingApproval,
         RunStatus::WaitingForTasks,
-        RunStatus::BackoffWait,
         RunStatus::SleepPaused,
+        RunStatus::BackoffWait,
     ] {
         engine.storage().update_agent_run(
             run.id.clone(),

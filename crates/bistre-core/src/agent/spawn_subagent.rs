@@ -92,7 +92,7 @@ fn settle_subagent_spend(
         cost,
         usage.input_tokens,
         usage.output_tokens,
-        "settled".to_owned(),
+        bistre_protocol::WalletLedgerStatus::Settled,
     ) {
         tracing::warn!(
             key = err.key.as_key(),
@@ -248,7 +248,7 @@ async fn run_subagent_step(
             .as_micros()
             .saturating_add(step_cost.as_micros()),
     );
-    if outcome.cancelled || env.sub_cancel.is_stopped() {
+    if outcome.is_cancelled() || env.sub_cancel.is_stopped() {
         return Err(subagent_cancelled_err());
     }
     if !outcome.full_text.trim().is_empty() {

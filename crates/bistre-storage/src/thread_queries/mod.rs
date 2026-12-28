@@ -38,7 +38,11 @@ const MAX_CHECKPOINT_LIST: u32 = 500;
 const MAX_WINDOW_SIDE: u32 = 250;
 const MAX_NODE_WINDOW_LIMIT: usize = 10_000;
 
-pub(crate) const UNREAD_DONE_SUMMARY_SQL: &str = "SELECT v.thread_id, v.latest_rev, v.viewed_rev, 1 AS has_viewed FROM ( SELECT substr(kv.key, 24) AS thread_id, (SELECT MAX(n.rowid) FROM nodes n WHERE n.thread_id = substr(kv.key, 24)) AS latest_rev, COALESCE(CAST(kv.value AS INTEGER), 0) AS viewed_rev FROM kv_meta kv WHERE kv.key >= 'thread.last_viewed_rev:' AND kv.key < 'thread.last_viewed_rev;' ) v WHERE v.latest_rev > v.viewed_rev AND EXISTS ( SELECT 1 FROM agent_runs ar WHERE ar.thread_id = v.thread_id AND ar.status NOT IN ('running', 'waiting_approval', 'backoff_wait', 'sleep_paused', 'indeterminate_halt', 'cancelled') ) ORDER BY v.latest_rev DESC";
+pub(crate) const UNREAD_DONE_SUMMARY_SQL: &str = concat!(
+    "SELECT v.thread_id, v.latest_rev, v.viewed_rev, 1 AS has_viewed FROM ( SELECT substr(kv.key, 24) AS thread_id, (SELECT MAX(n.rowid) FROM nodes n WHERE n.thread_id = substr(kv.key, 24)) AS latest_rev, COALESCE(CAST(kv.value AS INTEGER), 0) AS viewed_rev FROM kv_meta kv WHERE kv.key >= 'thread.last_viewed_rev:' AND kv.key < 'thread.last_viewed_rev;' ) v WHERE v.latest_rev > v.viewed_rev AND EXISTS ( SELECT 1 FROM agent_runs ar WHERE ar.thread_id = v.thread_id AND ar.status NOT IN (",
+    bistre_protocol::unread_done_excluded_run_status_sql_list!(),
+    ") ) ORDER BY v.latest_rev DESC"
+);
 
 impl StorageHandle {
     /// Lists checkpoint metadata for `thread_id` without reading `pre_image_blob` bytes.
@@ -413,7 +417,12 @@ pub(crate) fn list_tree_outline_on(
             Ok(TreeOutlineNode {
                 id: row.get(0)?,
                 parent_id: row.get(1)?,
-                role: NodeRole::parse(&row.get::<_, String>(2)?),
+                role: crate::query_util::parse_sql_enum(
+                    2,
+                    &row.get::<_, String>(2)?,
+                    NodeRole::try_parse,
+                    "node_role",
+                )?,
                 preview: row.get(3)?,
                 created_at_ms: row.get(4)?,
             })

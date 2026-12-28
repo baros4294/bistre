@@ -245,7 +245,7 @@ internal class AndroidLifecycleCoordinator(
 
     companion object {
         internal const val STARTUP_POOL_SIZE = 2
-        internal const val STARTUP_THREAD_PRIORITY = Thread.NORM_PRIORITY + 1
+        internal const val STARTUP_THREAD_PRIORITY = Thread.NORM_PRIORITY
         internal const val IDLE_IO_THREAD_KEEP_ALIVE_SECONDS = 3L
     }
 }

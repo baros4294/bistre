@@ -60,10 +60,15 @@ async fn persisted_backoff_reconciles_wait_until() -> TestRes {
         .storage
         .create_agent_run(primary_run_params(&thread.id, Some(root.id), 8))?;
     let cancel = Arc::new(crate::providers::AtomicStopSignal::new());
-    let err = BistreError {
-        key: DiagnosticKey::ProviderRateLimited,
-        detail_code: Some("retry_after_ms=60000".to_owned()),
-    };
+    let err = BistreError::with_http_retry(
+        DiagnosticKey::ProviderRateLimited,
+        bistre_protocol::HttpRetryMeta {
+            status: 429,
+            transient: false,
+            retry_after_ms: Some(60_000),
+            reason: None,
+        },
+    );
     let st_bg = Arc::clone(&engine.storage);
     let svc_bg = services.clone();
     let tx_bg = engine.events_tx.clone();
@@ -160,7 +165,7 @@ fn seed_resumable_branch(
             TEST_LOCAL_MODEL.to_owned(),
             ToolRiskTier::Tier0ReadOnly,
             format!("prev-{seq}"),
-            "completed".to_owned(),
+            bistre_protocol::RunStepStatus::Completed,
             "{}".to_owned(),
             "{}".to_owned(),
             1,

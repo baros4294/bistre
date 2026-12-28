@@ -158,7 +158,7 @@ pub(crate) async fn run(
                 model,
                 ToolRiskTier::Tier0ReadOnly,
                 req_id,
-                "running".to_owned(),
+                bistre_protocol::RunStepStatus::Running,
                 step_input,
                 "{}".to_owned(),
                 0,
@@ -173,16 +173,22 @@ pub(crate) async fn run(
         note_video_job_end(turn, &outcome).await;
     }
     let (status, cancelled, failed, cost) = match outcome {
-        Ok(Produced::Done(cost)) => ("completed", false, None, cost),
-        Ok(Produced::Stopped(cost)) => ("cancelled", true, None, cost),
+        Ok(Produced::Done(cost)) => (bistre_protocol::RunStepStatus::Completed, false, None, cost),
+        Ok(Produced::Stopped(cost)) => {
+            (bistre_protocol::RunStepStatus::Cancelled, true, None, cost)
+        }
         Err((err, cost)) => {
             crate::events::emit_diag(turn.events_tx, err.key, err.detail_code.clone());
-            ("failed", false, Some(err.key.as_key().to_owned()), cost)
+            (
+                bistre_protocol::RunStepStatus::Failed,
+                false,
+                Some(err.key.as_key().to_owned()),
+                cost,
+            )
         }
     };
     if let Some(st) = step {
         let step_id = st.id;
-        let status = status.to_owned();
         let elapsed_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
         note_write(
             "run_step_complete",
@@ -243,13 +249,12 @@ async fn settle_reservation(
     reservation: &mut Option<crate::wallet::SpendReservation>,
     run_id: &str,
     cost: MoneyMicros,
-    status: &str,
+    status: bistre_protocol::WalletLedgerStatus,
 ) {
     let Some(r) = reservation.take() else {
         return;
     };
     let req_id = format!("{run_id}:media:0");
-    let status = status.to_owned();
     if let Err(err) =
         crate::off_worker::blocking(move || r.settle_for_request(Some(req_id), cost, 0, 0, status))
             .await
@@ -322,7 +327,13 @@ async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Fa
     match result {
         None => {
             if was_sent {
-                settle_reservation(&mut reservation, turn.run_id, sent_cost, "cancelled").await;
+                settle_reservation(
+                    &mut reservation,
+                    turn.run_id,
+                    sent_cost,
+                    bistre_protocol::WalletLedgerStatus::Cancelled,
+                )
+                .await;
             } else {
                 release_reservation(&mut reservation).await;
             }
@@ -330,7 +341,13 @@ async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Fa
         }
         Some(Err(err)) => {
             if was_sent {
-                settle_reservation(&mut reservation, turn.run_id, sent_cost, "unconfirmed").await;
+                settle_reservation(
+                    &mut reservation,
+                    turn.run_id,
+                    sent_cost,
+                    bistre_protocol::WalletLedgerStatus::Unconfirmed,
+                )
+                .await;
             } else {
                 release_reservation(&mut reservation).await;
             }
@@ -343,15 +360,21 @@ async fn produce(turn: &MediaTurn<'_>, route: MediaRoute) -> Result<Produced, Fa
             match persist_and_commit_reply(turn, media, cost, cost_known).await {
                 Ok(()) => {
                     let status = if reported.is_some() {
-                        "settled"
+                        bistre_protocol::WalletLedgerStatus::Settled
                     } else {
-                        "estimated"
+                        bistre_protocol::WalletLedgerStatus::Estimated
                     };
                     settle_reservation(&mut reservation, turn.run_id, cost, status).await;
                     Ok(Produced::Done(cost))
                 }
                 Err(err) => {
-                    settle_reservation(&mut reservation, turn.run_id, cost, "unconfirmed").await;
+                    settle_reservation(
+                        &mut reservation,
+                        turn.run_id,
+                        cost,
+                        bistre_protocol::WalletLedgerStatus::Unconfirmed,
+                    )
+                    .await;
                     Err((err, cost))
                 }
             }

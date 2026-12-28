@@ -152,7 +152,7 @@ pub(crate) fn try_fast_decode_message_payload(
     if !payload_json.starts_with("{\"content\":\"") {
         return None;
     }
-    let role = NodeRole::parse(role_str);
+    let role = NodeRole::try_parse(role_str)?;
     if role.as_str() != role_str {
         return None;
     }

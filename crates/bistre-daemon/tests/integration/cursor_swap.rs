@@ -160,7 +160,7 @@ async fn restore_wakes_due_cron_job_promptly() -> TestResult {
         enabled: true,
         next_run_ms: unix_now_ms() - 60_000,
         last_run_id: None,
-        last_status: "idle".to_owned(),
+        last_status: bistre_protocol::CronJobStatus::Idle,
     })?;
     seed_engine.storage().backup_database(&backup_path)?;
     seed_engine.shutdown().await?;
@@ -178,10 +178,9 @@ async fn restore_wakes_due_cron_job_promptly() -> TestResult {
     let mut fired = false;
     while restored_at.elapsed() < Duration::from_secs(3) {
         let jobs = app.list_cron_jobs().await?;
-        if jobs
-            .iter()
-            .any(|j| j.id == "due-after-restore" && j.last_status != "idle")
-        {
+        if jobs.iter().any(|j| {
+            j.id == "due-after-restore" && j.last_status != bistre_protocol::CronJobStatus::Idle
+        }) {
             fired = true;
             break;
         }

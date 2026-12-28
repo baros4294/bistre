@@ -221,12 +221,16 @@ impl InProcessEngine {
         .await?;
         if previous_mcp != current_mcp {
             let vault = self.vault();
-            mcp::mcp_engine::reconcile_mcp_servers_after_import(
-                &previous_mcp,
-                &current_mcp,
-                &vault,
-                self.mcp_http(),
-            )?;
+            let http = self.mcp_http().clone();
+            crate::off_worker::blocking(move || {
+                mcp::mcp_engine::reconcile_mcp_servers_after_import(
+                    &previous_mcp,
+                    &current_mcp,
+                    &vault,
+                    &http,
+                )
+            })
+            .await?;
         }
         self.revoke_approvals();
         Ok(imported)
@@ -261,29 +265,39 @@ impl InProcessEngine {
         crate::mcp_listen::stop_all();
         if !previous_mcp.is_empty() {
             let vault = self.vault();
-            mcp::mcp_engine::close_all_http_sessions(&previous_mcp, &vault, self.mcp_http());
+            let http = self.mcp_http().clone();
+            crate::off_worker::blocking(move || {
+                mcp::mcp_engine::close_all_http_sessions(&previous_mcp, &vault, &http);
+                Ok(())
+            })
+            .await?;
         }
         let res = off_worker(&self.storage, move |s| {
             s.restore_database(Path::new(&src_path))
         })
         .await?;
-        self.on_database_swapped();
+        self.on_database_swapped().await;
         Ok(res)
     }
 
-    fn on_database_swapped(&self) {
+    async fn on_database_swapped(&self) {
         self.revoke_approvals();
         self.exact_token_cache.clear();
-        if let Err(err) =
-            crate::durability::recover_interrupted_runs(&self.storage, &self.events_tx)
+        let events_tx = self.events_tx.clone();
+        if let Err(err) = off_worker(&self.storage, move |s| {
+            if let Err(err) = crate::durability::recover_interrupted_runs(s, &events_tx) {
+                crate::events::warn_err(&err, "restore recovery of interrupted agent runs failed");
+            }
+            crate::events::note_write(
+                "restore_reconcile_background_tasks",
+                s.reconcile_stale_background_tasks(crate::turn_context::utc_now_unix_ms()),
+            );
+            Ok(())
+        })
+        .await
         {
-            crate::events::warn_err(&err, "restore recovery of interrupted agent runs failed");
+            crate::events::warn_err(&err, "restore post-swap recovery task failed");
         }
-        crate::events::note_write(
-            "restore_reconcile_background_tasks",
-            self.storage
-                .reconcile_stale_background_tasks(crate::turn_context::utc_now_unix_ms()),
-        );
         #[cfg(feature = "desktop-host")]
         crate::cron::notify_cron_scheduler();
         self.tray_config_changed.notify_waiters();

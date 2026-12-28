@@ -23,7 +23,7 @@ fn record_settled(s: &StorageHandle, row: &SettledRow<'_>) -> TestResult {
         MoneyMicros::from_micros(row.micros),
         row.in_tok,
         row.out_tok,
-        "settled".to_owned(),
+        bistre_protocol::WalletLedgerStatus::Settled,
         row.purpose,
     )?;
     Ok(())

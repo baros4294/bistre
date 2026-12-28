@@ -168,7 +168,12 @@ fn map_steering_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SteeringMessage
         content: row.get(3)?,
         attachments_json: row.get(4)?,
         status: row.get(5)?,
-        lane: SteeringLane::parse(&row.get::<_, String>(6)?),
+        lane: crate::query_util::parse_sql_enum(
+            6,
+            &row.get::<_, String>(6)?,
+            SteeringLane::try_parse,
+            "steering_lane",
+        )?,
         created_at_ms: row.get(7)?,
     })
 }

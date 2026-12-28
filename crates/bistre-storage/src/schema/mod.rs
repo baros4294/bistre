@@ -120,7 +120,7 @@ INSERT INTO memory_entries_fts_cjk(memory_entries_fts_cjk, rank) VALUES('secure-
     let now = now_unix_ms();
     exec_cached(
         tx,
-        "INSERT INTO assistants (id, name, role_subtitle, system_prompt, default_mode, badge_code, is_builtin, created_at_ms) VALUES (?1, 'Default', '', '', 'chat', 'DF', 1, ?2)",
+        "INSERT INTO assistants (id, name, role_subtitle, system_prompt, default_mode, badge_code, is_builtin, created_at_ms) VALUES (?1, 'Default', '', '', 'act', 'DF', 1, ?2)",
         params![DEFAULT_ASSISTANT_ID, now],
     )?;
     tx.execute_batch(FRESH_SEED_SQL).map_err(map_sqlite_err)
@@ -135,7 +135,7 @@ pub(crate) fn ensure_default_assistant_if_empty(conn: &Connection) -> BistreResu
     }
     exec_cached(
         conn,
-        "INSERT INTO assistants (id, name, role_subtitle, system_prompt, default_mode, badge_code, is_builtin, created_at_ms) VALUES (?1, 'Default', '', '', 'chat', 'DF', 1, ?2)",
+        "INSERT INTO assistants (id, name, role_subtitle, system_prompt, default_mode, badge_code, is_builtin, created_at_ms) VALUES (?1, 'Default', '', '', 'act', 'DF', 1, ?2)",
         params![DEFAULT_ASSISTANT_ID, now_unix_ms()],
     )
     .map(|_| ())

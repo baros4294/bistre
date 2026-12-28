@@ -207,14 +207,11 @@ class LifecycleCoordinatorTest {
             )
             val priority = coordinator.submitIo(Callable { Thread.currentThread().priority })?.get(3, TimeUnit.SECONDS)
             assertEquals(
-                "bistre-android-io must run at foreground startup priority instead of Thread.MIN_PRIORITY",
-                AndroidLifecycleCoordinator.STARTUP_THREAD_PRIORITY,
+                "bistre-android-io must run at Thread.NORM_PRIORITY so post-display I/O does not starve UI threads",
+                Thread.NORM_PRIORITY,
                 priority,
             )
-            assertTrue(
-                "Startup pool priority must be at least Thread.NORM_PRIORITY",
-                (priority ?: 0) >= Thread.NORM_PRIORITY,
-            )
+            assertEquals(AndroidLifecycleCoordinator.STARTUP_THREAD_PRIORITY, priority)
         } finally {
             coordinator.destroy()
         }

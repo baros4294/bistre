@@ -743,6 +743,12 @@ async fn reserve_step_budget_enforces_thread_cap_priority_multiplier_and_code_fe
     assert_eq!(reserved, MoneyMicros::from_micros(640_000));
     drop(extra_res);
     drop(base_res);
+    for _ in 0..200 {
+        if harness.storage.sum_wallet_spend_since_micros(0)? == MoneyMicros::ZERO {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
     assert_eq!(
         harness.storage.sum_wallet_spend_since_micros(0)?,
         MoneyMicros::ZERO
@@ -759,6 +765,12 @@ async fn reserve_step_budget_enforces_thread_cap_priority_multiplier_and_code_fe
         .err()
         .ok_or("expected thread spend cap rejection")?;
     assert_eq!(err.0.key, DiagnosticKey::WalletCeilingExceeded);
+    for _ in 0..200 {
+        if harness.storage.sum_wallet_spend_since_micros(0)? == MoneyMicros::ZERO {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
     assert_eq!(
         harness.storage.sum_wallet_spend_since_micros(0)?,
         MoneyMicros::ZERO

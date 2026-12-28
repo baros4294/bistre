@@ -44,26 +44,31 @@ fn resolve_target_tokens(
     tokens_before.saturating_mul(70).saturating_div(100).max(1)
 }
 
+struct PruneBudget {
+    target_tokens: u64,
+    estimated: u64,
+}
+
 fn mask_older_tool_outputs(
     storage: &StorageHandle,
     thread_id: &str,
     eligible: &[NodeRecord],
+    node_tokens: &mut [u64],
     model_ref: Option<&str>,
-    target_tokens: u64,
-    estimated: &mut u64,
+    budget: &mut PruneBudget,
 ) -> BistreResult<u32> {
     let mut masked_tools = load_masked_tools(storage, thread_id)?;
     let mut masked_dirty = false;
     let mut masked_count = 0_u32;
 
-    for node in eligible {
-        if *estimated <= target_tokens {
+    for (idx, node) in eligible.iter().enumerate() {
+        if budget.estimated <= budget.target_tokens {
             break;
         }
         if node.role != NodeRole::Tool || masked_tools.iter().any(|id| id == &node.id) {
             continue;
         }
-        let before_tok = compaction::estimate_node_tokens_for_model(node, model_ref);
+        let before_tok = node_tokens.get(idx).copied().unwrap_or(0);
         let placeholder_tok = compaction::estimate_tokens_for_model(
             &format!("[tool output masked; node {}]", node.id),
             model_ref,
@@ -81,7 +86,12 @@ fn mask_older_tool_outputs(
         )
         .is_ok()
         {
-            *estimated = estimated.saturating_sub(before_tok.saturating_sub(placeholder_tok));
+            budget.estimated = budget
+                .estimated
+                .saturating_sub(before_tok.saturating_sub(placeholder_tok));
+            if let Some(slot) = node_tokens.get_mut(idx) {
+                *slot = placeholder_tok;
+            }
             masked_count = masked_count.saturating_add(1);
         }
     }
@@ -91,11 +101,11 @@ fn mask_older_tool_outputs(
     Ok(masked_count)
 }
 
-fn exclude_older_turns(
+pub(super) fn exclude_older_turns(
     storage: &StorageHandle,
     thread_id: &str,
     eligible: &[NodeRecord],
-    model_ref: Option<&str>,
+    node_tokens: &[u64],
     target_tokens: u64,
     estimated: &mut u64,
 ) -> u32 {
@@ -120,26 +130,57 @@ fn exclude_older_turns(
                 }
                 turn_end += 1;
             }
+        } else {
+            while eligible
+                .get(turn_end)
+                .is_some_and(|next| next.role == NodeRole::Tool)
+            {
+                turn_end += 1;
+            }
         }
-        for turn_node in eligible.get(idx..turn_end).unwrap_or_default() {
-            let tok = compaction::estimate_node_tokens_for_model(turn_node, model_ref);
-            if matches!(turn_node.role, NodeRole::User | NodeRole::Assistant) {
-                if mask_single_node(
-                    storage,
-                    thread_id,
-                    &turn_node.id,
-                    Some(turn_node.role),
-                    &mut dummy_tools,
-                    &mut dummy_dirty,
-                )
-                .is_ok()
-                {
-                    excluded_count = excluded_count.saturating_add(1);
+        let mut parent_assistant_excluded = false;
+        for turn_idx in idx..turn_end {
+            let Some(turn_node) = eligible.get(turn_idx) else {
+                break;
+            };
+            let tok = node_tokens.get(turn_idx).copied().unwrap_or(0);
+            match turn_node.role {
+                NodeRole::User => {
+                    parent_assistant_excluded = false;
+                    if mask_single_node(
+                        storage,
+                        thread_id,
+                        &turn_node.id,
+                        Some(NodeRole::User),
+                        &mut dummy_tools,
+                        &mut dummy_dirty,
+                    )
+                    .is_ok()
+                    {
+                        excluded_count = excluded_count.saturating_add(1);
+                        *estimated = estimated.saturating_sub(tok);
+                    }
+                }
+                NodeRole::Assistant => {
+                    parent_assistant_excluded = mask_single_node(
+                        storage,
+                        thread_id,
+                        &turn_node.id,
+                        Some(NodeRole::Assistant),
+                        &mut dummy_tools,
+                        &mut dummy_dirty,
+                    )
+                    .is_ok();
+                    if parent_assistant_excluded {
+                        excluded_count = excluded_count.saturating_add(1);
+                        *estimated = estimated.saturating_sub(tok);
+                    }
+                }
+                NodeRole::Tool if parent_assistant_excluded => {
+                    // Excluding an assistant node also drops its paired tool results on projection.
                     *estimated = estimated.saturating_sub(tok);
                 }
-            } else if turn_node.role == NodeRole::Tool {
-                // Excluding an assistant node also drops its paired tool results on projection.
-                *estimated = estimated.saturating_sub(tok);
+                NodeRole::Tool | NodeRole::System | NodeRole::Unknown => {}
             }
         }
         idx = turn_end;
@@ -209,23 +250,30 @@ fn apply_prune_passes(
     target: u64,
     tokens_before: u64,
 ) -> BistreResult<(u32, u32)> {
-    let mut estimated = tokens_before;
+    let mut budget = PruneBudget {
+        target_tokens: target,
+        estimated: tokens_before,
+    };
+    let mut node_tokens: Vec<u64> = eligible
+        .iter()
+        .map(|node| compaction::estimate_node_tokens_for_model(node, model_ref))
+        .collect();
     let masked = mask_older_tool_outputs(
         storage,
         thread_id,
         eligible,
+        &mut node_tokens,
         model_ref,
-        target,
-        &mut estimated,
+        &mut budget,
     )?;
-    let excluded = if estimated > target {
+    let excluded = if budget.estimated > budget.target_tokens {
         exclude_older_turns(
             storage,
             thread_id,
             eligible,
-            model_ref,
-            target,
-            &mut estimated,
+            &node_tokens,
+            budget.target_tokens,
+            &mut budget.estimated,
         )
     } else {
         0

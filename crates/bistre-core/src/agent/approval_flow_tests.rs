@@ -807,7 +807,7 @@ fn scheduled_job(policy: UnattendedPolicy, use_worktree: bool) -> CronJobRecord 
         enabled: true,
         next_run_ms: 0,
         last_run_id: None,
-        last_status: "triggered".to_owned(),
+        last_status: bistre_protocol::CronJobStatus::Triggered,
     }
 }
 

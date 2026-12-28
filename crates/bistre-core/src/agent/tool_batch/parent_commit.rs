@@ -57,9 +57,11 @@ impl ParentBatchAdapter<'_, '_> {
     ) {
         #[cfg(feature = "desktop-host")]
         if let Some(hit) = self.current_prefetched.take() {
+            let step_status = bistre_protocol::RunStepStatus::try_parse(status)
+                .unwrap_or(bistre_protocol::RunStepStatus::Failed);
             let step = settle_step_id(
                 hit.pre_dispatch.step_id,
-                status,
+                step_status,
                 &SimpleErrorStepOutput { error: message },
                 hit.duration_ms,
             );
@@ -128,7 +130,11 @@ impl ParentBatchAdapter<'_, '_> {
             hook_duration_ms,
         );
         let (intent_state, step, duration_ms) = if let Some(hit) = self.current_prefetched.take() {
-            let status = if cancelled { "cancelled" } else { "failed" };
+            let status = if cancelled {
+                bistre_protocol::RunStepStatus::Cancelled
+            } else {
+                bistre_protocol::RunStepStatus::Failed
+            };
             let step = settle_step_id(
                 hit.pre_dispatch.step_id,
                 status,
@@ -175,9 +181,15 @@ impl ParentBatchAdapter<'_, '_> {
                 matches!(call.name.as_str(), "ask_user" | "exit_plan_mode");
         }
         let (step_status, intent_state) = if out.ok {
-            ("completed", ToolIntentState::Completed)
+            (
+                bistre_protocol::RunStepStatus::Completed,
+                ToolIntentState::Completed,
+            )
         } else {
-            ("failed", ToolIntentState::Failed)
+            (
+                bistre_protocol::RunStepStatus::Failed,
+                ToolIntentState::Failed,
+            )
         };
         let step = settle_step_id(
             self.current_pre_dispatch.take().and_then(|p| p.step_id),
@@ -196,7 +208,7 @@ impl ParentBatchAdapter<'_, '_> {
             call,
             parsed_args,
             &out,
-            step_status,
+            step_status.as_str(),
             spilled,
             duration_ms,
             &mut self.outcome.last_node_id,
@@ -266,7 +278,7 @@ impl ParentBatchAdapter<'_, '_> {
         let err_text = append_approval_feedback(raw_err, approval_feedback);
         let step = settle_step_id(
             pre.and_then(|p| p.step_id),
-            "failed",
+            bistre_protocol::RunStepStatus::Failed,
             &ErrorStepOutput {
                 error: err.key.as_key(),
                 detail: err.detail_code.as_deref(),
@@ -320,14 +332,14 @@ fn serialize_step_output<T: Serialize>(payload: &T) -> String {
 
 fn settle_step_id<T: Serialize>(
     step_id: Option<String>,
-    status: &str,
+    status: bistre_protocol::RunStepStatus,
     output: &T,
     duration_ms: i64,
 ) -> ToolStepSettlement {
     step_id.map_or(ToolStepSettlement::Skip, |id| {
         ToolStepSettlement::UpdateExisting {
             step_id: id,
-            status: status.to_owned(),
+            status,
             output_json: serialize_step_output(output),
             duration_ms,
         }

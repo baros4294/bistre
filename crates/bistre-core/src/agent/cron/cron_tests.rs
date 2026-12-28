@@ -2,7 +2,8 @@
 //! (`3B D4-6`, `D4-7`).
 
 use bistre_protocol::{
-    BistreError, CronJobRecord, DiagnosticKey, RunStatus, ThreadMode, UnattendedPolicy,
+    BistreError, CronJobRecord, CronJobStatus, DiagnosticKey, RunStatus, ThreadMode,
+    UnattendedPolicy,
 };
 use bistre_storage::{AgentRunUpdate, CreateAgentRunParams, StorageHandle};
 use tempfile::tempdir;
@@ -31,7 +32,7 @@ fn sample_job(name: &str, schedule_expr: &str, prompt: &str, next_run_ms: i64) -
         enabled: true,
         next_run_ms,
         last_run_id: None,
-        last_status: "idle".to_owned(),
+        last_status: CronJobStatus::Idle,
     }
 }
 
@@ -144,7 +145,7 @@ fn non_overlap_claim_blocks_duplicate_launch_and_misfires_coalesce() -> TestResu
     );
     assert_eq!(first.next_due_ms, Some(t0 + 60_000));
     let claimed = first.due_jobs.first().ok_or("claimed job")?;
-    assert_eq!(claimed.last_status, "started");
+    assert_eq!(claimed.last_status, CronJobStatus::Started);
     assert_eq!(claimed.next_run_ms, t0 + 60_000);
 
     // 1 minute later while still running (in-memory claim + durable active run): MUST NOT overlap!
@@ -161,7 +162,7 @@ fn non_overlap_claim_blocks_duplicate_launch_and_misfires_coalesce() -> TestResu
     storage.update_cron_job_run_state(
         saved.id.clone(),
         Some(thread.id.clone()),
-        "started".to_owned(),
+        CronJobStatus::Started,
     )?;
 
     let t1 = t0 + 60_000;
@@ -170,7 +171,7 @@ fn non_overlap_claim_blocks_duplicate_launch_and_misfires_coalesce() -> TestResu
     assert_eq!(during_run.next_due_ms, Some(t1 + 60_000));
     let mid = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
     assert_eq!(mid.next_run_ms, t1 + 60_000);
-    assert_eq!(mid.last_status, "started");
+    assert_eq!(mid.last_status, CronJobStatus::Started);
 
     // Once the run transitions to Failed, polling reconciles job out of "started" -> "failed:*".
     storage.update_agent_run(
@@ -187,7 +188,10 @@ fn non_overlap_claim_blocks_duplicate_launch_and_misfires_coalesce() -> TestResu
     assert_eq!(after_fail.due_jobs.len(), 0);
     assert_eq!(after_fail.next_due_ms, Some(t1 + 60_000));
     let settled = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
-    assert_eq!(settled.last_status, "failed:diag.provider.request_failed");
+    assert_eq!(
+        settled.last_status,
+        CronJobStatus::Failed(Some("diag.provider.request_failed".to_owned()))
+    );
     Ok(())
 }
 
@@ -201,7 +205,7 @@ fn a_bad_schedule_turns_its_job_off() -> TestResult {
     assert_eq!(outcome.due_jobs.len(), 0);
     assert_eq!(outcome.next_due_ms, None);
     let job = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
-    assert!(!job.enabled && job.last_status == "invalid_schedule");
+    assert!(!job.enabled && job.last_status == CronJobStatus::InvalidSchedule);
     Ok(())
 }
 
@@ -299,8 +303,8 @@ async fn cron_worktree_creation_fails_closed_and_transitions_async_failure_out_o
     );
     let after_fail = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
     assert!(
-        after_fail.last_status.starts_with("failed:"),
-        "failed start must not remain started: {}",
+        matches!(after_fail.last_status, CronJobStatus::Failed(Some(_))),
+        "failed start must not remain started: {:?}",
         after_fail.last_status
     );
 
@@ -344,10 +348,10 @@ async fn cron_worktree_creation_fails_closed_and_transitions_async_failure_out_o
             .into_iter()
             .find(|j| j.id == saved_async.id)
             .ok_or("async job")?;
-        if row.last_status != "started" {
+        if row.last_status != CronJobStatus::Started {
             assert!(
-                row.last_status.starts_with("failed:"),
-                "expected failed terminal status, got {}",
+                matches!(row.last_status, CronJobStatus::Failed(Some(_))),
+                "expected failed terminal status, got {:?}",
                 row.last_status
             );
             drop(server.finish().await);
@@ -455,7 +459,7 @@ fn recurring_second_fire_clears_last_run_id_and_preserves_claim_during_reconcili
     storage.update_cron_job_run_state(
         saved.id.clone(),
         Some(thread1.id),
-        "completed".to_owned(),
+        CronJobStatus::Completed,
     )?;
     release_cron_claim(&storage, &saved.id);
 
@@ -464,7 +468,7 @@ fn recurring_second_fire_clears_last_run_id_and_preserves_claim_during_reconcili
     let second = poll_due_cron_jobs_with_next_due(&storage, t1)?;
     assert_eq!(second.due_jobs.len(), 1);
     let claimed = second.due_jobs.first().ok_or("second claimed job")?;
-    assert_eq!(claimed.last_status, "started");
+    assert_eq!(claimed.last_status, CronJobStatus::Started);
     assert_eq!(claimed.last_run_id, None);
 
     // Polling again before `start_scheduled_run_inner` persists the new thread ID must keep
@@ -473,7 +477,7 @@ fn recurring_second_fire_clears_last_run_id_and_preserves_claim_during_reconcili
     let overlap_poll = poll_due_cron_jobs_with_next_due(&storage, t2)?;
     assert_eq!(overlap_poll.due_jobs.len(), 0);
     let mid = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
-    assert_eq!(mid.last_status, "started");
+    assert_eq!(mid.last_status, CronJobStatus::Started);
     assert_eq!(mid.last_run_id, None);
 
     // Simulating a daemon restart (in-memory claim lost) before thread ID persistence transitions
@@ -482,7 +486,10 @@ fn recurring_second_fire_clears_last_run_id_and_preserves_claim_during_reconcili
     let after_restart = poll_due_cron_jobs_with_next_due(&storage, t2)?;
     assert_eq!(after_restart.due_jobs.len(), 0);
     let settled = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
-    assert_eq!(settled.last_status, "failed:interrupted");
+    assert_eq!(
+        settled.last_status,
+        CronJobStatus::Failed(Some("interrupted".to_owned()))
+    );
     assert_eq!(settled.last_run_id, None);
     Ok(())
 }
@@ -528,7 +535,11 @@ fn terminal_settlement_releases_claim_atomically_and_prunes_stale_claims() -> Te
 
     // 2. Even if SQLite transitions to a terminal status outside `CRON_CLAIMS`, polling must prune
     // the stale in-memory claim rather than skipping the due run and advancing `next_run_ms`.
-    storage.update_cron_job_run_state(saved.id.clone(), Some(thread.id), "completed".to_owned())?;
+    storage.update_cron_job_run_state(
+        saved.id.clone(),
+        Some(thread.id),
+        CronJobStatus::Completed,
+    )?;
     let t2 = t1 + 60_000;
     let third = poll_due_cron_jobs_with_next_due(&storage, t2)?;
     assert_eq!(third.due_jobs.len(), 1);
@@ -544,7 +555,7 @@ fn terminal_settlement_releases_claim_atomically_and_prunes_stale_claims() -> Te
 
     let mut reenabled = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
     reenabled.enabled = true;
-    reenabled.last_status = "completed".to_owned();
+    reenabled.last_status = CronJobStatus::Completed;
     storage.upsert_cron_job(reenabled)?;
     let fourth = poll_due_cron_jobs_with_next_due(&storage, t2 + 60_000)?;
     assert_eq!(fourth.due_jobs.len(), 1);
@@ -640,11 +651,14 @@ fn classify_run_for_cron_maps_all_run_statuses_exhaustively() {
     assert_eq!(active.len() + 8, 14);
     for (status, error_key, expected) in settled {
         let outcome = classify_run_for_cron(&sample_run_record(status, error_key));
-        assert_eq!(outcome, CronRunOutcome::Settled(expected.to_owned()));
+        assert_eq!(
+            CronJobStatus::try_parse(expected).map(CronRunOutcome::Settled),
+            Some(outcome.clone())
+        );
         if let CronRunOutcome::Settled(label) = outcome {
             assert!(
-                !is_inflight_status(&label),
-                "settled status {label} for {status:?} must not be inflight"
+                !label.is_inflight(),
+                "settled status {label:?} for {status:?} must not be inflight"
             );
         }
     }
@@ -697,8 +711,8 @@ fn settle_if_terminal_unwedges_non_active_statuses_and_allows_next_tick() -> Tes
         assert!(CRON_CLAIMS.settle_if_terminal(&storage, &saved.id, &thread.id));
         assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
         let settled = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
-        assert_eq!(settled.last_status, expected);
-        assert!(!is_inflight_status(&settled.last_status));
+        assert_eq!(settled.last_status.to_storage_string(), expected);
+        assert!(!settled.last_status.is_inflight());
 
         let next = poll_due_cron_jobs_with_next_due(&storage, t0 + 60_000)?;
         assert_eq!(next.due_jobs.len(), 1);
@@ -744,8 +758,8 @@ fn poll_reconciliation_unwedges_non_active_statuses_and_allows_next_tick() -> Te
         assert_eq!(reconciled.due_jobs.len(), 0);
         assert!(!CRON_CLAIMS.has_claim(&storage, &saved.id));
         let settled = storage.list_cron_jobs()?.into_iter().next().ok_or("job")?;
-        assert_eq!(settled.last_status, expected);
-        assert!(!is_inflight_status(&settled.last_status));
+        assert_eq!(settled.last_status.to_storage_string(), expected);
+        assert!(!settled.last_status.is_inflight());
 
         let next = poll_due_cron_jobs_with_next_due(&storage, t0 + 60_000)?;
         assert_eq!(next.due_jobs.len(), 1);

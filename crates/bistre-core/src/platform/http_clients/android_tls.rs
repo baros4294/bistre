@@ -8,10 +8,11 @@ use bistre_protocol::BistreResult;
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
-use super::jni_raw::{GlobalRef, jval_int, jval_obj};
-use super::transport_android::{
-    AndroidJniBridge, READ_CHUNK_SIZE, android_bridge, clear_pending_exception, close_java_handle,
+use super::android_jni_bridge::{
+    AndroidJniBridge, android_bridge, clear_pending_exception, close_java_handle,
 };
+use super::jni_raw::{GlobalRef, jval_int, jval_obj};
+use super::transport_android::READ_CHUNK_SIZE;
 use crate::media::live_voice_ws::LiveByteStream;
 
 /// Establishes a TLS-verified connection to `host:port` via Android `SSLSocketFactory`.

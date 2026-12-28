@@ -196,7 +196,7 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
       controller: _mobileSidebarCtrl,
       gestureEnabled: !ctrl.settingsOpen,
       reduceMotionOverride: ctrl.reduceMotionOverride,
-      sidebar: ListenableBuilder(
+      sidebarBuilder: (context) => ListenableBuilder(
         listenable: ctrl.stores.sidebar,
         builder: (context, _) => FolioSidebar(
           controller: ctrl,

@@ -299,7 +299,7 @@ async fn read_aloud_is_blocked_when_the_daily_cap_is_reached() -> TestResult {
         MoneyMicros::from_micros(1_000),
         0,
         0,
-        "settled".to_owned(),
+        bistre_protocol::WalletLedgerStatus::Settled,
         SpendPurpose::Chat,
     )?;
     let provider_id = chat.provider_id.clone();

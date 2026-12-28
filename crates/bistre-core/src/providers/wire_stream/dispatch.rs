@@ -121,7 +121,7 @@ impl StreamState {
         match fast.kind {
             bistre_protocol::FastDeltaKind::Text => {
                 if dialect == ProviderDialect::GoogleGemini {
-                    self.gemini_streamed_text.push_str(&fast.text);
+                    self.dialect.gemini_mut().streamed_text.push_str(&fast.text);
                 }
                 self.emit_visible_delta(&fast.text, on_delta);
             }
@@ -132,7 +132,8 @@ impl StreamState {
                     return true;
                 }
                 if let Some(idx) = fast.anthropic_block_index {
-                    match self.anthropic_blocks.get_mut(&idx) {
+                    let blocks = &mut self.dialect.anthropic_mut().blocks;
+                    match blocks.get_mut(&idx) {
                         Some(AnthropicBlockAcc::Thinking { text, .. }) => {
                             text.push_str(&fast.text);
                         }
@@ -144,7 +145,7 @@ impl StreamState {
                             | AnthropicBlockAcc::Ignored,
                         ) => {}
                         None => {
-                            self.anthropic_blocks.insert(
+                            blocks.insert(
                                 idx,
                                 AnthropicBlockAcc::Thinking {
                                     text: String::from(&*fast.text),
@@ -155,8 +156,9 @@ impl StreamState {
                     }
                 }
                 if dialect == ProviderDialect::GoogleGemini {
-                    self.gemini_thought_buf.push_str(&fast.text);
-                    self.gemini_streamed_thinking.push_str(&fast.text);
+                    let gemini = self.dialect.gemini_mut();
+                    gemini.thought_buf.push_str(&fast.text);
+                    gemini.streamed_thinking.push_str(&fast.text);
                 }
                 self.emit_thinking_delta(&fast.text, on_thinking);
             }
@@ -245,7 +247,7 @@ impl StreamState {
         if let Some(thought) = decoded.thinking.filter(|t| !t.is_empty()).and_then(|t| {
             if dialect == ProviderDialect::GoogleGemini {
                 dedup_gemini_delta(
-                    &mut self.gemini_streamed_thinking,
+                    &mut self.dialect.gemini_mut().streamed_thinking,
                     t,
                     decoded.is_gemini_summary,
                 )
@@ -258,7 +260,11 @@ impl StreamState {
         let spoken = self.media.absorb(dialect, payload);
         let text_delta = decoded.text.and_then(|d| {
             if dialect == ProviderDialect::GoogleGemini {
-                dedup_gemini_delta(&mut self.gemini_streamed_text, d, decoded.is_gemini_summary)
+                dedup_gemini_delta(
+                    &mut self.dialect.gemini_mut().streamed_text,
+                    d,
+                    decoded.is_gemini_summary,
+                )
             } else {
                 Some(d)
             }

@@ -2,10 +2,8 @@
 //! `workspace_checkpoints`, `attachments`, `memory_entries`, `cron_jobs`, and `engine_events_log`).
 
 use bistre_protocol::{
-    AgentRunRecord, BistreError, BistreResult, CronJobRecord, CursorEventRecord, DiagnosticKey,
-    EngineEvent, EventStreamCursor, MemoryEntryRecord, MemoryScopeKind, MoneyMicros, RunStatus,
-    RunStepKind, RunStepRecord, ThreadMode, ToolRiskTier, UnattendedPolicy,
-    WorkspaceCheckpointRecord,
+    AgentRunRecord, BistreError, BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent,
+    EventStreamCursor, MoneyMicros, RunStatus, RunStepKind, RunStepRecord, ToolRiskTier,
 };
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -30,14 +28,22 @@ pub(crate) use agent_run_select_sql;
 
 macro_rules! active_run_status_sql {
     () => {
-        "status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused', 'indeterminate_halt')"
+        concat!(
+            "status IN (",
+            bistre_protocol::active_run_status_sql_list!(),
+            ")"
+        )
     };
 }
 pub(crate) use active_run_status_sql;
 
 macro_rules! daemon_keep_alive_run_status_sql {
     () => {
-        "status IN ('running', 'waiting_approval', 'waiting_for_tasks', 'backoff_wait', 'sleep_paused')"
+        concat!(
+            "status IN (",
+            bistre_protocol::daemon_keep_alive_run_status_sql_list!(),
+            ")"
+        )
     };
 }
 pub(crate) use daemon_keep_alive_run_status_sql;
@@ -138,22 +144,26 @@ impl StorageHandle {
         self.write_tx(move |tx| {
             let existing = load_agent_run(tx, &run_id)?
                 .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            apply_validated_agent_run_update(tx, existing, patch, now)
+        })
+    }
 
-            let clear_chunks = patch.partial_text_buffer.as_deref() == Some("")
-                || matches!(
-                    patch.status,
-                    Some(RunStatus::Completed | RunStatus::Failed | RunStatus::Cancelled)
-                );
-            let touch_buffers =
-                patch.partial_text_buffer.is_some() || patch.partial_thinking_buffer.is_some();
-            let updated = crate::harness_recovery::apply_agent_run_patch(existing, patch, now);
-            crate::harness_recovery::write_agent_run_update(
-                tx,
-                &updated,
-                touch_buffers,
-                clear_chunks,
-            )?;
-            Ok(updated)
+    /// Validates and persists `patch` in one `write_tx` unless `run_id` is missing or already in a
+    /// terminal [`RunStatus`], returning `Ok(None)` without modifying SQLite in that case.
+    pub fn update_non_terminal_agent_run(
+        &self,
+        run_id: String,
+        patch: AgentRunUpdate,
+    ) -> BistreResult<Option<AgentRunRecord>> {
+        let now = now_unix_ms();
+        self.write_tx(move |tx| {
+            let Some(existing) = load_agent_run(tx, &run_id)? else {
+                return Ok(None);
+            };
+            if existing.status.is_terminal() {
+                return Ok(None);
+            }
+            apply_validated_agent_run_update(tx, existing, patch, now).map(Some)
         })
     }
 
@@ -229,7 +239,7 @@ impl StorageHandle {
         tool_name: String,
         risk_tier: ToolRiskTier,
         idempotency_key: String,
-        status: String,
+        status: bistre_protocol::RunStepStatus,
         input_json: String,
         output_json: String,
         duration_ms: i64,
@@ -261,14 +271,12 @@ impl StorageHandle {
     pub fn complete_run_step(
         &self,
         id: String,
-        status: String,
+        status: bistre_protocol::RunStepStatus,
         out: String,
         dur: i64,
     ) -> BistreResult<()> {
         let now = now_unix_ms();
-        self.write(move |c| {
-            crate::tool_commit::complete_run_step_on(c, &id, &status, out, dur, now)
-        })
+        self.write(move |c| crate::tool_commit::complete_run_step_on(c, &id, status, out, dur, now))
     }
 
     /// Lists all steps for an `agent_runs` execution in order.
@@ -383,6 +391,37 @@ impl StorageHandle {
     }
 }
 
+fn apply_validated_agent_run_update(
+    tx: &rusqlite::Transaction<'_>,
+    existing: AgentRunRecord,
+    patch: AgentRunUpdate,
+    now: i64,
+) -> BistreResult<AgentRunRecord> {
+    if let Some(target) = patch.status {
+        bistre_protocol::run_machine::transitions::validate_run_status_transition(
+            &existing.id,
+            existing.status,
+            target,
+        )
+        .map_err(|err| {
+            tracing::warn!(
+                run_id = %err.run_id,
+                from = err.from.as_str(),
+                to = err.to.as_str(),
+                "rejected illegal agent run status transition"
+            );
+            BistreError::from(err)
+        })?;
+    }
+    let clear_chunks = patch.partial_text_buffer.as_deref() == Some("")
+        || patch.status.is_some_and(RunStatus::is_terminal);
+    let touch_buffers =
+        patch.partial_text_buffer.is_some() || patch.partial_thinking_buffer.is_some();
+    let updated = crate::harness_recovery::apply_agent_run_patch(existing, patch, now);
+    crate::harness_recovery::write_agent_run_update(tx, &updated, touch_buffers, clear_chunks)?;
+    Ok(updated)
+}
+
 fn load_agent_run(conn: &Connection, id: &str) -> BistreResult<Option<AgentRunRecord>> {
     crate::query_opt(conn, AGENT_RUN_BY_ID_SQL, [id], map_agent_run_row)
 }
@@ -392,11 +431,21 @@ fn map_run_step_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunStepRecord> 
         id: row.get(0)?,
         run_id: row.get(1)?,
         step_index: u32::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
-        kind: RunStepKind::parse(&row.get::<_, String>(3)?),
+        kind: crate::query_util::parse_sql_enum(
+            3,
+            &row.get::<_, String>(3)?,
+            RunStepKind::try_parse,
+            "run_step_kind",
+        )?,
         tool_name: row.get(4)?,
         risk_tier: ToolRiskTier::from_u8(u8::try_from(row.get::<_, i64>(5)?).unwrap_or(3)),
         idempotency_key: row.get(6)?,
-        status: row.get(7)?,
+        status: crate::query_util::parse_sql_enum(
+            7,
+            &row.get::<_, String>(7)?,
+            bistre_protocol::RunStepStatus::try_parse,
+            "run_step_status",
+        )?,
         input_json: row.get(8)?,
         output_json: row.get(9)?,
         duration_ms: row.get(10)?,
@@ -405,56 +454,13 @@ fn map_run_step_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunStepRecord> 
     })
 }
 
-fn map_checkpoint_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceCheckpointRecord> {
-    Ok(WorkspaceCheckpointRecord {
-        id: row.get(0)?,
-        thread_id: row.get(1)?,
-        run_id: row.get(2)?,
-        node_id: row.get(3)?,
-        file_path: row.get(4)?,
-        before_blake3: row.get(5)?,
-        after_blake3: row.get(6)?,
-        pre_image_blob: row.get(7)?,
-        created_at_ms: row.get(8)?,
-    })
-}
-
-pub(crate) fn map_memory_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryEntryRecord> {
-    Ok(MemoryEntryRecord {
-        id: row.get(0)?,
-        scope: MemoryScopeKind::parse(&row.get::<_, String>(1)?),
-        scope_id: row.get(2)?,
-        key: row.get(3)?,
-        content: row.get(4)?,
-        source_thread_id: row.get(5)?,
-        pinned: row.get::<_, i64>(6)? != 0,
-        updated_at_ms: row.get(7)?,
-    })
-}
-
-fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJobRecord> {
-    Ok(CronJobRecord {
-        id: row.get(0)?,
-        name: row.get(1)?,
-        workspace_id: row.get(2)?,
-        assistant_id: row.get(3)?,
-        schedule_expr: row.get(4)?,
-        prompt: row.get(5)?,
-        mode: ThreadMode::parse(&row.get::<_, String>(6)?),
-        unattended_policy: UnattendedPolicy::parse(&row.get::<_, String>(7)?),
-        use_worktree: row.get::<_, i64>(8)? != 0,
-        enabled: row.get::<_, i64>(9)? != 0,
-        next_run_ms: row.get(10)?,
-        last_run_id: row.get(11)?,
-        last_status: row.get(12)?,
-    })
-}
-
 #[path = "harness_records.rs"]
 mod records;
 
 pub use records::{AttachmentRef, DurableWorkCounts};
-pub(crate) use records::{MemorySourceThreadConflict, upsert_cron_job_on, upsert_memory_entry_on};
+pub(crate) use records::{
+    MemorySourceThreadConflict, map_memory_row, upsert_cron_job_on, upsert_memory_entry_on,
+};
 
 #[cfg(test)]
 #[path = "tests/harness_tests.rs"]

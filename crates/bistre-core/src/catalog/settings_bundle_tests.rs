@@ -413,7 +413,7 @@ fn v2_import_guards_schedule_memory_fields() -> Result<(), Box<dyn std::error::E
         enabled: true,
         next_run_ms: 0,
         last_run_id: None,
-        last_status: String::new(),
+        last_status: bistre_protocol::CronJobStatus::Idle,
     })?;
     let _mem = storage.upsert_memory_entry(
         Some("mem_guard".to_owned()),

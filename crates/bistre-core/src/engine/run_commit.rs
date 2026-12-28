@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bistre_protocol::{
     BistreError, BistreResult, EngineEvent, ProviderDialect, ProviderProfile, SpendPurpose,
-    StoredAttachment, UsageMetrics,
+    StoredAttachment, UsageMetrics, WalletLedgerStatus,
 };
 use bistre_storage::{
     AtomicAssistantCommit, AtomicTurnFinalization, AtomicWalletSettlement, StorageHandle,
@@ -28,7 +28,7 @@ pub(crate) struct PendingWalletSettlement {
     pub(crate) reservation: Option<SpendReservation>,
     pub(crate) request_id: String,
     pub(crate) usage: UsageMetrics,
-    pub(crate) settle_status: &'static str,
+    pub(crate) settle_status: WalletLedgerStatus,
 }
 
 impl PendingWalletSettlement {
@@ -49,7 +49,7 @@ impl PendingWalletSettlement {
                 cost: self.usage.estimated_cost_micros,
                 input_tokens: self.usage.input_tokens,
                 output_tokens: self.usage.output_tokens,
-                status: self.settle_status.to_owned(),
+                status: self.settle_status,
             },
             None => AtomicWalletSettlement::RecordEntry {
                 thread_id: Some(thread_id.to_owned()),
@@ -58,7 +58,7 @@ impl PendingWalletSettlement {
                 cost: self.usage.estimated_cost_micros,
                 input_tokens: self.usage.input_tokens,
                 output_tokens: self.usage.output_tokens,
-                status: self.settle_status.to_owned(),
+                status: self.settle_status,
                 purpose: SpendPurpose::Chat,
             },
         }
@@ -79,7 +79,7 @@ impl PendingWalletSettlement {
                 u.estimated_cost_micros,
                 u.input_tokens,
                 u.output_tokens,
-                self.settle_status.to_owned(),
+                self.settle_status,
             ),
             None => storage.record_wallet_entry_with_usage(
                 Some(thread_id.to_owned()),
@@ -88,7 +88,7 @@ impl PendingWalletSettlement {
                 u.estimated_cost_micros,
                 u.input_tokens,
                 u.output_tokens,
-                self.settle_status.to_owned(),
+                self.settle_status,
                 SpendPurpose::Chat,
             ),
         };
@@ -255,7 +255,7 @@ fn encode_assistant_meta_json(
         && res.tool_calls.is_empty()
         && !had_media
         && !res.thinking_text.trim().is_empty();
-    let interrupted = res.interrupted || thinking_only_stop;
+    let interrupted = res.is_interrupted() || thinking_only_stop;
     let usage =
         StreamUsageMeta::from_outcome(ctx.provider.dialect, res, ctx.elapsed_ms, ctx.cost_known);
     let (continuation_segments, reasoning_blocks) = if res.continuation_segments.len() >= 2 {
@@ -277,7 +277,7 @@ fn encode_assistant_meta_json(
         icon_slug: &ctx.provider.icon_slug,
         model_id: ctx.model,
         request_id: ctx.request_id,
-        cancelled: res.cancelled,
+        cancelled: res.is_cancelled(),
         interrupted,
         truncated,
         run_id: ctx.run_id,
@@ -344,7 +344,7 @@ pub(crate) fn commit_assistant_reply(
     mut wallet: Option<PendingWalletSettlement>,
     failed_key: &mut Option<String>,
 ) -> Option<String> {
-    if res.cancelled || args.strip_unexecuted_tools {
+    if res.is_cancelled() || args.strip_unexecuted_tools {
         res.tool_calls.clear();
     }
     res.continuation_segments.clear();

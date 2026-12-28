@@ -1,7 +1,10 @@
 //! Unit tests for `harness.rs`.
 
 use super::*;
-use bistre_protocol::{AppSettings, BackgroundTaskStatus, GoalStatus, NodeRole, TrustPreset};
+use bistre_protocol::{
+    AppSettings, BackgroundTaskStatus, GoalStatus, MemoryEntryRecord, MemoryScopeKind, NodeRole,
+    ThreadMode, TrustPreset, UnattendedPolicy,
+};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -40,7 +43,7 @@ fn spilled_step_output_roundtrips_v8_schema() -> TestResult {
         "shell".to_owned(),
         ToolRiskTier::Tier2ExternalSideEffect,
         "k0".to_owned(),
-        "running".to_owned(),
+        bistre_protocol::RunStepStatus::Running,
         "{}".to_owned(),
         "{}".to_owned(),
         0,
@@ -52,7 +55,12 @@ fn spilled_step_output_roundtrips_v8_schema() -> TestResult {
     );
     assert!(
         storage
-            .complete_run_step(step.id.clone(), "completed".to_owned(), big.clone(), 5)
+            .complete_run_step(
+                step.id.clone(),
+                bistre_protocol::RunStepStatus::Completed,
+                big.clone(),
+                5
+            )
             .is_ok()
     );
     let listed = storage.list_run_steps(&run.id);
@@ -704,5 +712,169 @@ fn concurrent_agent_run_reads_never_see_torn_streamed_chunks() -> TestResult {
         0,
         "get_agent_run and list_agent_runs must never observe empty or duplicated streamed text"
     );
+    Ok(())
+}
+
+#[test]
+fn update_agent_run_rejects_illegal_terminal_transitions_under_contention() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("atomic_transitions.sqlite"))?;
+    let thread = storage.create_thread(None, "AtomicRace", ThreadMode::Act, None, None)?;
+
+    let mut illegal_commits = 0usize;
+    for _ in 0..24 {
+        let run = storage.create_agent_run(CreateAgentRunParams {
+            thread_id: thread.id.clone(),
+            parent_run_id: None,
+            root_node_id: None,
+            mode: ThreadMode::Act,
+            max_steps: 4,
+            unattended_policy: UnattendedPolicy::PauseAndNotify,
+            worktree_path: None,
+        })?;
+        let barrier = Arc::new(std::sync::Barrier::new(3));
+        let (s1, s2, s3) = (
+            Arc::clone(&storage),
+            Arc::clone(&storage),
+            Arc::clone(&storage),
+        );
+        let (r1, r2, r3) = (run.id.clone(), run.id.clone(), run.id.clone());
+        let (b1, b2, b3) = (
+            Arc::clone(&barrier),
+            Arc::clone(&barrier),
+            Arc::clone(&barrier),
+        );
+
+        let t1 = std::thread::spawn(move || {
+            b1.wait();
+            s1.update_agent_run(
+                r1,
+                AgentRunUpdate {
+                    status: Some(RunStatus::Completed),
+                    ..AgentRunUpdate::default()
+                },
+            )
+        });
+        let t2 = std::thread::spawn(move || {
+            b2.wait();
+            s2.update_agent_run(
+                r2,
+                AgentRunUpdate {
+                    status: Some(RunStatus::WaitingApproval),
+                    ..AgentRunUpdate::default()
+                },
+            )
+        });
+        let t3 = std::thread::spawn(move || {
+            b3.wait();
+            s3.update_non_terminal_agent_run(
+                r3,
+                AgentRunUpdate {
+                    status: Some(RunStatus::Failed),
+                    ..AgentRunUpdate::default()
+                },
+            )
+        });
+
+        let (res1, res2, res3) = (
+            t1.join().map_err(|_| "t1 panicked")?,
+            t2.join().map_err(|_| "t2 panicked")?,
+            t3.join().map_err(|_| "t3 panicked")?,
+        );
+        let final_run = storage
+            .get_agent_run(&run.id)?
+            .ok_or("missing contended run")?;
+        if !matches!(final_run.status, RunStatus::Completed | RunStatus::Failed) {
+            illegal_commits += 1;
+        }
+        // Once terminal, any subsequent transition must fail closed and leave the row intact.
+        let after = storage.update_agent_run(
+            run.id.clone(),
+            AgentRunUpdate {
+                status: Some(RunStatus::Running),
+                ..AgentRunUpdate::default()
+            },
+        );
+        assert!(after.is_err());
+        assert!(
+            storage
+                .update_non_terminal_agent_run(
+                    run.id.clone(),
+                    AgentRunUpdate {
+                        status: Some(RunStatus::Cancelled),
+                        ..AgentRunUpdate::default()
+                    },
+                )?
+                .is_none()
+        );
+        let unchanged = storage.get_agent_run(&run.id)?.ok_or("missing final run")?;
+        assert_eq!(unchanged.status, final_run.status);
+        // If Completed won first, WaitingApproval could not have succeeded after it.
+        if res1.is_ok() && res2.is_ok() {
+            assert_eq!(final_run.status, RunStatus::Completed);
+        }
+        if matches!(res3, Ok(Some(_))) {
+            assert_eq!(final_run.status, RunStatus::Failed);
+        }
+    }
+    assert_eq!(illegal_commits, 0);
+    Ok(())
+}
+
+#[test]
+fn list_unread_done_summary_excludes_waiting_for_tasks() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("unread_waiting_tasks.sqlite"))?;
+    let waiting_thread = storage.create_thread(None, "Waiting", ThreadMode::Act, None, None)?;
+    let done_thread = storage.create_thread(None, "Done", ThreadMode::Act, None, None)?;
+
+    for tid in [&waiting_thread.id, &done_thread.id] {
+        storage.append_node(
+            tid.clone(),
+            None,
+            NodeRole::Assistant,
+            "reply".to_owned(),
+            None,
+        )?;
+        storage.set_kv_meta(format!("thread.last_viewed_rev:{tid}"), "0".to_owned())?;
+    }
+
+    let waiting_run = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: waiting_thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    storage.update_agent_run(
+        waiting_run.id,
+        AgentRunUpdate {
+            status: Some(RunStatus::WaitingForTasks),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+
+    let done_run = storage.create_agent_run(CreateAgentRunParams {
+        thread_id: done_thread.id.clone(),
+        parent_run_id: None,
+        root_node_id: None,
+        mode: ThreadMode::Act,
+        max_steps: 4,
+        unattended_policy: UnattendedPolicy::PauseAndNotify,
+        worktree_path: None,
+    })?;
+    storage.update_agent_run(
+        done_run.id,
+        AgentRunUpdate {
+            status: Some(RunStatus::Completed),
+            ..AgentRunUpdate::default()
+        },
+    )?;
+
+    let unread = storage.list_unread_done_summary()?;
+    let thread_ids: Vec<&str> = unread.iter().map(|e| e.thread_id.as_str()).collect();
+    assert_eq!(thread_ids, vec![done_thread.id.as_str()]);
     Ok(())
 }

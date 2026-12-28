@@ -69,6 +69,11 @@ pub use branch_compare_bin::{
     decode_branch_compare_frame, decode_branch_compare_request, encode_branch_compare_frame,
     encode_branch_compare_request,
 };
+pub mod status_enums;
+pub use status_enums::{
+    CronJobStatus, RunStepStatus, SubagentMailboxDeliveryMode, SubagentMailboxSender,
+    WalletLedgerStatus,
+};
 pub mod streaming_ring;
 pub use streaming_ring::{
     DEFAULT_STREAM_RING_BYTES, DEFAULT_STREAM_RING_SLOTS, MAX_COALESCED_CHUNK_BYTES,
@@ -533,11 +538,44 @@ impl DiagnosticKey {
     }
 }
 
+/// Typed HTTP retry metadata carried on provider HTTP failure errors.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HttpRetryMeta {
+    pub status: u16,
+    pub transient: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl HttpRetryMeta {
+    /// Formats a bounded diagnostic detail string for UI display and logs.
+    #[must_use]
+    pub fn format_detail(&self) -> String {
+        let mut detail = format!("http_{}", self.status);
+        if self.transient && self.status == 400 {
+            detail.push_str(";transient");
+        }
+        if let Some(ms) = self.retry_after_ms {
+            detail.push_str(";retry_after_ms=");
+            detail.push_str(&ms.to_string());
+        }
+        if let Some(reason) = self.reason.as_deref().filter(|r| !r.is_empty()) {
+            detail.push_str(";reason=");
+            detail.push_str(reason);
+        }
+        detail
+    }
+}
+
 /// Structured domain error pairing a typed `DiagnosticKey` with an optional non-localized technical code.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BistreError {
     pub key: DiagnosticKey,
     pub detail_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_meta: Option<HttpRetryMeta>,
 }
 
 impl BistreError {
@@ -545,6 +583,7 @@ impl BistreError {
         Self {
             key,
             detail_code: None,
+            retry_meta: None,
         }
     }
 
@@ -552,6 +591,16 @@ impl BistreError {
         Self {
             key,
             detail_code: Some(detail_code.into()),
+            retry_meta: None,
+        }
+    }
+
+    pub fn with_http_retry(key: DiagnosticKey, meta: HttpRetryMeta) -> Self {
+        let detail_code = Some(meta.format_detail());
+        Self {
+            key,
+            detail_code,
+            retry_meta: Some(meta),
         }
     }
 }
@@ -594,11 +643,23 @@ impl ThreadMode {
         }
     }
 
-    pub fn parse(raw: &str) -> Self {
-        match raw {
-            "plan" => Self::Plan,
-            _ => Self::Act,
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "act" | "chat" | "code" | "build" => Some(Self::Act),
+            "plan" => Some(Self::Plan),
+            _ => None,
         }
+    }
+}
+
+impl TryFrom<&str> for ThreadMode {
+    type Error = BistreError;
+
+    fn try_from(raw: &str) -> BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_thread_mode")
+        })
     }
 }
 
@@ -625,13 +686,25 @@ impl NodeRole {
         }
     }
 
-    pub fn parse(raw: &str) -> Self {
-        match raw {
-            "system" => Self::System,
-            "assistant" => Self::Assistant,
-            "tool" => Self::Tool,
-            _ => Self::User,
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "system" => Some(Self::System),
+            "user" => Some(Self::User),
+            "assistant" => Some(Self::Assistant),
+            "tool" => Some(Self::Tool),
+            _ => None,
         }
+    }
+}
+
+impl TryFrom<&str> for NodeRole {
+    type Error = BistreError;
+
+    fn try_from(raw: &str) -> BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_node_role")
+        })
     }
 }
 

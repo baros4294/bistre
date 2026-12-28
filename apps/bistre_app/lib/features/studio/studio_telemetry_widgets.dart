@@ -17,22 +17,18 @@ const double kStudioDesktopActionBreakpoint = 720.0;
 bool isStudioDesktopWidth(BuildContext context) =>
     MediaQuery.sizeOf(context).width >= kStudioDesktopActionBreakpoint;
 
-/// Formats a non-negative duration in milliseconds into compact tabular telemetry.
-String formatStudioDurationMs(int ms) {
-  if (ms <= 0) return '';
-  if (ms < 1000) return '$ms ms';
-  final secs = ms / 1000.0;
-  if (secs < 60.0) return '${secs.toStringAsFixed(1)}s';
-  final mins = ms ~/ 60000;
-  final remSecs = (ms % 60000) ~/ 1000;
-  return remSecs > 0 ? '${mins}m ${remSecs}s' : '${mins}m';
-}
+/// Formats a non-negative duration in milliseconds into localized compact telemetry.
+String formatStudioDurationMs(BistreLocalizationController l10n, int ms) =>
+    ms <= 0 ? '' : l10n.formatDuration(ms, showMilliseconds: true);
 
-/// Formats a signed millisecond delta (`+1.2s`, `-340 ms`, `0 ms`) for LTR tabular columns.
-String formatStudioDeltaMs(int deltaMs) {
-  if (deltaMs == 0) return '0 ms';
+/// Formats a signed millisecond delta (`+1.2s`, `-340 ms`, `0 ms`) with RTL isolation.
+String formatStudioDeltaMs(BistreLocalizationController l10n, int deltaMs) {
+  if (deltaMs == 0) return l10n.formatDuration(0, showMilliseconds: true);
   final sign = deltaMs > 0 ? '+' : '-';
-  return '$sign${formatStudioDurationMs(deltaMs.abs())}';
+  final formatted = '$sign${formatStudioDurationMs(l10n, deltaMs.abs())}';
+  return l10n.textDirection == TextDirection.rtl
+      ? l10n.isolateLtr(formatted)
+      : formatted;
 }
 
 /// Formats a signed micro-USD cost delta (`+$0.006`, `-$0.004`, `$0.00`).

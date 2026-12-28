@@ -12828,6 +12828,18 @@
         }
       }
     },
+    "usage.unit.milliseconds": {
+      "message": "{value} ms",
+      "context": "Compact milliseconds unit for telemetry durations",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "340"
+        }
+      }
+    },
     "usage.unit.minutes": {
       "message": "{value}m",
       "context": "Compact minutes unit for elapsed timers",

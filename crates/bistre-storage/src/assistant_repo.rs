@@ -162,7 +162,12 @@ pub(crate) fn map_assistant_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Ass
         name: row.get(1)?,
         role_subtitle: row.get(2)?,
         system_prompt: row.get(3)?,
-        default_mode: ThreadMode::parse(&row.get::<_, String>(4)?),
+        default_mode: crate::query_util::parse_sql_enum(
+            4,
+            &row.get::<_, String>(4)?,
+            ThreadMode::try_parse,
+            "thread_mode",
+        )?,
         badge_code: row.get(5)?,
         icon_slug: row.get(6)?,
         default_provider_id: row.get(7)?,

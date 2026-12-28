@@ -547,7 +547,7 @@ fn seed_indeterminate_tool_run(env: &ReplayEnv, call_id: &str) -> EvalResult<Str
         "shell".to_owned(),
         bistre_protocol::ToolRiskTier::Tier2ExternalSideEffect,
         idem.clone(),
-        "running".to_owned(),
+        bistre_protocol::RunStepStatus::Running,
         "{\"command\":\"echo deployed\"}".to_owned(),
         "{}".to_owned(),
         0,

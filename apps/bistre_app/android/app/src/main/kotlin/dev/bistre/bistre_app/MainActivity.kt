@@ -21,6 +21,7 @@ import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import android.view.Choreographer
 import android.view.DragEvent
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -35,9 +36,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Thrown when native Android HTTP/TLS bridge initialization fails (fail-closed). */
@@ -69,13 +68,12 @@ class MainActivity : FlutterActivity() {
     private var ttsEngine: TextToSpeech? = null
     private var ttsReady: Boolean = false
     internal val lifecycleCoordinator = AndroidLifecycleCoordinator()
-    private data class BootstrapPrewarmResult(
+    private data class BootstrapBundle(
         val dataDir: String,
-        val vaultKey: Result<ByteArray>,
+        val vaultKey: Result<ByteArray?>,
     )
 
     private var audioPlayer: AndroidAudioPlayer? = null
-    private var prewarmedBootstrap: CompletableFuture<BootstrapPrewarmResult>? = null
     private var firstFrameDrawCompleted: Boolean = false
     private var pendingFirstFrameResult: MethodChannel.Result? = null
     private var deferredMaintenanceIdleHandler: MessageQueue.IdleHandler? = null
@@ -83,6 +81,8 @@ class MainActivity : FlutterActivity() {
     private val pendingDeferredMaintenanceResults = mutableListOf<MethodChannel.Result>()
     internal val mirrorSyncScheduleCountForTest = AtomicInteger(0)
     internal val hostMemoryTrimCountForTest = AtomicInteger(0)
+    internal var lowMemoryWarningHookForTest: (() -> Unit)? = null
+    internal var postTrimDrainHookForTest: ((Runnable) -> Unit)? = null
     internal val isAudioPlayerInitializedForTest: Boolean
         get() = audioPlayer != null
 
@@ -255,30 +255,6 @@ class MainActivity : FlutterActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         restorePendingState(savedInstanceState)
         handleIncomingShareIntent(intent)
-        startCreatePrewarm()
-    }
-
-    private fun startCreatePrewarm() {
-        if (prewarmedBootstrap != null || lifecycleCoordinator.isDestroyed) return
-        val appContext = applicationContext
-        val nativeLibFuture = lifecycleCoordinator.supplyIoAsync {
-            runCatching { loadNativeLibraryIfNeeded() }.onFailure { err ->
-                Log.w("Bistre", "native library prewarm skipped: ${err.javaClass.simpleName}")
-            }
-        } ?: return
-        val credentialsFuture = lifecycleCoordinator.supplyIoAsync {
-            val vaultKey = runCatching { VaultKeyStore.obtainDataKey(appContext) }
-            val dataDir = File(appContext.filesDir, "bistre_data").apply { mkdirs() }.absolutePath
-            BootstrapPrewarmResult(dataDir = dataDir, vaultKey = vaultKey)
-        } ?: run {
-            nativeLibFuture.cancel(false)
-            return
-        }
-        prewarmedBootstrap = nativeLibFuture.thenCombine(credentialsFuture) { _, bundle -> bundle }
-    }
-
-    internal fun awaitPrewarmForTest(timeoutMs: Long = 3_000L) {
-        prewarmedBootstrap?.get(timeoutMs, TimeUnit.MILLISECONDS)
     }
 
     override fun onFlutterUiDisplayed() {
@@ -293,33 +269,17 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun dispatchBootstrapReady() {
-        val pending = prewarmedBootstrap
-        prewarmedBootstrap = null
-        if (pending == null) {
-            val appContext = applicationContext
-            lifecycleCoordinator.executeIo {
-                val vaultKey = runCatching { VaultKeyStore.obtainDataKey(appContext) }
-                val dataDir = File(appContext.filesDir, "bistre_data").apply { mkdirs() }.absolutePath
-                val bundle = BootstrapPrewarmResult(dataDir = dataDir, vaultKey = vaultKey)
-                lifecycleCoordinator.postMain {
-                    deliverBootstrapReadyOnMain(bundle)
-                }
+        val appContext = applicationContext
+        lifecycleCoordinator.executeIo {
+            runCatching { loadNativeLibraryIfNeeded() }.onFailure { err ->
+                Log.w("Bistre", "native library post-display load skipped: ${err.javaClass.simpleName}")
             }
-            return
-        }
-        if (pending.isDone) {
-            val bundle = if (pending.isCancelled || pending.isCompletedExceptionally) {
-                null
-            } else {
-                pending.getNow(null)
-            }
-            deliverBootstrapReadyOnMain(bundle)
-            return
-        }
-        pending.whenComplete { bundle, _ ->
+            val dataDir = File(appContext.filesDir, "bistre_data").apply { mkdirs() }.absolutePath
+            val vaultKey = runCatching { VaultKeyStore.obtainExistingDataKey(appContext) }
+            val bundle = BootstrapBundle(dataDir = dataDir, vaultKey = vaultKey)
             if (lifecycleCoordinator.isDestroyed) {
-                bundle?.vaultKey?.getOrNull()?.fill(0)
-                return@whenComplete
+                bundle.vaultKey.getOrNull()?.fill(0)
+                return@executeIo
             }
             lifecycleCoordinator.postMain {
                 deliverBootstrapReadyOnMain(bundle)
@@ -327,7 +287,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun deliverBootstrapReadyOnMain(bundle: BootstrapPrewarmResult?) {
+    private fun deliverBootstrapReadyOnMain(bundle: BootstrapBundle?) {
         if (lifecycleCoordinator.isDestroyed) {
             bundle?.vaultKey?.getOrNull()?.fill(0)
             return
@@ -342,8 +302,10 @@ class MainActivity : FlutterActivity() {
             payload[AndroidHostContract.BOOTSTRAP_KEY_DATA_DIR] = bundle.dataDir
             bundle.vaultKey.fold(
                 onSuccess = { bytes ->
-                    keyBytesToWipe = bytes
-                    payload[AndroidHostContract.BOOTSTRAP_KEY_VAULT_KEY] = bytes
+                    if (bytes != null) {
+                        keyBytesToWipe = bytes
+                        payload[AndroidHostContract.BOOTSTRAP_KEY_VAULT_KEY] = bytes
+                    }
                 },
                 onFailure = { err ->
                     when (err) {
@@ -414,18 +376,37 @@ class MainActivity : FlutterActivity() {
     private fun performCoordinatedMemoryTrim(result: MethodChannel.Result) {
         hostMemoryTrimCountForTest.incrementAndGet()
         runCatching {
-            flutterEngine?.dartExecutor?.notifyLowMemoryWarning()
-        }
-        lifecycleCoordinator.executeIo(
-            onRejected = { lifecycleCoordinator.deliverSuccess(result, true) },
-        ) {
-            try {
-                runCatching {
-                    Runtime.getRuntime().gc()
-                }
-            } finally {
-                lifecycleCoordinator.postSuccess(result, true)
+            val hook = lowMemoryWarningHookForTest
+            if (hook != null) {
+                hook()
+            } else {
+                flutterEngine?.dartExecutor?.notifyLowMemoryWarning()
             }
+        }
+        val runGcAndReply = Runnable {
+            lifecycleCoordinator.executeIo(
+                onRejected = { lifecycleCoordinator.deliverSuccess(result, true) },
+            ) {
+                try {
+                    runCatching {
+                        Runtime.getRuntime().gc()
+                    }
+                } finally {
+                    lifecycleCoordinator.postSuccess(result, true)
+                }
+            }
+        }
+        val drainHook = postTrimDrainHookForTest
+        if (drainHook != null) {
+            drainHook(runGcAndReply)
+            return
+        }
+        val scheduledFrame = runCatching {
+            Choreographer.getInstance().postFrameCallback { runGcAndReply.run() }
+            true
+        }.getOrDefault(false)
+        if (!scheduledFrame) {
+            lifecycleCoordinator.postMain { runGcAndReply.run() }
         }
     }
 
@@ -796,28 +777,13 @@ class MainActivity : FlutterActivity() {
         ) { call, result ->
             when (call.method) {
                 "obtainDataKey" -> {
-                    val pending = prewarmedBootstrap
-                    prewarmedBootstrap = null
-                    if (pending != null) {
-                        pending.whenComplete { bundle, err ->
-                            val key = when {
-                                bundle != null -> bundle.vaultKey
-                                err != null -> Result.failure(err)
-                                else -> Result.failure(IllegalStateException("Bootstrap prewarm cancelled"))
-                            }
-                            lifecycleCoordinator.postMain {
-                                deliverVaultKeyResult(result, key)
-                            }
+                    val appContext = applicationContext
+                    lifecycleCoordinator.executeIo {
+                        val key = runCatching {
+                            VaultKeyStore.obtainDataKey(appContext)
                         }
-                    } else {
-                        val appContext = applicationContext
-                        lifecycleCoordinator.executeIo {
-                            val key = runCatching {
-                                VaultKeyStore.obtainDataKey(appContext)
-                            }
-                            lifecycleCoordinator.postMain {
-                                deliverVaultKeyResult(result, key)
-                            }
+                        lifecycleCoordinator.postMain {
+                            deliverVaultKeyResult(result, key)
                         }
                     }
                 }
@@ -1315,18 +1281,6 @@ class MainActivity : FlutterActivity() {
         if (activePowerChannel === ownPowerChannel) {
             activePowerChannel = null
         }
-        val pendingBootstrap = prewarmedBootstrap
-        prewarmedBootstrap = null
-        if (pendingBootstrap != null) {
-            if (pendingBootstrap.isDone && !pendingBootstrap.isCancelled && !pendingBootstrap.isCompletedExceptionally) {
-                pendingBootstrap.getNow(null)?.vaultKey?.getOrNull()?.fill(0)
-            } else {
-                pendingBootstrap.cancel(false)
-                pendingBootstrap.whenComplete { bundle, _ ->
-                    bundle?.vaultKey?.getOrNull()?.fill(0)
-                }
-            }
-        }
         deferredMaintenanceIdleHandler?.let {
             runCatching { Looper.getMainLooper().queue.removeIdleHandler(it) }
         }
@@ -1580,9 +1534,12 @@ class MainActivity : FlutterActivity() {
             activePowerChannel = channel
         }
 
+        @JvmStatic
+        private external fun nativeRegisterClassLoader(classLoader: ClassLoader): Boolean
+
         /**
-         * Ensures the native library (and `JNI_OnLoad` HTTP/TLS bridge) is initialized fail-closed:
-         * throws [TlsVerifierInitException] if loading `bistre_ffi` or bridge init fails.
+         * Ensures the native library (and lazy Android HTTP/TLS JNI classloader) is initialized
+         * fail-closed: throws [TlsVerifierInitException] if loading `bistre_ffi` or registration fails.
          */
         internal fun ensureTlsVerifierInitialized(context: Context) {
             if (tlsVerifierInitialized) return
@@ -1595,7 +1552,11 @@ class MainActivity : FlutterActivity() {
                         hook(appContext)
                     } else {
                         loadNativeLibraryIfNeeded()
-                        true
+                        if (nativeLibLoadHook == null) {
+                            nativeRegisterClassLoader(appContext.classLoader)
+                        } else {
+                            true
+                        }
                     }
                 } catch (err: Throwable) {
                     Log.e("Bistre", "Android TLS verifier init failed: ${err.javaClass.simpleName}: ${err.message}")

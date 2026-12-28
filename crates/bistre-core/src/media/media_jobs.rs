@@ -130,7 +130,7 @@ pub(crate) fn book_cut_off(storage: &Arc<StorageHandle>, now_ms: i64) -> BistreR
             cost,
             0,
             0,
-            "unconfirmed".to_owned(),
+            bistre_protocol::WalletLedgerStatus::Unconfirmed,
         )?;
         job.booked = true;
         booked += 1;
@@ -214,7 +214,7 @@ mod tests {
             MoneyMicros::from_micros(400_000),
             0,
             0,
-            "settled".to_owned(),
+            bistre_protocol::WalletLedgerStatus::Settled,
         )?;
         keep(&storage, cut)?;
         book_cut_off(&storage, 1)?;

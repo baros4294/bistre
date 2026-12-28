@@ -375,7 +375,7 @@ async fn live_restore_database_reconciles_runs_intents_tasks_and_crons() -> Test
         enabled: true,
         next_run_ms: now_ms + 60_000,
         last_run_id: Some(run.id.clone()),
-        last_status: "started".to_owned(),
+        last_status: bistre_protocol::CronJobStatus::Started,
     })?;
 
     let backup_path = backup_dir.path().join("active_state.sqlite3");
@@ -409,6 +409,9 @@ async fn live_restore_database_reconciles_runs_intents_tasks_and_crons() -> Test
         .iter()
         .find(|c| c.id == cron.id)
         .ok_or("missing restored cron job")?;
-    assert_eq!(restored_cron.last_status, "interrupted");
+    assert_eq!(
+        restored_cron.last_status,
+        bistre_protocol::CronJobStatus::Interrupted(None)
+    );
     Ok(())
 }

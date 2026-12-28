@@ -281,14 +281,6 @@ class UpdateDownloadProgress {
 
   double? get fraction =>
       totalBytes <= 0 ? null : (downloadedBytes / totalBytes).clamp(0.0, 1.0);
-
-  static String formatBytes(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    const kb = 1024.0, mb = kb * 1024.0, gb = mb * 1024.0;
-    if (bytes < mb) return '${(bytes / kb).toStringAsFixed(1)} KB';
-    if (bytes < gb) return '${(bytes / mb).toStringAsFixed(1)} MB';
-    return '${(bytes / gb).toStringAsFixed(2)} GB';
-  }
 }
 
 class EngineBackgroundTask {

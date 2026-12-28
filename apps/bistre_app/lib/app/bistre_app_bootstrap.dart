@@ -116,13 +116,25 @@ Directory? _findRepoRoot(Directory start) {
   return null;
 }
 
-/// Initializes Flutter binding, error widget, image cache cap, and root controllers.
-BistreBootstrapHandles createBistreBootstrapControllers() {
+/// Starts the cold-start clock, logs isolate readiness, and ensures Flutter binding is initialized
+/// without constructing controllers before Frame 1.
+Stopwatch initBistreFlutterBinding() {
   final bootClock = Stopwatch()..start();
   debugPrint(
     '[BISTRE_PERF] phase=dart_isolate_ready epoch_ms=${DateTime.now().millisecondsSinceEpoch}',
   );
   WidgetsFlutterBinding.ensureInitialized();
+  return bootClock;
+}
+
+/// Initializes Flutter binding, error widget, image cache cap, and root controllers.
+BistreBootstrapHandles createBistreBootstrapControllers({
+  Stopwatch? bootClock,
+}) {
+  final clock = bootClock ?? initBistreFlutterBinding();
+  if (bootClock != null) {
+    WidgetsFlutterBinding.ensureInitialized();
+  }
   ErrorWidget.builder = FolioErrorFallback.fromFlutterError;
   configureImageCacheCap(lowMemory: false);
 
@@ -144,7 +156,7 @@ BistreBootstrapHandles createBistreBootstrapControllers() {
     isDevEnvironment: kDebugMode,
   );
   return (
-    bootClock: bootClock,
+    bootClock: clock,
     l10nController: l10nController,
     folioController: folioController,
   );

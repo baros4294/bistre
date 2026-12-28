@@ -209,17 +209,6 @@ impl InProcessEngine {
         };
     }
 
-    pub(crate) fn require_hydrated_provider(
-        &self,
-        provider_id: &str,
-    ) -> BistreResult<bistre_protocol::ProviderProfile> {
-        let raw = self
-            .storage
-            .get_provider(provider_id)?
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        Ok(self.hydrate_provider(raw))
-    }
-
     /// The workspace's hooks, their digest, and whether exactly this file is approved.
     #[cfg(feature = "desktop-host")]
     pub(crate) fn workspace_hooks_status_inner(
@@ -277,29 +266,30 @@ impl InProcessEngine {
     }
 
     /// Validates and saves a provider's custom headers and body, bound to its origin.
-    pub(crate) fn save_provider_overrides_inner(
+    pub(crate) async fn save_provider_overrides_inner(
         &self,
-        provider_id: &str,
-        headers_json: &str,
-        body_json: &str,
+        provider_id: String,
+        headers_json: String,
+        body_json: String,
     ) -> BistreResult<()> {
-        let provider = self.require_hydrated_provider(provider_id)?;
-        let res = crate::provider_prefs::save_provider_overrides(
-            &self.storage,
-            provider_id,
-            &provider.base_url,
-            headers_json,
-            body_json,
-        );
+        let pid = provider_id.clone();
+        let res = crate::off_worker::off_worker(&self.storage, move |s| {
+            let raw = s
+                .get_provider(&pid)?
+                .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
+            crate::provider_prefs::save_provider_overrides(
+                s,
+                &pid,
+                &raw.base_url,
+                &headers_json,
+                &body_json,
+            )
+        })
+        .await;
         if res.is_ok() {
-            self.exact_token_cache.invalidate_provider(provider_id);
+            self.exact_token_cache.invalidate_provider(&provider_id);
         }
         res
-    }
-
-    /// Returns a monotonic history revision for `thread_id`.
-    pub(crate) fn thread_history_rev_inner(&self, thread_id: &str) -> BistreResult<i64> {
-        self.storage.thread_history_rev(thread_id)
     }
 
     pub(crate) async fn shutdown_inner(&self) -> BistreResult<()> {

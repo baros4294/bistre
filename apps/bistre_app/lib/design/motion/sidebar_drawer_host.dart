@@ -710,7 +710,7 @@ class InteractiveSidebarHost extends StatefulWidget {
   const InteractiveSidebarHost({
     super.key,
     required this.controller,
-    required this.sidebar,
+    required this.sidebarBuilder,
     required this.child,
     this.gestureEnabled = true,
     this.reduceMotionOverride = false,
@@ -718,7 +718,8 @@ class InteractiveSidebarHost extends StatefulWidget {
   });
 
   final InteractiveSidebarController controller;
-  final Widget sidebar, child;
+  final WidgetBuilder sidebarBuilder;
+  final Widget child;
   final bool gestureEnabled, reduceMotionOverride;
   final ValueChanged<bool>? onOpenChanged;
 
@@ -835,10 +836,14 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
       _anim.value >= 0.5 ? closeInteractive() : openInteractive();
 
   void resetImmediate() {
+    final wasDragging = _dragging;
     _dragging = false;
     _anim
       ..stop()
       ..value = 0.0;
+    if (wasDragging && _isFullyClosed && mounted) {
+      setState(() {});
+    }
   }
 
   void _animateTo(double target, {double velocity = 0.0}) {
@@ -874,26 +879,30 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
     final edgeColor = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
-    final framedSidebar = DecoratedBox(
-      position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        border: BorderDirectional(end: BorderSide(color: edgeColor)),
-      ),
-      child: widget.sidebar,
-    );
-    final sidebarLayer = _drawerTrap.wrapPanel(
-      active: _openState,
-      onDismiss: closeInteractive,
-      child: RepaintBoundary(
-        child: reduced
-            ? framedSidebar
-            : SlideTransition(
-                position: _drawerParallax,
-                textDirection: dir,
-                child: framedSidebar,
-              ),
-      ),
-    );
+    final mountSidebar = !_isFullyClosed || _dragging;
+    Widget? sidebarLayer;
+    if (mountSidebar) {
+      final framedSidebar = DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: BorderDirectional(end: BorderSide(color: edgeColor)),
+        ),
+        child: widget.sidebarBuilder(context),
+      );
+      sidebarLayer = _drawerTrap.wrapPanel(
+        active: _openState,
+        onDismiss: closeInteractive,
+        child: RepaintBoundary(
+          child: reduced
+              ? framedSidebar
+              : SlideTransition(
+                  position: _drawerParallax,
+                  textDirection: dir,
+                  child: framedSidebar,
+                ),
+        ),
+      );
+    }
     final chatLayer = RepaintBoundary(child: widget.child);
     final scrimLayer = _isFullyClosed
         ? const SizedBox.shrink()
@@ -939,7 +948,7 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
                       : (d.primaryDelta ?? 0.0);
                   if (!_dragging) {
                     if (_anim.value <= 0.0 && signed <= 0.0) return;
-                    _dragging = true;
+                    setState(() => _dragging = true);
                     _anim.stop();
                   }
                   _anim.value = (_anim.value + signed / drawerW).clamp(
@@ -951,7 +960,11 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
           onHorizontalDragEnd: enabled
               ? (d) {
                   if (!_dragging) return;
-                  _dragging = false;
+                  if (_isFullyClosed) {
+                    setState(() => _dragging = false);
+                  } else {
+                    _dragging = false;
+                  }
                   final vx = (rtl ? -1.0 : 1.0) * d.velocity.pixelsPerSecond.dx;
                   final open = vx > InteractiveSidebarHost.flingVelocityPxPerSec
                       ? true
@@ -968,7 +981,11 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
           onHorizontalDragCancel: enabled
               ? () {
                   if (!_dragging) return;
-                  _dragging = false;
+                  if (_isFullyClosed) {
+                    setState(() => _dragging = false);
+                  } else {
+                    _dragging = false;
+                  }
                   _animateTo(
                     _anim.value >= InteractiveSidebarHost.settleOpenThreshold
                         ? 1.0
@@ -980,22 +997,14 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                PositionedDirectional(
-                  top: 0,
-                  bottom: 0,
-                  start: 0,
-                  width: drawerW,
-                  child: Offstage(
-                    offstage: _isFullyClosed,
-                    child: TickerMode(
-                      enabled: !_isFullyClosed,
-                      child: excludeInertSubtree(
-                        excluding: _isFullyClosed,
-                        child: sidebarLayer,
-                      ),
-                    ),
+                if (sidebarLayer != null)
+                  PositionedDirectional(
+                    top: 0,
+                    bottom: 0,
+                    start: 0,
+                    width: drawerW,
+                    child: sidebarLayer,
                   ),
-                ),
                 AnimatedBuilder(
                   animation: _anim,
                   child: DecoratedBox(

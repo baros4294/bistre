@@ -452,7 +452,7 @@ async fn single_frame_sse_without_trailing_blank_line_records_is_plain_json_fals
         .stream_turn(&replay_request(ProviderDialect::GoogleGemini))
         .await?;
     assert_eq!(replay_out.full_text, "Single frame SSE");
-    assert!(!replay_out.plain_json_response);
+    assert!(!replay_out.is_plain_json());
     driver.assert_exhausted()?;
     Ok(())
 }

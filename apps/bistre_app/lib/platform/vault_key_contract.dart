@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 /// Typed outcome of requesting the Android Keystore-wrapped vault data key.
@@ -7,6 +8,10 @@ sealed class AndroidVaultKeyResult {
 
 final class AndroidVaultKeyNotApplicable extends AndroidVaultKeyResult {
   const AndroidVaultKeyNotApplicable();
+}
+
+final class AndroidVaultKeyDeferred extends AndroidVaultKeyResult {
+  const AndroidVaultKeyDeferred();
 }
 
 final class AndroidVaultKeyReady extends AndroidVaultKeyResult {
@@ -53,6 +58,8 @@ class VaultKeyHooks {
   static AndroidVaultKeyResult? Function()? _takePrewarmed;
   static Future<AndroidVaultKeyResult> Function()? _obtainKey;
   static Future<void> Function()? _ensureTlsVerifier;
+  static bool _deferredVaultPending = false;
+  static Future<void>? _deferredUnlockInFlight;
 
   static void register({
     required AndroidVaultKeyResult? Function() takePrewarmed,
@@ -64,11 +71,51 @@ class VaultKeyHooks {
     _ensureTlsVerifier = ensureTlsVerifier;
   }
 
+  static bool get isDeferredVaultPending => _deferredVaultPending;
+
+  static void markDeferredVaultPending(bool pending) {
+    _deferredVaultPending = pending;
+  }
+
   static AndroidVaultKeyResult? takePrewarmed() => _takePrewarmed?.call();
 
   static Future<AndroidVaultKeyResult> obtainKey() =>
       _obtainKey?.call() ??
       Future<AndroidVaultKeyResult>.value(const AndroidVaultKeyNotApplicable());
+
+  static Future<void> ensureVaultUnlockedIfDeferred(
+    Future<void> Function(String keyBase64) unlockVault,
+  ) {
+    if (!_deferredVaultPending) return Future<void>.value();
+    final inFlight = _deferredUnlockInFlight;
+    if (inFlight != null) return inFlight;
+    final future = () async {
+      try {
+        switch (await obtainKey()) {
+          case AndroidVaultKeyNotApplicable() || AndroidVaultKeyDeferred():
+            _deferredVaultPending = false;
+          case AndroidVaultKeyReady(:final bytes):
+            final b64 = () {
+              try {
+                return base64Encode(bytes);
+              } finally {
+                wipeVaultKeyBytes(bytes);
+              }
+            }();
+            await unlockVault(b64);
+            _deferredVaultPending = false;
+          case AndroidVaultKeyFailure(:final diagnosticDetail):
+            throw StateError(
+              'Android vault key unavailable: $diagnosticDetail',
+            );
+        }
+      } finally {
+        _deferredUnlockInFlight = null;
+      }
+    }();
+    _deferredUnlockInFlight = future;
+    return future;
+  }
 
   static Future<void> ensureTlsVerifierInitialized() =>
       _ensureTlsVerifier?.call() ?? Future<void>.value();

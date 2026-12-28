@@ -43,7 +43,7 @@ pub(crate) struct UtilitySettlement {
     pub(crate) thread_id: Option<String>,
     pub(crate) provider: ProviderProfile,
     pub(crate) model: String,
-    pub(crate) applied_heals: Vec<String>,
+    pub(crate) applied_heals: Vec<crate::error_policy::HealEvent>,
     pub(crate) usage: UsageMetrics,
 }
 
@@ -363,7 +363,7 @@ fn settle_utility_spend(
     provider_id: &str,
     model: &str,
     usage: &UsageMetrics,
-    status: &str,
+    status: bistre_protocol::WalletLedgerStatus,
 ) {
     let request_id = format!("utility:{}:{}", slot.as_str(), Uuid::now_v7());
     if let Some(res) = reservation {
@@ -374,7 +374,7 @@ fn settle_utility_spend(
                 usage.estimated_cost_micros,
                 usage.input_tokens,
                 usage.output_tokens,
-                status.to_owned(),
+                status,
             ),
         );
     } else {
@@ -387,7 +387,7 @@ fn settle_utility_spend(
                 usage.estimated_cost_micros,
                 usage.input_tokens,
                 usage.output_tokens,
-                status.to_owned(),
+                status,
                 slot.purpose(),
             ),
         );
@@ -397,8 +397,8 @@ fn settle_utility_spend(
 /// Records applied capability heals and settles utility spend after a completed stream.
 pub(crate) fn finish_utility_billing(storage: &StorageHandle, settlement: UtilitySettlement) {
     let cap_now_ms = utc_now_unix_ms();
-    for code in &settlement.applied_heals {
-        if let Some(cap) = CachedCapability::from_heal_code(code) {
+    for &heal in &settlement.applied_heals {
+        if let Some(cap) = CachedCapability::from_heal_event(heal) {
             record_capability(
                 storage,
                 settlement.provider.dialect,
@@ -417,7 +417,7 @@ pub(crate) fn finish_utility_billing(storage: &StorageHandle, settlement: Utilit
         &settlement.provider.id,
         &settlement.model,
         &settlement.usage,
-        "settled",
+        bistre_protocol::WalletLedgerStatus::Settled,
     );
 }
 
@@ -444,6 +444,6 @@ pub(crate) fn settle_utility_timeout(storage: &StorageHandle, ctx: UtilityTimeou
         &ctx.provider.id,
         &ctx.model,
         &usage,
-        "estimated",
+        bistre_protocol::WalletLedgerStatus::Estimated,
     );
 }

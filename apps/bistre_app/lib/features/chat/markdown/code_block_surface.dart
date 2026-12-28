@@ -55,6 +55,9 @@ class CodeBlockSurface extends StatefulWidget {
   final void Function(String code, String language)? onSave;
   final bool startFolded, isOpen;
 
+  @visibleForTesting
+  static int debugHeadMetaResolveCount = 0;
+
   @override
   State<CodeBlockSurface> createState() => _CodeBlockSurfaceState();
 }
@@ -83,6 +86,13 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
   int _fenceKey = 0;
   bool _isSvg = false;
   bool _isOpen = false;
+  LiveTextRope? _headMetaRope;
+  String? _headMetaBuf;
+  String? _headMetaCode;
+  String? _headMetaLang;
+  int _headMetaStart = -1;
+  int _headMetaEnd = -1;
+  bool _headMetaLocked = false;
 
   AnimationController? _foldAnim;
   AnimationController? _copyAnim;
@@ -156,6 +166,10 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
         );
       }
       _ctrl.addListener(_onControllerMetaChanged);
+      _headMetaLocked = false;
+      _headMetaRope = null;
+      _headMetaBuf = null;
+      _headMetaCode = null;
     }
     if (widget.controller == null) {
       _ownedController!.update(
@@ -201,22 +215,50 @@ class _CodeBlockSurfaceState extends State<CodeBlockSurface>
   void _syncHeadMeta() {
     final rope = _ctrl.sourceRope;
     final buf = _ctrl.sourceBuffer;
+    final lang = _ctrl.language;
+    final start = _ctrl.codeStart;
+    final end = _ctrl.codeEnd;
+    if (_headMetaLocked &&
+        _headMetaLang == lang &&
+        _headMetaStart == start &&
+        end - start >= 64 &&
+        rope != null &&
+        _headMetaRope != null &&
+        rope.sameSource(_headMetaRope)) {
+      return;
+    }
+    if (rope == null &&
+        _headMetaRope == null &&
+        _headMetaLang == lang &&
+        _headMetaStart == start &&
+        _headMetaEnd == end &&
+        identical(buf, _headMetaBuf) &&
+        identical(_ctrl.code, _headMetaCode)) {
+      return;
+    }
+    CodeBlockSurface.debugHeadMetaResolveCount++;
     final String head;
     if (rope != null) {
-      final base = _ctrl.codeStart;
-      final end = math.min(_ctrl.codeEnd, base + 64);
-      head = end > base ? rope.sliceRange(base, end) : '';
+      final sliceEnd = math.min(end, start + 64);
+      head = sliceEnd > start ? rope.sliceRange(start, sliceEnd) : '';
     } else if (buf != null) {
-      final base = _ctrl.codeStart.clamp(0, buf.length);
-      final end = math.min(_ctrl.codeEnd, base + 64).clamp(base, buf.length);
-      head = buf.substring(base, end);
+      final base = start.clamp(0, buf.length);
+      final sliceEnd = math.min(end, base + 64).clamp(base, buf.length);
+      head = buf.substring(base, sliceEnd);
     } else {
       final c = _ctrl.code;
       head = c.length > 64 ? c.substring(0, 64) : c;
     }
-    _fenceKey = Object.hash(_ctrl.language, head);
+    _headMetaRope = rope;
+    _headMetaBuf = buf;
+    _headMetaCode = rope == null && buf == null ? _ctrl.code : null;
+    _headMetaLang = lang;
+    _headMetaStart = start;
+    _headMetaEnd = end;
+    _headMetaLocked = rope != null && end - start >= 64;
+    _fenceKey = Object.hash(lang, head);
     _isSvg =
-        _ctrl.language.trim().toLowerCase() == 'svg' ||
+        lang.trim().toLowerCase() == 'svg' ||
         head.trimLeft().toLowerCase().startsWith('<svg');
   }
 
