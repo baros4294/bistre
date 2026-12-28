@@ -2,11 +2,23 @@
 /// open-thread, and workspace sync reports) without pulling Android MethodChannel
 /// bridge code into desktop AOT snapshots.
 const int kMaxPendingHostHandoffs = 16;
-const String kPickerKindFile = 'file';
-const String kPickerKindFolder = 'folder';
 
 String _handoffStr(Map<Object?, Object?> m, String key) =>
     (m[key] as String? ?? '').trim();
+
+/// Typed picker kind for an Android [AndroidPendingPickerResult] handoff.
+enum AndroidPickerKind {
+  file,
+  folder,
+  save;
+
+  static AndroidPickerKind? tryParse(String raw) => switch (raw.trim()) {
+    'file' => file,
+    'folder' => folder,
+    'save' => save,
+    _ => null,
+  };
+}
 
 /// Typed kind for a unified cold-start or live [HostHandoff].
 enum HostHandoffKind {
@@ -24,40 +36,35 @@ enum HostHandoffKind {
 
 /// Shared typed native-to-Flutter handoff envelope (`id`, `kind`, `payload`).
 class HostHandoff {
-  const HostHandoff(
-    this.id,
-    this.kind, [
-    this.value = '',
-    this.pickerKind = '',
-  ]);
+  const HostHandoff(this.id, this.kind, [this.value = '', this.pickerKind]);
 
   factory HostHandoff.sharedText(String text, {String id = ''}) =>
       HostHandoff(id, HostHandoffKind.sharedText, text.trim());
 
   factory HostHandoff.pickerResult({
-    required String kind,
+    required AndroidPickerKind kind,
     required String path,
     String id = '',
-  }) => HostHandoff(id, HostHandoffKind.pickerResult, path.trim(), kind.trim());
+  }) => HostHandoff(id, HostHandoffKind.pickerResult, path.trim(), kind);
 
   factory HostHandoff.openThread(String threadId, {String id = ''}) =>
       HostHandoff(id, HostHandoffKind.openThread, threadId.trim());
 
-  final String id, value, pickerKind;
+  final String id, value;
   final HostHandoffKind kind;
+  final AndroidPickerKind? pickerKind;
 
   String get sharedText => kind == HostHandoffKind.sharedText ? value : '';
   String get threadId => kind == HostHandoffKind.openThread ? value : '';
-  AndroidPendingPickerResult? get pickerResult =>
-      kind == HostHandoffKind.pickerResult &&
-          pickerKind.isNotEmpty &&
-          value.isNotEmpty
-      ? AndroidPendingPickerResult(
-          kind: pickerKind,
-          path: value,
-          id: id.isEmpty ? null : id,
-        )
-      : null;
+  AndroidPendingPickerResult? get pickerResult => switch (pickerKind) {
+    final pk? when kind == HostHandoffKind.pickerResult && value.isNotEmpty =>
+      AndroidPendingPickerResult(
+        kind: pk,
+        path: value,
+        id: id.isEmpty ? null : id,
+      ),
+    _ => null,
+  };
 
   static HostHandoff? tryParse(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
@@ -91,14 +98,16 @@ class AndroidPendingPickerResult {
     this.id,
   });
 
-  final String kind, path;
+  final AndroidPickerKind kind;
+  final String path;
   final String? id;
 
   static AndroidPendingPickerResult? tryParse(Object? raw) {
     if (raw is! Map<Object?, Object?>) return null;
-    final k = _handoffStr(raw, 'kind'), p = _handoffStr(raw, 'path');
+    final k = AndroidPickerKind.tryParse(_handoffStr(raw, 'kind'));
+    final p = _handoffStr(raw, 'path');
     final id = _handoffStr(raw, 'id');
-    return k.isEmpty || p.isEmpty
+    return k == null || p.isEmpty
         ? null
         : AndroidPendingPickerResult(
             kind: k,

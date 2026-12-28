@@ -61,7 +61,7 @@ class HostHandoffController {
     bool deferFolder(HostHandoff h) =>
         !includeWorkspaceFolders &&
         h.kind == HostHandoffKind.pickerResult &&
-        h.pickerKind == kPickerKindFolder;
+        h.pickerKind == AndroidPickerKind.folder;
     final toApply = [
       for (final h in _ses.pendingHostHandoffs)
         if (!deferFolder(h)) h,
@@ -89,15 +89,15 @@ class HostHandoffController {
   void _applyPickerHandoff(AndroidPendingPickerResult result) {
     _ses.lastRecoveredPickerResult = result;
     switch (result.kind) {
-      case kPickerKindFile:
+      case AndroidPickerKind.file:
         _folio.attachmentController.attachLocalFile(result.path);
-      case kPickerKindFolder:
+      case AndroidPickerKind.folder:
         unawaited(
           _folio.threadWorkspaceController.addAndActivateWorkspaceFolder(
             result.path,
           ),
         );
-      default:
+      case AndroidPickerKind.save:
         _folio.notify(StoreMask.session);
     }
   }
