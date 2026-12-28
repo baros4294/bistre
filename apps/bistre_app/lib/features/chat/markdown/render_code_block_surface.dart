@@ -263,10 +263,21 @@ class RenderCodeBlockSurface extends RenderBox
     }
     final effect = _syncContent(initial: false);
     _syncRegistrar();
-    if (layoutChanged || effect == CodeSyncEffect.layout) {
-      markNeedsLayout();
-    } else if (paintOnlyChanged || effect == CodeSyncEffect.paint) {
-      markNeedsPaint();
+    switch (effect) {
+      case CodeSyncEffect.layout:
+        markNeedsLayout();
+      case CodeSyncEffect.paint:
+        if (layoutChanged) {
+          markNeedsLayout();
+        } else {
+          markNeedsPaint();
+        }
+      case CodeSyncEffect.none:
+        if (layoutChanged) {
+          markNeedsLayout();
+        } else if (paintOnlyChanged) {
+          markNeedsPaint();
+        }
     }
     if (layoutChanged || copiedChanged) markNeedsSemanticsUpdate();
   }
@@ -295,10 +306,17 @@ class RenderCodeBlockSurface extends RenderBox
       markNeedsLayout();
       return;
     }
-    if (effect == CodeSyncEffect.layout || styleReset || openChanged) {
-      markNeedsLayout();
-    } else if (effect == CodeSyncEffect.paint) {
-      markNeedsPaint();
+    switch (effect) {
+      case CodeSyncEffect.layout:
+        markNeedsLayout();
+      case CodeSyncEffect.paint:
+        if (styleReset || openChanged) {
+          markNeedsLayout();
+        } else {
+          markNeedsPaint();
+        }
+      case CodeSyncEffect.none:
+        if (styleReset || openChanged) markNeedsLayout();
     }
   }
 

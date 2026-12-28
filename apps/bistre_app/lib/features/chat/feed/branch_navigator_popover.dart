@@ -448,10 +448,29 @@ class _BranchTreeRowState extends State<_BranchTreeRow> {
                   Row(
                     spacing: 8,
                     children: [
-                      _BranchRailNode(
-                        isActive: widget.isActive,
-                        railColor: railColor,
-                        hairlineColor: ruleColor,
+                      SizedBox(
+                        width: 10,
+                        height: 28,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Positioned(
+                              top: 0,
+                              bottom: 0,
+                              width: 1,
+                              child: ColoredBox(color: ruleColor),
+                            ),
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: widget.isActive ? railColor : ruleColor,
+                                shape: BoxShape.circle,
+                              ),
+                              child: SizedBox.square(
+                                dimension: widget.isActive ? 6 : 4,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       Expanded(
                         child: Column(
@@ -538,39 +557,4 @@ class _BranchTreeRowState extends State<_BranchTreeRow> {
       ),
     );
   }
-}
-
-class _BranchRailNode extends StatelessWidget {
-  const _BranchRailNode({
-    required this.isActive,
-    required this.railColor,
-    required this.hairlineColor,
-  });
-
-  final bool isActive;
-  final Color railColor, hairlineColor;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 10,
-    height: 28,
-    child: Stack(
-      alignment: Alignment.center,
-      children: [
-        Positioned(
-          top: 0,
-          bottom: 0,
-          width: 1,
-          child: ColoredBox(color: hairlineColor),
-        ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: isActive ? railColor : hairlineColor,
-            shape: BoxShape.circle,
-          ),
-          child: SizedBox.square(dimension: isActive ? 6 : 4),
-        ),
-      ],
-    ),
-  );
 }

@@ -295,7 +295,7 @@ class ChatHeaderActions extends StatelessWidget {
             trailingGap: BistreSpacing.s8,
           ),
           child: ListenableBuilder(
-            listenable: ctrl,
+            listenable: ctrl.stores.header,
             builder: (c, _) => _buildMenuList(
               hostContext,
               c,
@@ -332,7 +332,7 @@ class ChatHeaderActions extends StatelessWidget {
             preferredWidth: 268,
             reduceMotionOverride: ctrl.reduceMotionOverride,
             menuBuilder: (_, close) => ListenableBuilder(
-              listenable: ctrl,
+              listenable: ctrl.stores.header,
               builder: (c, _) => _buildMenuList(context, c, close),
             ),
           )

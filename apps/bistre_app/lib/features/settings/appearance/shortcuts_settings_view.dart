@@ -434,12 +434,18 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
         final trailing = recording
             ? Semantics(
                 liveRegion: true,
-                child: SettingsKeycapTag(
-                  borderColor: theme.reducedEffects
+                child: bistrePanel(
+                  theme.bgSurface,
+                  radius: BistreRadius.chip,
+                  border: theme.reducedEffects
                       ? theme.statusWarn
                       : theme.statusWarn.withValues(
                           alpha: theme.isDark ? 0.45 : 0.35,
                         ),
+                  padding: const EdgeInsetsDirectional.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   child: SettingsStatusIndicator(
                     label: recordHint,
                     tone: SettingsStatusTone.warn,

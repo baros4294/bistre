@@ -97,7 +97,7 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
       const SizedBox(height: BistreSpacing.s8),
       if (_entries.isNotEmpty)
         ListenableBuilder(
-          listenable: widget.controller,
+          listenable: widget.controller.prefs,
           builder: (_, _) => bistreColumn([
             const FolioDivider(),
             for (var i = 0; i < _entries.length; i++) ...[
