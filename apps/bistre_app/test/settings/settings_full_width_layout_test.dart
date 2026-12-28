@@ -1,5 +1,9 @@
+import 'package:bistre_app/bridge/bistre_engine.dart'
+    show EngineMcpServerConfig;
 import 'package:bistre_app/design/controls/bistre_settings_section.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart'
+    show EngravedButton;
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
 import 'package:bistre_app/features/settings/shared/settings_helpers.dart'
@@ -103,7 +107,7 @@ void main() {
   );
 
   testWidgets(
-    'Settings enforces one sidebar, zero nested Back subpages, and single-expand continuous scrolling',
+    'Settings enforces one sidebar, zero multi-column splits, clean single-column drill-down subpages, and single-expand menus',
     (tester) async {
       await withShell(tester, (s) async {
         tester.view.physicalSize = const Size(1440, 900);
@@ -126,12 +130,42 @@ void main() {
             findsOneWidget,
             reason: 'Exactly one Settings sidebar rail on $tab',
           );
+        }
+
+        // Providers uses a clean single-column drill-down subpage (Providers >
+        // Provider name > Provider settings) with SettingsSubpageHeader and
+        // zero dual sidebars or master-detail split panes.
+        await openSettingsTab(tester, s.controller, SettingsTab.providers);
+        final firstProvider = s.controller.providers.first.name;
+        await tester.tap(find.text(firstProvider).first);
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsSubpageHeader), findsOneWidget);
+        expect(
+          find.byType(SlidingRubricSelectionRail<SettingsTab>),
+          findsOneWidget,
+          reason: 'Drill-down subpage keeps exactly one Settings sidebar rail',
+        );
+        final subpageRects = find
+            .byType(BistreSettingsSection)
+            .evaluate()
+            .map((e) => tester.getRect(find.byWidget(e.widget)))
+            .toList();
+        expect(subpageRects, isNotEmpty);
+        for (var i = 0; i < subpageRects.length - 1; i++) {
           expect(
-            find.byType(SettingsSubpageHeader),
-            findsNothing,
-            reason: 'No nested Back subpage header on root $tab',
+            subpageRects[i].bottom,
+            lessThanOrEqualTo(subpageRects[i + 1].top),
+            reason: 'Drill-down subpage sections must stack vertically',
           );
         }
+        await tester.tap(
+          find.descendant(
+            of: find.byType(SettingsSubpageHeader),
+            matching: find.text('Providers'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsSubpageHeader), findsNothing);
 
         // Agent hub uses single-expand inline sections (opening one closes prior).
         s.controller.openSettingsAt(
@@ -139,7 +173,6 @@ void main() {
           sectionKey: 'background',
         );
         await tester.pumpAndSettle();
-        expect(find.byType(SettingsSubpageHeader), findsNothing);
         expect(find.byType(SettingsExpandableSection), findsWidgets);
         final openAfterBg = tester
             .widgetList<SettingsExpandableSection>(
@@ -149,9 +182,17 @@ void main() {
             .length;
         expect(openAfterBg, 1);
 
+        await s.controller.addMcpServer(
+          const EngineMcpServerConfig(
+            id: 'srv_drilldown',
+            name: 'Local Files',
+            transport: 'stdio',
+            command: 'npx',
+            args: <String>['-y', '@modelcontextprotocol/server-filesystem'],
+          ),
+        );
         s.controller.openSettingsAt(SettingsTab.agent, sectionKey: 'mcp');
         await tester.pumpAndSettle();
-        expect(find.byType(SettingsSubpageHeader), findsNothing);
         expect(find.byKey(const Key('mcp_master_detail_split')), findsNothing);
         final openAfterMcp = tester
             .widgetList<SettingsExpandableSection>(
@@ -160,6 +201,26 @@ void main() {
             .where((w) => w.expanded)
             .length;
         expect(openAfterMcp, 1);
+
+        // Agent > MCP > <Server name> uses clean single-column drill-down subpage.
+        await tester.tap(
+          find.byKey(const ValueKey<String>('mcp_row_srv_drilldown')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsSubpageHeader), findsOneWidget);
+        expect(
+          find.byType(SlidingRubricSelectionRail<SettingsTab>),
+          findsOneWidget,
+          reason: 'MCP server subpage keeps exactly one Settings sidebar rail',
+        );
+        await tester.tap(
+          find.descendant(
+            of: find.byType(SettingsSubpageHeader),
+            matching: find.byType(EngravedButton),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsSubpageHeader), findsNothing);
         expect(tester.takeException(), isNull);
       });
     },

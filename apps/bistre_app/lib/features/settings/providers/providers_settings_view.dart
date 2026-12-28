@@ -7,7 +7,6 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
@@ -135,10 +134,17 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
 
   void _maybeScrollToPendingSection({bool fromBuildPhase = false}) {
     if (widget.controller.pendingSettingsSectionKey != 'provider') return;
-    if (_creating || _subpage != 'main') {
+    final providers = widget.controller.providers;
+    final needSelect = _selectedId == null && providers.isNotEmpty;
+    if (_creating || _subpage != 'main' || needSelect) {
       void apply() {
         _creating = false;
         _subpage = 'main';
+        if (needSelect) {
+          _loadProviderIntoForm(
+            widget.controller.activeProvider ?? providers.first,
+          );
+        }
       }
 
       if (fromBuildPhase) {
@@ -147,6 +153,15 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         setState(apply);
       }
     }
+  }
+
+  void _returnToProviderList() {
+    _flushIfDirty();
+    setState(() {
+      _selectedId = null;
+      _subpage = 'main';
+      _editingModelId = null;
+    });
   }
 
   bool _handleSubpageBack() {
@@ -160,6 +175,10 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     }
     if (_creating && widget.controller.providers.isNotEmpty) {
       setState(() => _creating = false);
+      return true;
+    }
+    if (_selectedId != null) {
+      _returnToProviderList();
       return true;
     }
     return false;
@@ -214,7 +233,13 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         return true;
       }
     }
-    if (_selectedId != null && providers.any((p) => p.id == _selectedId)) {
+    if (_selectedId != null) {
+      if (!providers.any((p) => p.id == _selectedId)) {
+        _selectedId = null;
+        _subpage = 'main';
+        _editingModelId = null;
+        return true;
+      }
       if (_isComposingAny()) return false;
       final current = providers.firstWhere((p) => p.id == _selectedId);
       final externallyChanged =
@@ -231,10 +256,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       }
       return false;
     }
-    if (_isComposingAny()) return false;
-    final active = widget.controller.activeProvider ?? providers.first;
-    _loadProviderIntoForm(active);
-    return true;
+    return false;
   }
 
   void _loadProviderIntoForm(EngineProvider p) {
@@ -432,7 +454,18 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     );
 
     final List<Widget> bodyChildren;
-    if (ctrl.providers.isEmpty || _creating) {
+    if (ctrl.providers.isEmpty || _creating || selected != null) {
+      final subpageContent =
+          !_creating && selected != null && _subpage == 'main'
+          ? bistreColumn([
+              SettingsSubpageHeader(
+                onBack: _returnToProviderList,
+                backLabel: l10n.t(L10nKey.settingsTabProviders),
+              ),
+              _buildProviderHeader(theme, l10n, ctrl, selected),
+              buildRightPane(),
+            ], spacing: BistreSpacing.s16)
+          : buildRightPane();
       bodyChildren = <Widget>[
         RepaintBoundary(
           child: FolioFadeSlide(
@@ -446,17 +479,13 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             fade: true,
             duration: BistreMotion.travelling,
             reduceMotionOverride: ctrl.reduceMotionOverride,
-            child: buildRightPane(),
+            child: subpageContent,
           ),
         ),
       ];
     } else {
       bodyChildren = <Widget>[
-        InkText(
-          l10n.t(L10nKey.settingsTabProviders),
-          role: InkTextRole.sectionEyebrow,
-          color: theme.inkMuted,
-        ),
+        SettingsPageHeader(title: l10n.t(L10nKey.settingsTabProviders)),
         bistreWrap(
           [
             EngravedButton(
@@ -493,34 +522,21 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             debounce: BistreLiveStatus.defaultDebounce,
           )
         else
-          bistreColumn([
-            for (var i = 0; i < shown.length; i++) ...[
-              if (i > 0) const FolioDivider(),
-              if (selected?.id == shown[i].id && _subpage == 'main')
-                _buildExpandedProviderHeader(theme, l10n, ctrl, shown[i])
-              else
+          BistreSettingsSection(
+            children: [
+              for (final p in shown)
                 ProviderListRow(
-                  provider: shown[i],
-                  selected: selected?.id == shown[i].id,
-                  isActiveGlobal: activeId == shown[i].id && shown[i].isReady,
+                  provider: p,
+                  selected: false,
+                  cardRow: true,
+                  isActiveGlobal: activeId == p.id && p.isReady,
                   onTap: () {
-                    _flushIfDirty(exceptId: shown[i].id);
-                    setState(() => _loadProviderIntoForm(shown[i]));
+                    _flushIfDirty(exceptId: p.id);
+                    setState(() => _loadProviderIntoForm(p));
                   },
                 ),
-              DisclosureReveal(
-                open: selected?.id == shown[i].id,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                childBuilder: (_) => Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    top: 12,
-                    bottom: 16,
-                  ),
-                  child: buildRightPane(),
-                ),
-              ),
             ],
-          ], max: true),
+          ),
       ];
     }
 
@@ -537,7 +553,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     );
   }
 
-  Widget _buildExpandedProviderHeader(
+  Widget _buildProviderHeader(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,

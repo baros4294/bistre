@@ -170,6 +170,8 @@ void registerMcpServerRowPermissionTests() {
           ..notify()
           ..openSettingsAt(SettingsTab.agent, anchorKey: 'agent.mcp');
         await t.pumpAndSettle();
+        await t.tap(find.byKey(const ValueKey<String>('mcp_row_mcp_docs')));
+        await t.pumpAndSettle();
         final discover = btn(L10nKey.settingsAgentMcpDiscover);
         await t.scrollUntilVisible(
           discover,

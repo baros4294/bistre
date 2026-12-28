@@ -139,6 +139,10 @@ void registerSettingsDisplayA11yTests() {
             _in(root, find.widgetWithText(EngravedButton, s.t(k)));
         await c.addMcpServer(kStdioLocalFilesMcp);
         await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
+        await tapScrolled(
+          t,
+          find.byKey(const ValueKey<String>('mcp_row_mcp_stdio_1')),
+        );
         final ag = find.byType(AgentToolsSettingsView);
         final mcpDel = _in(
           ag,

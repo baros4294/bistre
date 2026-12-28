@@ -2,11 +2,15 @@ import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart'
+    show EngravedButton;
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/settings/agent/mcp_directory_workspace.dart';
 import 'package:bistre_app/features/settings/agent/mcp_server_row.dart';
 import 'package:bistre_app/features/settings/shared/settings_layout_surface.dart';
+import 'package:bistre_app/features/settings/shared/settings_rows.dart'
+    show SettingsSubpageHeader;
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/assistant_directory_pane.dart';
 import 'package:bistre_app/features/sidebar/assistant_editor_dialog.dart';
@@ -192,6 +196,8 @@ void main() {
 
         expect(find.byType(McpDirectoryWorkspace), findsOneWidget);
         expect(find.byKey(const Key('mcp_master_detail_split')), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('mcp_row_srv_0')));
+        await tester.pumpAndSettle();
         expect(
           find.descendant(
             of: find.byType(McpServerRow),
@@ -224,6 +230,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('query_wal_metrics'), findsOneWidget);
 
+        await tester.tap(
+          find.descendant(
+            of: find.byType(SettingsSubpageHeader),
+            matching: find.byType(EngravedButton),
+          ),
+        );
+        await tester.pumpAndSettle();
         final srvSearch = find.descendant(
           of: find.byKey(const Key('mcp_server_search_input')),
           matching: find.byType(EditableText),

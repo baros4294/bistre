@@ -7,21 +7,22 @@ import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
-/// Forbids multi-column section splits, dual sidebars, master-detail splits,
+/// Forbids dual sidebars, multi-column section splits, master-detail splits,
 /// and grid menus inside `apps/bistre_app/lib/features/settings/**`:
 /// 1. Forbids `SettingsTwoColumnBand`, `SettingsTwoColumnGrid`,
 ///    `SettingsMasterDetailPane`, and `GridView`.
 /// 2. Forbids `Row` or `bistreRow` placing 2+ `BistreSettingsSection`,
 ///    `SchemaSettingsSheet`, or `SettingsDrilldownRow` widgets side-by-side.
 ///
-/// Settings uses one navigation sidebar and one expanded, continuous vertically
-/// scrolling menu column so wide viewports never stack two sidebars or split
-/// into uneven side-by-side menus with dead whitespace.
+/// Settings uses one navigation sidebar and one continuous vertically scrolling
+/// column per page. Clean single-column drill-down subpages (using
+/// `SettingsSubpageHeader` and vertically stacked `SettingsDrilldownRow` items)
+/// are allowed for deep multi-entity configuration.
 class ForbidSettingsMultiColumnRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'bistre_forbid_settings_multi_column',
-    'Settings views must use one sidebar and a single continuous scrolling vertical column instead of two-column splits, master-detail panes, or grid menus.',
-    correctionMessage: 'Stack BistreSettingsSection / SchemaSettingsSheet / SettingsExpandableSection items vertically inside the single Settings scroll view (see docs/UI_DESIGN.md).',
+    'Settings views must use one sidebar and a single continuous scrolling vertical column (or a clean single-column drill-down subpage) instead of dual sidebars, two-column splits, master-detail panes, or grid menus.',
+    correctionMessage: 'Stack BistreSettingsSection / SchemaSettingsSheet / SettingsDrilldownRow items vertically or drill into a single-column subpage with SettingsSubpageHeader (see docs/UI_DESIGN.md).',
     severity: DiagnosticSeverity.ERROR,
   );
 
