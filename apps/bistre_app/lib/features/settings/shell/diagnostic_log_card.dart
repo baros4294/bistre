@@ -25,10 +25,10 @@ import 'diagnostic_log_parser.dart';
 
 export 'settings_mobile_card.dart' show MobileSettingsCard;
 
-/// Editorial diagnostics & logs inspector inside Settings > Data:
-/// hairline-ruled status rows, tabular monospace metrics and 24-hour timestamps,
-/// compact vertical searchable severity/subsystem filter, inline fuzzy search,
-/// and clean copy, export, refresh, and two-press clear actions.
+/// Displays runtime metadata and diagnostic logs in Settings > Data.
+/// Renders 1 px horizontal dividers, tabular monospace metrics, 24-hour
+/// timestamps, a vertical searchable severity/subsystem dropdown, inline fuzzy
+/// search, and copy, export, refresh, and two-press clear actions.
 class DiagnosticLogCard extends StatefulWidget {
   const DiagnosticLogCard({super.key, required this.controller});
 

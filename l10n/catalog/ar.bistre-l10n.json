@@ -5897,7 +5897,7 @@
     },
     "settings.about.heading": {
       "message": "حول Bistre",
-      "context": "Section eyebrow heading for the archival About and system info specimen",
+      "context": "Section heading for the About and system info panel",
       "tone": "calm_editorial",
       "max_chars": 24,
       "placeholders": {}

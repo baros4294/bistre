@@ -16,10 +16,10 @@ import '../shared/settings_helpers.dart' show buildSettingsHoverTile;
 import '../shared/settings_rows.dart' show buildSettingsSearchField;
 import '../shared/settings_search.dart';
 
-/// Editorial navigation groups for Settings (shared by desktop rail and mobile list).
+/// Navigation groups for Settings shared by the desktop rail and mobile list.
 enum SettingsNavGroup { workspace, models, system }
 
-/// Maps each top-level [SettingsTab] to its archival [SettingsNavGroup].
+/// Maps each top-level [SettingsTab] to its [SettingsNavGroup].
 SettingsNavGroup settingsNavGroupFor(SettingsTab tab) => switch (tab) {
   SettingsTab.general || SettingsTab.appearance => SettingsNavGroup.workspace,
   SettingsTab.providers || SettingsTab.defaultModels => SettingsNavGroup.models,
@@ -38,7 +38,7 @@ String settingsNavGroupLabel(
   SettingsNavGroup.system => l10n.t(L10nKey.settingsNavGroupSystem),
 };
 
-/// Flush `1 px` hairline rule + `InkTextRole.sectionEyebrow` group heading for Settings navigation.
+/// Renders a `1 px` horizontal divider and an `InkTextRole.sectionEyebrow` group heading.
 Widget buildSettingsNavGroupHeader(
   BistreThemeData theme,
   String label, {

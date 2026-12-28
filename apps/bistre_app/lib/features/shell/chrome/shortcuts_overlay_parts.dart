@@ -17,7 +17,7 @@ import 'global_search_hit_card.dart';
 export '../../../design/layout/fuzzy_search.dart'
     show buildFuzzyHighlightedLabel;
 
-/// Surface groups for the Keyboard Shortcuts Ledger rail and filter.
+/// Surface groups for the keyboard shortcuts navigation rail and filter dropdown.
 enum ShortcutSection { all, navigation, composer, conversation, window }
 
 /// One searchable entry in the Keyboard Shortcuts Overlay directory.
@@ -99,7 +99,7 @@ String shortcutChordSearchAliases(String combo) {
   return buf.toString();
 }
 
-/// Builds a crisp `1 px` hairline section separator + eyebrow label + right-aligned tabular count.
+/// Builds a `1 px` horizontal divider, section heading, and right-aligned tabular count.
 Widget buildEditorialSectionHeader({
   required BistreThemeData theme,
   required String label,
@@ -296,7 +296,7 @@ List<ShortcutDirectoryEntry> buildShortcutDirectory({
 }
 
 /// Vertical desktop section rail (`bgSurface`) with tabular counts and a flush
-/// `2 px` directional start-edge rubric bar (`accentBrass` / `borderControl` in High Contrast).
+/// `2 px` directional start-edge selection bar (`accentBrass`, or `borderControl` in High Contrast).
 class ShortcutsSectionRail extends StatelessWidget {
   const ShortcutsSectionRail({
     super.key,

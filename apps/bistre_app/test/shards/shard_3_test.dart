@@ -30,6 +30,7 @@ import '../design/wave77_color_studio_model_selector_export_test.dart' as s46;
 import '../design/wave78_prompt_slash_attachments_tool_trace_test.dart' as s48;
 import '../design/wave80_onboarding_empty_canvas_recovery_test.dart' as s49;
 import '../design/wave82_memory_ledger_pinboard_craft_test.dart' as s51;
+import '../design/wave83_mcp_permissions_sandbox_ledger_test.dart' as s52;
 import '../feed_paging_test.dart' as s04;
 import '../feed_reveal_nav_rail_test.dart' as s10;
 import '../markdown/markdown_parser_scaling_test.dart' as s02;
@@ -44,7 +45,7 @@ import '../settings/unify_theme_onboarding_selectors_test.dart' as s40;
 import '../settings/wave43_editorial_settings_craft_test.dart' as s28;
 import '../settings/wave53_diagnostics_storage_ledger_test.dart' as s31;
 import '../settings/wave84_settings_shortcuts_diagnostics_about_test.dart'
-    as s52;
+    as s53;
 import '../shell/pasted_attachment_privacy_test.dart' as s03;
 import '../shell/shell_mobile_nav_test.dart' as s09;
 import '../shell/shell_settings_chat_nav_test.dart' as s15;
@@ -53,7 +54,7 @@ import '../studio/wave33_studio_workbench_test.dart' as s24;
 import '../studio/wave58_studio_comparison_telemetry_test.dart' as s36;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (52 suites, lightweight warmup first).
+/// Balanced Flutter test shard 3 (53 suites, lightweight warmup first).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_selection_copy_test.dart', s01.main),
   ShardSuite('markdown/markdown_parser_scaling_test.dart', s02.main),
@@ -125,8 +126,12 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('chat/wave81_branch_tree_diff_compare_craft_test.dart', s50.main),
   ShardSuite('design/wave82_memory_ledger_pinboard_craft_test.dart', s51.main),
   ShardSuite(
-    'settings/wave84_settings_shortcuts_diagnostics_about_test.dart',
+    'design/wave83_mcp_permissions_sandbox_ledger_test.dart',
     s52.main,
+  ),
+  ShardSuite(
+    'settings/wave84_settings_shortcuts_diagnostics_about_test.dart',
+    s53.main,
   ),
 ];
 

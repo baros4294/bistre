@@ -65,8 +65,8 @@ class _AboutSpecimenData {
   }
 }
 
-/// Quiet archival specimen card for About, Version, Runtime, Local Vault,
-/// Corpus/Storage metrics, and Local-Only Telemetry status.
+/// Displays app version, SQLite schema, runtime, local vault, local corpus
+/// storage size, and local-only telemetry status.
 class AboutSpecimenCard extends StatelessWidget {
   const AboutSpecimenCard({super.key, required this.controller});
 

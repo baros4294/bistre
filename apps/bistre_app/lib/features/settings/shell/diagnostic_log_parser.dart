@@ -9,7 +9,7 @@ enum DiagnosticLogSeverity { error, warn, info }
 /// Filter modes for the diagnostic log inspector dropdown.
 enum DiagnosticLogFilter { all, error, warn, info, core, ui }
 
-/// A single structured row in the diagnostic log ledger.
+/// A parsed diagnostic log entry.
 @immutable
 class DiagnosticLogEntry {
   const DiagnosticLogEntry({
