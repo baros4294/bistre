@@ -16,7 +16,8 @@ use super::media_wire_gen::{ImageUrlRef, OpenRouterPrivacyProvider};
 
 /// Which video job API a provider speaks; an `OpenAI`-shaped provider that answers 404 on
 /// one is tried on the next.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub(crate) enum VideoApi {
     /// `POST /videos`, poll `GET /videos/{id}`.
     Videos,
