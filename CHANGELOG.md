@@ -2,6 +2,17 @@
 
 Each release, newest first. Release dates, installers, checksums, and build attestations are on [GitHub Releases](https://github.com/baros4294/bistre/releases). Architecture and workspace details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+## v3.0.1
+
+### Fixed
+
+- remove duplicate desktop size ratchet, raise size-check limits, and clean release job title (#1126)
+- shrink bistre-daemon below size-check hard-fail, gate PRs, and clean desktop job title (#1125)
+
+### Internal
+
+- overlap emulator boot and cache x86_64 FFI in android-emulator-perf (#1116)
+
 ## v3.0.0
 
 ### Added
