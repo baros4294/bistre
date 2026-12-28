@@ -313,13 +313,8 @@ fn load_boot_snapshot_window_meta_spend() -> TestResult {
     assert!(!full.active_has_earlier_nodes);
     assert_eq!(full.active_thread_spend_micros, None);
     assert_eq!(full.ui_prefs.chat_density, "compact");
-    assert_eq!(
-        full.ui_prefs
-            .extra
-            .get("sidebarTab")
-            .and_then(serde_json::Value::as_str),
-        Some("pinned")
-    );
+    assert_eq!(full.ui_prefs.sidebar_tab.as_deref(), Some("pinned"));
+    assert!(!full.ui_prefs.extra.contains_key("sidebarTab"));
     assert_eq!(full.default_models.global_provider_id, "openai");
     assert_eq!(full.default_models.global_model_id, "test-chat-model");
     assert_eq!(full.default_models.translation_target_language, "Japanese");

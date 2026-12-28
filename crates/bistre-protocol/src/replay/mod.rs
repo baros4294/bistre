@@ -5,6 +5,7 @@
 //! agent run can be replayed offline in milliseconds with zero network I/O.
 
 pub mod canonical;
+mod canonical_ser;
 pub mod cursor;
 mod de;
 #[cfg(test)]

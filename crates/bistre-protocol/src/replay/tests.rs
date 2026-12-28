@@ -267,3 +267,123 @@ fn fault_injection_cuts_frames_at_exact_index() -> TestResult {
     );
     Ok(())
 }
+
+fn legacy_dom_bundle_hash(bundle: &ReplayBundle) -> Result<String, Box<dyn std::error::Error>> {
+    #[derive(serde::Serialize)]
+    struct LegacyEnvelope<'a> {
+        schema_version: u32,
+        bundle_id: &'a str,
+        lineage: &'a ReplayLineage,
+        exchanges: &'a [RecordedProviderExchange],
+        tool_executions: &'a [RecordedToolExecution],
+    }
+
+    let envelope = LegacyEnvelope {
+        schema_version: bundle.schema_version,
+        bundle_id: &bundle.bundle_id,
+        lineage: &bundle.lineage,
+        exchanges: &bundle.exchanges,
+        tool_executions: &bundle.tool_executions,
+    };
+    let raw_val = crate::to_json_value(&envelope)?;
+    let canonical = canonicalize_json_value(&raw_val);
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(super::REPLAY_BUNDLE_DOMAIN_TAG);
+    let len = u64::try_from(canonical.len()).unwrap_or(u64::MAX);
+    hasher.update(&len.to_le_bytes());
+    hasher.update(canonical.as_bytes());
+    Ok(hasher.finalize().to_hex().to_string())
+}
+
+#[test]
+fn direct_canonical_serializer_matches_dom_for_maps_arrays_and_unicode() -> TestResult {
+    use std::collections::HashMap;
+
+    #[derive(serde::Serialize)]
+    struct NestedPayload {
+        z_str: &'static str,
+        a_arr: Vec<serde_json::Value>,
+        m_map: HashMap<&'static str, serde_json::Value>,
+        n_null: Option<u32>,
+    }
+
+    let mut m_map = HashMap::new();
+    m_map.insert(
+        "zebra",
+        json!({"b": [1, 2, true, null], "a": "line1\nline2\t\"quoted\"\\"}),
+    );
+    m_map.insert(
+        "alpha",
+        json!({"emoji": "日本語\u{0000}\u{001f}🦀", "neg": -42}),
+    );
+    let payload = NestedPayload {
+        z_str: "escape \"quotes\", \\slash, \r\n, \u{0008}\u{000c}, café 日本語",
+        a_arr: vec![json!({"y": 2, "x": 1}), json!([false, 0, "ok"])],
+        m_map,
+        n_null: None,
+    };
+
+    let direct = super::canonical_ser::to_canonical_json_bytes(&payload)?;
+    let dom = canonicalize_json_value(&crate::to_json_value(&payload)?);
+    assert_eq!(String::from_utf8(direct)?, dom);
+    Ok(())
+}
+
+#[test]
+fn compute_bundle_content_hash_matches_dom_canonicalizer_byte_for_byte() -> TestResult {
+    let mut bundle = sample_bundle()?;
+    assert_eq!(
+        super::compute_bundle_content_hash(&bundle)?,
+        legacy_dom_bundle_hash(&bundle)?
+    );
+
+    let fp = fingerprint_request(
+        ProviderDialect::Anthropic,
+        "test-chat-model",
+        "System prompt with \"quotes\" and 日本語\n\tcontrols\u{0007}",
+        &[(NodeRole::User, "check \u{001f} unicode 🦀")],
+        "tools-hash-2",
+        Some("prev-resp-9"),
+    );
+    bundle.exchanges.push(RecordedProviderExchange {
+        exchange_index: 1,
+        request_id: "req-unicode-\"1\"".to_owned(),
+        dialect: ProviderDialect::Anthropic,
+        model: "test-chat-model".to_owned(),
+        request_fingerprint: fp,
+        http_status: 500,
+        response_headers: vec![("x-note".to_owned(), "a\\b\nc".to_owned())],
+        frames: vec![RecordedWireFrame {
+            index: 0,
+            event: None,
+            id: Some("id-0".to_owned()),
+            data: "{\"z\":1,\"a\":\"日本語\\n\"}".to_owned(),
+            is_plain_json: true,
+        }],
+        terminal: ExchangeTerminal::HttpError {
+            status: 500,
+            diagnostic_key: DiagnosticKey::ProviderRequestFailed,
+            detail_code: Some("upstream_500".to_owned()),
+            body: "err\t\"body\"".to_owned(),
+        },
+    });
+    bundle.tool_executions.push(RecordedToolExecution {
+        execution_index: 1,
+        tool_name: "bash".to_owned(),
+        call_id: "call_2".to_owned(),
+        arguments_digest: digest_canonical_json(&json!({"cmd": "echo \"日本語\""})),
+        risk_tier: ToolRiskTier::Tier2ExternalSideEffect,
+        outcome: RecordedToolOutcome::FailedOutput {
+            summary: "failed".to_owned(),
+            output_text: "stderr\r\n\u{000b}".to_owned(),
+            duration_ms: 19,
+            untrusted_source: None,
+            untrusted_max_bytes: None,
+            already_framed: true,
+        },
+    });
+    let sealed = bundle.seal()?;
+    assert_eq!(sealed.content_hash, legacy_dom_bundle_hash(&sealed)?);
+    sealed.verify_integrity()?;
+    Ok(())
+}
