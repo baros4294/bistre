@@ -78,6 +78,17 @@ class DemoCaptionCue {
   final String text;
 }
 
+String resolveDemoCaptionText(
+  DemoCaptionCue cue,
+  BistreLocalizationController l10n,
+) {
+  final dayLabel = l10n.t(L10nKey.shellThemeDay);
+  final nightLabel = l10n.t(L10nKey.shellThemeNight);
+  return cue.text
+      .replaceAll('{dayTheme}', dayLabel)
+      .replaceAll('{nightTheme}', nightLabel);
+}
+
 class _RecordedCaptionSpan {
   _RecordedCaptionSpan({
     required this.sceneId,
@@ -120,9 +131,12 @@ const List<DemoCaptionCue> kDesktopDemoCaptions = <DemoCaptionCue>[
   ),
   DemoCaptionCue(
     'settings_appearance',
-    'Switch between Light Bistre and Dark Bistre',
+    'Switch between {dayTheme} and {nightTheme} themes',
   ),
-  DemoCaptionCue('dark_chat', 'Read code and conversations in Dark Bistre'),
+  DemoCaptionCue(
+    'dark_chat',
+    'Read code and conversations in {nightTheme} theme',
+  ),
 ];
 
 const List<DemoCaptionCue> kMobileDemoCaptions = <DemoCaptionCue>[
@@ -148,9 +162,12 @@ const List<DemoCaptionCue> kMobileDemoCaptions = <DemoCaptionCue>[
   DemoCaptionCue('settings_general', 'Adjust general preferences and switches'),
   DemoCaptionCue(
     'settings_appearance',
-    'Switch between Light Bistre and Dark Bistre',
+    'Switch between {dayTheme} and {nightTheme} themes',
   ),
-  DemoCaptionCue('dark_chat', 'Read code and conversations in Dark Bistre'),
+  DemoCaptionCue(
+    'dark_chat',
+    'Read code and conversations in {nightTheme} theme',
+  ),
 ];
 
 const Set<String> _kFastDigraphs = <String>{
@@ -210,6 +227,7 @@ void main() {
     final recorder = _DemoRecorder(
       tester: tester,
       boundaryKey: GlobalKey(),
+      l10n: l10n,
       pointer: pointer,
       caption: caption,
       outDir: Directory('build/demo_frames'),
@@ -280,6 +298,7 @@ void main() {
     final recorder = _DemoRecorder(
       tester: tester,
       boundaryKey: GlobalKey(),
+      l10n: l10n,
       pointer: pointer,
       caption: caption,
       outDir: Directory('build/demo_frames_mobile'),
@@ -332,9 +351,10 @@ void main() {
 }
 
 BistreThemeData _resolveDemoTheme(FolioController ctrl) =>
-    ctrl.settings.theme == 'night'
-    ? BistreThemeData.warmDark
-    : BistreThemeData.warmSepia;
+    BistreThemePreset.resolvePreset(
+      ctrl.settings.theme,
+      isDark: ctrl.isDark,
+    ).theme;
 
 void _mockDemoDesktopHost(WidgetTester tester) {
   mockHostChannel(tester, (call) {
@@ -812,12 +832,26 @@ Future<void> _recordDesktopShowcase(
 
   final themeTrigger = find.byKey(const ValueKey('appearance_theme_dropdown'));
   if (themeTrigger.evaluate().isNotEmpty) {
+    expect(
+      find.descendant(
+        of: themeTrigger,
+        matching: find.text(l10n.t(L10nKey.shellThemeDay)),
+      ),
+      findsOneWidget,
+    );
     await _glideAndTap(
       tester,
       rec,
       ptr,
       themeTrigger,
       action: () => _switchThemeCleanly(tester, ctrl, 'night'),
+    );
+    expect(
+      find.descendant(
+        of: themeTrigger,
+        matching: find.text(l10n.t(L10nKey.shellThemeNight)),
+      ),
+      findsOneWidget,
     );
   } else {
     await _switchThemeCleanly(tester, ctrl, 'night');
@@ -1111,12 +1145,26 @@ Future<void> _recordMobileShowcase(
 
   final themeTrigger = find.byKey(const ValueKey('appearance_theme_dropdown'));
   if (themeTrigger.evaluate().isNotEmpty) {
+    expect(
+      find.descendant(
+        of: themeTrigger,
+        matching: find.text(l10n.t(L10nKey.shellThemeDay)),
+      ),
+      findsOneWidget,
+    );
     await _touchTap(
       tester,
       rec,
       ptr,
       themeTrigger,
       action: () => _switchThemeCleanly(tester, ctrl, 'night'),
+    );
+    expect(
+      find.descendant(
+        of: themeTrigger,
+        matching: find.text(l10n.t(L10nKey.shellThemeNight)),
+      ),
+      findsOneWidget,
     );
   } else {
     await _switchThemeCleanly(tester, ctrl, 'night');
@@ -1240,7 +1288,8 @@ Future<void> _showCaptionCue(
   String sceneId,
 ) async {
   final cue = cues.firstWhere((c) => c.sceneId == sceneId);
-  if (cap.isVisible && cap.text == cue.text && cap.targetVisible) {
+  final resolvedText = resolveDemoCaptionText(cue, rec.l10n);
+  if (cap.isVisible && cap.text == resolvedText && cap.targetVisible) {
     return;
   }
   if (cap.isVisible || cap.targetVisible) {
@@ -1248,8 +1297,8 @@ Future<void> _showCaptionCue(
     await rec.animate(cap.fadeOutFrames);
     rec.finishCaptionSpan();
   }
-  rec.startCaptionSpan(cue.sceneId, cue.text);
-  cap.show(cue.text);
+  rec.startCaptionSpan(cue.sceneId, resolvedText);
+  cap.show(resolvedText);
   await rec.animate(cap.fadeInFrames);
 }
 
@@ -1265,19 +1314,45 @@ void _verifyCaptionTimeline(
   DemoCaptionController cap,
   List<DemoCaptionCue> expectedCues,
 ) {
+  expect(BistreThemePreset.tryById('day'), isNotNull);
+  expect(BistreThemePreset.tryById('night'), isNotNull);
+  final dayLabel = rec.l10n.t(L10nKey.shellThemeDay);
+  final nightLabel = rec.l10n.t(L10nKey.shellThemeNight);
+  expect(dayLabel, isNotEmpty);
+  expect(nightLabel, isNotEmpty);
+
   expect(
     rec.captionSpans.map((s) => s.sceneId).toList(),
     expectedCues.map((c) => c.sceneId).toList(),
   );
   expect(
     rec.captionSpans.map((s) => s.text).toList(),
-    expectedCues.map((c) => c.text).toList(),
+    expectedCues.map((c) => resolveDemoCaptionText(c, rec.l10n)).toList(),
   );
   for (final span in rec.captionSpans) {
     expect(span.startFrame, greaterThan(0));
     expect(span.endFrame, isNotNull);
     expect(span.endFrame! - span.startFrame, greaterThanOrEqualTo(30));
     expect(span.text.length, lessThanOrEqualTo(54));
+    expect(span.text.contains('{'), isFalse);
+    expect(span.text.contains('}'), isFalse);
+    expect(span.text.contains('\u2014'), isFalse);
+    final lowerText = span.text.toLowerCase();
+    for (final stale in const <String>[
+      'warm sepia',
+      'warm paper',
+      'warm charcoal',
+      'warm dark',
+    ]) {
+      expect(lowerText.contains(stale), isFalse);
+    }
+    if (span.sceneId == 'settings_appearance') {
+      expect(span.text, contains(dayLabel));
+      expect(span.text, contains(nightLabel));
+    }
+    if (span.sceneId == 'dark_chat') {
+      expect(span.text, contains(nightLabel));
+    }
   }
   expect(cap.isVisible, isFalse);
   expect(cap.text, isEmpty);
@@ -1675,6 +1750,7 @@ class _DemoRecorder {
   _DemoRecorder({
     required this.tester,
     required this.boundaryKey,
+    required this.l10n,
     required this.outDir,
     required this.devicePixelRatio,
     required this.writeDisk,
@@ -1684,6 +1760,7 @@ class _DemoRecorder {
 
   final WidgetTester tester;
   final GlobalKey boundaryKey;
+  final BistreLocalizationController l10n;
   final Directory outDir;
   final double devicePixelRatio;
   final bool writeDisk;

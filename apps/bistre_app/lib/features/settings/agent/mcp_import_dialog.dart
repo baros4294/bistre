@@ -126,6 +126,7 @@ class _McpImportDialogState extends State<_McpImportDialog> {
         ],
         spacing: BistreSpacing.s8,
         alignment: WrapAlignment.end,
+        center: true,
       ),
       child: SingleChildScrollView(
         child: bistreColumn([

@@ -396,6 +396,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
         spacing: BistreSpacing.s8,
         runSpacing: BistreSpacing.s8,
         alignment: WrapAlignment.end,
+        center: true,
       );
 
   Widget _formatSection(

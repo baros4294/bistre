@@ -60,7 +60,7 @@ pub(crate) fn open_with_greeting(
         None,
         NodeRole::Assistant,
         clip_chars(greeting.trim(), MAX_GREETING_CHARS),
-        Some(serde_json::json!({ "greeting": true }).to_string()),
+        Some(r#"{"greeting":true}"#.to_owned()),
     )?;
     storage
         .get_thread(&thread.id)?

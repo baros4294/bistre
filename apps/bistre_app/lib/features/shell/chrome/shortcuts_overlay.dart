@@ -244,32 +244,40 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
           singleLine: true,
         ).exp,
         const SizedBox(width: 8),
-        AdaptiveTapTarget(
-          child: BistreInteractive(
+        if (compact)
+          BistreIconButton(
             key: const ValueKey<String>('shortcuts_overlay_customize'),
+            icon: BistreUiIcon.settings,
+            size: 14,
+            dimension: 32,
             semanticsLabel: l10n.t(L10nKey.shortcutsCustomize),
-            onTap: _openCustomize,
-            builder: (_, hovered, _) => DecoratedBox(
-              decoration: bistreBox(
-                color: hovered ? theme.hoverTint : null,
-                radius: BistreRadius.control,
-              ),
-              child: BistreSpacing.xy(8, 6).pad(
-                bistreRow([
-                  BistreUiIcon.settings.glyph(13, theme.inkSecondary),
-                  if (!compact) ...[
+            onPressed: _openCustomize,
+          )
+        else
+          AdaptiveTapTarget(
+            child: BistreInteractive(
+              key: const ValueKey<String>('shortcuts_overlay_customize'),
+              semanticsLabel: l10n.t(L10nKey.shortcutsCustomize),
+              onTap: _openCustomize,
+              builder: (_, hovered, _) => DecoratedBox(
+                decoration: bistreBox(
+                  color: hovered ? theme.hoverTint : null,
+                  radius: BistreRadius.control,
+                ),
+                child: BistreSpacing.xy(8, 6).pad(
+                  bistreRow([
+                    BistreUiIcon.settings.glyph(13, theme.inkSecondary),
                     const SizedBox(width: 6),
                     InkText.label(
                       l10n.t(L10nKey.shortcutsCustomize),
                       color: theme.inkSecondary,
                       singleLine: true,
                     ),
-                  ],
-                ]),
+                  ]),
+                ),
               ),
             ),
           ),
-        ),
         const SizedBox(width: 4),
         BistreIconButton(
           key: const ValueKey<String>('shortcuts_overlay_close'),

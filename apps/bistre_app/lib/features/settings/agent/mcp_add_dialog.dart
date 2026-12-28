@@ -182,6 +182,7 @@ class _AddMcpServerDialogState extends State<_AddMcpServerDialog> {
         ],
         spacing: BistreSpacing.s8,
         alignment: WrapAlignment.end,
+        center: true,
       ),
       child: SingleChildScrollView(
         child: bistreColumn([
