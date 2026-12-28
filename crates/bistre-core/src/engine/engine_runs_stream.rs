@@ -104,10 +104,20 @@ impl DurableRun<'_> {
                     }
                 };
                 if !hard_batch.is_empty() {
-                    note_write(
-                        "agent_run_chunks_blocking_fallback",
-                        self.storage.append_agent_run_chunks(hard_batch),
-                    );
+                    let storage = Arc::clone(self.storage);
+                    if tokio::runtime::Handle::try_current().is_ok() {
+                        drop(crate::task_spawn::spawn_blocking_erased(move || {
+                            note_write(
+                                "agent_run_chunks_blocking_fallback",
+                                storage.append_agent_run_chunks(hard_batch),
+                            );
+                        }));
+                    } else {
+                        note_write(
+                            "agent_run_chunks_blocking_fallback",
+                            storage.append_agent_run_chunks(hard_batch),
+                        );
+                    }
                 }
             }
             Err(err) => {
@@ -310,7 +320,13 @@ impl DurableRun<'_> {
                     self.disable_chain_next_step = true;
                     self.accumulated_res = None;
                     self.reset_turn_wal();
-                    self.complete_error_step(step_rec_id, "compacting", &err, elapsed_ms, None);
+                    self.complete_error_step(
+                        step_rec_id,
+                        bistre_protocol::RunStepStatus::Compacting,
+                        &err,
+                        elapsed_ms,
+                        None,
+                    );
                     return RunEvent::ContextCompacted;
                 }
                 Ok(None) => {}
@@ -330,7 +346,13 @@ impl DurableRun<'_> {
                 self.run_id,
             )
         {
-            self.complete_error_step(step_rec_id, "retrying", &err, elapsed_ms, Some(wait_ms));
+            self.complete_error_step(
+                step_rec_id,
+                bistre_protocol::RunStepStatus::Retrying,
+                &err,
+                elapsed_ms,
+                Some(wait_ms),
+            );
             self.pending_retry_err = Some(err.clone());
             return RunEvent::stream_failed(err.key, err.detail_code, Some(wait_ms));
         }
@@ -347,7 +369,13 @@ impl DurableRun<'_> {
             );
             return RunEvent::StreamInterruptedPartial { reason };
         }
-        self.complete_error_step(step_rec_id, "failed", &err, elapsed_ms, None);
+        self.complete_error_step(
+            step_rec_id,
+            bistre_protocol::RunStepStatus::Failed,
+            &err,
+            elapsed_ms,
+            None,
+        );
         RunEvent::stream_failed(err.key, err.detail_code, None)
     }
 
@@ -367,7 +395,13 @@ impl DurableRun<'_> {
     ) -> IncompleteReason {
         partial.cancelled |= state.cancelled;
         partial.interrupted |= !state.cancelled;
-        self.complete_error_step(step_rec_id, "incomplete", err, elapsed_ms, None);
+        self.complete_error_step(
+            step_rec_id,
+            bistre_protocol::RunStepStatus::Incomplete,
+            err,
+            elapsed_ms,
+            None,
+        );
         let reason = state
             .incomplete_reason
             .or_else(|| classify_incomplete(&partial))
@@ -392,7 +426,7 @@ impl DurableRun<'_> {
     fn complete_error_step(
         &self,
         id: Option<&str>,
-        status: &str,
+        status: bistre_protocol::RunStepStatus,
         err: &BistreError,
         ms: i64,
         retry_ms: Option<u64>,
@@ -417,7 +451,7 @@ impl DurableRun<'_> {
             note_write(
                 "run_step_complete",
                 self.storage
-                    .complete_run_step(id.to_owned(), status.to_owned(), out, ms),
+                    .complete_run_step(id.to_owned(), status, out, ms),
             );
         }
     }

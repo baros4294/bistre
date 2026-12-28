@@ -786,7 +786,7 @@ async fn a_due_scheduled_job_starts_a_run_with_its_prompt() -> TestResult {
         enabled: true,
         next_run_ms: 0,
         last_run_id: None,
-        last_status: "idle".to_owned(),
+        last_status: bistre_protocol::CronJobStatus::Idle,
     };
     let mut rx = chat.engine.subscribe_events();
     let thread_id = chat.engine.start_scheduled_run(job.clone()).await?;
@@ -1085,11 +1085,12 @@ async fn persistent_mode_single_turn_qa_incurs_zero_extra_llm_calls() -> TestRes
 
 #[test]
 fn thread_mode_parses_universal_act_and_plan_with_legacy_aliases() {
-    assert_eq!(ThreadMode::parse("act"), ThreadMode::Act);
-    assert_eq!(ThreadMode::parse("chat"), ThreadMode::Act);
-    assert_eq!(ThreadMode::parse("code"), ThreadMode::Act);
-    assert_eq!(ThreadMode::parse("build"), ThreadMode::Act);
-    assert_eq!(ThreadMode::parse("plan"), ThreadMode::Plan);
+    assert_eq!(ThreadMode::try_parse("act"), Some(ThreadMode::Act));
+    assert_eq!(ThreadMode::try_parse("chat"), Some(ThreadMode::Act));
+    assert_eq!(ThreadMode::try_parse("code"), Some(ThreadMode::Act));
+    assert_eq!(ThreadMode::try_parse("build"), Some(ThreadMode::Act));
+    assert_eq!(ThreadMode::try_parse("plan"), Some(ThreadMode::Plan));
+    assert_eq!(ThreadMode::try_parse("unknown_mode"), None);
     assert_eq!(ThreadMode::Act.as_str(), "act");
     assert_eq!(ThreadMode::Plan.as_str(), "plan");
 }

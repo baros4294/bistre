@@ -94,7 +94,7 @@ fn dirty_boot_recovers_reservation_run_tool_intent_and_cron_job() -> TestResult 
             enabled: true,
             next_run_ms: 9_999_999,
             last_run_id: Some(run.id.clone()),
-            last_status: "started".to_owned(),
+            last_status: bistre_protocol::CronJobStatus::Started,
         })?;
         // Write a clean shutdown sentinel too, proving recovery never relies only on `.clean`.
         storage.shutdown()?;
@@ -129,7 +129,10 @@ fn dirty_boot_recovers_reservation_run_tool_intent_and_cron_job() -> TestResult 
         .iter()
         .find(|job| job.id == cron_id)
         .ok_or("seeded cron job missing after recovery")?;
-    assert_eq!(recovered_cron.last_status, "interrupted");
+    assert_eq!(
+        recovered_cron.last_status,
+        bistre_protocol::CronJobStatus::Interrupted(None)
+    );
 
     storage.shutdown()?;
     Ok(())

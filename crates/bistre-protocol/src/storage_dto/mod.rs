@@ -6,8 +6,9 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 use crate::{
-    AgentRunRecord, CursorEventRecord, MoneyMicros, NodeRecord, NodeRole, RunStatus, SpendPurpose,
-    ThreadMode, ToolRiskTier, UnattendedPolicy, lock_or_recover,
+    AgentRunRecord, CursorEventRecord, MoneyMicros, NodeRecord, NodeRole, RunStatus, RunStepStatus,
+    SpendPurpose, SubagentMailboxDeliveryMode, SubagentMailboxSender, ThreadMode, ToolRiskTier,
+    UnattendedPolicy, WalletLedgerStatus, lock_or_recover,
 };
 
 /// Step output above this size is spilled to `run_steps.result_overflow`; `output_json` keeps a
@@ -243,8 +244,8 @@ pub struct SubagentMailboxMessage {
     pub id: String,
     pub sub_run_id: String,
     pub seq: i64,
-    pub sender: String,
-    pub delivery_mode: String,
+    pub sender: SubagentMailboxSender,
+    pub delivery_mode: SubagentMailboxDeliveryMode,
     pub content: String,
     pub created_at: i64,
     pub consumed_at: Option<i64>,
@@ -270,7 +271,7 @@ pub enum AtomicWalletSettlement {
         cost: MoneyMicros,
         input_tokens: u64,
         output_tokens: u64,
-        status: String,
+        status: WalletLedgerStatus,
     },
     /// Records a direct ledger entry when no reservation was held (e.g., loopback/free models).
     RecordEntry {
@@ -280,7 +281,7 @@ pub enum AtomicWalletSettlement {
         cost: MoneyMicros,
         input_tokens: u64,
         output_tokens: u64,
-        status: String,
+        status: WalletLedgerStatus,
         purpose: SpendPurpose,
     },
 }
@@ -333,7 +334,7 @@ pub enum ToolStepSettlement {
     /// Updates an existing `running` row created by pre-dispatch.
     UpdateExisting {
         step_id: String,
-        status: String,
+        status: RunStepStatus,
         output_json: String,
         duration_ms: i64,
     },

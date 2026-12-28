@@ -363,7 +363,7 @@ fn settle_utility_spend(
     provider_id: &str,
     model: &str,
     usage: &UsageMetrics,
-    status: &str,
+    status: bistre_protocol::WalletLedgerStatus,
 ) {
     let request_id = format!("utility:{}:{}", slot.as_str(), Uuid::now_v7());
     if let Some(res) = reservation {
@@ -374,7 +374,7 @@ fn settle_utility_spend(
                 usage.estimated_cost_micros,
                 usage.input_tokens,
                 usage.output_tokens,
-                status.to_owned(),
+                status,
             ),
         );
     } else {
@@ -387,7 +387,7 @@ fn settle_utility_spend(
                 usage.estimated_cost_micros,
                 usage.input_tokens,
                 usage.output_tokens,
-                status.to_owned(),
+                status,
                 slot.purpose(),
             ),
         );
@@ -417,7 +417,7 @@ pub(crate) fn finish_utility_billing(storage: &StorageHandle, settlement: Utilit
         &settlement.provider.id,
         &settlement.model,
         &settlement.usage,
-        "settled",
+        bistre_protocol::WalletLedgerStatus::Settled,
     );
 }
 
@@ -444,6 +444,6 @@ pub(crate) fn settle_utility_timeout(storage: &StorageHandle, ctx: UtilityTimeou
         &ctx.provider.id,
         &ctx.model,
         &usage,
-        "estimated",
+        bistre_protocol::WalletLedgerStatus::Estimated,
     );
 }

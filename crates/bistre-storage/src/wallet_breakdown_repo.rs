@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use bistre_protocol::{
     BistreResult, DailySpendRow, DiagnosticKey, MoneyMicros, PurposeUsage, SpendBreakdownRow,
-    SpendPurpose, WalletSpendBreakdown,
+    SpendPurpose, WalletLedgerStatus, WalletSpendBreakdown,
 };
 use serde::Serialize;
 
@@ -79,7 +79,7 @@ struct ExportedLedgerRow {
     provider_id: String,
     model_id: String,
     purpose: String,
-    status: String,
+    status: WalletLedgerStatus,
     input_tokens: u64,
     output_tokens: u64,
     cost_micros: i64,
@@ -190,7 +190,12 @@ fn query_settled_ledger_rows(
             provider_id: r.get(4)?,
             model_id: r.get(5)?,
             purpose: r.get(6)?,
-            status: r.get(7)?,
+            status: crate::query_util::parse_sql_enum(
+                7,
+                &r.get::<_, String>(7)?,
+                WalletLedgerStatus::try_parse,
+                "wallet_ledger_status",
+            )?,
             input_tokens: u64::try_from(r.get::<_, i64>(8)?).unwrap_or(0),
             output_tokens: u64::try_from(r.get::<_, i64>(9)?).unwrap_or(0),
             cost_micros: r.get(10)?,

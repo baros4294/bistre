@@ -127,14 +127,29 @@ impl BackgroundTaskStatus {
         }
     }
 
-    pub fn parse(raw: &str) -> Self {
-        match raw {
-            "running" => Self::Running,
-            "completed" => Self::Completed,
-            "killed" => Self::Killed,
-            "interrupted" => Self::Interrupted,
-            _ => Self::Failed,
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "running" => Some(Self::Running),
+            "completed" => Some(Self::Completed),
+            "failed" => Some(Self::Failed),
+            "killed" => Some(Self::Killed),
+            "interrupted" => Some(Self::Interrupted),
+            _ => None,
         }
+    }
+}
+
+impl TryFrom<&str> for BackgroundTaskStatus {
+    type Error = crate::BistreError;
+
+    fn try_from(raw: &str) -> crate::BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "invalid_background_task_status",
+            )
+        })
     }
 }
 

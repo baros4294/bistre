@@ -62,10 +62,10 @@ macro_rules! rewind_impl {
 #[cfg(feature = "desktop-host")]
 impl EngineRewindClient for InProcessEngine {
     rewind_impl! {
-        self.rewind_checkpoint(workspace_root: String, checkpoint_id: String) -> String => { let cp = self.storage.get_workspace_checkpoint(&checkpoint_id)?.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?; self.ensure_no_active_run(&cp.thread_id)?; let roots = rewind_workspace_roots(&self.storage, &workspace_root); let rel = tools::tool_rewind_checkpoint(&self.storage, &roots, &checkpoint_id)?; self.read_ledger.invalidate_path(&rel); Ok(rel) };
+        self.rewind_checkpoint(workspace_root: String, checkpoint_id: String) -> String => { let cp_id = checkpoint_id.clone(); let cp = crate::off_worker::off_worker(&self.storage, move |s| s.get_workspace_checkpoint(&cp_id)?.ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))).await?; self.ensure_no_active_run(&cp.thread_id)?; let rel = crate::off_worker::off_worker(&self.storage, move |s| { let roots = rewind_workspace_roots(s, &workspace_root); tools::tool_rewind_checkpoint(s, &roots, &checkpoint_id) }).await?; self.read_ledger.invalidate_path(&rel); Ok(rel) };
         self.preview_rewind(thread_id: String, workspace_root: String, target: RewindTarget) -> RewindPreview => { let active = self.has_active_run_on_thread(&thread_id); crate::off_worker::off_worker(&self.storage, move |s| { let roots = rewind_workspace_roots(s, &workspace_root); tools::rewind::preview_workspace_rewind(s, &roots, &thread_id, &target, active) }).await };
         self.get_checkpoint_diff(workspace_root: String, checkpoint_id: String) -> Option<String> => crate::off_worker::off_worker(&self.storage, move |s| { let roots = rewind_workspace_roots(s, &workspace_root); tools::rewind::checkpoint_forward_diff(s, &roots, &checkpoint_id) }).await;
-        self.execute_rewind(thread_id: String, workspace_root: String, target: RewindTarget, mode: RewindMode, overwrite_conflict_paths: Vec<String>, skip_paths: Vec<String>) -> RewindExecutionResult => { if mode == RewindMode::Unknown { return Err(crate::tool_spill::err_invalid("unsupported_rewind_mode")); } self.ensure_no_active_run(&thread_id)?; let mut res = if mode == RewindMode::ConversationOnly { RewindExecutionResult::default() } else { let (tid, tgt) = (thread_id.clone(), target.clone()); let (ov, sk): (HashSet<_>, HashSet<_>) = (overwrite_conflict_paths.into_iter().collect(), skip_paths.into_iter().collect()); let (rw, touched) = crate::off_worker::off_worker(&self.storage, move |s| { let roots = rewind_workspace_roots(s, &workspace_root); Ok(tools::rewind::execute_workspace_rewind_tracked(s, &roots, &tid, &tgt, &ov, &sk)) }).await?; for rel in &touched { self.read_ledger.invalidate_path(rel); } rw? }; if mode != RewindMode::CodeOnly && let RewindTarget::Turn { node_id } = target { self.storage.delete_from_node(thread_id, node_id)?; res.conversation_rewound = true; } Ok(res) };
+        self.execute_rewind(thread_id: String, workspace_root: String, target: RewindTarget, mode: RewindMode, overwrite_conflict_paths: Vec<String>, skip_paths: Vec<String>) -> RewindExecutionResult => { if mode == RewindMode::Unknown { return Err(crate::tool_spill::err_invalid("unsupported_rewind_mode")); } self.ensure_no_active_run(&thread_id)?; let mut res = if mode == RewindMode::ConversationOnly { RewindExecutionResult::default() } else { let (tid, tgt) = (thread_id.clone(), target.clone()); let (ov, sk): (HashSet<_>, HashSet<_>) = (overwrite_conflict_paths.into_iter().collect(), skip_paths.into_iter().collect()); let (rw, touched) = crate::off_worker::off_worker(&self.storage, move |s| { let roots = rewind_workspace_roots(s, &workspace_root); Ok(tools::rewind::execute_workspace_rewind_tracked(s, &roots, &tid, &tgt, &ov, &sk)) }).await?; for rel in &touched { self.read_ledger.invalidate_path(rel); } rw? }; if mode != RewindMode::CodeOnly && let RewindTarget::Turn { node_id } = target { crate::off_worker::off_worker(&self.storage, move |s| s.delete_from_node(thread_id, node_id)).await?; res.conversation_rewound = true; } Ok(res) };
     }
 }
 
@@ -85,7 +85,10 @@ impl EngineRewindClient for InProcessEngine {
             }
             let mut res = RewindExecutionResult::default();
             if let RewindTarget::Turn { node_id } = target {
-                self.storage.delete_from_node(thread_id, node_id)?;
+                crate::off_worker::off_worker(&self.storage, move |s| {
+                    s.delete_from_node(thread_id, node_id)
+                })
+                .await?;
                 res.conversation_rewound = true;
             }
             Ok(res)

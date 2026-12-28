@@ -54,7 +54,7 @@ fn sample_cron_job(id: &str, name: &str) -> CronJobRecord {
         enabled: true,
         next_run_ms: 1_700_000_100_000,
         last_run_id: None,
-        last_status: "idle".to_owned(),
+        last_status: bistre_protocol::CronJobStatus::Idle,
     }
 }
 

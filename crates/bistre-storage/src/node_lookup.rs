@@ -330,7 +330,12 @@ impl StorageHandle {
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,
-                    NodeRole::parse(&row.get::<_, String>(1)?),
+                    crate::query_util::parse_sql_enum(
+                        1,
+                        &row.get::<_, String>(1)?,
+                        NodeRole::try_parse,
+                        "node_role",
+                    )?,
                 ))
             },
         )?;

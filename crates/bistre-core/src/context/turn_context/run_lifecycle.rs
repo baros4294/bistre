@@ -124,7 +124,7 @@ impl RunTurn<'_> {
                 step_name.to_owned(),
                 ToolRiskTier::Tier0ReadOnly,
                 format!("{run_id}:steer:{step_index}"),
-                "completed".to_owned(),
+                bistre_protocol::RunStepStatus::Completed,
                 step_input,
                 "{}".to_owned(),
                 0,

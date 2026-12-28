@@ -90,7 +90,15 @@ pub(crate) fn list_grounding_candidate_nodes_on(
 ) -> BistreResult<Vec<NodeRecord>> {
     let hits: Vec<(i64, NodeRole)> =
         crate::query_all(conn, GROUNDING_CANDIDATES_SQL, [thread_id], |row| {
-            Ok((row.get(0)?, NodeRole::parse(&row.get::<_, String>(1)?)))
+            Ok((
+                row.get(0)?,
+                crate::query_util::parse_sql_enum(
+                    1,
+                    &row.get::<_, String>(1)?,
+                    NodeRole::try_parse,
+                    "node_role",
+                )?,
+            ))
         })?;
     if hits.is_empty() {
         return Ok(Vec::new());

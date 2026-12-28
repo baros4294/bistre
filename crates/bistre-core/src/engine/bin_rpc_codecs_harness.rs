@@ -278,7 +278,7 @@ pub(super) fn write_cron_job(w: &mut BinWriter<'_>, c: &CronJobRecord) -> Bistre
     w.write_bool(c.enabled);
     w.write_i64(c.next_run_ms);
     w.write_opt_str(c.last_run_id.as_deref())?;
-    w.write_str(&c.last_status)
+    w.write_str(&c.last_status.to_storage_string())
 }
 
 pub(super) fn write_cron_jobs(w: &mut BinWriter<'_>, items: &[CronJobRecord]) -> BistreResult<()> {

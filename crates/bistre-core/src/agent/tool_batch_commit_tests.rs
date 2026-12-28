@@ -155,7 +155,11 @@ async fn five_replay_safe_tools_execute_ten_sqlite_commits()
     assert!(!outcome.all_failed);
     let steps = fx.engine.storage.list_run_steps(&fx.run_id)?;
     assert_eq!(steps.len(), 5);
-    assert!(steps.iter().all(|s| s.status == "completed"));
+    assert!(
+        steps
+            .iter()
+            .all(|s| s.status == bistre_protocol::RunStepStatus::Completed)
+    );
     let intents = fx.engine.storage.list_tool_execution_intents(&fx.run_id)?;
     assert_eq!(intents.len(), 5);
     assert!(
@@ -620,7 +624,11 @@ async fn cancelled_read_only_prefetch_settles_steps_and_intents()
         for _ in 0..500 {
             let has_running = watcher_storage
                 .list_run_steps(&watcher_run_id)
-                .is_ok_and(|steps| steps.iter().any(|s| s.status == "running"));
+                .is_ok_and(|steps| {
+                    steps
+                        .iter()
+                        .any(|s| s.status == bistre_protocol::RunStepStatus::Running)
+                });
             if has_running {
                 crate::providers::trigger_cancel(&watcher_flag);
                 break;
@@ -660,7 +668,9 @@ async fn cancelled_read_only_prefetch_settles_steps_and_intents()
     let steps = fx.engine.storage.list_run_steps(&fx.run_id)?;
     assert_eq!(steps.len(), 2);
     assert!(
-        steps.iter().all(|s| s.status != "running"),
+        steps
+            .iter()
+            .all(|s| s.status != bistre_protocol::RunStepStatus::Running),
         "no run_steps may remain running after prefetch cancellation: {steps:?}"
     );
     let intents = fx.engine.storage.list_tool_execution_intents(&fx.run_id)?;

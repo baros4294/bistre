@@ -160,7 +160,16 @@ pub(crate) fn load_thread_snapshot_on(
     let kv = load_thread_kv_extras_on(&conn, tid)?;
     let pinned_nodes = list_pinned_nodes_by_ids_on(&conn, tid, &kv.pinned_node_ids)?;
     let grounding_candidate_nodes = list_grounding_candidate_nodes_on(&conn, tid)?;
-    let branch_head = nodes.last().map(|n| n.id.as_str());
+    let branch_head_owned: Option<String> = crate::query_opt(
+        &conn,
+        "SELECT active_head_node_id FROM threads WHERE id = ?1",
+        [tid],
+        |row| row.get::<_, Option<String>>(0),
+    )?
+    .flatten();
+    let branch_head = branch_head_owned
+        .as_deref()
+        .or_else(|| nodes.last().map(|n| n.id.as_str()));
     let todos = list_todos_for_branch_on(&conn, tid, branch_head)?;
     let chat_file_nodes = list_nodes_with_files_on(&conn, tid, DEFAULT_SNAPSHOT_FILE_NODE_LIMIT)?;
     let background_tasks =

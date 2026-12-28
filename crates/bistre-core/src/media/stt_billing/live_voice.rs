@@ -129,7 +129,13 @@ impl LiveVoiceBilling {
     }
 
     /// Computes final billable usage, micro-USD cost, and settlement status for the session.
-    pub(crate) fn final_settlement(&self) -> (UsageMetrics, MoneyMicros, &'static str) {
+    pub(crate) fn final_settlement(
+        &self,
+    ) -> (
+        UsageMetrics,
+        MoneyMicros,
+        bistre_protocol::WalletLedgerStatus,
+    ) {
         let (usage, status) = if self.reported_usage.is_zero() {
             let to_tok = |bytes, hz| {
                 let ms = pcm_bytes_to_duration_ms(bytes, hz);
@@ -148,10 +154,13 @@ impl LiveVoiceBilling {
                     output_audio_tokens: out_audio_tok,
                     ..UsageMetrics::default()
                 },
-                "estimated",
+                bistre_protocol::WalletLedgerStatus::Estimated,
             )
         } else {
-            (self.reported_usage, "settled")
+            (
+                self.reported_usage,
+                bistre_protocol::WalletLedgerStatus::Settled,
+            )
         };
         let cost = self
             .rates
@@ -180,7 +189,7 @@ impl LiveVoiceBilling {
             cost,
             usage.input_tokens,
             usage.output_tokens,
-            status.to_owned(),
+            status,
         ) {
             crate::events::warn_err(&err, "live voice wallet settlement failed");
         }

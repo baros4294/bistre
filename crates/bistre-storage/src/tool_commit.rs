@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 
 use bistre_protocol::{
     BistreResult, CursorEventRecord, DiagnosticKey, EngineEvent, NodeRecord, NodeRole, RunStepKind,
-    RunStepRecord,
+    RunStepRecord, RunStepStatus,
 };
 use rusqlite::{Connection, Transaction, params};
 use uuid::Uuid;
@@ -34,7 +34,7 @@ pub(crate) fn insert_run_step_on(
         rec.tool_name,
         i64::from(rec.risk_tier.as_u8()),
         rec.idempotency_key,
-        rec.status,
+        rec.status.as_str(),
         rec.input_json,
         rec.output_json,
         rec.duration_ms,
@@ -48,7 +48,7 @@ pub(crate) fn insert_run_step_on(
 pub(crate) fn complete_run_step_on(
     conn: &Connection,
     step_id: &str,
-    status: &str,
+    status: RunStepStatus,
     output_json: String,
     duration_ms: i64,
     now_ms: i64,
@@ -58,7 +58,14 @@ pub(crate) fn complete_run_step_on(
     exec_cached(
         conn,
         sql,
-        params![status, inline, duration_ms, now_ms, overflow, step_id],
+        params![
+            status.as_str(),
+            inline,
+            duration_ms,
+            now_ms,
+            overflow,
+            step_id
+        ],
     )
     .map(|_| ())
 }
@@ -120,7 +127,7 @@ fn apply_step_settlement(
         } => complete_run_step_on(
             tx,
             step_id,
-            status,
+            *status,
             output_json.clone(),
             *duration_ms,
             now_ms,
@@ -143,7 +150,7 @@ fn apply_step_settlement(
                 tool_name: tool_name.clone(),
                 risk_tier: *risk_tier,
                 idempotency_key: idempotency_key.clone(),
-                status: "failed".to_owned(),
+                status: RunStepStatus::Failed,
                 input_json: input_json.clone(),
                 output_json: inline,
                 duration_ms: *duration_ms,
@@ -171,7 +178,7 @@ impl StorageHandle {
             tool_name: params_in.tool_name,
             risk_tier: params_in.risk_tier,
             idempotency_key: params_in.idempotency_key.clone(),
-            status: "running".to_owned(),
+            status: RunStepStatus::Running,
             input_json: params_in.arguments_json,
             output_json: "{}".to_owned(),
             duration_ms: 0,

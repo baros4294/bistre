@@ -56,7 +56,7 @@ pub(crate) fn upsert_cron_job_on(conn: &Connection, job: &CronJobRecord) -> Bist
     exec_cached(
         conn,
         "INSERT INTO cron_jobs (id, name, workspace_id, assistant_id, schedule_expr, prompt, mode, unattended_policy, use_worktree, enabled, next_run_ms, last_run_id, last_status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) ON CONFLICT(id) DO UPDATE SET name = excluded.name, workspace_id = excluded.workspace_id, assistant_id = excluded.assistant_id, schedule_expr = excluded.schedule_expr, prompt = excluded.prompt, mode = excluded.mode, unattended_policy = excluded.unattended_policy, use_worktree = excluded.use_worktree, enabled = excluded.enabled, next_run_ms = excluded.next_run_ms, last_run_id = excluded.last_run_id, last_status = excluded.last_status",
-        params![job.id, job.name, job.workspace_id, job.assistant_id, job.schedule_expr, job.prompt, job.mode.as_str(), job.unattended_policy.as_str(), i64::from(job.use_worktree), i64::from(job.enabled), job.next_run_ms, job.last_run_id, job.last_status],
+        params![job.id, job.name, job.workspace_id, job.assistant_id, job.schedule_expr, job.prompt, job.mode.as_str(), job.unattended_policy.as_str(), i64::from(job.use_worktree), i64::from(job.enabled), job.next_run_ms, job.last_run_id, job.last_status.to_storage_string()],
     )
     .map(|_| ())
 }
@@ -316,11 +316,14 @@ impl StorageHandle {
         &self,
         job_id: String,
         last_run_id: Option<String>,
-        last_status: String,
+        last_status: bistre_protocol::CronJobStatus,
     ) -> BistreResult<()> {
         let sql = "UPDATE cron_jobs SET last_run_id = ?2, last_status = ?3 WHERE id = ?1";
-        self.write_exec(sql, (job_id, last_run_id, last_status))
-            .map(|_| ())
+        self.write_exec(
+            sql,
+            (job_id, last_run_id, last_status.into_storage_string()),
+        )
+        .map(|_| ())
     }
 
     /// Lists all configured scheduled cron jobs.

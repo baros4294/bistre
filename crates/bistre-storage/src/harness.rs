@@ -229,7 +229,7 @@ impl StorageHandle {
         tool_name: String,
         risk_tier: ToolRiskTier,
         idempotency_key: String,
-        status: String,
+        status: bistre_protocol::RunStepStatus,
         input_json: String,
         output_json: String,
         duration_ms: i64,
@@ -261,14 +261,12 @@ impl StorageHandle {
     pub fn complete_run_step(
         &self,
         id: String,
-        status: String,
+        status: bistre_protocol::RunStepStatus,
         out: String,
         dur: i64,
     ) -> BistreResult<()> {
         let now = now_unix_ms();
-        self.write(move |c| {
-            crate::tool_commit::complete_run_step_on(c, &id, &status, out, dur, now)
-        })
+        self.write(move |c| crate::tool_commit::complete_run_step_on(c, &id, status, out, dur, now))
     }
 
     /// Lists all steps for an `agent_runs` execution in order.
@@ -392,11 +390,21 @@ fn map_run_step_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunStepRecord> 
         id: row.get(0)?,
         run_id: row.get(1)?,
         step_index: u32::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
-        kind: RunStepKind::parse(&row.get::<_, String>(3)?),
+        kind: crate::query_util::parse_sql_enum(
+            3,
+            &row.get::<_, String>(3)?,
+            RunStepKind::try_parse,
+            "run_step_kind",
+        )?,
         tool_name: row.get(4)?,
         risk_tier: ToolRiskTier::from_u8(u8::try_from(row.get::<_, i64>(5)?).unwrap_or(3)),
         idempotency_key: row.get(6)?,
-        status: row.get(7)?,
+        status: crate::query_util::parse_sql_enum(
+            7,
+            &row.get::<_, String>(7)?,
+            bistre_protocol::RunStepStatus::try_parse,
+            "run_step_status",
+        )?,
         input_json: row.get(8)?,
         output_json: row.get(9)?,
         duration_ms: row.get(10)?,
@@ -422,7 +430,12 @@ fn map_checkpoint_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceChec
 pub(crate) fn map_memory_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryEntryRecord> {
     Ok(MemoryEntryRecord {
         id: row.get(0)?,
-        scope: MemoryScopeKind::parse(&row.get::<_, String>(1)?),
+        scope: crate::query_util::parse_sql_enum(
+            1,
+            &row.get::<_, String>(1)?,
+            MemoryScopeKind::try_parse,
+            "memory_scope",
+        )?,
         scope_id: row.get(2)?,
         key: row.get(3)?,
         content: row.get(4)?,
@@ -440,13 +453,23 @@ fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJobRecord> 
         assistant_id: row.get(3)?,
         schedule_expr: row.get(4)?,
         prompt: row.get(5)?,
-        mode: ThreadMode::parse(&row.get::<_, String>(6)?),
+        mode: crate::query_util::parse_sql_enum(
+            6,
+            &row.get::<_, String>(6)?,
+            ThreadMode::try_parse,
+            "thread_mode",
+        )?,
         unattended_policy: UnattendedPolicy::parse(&row.get::<_, String>(7)?),
         use_worktree: row.get::<_, i64>(8)? != 0,
         enabled: row.get::<_, i64>(9)? != 0,
         next_run_ms: row.get(10)?,
         last_run_id: row.get(11)?,
-        last_status: row.get(12)?,
+        last_status: crate::query_util::parse_sql_enum(
+            12,
+            &row.get::<_, String>(12)?,
+            bistre_protocol::CronJobStatus::try_parse,
+            "cron_job_status",
+        )?,
     })
 }
 

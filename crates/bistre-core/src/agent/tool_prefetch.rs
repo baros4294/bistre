@@ -200,7 +200,7 @@ impl Drop for PrefetchSettlementGuard {
                 if let Some(step_id) = item.pre_dispatch.step_id {
                     let res = storage.complete_run_step(
                         step_id,
-                        "cancelled".to_owned(),
+                        bistre_protocol::RunStepStatus::Cancelled,
                         output_json.clone(),
                         duration_ms,
                     );

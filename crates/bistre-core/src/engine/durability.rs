@@ -349,7 +349,7 @@ mod tests {
             "shell".to_owned(),
             ToolRiskTier::Tier2ExternalSideEffect,
             "idem-shell-1".to_owned(),
-            "running".to_owned(),
+            bistre_protocol::RunStepStatus::Running,
             r#"{"command":"echo hi"}"#.to_owned(),
             String::new(),
             0,

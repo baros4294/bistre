@@ -216,13 +216,8 @@ pub(crate) fn delete_from_node_in_tx(
     now: i64,
     fts_active: bool,
 ) -> BistreResult<()> {
-    let parent_id: Option<String> = query_opt(
-        tx,
-        "SELECT parent_id FROM nodes WHERE id = ?1 AND thread_id = ?2",
-        params![node_id, thread_id],
-        |r| r.get(0),
-    )?
-    .ok_or_else(not_found)?;
+    let parents = fetch_node_parents_in_tx(tx, thread_id, node_id)?;
+    let parent_id: Option<String> = parents.first().map(|id| id.to_hex().as_str().to_owned());
 
     populate_doomed_subtree_in_tx(tx, thread_id, node_id)?;
     let head_gone = query_exists(

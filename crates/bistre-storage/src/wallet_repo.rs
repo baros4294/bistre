@@ -8,7 +8,7 @@ use super::{
 };
 use crate::durability::{err_detail, query_exists};
 use crate::thread_commit::AtomicWalletSettlement;
-use bistre_protocol::SpendPurpose;
+use bistre_protocol::{SpendPurpose, WalletLedgerStatus};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
@@ -176,7 +176,7 @@ impl StorageHandle {
         cost: MoneyMicros,
         input_tokens: u64,
         output_tokens: u64,
-        status: String,
+        status: WalletLedgerStatus,
         purpose: SpendPurpose,
     ) -> BistreResult<()> {
         let now = now_unix_ms();
@@ -247,7 +247,7 @@ impl StorageHandle {
         cost: MoneyMicros,
         input_tokens: u64,
         output_tokens: u64,
-        status: String,
+        status: WalletLedgerStatus,
     ) -> BistreResult<()> {
         let settlement = AtomicWalletSettlement::SettleReservation {
             reservation_id,
@@ -264,6 +264,15 @@ impl StorageHandle {
     pub fn release_wallet_reservation(&self, reservation_id: String) -> BistreResult<()> {
         let sql = "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'";
         self.write(move |conn| exec_cached(conn, sql, [reservation_id]).map(|_| ()))
+    }
+
+    /// Non-blocking FIFO queued release for [`Self::release_wallet_reservation`].
+    /// Returns `Ok(true)` if accepted into the writer queue without blocking the caller.
+    pub fn release_wallet_reservation_queued(&self, reservation_id: String) -> BistreResult<bool> {
+        let sql = "DELETE FROM wallet_ledger WHERE id = ?1 AND status = 'reserved'";
+        self.try_write_queued("release_wallet_reservation", move |conn| {
+            exec_cached(conn, sql, [reservation_id]).map(|_| ())
+        })
     }
 
     /// Reconciles committed spend from interrupted turns before dropping remaining stale
@@ -345,7 +354,7 @@ pub(crate) fn apply_wallet_settlement_on_conn(
         } => exec_cached(
             conn,
             "INSERT INTO wallet_ledger (id, thread_id, job_id, provider_id, model_id, cost_micros, input_tokens, output_tokens, status, created_at_ms, purpose) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![Uuid::now_v7().to_string(), thread_id.as_deref(), provider_id, model_id, cost.as_micros(), cap_i64(*input_tokens), cap_i64(*output_tokens), status, now_ms, purpose.as_str()],
+            params![Uuid::now_v7().to_string(), thread_id.as_deref(), provider_id, model_id, cost.as_micros(), cap_i64(*input_tokens), cap_i64(*output_tokens), status.as_str(), now_ms, purpose.as_str()],
         )
         .map(|_| ()),
         AtomicWalletSettlement::SettleReservation {
@@ -366,7 +375,7 @@ pub(crate) fn apply_wallet_settlement_on_conn(
                 return Ok(());
             }
             let upd = "UPDATE wallet_ledger SET job_id = COALESCE(?2, job_id), cost_micros = ?3, input_tokens = ?4, output_tokens = ?5, status = ?6 WHERE id = ?1 AND status = 'reserved'";
-            let changed = exec_cached(conn, upd, params![reservation_id, clean_req, cost.as_micros(), cap_i64(*input_tokens), cap_i64(*output_tokens), status])?;
+            let changed = exec_cached(conn, upd, params![reservation_id, clean_req, cost.as_micros(), cap_i64(*input_tokens), cap_i64(*output_tokens), status.as_str()])?;
             (changed == 1)
                 .then_some(())
                 .ok_or_else(|| err_detail(DiagnosticKey::StorageNotFound, "wallet_reservation"))

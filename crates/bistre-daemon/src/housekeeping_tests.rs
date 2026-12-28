@@ -1,8 +1,8 @@
 use super::*;
 use bistre_protocol::storage_dto::CreateAgentRunParams;
 use bistre_protocol::{
-    BackgroundTaskRecord, BackgroundTaskStatus, CronJobRecord, RunStatus, SystemPowerEvent,
-    ThreadMode, UnattendedPolicy,
+    BackgroundTaskRecord, BackgroundTaskStatus, CronJobRecord, CronJobStatus, RunStatus,
+    SystemPowerEvent, ThreadMode, UnattendedPolicy,
 };
 
 #[test]
@@ -34,7 +34,7 @@ fn keep_alive_off_ends_work_closed() -> Result<(), Box<dyn std::error::Error>> {
         enabled: true,
         next_run_ms: unix_now_ms() + 3_600_000,
         last_run_id: None,
-        last_status: "idle".to_owned(),
+        last_status: CronJobStatus::Idle,
     })?;
     let apps = AttachedApps::default();
     assert!(!is_idle(&engine, &apps, true, false));
@@ -126,7 +126,7 @@ fn seed_due_job_excess_worktrees(
         enabled: true,
         next_run_ms: unix_now_ms() - 60_000,
         last_run_id: None,
-        last_status: "idle".to_owned(),
+        last_status: CronJobStatus::Idle,
     })?;
     let cron_root = bistre_core::cron::cron_worktrees_root(data_dir);
     std::fs::create_dir_all(&cron_root)?;
@@ -195,7 +195,7 @@ async fn lifecycle_wakes_skip_cron_worktree_prune() -> Result<(), Box<dyn std::e
         .into_iter()
         .find(|j| j.id == job_id)
         .ok_or("seeded cron job missing")?;
-    assert_eq!(after_lifecycle.last_status, "idle");
+    assert_eq!(after_lifecycle.last_status, CronJobStatus::Idle);
     assert!(
         std::fs::symlink_metadata(&oldest_wt).is_ok(),
         "Wake::Lifecycle must not prune cron worktrees"
@@ -210,7 +210,9 @@ async fn lifecycle_wakes_skip_cron_worktree_prune() -> Result<(), Box<dyn std::e
             .into_iter()
             .find(|j| j.id == job_id)
             .ok_or("seeded cron job missing after cron wake")?;
-        if current.last_status != "idle" && std::fs::symlink_metadata(&oldest_wt).is_err() {
+        if current.last_status != CronJobStatus::Idle
+            && std::fs::symlink_metadata(&oldest_wt).is_err()
+        {
             cron_ran = true;
             break;
         }

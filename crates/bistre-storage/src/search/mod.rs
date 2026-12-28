@@ -276,7 +276,12 @@ pub(crate) fn map_search_hit(
         thread_id: row.get(1)?,
         thread_title: row.get(5)?,
         workspace_id: row.get(6)?,
-        role: NodeRole::parse(&row.get::<_, String>(2)?),
+        role: crate::query_util::parse_sql_enum(
+            2,
+            &row.get::<_, String>(2)?,
+            NodeRole::try_parse,
+            "node_role",
+        )?,
         snippet: snippet.text,
         highlight_ranges: snippet.highlight_ranges,
         created_at_ms: row.get(4)?,

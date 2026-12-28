@@ -65,7 +65,7 @@ impl CronClaimCoordinator {
             storage,
             job_id,
             Some(thread_id),
-            "started".to_owned(),
+            bistre_protocol::CronJobStatus::Started,
             "could not persist started cron run id",
         );
     }
@@ -75,7 +75,7 @@ impl CronClaimCoordinator {
         storage: &StorageHandle,
         job_id: String,
         run_id: Option<String>,
-        status: String,
+        status: bistre_protocol::CronJobStatus,
     ) {
         let mut claims = lock_or_recover(&self.claims, "cron_claim");
         let _removed = claims.remove(&Self::key(storage, &job_id));
@@ -94,11 +94,11 @@ impl CronClaimCoordinator {
             Ok(runs) => match runs.first().map(classify_run_for_cron) {
                 Some(CronRunOutcome::Active) => return false,
                 Some(CronRunOutcome::Settled(status)) => status,
-                None => "failed:run_missing".to_owned(),
+                None => bistre_protocol::CronJobStatus::Failed(Some("run_missing".to_owned())),
             },
             Err(err) => {
                 tracing::warn!(key = err.key.as_key(), "could not read cron run outcome");
-                format!("failed:{}", err.key.as_key())
+                bistre_protocol::CronJobStatus::Failed(Some(err.key.as_key().to_owned()))
             }
         };
         let key = Self::key(storage, job_id);
@@ -145,7 +145,7 @@ impl CronClaimCoordinator {
                         let fire = !already_running;
                         job.next_run_ms = next_run_ms;
                         if fire {
-                            "started".clone_into(&mut job.last_status);
+                            job.last_status = bistre_protocol::CronJobStatus::Started;
                             job.last_run_id = None;
                         }
                         let updated = storage.upsert_cron_job(job)?;
@@ -163,7 +163,7 @@ impl CronClaimCoordinator {
                             "cron job has an invalid schedule; turned off"
                         );
                         job.enabled = false;
-                        "invalid_schedule".clone_into(&mut job.last_status);
+                        job.last_status = bistre_protocol::CronJobStatus::InvalidSchedule;
                         let _removed = claims.remove(&claim_key);
                         let _disabled = storage.upsert_cron_job(job)?;
                         None
@@ -214,10 +214,11 @@ pub fn release_cron_claim(storage: &StorageHandle, job_id: &str) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum CronRunOutcome {
     Active,
-    Settled(String),
+    Settled(bistre_protocol::CronJobStatus),
 }
 
 fn classify_run_for_cron(run: &bistre_protocol::AgentRunRecord) -> CronRunOutcome {
+    use bistre_protocol::CronJobStatus;
     let error_key = run
         .error_key
         .as_deref()
@@ -230,28 +231,25 @@ fn classify_run_for_cron(run: &bistre_protocol::AgentRunRecord) -> CronRunOutcom
         | RunStatus::BackoffWait
         | RunStatus::SleepPaused
         | RunStatus::IndeterminateHalt => CronRunOutcome::Active,
-        RunStatus::Completed => CronRunOutcome::Settled("completed".to_owned()),
-        RunStatus::Cancelled => CronRunOutcome::Settled("cancelled".to_owned()),
-        RunStatus::Incomplete => CronRunOutcome::Settled(match error_key {
-            Some(key) => format!("failed:{key}"),
-            None => "failed:incomplete".to_owned(),
-        }),
-        RunStatus::Interrupted => CronRunOutcome::Settled(match error_key {
-            Some(key) => format!("interrupted:{key}"),
-            None => "interrupted".to_owned(),
-        }),
-        RunStatus::Stopped => CronRunOutcome::Settled("stopped".to_owned()),
-        RunStatus::ReviewPending => CronRunOutcome::Settled("review_pending".to_owned()),
-        RunStatus::ConflictPreserved => CronRunOutcome::Settled("conflict_preserved".to_owned()),
-        RunStatus::Failed => CronRunOutcome::Settled(match error_key {
-            Some(key) => format!("failed:{key}"),
-            None => "failed".to_owned(),
-        }),
+        RunStatus::Completed => CronRunOutcome::Settled(CronJobStatus::Completed),
+        RunStatus::Cancelled => CronRunOutcome::Settled(CronJobStatus::Cancelled),
+        RunStatus::Incomplete => CronRunOutcome::Settled(CronJobStatus::Failed(Some(
+            error_key.unwrap_or("incomplete").to_owned(),
+        ))),
+        RunStatus::Interrupted => {
+            CronRunOutcome::Settled(CronJobStatus::Interrupted(error_key.map(str::to_owned)))
+        }
+        RunStatus::Stopped => CronRunOutcome::Settled(CronJobStatus::Stopped),
+        RunStatus::ReviewPending => CronRunOutcome::Settled(CronJobStatus::ReviewPending),
+        RunStatus::ConflictPreserved => CronRunOutcome::Settled(CronJobStatus::ConflictPreserved),
+        RunStatus::Failed => {
+            CronRunOutcome::Settled(CronJobStatus::Failed(error_key.map(str::to_owned)))
+        }
     }
 }
 
-fn is_inflight_status(status: &str) -> bool {
-    matches!(status, "started" | "triggered")
+fn is_inflight_status(status: &bistre_protocol::CronJobStatus) -> bool {
+    status.is_inflight()
 }
 
 /// Result of a single-pass cron poll: claimed due jobs plus the earliest enabled `next_run_ms`.
@@ -312,11 +310,15 @@ fn reconcile_cron_job_statuses_in_place(
                     Some(CronRunOutcome::Active) => None,
                     Some(CronRunOutcome::Settled(status)) => Some(status),
                     None if claims.contains_key(&key) => None,
-                    None => Some("failed:run_missing".to_owned()),
+                    None => Some(bistre_protocol::CronJobStatus::Failed(Some(
+                        "run_missing".to_owned(),
+                    ))),
                 }
             }
             None if claims.contains_key(&key) => None,
-            None => Some("failed:interrupted".to_owned()),
+            None => Some(bistre_protocol::CronJobStatus::Failed(Some(
+                "interrupted".to_owned(),
+            ))),
         };
         if let Some(status) = next_status {
             storage.update_cron_job_run_state(
@@ -341,7 +343,7 @@ fn persist_cron_run_state(
     storage: &StorageHandle,
     job_id: String,
     run_id: Option<String>,
-    status: String,
+    status: bistre_protocol::CronJobStatus,
     context: &str,
 ) {
     if let Err(err) = storage.update_cron_job_run_state(job_id, run_id, status) {
@@ -398,7 +400,8 @@ impl InProcessEngine {
                 Err(err) => {
                     let job_id = job.id.clone();
                     let run_id = job.last_run_id.clone();
-                    let status = format!("failed:{}", err.key.as_key());
+                    let status =
+                        bistre_protocol::CronJobStatus::Failed(Some(err.key.as_key().to_owned()));
                     if let Err(off_err) = crate::off_worker::off_worker(&self.storage, move |s| {
                         CRON_CLAIMS.settle_failed_start(s, job_id, run_id, status);
                         Ok(())

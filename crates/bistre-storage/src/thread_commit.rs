@@ -97,7 +97,7 @@ fn verify_manual_continue_source(
         |row| row.get(0),
     )?
     .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    if NodeRole::parse(&role_raw) != NodeRole::Assistant {
+    if NodeRole::try_parse(&role_raw) != Some(NodeRole::Assistant) {
         return Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "not_an_assistant_node",

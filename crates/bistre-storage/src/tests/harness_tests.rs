@@ -40,7 +40,7 @@ fn spilled_step_output_roundtrips_v8_schema() -> TestResult {
         "shell".to_owned(),
         ToolRiskTier::Tier2ExternalSideEffect,
         "k0".to_owned(),
-        "running".to_owned(),
+        bistre_protocol::RunStepStatus::Running,
         "{}".to_owned(),
         "{}".to_owned(),
         0,
@@ -52,7 +52,12 @@ fn spilled_step_output_roundtrips_v8_schema() -> TestResult {
     );
     assert!(
         storage
-            .complete_run_step(step.id.clone(), "completed".to_owned(), big.clone(), 5)
+            .complete_run_step(
+                step.id.clone(),
+                bistre_protocol::RunStepStatus::Completed,
+                big.clone(),
+                5
+            )
             .is_ok()
     );
     let listed = storage.list_run_steps(&run.id);

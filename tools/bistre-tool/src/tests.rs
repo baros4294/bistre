@@ -6152,3 +6152,72 @@ fn slop_checks_allows_binary_terms_tests_and_technical_identifiers_for_buzzword_
         "technical Dart identifiers and clean comments must not trigger: {dart_clean:?}"
     );
 }
+
+#[test]
+fn async_rpc_macro_guard_flags_direct_storage_and_vault_calls_and_allows_offloaded()
+-> Result<(), String> {
+    let bad_src = concat!(
+        "impl InProcessEngine {\n",
+        "    async_methods! {\n",
+        "        self.bad_read() -> i64 => self.storage.latest_event_cursor();\n",
+        "        self.bad_vault(k: Key) -> VaultState => self.vault.unlock(k);\n",
+        "        self.good_ring(c: i64) -> Option<Vec<i64>> => Ok(self.storage.try_replay_live_events_from_ring(c));\n",
+        "        self.good_offload() -> i64 => crate::off_worker::off_worker(&self.storage, |s| s.latest_event_cursor()).await;\n",
+        "    }\n",
+        "    rewind_impl! {\n",
+        "        self.bad_rewind(id: String) -> String => self.storage.get_workspace_checkpoint(&id);\n",
+        "        self.good_rewind(id: String) -> String => crate::off_worker::off_worker(&self.storage, move |s| s.get_workspace_checkpoint(&id)).await;\n",
+        "    }\n",
+        "}\n",
+    );
+    let ast = syn::parse_file(bad_src).map_err(|e| e.to_string())?;
+    let mut findings = Vec::new();
+    crate::visitor::lint_file(
+        "crates/bistre-core/src/engine/agent/mod.rs",
+        bad_src,
+        &ast,
+        false,
+        &mut findings,
+    );
+    let direct_io: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "rust-async-rpc-direct-io")
+        .collect();
+    assert_eq!(direct_io.len(), 3, "expected 3 violations: {direct_io:?}");
+    assert!(direct_io.iter().any(|f| f.message.contains("bad_read")));
+    assert!(direct_io.iter().any(|f| f.message.contains("bad_vault")));
+    assert!(direct_io.iter().any(|f| f.message.contains("bad_rewind")));
+    Ok(())
+}
+
+#[test]
+fn protocol_silent_parse_guard_rejects_infallible_parse_and_allows_try_parse() -> Result<(), String>
+{
+    let src = concat!(
+        "pub enum Demo { A, B }\n",
+        "impl Demo {\n",
+        "    pub fn parse(raw: &str) -> Self { match raw { \"a\" => Self::A, _ => Self::B } }\n",
+        "    pub fn try_parse(raw: &str) -> Option<Self> { match raw { \"a\" => Some(Self::A), _ => None } }\n",
+        "}\n",
+    );
+    let ast = syn::parse_file(src).map_err(|e| e.to_string())?;
+    let mut findings = Vec::new();
+    crate::visitor::lint_file(
+        "crates/bistre-protocol/src/demo.rs",
+        src,
+        &ast,
+        false,
+        &mut findings,
+    );
+    let silent: Vec<&Finding> = findings
+        .iter()
+        .filter(|f| f.rule == "rust-protocol-silent-parse")
+        .collect();
+    assert_eq!(silent.len(), 1, "expected 1 violation: {silent:?}");
+    assert!(
+        silent
+            .first()
+            .is_some_and(|f| f.message.contains("parse(&str) -> Self"))
+    );
+    Ok(())
+}

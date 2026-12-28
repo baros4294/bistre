@@ -285,7 +285,11 @@ async fn dropped_prefetch_future_settles_rows() -> TestResult {
 
     let steps = env.engine.storage.list_run_steps(&env.run_id)?;
     assert_eq!(steps.len(), 2);
-    assert!(steps.iter().all(|s| s.status == "cancelled"));
+    assert!(
+        steps
+            .iter()
+            .all(|s| s.status == bistre_protocol::RunStepStatus::Cancelled)
+    );
     let intents = env
         .engine
         .storage
@@ -338,7 +342,11 @@ async fn panicked_prefetch_task_preserves_handle() -> TestResult {
     for (idx, call) in calls.iter().enumerate() {
         let hit = settled.get(&idx).ok_or("missing settled hit")?;
         let is_err = hit.outcome.is_err();
-        let status = if is_err { "failed" } else { "completed" };
+        let status = if is_err {
+            bistre_protocol::RunStepStatus::Failed
+        } else {
+            bistre_protocol::RunStepStatus::Completed
+        };
         let intent_state = if is_err {
             ToolIntentState::Failed
         } else {
@@ -348,8 +356,8 @@ async fn panicked_prefetch_task_preserves_handle() -> TestResult {
             bistre_storage::ToolStepSettlement::Skip,
             |step_id| bistre_storage::ToolStepSettlement::UpdateExisting {
                 step_id,
-                status: status.to_owned(),
-                output_json: serde_json::json!({ "status": status }).to_string(),
+                status,
+                output_json: serde_json::json!({ "status": status.as_str() }).to_string(),
                 duration_ms: hit.duration_ms,
             },
         );
@@ -364,7 +372,7 @@ async fn panicked_prefetch_task_preserves_handle() -> TestResult {
                 risk_tier: ToolRiskTier::Tier0ReadOnly,
                 intent_state: Some(intent_state),
                 step,
-                output_text: status,
+                output_text: status.as_str(),
                 is_error: is_err,
                 media_attachments: Vec::new(),
                 diff_text: None,
@@ -374,7 +382,11 @@ async fn panicked_prefetch_task_preserves_handle() -> TestResult {
         );
     }
     let steps = env.engine.storage.list_run_steps(&env.run_id)?;
-    assert!(steps.iter().all(|s| s.status != "running"));
+    assert!(
+        steps
+            .iter()
+            .all(|s| s.status != bistre_protocol::RunStepStatus::Running)
+    );
     let intents = env
         .engine
         .storage

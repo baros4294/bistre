@@ -53,7 +53,7 @@ fn decode_vault_key_base64(key_base64: &str) -> BistreResult<VaultKey> {
 
 impl InProcessEngine {
     async_methods! {
-        self.health() -> AppHealthSnapshot => { let h = self.storage.health()?; let (vault_state, vault_detail) = self.vault_state_detail(); Ok(AppHealthSnapshot { core_version: CORE_VERSION.to_owned(), schema_version: h.schema_version, wal_mode_active: h.wal_mode_active, thread_count: h.thread_count, node_count: h.node_count, active_runs: self.active_runs.load(Ordering::Relaxed), status_key: DiagnosticKey::Ok, vault_state, vault_detail }) };
+        self.health() -> AppHealthSnapshot => { let h = crate::off_worker::off_worker(&self.storage, bistre_storage::StorageHandle::health).await?; let (vault_state, vault_detail) = self.vault_state_detail(); Ok(AppHealthSnapshot { core_version: CORE_VERSION.to_owned(), schema_version: h.schema_version, wal_mode_active: h.wal_mode_active, thread_count: h.thread_count, node_count: h.node_count, active_runs: self.active_runs.load(Ordering::Relaxed), status_key: DiagnosticKey::Ok, vault_state, vault_detail }) };
         self.unlock_vault(key_base64: Option<String>) -> VaultState => { let key = match key_base64 { Some(b64) => decode_vault_key_base64(&b64)?, None => crate::vault_key::resolve_vault_key_interactive(&self.data_dir).await? }; let v = self.vault(); let st = crate::off_worker::blocking(move || v.unlock(key)).await?; emit_vault_invalidated(&self.events_tx); Ok(st) };
         self.reset_vault(confirm: bool, key_base64: Option<String>) -> VaultState => {
             if !confirm {

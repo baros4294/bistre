@@ -56,7 +56,7 @@ fn atomic_dispatch_updates_tables_fts5_ring() -> TestRes {
         now_ms: 1_000,
     })?;
     assert_eq!(storage.write_commit_count() - before_pre, 1);
-    assert_eq!(step.status, "running");
+    assert_eq!(step.status, bistre_protocol::RunStepStatus::Running);
     assert_eq!(
         storage
             .list_tool_execution_intents(&run_id)?
@@ -75,7 +75,7 @@ fn atomic_dispatch_updates_tables_fts5_ring() -> TestRes {
         intent_state: Some(ToolIntentState::Completed),
         step: ToolStepSettlement::UpdateExisting {
             step_id: step.id,
-            status: "completed".to_owned(),
+            status: bistre_protocol::RunStepStatus::Completed,
             output_json: r#"{"ok":true}"#.to_owned(),
             duration_ms: 12,
         },
@@ -179,7 +179,7 @@ fn crash_during_dispatch_recovers_on_boot() -> TestRes {
         storage
             .list_run_steps(&run_id)?
             .iter()
-            .all(|s| s.status == "running")
+            .all(|s| s.status == bistre_protocol::RunStepStatus::Running)
     );
     assert!(
         storage
@@ -232,7 +232,7 @@ fn run_legacy_five_tool_batch(db: &StorageHandle) -> TestRes<(u64, Duration)> {
             "read".to_owned(),
             ToolRiskTier::Tier0ReadOnly,
             idem.clone(),
-            "running".to_owned(),
+            bistre_protocol::RunStepStatus::Running,
             r#"{"path":"file.txt"}"#.to_owned(),
             "{}".to_owned(),
             0,
@@ -256,7 +256,7 @@ fn run_legacy_five_tool_batch(db: &StorageHandle) -> TestRes<(u64, Duration)> {
         )?;
         db.complete_run_step(
             step.id,
-            "completed".to_owned(),
+            bistre_protocol::RunStepStatus::Completed,
             r#"{"ok":true}"#.to_owned(),
             5,
         )?;
@@ -301,7 +301,7 @@ fn run_coalesced_five_tool_batch(db: &StorageHandle) -> TestRes<(u64, Duration)>
             intent_state: Some(ToolIntentState::Completed),
             step: ToolStepSettlement::UpdateExisting {
                 step_id: step.id,
-                status: "completed".to_owned(),
+                status: bistre_protocol::RunStepStatus::Completed,
                 output_json: r#"{"ok":true}"#.to_owned(),
                 duration_ms: 5,
             },
@@ -421,7 +421,7 @@ fn settle_wallet_dedups_request_id() -> TestRes {
         MoneyMicros::from_micros(500),
         10,
         5,
-        "settled".to_owned(),
+        bistre_protocol::WalletLedgerStatus::Settled,
     )?;
     storage.settle_wallet_reservation_for_request(
         r2,
@@ -429,7 +429,7 @@ fn settle_wallet_dedups_request_id() -> TestRes {
         MoneyMicros::from_micros(500),
         10,
         5,
-        "settled".to_owned(),
+        bistre_protocol::WalletLedgerStatus::Settled,
     )?;
     let usage = storage.wallet_usage_by_purpose(0)?;
     assert_eq!(usage.len(), 1);

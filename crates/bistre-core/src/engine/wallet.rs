@@ -6,7 +6,9 @@
 
 use std::sync::Arc;
 
-use bistre_protocol::{BistreResult, DiagnosticKey, MoneyMicros, SpendPurpose, UsageMetrics};
+use bistre_protocol::{
+    BistreResult, DiagnosticKey, MoneyMicros, SpendPurpose, UsageMetrics, WalletLedgerStatus,
+};
 use bistre_storage::StorageHandle;
 
 /// An outstanding spend reservation for one paid request.
@@ -145,7 +147,7 @@ impl SpendReservation {
         cost: MoneyMicros,
         input_tokens: u64,
         output_tokens: u64,
-        status: String,
+        status: WalletLedgerStatus,
     ) -> BistreResult<()> {
         self.settle_for_request(None, cost, input_tokens, output_tokens, status)
     }
@@ -157,7 +159,7 @@ impl SpendReservation {
         cost: MoneyMicros,
         input_tokens: u64,
         output_tokens: u64,
-        status: String,
+        status: WalletLedgerStatus,
     ) -> BistreResult<()> {
         let Some(id) = self.id.take() else {
             return Ok(());
@@ -175,11 +177,30 @@ impl SpendReservation {
 
 impl Drop for SpendReservation {
     fn drop(&mut self) {
-        if let Some(id) = self.id.take()
-            && let Err(err) = self.storage.release_wallet_reservation(id)
-        {
-            // The startup sweep (`release_all_wallet_reservations`) removes it on next launch.
-            tracing::error!(key = err.key.as_key(), "wallet reservation release failed");
+        let Some(id) = self.id.take() else {
+            return;
+        };
+        match self.storage.release_wallet_reservation_queued(id.clone()) {
+            Ok(true) => {}
+            Ok(false) => {
+                let storage = Arc::clone(&self.storage);
+                if tokio::runtime::Handle::try_current().is_ok() {
+                    drop(crate::task_spawn::spawn_blocking_erased(move || {
+                        if let Err(err) = storage.release_wallet_reservation(id) {
+                            tracing::error!(
+                                key = err.key.as_key(),
+                                "wallet reservation offloaded release failed"
+                            );
+                        }
+                    }));
+                } else if let Err(err) = storage.release_wallet_reservation(id) {
+                    tracing::error!(key = err.key.as_key(), "wallet reservation release failed");
+                }
+            }
+            Err(err) => {
+                // The startup sweep (`release_all_wallet_reservations`) removes it on next launch.
+                tracing::error!(key = err.key.as_key(), "wallet reservation release failed");
+            }
         }
     }
 }
@@ -305,7 +326,12 @@ mod tests {
             cap,
             0,
         )?;
-        third.settle(MoneyMicros::from_micros(7), 10, 20, "settled".into())?;
+        third.settle(
+            MoneyMicros::from_micros(7),
+            10,
+            20,
+            WalletLedgerStatus::Settled,
+        )?;
         assert_eq!(
             storage.sum_wallet_spend_since_micros(0)?,
             MoneyMicros::from_micros(7)
@@ -353,7 +379,7 @@ mod tests {
             MoneyMicros::from_micros(42),
             100,
             20,
-            "settled".into(),
+            WalletLedgerStatus::Settled,
         )?;
         let dup = SpendReservation::reserve(
             &storage,
@@ -369,7 +395,7 @@ mod tests {
             MoneyMicros::from_micros(42),
             100,
             20,
-            "settled".into(),
+            WalletLedgerStatus::Settled,
         )?;
         assert_eq!(
             storage.sum_wallet_spend_since_micros(0)?,
