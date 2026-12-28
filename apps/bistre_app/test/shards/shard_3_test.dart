@@ -46,6 +46,7 @@ import '../markdown/markdown_selection_copy_test.dart' as s01;
 import '../markdown/wave61_diagram_citation_craft_test.dart' as s37;
 import '../markdown/wave69_code_blocks_tables_terminal_test.dart' as s42;
 import '../markdown/wave75_editorial_math_mermaid_citations_test.dart' as s44;
+import '../settings/agent_dialog_rpc_ledger_hardening_test.dart' as s62;
 import '../settings/settings_full_width_layout_test.dart' as s22;
 import '../settings/settings_providers_test.dart' as s06;
 import '../settings/settings_search_focus_test.dart' as s11;
@@ -62,7 +63,7 @@ import '../studio/wave33_studio_workbench_test.dart' as s24;
 import '../studio/wave58_studio_comparison_telemetry_test.dart' as s36;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 3 (61 suites, lightweight warmup first).
+/// Balanced Flutter test shard 3 (62 suites, lightweight warmup first).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('markdown/markdown_selection_copy_test.dart', s01.main),
   ShardSuite('markdown/markdown_parser_scaling_test.dart', s02.main),
@@ -152,6 +153,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('design/typography_text_scale_rtl_l10n_test.dart', s59.main),
   ShardSuite('design/widget_architecture_simplification_test.dart', s60.main),
   ShardSuite('design/color_studio_selectors_alignment_test.dart', s61.main),
+  ShardSuite('settings/agent_dialog_rpc_ledger_hardening_test.dart', s62.main),
 ];
 
 void main() => runShard(shard3Suites);

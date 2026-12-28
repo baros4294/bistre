@@ -17,21 +17,22 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'schedule_create_dialog.dart';
 import 'schedule_ledger_row.dart';
+import 'schedule_words.dart';
 
 export 'schedule_ledger_row.dart' show ScheduleLedgerRow;
 
 /// Filter values for [SharedScheduleList]'s vertical searchable cadence/status
 /// dropdown.
-abstract final class ScheduleLedgerFilter {
-  static const String all = 'all';
-  static const String active = 'active';
-  static const String paused = 'paused';
-  static const String failed = 'failed';
-  static const String hourly = 'hourly';
-  static const String daily = 'daily';
-  static const String weekdays = 'weekdays';
-  static const String weekly = 'weekly';
-  static const String custom = 'custom';
+enum ScheduleLedgerFilter {
+  all,
+  active,
+  paused,
+  failed,
+  hourly,
+  daily,
+  weekdays,
+  weekly,
+  custom,
 }
 
 /// Shared scheduled-task ledger with modal creation used by
@@ -67,7 +68,7 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode(debugLabel: 'schedule_search');
   String _query = '';
-  String _filter = ScheduleLedgerFilter.all;
+  ScheduleLedgerFilter _filter = ScheduleLedgerFilter.all;
   bool _searchFocused = false;
   late FuzzySearchIndex<EngineCronJob> _index;
 
@@ -115,19 +116,7 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
     });
   }
 
-  static bool _isFailed(String status) {
-    final norm = status.trim().toLowerCase();
-    return norm.isNotEmpty &&
-        norm != 'idle' &&
-        norm != 'triggered' &&
-        norm != 'started' &&
-        norm != 'completed' &&
-        norm != 'succeeded' &&
-        norm != 'success' &&
-        norm != 'ok';
-  }
-
-  static String _cadenceBucket(String expr) {
+  static ScheduleLedgerFilter _cadenceBucket(String expr) {
     final norm = expr.trim().toLowerCase();
     if (norm == 'every 1h' || norm.startsWith('every ') && norm.endsWith('h')) {
       return ScheduleLedgerFilter.hourly;
@@ -147,55 +136,58 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
     return ScheduleLedgerFilter.custom;
   }
 
-  bool _matchesFilter(EngineCronJob job) => switch (_filter) {
-    ScheduleLedgerFilter.all => true,
-    ScheduleLedgerFilter.active => job.enabled && !_isFailed(job.lastStatus),
-    ScheduleLedgerFilter.paused => !job.enabled,
-    ScheduleLedgerFilter.failed => _isFailed(job.lastStatus),
-    ScheduleLedgerFilter.hourly ||
-    ScheduleLedgerFilter.daily ||
-    ScheduleLedgerFilter.weekdays ||
-    ScheduleLedgerFilter.weekly ||
-    ScheduleLedgerFilter.custom => _cadenceBucket(job.scheduleExpr) == _filter,
-    _ => true,
-  };
+  bool _matchesFilter(EngineCronJob job) {
+    final isFailed = ScheduleRunStatus.fromWire(job.lastStatus).isFailure;
+    return switch (_filter) {
+      ScheduleLedgerFilter.all => true,
+      ScheduleLedgerFilter.active => job.enabled && !isFailed,
+      ScheduleLedgerFilter.paused => !job.enabled,
+      ScheduleLedgerFilter.failed => isFailed,
+      ScheduleLedgerFilter.hourly ||
+      ScheduleLedgerFilter.daily ||
+      ScheduleLedgerFilter.weekdays ||
+      ScheduleLedgerFilter.weekly ||
+      ScheduleLedgerFilter.custom =>
+        _cadenceBucket(job.scheduleExpr) == _filter,
+    };
+  }
 
-  List<BistreDropdownOption<String>> _filterOptions(
+  List<BistreDropdownOption<ScheduleLedgerFilter>> _filterOptions(
     BistreLocalizationController l,
-  ) => <BistreDropdownOption<String>>[
-    BistreDropdownOption<String>(
+  ) => <BistreDropdownOption<ScheduleLedgerFilter>>[
+    BistreDropdownOption<ScheduleLedgerFilter>(
       value: ScheduleLedgerFilter.all,
       label: l.t(L10nKey.shortcutsSectionAll),
     ),
-    BistreDropdownOption<String>(
+    BistreDropdownOption<ScheduleLedgerFilter>(
       value: ScheduleLedgerFilter.active,
       label: l.t(L10nKey.sidebarScopeActive),
     ),
-    BistreDropdownOption<String>(
+    BistreDropdownOption<ScheduleLedgerFilter>(
       value: ScheduleLedgerFilter.paused,
       label: l.t(L10nKey.audioStatePaused),
     ),
-    BistreDropdownOption<String>(
+    BistreDropdownOption<ScheduleLedgerFilter>(
       value: ScheduleLedgerFilter.failed,
       label: l.t(L10nKey.automationsLastFailed),
     ),
-    BistreDropdownOption<String>(
+    BistreDropdownOption<ScheduleLedgerFilter>(
       value: ScheduleLedgerFilter.hourly,
       label: l.t(L10nKey.automationsPresetHourly),
     ),
-    BistreDropdownOption<String>(
+    BistreDropdownOption<ScheduleLedgerFilter>(
       value: ScheduleLedgerFilter.daily,
       label: l.t(L10nKey.automationsPresetDaily),
     ),
-    BistreDropdownOption<String>(
+    BistreDropdownOption<ScheduleLedgerFilter>(
       value: ScheduleLedgerFilter.weekdays,
       label: l.t(L10nKey.automationsPresetWeekdays),
     ),
-    BistreDropdownOption<String>(
+    BistreDropdownOption<ScheduleLedgerFilter>(
       value: ScheduleLedgerFilter.weekly,
       label: l.t(L10nKey.automationsPresetWeekly),
     ),
-    BistreDropdownOption<String>(
+    BistreDropdownOption<ScheduleLedgerFilter>(
       value: ScheduleLedgerFilter.custom,
       label: l.t(L10nKey.automationsPresetCustom),
     ),
@@ -252,7 +244,7 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
                 bistreRow([
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 168),
-                    child: BistreDropdown<String>(
+                    child: BistreDropdown<ScheduleLedgerFilter>(
                       key: const Key('schedule_filter_dropdown'),
                       options: _filterOptions(l),
                       selected: _filter,

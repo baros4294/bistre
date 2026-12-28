@@ -51,6 +51,8 @@ class _AddMcpServerDialogState extends State<_AddMcpServerDialog> {
   final SettingsTextFields _fields = SettingsTextFields(2);
   final List<L10nKey?> _errors = <L10nKey?>[null, null];
   _McpTransport _transport = _McpTransport.http;
+  bool _saving = false;
+  L10nKey? _submitError;
 
   @override
   void initState() {
@@ -70,6 +72,7 @@ class _AddMcpServerDialogState extends State<_AddMcpServerDialog> {
   });
 
   Future<void> _submit() async {
+    if (_saving) return;
     final name = _fields.ctrls[_McpAddField.name.index].text.trim();
     final endpoint = _fields.ctrls[_McpAddField.endpoint.index].text.trim();
     final nameErr = name.isEmpty ? L10nKey.settingsAgentMcpNameRequired : null;
@@ -96,19 +99,40 @@ class _AddMcpServerDialogState extends State<_AddMcpServerDialog> {
       _fields.focus[target.index].requestFocus();
       return;
     }
-    if (_errors.any((e) => e != null)) _setErrors();
+    setState(() {
+      _saving = true;
+      _submitError = null;
+      _errors[0] = _errors[1] = null;
+    });
     final c = widget.controller;
-    await c.addMcpServer(
-      EngineMcpServerConfig(
-        id: uniqueSettingsId('mcp', c.mcpServers.map((s) => s.id)),
-        name: name,
-        transport: _transport.wireValue,
-        command: tokens.firstOrNull ?? '',
-        args: tokens.length > 1 ? tokens.sublist(1) : const [],
-        url: _transport == _McpTransport.http ? endpoint : '',
-      ),
-    );
-    if (mounted) widget.onClose();
+    c.clearDiagnostic();
+    c.clearSettingsDiagnostic();
+    var ok = false;
+    try {
+      ok = await c.addMcpServer(
+        EngineMcpServerConfig(
+          id: uniqueSettingsId('mcp', c.mcpServers.map((s) => s.id)),
+          name: name,
+          transport: _transport.wireValue,
+          command: tokens.firstOrNull ?? '',
+          args: tokens.length > 1 ? tokens.sublist(1) : const [],
+          url: _transport == _McpTransport.http ? endpoint : '',
+        ),
+      );
+    } finally {
+      if (mounted) {
+        if (ok) {
+          widget.onClose();
+        } else {
+          final diagKey = c.settingsDiagnostic?.key ?? c.lastDiagnosticKey;
+          setState(() {
+            _saving = false;
+            _submitError =
+                L10nKey.tryFromKey(diagKey) ?? L10nKey.diagInternalError;
+          });
+        }
+      }
+    }
   }
 
   Widget _field(
@@ -130,14 +154,21 @@ class _AddMcpServerDialogState extends State<_AddMcpServerDialog> {
       placeholder: l10n.t(placeholder),
       errorText: _errors[idx] == null ? null : l10n.t(_errors[idx]!),
       technical: technical,
-      onChanged: (_) =>
-          _errors[idx] != null ? setState(() => _errors[idx] = null) : null,
+      onChanged: (_) {
+        if (_errors[idx] != null || _submitError != null) {
+          setState(() {
+            _errors[idx] = null;
+            _submitError = null;
+          });
+        }
+      },
       onSubmitted: () => unawaited(_submit()),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final (endpointLabel, endpointPlaceholder) = switch (_transport) {
       _McpTransport.http => (
@@ -153,7 +184,7 @@ class _AddMcpServerDialogState extends State<_AddMcpServerDialog> {
       title: l10n.t(L10nKey.settingsAgentMcpAdd),
       icon: BistreUiIcon.mcpPlug,
       closeLabel: l10n.t(L10nKey.threadCancel),
-      onClose: widget.onClose,
+      onClose: _saving ? null : widget.onClose,
       recessedHeader: true,
       maxWidth: 480,
       maxHeight: MediaQuery.sizeOf(context).height * 0.85,
@@ -166,7 +197,7 @@ class _AddMcpServerDialogState extends State<_AddMcpServerDialog> {
             child: EngravedButton(
               label: l10n.t(L10nKey.threadCancel),
               compact: true,
-              onPressed: widget.onClose,
+              onPressed: _saving ? null : widget.onClose,
             ),
           ),
           AdaptiveTapTarget(
@@ -176,7 +207,7 @@ class _AddMcpServerDialogState extends State<_AddMcpServerDialog> {
               label: l10n.t(L10nKey.settingsAgentMcpAdd),
               primary: true,
               compact: true,
-              onPressed: () => unawaited(_submit()),
+              onPressed: _saving ? null : () => unawaited(_submit()),
             ),
           ),
         ],
@@ -192,6 +223,7 @@ class _AddMcpServerDialogState extends State<_AddMcpServerDialog> {
             onSelected: (v) => setState(() {
               _transport = _McpTransport.fromWireValue(v);
               _errors[0] = _errors[1] = null;
+              _submitError = null;
             }),
             options: [
               BistreSegmentedOption(
@@ -216,6 +248,18 @@ class _AddMcpServerDialogState extends State<_AddMcpServerDialog> {
             endpointLabel,
             endpointPlaceholder,
           ),
+          if (_submitError != null)
+            KeyedSubtree(
+              key: const Key('mcp_add_error_banner'),
+              child: buildDiagnosticBannerSurface(
+                theme,
+                l10n,
+                dotColor: theme.statusErr,
+                message: l10n.t(_submitError!),
+                reduceMotionOverride: widget.controller.reduceMotionOverride,
+                onDismiss: () => setState(() => _submitError = null),
+              ),
+            ),
         ], spacing: BistreSpacing.s12),
       ),
     );
