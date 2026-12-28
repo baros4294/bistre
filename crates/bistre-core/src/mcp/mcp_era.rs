@@ -634,6 +634,83 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn mcp_wire_params_serialize_exact_json_without_flatten()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::mcp::mcp_wire::{
+            EmptyObject, ListenParams, ModernMeta, MrtrToolCallParams, SessionParams, TaskIdParams,
+        };
+
+        let meta_json = serde_json::to_string(&ModernMeta::current())?;
+        let meta_inner = meta_json
+            .strip_prefix('{')
+            .and_then(|s| s.strip_suffix('}'))
+            .ok_or("ModernMeta did not serialize as object")?;
+        let args = json!({"q": 1});
+
+        assert_eq!(
+            serde_json::to_string(&WithModernMeta::empty())?,
+            format!(r#"{{"_meta":{meta_json}}}"#)
+        );
+        assert_eq!(
+            serde_json::to_string(&WithModernMeta::new(ListenParams::tools_list_changed()))?,
+            format!(r#"{{"_meta":{meta_json},"notifications":{{"toolsListChanged":true}}}}"#)
+        );
+        assert_eq!(
+            serde_json::to_string(&SessionParams::new(false, &EmptyObject))?,
+            "{}"
+        );
+        assert_eq!(
+            serde_json::to_string(&SessionParams::new(false, ToolsListParams { cursor: None }))?,
+            "{}"
+        );
+        assert_eq!(
+            serde_json::to_string(&SessionParams::new(
+                true,
+                ToolsListParams {
+                    cursor: Some("next")
+                }
+            ))?,
+            format!(r#"{{"_meta":{meta_json},"cursor":"next"}}"#)
+        );
+        let call = ToolCallParams {
+            name: "search",
+            arguments: &args,
+        };
+        assert_eq!(
+            serde_json::to_string(&SessionParams::new(false, &call))?,
+            r#"{"name":"search","arguments":{"q":1}}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&SessionParams::new(true, &call))?,
+            format!(r#"{{"_meta":{meta_json},"name":"search","arguments":{{"q":1}}}}"#)
+        );
+        assert_eq!(
+            serde_json::to_string(&SessionParams::new(false, TaskIdParams { task_id: "t-9" }))?,
+            r#"{"taskId":"t-9"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&SessionParams::new(true, TaskIdParams { task_id: "t-9" }))?,
+            format!(r#"{{"_meta":{meta_json},"taskId":"t-9"}}"#)
+        );
+
+        let mut responses = Map::new();
+        responses.insert("p".to_owned(), json!({"ok": true}));
+        let mrtr_legacy = MrtrToolCallParams::new(false, "search", &args, "st-1", &responses);
+        assert_eq!(
+            serde_json::to_string(&mrtr_legacy)?,
+            r#"{"_meta":{"io.modelcontextprotocol/requestState":"st-1","io.modelcontextprotocol/inputResponses":{"p":{"ok":true}}},"name":"search","arguments":{"q":1}}"#
+        );
+        let mrtr_modern = MrtrToolCallParams::new(true, "search", &args, "st-1", &responses);
+        assert_eq!(
+            serde_json::to_string(&mrtr_modern)?,
+            format!(
+                r#"{{"_meta":{{{meta_inner},"io.modelcontextprotocol/requestState":"st-1","io.modelcontextprotocol/inputResponses":{{"p":{{"ok":true}}}}}},"name":"search","arguments":{{"q":1}}}}"#
+            )
+        );
+        Ok(())
+    }
+
     fn legacy_era(sid: &str) -> HttpEra {
         HttpEra::Legacy {
             session_id: Some(sid.to_owned()),

@@ -7,11 +7,13 @@ use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::ser::{Serialize, SerializeMap, Serializer};
 use serde_json::Value;
 
-use super::schema::{SettingValue, UiPrefsRecord};
+use super::schema::{CustomThemeOverrides, SettingValue, UiPrefsRecord};
 
 impl Serialize for UiPrefsRecord {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut map = serializer.serialize_map(Some(23 + self.extra.len()))?;
+        let custom_theme = self.custom_theme.as_ref().filter(|ct| !ct.is_default());
+        let extra_len = self.extra.len() + usize::from(custom_theme.is_some());
+        let mut map = serializer.serialize_map(Some(23 + extra_len))?;
         map.serialize_entry("chatDensity", &self.chat_density)?;
         map.serialize_entry("messageNavVisibility", &self.message_nav_visibility)?;
         map.serialize_entry("showUserAvatar", &self.show_user_avatar)?;
@@ -44,6 +46,9 @@ impl Serialize for UiPrefsRecord {
         )?;
         map.serialize_entry("newChatAfterDelete", &self.new_chat_after_delete)?;
         map.serialize_entry("followWhileStreaming", &self.follow_while_streaming)?;
+        if let Some(ct) = custom_theme {
+            map.serialize_entry("customTheme", ct)?;
+        }
         for (key, value) in &self.extra {
             map.serialize_entry(key, value)?;
         }
@@ -185,6 +190,10 @@ impl<'de> de::Deserialize<'de> for UiPrefsRecord {
                         }
                         "newChatAfterDelete" => out.new_chat_after_delete = map.next_value()?,
                         "followWhileStreaming" => out.follow_while_streaming = map.next_value()?,
+                        "customTheme" => {
+                            let ct: Option<CustomThemeOverrides> = map.next_value()?;
+                            out.custom_theme = ct.filter(|c| !c.is_default());
+                        }
                         _ => {
                             out.extra.insert(key, map.next_value()?);
                         }

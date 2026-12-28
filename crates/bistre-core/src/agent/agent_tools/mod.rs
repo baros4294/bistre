@@ -103,7 +103,13 @@ impl ActiveToolCatalog {
         if self.canonical_schemas.is_empty() {
             String::new()
         } else {
-            Value::Array(self.canonical_schemas.clone()).to_string()
+            match serde_json::to_string(&self.canonical_schemas) {
+                Ok(encoded) => encoded,
+                Err(err) => {
+                    tracing::warn!(%err, "failed to serialize canonical tool schemas");
+                    String::new()
+                }
+            }
         }
     }
 

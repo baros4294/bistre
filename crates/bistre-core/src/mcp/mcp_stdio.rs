@@ -7,7 +7,6 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use bistre_protocol::{BistreResult, lock_or_recover};
-use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -18,12 +17,12 @@ use crate::mcp::mcp_support::{
 };
 pub(crate) use crate::mcp::mcp_support::{record_stdio_start, reset_stdio_restart_budget};
 use crate::mcp::mcp_wire::{
-    InitParams, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, ListenParams, SessionParams,
-    ToolCallParams, WithModernMeta,
+    InitParams, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, ListenParams, McpParams,
+    SessionParams, ToolCallParams, WithModernMeta,
 };
 pub(crate) use crate::mcp::sanitize::McpToolCallOutput;
 #[cfg(test)]
-use crate::mcp::sanitize::parse_mcp_call_result;
+use crate::mcp::sanitize::parse_mcp_call_result_raw;
 pub(crate) use crate::mcp::stdio_io::STDIO_SHUTDOWN_GRACE;
 use crate::mcp::stdio_io::{StdioTransport, stdio_err};
 use crate::mcp::{MCP_CALL_TIMEOUT, MCP_PROTOCOL_2026, McpDiscoveryReport, McpServerConfig};
@@ -297,7 +296,7 @@ pub(crate) fn mark_stdio_session_idle_for_test(server_id: &str) {
     }
 }
 
-pub(crate) async fn session_rpc<P: Serialize + ?Sized>(
+pub(crate) async fn session_rpc<P: McpParams + ?Sized>(
     server: &McpServerConfig,
     resolved_env: &BTreeMap<String, String>,
     method: &str,
@@ -469,16 +468,17 @@ mod tests {
         let dir = tempdir()?;
         let png_b64 =
             base64::engine::general_purpose::STANDARD.encode([137_u8, 80, 78, 71, 13, 10, 26, 10]);
-        let parsed = parse_mcp_call_result(
-            &json!({
+        let payload = serde_json::value::RawValue::from_string(
+            json!({
                 "isError": false,
                 "content": [
                     { "type": "text", "text": "Captured viewport" },
                     { "type": "image", "mimeType": "image/png", "data": png_b64 }
                 ]
-            }),
-            Some(dir.path()),
-        );
+            })
+            .to_string(),
+        )?;
+        let parsed = parse_mcp_call_result_raw(&payload, Some(dir.path()))?;
         assert!(!parsed.is_error);
         assert!(parsed.text.contains("Captured viewport"));
         assert_eq!(parsed.media_attachments.len(), 1);

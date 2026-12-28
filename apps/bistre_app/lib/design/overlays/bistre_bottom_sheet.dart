@@ -280,7 +280,7 @@ class _BistreBottomSheetState extends State<BistreBottomSheet>
                 final active = _dragging || drag > 0.5;
                 final restColor = theme.reducedEffects
                     ? theme.inkSecondary
-                    : theme.inkMuted.withValues(alpha: 0.44);
+                    : theme.borderControl;
                 final activeColor = _dragOffset.value >= detent && detent > 0
                     ? theme.accentWax
                     : theme.inkSecondary;

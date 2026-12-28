@@ -120,44 +120,116 @@ impl EventStreamCursor {
         serde_json::value::RawValue::from_string(json).unwrap_or_else(|_| Box::default())
     }
 
-    /// Decodes `subscribe_events` IPC params accepting `[null]`, `[cursor]`, `[cursor, epoch]`,
-    /// or `[EventStreamCursor]`.
+    /// Decodes `subscribe_events` IPC params accepting `[null]`, `[null, null]`, `[cursor]`,
+    /// `[cursor, null]`, `[cursor, epoch]`, or `[EventStreamCursor]`.
     pub fn decode_subscribe_params(
         params: &serde_json::value::RawValue,
     ) -> BistreResult<Option<Self>> {
         let invalid = || BistreError::with_detail(DiagnosticKey::InvalidInput, "rpc_params");
-        let parsed: serde_json::Value =
-            serde_json::from_str(params.get()).map_err(|_| invalid())?;
-        let Some(arr) = parsed.as_array() else {
-            return Err(invalid());
-        };
-        match arr.as_slice() {
-            [first] if first.is_null() => Ok(None),
-            [first, second] if first.is_null() && second.is_null() => Ok(None),
-            [first] => match first.as_u64() {
-                Some(cursor) => Ok(Some(Self::new(0, cursor))),
-                None => match crate::from_json_value::<Self>(first) {
-                    Ok(cursor) => Ok(Some(cursor)),
-                    Err(_) => Err(invalid()),
-                },
-            },
-            [first, second] => {
-                let cursor = first.as_u64().ok_or_else(invalid)?;
-                let epoch = if second.is_null() {
-                    0
-                } else {
-                    second.as_u64().ok_or_else(invalid)?
-                };
-                Ok(Some(Self::new(epoch, cursor)))
+        serde_json::from_str::<SubscribeParamsWire>(params.get())
+            .map(|wire| wire.0)
+            .map_err(|_| invalid())
+    }
+}
+
+enum FirstSubscribeParam {
+    Null,
+    Cursor(u64),
+    Object(EventStreamCursor),
+}
+
+impl<'de> serde::Deserialize<'de> for FirstSubscribeParam {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct FirstVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for FirstVisitor {
+            type Value = FirstSubscribeParam;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("null, a u64 cursor, or an EventStreamCursor object")
             }
-            _ => Err(invalid()),
+
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(FirstSubscribeParam::Null)
+            }
+
+            fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(FirstSubscribeParam::Null)
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(FirstSubscribeParam::Cursor(v))
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let cursor = serde::Deserialize::deserialize(
+                    serde::de::value::MapAccessDeserializer::new(map),
+                )?;
+                Ok(FirstSubscribeParam::Object(cursor))
+            }
         }
+
+        deserializer.deserialize_any(FirstVisitor)
+    }
+}
+
+struct SubscribeParamsWire(Option<EventStreamCursor>);
+
+impl<'de> serde::Deserialize<'de> for SubscribeParamsWire {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ParamsVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for ParamsVisitor {
+            type Value = SubscribeParamsWire;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("subscribe_events params array")
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                use serde::de::{Error as _, IgnoredAny};
+
+                let Some(first) = seq.next_element::<FirstSubscribeParam>()? else {
+                    return Err(A::Error::custom("empty params"));
+                };
+                let parsed = match first {
+                    FirstSubscribeParam::Null => {
+                        let _second: Option<()> = seq.next_element()?;
+                        None
+                    }
+                    FirstSubscribeParam::Cursor(cursor) => {
+                        let epoch = match seq.next_element::<Option<u64>>()? {
+                            Some(Some(epoch)) => epoch,
+                            Some(None) | None => 0,
+                        };
+                        Some(EventStreamCursor::new(epoch, cursor))
+                    }
+                    FirstSubscribeParam::Object(cursor) => Some(cursor),
+                };
+                if seq.next_element::<IgnoredAny>()?.is_some() {
+                    return Err(A::Error::custom("too many params"));
+                }
+                Ok(SubscribeParamsWire(parsed))
+            }
+        }
+
+        deserializer.deserialize_seq(ParamsVisitor)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn raw(json: &str) -> Box<serde_json::value::RawValue> {
+        serde_json::value::RawValue::from_string(json.to_owned()).unwrap_or_else(|_| Box::default())
+    }
 
     #[test]
     fn cursor_resets_decodes_params() {
@@ -191,17 +263,66 @@ mod tests {
             EventStreamCursor::decode_subscribe_params(&encoded),
             Ok(tracked)
         );
-        let null_raw = serde_json::value::RawValue::from_string("[null]".to_owned())
-            .unwrap_or_else(|_| Box::default());
-        let seven_raw = serde_json::value::RawValue::from_string("[7]".to_owned())
-            .unwrap_or_else(|_| Box::default());
         assert_eq!(
-            EventStreamCursor::decode_subscribe_params(&null_raw),
+            EventStreamCursor::decode_subscribe_params(&raw("[null]")),
             Ok(None)
         );
         assert_eq!(
-            EventStreamCursor::decode_subscribe_params(&seven_raw),
+            EventStreamCursor::decode_subscribe_params(&raw("[null, null]")),
+            Ok(None)
+        );
+        assert_eq!(
+            EventStreamCursor::decode_subscribe_params(&raw("[7]")),
             Ok(Some(EventStreamCursor::new(0, 7)))
         );
+        assert_eq!(
+            EventStreamCursor::decode_subscribe_params(&raw("[7, null]")),
+            Ok(Some(EventStreamCursor::new(0, 7)))
+        );
+        assert_eq!(
+            EventStreamCursor::decode_subscribe_params(&raw("[7, 42]")),
+            Ok(Some(EventStreamCursor::new(42, 7)))
+        );
+        assert_eq!(
+            EventStreamCursor::decode_subscribe_params(&raw(r#"[{"cursor": 9, "epoch": 3}]"#)),
+            Ok(Some(EventStreamCursor::new(3, 9)))
+        );
+        assert_eq!(
+            EventStreamCursor::decode_subscribe_params(&raw(r#"[{"cursor": 9}]"#)),
+            Ok(Some(EventStreamCursor::new(0, 9)))
+        );
+    }
+
+    #[test]
+    fn decode_subscribe_params_rejects_malformed_inputs() {
+        let expected = Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "rpc_params",
+        ));
+        for bad in [
+            "[]",
+            "null",
+            "{}",
+            "7",
+            "[null, 1]",
+            "[null, null, null]",
+            "[1, 2, 3]",
+            "[-1]",
+            "[1.5]",
+            r#"["7"]"#,
+            "[true]",
+            "[7, -1]",
+            "[7, 1.5]",
+            r#"[7, "2"]"#,
+            r#"[{"cursor": 7}, null]"#,
+            r#"[{"cursor": 7}, 2]"#,
+            r#"[{"epoch": 2}]"#,
+        ] {
+            assert_eq!(
+                EventStreamCursor::decode_subscribe_params(&raw(bad)),
+                expected,
+                "input should fail: {bad}"
+            );
+        }
     }
 }

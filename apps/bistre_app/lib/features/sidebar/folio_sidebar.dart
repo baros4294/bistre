@@ -529,7 +529,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
-  ) => BistreSpacing.steb(12, 0, 10, 6).pad(
+  ) => BistreSpacing.steb(12, 0, 12, 6).pad(
     bistreColumn([
       bistreRow([
         InkText.caption(
@@ -586,7 +586,7 @@ class _FolioSidebarState extends State<FolioSidebar> {
             child: EngravedIcon(
               assetPath: 'assets/icons/bistre_icon.vec',
               semanticsLabel: l10n.t(L10nKey.appTitle),
-              size: 18,
+              size: 18 * iconScaleOf(context),
             ),
           ),
           const SizedBox(width: 9),

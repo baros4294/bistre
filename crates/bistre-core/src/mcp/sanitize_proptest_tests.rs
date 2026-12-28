@@ -10,9 +10,13 @@ use tempfile::tempdir;
 use super::{
     MAX_MCP_MEDIA_ATTACHMENTS, MAX_MCP_SCHEMA_DEPTH, MAX_MCP_SCHEMA_NODES,
     MAX_MCP_SCHEMA_PROPERTIES, MAX_MCP_TOOL_NAME_WIRE_LEN, MAX_MCP_TOOL_SCHEMA_BYTES,
-    exposed_mcp_tool_name, parse_mcp_call_result, sanitize_mcp_input_schema,
+    exposed_mcp_tool_name, parse_mcp_call_result_raw, sanitize_mcp_input_schema,
 };
 use crate::mcp::MAX_MCP_TOOL_RESULT_BYTES;
+
+fn raw_from_val(val: &Value) -> Result<Box<serde_json::value::RawValue>, serde_json::Error> {
+    serde_json::value::RawValue::from_string(val.to_string())
+}
 
 const FORBIDDEN_KEYWORDS: &[&str] = &[
     "$schema",
@@ -180,23 +184,62 @@ fn mcp_media_sniffs_magic_bytes_and_caps_attachment_count() -> Result<(), Box<dy
     let wav_b64 = base64::engine::general_purpose::STANDARD.encode(b"RIFF\x24\x00\x00\x00WAVEfmt ");
     let png_b64 =
         base64::engine::general_purpose::STANDARD.encode([137_u8, 80, 78, 71, 13, 10, 26, 10]);
-    let spoofed = parse_mcp_call_result(
-        &json!({
-            "content": [
-                { "type": "image", "mimeType": "image/png", "data": svg_b64 },
-                { "type": "image", "mimeType": "image/png", "data": wav_b64 }
-            ]
-        }),
-        Some(dir.path()),
-    );
+    let spoofed_raw = raw_from_val(&json!({
+        "content": [
+            { "type": "image", "mimeType": "image/png", "data": svg_b64 },
+            { "type": "image", "mimeType": "image/png", "data": wav_b64 }
+        ]
+    }))?;
+    let spoofed = parse_mcp_call_result_raw(&spoofed_raw, Some(dir.path()))?;
     assert_eq!(spoofed.media_attachments.len(), 0);
 
     let many: Vec<Value> = (0..12)
         .map(|_| json!({ "type": "image", "mimeType": "image/png", "data": png_b64 }))
         .collect();
-    let capped = parse_mcp_call_result(&json!({ "content": many }), Some(dir.path()));
+    let capped_raw = raw_from_val(&json!({ "content": many }))?;
+    let capped = parse_mcp_call_result_raw(&capped_raw, Some(dir.path()))?;
     assert_eq!(capped.media_attachments.len(), MAX_MCP_MEDIA_ATTACHMENTS);
     assert!(capped.text.contains("attachment cap reached"));
+    Ok(())
+}
+
+#[test]
+fn parse_mcp_call_result_raw_handles_resources_errors_fallbacks_and_truncation()
+-> Result<(), Box<dyn std::error::Error>> {
+    let rich = serde_json::value::RawValue::from_string(
+        r#"{
+            "is_error": true,
+            "content": [
+                { "type": "text", "text": "hello" },
+                { "type": "resource", "resource": { "uri": "file:///a.txt", "text": "body" } },
+                { "type": "resource", "resource": { "uri": "file:///b.bin", "blob": "AAAA" } },
+                { "type": "resource_link", "uri": "https://example.invalid/doc", "name": "Doc" },
+                { "type": "custom", "k": "spaced value" }
+            ]
+        }"#
+        .to_owned(),
+    )?;
+    let out = parse_mcp_call_result_raw(&rich, None)?;
+    assert!(out.is_error);
+    assert_eq!(
+        out.text,
+        "hello\n[Resource: file:///a.txt]\nbody\n[Binary resource: file:///b.bin]\n[Resource link: Doc (https://example.invalid/doc)]\n{\"type\":\"custom\",\"k\":\"spaced value\"}"
+    );
+
+    let empty =
+        serde_json::value::RawValue::from_string(r#"{"isError":true,"content":[]}"#.to_owned())?;
+    let empty_out = parse_mcp_call_result_raw(&empty, None)?;
+    assert!(empty_out.is_error);
+    assert_eq!(empty_out.text, r#"{"isError":true,"content":[]}"#);
+
+    let huge_text = "a".repeat(MAX_MCP_TOOL_RESULT_BYTES + 64);
+    let huge_raw = raw_from_val(&json!({ "content": [{ "type": "text", "text": huge_text }] }))?;
+    let huge_out = parse_mcp_call_result_raw(&huge_raw, None)?;
+    assert!(huge_out.text.ends_with("...[truncated_256kib]"));
+    assert_eq!(
+        huge_out.text.len(),
+        MAX_MCP_TOOL_RESULT_BYTES + "...[truncated_256kib]".len()
+    );
     Ok(())
 }
 
@@ -337,7 +380,10 @@ proptest! {
         for _ in 0..valid_pngs {
             content.push(json!({ "type": "image", "mimeType": "image/png", "data": png_b64 }));
         }
-        let out = parse_mcp_call_result(&json!({ "content": content }), Some(dir.path()));
+        let raw = raw_from_val(&json!({ "content": content }))
+            .map_err(|e| TestCaseError::fail(e.to_string()))?;
+        let out = parse_mcp_call_result_raw(&raw, Some(dir.path()))
+            .map_err(|e| TestCaseError::fail(e.to_string()))?;
         prop_assert!(out.media_attachments.len() <= MAX_MCP_MEDIA_ATTACHMENTS);
         prop_assert_eq!(out.media_attachments.len(), valid_pngs.min(MAX_MCP_MEDIA_ATTACHMENTS));
         prop_assert!(out.text.len() <= MAX_MCP_TOOL_RESULT_BYTES + 32);

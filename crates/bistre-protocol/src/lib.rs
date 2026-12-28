@@ -231,12 +231,13 @@ pub use settings::{
     normalize_ota_feed_url,
 };
 pub use settings_ui::{
-    ACCENT_PRESET_CHOICES, ChoicePresentation, ControlChoice, ControlSpec, KV_UI_PREFS_KEY,
-    SETTINGS_PROJECTION_SCHEMA_VERSION, SettingId, SettingMutation, SettingMutationResult,
-    SettingPlatform, SettingRow, SettingSection, SettingTabId, SettingValue, SettingsProjection,
-    UiPrefsRecord, apply_setting_mutation_in_memory, decode_setting_mutation_result,
-    decode_settings_projection, encode_setting_mutation_result, encode_settings_projection,
-    normalize_theme_id, parse_slash_setting, parse_usd_micros, project_settings,
+    ACCENT_PRESET_CHOICES, ChoicePresentation, ControlChoice, ControlSpec, CustomThemeOverrides,
+    KV_UI_PREFS_KEY, SETTINGS_PROJECTION_SCHEMA_VERSION, SettingId, SettingMutation,
+    SettingMutationResult, SettingPlatform, SettingRow, SettingSection, SettingTabId, SettingValue,
+    SettingsProjection, UiPrefsRecord, apply_setting_mutation_in_memory,
+    decode_setting_mutation_result, decode_settings_projection, encode_setting_mutation_result,
+    encode_settings_projection, normalize_theme_id, parse_slash_setting, parse_usd_micros,
+    project_settings,
 };
 pub use snapshots::{ChatFile, GroundingSource, NodeGrounding, ThreadGoal, ThreadSnapshot};
 pub use spend::{

@@ -2,6 +2,7 @@
 
 pub mod binary;
 mod binary_records;
+mod custom_theme;
 pub mod mutation;
 mod mutation_extra;
 pub mod project;
@@ -17,6 +18,7 @@ pub use binary::{
     decode_setting_mutation_result, decode_settings_projection, encode_setting_mutation_result,
     encode_settings_projection,
 };
+pub use custom_theme::CustomThemeOverrides;
 pub use mutation::{apply_setting_mutation_in_memory, parse_slash_setting, parse_usd_micros};
 pub use project::project_settings;
 pub use schema::{

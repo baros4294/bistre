@@ -430,7 +430,7 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
     final deltaMicros = cand.run.costMicros - base.run.costMicros;
     final deltaSteps = cand.run.stepIndex - base.run.stepIndex;
     Color deltaColor(int v) =>
-        v == 0 ? theme.inkMuted : (v < 0 ? theme.statusOk : theme.statusErr);
+        v == 0 ? theme.inkMuted : (v < 0 ? theme.statusOk : theme.statusWarn);
     final isDesktop = isStudioDesktopWidth(context);
 
     return BistreActionRow(

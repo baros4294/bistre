@@ -11,12 +11,11 @@ use std::time::Duration;
 use bistre_protocol::BistreResult;
 use bistre_protocol::finish::{OptStr, OptU64};
 use serde::Deserialize;
-use serde_json::Value;
 use serde_json::value::RawValue;
 
 use crate::mcp::mcp_support::{CancellationToken, mcp_err};
 use crate::mcp::mcp_wire::{JsonRpcResponse, TaskIdParams, rpc_error_from_raw};
-use crate::mcp::sanitize::{McpToolCallOutput, parse_mcp_call_result};
+use crate::mcp::sanitize::{McpToolCallOutput, parse_mcp_call_result_raw};
 use crate::mcp_era::complete_result;
 
 /// Best-effort budget for sending `tasks/cancel` when a run is cancelled.
@@ -150,8 +149,7 @@ pub(super) async fn resolve_call_output(
             owned.as_ref()
         }
     };
-    let val = serde_json::from_str::<Value>(raw.get()).map_err(|_| mcp_err("mcp_json"))?;
-    Ok(parse_mcp_call_result(&val, data_dir))
+    parse_mcp_call_result_raw(raw, data_dir)
 }
 
 /// Follows `task_id` until it ends and returns its result. It polls at the server's interval
@@ -212,7 +210,7 @@ async fn cancel_best_effort(rpc: &mut (impl TaskRpc + Send), task_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
