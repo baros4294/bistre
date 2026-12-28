@@ -22,6 +22,7 @@ class FolioFadeSlide extends StatefulWidget {
     required this.child,
     this.beginOffset = const Offset(0, 0.035),
     this.beginScale = 1.0,
+    this.beginOpacity = 0.0,
     this.scaleAlignment = Alignment.center,
     this.fade = false,
     this.duration,
@@ -34,7 +35,7 @@ class FolioFadeSlide extends StatefulWidget {
   final Offset beginOffset;
 
   /// Pop-in pills (toasts, Jump to latest) also grow from this scale (DESIGN §6: 0.90).
-  final double beginScale;
+  final double beginScale, beginOpacity;
   final AlignmentGeometry scaleAlignment;
   final bool fade, reduceMotionOverride;
   final Duration? duration;
@@ -106,7 +107,7 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
     return Interval(begin, 1.0, curve: baseCurve);
   }
 
-  late final Animation<double> _progress = CurvedAnimation(
+  late final CurvedAnimation _progress = CurvedAnimation(
     parent: _controller,
     curve: _effectiveCurve,
   );
@@ -118,6 +119,15 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
     begin: widget.beginScale,
     end: 1,
   ).animate(_progress);
+  late final Animation<double> _opacity = widget.beginOpacity <= 0.0
+      ? _progress
+      : Tween<double>(begin: widget.beginOpacity, end: 1.0).animate(_progress);
+
+  @override
+  void dispose() {
+    _progress.dispose();
+    super.dispose();
+  }
 
   @override
   bool get overlayReduceMotionOverride => widget.reduceMotionOverride;
@@ -153,7 +163,7 @@ class _FolioFadeSlideState extends State<FolioFadeSlide>
     }
     if (!widget.fade) return layer;
     return FadeTransition(
-      opacity: _progress,
+      opacity: _opacity,
       alwaysIncludeSemantics: true,
       child: layer,
     );
@@ -191,7 +201,7 @@ class _FolioBannerMotionState extends State<FolioBannerMotion>
     duration: widget.duration ?? BistreMotion.arriving,
     reverseDuration: BistreMotion.micro,
   );
-  late final Animation<double> _progress = CurvedAnimation(
+  late final CurvedAnimation _progress = CurvedAnimation(
     parent: _controller,
     curve: BistreMotion.easeOut,
     reverseCurve: Curves.easeIn,
@@ -255,6 +265,7 @@ class _FolioBannerMotionState extends State<FolioBannerMotion>
 
   @override
   void dispose() {
+    _progress.dispose();
     _controller
       ..removeStatusListener(_onStatus)
       ..dispose();
@@ -461,38 +472,59 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
     final Widget motionChild = FadeTransition(
       opacity: progress,
       alwaysIncludeSemantics: true,
-      child: AnimatedBuilder(
-        animation: progress,
-        child: widget.child,
-        builder: (_, child) {
-          final t = progress.value;
-          if (slideBegin != null) {
-            final offset = Offset(
-              slideBegin.dx * (1.0 - t),
-              slideBegin.dy * (1.0 - t),
-            );
-            return FractionalTranslation(
-              translation: dir == TextDirection.rtl
-                  ? Offset(-offset.dx, offset.dy)
-                  : offset,
-              child: child,
-            );
-          }
-          final s = 0.96 + 0.04 * t;
-          final dy = defaultDySign * (1.0 - t);
-          return FractionalTranslation(
-            translation: Offset(0, dy),
-            child: Transform(
-              alignment: resolvedScaleAlign,
-              transform: s == 1.0
-                  ? Matrix4.identity()
-                  : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
-              child: child,
+      child: reduce
+          ? widget.child
+          : AnimatedBuilder(
+              animation: progress,
+              child: widget.child,
+              builder: (_, child) {
+                final t = progress.value;
+                if (slideBegin != null) {
+                  final offset = Offset(
+                    slideBegin.dx * (1.0 - t),
+                    slideBegin.dy * (1.0 - t),
+                  );
+                  return FractionalTranslation(
+                    translation: dir == TextDirection.rtl
+                        ? Offset(-offset.dx, offset.dy)
+                        : offset,
+                    child: child,
+                  );
+                }
+                final s = 0.96 + 0.04 * t;
+                final dy = defaultDySign * (1.0 - t);
+                return FractionalTranslation(
+                  translation: Offset(0, dy),
+                  child: Transform(
+                    alignment: resolvedScaleAlign,
+                    transform: s == 1.0
+                        ? Matrix4.identity()
+                        : (Matrix4.identity()..scaleByDouble(s, s, 1, 1)),
+                    child: child,
+                  ),
+                );
+              },
+            ),
+    );
+    final Widget scrimChild = reduce && widget.dragDismissProgress == null
+        ? ColoredBox(color: theme.scrim)
+        : RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: widget.dragDismissProgress == null
+                  ? progress
+                  : Listenable.merge([progress, widget.dragDismissProgress]),
+              builder: (context, _) {
+                final dragFade = widget.dragDismissProgress == null
+                    ? 1.0
+                    : (1.0 - widget.dragDismissProgress!.value).clamp(0.0, 1.0);
+                return ColoredBox(
+                  color: theme.scrim.withValues(
+                    alpha: theme.scrim.a * progress.value * dragFade,
+                  ),
+                );
+              },
             ),
           );
-        },
-      ),
-    );
     return IgnorePointer(
       ignoring: !widget.visible,
       child: modalRouteSemantics(
@@ -506,27 +538,7 @@ class _FolioModalBackdropState extends State<FolioModalBackdrop>
               overlayDismissBackdrop(
                 context,
                 onDismiss: widget.visible ? widget.onDismiss : null,
-                child: AnimatedBuilder(
-                  animation: widget.dragDismissProgress == null
-                      ? progress
-                      : Listenable.merge([
-                          progress,
-                          widget.dragDismissProgress,
-                        ]),
-                  builder: (context, _) {
-                    final dragFade = widget.dragDismissProgress == null
-                        ? 1.0
-                        : (1.0 - widget.dragDismissProgress!.value).clamp(
-                            0.0,
-                            1.0,
-                          );
-                    return ColoredBox(
-                      color: theme.scrim.withValues(
-                        alpha: theme.scrim.a * progress.value * dragFade,
-                      ),
-                    );
-                  },
-                ),
+                child: scrimChild,
               ),
               HoverHint.overlayScope(
                 depth: _overlayDepth,
@@ -579,7 +591,7 @@ class _FolioSwitchTransitionState extends State<FolioSwitchTransition>
     value: 1.0,
     duration: widget.duration ?? BistreMotion.micro,
   );
-  late final Animation<double> _curved = CurvedAnimation(
+  late final CurvedAnimation _curved = CurvedAnimation(
     parent: _controller,
     curve: BistreMotion.easeOut,
   );
@@ -633,6 +645,7 @@ class _FolioSwitchTransitionState extends State<FolioSwitchTransition>
 
   @override
   void dispose() {
+    _curved.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -653,6 +666,7 @@ class _FolioSwitchTransitionState extends State<FolioSwitchTransition>
         child: layer,
       );
     }
+    if (widget.beginOpacity >= 1.0) return layer;
     return FadeTransition(
       opacity: _opacity,
       alwaysIncludeSemantics: true,

@@ -428,11 +428,12 @@ class BranchFoldBannerCard extends StatelessWidget {
     required this.fold,
     this.onUnfold,
     this.unfolding = false,
+    this.reduceMotionOverride = false,
   });
 
   final EngineRenderBranchFold fold;
   final VoidCallback? onUnfold;
-  final bool unfolding;
+  final bool unfolding, reduceMotionOverride;
 
   @override
   Widget build(BuildContext context) {
@@ -460,6 +461,7 @@ class BranchFoldBannerCard extends StatelessWidget {
               vertical: true,
               size: 12,
               color: theme.inkSecondary,
+              reduceMotionOverride: reduceMotionOverride,
             ),
             compact: true,
             onPressed: unfolding ? null : onUnfold,

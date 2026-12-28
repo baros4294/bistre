@@ -182,6 +182,18 @@ class _HoverHintState extends State<HoverHint>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _hasOverlay = Overlay.maybeOf(context) != null;
+    if (!BistreMotion.shouldReduceMotion(context)) return;
+    if (_exiting) {
+      _animCtrl?.stop();
+      _removeEntry();
+      return;
+    }
+    if (_animCtrl?.isAnimating ?? false) {
+      _animCtrl!
+        ..stop()
+        ..value = 1.0;
+      _entry?.markNeedsBuild();
+    }
   }
 
   @override

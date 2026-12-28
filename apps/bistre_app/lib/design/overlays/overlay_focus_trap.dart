@@ -73,14 +73,15 @@ class BistreOverlayFocusTrap extends StatefulWidget {
 class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
   FocusScopeNode? _ownedScope;
   FocusNode? _returnFocus;
-  bool _restored = false;
+  bool _restored = false, _dismissTriggered = false;
 
   FocusScopeNode get _scope => widget.focusScopeNode ?? _ownedScope!;
 
   void _dismiss() {
     AnchoredPopoverRegistry.unregister(_dismiss);
-    _restoreFocus();
+    _dismissTriggered = true;
     widget.onDismiss?.call();
+    _restoreFocus(keepForDispose: true);
   }
 
   FocusScopeNode _newScope() => FocusScopeNode(
@@ -89,6 +90,7 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
 
   void _activateTrap() {
     _restored = false;
+    _dismissTriggered = false;
     if (widget.restoreFocus) {
       _returnFocus = FocusManager.instance.primaryFocus;
     }
@@ -125,18 +127,24 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
     }
   }
 
-  void _restoreFocus() {
+  void _restoreFocus({
+    bool keepForDispose = false,
+    bool onlyIfUnclaimed = false,
+  }) {
     if (!widget.restoreFocus || _restored) return;
-    _restored = true;
     final back = _returnFocus;
-    _returnFocus = null;
-    restoreFocusNextFrame(back);
+    if (back == null) return;
+    if (!keepForDispose) {
+      _restored = true;
+      _returnFocus = null;
+    }
+    restoreFocusNextFrame(back, onlyIfUnclaimed: onlyIfUnclaimed);
   }
 
   @override
   void dispose() {
     AnchoredPopoverRegistry.unregister(_dismiss);
-    _restoreFocus();
+    _restoreFocus(onlyIfUnclaimed: _dismissTriggered);
     _ownedScope?.dispose();
     super.dispose();
   }
@@ -157,10 +165,44 @@ class _BistreOverlayFocusTrapState extends State<BistreOverlayFocusTrap> {
     }
   }
 
+  bool _exitInactiveScope(bool backward) {
+    final parentScope = _scope.parent?.enclosingScope;
+    if (parentScope == null) return false;
+    final outside =
+        parentScope.traversalDescendants
+            .where(
+              (n) =>
+                  n is! FocusScopeNode &&
+                  n.enclosingScope != _scope &&
+                  n.canRequestFocus &&
+                  !n.skipTraversal,
+            )
+            .toList()
+          ..sort((a, b) {
+            final dy = a.rect.top.compareTo(b.rect.top);
+            return dy != 0 ? dy : a.rect.left.compareTo(b.rect.left);
+          });
+    if (outside.isEmpty) return false;
+    (backward ? outside.last : outside.first).requestFocus();
+    return true;
+  }
+
   KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
-    if (!widget.active ||
-        event is! KeyDownEvent ||
-        isPrimaryFocusImeComposing()) {
+    if (event is! KeyDownEvent || isPrimaryFocusImeComposing()) {
+      return KeyEventResult.ignored;
+    }
+    if (!widget.active) {
+      if (event.logicalKey == LogicalKeyboardKey.tab) {
+        final backward = HardwareKeyboard.instance.isShiftPressed;
+        final nodes = BistreOverlayFocusNav.actionNodes(_scope);
+        final cur = FocusManager.instance.primaryFocus;
+        final atBoundary =
+            nodes.isEmpty ||
+            (backward ? cur == nodes.first : cur == nodes.last);
+        if (atBoundary && _exitInactiveScope(backward)) {
+          return KeyEventResult.handled;
+        }
+      }
       return KeyEventResult.ignored;
     }
     if (event.logicalKey == LogicalKeyboardKey.escape &&
