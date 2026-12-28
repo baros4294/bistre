@@ -576,6 +576,9 @@ class BistreLocalizationController extends ChangeNotifier {
 
   /// A file size in the locale's units: bytes, KB, MB, then GB (1 KB = 1024 bytes).
   String fileSize(int bytes) {
+    final rtl = textDirection == TextDirection.rtl;
+    String fmt(L10nKey key, String value) =>
+        t(key, {'size': rtl ? isolateLtr(value) : value});
     const units = <(int, L10nKey, int)>[
       (1024 * 1024 * 1024, L10nKey.appSizeGb, 2),
       (1024 * 1024, L10nKey.appSizeMb, 2),
@@ -583,20 +586,35 @@ class BistreLocalizationController extends ChangeNotifier {
     ];
     for (final (scale, key, decimals) in units) {
       if (bytes >= scale) {
-        return t(key, {'size': (bytes / scale).toStringAsFixed(decimals)});
+        return fmt(key, (bytes / scale).toStringAsFixed(decimals));
       }
     }
-    return t(L10nKey.appSizeBytes, {'size': '$bytes'});
+    return fmt(L10nKey.appSizeBytes, '$bytes');
   }
 
   /// Formats an elapsed duration in localized compact units:
-  /// `<60s` -> `Ns` (or `N.Ns` when [subSecondDecimals] and `<10s`),
-  /// `>=60s` -> `Xm Ys` (omitting `0s`), `>=60m` -> `Xh Ym`, `>=24h` -> `Xd Yh`.
-  String formatDuration(int ms, {bool subSecondDecimals = false}) {
+  /// optional `<1000ms` as `N ms` ([showMilliseconds]) or `<1s` ([showSubSecond]),
+  /// `<60s` as `Ns` (or `N.Ns` when [subSecondDecimals] and `<10s`, or `<60s` with [showMilliseconds]),
+  /// `>=60s` as `Xm Ys` (omitting `0s`), `>=60m` as `Xh Ym`, `>=24h` as `Xd Yh`.
+  String formatDuration(
+    int ms, {
+    bool subSecondDecimals = false,
+    bool showSubSecond = false,
+    bool showMilliseconds = false,
+  }) {
     final safeMs = ms < 0 ? 0 : ms;
-    if (subSecondDecimals && safeMs < 10000) {
+    final rtl = textDirection == TextDirection.rtl;
+    String iso(String value) => rtl ? isolateLtr(value) : value;
+    if (showMilliseconds && safeMs < 1000) {
+      return t(L10nKey.usageUnitMilliseconds, {'value': iso('$safeMs')});
+    }
+    if (showSubSecond && safeMs < 1000) {
+      return t(L10nKey.usageUnitSeconds, {'value': iso('<1')});
+    }
+    if ((subSecondDecimals && safeMs < 10000) ||
+        (showMilliseconds && safeMs < 60000)) {
       return t(L10nKey.usageUnitSeconds, {
-        'value': (safeMs / 1000.0).toStringAsFixed(1),
+        'value': iso((safeMs / 1000.0).toStringAsFixed(1)),
       });
     }
     final s = safeMs ~/ 1000;
@@ -607,17 +625,17 @@ class BistreLocalizationController extends ChangeNotifier {
     ];
     for (final (majDiv, minDiv, majK, minK) in units) {
       if (s >= majDiv) {
-        final maj = t(majK, {'value': '${s ~/ majDiv}'});
+        final maj = t(majK, {'value': iso('${s ~/ majDiv}')});
         final minor = (s % majDiv) ~/ minDiv;
         return minor == 0
             ? maj
             : t(L10nKey.usageDurationCompound, {
                 'major': maj,
-                'minor': t(minK, {'value': '$minor'}),
+                'minor': t(minK, {'value': iso('$minor')}),
               });
       }
     }
-    return t(L10nKey.usageUnitSeconds, {'value': '$s'});
+    return t(L10nKey.usageUnitSeconds, {'value': iso('$s')});
   }
 
   /// [text] as its own direction run (Unicode first-strong isolate), so a Latin name next

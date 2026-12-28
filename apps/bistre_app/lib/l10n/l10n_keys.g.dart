@@ -1673,6 +1673,7 @@ enum L10nKey {
   usageScopeWholeTurnHint,
   usageUnitDays,
   usageUnitHours,
+  usageUnitMilliseconds,
   usageUnitMinutes,
   usageUnitSeconds,
   usageUnitTokPerSec,

@@ -122,9 +122,12 @@ class _WalletCapBumpBarState extends State<WalletCapBumpBar> {
           for (final (keyName, delta, isPrimary) in _presetDeltas)
             EngravedButton(
               key: ValueKey(keyName),
-              label: l10n.t(L10nKey.chatFixBumpPlusAmount, {
-                'amount': formatMicrosUsd(delta, isolateLtr: rtl),
-              }),
+              label: () {
+                final raw = l10n.t(L10nKey.chatFixBumpPlusAmount, {
+                  'amount': formatMicrosUsd(delta),
+                });
+                return rtl ? l10n.isolateLtr(raw) : raw;
+              }(),
               primary: isPrimary && !_customOpen,
               quiet: !(isPrimary && !_customOpen),
               compact: true,

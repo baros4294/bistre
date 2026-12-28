@@ -20,6 +20,7 @@ import '../design/anti_slop_ui_guard_test.dart' as s23;
 import '../design/color_studio_selectors_alignment_test.dart' as s61;
 import '../design/keyboard_focus_semantics_audit_test.dart' as s58;
 import '../design/perceptual_color_audit_regression_test.dart' as s57;
+import '../design/rtl_primitives_telemetry_formatters_test.dart' as s62;
 import '../design/typography_text_scale_rtl_l10n_test.dart' as s59;
 import '../design/wave36_architectural_switch_test.dart' as s26;
 import '../design/wave37_toasts_dialogs_feedback_test.dart' as s33;
@@ -152,6 +153,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('design/typography_text_scale_rtl_l10n_test.dart', s59.main),
   ShardSuite('design/widget_architecture_simplification_test.dart', s60.main),
   ShardSuite('design/color_studio_selectors_alignment_test.dart', s61.main),
+  ShardSuite('design/rtl_primitives_telemetry_formatters_test.dart', s62.main),
 ];
 
 void main() => runShard(shard3Suites);

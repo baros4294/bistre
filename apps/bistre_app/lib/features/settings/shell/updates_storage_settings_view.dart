@@ -390,9 +390,7 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
                     ),
                     if (check.downloadSizeBytes > 0)
                       InkText.caption(
-                        UpdateDownloadProgress.formatBytes(
-                          check.downloadSizeBytes,
-                        ),
+                        l10n.fileSize(check.downloadSizeBytes),
                         tabularFigures: true,
                       ),
                     if (check.signatureVerified)

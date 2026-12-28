@@ -1673,6 +1673,7 @@ const List<String> kEnglishMessages = <String>[
   'Sum tokens and cost across every call in this reply',
   '{value}d',
   '{value}h',
+  '{value} ms',
   '{value}m',
   '{value}s',
   '{value} tok/s',

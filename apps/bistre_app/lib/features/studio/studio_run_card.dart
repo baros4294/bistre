@@ -379,7 +379,7 @@ class _StudioRunLedgerRowState extends State<StudioRunLedgerRow> {
         ? l10n.t(L10nKey.shellThreadDefaultTitle)
         : thread.title;
     final elapsed = run.updatedAtMs > run.createdAtMs && run.createdAtMs > 0
-        ? formatStudioDurationMs(run.updatedAtMs - run.createdAtMs)
+        ? formatStudioDurationMs(l10n, run.updatedAtMs - run.createdAtMs)
         : '';
     final costText = formatLocalizedUsd(l10n, run.costMicros);
     final isActiveThread =
