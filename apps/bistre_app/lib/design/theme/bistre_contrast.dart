@@ -1,21 +1,15 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show immutable;
+import 'bistre_oklch.dart';
 
-/// Pure integer-ARGB WCAG 2.1 contrast and custom-accent helper (zero Flutter UI dependency).
+/// Pure Dart (`dart:math` only, zero Flutter dependency) integer-ARGB perceptual
+/// OKLCH, APCA-W3 Lc, and WCAG 2.2 contrast and token-solving engine.
 abstract final class BistreContrast {
-  static double _linearize(int channel) {
-    final s = channel / 255.0;
-    return s <= 0.04045
-        ? s / 12.92
-        : math.pow((s + 0.055) / 1.055, 2.4).toDouble();
-  }
-
   /// WCAG 2.1 relative luminance in `0.0..1.0`.
   static double relativeLuminance(int argb) {
-    final r = _linearize((argb >> 16) & 0xFF);
-    final g = _linearize((argb >> 8) & 0xFF);
-    final b = _linearize(argb & 0xFF);
+    final r = BistreOklch.srgbChannelToLinear((argb >> 16) & 0xFF);
+    final g = BistreOklch.srgbChannelToLinear((argb >> 8) & 0xFF);
+    final b = BistreOklch.srgbChannelToLinear(argb & 0xFF);
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   }
 
@@ -26,6 +20,49 @@ abstract final class BistreContrast {
     final hi = math.max(la, lb);
     final lo = math.min(la, lb);
     return (hi + 0.05) / (lo + 0.05);
+  }
+
+  static double _apcaLuminance(int argb) {
+    final r = ((argb >> 16) & 0xFF) / 255.0;
+    final g = ((argb >> 8) & 0xFF) / 255.0;
+    final b = (argb & 0xFF) / 255.0;
+    final y =
+        0.2126729 * math.pow(r, 2.4).toDouble() +
+        0.7151522 * math.pow(g, 2.4).toDouble() +
+        0.0721750 * math.pow(b, 2.4).toDouble();
+    if (y <= 0.0) return 0.0;
+    return y >= 0.022 ? y : y + math.pow(0.022 - y, 1.414).toDouble();
+  }
+
+  /// Polarity-aware APCA-W3 (0.0.98G-4g) `Lc` (`+` dark text on light bg,
+  /// `-` light text on dark bg; range `-108..+106`).
+  static double apcaContrast(int textArgb, int bgArgb) {
+    final yt = _apcaLuminance(textArgb);
+    final yb = _apcaLuminance(bgArgb);
+    if ((yb - yt).abs() < 0.0005) return 0.0;
+    if (yb > yt) {
+      final sapc =
+          (math.pow(yb, 0.56).toDouble() - math.pow(yt, 0.57).toDouble()) *
+          1.14;
+      return sapc < 0.1 ? 0.0 : (sapc - 0.027) * 100.0;
+    }
+    final sapc =
+        (math.pow(yb, 0.65).toDouble() - math.pow(yt, 0.62).toDouble()) * 1.14;
+    return sapc > -0.1 ? 0.0 : (sapc + 0.027) * 100.0;
+  }
+
+  /// Absolute APCA `|Lc|` magnitude (`0..108`) for body readability verification.
+  static double apcaAbsLc(int textArgb, int bgArgb) =>
+      apcaContrast(textArgb, bgArgb).abs();
+
+  /// Minimum absolute APCA `|Lc|` of [textArgb] across all [surfaces].
+  static double minApcaAcross(int textArgb, List<int> surfaces) {
+    var worst = 108.0;
+    for (final bg in surfaces) {
+      final lc = apcaAbsLc(textArgb, bg);
+      if (lc < worst) worst = lc;
+    }
+    return worst;
   }
 
   /// True when [bgArgb] is dark enough that light ink provides higher WCAG contrast.
@@ -53,7 +90,7 @@ abstract final class BistreContrast {
         'built_in_tools': (0xFFA16207, 0xFFF59E0B),
         'mcp_tools': (0xFF0F766E, 0xFF2DD4BF),
         'project_instructions': (0xFF1E3A8A, 0xFF8C96FA),
-        'workspace_instructions': (0xFFDC2626, 0xFFF97A7A),
+        'workspace_instructions': (0xFF9A342A, 0xFFE38B82),
         'workspace_rules': (0xFFC2410C, 0xFFFB923C),
         'skills_index': (0xFF657A0C, 0xFFA3E635),
         'loaded_skills': (0xFF15803D, 0xFF4ADE80),
@@ -80,20 +117,22 @@ abstract final class BistreContrast {
     return (0xFF << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
   }
 
-  /// Picks high-contrast ink on filled accent pills (`>= minRatio`), preferring crisp white or obsidian ink.
+  /// Picks high-contrast ink for filled accent controls (`>= minRatio`).
+  /// Prefers warm off-white or dark brown ink and falls back to pure white or black only if needed.
   static int bestOnFill(int bgArgb, {double minRatio = 4.5}) {
+    const warmIvory = 0xFFFCFAF7;
     const crispWhite = 0xFFFFFFFF;
-    const warmInk = 0xFF161514;
+    const warmInk = 0xFF161411;
     const black = 0xFF000000;
-    final lightRatio = contrastRatio(crispWhite, bgArgb);
+    final lightRatio = contrastRatio(warmIvory, bgArgb);
     final darkRatio = contrastRatio(warmInk, bgArgb);
     if (lightRatio >= darkRatio) {
-      return crispWhite;
+      return lightRatio >= minRatio ? warmIvory : crispWhite;
     }
     return darkRatio >= minRatio ? warmInk : black;
   }
 
-  /// Minimum WCAG 2.1 contrast ratio of [fgArgb] across all [surfaces].
+  /// Minimum WCAG 2.2 contrast ratio of [fgArgb] across all [surfaces].
   static double minContrastAcross(int fgArgb, List<int> surfaces) {
     var worst = 21.0;
     for (final bg in surfaces) {
@@ -103,70 +142,39 @@ abstract final class BistreContrast {
     return worst;
   }
 
-  static (double h, double s, double l) _argbToHsl(int argb) {
-    final r = ((argb >> 16) & 0xFF) / 255.0;
-    final g = ((argb >> 8) & 0xFF) / 255.0;
-    final b = (argb & 0xFF) / 255.0;
-    final maxC = math.max(r, math.max(g, b));
-    final minC = math.min(r, math.min(g, b));
-    final l = (maxC + minC) * 0.5;
-    final d = maxC - minC;
-    if (d == 0.0) return (0.0, 0.0, l);
-    final s = d / (1.0 - (2.0 * l - 1.0).abs());
-    final double h;
-    if (maxC == r) {
-      h = 60.0 * (((g - b) / d) % 6.0);
-    } else if (maxC == g) {
-      h = 60.0 * (((b - r) / d) + 2.0);
-    } else {
-      h = 60.0 * (((r - g) / d) + 4.0);
-    }
-    return (h < 0 ? h + 360.0 : h, s.clamp(0.0, 1.0), l.clamp(0.0, 1.0));
-  }
-
-  static int _hslToArgb(double h, double s, double l) {
-    final c = (1.0 - (2.0 * l - 1.0).abs()) * s;
-    final hPrime = (h % 360.0) / 60.0;
-    final x = c * (1.0 - (hPrime % 2.0 - 1.0).abs());
-    final m = l - c * 0.5;
-    final (r1, g1, b1) = switch (hPrime.floor()) {
-      0 => (c, x, 0.0),
-      1 => (x, c, 0.0),
-      2 => (0.0, c, x),
-      3 => (0.0, x, c),
-      4 => (x, 0.0, c),
-      _ => (c, 0.0, x),
-    };
-    int ch(double v) => ((v + m) * 255.0).round().clamp(0, 255);
-    return (0xFF << 24) | (ch(r1) << 16) | (ch(g1) << 8) | ch(b1);
-  }
-
-  /// Adjusts [fgArgb] toward [towardArgb] until it reaches [minRatio] across every surface
-  /// in [surfaces], preserving hue and saturation via HSL lightness for white/black poles.
+  /// Adjusts [fgArgb] toward [towardArgb] in perceptual OKLCH space until it reaches
+  /// [minRatio] (and optional [minApcaLc]) across every surface in [surfaces], preserving
+  /// hue and gamut-clamped chroma.
   static int ensureContrast(
     int fgArgb,
     List<int> surfaces, {
     required int towardArgb,
     double minRatio = 4.5,
+    double minApcaLc = 0.0,
   }) {
-    if (surfaces.isEmpty || minContrastAcross(fgArgb, surfaces) >= minRatio) {
+    bool passes(int cand) =>
+        minContrastAcross(cand, surfaces) >= minRatio &&
+        (minApcaLc <= 0.0 || minApcaAcross(cand, surfaces) >= minApcaLc);
+    if (surfaces.isEmpty || passes(fgArgb)) {
       return fgArgb;
     }
-    final targetL = towardArgb == 0xFFFFFFFF
-        ? 1.0
-        : towardArgb == 0xFF000000
-        ? 0.0
-        : null;
-    final hsl = targetL != null ? _argbToHsl(fgArgb) : null;
+    final isPole = towardArgb == 0xFFFFFFFF || towardArgb == 0xFF000000;
+    final src = BistreOklch.fromArgb(fgArgb);
+    final dst = BistreOklch.fromArgb(towardArgb);
+    final targetL = towardArgb == 0xFFFFFFFF ? 1.0 : 0.0;
     var lo = 0.0;
     var hi = 1.0;
     var best = towardArgb;
-    for (var step = 0; step < 14; step++) {
+    for (var step = 0; step < 16; step++) {
       final mid = (lo + hi) * 0.5;
-      final cand = hsl != null
-          ? _hslToArgb(hsl.$1, hsl.$2, hsl.$3 + (targetL! - hsl.$3) * mid)
-          : lerpArgb(fgArgb, towardArgb, mid);
-      if (minContrastAcross(cand, surfaces) >= minRatio) {
+      final cand = isPole
+          ? BistreOklch(
+              src.l + (targetL - src.l) * mid,
+              src.c * (1.0 - mid * 0.25),
+              src.h,
+            ).toArgb()
+          : BistreOklch.lerp(src, dst, mid).toArgb();
+      if (passes(cand)) {
         best = cand;
         hi = mid;
       } else {
@@ -266,6 +274,7 @@ abstract final class BistreContrast {
       baseSurfaces,
       towardArgb: toward,
       minRatio: highContrast ? 7.5 : 7.0,
+      minApcaLc: highContrast ? 75.0 : 60.0,
     );
     final hover = highContrast
         ? (((isDark ? 0x24 : 0x1C) << 24) | (pri & 0x00FFFFFF))
@@ -309,22 +318,20 @@ abstract final class BistreContrast {
   }
 
   /// Derives a distinct secondary accent (`accentBrass`) from a custom user hex accent
-  /// by gently shifting lightness/warmth and guaranteeing WCAG 2.1 AA across [surfaces].
+  /// in OKLCH space and guarantees WCAG 2.2 AA readability across [surfaces].
   static int deriveSecondaryAccent(
     int primaryArgb,
     List<int> surfaces, {
     required bool isDark,
     double minRatio = 4.5,
   }) {
-    final r = (primaryArgb >> 16) & 0xFF;
-    final g = (primaryArgb >> 8) & 0xFF;
-    final b = primaryArgb & 0xFF;
-    int ch(double v) => v.round().clamp(0, 255);
-    // Gentle warm/cool hue rotation (~24 deg channel shift) keeping perceptual harmony.
-    final sr = ch(r * 0.84 + g * 0.14 + b * 0.02 + (isDark ? 18 : -14));
-    final sg = ch(r * 0.04 + g * 0.86 + b * 0.14 + (isDark ? 12 : -8));
-    final sb = ch(r * 0.12 + g * 0.02 + b * 0.82 + (isDark ? 24 : -18));
-    final shifted = (0xFF << 24) | (sr << 16) | (sg << 8) | sb;
+    final base = BistreOklch.fromArgb(primaryArgb);
+    final nextHue = (base.h + 22.0) % 360.0;
+    final nextChroma = math.min(base.c * 0.92, isDark ? 0.095 : 0.098);
+    final nextLight = isDark
+        ? (base.l + 0.055).clamp(0.74, 0.86)
+        : (base.l + 0.050).clamp(0.36, 0.48);
+    final shifted = BistreOklch(nextLight, nextChroma, nextHue).toArgb();
     return ensureContrast(
       shifted,
       surfaces,
@@ -333,7 +340,7 @@ abstract final class BistreContrast {
     );
   }
 
-  /// Computes an opaque pressed/hovered fill from [fillArgb] that visibly shifts luminance
+  /// Computes an opaque pressed/hovered fill from [fillArgb] by shifting OKLCH lightness
   /// away from [onFillArgb] while guaranteeing at least [minRatio] WCAG contrast (W3C G18).
   static int opaqueStateFill(
     int fillArgb, {
@@ -342,7 +349,11 @@ abstract final class BistreContrast {
     double minRatio = 4.5,
   }) {
     final pole = isDarkBackground(onFillArgb) ? 0xFFFFFFFF : 0xFF000000;
-    final shifted = lerpArgb(fillArgb | 0xFF000000, pole, amount);
+    final src = BistreOklch.fromArgb(fillArgb | 0xFF000000);
+    final deltaL = isDarkBackground(onFillArgb)
+        ? amount * 0.45
+        : -amount * 0.45;
+    final shifted = src.withLightness(src.l + deltaL).toArgb();
     return ensureContrast(
       shifted,
       <int>[onFillArgb | 0xFF000000],
@@ -351,14 +362,20 @@ abstract final class BistreContrast {
     );
   }
 
-  /// Derives a hue-harmonized code-card surface directly from [bgCanvas] and [bgSurface].
+  /// Derives a darker code-block surface in OKLCH (`delta L ~ -0.025`).
   static int deriveCodeSurface(
     int bgCanvas,
     int bgSurface, {
     required bool isDark,
-  }) => isDark
-      ? lerpArgb(bgCanvas, bgSurface, 0.55)
-      : lerpArgb(bgCanvas, bgSurface, 0.45);
+  }) {
+    final canvas = BistreOklch.fromArgb(bgCanvas);
+    final surface = BistreOklch.fromArgb(bgSurface);
+    final mid = BistreOklch.lerp(canvas, surface, 0.45);
+    final targetL = isDark
+        ? math.max(0.14, canvas.l - 0.026)
+        : math.max(0.80, math.min(canvas.l, surface.l) - 0.024);
+    return BistreOklch(targetL, math.min(mid.c, 0.036), mid.h).toArgb();
+  }
 
   /// Parses `#RRGGBB` / `RRGGBB` into an opaque ARGB int, or `null` if invalid.
   static int? tryParseHexArgb(String raw) {
@@ -370,7 +387,6 @@ abstract final class BistreContrast {
 }
 
 /// Optional per-surface custom `#RRGGBB` theme token overrides persisted in `settings.ui_prefs`.
-@immutable
 class BistreCustomThemeOverrides {
   const BistreCustomThemeOverrides({
     this.bgCanvas,

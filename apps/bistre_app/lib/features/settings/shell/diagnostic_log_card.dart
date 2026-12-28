@@ -376,35 +376,39 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
       BistreSettingRow(
         anchorKey: 'updates.diagnostic_log',
         label: l10n.t(L10nKey.settingsStorageAppLogTitle),
-        trailing: bistreWrap([
-          SettingsQuietActionButton(
-            key: const Key('diagnostic_log_copy_btn'),
-            label: l10n.t(L10nKey.settingsStorageAppLogCopy),
-            confirmedLabel: l10n.t(L10nKey.chatActionCopied),
-            icon: BistreUiIcon.copy,
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-            onPressed: _copy,
-          ),
-          EngravedButton(
-            key: const Key('diagnostic_log_toggle_btn'),
-            label: l10n.t(
-              _expanded
-                  ? L10nKey.settingsStorageAppLogHide
-                  : L10nKey.settingsStorageAppLogShow,
-            ),
-            compact: true,
-            borderless: true,
-            quiet: true,
-            expanded: _expanded,
-            trailing: VSyncDisclosureChevron(
-              open: _expanded,
-              vertical: true,
-              color: theme.inkMuted,
+        trailing: bistreWrap(
+          [
+            SettingsQuietActionButton(
+              key: const Key('diagnostic_log_copy_btn'),
+              label: l10n.t(L10nKey.settingsStorageAppLogCopy),
+              confirmedLabel: l10n.t(L10nKey.chatActionCopied),
+              icon: BistreUiIcon.copy,
               reduceMotionOverride: ctrl.reduceMotionOverride,
+              onPressed: _copy,
             ),
-            onPressed: () => unawaited(_toggle()),
-          ),
-        ], spacing: 4, center: true),
+            EngravedButton(
+              key: const Key('diagnostic_log_toggle_btn'),
+              label: l10n.t(
+                _expanded
+                    ? L10nKey.settingsStorageAppLogHide
+                    : L10nKey.settingsStorageAppLogShow,
+              ),
+              compact: true,
+              borderless: true,
+              quiet: true,
+              expanded: _expanded,
+              trailing: VSyncDisclosureChevron(
+                open: _expanded,
+                vertical: true,
+                color: theme.inkMuted,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+              ),
+              onPressed: () => unawaited(_toggle()),
+            ),
+          ],
+          spacing: 4,
+          center: true,
+        ),
       ),
       DisclosureReveal(
         open: _expanded,
@@ -431,38 +435,42 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
                 const FolioDivider(),
                 _buildLedgerBody(theme, l10n, filtered),
                 const FolioDivider(),
-                bistreWrap([
-                  SettingsQuietActionButton(
-                    label: l10n.t(L10nKey.settingsStorageRefreshFiles),
-                    icon: BistreUiIcon.refresh,
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onPressed: _loading ? null : _refresh,
-                  ),
-                  SettingsQuietActionButton(
-                    key: const Key('diagnostic_log_export_btn'),
-                    label: l10n.t(L10nKey.settingsDiagExportLog),
-                    confirmedLabel: l10n.t(L10nKey.toastExported),
-                    icon: BistreUiIcon.download,
-                    reduceMotionOverride: ctrl.reduceMotionOverride,
-                    onPressed: _loading ? null : _exportLog,
-                  ),
-                  BistreSettingAnchor(
-                    anchorKey: 'updates.diagnostic_log_clear',
-                    borderRadius: BistreRadius.control,
-                    child: BistreTwoPressConfirmButton.labeled(
-                      key: const Key('diagnostic_log_clear_btn'),
-                      label: l10n.t(L10nKey.settingsStorageAppLogClear),
-                      confirmLabel: l10n.t(
-                        L10nKey.settingsAgentShellAllowlistClearConfirm,
-                      ),
-                      confirmSemanticsLabel: l10n.t(
-                        L10nKey.settingsStorageAppLogClearConfirm,
-                      ),
-                      enabled: !_loading,
-                      onConfirmed: () => unawaited(_clear()),
+                bistreWrap(
+                  [
+                    SettingsQuietActionButton(
+                      label: l10n.t(L10nKey.settingsStorageRefreshFiles),
+                      icon: BistreUiIcon.refresh,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      onPressed: _loading ? null : _refresh,
                     ),
-                  ),
-                ], spacing: 6, center: true),
+                    SettingsQuietActionButton(
+                      key: const Key('diagnostic_log_export_btn'),
+                      label: l10n.t(L10nKey.settingsDiagExportLog),
+                      confirmedLabel: l10n.t(L10nKey.toastExported),
+                      icon: BistreUiIcon.download,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      onPressed: _loading ? null : _exportLog,
+                    ),
+                    BistreSettingAnchor(
+                      anchorKey: 'updates.diagnostic_log_clear',
+                      borderRadius: BistreRadius.control,
+                      child: BistreTwoPressConfirmButton.labeled(
+                        key: const Key('diagnostic_log_clear_btn'),
+                        label: l10n.t(L10nKey.settingsStorageAppLogClear),
+                        confirmLabel: l10n.t(
+                          L10nKey.settingsAgentShellAllowlistClearConfirm,
+                        ),
+                        confirmSemanticsLabel: l10n.t(
+                          L10nKey.settingsStorageAppLogClearConfirm,
+                        ),
+                        enabled: !_loading,
+                        onConfirmed: () => unawaited(_clear()),
+                      ),
+                    ),
+                  ],
+                  spacing: 6,
+                  center: true,
+                ),
               ], spacing: 8),
             ),
       ),

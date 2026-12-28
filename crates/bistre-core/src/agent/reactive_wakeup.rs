@@ -100,6 +100,15 @@ pub async fn dispatch_task_control(
 }
 
 #[cfg(feature = "desktop-host")]
+#[derive(serde::Serialize)]
+struct BgTaskWakeupMeta<'a> {
+    bg_task_wakeup: bool,
+    origin: &'static str,
+    task_ids: &'a [&'a str],
+    run_id: &'a str,
+}
+
+#[cfg(feature = "desktop-host")]
 fn has_pending_steering(storage: &StorageHandle, thread_id: &str) -> bool {
     storage
         .list_pending_steering(thread_id)
@@ -200,13 +209,18 @@ pub(crate) async fn resolve_turn_continuation(
             .collect::<Vec<_>>()
             .join("\n");
         let ids: Vec<&str> = wakeups.iter().map(|w| w.id.as_str()).collect();
-        let meta = serde_json::json!({
-            "bg_task_wakeup": true,
-            crate::goal::TURN_ORIGIN_KEY: "bg_task_wakeup",
-            "task_ids": ids,
-            "run_id": run_id,
-        })
-        .to_string();
+        let meta = match serde_json::to_string(&BgTaskWakeupMeta {
+            bg_task_wakeup: true,
+            origin: "bg_task_wakeup",
+            task_ids: &ids,
+            run_id,
+        }) {
+            Ok(json) => json,
+            Err(err) => {
+                tracing::warn!(%err, "failed to serialize background task wakeup metadata");
+                r#"{"bg_task_wakeup":true,"origin":"bg_task_wakeup"}"#.to_owned()
+            }
+        };
         let turn = RunTurn {
             storage,
             events_tx,

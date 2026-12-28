@@ -1,11 +1,13 @@
 //! Pre-sign and post-sign OTA release manifest verification (`ota_manifest verify-*`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
 use bistre_protocol::{read_bounded_bytes, read_bounded_to_string};
-use serde_json::Value;
+use serde::Deserialize;
+use serde::de::{IgnoredAny, MapAccess, Visitor};
+use serde_json::value::RawValue;
 
 use super::ota_manifest::{MANIFEST_FORMAT, OtaManifestV2, OtaTarget};
 use super::updater::OFFICIAL_RELEASE_PUBKEY_B64;
@@ -24,16 +26,6 @@ pub(crate) const REQUIRED_SBOM_SUFFIXES: [&str; 3] = [
 
 /// Filename of the SHA-256 checksum manifest for `CycloneDX` SBOMs.
 pub(crate) const SBOM_CHECKSUMS_FILENAME: &str = "sha256sums-sbom.txt";
-
-const ALLOWED_TOP_KEYS: [&str; 6] = [
-    "format",
-    "semver",
-    "track",
-    "release_notes",
-    "expires_at_unix_ms",
-    "targets",
-];
-const ALLOWED_ASSET_KEYS: [&str; 3] = ["url", "sha256", "size_bytes"];
 
 /// Returns the expected `CycloneDX` SBOM filenames for `tag`.
 pub(crate) fn expected_sbom_filenames(tag: &str) -> [String; 3] {
@@ -80,78 +72,100 @@ fn is_valid_repo_slug(repo: &str) -> bool {
     ok(owner) && ok(name)
 }
 
-fn validate_strict_manifest_json(raw_text: &str, now_ms: i64) -> Result<(), String> {
-    let root: Value = serde_json::from_str(raw_text)
-        .map_err(|err| format!("failed to parse manifest JSON: {err}"))?;
-    let Some(obj) = root.as_object() else {
-        return Err("manifest.json root must be a JSON object".to_owned());
-    };
-    let allowed_top: BTreeSet<&str> = ALLOWED_TOP_KEYS.into_iter().collect();
-    let unknown_top: Vec<&str> = obj
-        .keys()
-        .map(String::as_str)
-        .filter(|k| !allowed_top.contains(k))
-        .collect();
-    if !unknown_top.is_empty() {
-        return Err(format!(
-            "manifest.json contains unknown top-level field(s): {unknown_top:?}"
-        ));
-    }
-    let fmt = obj.get("format").and_then(Value::as_u64);
-    if fmt != Some(u64::from(MANIFEST_FORMAT)) {
-        return Err(format!("manifest.json format must be {MANIFEST_FORMAT}"));
-    }
-    let expires = obj.get("expires_at_unix_ms").and_then(Value::as_i64);
-    if expires.is_none_or(|exp| exp <= now_ms) {
-        return Err(format!(
-            "manifest.json expires_at_unix_ms must be a future Unix ms timestamp, got {expires:?}"
-        ));
-    }
-    validate_strict_targets_json(obj)
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StrictManifestJson<'a> {
+    #[serde(default)]
+    format: Option<u64>,
+    #[serde(default, rename = "semver")]
+    _semver: Option<IgnoredAny>,
+    #[serde(default, rename = "track")]
+    _track: Option<IgnoredAny>,
+    #[serde(default, rename = "release_notes")]
+    _release_notes: Option<IgnoredAny>,
+    #[serde(default)]
+    expires_at_unix_ms: Option<i64>,
+    #[serde(default, borrow)]
+    targets: Option<&'a RawValue>,
 }
 
-fn validate_strict_targets_json(obj: &serde_json::Map<String, Value>) -> Result<(), String> {
-    let Some(targets) = obj.get("targets").and_then(Value::as_object) else {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StrictAssetJson {
+    #[serde(default, rename = "url")]
+    _url: Option<IgnoredAny>,
+    #[serde(default, rename = "sha256")]
+    _sha256: Option<IgnoredAny>,
+    #[serde(default, rename = "size_bytes")]
+    _size_bytes: Option<IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StrictTargetsJson {
+    #[serde(rename = "windows-x64")]
+    _windows_x64: StrictAssetJson,
+    #[serde(rename = "linux-x64")]
+    _linux_x64: StrictAssetJson,
+    #[serde(rename = "linux-x64-deb")]
+    _linux_x64_deb: StrictAssetJson,
+    #[serde(rename = "linux-x64-rpm")]
+    _linux_x64_rpm: StrictAssetJson,
+    #[serde(rename = "android-arm64")]
+    _android_arm64: StrictAssetJson,
+}
+
+struct JsonObjectRoot;
+
+impl<'de> Deserialize<'de> for JsonObjectRoot {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ObjectRootVisitor;
+
+        impl<'de> Visitor<'de> for ObjectRootVisitor {
+            type Value = JsonObjectRoot;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(JsonObjectRoot)
+            }
+        }
+
+        deserializer.deserialize_map(ObjectRootVisitor)
+    }
+}
+
+fn validate_strict_manifest_json(raw_text: &str, now_ms: i64) -> Result<(), String> {
+    let parsed: StrictManifestJson<'_> = serde_json::from_str(raw_text).map_err(|err| {
+        let msg = err.to_string();
+        if msg.contains("unknown field") {
+            format!("manifest.json contains unknown top-level field: {msg}")
+        } else {
+            format!("failed to parse manifest JSON: {msg}")
+        }
+    })?;
+    if parsed.format != Some(u64::from(MANIFEST_FORMAT)) {
+        return Err(format!("manifest.json format must be {MANIFEST_FORMAT}"));
+    }
+    if parsed.expires_at_unix_ms.is_none_or(|exp| exp <= now_ms) {
+        return Err(format!(
+            "manifest.json expires_at_unix_ms must be a future Unix ms timestamp, got {:?}",
+            parsed.expires_at_unix_ms
+        ));
+    }
+    let Some(targets_raw) = parsed.targets else {
         return Err("manifest.json missing targets map".to_owned());
     };
-    let required: BTreeSet<&str> = OtaTarget::ALL.into_iter().map(OtaTarget::name).collect();
-    let missing: Vec<&str> = required
-        .iter()
-        .copied()
-        .filter(|t| !targets.contains_key(*t))
-        .collect();
-    if !missing.is_empty() {
-        return Err(format!(
-            "manifest.json missing required target(s): {missing:?}"
-        ));
-    }
-    let unknown: Vec<&str> = targets
-        .keys()
-        .map(String::as_str)
-        .filter(|t| !required.contains(t))
-        .collect();
-    if !unknown.is_empty() {
-        return Err(format!(
-            "manifest.json contains unknown target(s): {unknown:?}"
-        ));
-    }
-    let allowed_asset: BTreeSet<&str> = ALLOWED_ASSET_KEYS.into_iter().collect();
-    for (target, entry) in targets {
-        let Some(entry_obj) = entry.as_object() else {
-            return Err(format!("target {target:?} entry must be a JSON object"));
-        };
-        let unknown_asset: Vec<&str> = entry_obj
-            .keys()
-            .map(String::as_str)
-            .filter(|k| !allowed_asset.contains(k))
-            .collect();
-        if !unknown_asset.is_empty() {
-            return Err(format!(
-                "target {target:?} has unknown field(s): {unknown_asset:?}"
-            ));
-        }
-    }
-    Ok(())
+    validate_strict_targets_json(targets_raw.get())
+}
+
+fn validate_strict_targets_json(targets_raw: &str) -> Result<(), String> {
+    serde_json::from_str::<StrictTargetsJson>(targets_raw)
+        .map(|_| ())
+        .map_err(|err| format!("manifest.json invalid targets map: {err}"))
 }
 
 /// Validates `CycloneDX` SBOM artifacts and `sha256sums-sbom.txt` in `dist_dir`.
@@ -167,13 +181,13 @@ pub(crate) fn verify_sbom_artifacts(dist_dir: &Path, tag: &str) -> Result<usize,
         }
         let text = read_bounded_to_string(&fpath, MAX_SBOM_BYTES)
             .map_err(|err| format!("failed to read CycloneDX SBOM {fname}: {err}"))?;
-        let parsed: Value = serde_json::from_str(&text)
-            .map_err(|err| format!("invalid CycloneDX SBOM JSON at {fname}: {err}"))?;
-        if !parsed.is_object() {
-            return Err(format!(
-                "CycloneDX SBOM root must be a JSON object: {fname}"
-            ));
-        }
+        serde_json::from_str::<JsonObjectRoot>(&text).map_err(|err| {
+            if err.is_data() {
+                format!("CycloneDX SBOM root must be a JSON object: {fname}")
+            } else {
+                format!("invalid CycloneDX SBOM JSON at {fname}: {err}")
+            }
+        })?;
         let (actual_sha, actual_size) = bistre_crypto::sha256_file(&fpath)
             .map_err(|err| format!("failed to hash CycloneDX SBOM {fname}: {err}"))?;
         if actual_size == 0 {

@@ -68,6 +68,11 @@ pub(crate) struct RunTurn<'a> {
     pub(crate) total_cost: MoneyMicros,
 }
 
+#[derive(serde::Serialize)]
+struct SteeringStepInput<'a> {
+    content: &'a str,
+}
+
 impl RunTurn<'_> {
     /// Saves `text` as the next user turn under `parent_id` (its step named `step_name`) and
     /// starts the next streamed turn.
@@ -102,6 +107,13 @@ impl RunTurn<'_> {
                 return Steering::Failed(Some(key));
             }
         };
+        let step_input = match serde_json::to_string(&SteeringStepInput { content: text }) {
+            Ok(json) => json,
+            Err(err) => {
+                tracing::warn!(%err, "failed to serialize steering step input");
+                "{}".to_owned()
+            }
+        };
         *step_index = step_index.saturating_add(1);
         note_write(
             "run_step_record",
@@ -113,7 +125,7 @@ impl RunTurn<'_> {
                 ToolRiskTier::Tier0ReadOnly,
                 format!("{run_id}:steer:{step_index}"),
                 "completed".to_owned(),
-                serde_json::json!({ "content": text }).to_string(),
+                step_input,
                 "{}".to_owned(),
                 0,
                 Some(utc_now_unix_ms()),

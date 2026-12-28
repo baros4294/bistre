@@ -290,8 +290,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                 size: isForm ? 13 : 11,
                 color: widget.active ? theme.accentBrass : theme.inkSecondary,
               );
-              final fillWidth =
-                  widget.expand || widget.minTriggerWidth != null;
+              final fillWidth = widget.expand || widget.minTriggerWidth != null;
               final box = EaseDecoration(
                 decoration: bistreBox(
                   color: fill,
@@ -358,8 +357,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
               final sized = isForm
                   ? box.constrain(minHeight: 40)
                   : (isQuiet ? box : box.constrain(minHeight: 32));
-              if (widget.minTriggerWidth case final minW?
-                  when !widget.expand) {
+              if (widget.minTriggerWidth case final minW? when !widget.expand) {
                 return SizedBox(width: minW, child: sized);
               }
               return sized;

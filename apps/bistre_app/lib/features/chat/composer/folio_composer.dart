@@ -538,17 +538,14 @@ class _FolioComposerState extends State<FolioComposer> {
             ),
           ], spacing: 6);
         }
-        return bistreRow(
-          [
-            trayToggle,
-            if (showGauge)
-              BistreSpacing.only(s: 8)
-                  .pad(SizedBox(height: rowH, child: _gauge(true).centered)),
-            BistreSpacing.only(s: 8, e: 4).pad(keyedField).exp,
-            actions,
-          ],
-          max: true,
-        );
+        return bistreRow([
+          trayToggle,
+          if (showGauge)
+            BistreSpacing.only(s: 8)
+                .pad(SizedBox(height: rowH, child: _gauge(true).centered)),
+          BistreSpacing.only(s: 8, e: 4).pad(keyedField).exp,
+          actions,
+        ], max: true);
       },
     );
   }

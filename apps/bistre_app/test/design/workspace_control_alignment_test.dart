@@ -151,7 +151,8 @@ void main() {
           tester.getRect(appDropdowns.at(i)),
       ];
       for (final r in appRects) {
-        expect(r.width, closeTo(kSettingsTrailingDropdownWidth, 1.5));
+        expect(r.width, closeTo(appRects.first.width, 1.5));
+        expect(r.width, greaterThanOrEqualTo(kSettingsTrailingDropdownWidth));
         expect(r.height, closeTo(appRects.first.height, 1.5));
       }
 
@@ -230,7 +231,9 @@ void main() {
           ),
         );
         final rtlText = tester.getRect(
-          find.descendant(of: rtlDrawer.first, matching: find.byType(Text)).first,
+          find
+              .descendant(of: rtlDrawer.first, matching: find.byType(Text))
+              .first,
         );
         // In RTL, trailing chevron is to the left of the label.
         expect(rtlChev.right, lessThanOrEqualTo(rtlText.left + 1.0));

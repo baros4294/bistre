@@ -578,9 +578,12 @@ Widget appearanceThemeSwatchForId(
 /// Localized label for a built-in accent preset identifier.
 String appearanceAccentLabel(BistreLocalizationController l10n, String id) =>
     l10n.t(switch (id) {
-      'brass' => L10nKey.settingsAppearanceAccentBrass,
+      'wax' => L10nKey.settingsAppearanceAccentWax,
+      'umber' => L10nKey.settingsAppearanceAccentUmber,
+      'ochre' => L10nKey.settingsAppearanceAccentOchre,
       'pine' => L10nKey.settingsAppearanceAccentPine,
       'cobalt' => L10nKey.settingsAppearanceAccentCobalt,
+      'slate' => L10nKey.settingsAppearanceAccentSlate,
       'plum' => L10nKey.settingsAppearanceAccentPlum,
-      _ => L10nKey.settingsAppearanceAccentWax,
+      _ => L10nKey.settingsAppearanceAccentBrass,
     });
