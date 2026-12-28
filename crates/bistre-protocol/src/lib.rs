@@ -207,9 +207,9 @@ pub use queries::{
 pub use records::{
     AssistantPatch, AssistantRecord, AttachmentInput, CronJobRecord, DraftRecord,
     MemoryEntryRecord, ModelCatalogInfo, NodeRecord, PowerGuardStatus, ProviderModelInfo,
-    ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord, StorageFileEntry,
-    StorageStats, StoredAttachment, StreamChunk, SystemPowerEvent, ThreadPatch, ThreadSummary,
-    ToolRiskTier, UpdateCheckResult, UsageMetrics, WorkspaceCheckpointRecord,
+    ProviderPatch, ProviderProfile, RunStatus, RunStepKind, RunStepRecord, StorageFileCategory,
+    StorageFileEntry, StorageStats, StoredAttachment, StreamChunk, SystemPowerEvent, ThreadPatch,
+    ThreadSummary, ToolRiskTier, UpdateCheckResult, UsageMetrics, WorkspaceCheckpointRecord,
 };
 pub use render_row::{
     RENDER_PROJECTION_SCHEMA_VERSION, RenderAskUserPayload, RenderBadgeKind,
@@ -741,6 +741,38 @@ mod tests {
         )?;
         assert_eq!(frame_with_epoch.daemon_epoch, 77);
         assert_eq!(frame_with_epoch.cursor, 10);
+        Ok(())
+    }
+
+    #[test]
+    fn storage_file_category_serde_and_parse_round_trip() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let cases = [
+            (StorageFileCategory::Database, "database"),
+            (StorageFileCategory::Attachments, "attachments"),
+            (StorageFileCategory::Media, "media"),
+            (StorageFileCategory::Updates, "updates"),
+            (StorageFileCategory::Cache, "cache"),
+            (StorageFileCategory::Other, "other"),
+        ];
+        for (variant, expected_wire) in cases {
+            assert_eq!(variant.as_str(), expected_wire);
+            assert_eq!(StorageFileCategory::parse(expected_wire), variant);
+            let encoded = serde_json::to_string(&variant)?;
+            assert_eq!(encoded, format!("\"{expected_wire}\""));
+            let decoded: StorageFileCategory = serde_json::from_str(&encoded)?;
+            assert_eq!(decoded, variant);
+        }
+        assert_eq!(
+            StorageFileCategory::parse("  UPDATES "),
+            StorageFileCategory::Updates
+        );
+        assert_eq!(
+            StorageFileCategory::parse("unknown_future_bucket"),
+            StorageFileCategory::Other
+        );
+        let fallback: StorageFileCategory = serde_json::from_str("\"future_bucket\"")?;
+        assert_eq!(fallback, StorageFileCategory::Other);
         Ok(())
     }
 }

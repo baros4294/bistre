@@ -91,16 +91,58 @@ class _BinWriter {
 void main() {
   test('binary decoders parse storage files, hooks, dialects, presets, and endpoints', () {
     final wFiles = _BinWriter()
-      ..u32(1)
-      ..str('blobs/a.png')
-      ..str('attachment')
+      ..u32(7)
+      ..str('bistre.sqlite')
+      ..str('database')
+      ..u64(4096)
+      ..i64(1000)
+      ..boolVal(false)
+      ..str('attachments/a.png')
+      ..str('attachments')
       ..u64(2048)
       ..i64(1234)
+      ..boolVal(true)
+      ..str('media/b.jpg')
+      ..str('media')
+      ..u64(512)
+      ..i64(1235)
+      ..boolVal(true)
+      ..str('updates/v2.pkg')
+      ..str('updates')
+      ..u64(8192)
+      ..i64(1236)
+      ..boolVal(true)
+      ..str('cache/idx.json')
+      ..str('cache')
+      ..u64(256)
+      ..i64(1237)
+      ..boolVal(true)
+      ..str('notes/a.txt')
+      ..str('other')
+      ..u64(128)
+      ..i64(1238)
+      ..boolVal(true)
+      ..str('future/x.bin')
+      ..str('future_category')
+      ..u64(64)
+      ..i64(1239)
       ..boolVal(true);
     final files = decodeStorageFilesBin(wFiles.takeBytes());
     expect(
-      (files.first.relPath, files.first.sizeBytes, files.first.deletable),
-      ('blobs/a.png', 2048, true),
+      (files[1].relPath, files[1].sizeBytes, files[1].deletable),
+      ('attachments/a.png', 2048, true),
+    );
+    expect(
+      files.map((f) => f.category).toList(),
+      const <EngineStorageFileCategory>[
+        EngineStorageFileCategory.database,
+        EngineStorageFileCategory.attachments,
+        EngineStorageFileCategory.media,
+        EngineStorageFileCategory.updates,
+        EngineStorageFileCategory.cache,
+        EngineStorageFileCategory.other,
+        EngineStorageFileCategory.other,
+      ],
     );
 
     final wHooks = _BinWriter()

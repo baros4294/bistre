@@ -157,7 +157,10 @@ fn leading_dot_db_vault_siblings_protected() -> TestResult {
             .find(|f| f.rel_path == rel)
             .ok_or("missing protected sibling entry")?;
         assert!(!entry.deletable, "{rel} must be non-deletable");
-        assert_eq!(entry.category, "database");
+        assert_eq!(
+            entry.category,
+            bistre_protocol::StorageFileCategory::Database
+        );
         assert!(delete_storage_file(dir.path(), rel).is_err());
     }
 

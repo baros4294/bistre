@@ -80,7 +80,7 @@ List<EngineStorageFileEntry> decodeStorageFilesBin(Uint8List bytes) =>
       (r) => r.readList(
         (r) => EngineStorageFileEntry(
           relPath: r.readString(),
-          category: r.readString(),
+          category: EngineStorageFileCategory.parse(r.readString()),
           sizeBytes: r.readU64(),
           modifiedMs: r.readI64(),
           deletable: r.readBool(),

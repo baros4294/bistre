@@ -1,5 +1,28 @@
 import 'package:flutter/foundation.dart' show listEquals;
 
+enum EngineStorageFileCategory {
+  database('database'),
+  attachments('attachments'),
+  media('media'),
+  updates('updates'),
+  cache('cache'),
+  other('other');
+
+  const EngineStorageFileCategory(this.wire);
+
+  final String wire;
+
+  static EngineStorageFileCategory parse(String raw) =>
+      switch (raw.trim().toLowerCase()) {
+        'database' => database,
+        'attachments' => attachments,
+        'media' => media,
+        'updates' => updates,
+        'cache' => cache,
+        _ => other,
+      };
+}
+
 class EngineStorageFileEntry {
   const EngineStorageFileEntry({
     required this.relPath,
@@ -9,7 +32,8 @@ class EngineStorageFileEntry {
     required this.deletable,
   });
 
-  final String relPath, category;
+  final String relPath;
+  final EngineStorageFileCategory category;
   final int sizeBytes, modifiedMs;
   final bool deletable;
 }

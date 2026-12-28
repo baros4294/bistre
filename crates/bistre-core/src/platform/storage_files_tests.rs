@@ -66,7 +66,32 @@ fn live_sqlite_db_is_never_deletable() -> Result<(), Box<dyn std::error::Error>>
         .find(|f| f.rel_path == "cache.tmp")
         .ok_or("missing tmp")?;
     assert!(tmp.deletable);
+    assert_eq!(tmp.category, StorageFileCategory::Cache);
     Ok(())
+}
+
+#[test]
+fn categorize_rel_path_maps_all_storage_categories() {
+    let cases = [
+        ("bistre.sqlite", StorageFileCategory::Database),
+        ("bistre.db-wal", StorageFileCategory::Database),
+        ("vault.bin", StorageFileCategory::Database),
+        ("bistre_vault.json", StorageFileCategory::Database),
+        ("attachments/spec.pdf", StorageFileCategory::Attachments),
+        ("media/photo.png", StorageFileCategory::Media),
+        ("updates/bistre-2.0.pkg", StorageFileCategory::Updates),
+        (
+            "ota_staging/2.0.0/payload.bin",
+            StorageFileCategory::Updates,
+        ),
+        ("cache/models.json", StorageFileCategory::Cache),
+        ("tmp_work/scratch.bin", StorageFileCategory::Cache),
+        ("download.tmp", StorageFileCategory::Cache),
+        ("notes/export.txt", StorageFileCategory::Other),
+    ];
+    for (rel_path, expected) in cases {
+        assert_eq!(categorize_rel_path(rel_path), expected, "path={rel_path}");
+    }
 }
 
 #[test]

@@ -360,7 +360,7 @@ void main() {
     final files = [
       const EngineStorageFileEntry(
         relPath: 'attachments/notes.txt',
-        category: 'attachment',
+        category: EngineStorageFileCategory.attachments,
         sizeBytes: 1024,
         modifiedMs: 1700000000000,
         deletable: true,
@@ -662,14 +662,14 @@ void main() {
               (_) => const [
                 EngineStorageFileEntry(
                   relPath: 'attachments/a.txt',
-                  category: 'attachment',
+                  category: EngineStorageFileCategory.attachments,
                   sizeBytes: 512,
                   modifiedMs: 1700000000000,
                   deletable: true,
                 ),
                 EngineStorageFileEntry(
                   relPath: 'attachments/b.txt',
-                  category: 'attachment',
+                  category: EngineStorageFileCategory.attachments,
                   sizeBytes: 1024,
                   modifiedMs: 1700000000000,
                   deletable: true,

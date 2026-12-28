@@ -346,14 +346,14 @@ void main() {
         ctrl.catalog.storageFiles = const <EngineStorageFileEntry>[
           EngineStorageFileEntry(
             relPath: 'attachments/spec-sheet.pdf',
-            category: 'attachments',
+            category: EngineStorageFileCategory.attachments,
             sizeBytes: 184320,
             modifiedMs: 1735296000000,
             deletable: true,
           ),
           EngineStorageFileEntry(
             relPath: 'cache/model-index.json',
-            category: 'cache',
+            category: EngineStorageFileCategory.cache,
             sizeBytes: 65536,
             modifiedMs: 1735299600000,
             deletable: true,

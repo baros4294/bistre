@@ -6,8 +6,8 @@ use bistre_protocol::{
     BackgroundTaskStatus, BistreError, ContextMentionKind, DiagnosticKey, EngineEvent, GoalStatus,
     MoneyMicros, NodeRole, ProviderDialect, RewindFileAction, RewindMode, RpcMutabilityKind,
     RunStatus, RunStepKind, ServiceTier, SettingId, SpendPurpose, SteeringLane,
-    SubagentControlAction, SubagentInspectMode, SubagentTranscriptIndexRow, ThreadMode,
-    ToolApprovalDecision, ToolRiskTier, TrustPreset, UnattendedPolicy, VaultState,
+    StorageFileCategory, SubagentControlAction, SubagentInspectMode, SubagentTranscriptIndexRow,
+    ThreadMode, ToolApprovalDecision, ToolRiskTier, TrustPreset, UnattendedPolicy, VaultState,
     atomic_write_bytes, build_search_snippet, classify_rpc_method, is_loopback_url,
     normalize_path_lexical, project_node_meta_single_pass, relativize_under_data_dir,
     resolve_base_url, resolve_endpoint, resolve_under_data_dir, run_machine::RunKind,
@@ -243,6 +243,7 @@ fn unit_enums_declare_serde_other() -> TestResult {
         "SettingId",
         "SpendPurpose",
         "SteeringLane",
+        "StorageFileCategory",
         "SubagentControlAction",
         "SubagentInspectMode",
         "ThreadMode",
@@ -279,6 +280,10 @@ fn default_enums_decode_unknown_safely() -> TestResult {
     assert_eq!(decode_unknown::<ThreadMode>()?, ThreadMode::Act);
     assert_eq!(decode_unknown::<VaultState>()?, VaultState::Locked);
     assert_eq!(decode_unknown::<SteeringLane>()?, SteeringLane::FollowUp);
+    assert_eq!(
+        decode_unknown::<StorageFileCategory>()?,
+        StorageFileCategory::Other
+    );
     assert_eq!(decode_unknown::<RunStatus>()?, RunStatus::Failed);
     assert_eq!(
         decode_unknown::<ToolRiskTier>()?,

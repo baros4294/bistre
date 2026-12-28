@@ -207,7 +207,7 @@ void main() {
           (_) => const <EngineStorageFileEntry>[
             EngineStorageFileEntry(
               relPath: 'attachments/sample.txt',
-              category: 'attachment',
+              category: EngineStorageFileCategory.attachments,
               sizeBytes: 512,
               modifiedMs: 1000,
               deletable: true,

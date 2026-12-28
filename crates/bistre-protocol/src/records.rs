@@ -134,11 +134,57 @@ pub struct StoredAttachment {
     pub blake3_hex: String,
 }
 
+/// Closed storage category for files inside Bistre's data directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StorageFileCategory {
+    Database,
+    Attachments,
+    Media,
+    Updates,
+    Cache,
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+impl StorageFileCategory {
+    /// Returns the canonical `snake_case` wire label for this storage category.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Database => "database",
+            Self::Attachments => "attachments",
+            Self::Media => "media",
+            Self::Updates => "updates",
+            Self::Cache => "cache",
+            Self::Other => "other",
+        }
+    }
+
+    /// Parses a wire category label, falling back to `Other` for unknown values.
+    pub fn parse(raw: &str) -> Self {
+        let s = raw.trim();
+        if s.eq_ignore_ascii_case("database") {
+            Self::Database
+        } else if s.eq_ignore_ascii_case("attachments") {
+            Self::Attachments
+        } else if s.eq_ignore_ascii_case("media") {
+            Self::Media
+        } else if s.eq_ignore_ascii_case("updates") {
+            Self::Updates
+        } else if s.eq_ignore_ascii_case("cache") {
+            Self::Cache
+        } else {
+            Self::Other
+        }
+    }
+}
+
 /// File entry reported by the Storage & File Manager inside Bistre's data directory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StorageFileEntry {
     pub rel_path: String,
-    pub category: String,
+    pub category: StorageFileCategory,
     pub size_bytes: u64,
     pub modified_ms: i64,
     pub deletable: bool,
