@@ -1,6 +1,7 @@
 //! Typed Serde request/response wire codecs for dedicated image endpoints and `OpenRouter`
 //! media privacy routing (ADR-0019, Spec 02 §7).
 
+use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -60,30 +61,68 @@ pub(crate) enum OpenAiImageInput<'a> {
 }
 
 /// Typed request payload for `POST /images` (`OpenRouter`) or `POST /images/generations` (`OpenAI`).
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
+#[derive(Debug)]
 pub(crate) enum ImageRequest<'a> {
     OpenRouter {
         model: &'a str,
         prompt: &'a str,
-        #[serde(skip_serializing_if = "Option::is_none")]
         input_references: Option<Vec<OpenRouterInputRef<'a>>>,
-        #[serde(flatten)]
         options: ImageWireFields<'a>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provider: Option<OpenRouterPrivacyProvider>,
     },
     OpenAi {
         model: &'a str,
         prompt: &'a str,
         n: u32,
-        #[serde(skip_serializing_if = "Option::is_none")]
         image: Option<OpenAiImageInput<'a>>,
-        #[serde(flatten)]
         options: ImageWireFields<'a>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provider: Option<OpenRouterPrivacyProvider>,
     },
+}
+
+impl Serialize for ImageRequest<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        match self {
+            Self::OpenRouter {
+                model,
+                prompt,
+                input_references,
+                options,
+                provider,
+            } => {
+                map.serialize_entry("model", model)?;
+                map.serialize_entry("prompt", prompt)?;
+                if let Some(refs) = input_references {
+                    map.serialize_entry("input_references", refs)?;
+                }
+                options.serialize_into_map(&mut map)?;
+                if let Some(prov) = provider {
+                    map.serialize_entry("provider", prov)?;
+                }
+            }
+            Self::OpenAi {
+                model,
+                prompt,
+                n,
+                image,
+                options,
+                provider,
+            } => {
+                map.serialize_entry("model", model)?;
+                map.serialize_entry("prompt", prompt)?;
+                map.serialize_entry("n", n)?;
+                if let Some(img) = image {
+                    map.serialize_entry("image", img)?;
+                }
+                options.serialize_into_map(&mut map)?;
+                if let Some(prov) = provider {
+                    map.serialize_entry("provider", prov)?;
+                }
+            }
+        }
+        map.end()
+    }
 }
 
 /// The path and typed body of one image request; `references` are data URLs of input images.
