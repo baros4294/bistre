@@ -51,7 +51,7 @@ pub use platform::desktop_helpers;
 pub use platform::http_clients::{android_jstring_to_string, register_android_jvm};
 #[doc(hidden)]
 pub use platform::mini_zip;
-pub use platform::{data_wipe, net, process_util, url_parse, vault_key};
+pub use platform::{data_wipe, http_types, net, process_util, url_parse, vault_key};
 pub use providers::{AtomicStopSignal, credentials, privacy_policy};
 #[cfg(feature = "desktop-host")]
 pub use tools::rules;

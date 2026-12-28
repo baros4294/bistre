@@ -636,9 +636,9 @@ class _QuickPinActionButton extends StatelessWidget {
   }
 }
 
-/// Timeless, pixel-aligned architectural pin vector mark for sidebar headers,
-/// resting badges, and quick-pin actions. Morphs smoothly between tilted
-/// outline (unpinned) and upright filled (pinned) via bounded VSYNC motion.
+/// Pixel-aligned pin vector mark for sidebar headers, resting badges, and
+/// quick-pin actions. Morphs smoothly between tilted outline (unpinned) and
+/// upright filled (pinned) via bounded VSYNC motion.
 class SidebarPinMark extends StatefulWidget {
   const SidebarPinMark({
     super.key,

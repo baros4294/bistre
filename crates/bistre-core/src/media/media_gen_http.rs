@@ -12,8 +12,9 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderProfile, StoredAttachment,
 };
 use bistre_storage::StorageHandle;
-use http::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde::{Serialize, de::DeserializeOwned};
+
+use crate::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
 
 use super::media_gen::{MEDIA_REQUEST_TIMEOUT, MediaTurn};
 use crate::credentials::{KeyRing, apply_auth_header, is_key_failover_status};

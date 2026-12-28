@@ -530,9 +530,9 @@ async fn linux_curl_suppresses_proxy_connect_headers_and_returns_upstream_respon
     let proxy = crate::platform::http_proxy::parse_proxy_url(&format!("http://{proxy_addr}"))
         .ok_or("valid loopback proxy url")?;
     let req = client::TransportRequest {
-        method: http::Method::GET,
+        method: crate::http_types::Method::GET,
         url: Url::parse("http://127.0.0.1:80/proxied")?,
-        headers: http::HeaderMap::new(),
+        headers: crate::http_types::HeaderMap::new(),
         body: bytes::Bytes::new(),
         proxy: Some(proxy),
         resolved_addrs: None,
@@ -552,10 +552,10 @@ async fn linux_curl_suppresses_proxy_connect_headers_and_returns_upstream_respon
     });
 
     let mut resp = tokio::time::timeout(Duration::from_secs(5), resp_rx).await???;
-    assert_eq!(resp.status, http::StatusCode::CREATED);
+    assert_eq!(resp.status, crate::http_types::StatusCode::CREATED);
     assert_eq!(
         resp.headers.get("x-upstream"),
-        Some(&http::HeaderValue::from_static("real-origin"))
+        Some(&crate::http_types::HeaderValue::from_static("real-origin"))
     );
     assert!(resp.headers.get("proxy-agent").is_none());
     let mut body = Vec::new();
@@ -603,15 +603,15 @@ async fn linux_curl_preserves_mid_stream_error_when_body_channel_is_full() -> Te
         pool_idle_timeout: None,
     })?;
     let req = client::TransportRequest {
-        method: http::Method::GET,
+        method: crate::http_types::Method::GET,
         url: Url::parse(&format!("http://{addr}/truncated"))?,
-        headers: http::HeaderMap::new(),
+        headers: crate::http_types::HeaderMap::new(),
         body: bytes::Bytes::new(),
         proxy: None,
         resolved_addrs: None,
     };
     let raw_resp = transport.send(req).await?;
-    assert_eq!(raw_resp.status, http::StatusCode::OK);
+    assert_eq!(raw_resp.status, crate::http_types::StatusCode::OK);
 
     // Fill all 32 body channel slots without triggering pause on a 33rd chunk.
     let fill_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -728,9 +728,9 @@ async fn linux_curl_unpauses_concurrent_streams_under_saturated_cmd_channel() ->
         raw_resps.push(
             transport
                 .send(client::TransportRequest {
-                    method: http::Method::GET,
+                    method: crate::http_types::Method::GET,
                     url: stream_url.clone(),
-                    headers: http::HeaderMap::new(),
+                    headers: crate::http_types::HeaderMap::new(),
                     body: bytes::Bytes::new(),
                     proxy: None,
                     resolved_addrs: None,
@@ -758,9 +758,9 @@ async fn linux_curl_unpauses_concurrent_streams_under_saturated_cmd_channel() ->
             let res = async {
                 let mut raw = t
                     .send(client::TransportRequest {
-                        method: http::Method::GET,
+                        method: crate::http_types::Method::GET,
                         url: u,
-                        headers: http::HeaderMap::new(),
+                        headers: crate::http_types::HeaderMap::new(),
                         body: bytes::Bytes::new(),
                         proxy: None,
                         resolved_addrs: None,
@@ -822,14 +822,14 @@ async fn linux_curl_returns_exact_setup_errors_instead_of_dropped() -> TestResul
     })?;
     let base_url = Url::parse("http://127.0.0.1:1/setup-error")?;
 
-    let mut bad_headers = http::HeaderMap::new();
+    let mut bad_headers = crate::http_types::HeaderMap::new();
     bad_headers.insert(
-        http::header::HeaderName::from_static("x-bad"),
-        http::HeaderValue::from_bytes(&[0xFF])?,
+        crate::http_types::HeaderName::from_static("x-bad"),
+        crate::http_types::HeaderValue::from_bytes(&[0xFF])?,
     );
     let hdr_err = transport
         .send(client::TransportRequest {
-            method: http::Method::GET,
+            method: crate::http_types::Method::GET,
             url: base_url.clone(),
             headers: bad_headers,
             body: bytes::Bytes::new(),
@@ -843,9 +843,9 @@ async fn linux_curl_returns_exact_setup_errors_instead_of_dropped() -> TestResul
 
     let proxy_nul_err = transport
         .send(client::TransportRequest {
-            method: http::Method::GET,
+            method: crate::http_types::Method::GET,
             url: base_url.clone(),
-            headers: http::HeaderMap::new(),
+            headers: crate::http_types::HeaderMap::new(),
             body: bytes::Bytes::new(),
             proxy: Some(crate::platform::http_proxy::ProxyTarget {
                 scheme: "http".to_owned(),
@@ -863,9 +863,9 @@ async fn linux_curl_returns_exact_setup_errors_instead_of_dropped() -> TestResul
 
     let proxy_auth_nul_err = transport
         .send(client::TransportRequest {
-            method: http::Method::GET,
+            method: crate::http_types::Method::GET,
             url: base_url,
-            headers: http::HeaderMap::new(),
+            headers: crate::http_types::HeaderMap::new(),
             body: bytes::Bytes::new(),
             proxy: Some(crate::platform::http_proxy::ProxyTarget {
                 scheme: "http".to_owned(),
@@ -927,8 +927,8 @@ async fn http_response_decodes_multi_member_gzip_and_drops_without_cancel() -> T
     drop(body_tx);
 
     let mut direct_resp = HttpResponse::new(
-        http::StatusCode::OK,
-        http::HeaderMap::new(),
+        crate::http_types::StatusCode::OK,
+        crate::http_types::HeaderMap::new(),
         body_rx,
         None,
         None,

@@ -10,11 +10,13 @@ fn is_minimal_markdown_doc(rel: &str) -> bool {
     let is_md = Path::new(rel)
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
-    matches!(rel, "AGENTS.md" | "CONTRIBUTING.md" | "SOUL.md")
-        || (is_md && (rel.starts_with("docs/") || rel.starts_with(".agents/skills/")))
+    matches!(
+        rel,
+        "AGENTS.md" | "CONTRIBUTING.md" | "README.md" | "SOUL.md"
+    ) || (is_md && (rel.starts_with("docs/") || rel.starts_with(".agents/skills/")))
 }
 
-fn parse_fence_opener(trimmed: &str) -> Option<(u8, usize)> {
+pub(crate) fn parse_fence_opener(trimmed: &str) -> Option<(u8, usize)> {
     let first = *trimmed.as_bytes().first()?;
     if first != b'`' && first != b'~' {
         return None;
@@ -34,7 +36,7 @@ fn parse_fence_opener(trimmed: &str) -> Option<(u8, usize)> {
     Some((first, count))
 }
 
-fn is_fence_closer(trimmed: &str, marker: u8, min_len: usize) -> bool {
+pub(crate) fn is_fence_closer(trimmed: &str, marker: u8, min_len: usize) -> bool {
     let count = trimmed.bytes().take_while(|&b| b == marker).count();
     count >= min_len
         && trimmed
@@ -43,7 +45,7 @@ fn is_fence_closer(trimmed: &str, marker: u8, min_len: usize) -> bool {
             .is_none_or(|rest| rest.iter().all(u8::is_ascii_whitespace))
 }
 
-fn strip_inline_code(line: &str) -> String {
+pub(crate) fn strip_inline_code(line: &str) -> String {
     let bytes = line.as_bytes();
     let mut out = String::with_capacity(line.len());
     let mut i = 0;
@@ -293,7 +295,7 @@ fn check_minimal_markdown_line(rel: &str, line_no: usize, line: &str, findings: 
 
 /// Enforces minimal markdown formatting (no bold, italic, tables, blockquotes,
 /// or level-4+ headings outside fenced code blocks and inline code spans) on
-/// `AGENTS.md`, `CONTRIBUTING.md`, `SOUL.md`, `docs/*.md`, and `.agents/skills/*/SKILL.md`.
+/// `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, `SOUL.md`, `docs/*.md`, and `.agents/skills/*/SKILL.md`.
 pub(crate) fn scan_minimal_markdown(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     if !is_minimal_markdown_doc(rel) {
         return;

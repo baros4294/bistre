@@ -495,6 +495,66 @@ fn media_pick_applies_video_wires_and_ignores_flat_keys() -> Result<(), Box<dyn 
 }
 
 #[test]
+fn media_wire_requests_serialize_inline_options_without_flatten() {
+    let pick = sample_scoped_pick();
+    let priv_provider = openrouter_media_privacy("https://openrouter.ai/api/v1", true);
+
+    let (_, or_req) = image_request(
+        ImageApi::OpenRouter,
+        "m",
+        "a fox",
+        &[],
+        pick.image_wire_fields(PickWire::Images),
+        priv_provider,
+    );
+    let or_val = to_val(&or_req);
+    assert_eq!(or_val.get("aspect_ratio"), Some(&json!("5:4")));
+    assert_eq!(or_val.get("resolution"), Some(&json!("2K")));
+    assert_eq!(or_val.get("n"), Some(&json!(3)));
+    assert_eq!(or_val.pointer("/provider/zdr"), Some(&json!(true)));
+
+    let (_, oai_req) = image_request(
+        ImageApi::OpenAi,
+        "m",
+        "a fox",
+        &[],
+        pick.image_wire_fields(PickWire::OpenAiImages),
+        None,
+    );
+    let oai_val = to_val(&oai_req);
+    assert_eq!(oai_val.get("n"), Some(&json!(3)));
+    assert_eq!(oai_val.get("size"), Some(&json!("2K")));
+    assert_eq!(oai_val.get("moderation"), Some(&json!("low")));
+    assert!(oai_val.get("provider").is_none());
+
+    let (_, vid_req) = VideoApi::Videos.submit(
+        "m",
+        "waves",
+        &[],
+        pick.video_wire_fields(PickWire::Videos),
+        priv_provider,
+    );
+    let vid_val = to_val(&vid_req);
+    assert_eq!(vid_val.get("aspect_ratio"), Some(&json!("21:9")));
+    assert_eq!(vid_val.get("duration"), Some(&json!(12)));
+    assert_eq!(
+        vid_val.pointer("/provider/data_collection"),
+        Some(&json!("deny"))
+    );
+
+    let (_, task_req) = VideoApi::Tasks.submit(
+        "m",
+        "waves",
+        &[],
+        pick.video_wire_fields(PickWire::Tasks),
+        None,
+    );
+    let task_val = to_val(&task_req);
+    assert_eq!(task_val.get("ratio"), Some(&json!("21:9")));
+    assert_eq!(task_val.get("watermark"), Some(&json!(false)));
+}
+
+#[test]
 fn zero_dom_media_codecs_have_no_value_dom_or_em_dash() {
     let files = [
         ("live_voice_wire.rs", include_str!("live_voice_wire.rs")),
@@ -515,6 +575,10 @@ fn zero_dom_media_codecs_have_no_value_dom_or_em_dash() {
         assert!(
             !src.contains('\u{2014}'),
             "{name} must not contain U+2014 em dashes"
+        );
+        assert!(
+            !src.contains("serde(flatten)"),
+            "{name} must not instantiate serde FlatMapSerializer"
         );
     }
 }

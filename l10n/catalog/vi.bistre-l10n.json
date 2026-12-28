@@ -5881,6 +5881,69 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "settings.about.copy_info": {
+      "message": "Sao chép thông tin",
+      "context": "Action button copying app version, schema, runtime, and storage summary",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.about.corpus": {
+      "message": "Kho lưu trữ",
+      "context": "Key-value row label for local thread, node, and storage size metrics",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.about.heading": {
+      "message": "Giới thiệu Bistre",
+      "context": "Section heading for the About and system info panel",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.about.runtime": {
+      "message": "Môi trường",
+      "context": "Key-value row label for operating system and daemon status",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.about.schema": {
+      "message": "Lược đồ",
+      "context": "Key-value row label for SQLite schema version and WAL mode",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.about.telemetry": {
+      "message": "Đo từ xa",
+      "context": "Key-value row label for local-first privacy and telemetry posture",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.about.telemetry_local_only": {
+      "message": "Tắt (chỉ cục bộ)",
+      "context": "Value showing that cloud telemetry is disabled and data stays local",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.about.vault": {
+      "message": "Kho khóa cục bộ",
+      "context": "Key-value row label for encrypted local key vault state",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.about.version": {
+      "message": "Phiên bản",
+      "context": "Key-value row label for installed Bistre version and channel",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.agent.add_folder": {
       "message": "Thêm thư mục",
       "context": "Add another workspace folder button",
@@ -8088,6 +8151,76 @@
       "max_chars": 36,
       "placeholders": {}
     },
+    "settings.diag.empty_log": {
+      "message": "Chưa có nhật ký",
+      "context": "Empty state title when the diagnostic log buffer has no entries",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.diag.export_log": {
+      "message": "Xuất nhật ký",
+      "context": "Action button exporting the redacted diagnostic log to a file",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.diag.filter_all": {
+      "message": "Tất cả mục",
+      "context": "Dropdown filter option showing all diagnostic log entries",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.diag.filter_core": {
+      "message": "Lõi hệ thống",
+      "context": "Dropdown filter option showing only Rust core engine log entries",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.diag.filter_error": {
+      "message": "Lỗi",
+      "context": "Dropdown filter option showing only error severity log entries",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.diag.filter_info": {
+      "message": "Thông tin",
+      "context": "Dropdown filter option showing only info severity log entries",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.diag.filter_label": {
+      "message": "Bộ lọc nhật ký",
+      "context": "Accessible label for the severity and subsystem log filter dropdown",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.diag.filter_ui": {
+      "message": "Giao diện",
+      "context": "Dropdown filter option showing only UI layer log entries",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.diag.filter_warn": {
+      "message": "Cảnh báo",
+      "context": "Dropdown filter option showing only warning severity log entries",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.diag.search_placeholder": {
+      "message": "Lọc nhật ký...",
+      "context": "Placeholder inside the diagnostic log fuzzy search input",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.discard_changes": {
       "message": "Hủy bỏ",
       "context": "Button to discard unsaved edits in a Settings editor",
@@ -8317,6 +8450,27 @@
       "context": "Model max output tokens field",
       "tone": "calm_editorial",
       "max_chars": 36,
+      "placeholders": {}
+    },
+    "settings.nav_group.models": {
+      "message": "Mô hình",
+      "context": "Eyebrow group header in Settings navigation for Providers and Default models",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.nav_group.system": {
+      "message": "Hệ thống",
+      "context": "Eyebrow group header in Settings navigation for Safety, Agent, and Data",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.nav_group.workspace": {
+      "message": "Cơ bản",
+      "context": "Eyebrow group header in Settings navigation for General and Appearance",
+      "tone": "calm_editorial",
+      "max_chars": 20,
       "placeholders": {}
     },
     "settings.ota.active_runs_notice": {
@@ -10510,16 +10664,16 @@
       "max_chars": 20,
       "placeholders": {}
     },
-    "shortcuts.section_chat": {
-      "message": "Trò chuyện",
-      "context": "Section rail filter for chat keyboard shortcuts",
+    "shortcuts.section_composer": {
+      "message": "Soạn thảo",
+      "context": "Surface group header for composer keyboard shortcuts",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
-    "shortcuts.section_focus": {
-      "message": "Tiêu điểm",
-      "context": "Section rail filter for keyboard focus traversal shortcuts",
+    "shortcuts.section_conversation": {
+      "message": "Cuộc trò chuyện",
+      "context": "Surface group header for conversation keyboard shortcuts",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
@@ -10531,9 +10685,9 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "shortcuts.section_search": {
-      "message": "Tìm kiếm",
-      "context": "Section rail filter for search keyboard shortcuts",
+    "shortcuts.section_window": {
+      "message": "Cửa sổ",
+      "context": "Surface group header for window and focus keyboard shortcuts",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}

@@ -173,19 +173,6 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
     return entries;
   }
 
-  Map<ShortcutSection, int> _sectionCounts(
-    List<ShortcutDirectoryEntry> entries,
-  ) {
-    final counts = <ShortcutSection, int>{
-      for (final s in ShortcutSection.values) s: 0,
-    };
-    counts[ShortcutSection.all] = entries.length;
-    for (final e in entries) {
-      counts[e.section] = (counts[e.section] ?? 0) + 1;
-    }
-    return counts;
-  }
-
   List<ShortcutDirectoryEntry> _filterEntries(
     BistreLocalizationController l10n,
   ) {
@@ -299,14 +286,11 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
   Widget _buildSearchBand(
     BistreThemeData theme,
     BistreLocalizationController l10n, {
-    required int activeIndex,
     required int matchedCount,
     required int totalCount,
   }) {
     final placeholder = l10n.t(L10nKey.shortcutsSearchPlaceholder);
-    final counter = matchedCount == 0
-        ? '0 / $totalCount'
-        : '${activeIndex + 1} / $matchedCount';
+    final counter = '$matchedCount / $totalCount';
     return BistreSpacing.xy(16, 10).pad(
       ListenableBuilder(
         listenable: queryFocus,
@@ -419,41 +403,43 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
         padding: const EdgeInsetsDirectional.all(BistreSpacing.s24),
       );
     }
-    final filteredCounts = _sectionCounts(entries);
-    return ScrollEdgeFade.singleChild(
-      fadeColor: theme.bgElevated,
-      controller: scrollCtrl,
-      padding: BistreSpacing.steb(0, 4, 0, 8),
-      child: PaletteSelectionGlide(
-        activeKey: tileKeys.putIfAbsent(clampedIndex, GlobalKey.new),
-        reduceMotionOverride: widget.controller.reduceMotionOverride,
-        flush: true,
-        railWidth: 2.0,
-        railColor: theme.reducedEffects
-            ? theme.borderControl
-            : theme.accentBrass,
-        child: bistreColumn([
-          for (var i = 0; i < entries.length; i++)
-            buildShortcutDirectoryRow(
-              context: context,
-              theme: theme,
-              entry: entries[i],
-              isSelected: i == clampedIndex,
-              showHeader:
-                  i == 0 || entries[i - 1].section != entries[i].section,
-              showTopDivider:
-                  i > 0 && entries[i - 1].section != entries[i].section,
-              sectionLabel: shortcutSectionLabel(l10n, entries[i].section),
-              sectionCount: filteredCounts[entries[i].section] ?? 0,
-              query: _query,
-              itemKey: itemKeys.putIfAbsent(i, GlobalKey.new),
-              tileKey: tileKeys.putIfAbsent(i, GlobalKey.new),
-              onHoverEnter: () {
-                if (selectedIndex != i) setState(() => selectedIndex = i);
-              },
-              onTap: () => _activateEntry(entries[i]),
-            ),
-        ]),
+    final filteredCounts = shortcutSectionCounts(entries, (e) => e.section);
+    return RepaintBoundary(
+      child: ScrollEdgeFade.singleChild(
+        fadeColor: theme.bgElevated,
+        controller: scrollCtrl,
+        padding: BistreSpacing.steb(0, 4, 0, 8),
+        child: PaletteSelectionGlide(
+          activeKey: tileKeys.putIfAbsent(clampedIndex, GlobalKey.new),
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+          flush: true,
+          railWidth: 2.0,
+          railColor: theme.reducedEffects
+              ? theme.borderControl
+              : theme.accentBrass,
+          child: bistreColumn([
+            for (var i = 0; i < entries.length; i++)
+              buildShortcutDirectoryRow(
+                context: context,
+                theme: theme,
+                entry: entries[i],
+                isSelected: i == clampedIndex,
+                showHeader:
+                    i == 0 || entries[i - 1].section != entries[i].section,
+                showTopDivider:
+                    i > 0 && entries[i - 1].section != entries[i].section,
+                sectionLabel: shortcutSectionLabel(l10n, entries[i].section),
+                sectionCount: filteredCounts[entries[i].section] ?? 0,
+                query: _query,
+                itemKey: itemKeys.putIfAbsent(i, GlobalKey.new),
+                tileKey: tileKeys.putIfAbsent(i, GlobalKey.new),
+                onHoverEnter: () {
+                  if (selectedIndex != i) setState(() => selectedIndex = i);
+                },
+                onTap: () => _activateEntry(entries[i]),
+              ),
+          ]),
+        ),
       ),
     );
   }
@@ -498,7 +484,7 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final all = _ensureDirectory(l10n);
-    final counts = _sectionCounts(all);
+    final counts = shortcutSectionCounts(all, (e) => e.section);
     final entries = _filterEntries(l10n);
     final clampedIndex = entries.isEmpty
         ? 0
@@ -522,7 +508,6 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
         _buildSearchBand(
           theme,
           l10n,
-          activeIndex: clampedIndex,
           matchedCount: entries.length,
           totalCount: all.length,
         ),

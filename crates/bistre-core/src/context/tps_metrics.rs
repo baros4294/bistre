@@ -6,7 +6,6 @@
 //! reported generation speed.
 
 use bistre_protocol::{ProviderDialect, UsageMetrics};
-use serde::Serialize;
 
 use crate::tokenizer::count_tokens;
 use crate::wire_stream::StreamOutcome;
@@ -200,7 +199,7 @@ pub(crate) fn compute_tps_breakdown(
 }
 
 /// Finalized usage, cost, and token-speed metadata serialized directly onto an assistant node.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct StreamUsageMeta {
     pub(crate) input_tokens: u64,
     pub(crate) output_tokens: u64,
@@ -253,6 +252,32 @@ impl StreamUsageMeta {
             generated_output_tokens: tps.generated_output_tokens,
             output_chunks: tps.effective_chunks,
         }
+    }
+
+    /// Serializes all usage fields directly into an enclosing struct serializer without `serde(flatten)`.
+    pub(crate) fn serialize_fields<S: serde::ser::SerializeStruct>(
+        &self,
+        state: &mut S,
+    ) -> Result<(), S::Error> {
+        state.serialize_field("input_tokens", &self.input_tokens)?;
+        state.serialize_field("output_tokens", &self.output_tokens)?;
+        state.serialize_field("cached_input_tokens", &self.cached_input_tokens)?;
+        state.serialize_field(
+            "cache_creation_input_tokens",
+            &self.cache_creation_input_tokens,
+        )?;
+        state.serialize_field("reasoning_tokens", &self.reasoning_tokens)?;
+        state.serialize_field("first_token_ms", &self.first_token_ms)?;
+        state.serialize_field("first_visible_ms", &self.first_visible_ms)?;
+        state.serialize_field("usage_estimated", &self.usage_estimated)?;
+        state.serialize_field("cost_micros", &self.cost_micros)?;
+        state.serialize_field("cost_known", &self.cost_known)?;
+        state.serialize_field("elapsed_ms", &self.elapsed_ms)?;
+        state.serialize_field("decode_ms", &self.decode_ms)?;
+        state.serialize_field("decode_tokens", &self.decode_tokens)?;
+        state.serialize_field("decode_tokens_net", &self.decode_tokens_net)?;
+        state.serialize_field("generated_output_tokens", &self.generated_output_tokens)?;
+        state.serialize_field("output_chunks", &self.output_chunks)
     }
 }
 
