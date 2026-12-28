@@ -172,7 +172,6 @@ pub(super) fn move_file(
     bytes: Vec<u8>,
     digest: String,
 ) -> BistreResult<ToolExecutionOutput> {
-    let canon_root = verify_no_reparse_ancestors(root, to)?;
     verify_workspace_target_writable(root, to)?;
     ensure_target_absent(dir, to)?;
     let source_cp = save_checkpoint(
@@ -191,7 +190,7 @@ pub(super) fn move_file(
         digest,
         Vec::new(),
     )?;
-    rename_with_rollback(&canon_root, dir, from, to)?;
+    rename_with_rollback(dir, from, to)?;
     Ok(output(
         "fs_move",
         ToolRiskTier::Tier1ReversibleEdit,
