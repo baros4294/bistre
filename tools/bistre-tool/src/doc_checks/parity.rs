@@ -1,10 +1,11 @@
-//! Doc and skill mandate parity checks for `bistre-tool`.
+//! Doc and skill mandate alignment checks for `bistre-tool`.
 //!
 //! Verifies that core engineering and UI/UX mandates (direct architectural
-//! replacement over timid incremental patches, anti-me-too competitor parity,
-//! show-don't-tell UI/UX, and unlimited-item scaling via vertical lists or
-//! fuzzy-searchable dropdowns) stay aligned across `SOUL.md`, `AGENTS.md`,
-//! active `docs/*.md`, and all `.agents/skills/*/SKILL.md` files.
+//! replacement over timid incremental patches, original local-first design
+//! without cloning competitors, show-don't-tell UI/UX, and unlimited-item
+//! scaling via vertical lists or fuzzy-searchable dropdowns) stay aligned
+//! across `SOUL.md`, `AGENTS.md`, active `docs/*.md`, and all
+//! `.agents/skills/*/SKILL.md` files.
 
 use std::path::Path;
 
@@ -49,7 +50,7 @@ fn has_direct_replacement_mandate(lower: &str) -> bool {
     rejects_incremental && has_replacement && has_baseline && forbids_relaxed_targets
 }
 
-fn has_anti_me_too_competitor_mandate(lower: &str) -> bool {
+fn has_original_competitor_research_mandate(lower: &str) -> bool {
     let has_reference = lower.contains("competitor") || lower.contains("mobbin");
     let has_friction = lower.contains("friction");
     let forbids_cloning = lower.contains("never clone")
@@ -229,13 +230,13 @@ pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<
                 "Align this document with the dark brown soot-and-sepia pigment palette and critical-only red standard in `SOUL.md`, `AGENTS.md` invariant 4, and `docs/UI_DESIGN.md`.",
             ));
         }
-        if !has_anti_me_too_competitor_mandate(&lower) {
+        if !has_original_competitor_research_mandate(&lower) {
             findings.push(Finding::error(
                 rel,
                 1,
                 MANDATE_PARITY_RULE,
-                "Document is missing the anti-me-too competitor parity mandate (use competitors and Mobbin strictly to identify user friction; never clone or copy competitor UI; design original local-first workflows).",
-                "Align this document with the anti-me-too competitor parity standard in `SOUL.md`, `AGENTS.md` invariant 3, and `docs/UI_DESIGN.md`.",
+                "Document is missing the original local-first design mandate (use competitors and Mobbin strictly to identify user friction; never clone or copy competitor UI; design original local-first workflows).",
+                "Align this document with the original local-first design standard in `SOUL.md`, `AGENTS.md` invariant 3, and `docs/UI_DESIGN.md`.",
             ));
         }
     }
