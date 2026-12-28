@@ -83,9 +83,9 @@ BANNED_CAPTION_BUZZWORDS: tuple[str, ...] = (
 
 OUTDATED_CAPTION_TERMS: tuple[str, ...] = (
     "warm sepia",
-    "warm dark",
     "warm paper",
     "warm charcoal",
+    "warm dark",
     "runs, tools",
 )
 

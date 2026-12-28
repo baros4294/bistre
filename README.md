@@ -5,11 +5,11 @@ Bistre pairs one pure-Rust engine with a pure-Widgets Flutter UI layer.
 
 Links: [Download](#download) · [Releases](https://github.com/baros4294/bistre/releases) · [v2.8.0 Changelog](CHANGELOG.md) · [CI](https://github.com/baros4294/bistre/actions/workflows/ci.yml) · [MIT License](LICENSE)
 
-[![Bistre desktop 1080p60 walkthrough with pointer interactions: Warm Sepia welcome, searchable model picker, live thinking and streamed reply, LaTeX math, GFM tables, Mermaid diagrams, inline find and global search, live voice transcripts, Studio Workbench, Command Palette and Settings, and Warm Dark theme](https://raw.githubusercontent.com/baros4294/bistre/assets/demos/bistre-demo-desktop.png)](https://github.com/baros4294/bistre/blob/assets/demos/bistre-demo-60fps.mp4)
+[![Bistre desktop 1080p60 walkthrough with pointer interactions: Light Bistre welcome, searchable model picker, live thinking and streamed reply, LaTeX math, GFM tables, Mermaid diagrams, inline find and global search, live voice transcripts, Studio Workbench, Command Palette and Settings, and Dark Bistre theme](https://raw.githubusercontent.com/baros4294/bistre/assets/demos/bistre-demo-desktop.png)](https://github.com/baros4294/bistre/blob/assets/demos/bistre-demo-60fps.mp4)
 
 Desktop (1920x1080, 60 fps): [Watch 1080p60 MP4 demo](https://github.com/baros4294/bistre/blob/assets/demos/bistre-demo-60fps.mp4) ([direct MP4](https://raw.githubusercontent.com/baros4294/bistre/assets/demos/bistre-demo-60fps.mp4))
 
-[![Bistre mobile 1080p60 portrait walkthrough with touch tracking: Warm Sepia welcome, searchable model picker, live thinking and streamed reply, LaTeX math, GFM tables, Mermaid diagrams, inline find and global search, live voice transcripts, Studio Workbench, Command Palette and Settings, and Warm Dark theme](https://raw.githubusercontent.com/baros4294/bistre/assets/demos/bistre-demo-mobile.png)](https://github.com/baros4294/bistre/blob/assets/demos/bistre-demo-mobile-60fps.mp4)
+[![Bistre mobile 1080p60 portrait walkthrough with touch tracking: Light Bistre welcome, searchable model picker, live thinking and streamed reply, LaTeX math, GFM tables, Mermaid diagrams, inline find and global search, live voice transcripts, Studio Workbench, Command Palette and Settings, and Dark Bistre theme](https://raw.githubusercontent.com/baros4294/bistre/assets/demos/bistre-demo-mobile.png)](https://github.com/baros4294/bistre/blob/assets/demos/bistre-demo-mobile-60fps.mp4)
 
 Mobile (1080x2340, 60 fps): [Watch mobile 1080p60 MP4 demo](https://github.com/baros4294/bistre/blob/assets/demos/bistre-demo-mobile-60fps.mp4) ([direct MP4](https://raw.githubusercontent.com/baros4294/bistre/assets/demos/bistre-demo-mobile-60fps.mp4))
 
@@ -27,7 +27,7 @@ Platform ABI policy (v2.8.0): Windows (`x64`), Linux (`x64`), and Android (`arm6
 
 - Local-first privacy and Wallet Shield: SQLite WAL storage with FTS5 search stays on your device. Requests default to stateless mode (`store: false`). API keys stay encrypted in OS keystores. Integer `MoneyMicros` spending limits stop runs before a daily or per-chat cap is exceeded.
 - Multi-provider Rust engine: Connect OpenAI, Google Gemini, Anthropic, OpenRouter, local servers, or custom OpenAI-compatible endpoints over a 16 ms delta-coalesced `dart:ffi` bridge with multi-key rotation and bounded retries.
-- Pure-Widgets Flutter UI: Built directly on `package:flutter/widgets.dart` with zero Material, Cupertino, or webview dependencies. Includes four light and dark presets (`Warm Sepia`, `Deep Sepia`, `Warm Dark`, `Pure Black`), offline LaTeX math, GFM tables, Mermaid diagrams, 200% text scaling, and full RTL (`en`, `vi`, `ar`).
+- Pure-Widgets Flutter UI: Built directly on `package:flutter/widgets.dart` with zero Material, Cupertino, or webview dependencies. Includes four light and dark presets (`Light Bistre`, `Deep Sepia`, `Dark Bistre`, `Pure Black`), offline LaTeX math, GFM tables, Mermaid diagrams, 200% text scaling, and full RTL (`en`, `vi`, `ar`).
 - Studio Workbench and Diff Review: Track live agent runs, background tasks, and workspace files in Studio. Compare forked replies side by side with inline diff highlighting, and rewind turns in one tap.
 - Tools, MCP, and structured context: Attach files, git diffs, memory, threads, and MCP toolsets with `@` mentions. Trigger workflows with `/` commands or the Command Palette. Track multi-step plans in the Shared Todo Ledger, and gate MCP tools with per-tool approval rules (`Ask`, `Allow`, `Off`).
 

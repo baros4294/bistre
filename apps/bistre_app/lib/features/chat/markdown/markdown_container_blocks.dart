@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/display_frame.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/sliding_rubric_rail.dart'
+    show VSyncDisclosureChevron;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -133,7 +135,8 @@ Widget buildMarkdownList(
 }) {
   final hasTask = items.any((item) => item.checked != null);
   final fontSize = baseStyle.fontSize ?? theme.typography.baseFontSizePx;
-  final scale = (fontSize / 14.0).clamp(0.85, 2.2);
+  final scaledFontSize = MediaQuery.textScalerOf(context).scale(fontSize);
+  final scale = (scaledFontSize / 14.0).clamp(0.85, 3.0);
   final maxNum = start + (items.isEmpty ? 0 : items.length - 1);
   final digits = maxNum.toString().length;
   final markerWidth = hasTask
@@ -345,7 +348,6 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.maybeOf(context);
-    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final summary = widget.summary.isEmpty
         ? (l10n?.t(L10nKey.chatDetailsDefaultSummary) ?? 'Details')
         : widget.summary;
@@ -356,28 +358,29 @@ class _MarkdownDetailsBlockState extends State<MarkdownDetailsBlock> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        PressableArea(
-          label: summary,
-          expanded: _open,
-          onPressed: () => setState(() => _open = !_open),
-          child: BistreSpacing.symV(3).pad(
-            bistreRow(
-              [
-                RepaintBoundary(
-                  child: AnimatedRotation(
-                    turns: _open ? (isRtl ? -0.25 : 0.25) : 0.0,
-                    curve: BistreMotion.easeOut,
-                    duration: BistreMotion.overlayDuration(context),
-                    child: BistreUiIcon.chevronEnd.glyph(12, theme.inkMuted),
+        AdaptiveTapTarget(
+          child: PressableArea(
+            label: summary,
+            expanded: _open,
+            onPressed: () => setState(() => _open = !_open),
+            child: BistreSpacing.symV(3).pad(
+              bistreRow(
+                [
+                  VSyncDisclosureChevron(
+                    open: _open,
+                    size: 12,
+                    color: theme.inkMuted,
                   ),
-                ),
-                Text(
-                  summary,
-                  style: widget.baseStyle.copyWith(fontWeight: FontWeight.w600),
-                ).exp,
-              ],
-              spacing: 6,
-              max: true,
+                  Text(
+                    summary,
+                    style: widget.baseStyle.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ).exp,
+                ],
+                spacing: 6,
+                max: true,
+              ),
             ),
           ),
         ),
