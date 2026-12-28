@@ -187,6 +187,15 @@ void main() {
         settle: true,
       );
       expect(find.byKey(const Key('memory_master_detail_split')), findsNothing);
+      for (final id in const <String>['m1', 'm2', 'm3']) {
+        final tsRect = tester.getRect(
+          find.byKey(ValueKey<String>('memory_ts_$id')),
+        );
+        final pinRect = tester.getRect(
+          find.byKey(ValueKey<String>('memory_pin_$id')),
+        );
+        expect(pinRect.top, greaterThanOrEqualTo(tsRect.bottom));
+      }
 
       await tester.enterText(
         find.byKey(const Key('memory_search_input')),

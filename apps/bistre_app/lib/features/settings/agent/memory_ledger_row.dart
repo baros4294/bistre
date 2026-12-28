@@ -299,15 +299,10 @@ class MemoryLedgerRow extends StatelessWidget {
           bistreColumn(
             [
               selectableProse,
-              bistreWrap(
-                [if (meta != null) meta, actions],
-                spacing: BistreSpacing.s8,
-                runSpacing: 4,
-                alignment: WrapAlignment.spaceBetween,
-                center: true,
-              ),
+              if (meta != null) meta,
+              Align(alignment: AlignmentDirectional.centerEnd, child: actions),
             ],
-            spacing: 6,
+            spacing: 4,
             start: true,
           ),
         ),
