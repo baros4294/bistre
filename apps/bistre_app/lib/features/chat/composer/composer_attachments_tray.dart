@@ -412,9 +412,9 @@ Widget buildComposerAttachmentRow(
       : icon.glyph(14, theme.accentBrass);
 
   final target = compact ? 48.0 : minTapTarget;
-  final rubricColor = theme.reducedEffects
+  final hairline = theme.reducedEffects
       ? theme.borderControl
-      : theme.accentBrass;
+      : theme.borderHairline;
   void openPreview() => ctrl.threadTransferController.openAttachmentPreview(
     att,
     siblings: ctrl.attachments,
@@ -484,64 +484,55 @@ Widget buildComposerAttachmentRow(
           ),
         ),
       ], spacing: 2);
-      return Stack(
-        children: [
-          ColoredBox(
-            color: active ? theme.hoverTint : const Color(0x00000000),
-            child: bistreRow(
-              [
-                TapTargetExpander(
-                  minSize: target,
-                  child: PressableArea(
-                    label: att.name,
-                    onPressed: openPreview,
-                    child:
-                        BistreSpacing.steb(
-                          14,
-                          compact ? 4 : 5,
-                          6,
-                          compact ? 4 : 5,
-                        ).pad(
-                          bistreRow(
-                            [
-                              leading,
-                              if (stackMeta)
-                                bistreColumn([
-                                  nameText,
-                                  metaRow,
-                                ], spacing: 2).exp
-                              else ...[
-                                nameText.exp,
-                                metaRow,
-                              ],
-                            ],
-                            spacing: 8,
-                            max: true,
-                          ),
-                        ),
-                  ),
-                ).constrain(minHeight: compact ? 48.0 : 30.0).exp,
-                Padding(
-                  padding: BistreSpacing.only(e: compact ? 4 : 8),
-                  child: actions,
-                ),
-              ],
-              spacing: 2,
-              max: true,
+      return BistreSpacing.xy(4, 1).pad(
+        DecoratedBox(
+          key: ValueKey<String>('composer_att_row_${att.id}'),
+          decoration: BoxDecoration(
+            color: active ? theme.hoverTint : null,
+            borderRadius: BistreRadius.control,
+            border: Border.all(
+              color: active ? hairline : const Color(0x00000000),
             ),
           ),
-          if (active)
-            PositionedDirectional(
-              start: 0,
-              top: 0,
-              bottom: 0,
-              width: 2,
-              child: ColoredBox(
-                key: ValueKey<String>('composer_att_rail_${att.id}'),
-                color: rubricColor,
+          child: bistreRow(
+            [
+              TapTargetExpander(
+                minSize: target,
+                child: PressableArea(
+                  label: att.name,
+                  onPressed: openPreview,
+                  child:
+                      BistreSpacing.steb(
+                        10,
+                        compact ? 4 : 5,
+                        6,
+                        compact ? 4 : 5,
+                      ).pad(
+                        bistreRow(
+                          [
+                            leading,
+                            if (stackMeta)
+                              bistreColumn([nameText, metaRow], spacing: 2).exp
+                            else ...[
+                              nameText.exp,
+                              metaRow,
+                            ],
+                          ],
+                          spacing: 8,
+                          max: true,
+                        ),
+                      ),
+                ),
+              ).constrain(minHeight: compact ? 48.0 : 30.0).exp,
+              Padding(
+                padding: BistreSpacing.only(e: compact ? 4 : 8),
+                child: actions,
               ),
-            ),
-        ],
+            ],
+            spacing: 2,
+            max: true,
+          ),
+        ),
       );
     },
   );

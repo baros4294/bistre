@@ -224,12 +224,7 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
       reduceMotionOverride: widget.reduceMotionOverride,
     );
     final alwaysShowCopy = isTouchPlatform || isPhoneWidth(context);
-    final bg = theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            widget.dotColor.withValues(alpha: theme.isDark ? 0.075 : 0.042),
-            theme.bgCanvas,
-          );
+    final bg = theme.reducedEffects ? theme.bgElevated : theme.bgSurface;
     final minRatio = theme.reducedEffects ? 7.0 : 4.5;
     final readableAccent = BistreAccentOption.readableInk(
       widget.dotColor,
@@ -237,9 +232,6 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
       theme.inkPrimary,
       minRatio: minRatio,
     );
-    final railColor = theme.reducedEffects
-        ? theme.borderControl
-        : readableAccent;
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
@@ -313,32 +305,17 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
       onEnter: (_) => _hovered ? null : setState(() => _hovered = true),
       onExit: (_) => !_hovered ? null : setState(() => _hovered = false),
       child: DecoratedBox(
+        key: const Key('diagnostic_banner_surface'),
         decoration: BoxDecoration(
           color: bg,
-          border: BorderDirectional(
-            top: BorderSide(color: hairline),
-            bottom: BorderSide(color: hairline),
-            end: BorderSide(color: hairline),
-          ),
+          borderRadius: BistreRadius.card,
+          border: Border.all(color: hairline),
         ),
-        child: Stack(
-          children: [
-            PositionedDirectional(
-              start: 0,
-              top: 0,
-              bottom: 0,
-              width: 2,
-              child: ColoredBox(
-                key: const Key('diagnostic_banner_accent_bar'),
-                color: railColor,
-              ),
-            ),
+        child:
             (widget.icon != null
-                    ? BistreSpacing.steb(14, 8, 8, 8)
-                    : BistreSpacing.steb(14, 7, 8, 7))
+                    ? BistreSpacing.steb(12, 8, 10, 8)
+                    : BistreSpacing.steb(12, 7, 10, 7))
                 .pad(content),
-          ],
-        ),
       ),
     );
     if (!widget.animate) return panel;

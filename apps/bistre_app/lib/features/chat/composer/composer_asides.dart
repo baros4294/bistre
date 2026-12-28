@@ -36,15 +36,33 @@ class ComposerAsides extends StatelessWidget {
   }
 }
 
-Widget _composerBanner(Color bg, Widget child) => bistreColumn([
-  bistrePanel(
-    bg,
-    radius: const BorderRadius.vertical(top: Radius.circular(15)),
-    padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
-    child: child,
+Widget _composerCalloutBanner(
+  BistreThemeData theme, {
+  required Key bannerKey,
+  EdgeInsetsGeometry padding = const EdgeInsetsDirectional.fromSTEB(
+    BistreSpacing.s12,
+    6,
+    8,
+    6,
   ),
-  const FolioDivider(),
-]);
+  required Widget child,
+}) {
+  final hairline = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
+  final bg = theme.reducedEffects ? theme.bgElevated : theme.bgSurface;
+  return BistreSpacing.steb(8, 8, 8, 0).pad(
+    DecoratedBox(
+      key: bannerKey,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BistreRadius.card,
+        border: Border.all(color: hairline),
+      ),
+      child: padding.pad(child),
+    ),
+  );
+}
 
 /// Queued steering & follow-up banner rendered above the composer input.
 Widget buildComposerSteeringBanner(
@@ -54,37 +72,30 @@ Widget buildComposerSteeringBanner(
 ) {
   final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
   final items = controller.pendingSteering;
-  return _composerBanner(
-    t.bgSurface.withValues(alpha: 0.65),
-    DecoratedBox(
-      decoration: BoxDecoration(
-        border: BorderDirectional(
-          start: BorderSide(color: t.statusWarn, width: 2.5),
+  return _composerCalloutBanner(
+    t,
+    bannerKey: const Key('composer_steering_banner'),
+    padding: BistreSpacing.steb(BistreSpacing.s12, 8, 8, 8),
+    child: bistreColumn([
+      bistreRow([
+        BistreStatusMark(
+          shape: BistreStatusShape.dot,
+          color: t.statusWarn,
+          size: 8,
         ),
-      ),
-      child: BistreSpacing.only(s: 10).pad(
-        bistreColumn([
-          bistreRow([
-            BistreStatusMark(
-              shape: BistreStatusShape.dot,
-              color: t.statusWarn,
-              size: 8,
-            ),
-            InkText.caption(
-              l.t(L10nKey.composerSteerQueued, {'count': items.length}),
-              color: t.statusWarn,
-              fontWeight: FontWeight.w600,
-              singleLine: true,
-              tabularFigures: true,
-            ),
-          ], spacing: 6).align(AlignmentDirectional.centerStart),
-          for (final (i, item) in items.indexed) ...[
-            if (i > 0) const FolioDivider(),
-            _buildSteeringItemRow(t, l, controller, item, onEdit),
-          ],
-        ], spacing: 5),
-      ),
-    ),
+        InkText.caption(
+          l.t(L10nKey.composerSteerQueued, {'count': items.length}),
+          color: t.statusWarn,
+          fontWeight: FontWeight.w600,
+          singleLine: true,
+          tabularFigures: true,
+        ),
+      ], spacing: 6).align(AlignmentDirectional.centerStart),
+      for (final (i, item) in items.indexed) ...[
+        if (i > 0) const FolioDivider(),
+        _buildSteeringItemRow(t, l, controller, item, onEdit),
+      ],
+    ], spacing: 5),
   );
 }
 
@@ -193,64 +204,15 @@ Widget _buildSteeringItemRow(
   ], spacing: 4);
 }
 
-Widget _composerAccentRailBanner(
-  BistreThemeData theme, {
-  required Key bannerKey,
-  required Key railKey,
-  bool topRounded = true,
-  required Widget child,
-}) {
-  final hairline = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
-  final bg = theme.reducedEffects
-      ? theme.bgElevated
-      : BistreHsv.blendOver(
-          theme.accentBrass.withValues(alpha: theme.isDark ? 0.08 : 0.045),
-          theme.bgElevated,
-        );
-  final content = DecoratedBox(
-    key: bannerKey,
-    decoration: BoxDecoration(
-      color: bg,
-      border: Border(bottom: BorderSide(color: hairline)),
-    ),
-    child: Stack(
-      children: [
-        PositionedDirectional(
-          start: 0,
-          top: 0,
-          bottom: 0,
-          width: 2.0,
-          child: IgnorePointer(
-            child: ColoredBox(key: railKey, color: theme.accentBrass),
-          ),
-        ),
-        BistreSpacing.steb(BistreSpacing.s12, 6, 8, 6).pad(child),
-      ],
-    ),
-  );
-  return Padding(
-    padding: EdgeInsetsDirectional.fromSTEB(1, topRounded ? 1 : 0, 1, 0),
-    child: topRounded
-        ? ClipRRect(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(15)),
-            child: content,
-          )
-        : content,
-  );
-}
-
 /// Draft-recovery banner shown when a thread restores an unsent draft.
 Widget buildComposerDraftRecoveryBanner(
   BuildContext context, {
   required VoidCallback onDiscard,
 }) {
   final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
-  return _composerAccentRailBanner(
+  return _composerCalloutBanner(
     t,
     bannerKey: const Key('composer_draft_recovery_banner'),
-    railKey: const Key('composer_draft_recovery_rail'),
     child: bistreRow(
       [
         const BistreIcon.accent(BistreUiIcon.edit, size: 13),
@@ -283,11 +245,9 @@ Widget buildComposerQuoteBanner(
 }) {
   final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
   final preview = quote.replaceAll(RegExp(r'\s+'), ' ').trim();
-  return _composerAccentRailBanner(
+  return _composerCalloutBanner(
     t,
     bannerKey: const Key('composer_quote_banner'),
-    railKey: const Key('composer_quote_rail'),
-    topRounded: topRounded,
     child: bistreRow(
       [
         const BistreIcon.accent(BistreUiIcon.reply, size: 13),
@@ -387,27 +347,26 @@ class _SideAnswerCard extends StatelessWidget {
       const SizedBox(height: BistreSpacing.s8),
       if (compact) liveAnswer else liveAnswer.flexible,
     ]);
+    final surfaceBg = theme.reducedEffects ? theme.bgElevated : theme.bgSurface;
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.bgElevated,
-        border: theme.reducedEffects
-            ? Border.all(color: theme.borderControl)
-            : BorderDirectional(
-                start: BorderSide(color: theme.accentBrass, width: 2.5),
-                top: BorderSide(color: theme.borderHairline),
-                bottom: BorderSide(color: theme.borderHairline),
-              ),
+        color: surfaceBg,
+        borderRadius: BistreRadius.card,
+        border: Border.all(color: hairline),
       ),
       child:
           BistreSpacing.steb(
             BistreSpacing.s12,
             compact ? 4 : 8,
-            6,
+            8,
             compact ? 4 : 10,
           ).pad(
             compact
                 ? ScrollEdgeFade.singleChild(
-                    fadeColor: theme.bgElevated,
+                    fadeColor: surfaceBg,
                     child: content,
                   )
                 : content,

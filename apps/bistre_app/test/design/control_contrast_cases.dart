@@ -222,13 +222,21 @@ void registerControlContrastCases() {
               matching: find.byType(DecoratedBox),
             ),
           );
-          final triggerBorder = triggerRowBox.border! as BorderDirectional;
-          _expectTokenContrast(
-            triggerBorder.start.color,
-            theme.accentBrass,
-            theme.bgElevated,
-            'selected trigger row rubric bar',
+          final triggerBorder = triggerRowBox.border! as Border;
+          expect(triggerRowBox.borderRadius, BistreRadius.control);
+          expect(triggerBorder.top.width, 1.0);
+          expect(
+            triggerBorder.top.color,
+            theme.reducedEffects ? theme.borderControl : theme.borderHairline,
           );
+          if (theme.reducedEffects) {
+            _expectTokenContrast(
+              triggerBorder.top.color,
+              theme.borderControl,
+              theme.bgElevated,
+              'selected trigger row high-contrast hairline border',
+            );
+          }
         }
         expect(find.byType(Opacity), findsNothing);
         expect(find.byType(ColorFiltered), findsNothing);

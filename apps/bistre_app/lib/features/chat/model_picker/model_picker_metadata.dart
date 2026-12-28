@@ -215,8 +215,8 @@ Widget buildMatchCountReadout(
   ),
 );
 
-/// 2.5 px start-edge active rail (`accentBrass`, `borderControl` in HC)
-/// + quiet tonal wash for virtualized list rows.
+/// Clean rounded-rectangle container decoration (`BistreRadius.control`,
+/// subtle surface fill + 1 px hairline border) for active list rows.
 BoxDecoration activeRailDecoration(
   BistreThemeData theme, {
   required bool selected,
@@ -224,21 +224,17 @@ BoxDecoration activeRailDecoration(
   bool highlighted = false,
   bool useWaxAccent = false,
 }) {
-  final accent = useWaxAccent ? theme.accentWax : theme.accentBrass;
-  final selectedFill = theme.reducedEffects
-      ? theme.hoverTint
-      : accent.withValues(alpha: theme.isDark ? 0.14 : 0.08);
+  final hairline = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
+  final selectedFill = theme.reducedEffects ? theme.hoverTint : theme.bgSurface;
   final fill = selected
       ? selectedFill
       : (highlighted || hovered ? theme.hoverTint : null);
-  final railColor = selected
-      ? accent
-      : highlighted
-      ? accent.withValues(alpha: theme.isDark ? 0.55 : 0.45)
-      : theme.borderHairline.withValues(alpha: 0);
   return BoxDecoration(
     color: fill,
-    border: BorderDirectional(start: BorderSide(color: railColor, width: 2.5)),
+    borderRadius: BistreRadius.control,
+    border: Border.all(color: selected ? hairline : const Color(0x00000000)),
   );
 }
 
