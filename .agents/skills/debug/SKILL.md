@@ -3,7 +3,7 @@ name: debug
 description: Isolate root causes of bugs, failing tests, runtime errors, or performance regressions with a minimal reproducer and environment-vs-code triage before applying a targeted fix.
 non_triggers:
   - Greenfield feature implementation with no observed failure
-  - Styling or layout polish unrelated to functional defects
+  - Styling or layout adjustments unrelated to functional defects
 reads:
   - docs/ARCHITECTURE.md
 writes:
