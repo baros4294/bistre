@@ -11,7 +11,7 @@ import 'ink_text_style.dart';
 /// Visual density for [FolioEmptyState].
 enum FolioEmptyStateDensity {
   /// Full pane or modal empty state (sidebar, global search, command palette, pinned modal).
-  editorial,
+  standard,
 
   /// Inline section or popover empty state (Studio Workbench sections, dropdowns, model picker).
   compact,
@@ -33,7 +33,7 @@ class FolioEmptyState extends StatelessWidget {
     this.secondaryActionLabel,
     this.onSecondaryAction,
     this.secondaryActionKey,
-    this.density = FolioEmptyStateDensity.editorial,
+    this.density = FolioEmptyStateDensity.standard,
     this.emphasizeRail = false,
     this.padding,
     this.isHeader = false,

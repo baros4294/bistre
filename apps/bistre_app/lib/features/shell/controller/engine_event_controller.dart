@@ -115,8 +115,21 @@ class EngineEventController {
 
   void handleEngineEvent(BistreEvent event) {
     if (_ses.disposed || !_ses.acceptEventWatermark(event)) return;
-    if (_handleRunStreamEvent(event)) return;
     switch (event) {
+      case RunStartedEvent():
+        _onRunStarted(event);
+      case DeltaBatchEvent():
+        _onDeltaBatch(event);
+      case ThinkingDeltaEvent():
+        _folio.agentRunController.onThinkingDelta(
+          event.threadId,
+          event.delta,
+          event.nodeId,
+        );
+      case RunStateChangedEvent() || PowerStatusChangedEvent():
+        unawaited(_folio.agentRunController.refreshRunsAndPower());
+      case RunFinishedEvent():
+        _onRunFinished(event);
       case SteeringQueueChangedEvent():
         unawaited(
           _folio.nonFatalVoid(
@@ -129,17 +142,7 @@ class EngineEventController {
       case DraftSavedEvent():
         break;
       case DiagnosticRaisedEvent():
-        _ses.applyDiagnosticEvent(
-          event,
-          _ts.activeThread?.id,
-          FolioControllerBase.extractDiagReason,
-        );
-        _folio.sessionOpsController.recordUiLog(
-          'warn',
-          'event_diag',
-          '${event.key} ${event.detailCode ?? ''}'.trim(),
-        );
-        _folio.notify(StoreMask.sessionComposer);
+        _onDiagnosticRaised(event);
       case LiveVoiceStateEvent():
         _folio.voiceController.handleLiveVoiceStateEvent(event);
       case LiveVoiceTranscriptEvent():
@@ -152,79 +155,96 @@ class EngineEventController {
         );
       case ToolApprovalRequestedEvent() || ToolExecutionUpdatedEvent():
         _folio.toolApprovalController.onToolActivityEvent(event);
-      default:
-        _handleAuxiliaryEvent(event);
+      case UpdateDownloadProgressEvent():
+        _folio.updateDownloadProgress.value = event.progress;
+      case BackgroundTaskUpdatedEvent():
+        _onBackgroundTaskUpdated(event);
+      case GoalUpdatedEvent():
+        _onGoalUpdated(event);
+      case EventsLaggedEvent():
+        _onEventsLagged();
+      case WindowActionRequestedEvent():
+        _onWindowActionRequested(event);
+      case EventStreamRestoredEvent():
+        _onEventStreamRestored();
+      case SubagentTranscriptUpdatedEvent(:final subRunId) ||
+          SubagentMailboxUpdatedEvent(:final subRunId):
+        _onSubagentUpdated(subRunId);
+      case ContextStateInvalidatedEvent():
+        _onContextStateInvalidated(event);
+      case UnknownEngineEvent():
+        debugPrint('Ignoring unknown engine event kind: ${event.kind}');
     }
   }
 
-  bool _handleRunStreamEvent(BistreEvent event) {
-    switch (event) {
-      case RunStartedEvent():
-        _ses.clearBackoffFor(event.threadId);
-        BistreHostBridge.desktop?.clearFailureAlertForThread(event.threadId);
-        _folio.agentRunController.onRunStarted(event.threadId, event.nodeId);
-        if (!_ts.threads.any((t) => t.id == event.threadId)) {
-          unawaited(
-            _folio.threadActivationController.refreshAfterRun(event.threadId),
-          );
-        }
-        unawaited(_folio.hostHandoffController.syncAndroidService());
-        unawaited(
-          _folio.agentRunController.refreshRunsAndPower(preserveStarted: true),
-        );
-        _folio.notify(StoreMask.run);
-        return true;
-      case DeltaBatchEvent():
-        if (_ses.backoffFor(event.threadId) != null) {
-          _ses.clearBackoffFor(event.threadId);
-          if (event.threadId == _ts.activeThread?.id) {
-            _folio.notify(StoreMask.sessionComposer);
-          }
-        }
-        for (final chunk in event.effectiveChunks) {
-          _folio.agentRunController.onTextDelta(
-            event.threadId,
-            chunk.textDelta,
-            chunk.nodeId,
-          );
-        }
-        return true;
-      case ThinkingDeltaEvent():
-        _folio.agentRunController.onThinkingDelta(
-          event.threadId,
-          event.delta,
-          event.nodeId,
-        );
-        return true;
-      case RunStateChangedEvent() || PowerStatusChangedEvent():
-        unawaited(_folio.agentRunController.refreshRunsAndPower());
-        return true;
-      case RunFinishedEvent():
-        _folio.agentRunController.onRunFinished(
-          event.threadId,
-          event.nodeId,
-          cancelled: event.cancelled,
-        );
-        _ts.bumpThreadRevision(event.threadId);
-        unawaited(_folio.hostHandoffController.syncAndroidService());
-        if (!event.cancelled &&
-            (event.failed
-                ? _prefs.uiPrefs.desktopNotifyOnFailure
-                : _prefs.uiPrefs.desktopNotifyOnComplete)) {
-          _folio.notifyDesktopAlert(
-            event.failed ? 'failure' : 'complete',
-            event.threadId,
-            key: event.nodeId,
-          );
-        }
-        unawaited(
-          _folio.threadActivationController.refreshAfterRun(event.threadId),
-        );
-        _folio.notify(StoreMask.run);
-        return true;
-      default:
-        return false;
+  void _onRunStarted(RunStartedEvent event) {
+    _ses.clearBackoffFor(event.threadId);
+    BistreHostBridge.desktop?.clearFailureAlertForThread(event.threadId);
+    _folio.agentRunController.onRunStarted(event.threadId, event.nodeId);
+    if (!_ts.threads.any((t) => t.id == event.threadId)) {
+      unawaited(
+        _folio.threadActivationController.refreshAfterRun(event.threadId),
+      );
     }
+    unawaited(_folio.hostHandoffController.syncAndroidService());
+    unawaited(
+      _folio.agentRunController.refreshRunsAndPower(preserveStarted: true),
+    );
+    _folio.notify(StoreMask.run);
+  }
+
+  void _onDeltaBatch(DeltaBatchEvent event) {
+    if (_ses.backoffFor(event.threadId) != null) {
+      _ses.clearBackoffFor(event.threadId);
+      if (event.threadId == _ts.activeThread?.id) {
+        _folio.notify(StoreMask.sessionComposer);
+      }
+    }
+    for (final chunk in event.effectiveChunks) {
+      _folio.agentRunController.onTextDelta(
+        event.threadId,
+        chunk.textDelta,
+        chunk.nodeId,
+      );
+    }
+  }
+
+  void _onRunFinished(RunFinishedEvent event) {
+    _folio.agentRunController.onRunFinished(
+      event.threadId,
+      event.nodeId,
+      cancelled: event.cancelled,
+    );
+    _ts.bumpThreadRevision(event.threadId);
+    unawaited(_folio.hostHandoffController.syncAndroidService());
+    if (!event.cancelled &&
+        (event.failed
+            ? _prefs.uiPrefs.desktopNotifyOnFailure
+            : _prefs.uiPrefs.desktopNotifyOnComplete)) {
+      _folio.notifyDesktopAlert(
+        event.failed ? 'failure' : 'complete',
+        event.threadId,
+        key: event.nodeId,
+      );
+    }
+    unawaited(
+      _folio.threadActivationController.refreshAfterRun(event.threadId),
+    );
+    _folio.notify(StoreMask.run);
+  }
+
+  void _onDiagnosticRaised(DiagnosticRaisedEvent event) {
+    _ses.applyDiagnosticEvent(
+      event,
+      _ts.activeThread?.id,
+      FolioControllerBase.extractDiagReason,
+    );
+    _folio.sessionOpsController.recordUiLog(
+      'warn',
+      'event_diag',
+      '${event.key} ${event.detailCode ?? ''}'.trim(),
+    );
+    _folio.notify(StoreMask.sessionComposer);
   }
 
   void _handleNodeCommitted(EngineNode node) {
@@ -251,61 +271,63 @@ class EngineEventController {
     _folio.notify(StoreMask.threadCtx);
   }
 
-  void _handleAuxiliaryEvent(BistreEvent event) {
-    switch (event) {
-      case UpdateDownloadProgressEvent():
-        _folio.updateDownloadProgress.value = event.progress;
-      case BackgroundTaskUpdatedEvent():
-        if (_ts.activeThread == null ||
-            event.task.threadId == _ts.activeThread!.id) {
-          _ses.upsertBackgroundTask(event.task);
-          unawaited(_folio.hostHandoffController.syncAndroidService());
-          _folio.notify(StoreMask.session);
-        }
-      case GoalUpdatedEvent():
-        if (_ts.activeThread?.id == event.threadId) {
-          _ses.applyGoalUpdate(event);
-          _folio.notify(StoreMask.session);
-        }
-      case EventsLaggedEvent():
-        _folio.sessionOpsController.recordUiLog(
-          'warn',
-          'event_bus',
-          'events_lagged',
-        );
-        unawaited(_reconcileEventsLagged());
-      case WindowActionRequestedEvent():
-        unawaited(() async {
-          if (event.action == 'quit') {
-            await _folio.lifecycleController.shutdownEngine();
-            await BistreHostBridge.desktop?.quitWindow();
-          }
-        }());
-      case EventStreamRestoredEvent():
-        _ses.markEventStreamRestored();
-        unawaited(reconcileAfterReconnect());
-        _folio.notify(StoreMask.sessionComposer);
-      case SubagentTranscriptUpdatedEvent(:final subRunId) ||
-          SubagentMailboxUpdatedEvent(:final subRunId):
-        _ses.bumpSubagentTranscriptRevision(subRunId);
-        if (!_ses.agentRuns.any(
-          (r) => r.id == subRunId || r.subRunId == subRunId,
-        )) {
-          _folio.agentRunController.maybeEnsureSubagentRunsLoaded(
-            forceRefresh: true,
-          );
-        }
-      case ContextStateInvalidatedEvent():
-        if (event.threadId == null || event.threadId == _ts.activeThread?.id) {
-          _folio.invalidateContextUsage();
-          if (event.domain == 'skills') runRefreshSkillsState(_folio);
-          _folio.notify(StoreMask.threadCtx);
-        }
-      case UnknownEngineEvent():
-        debugPrint('Ignoring unknown engine event kind: ${event.kind}');
-      default:
-        break;
+  void _onBackgroundTaskUpdated(BackgroundTaskUpdatedEvent event) {
+    if (_ts.activeThread != null &&
+        event.task.threadId != _ts.activeThread!.id) {
+      return;
     }
+    _ses.upsertBackgroundTask(event.task);
+    unawaited(_folio.hostHandoffController.syncAndroidService());
+    _folio.notify(StoreMask.session);
+  }
+
+  void _onGoalUpdated(GoalUpdatedEvent event) {
+    if (_ts.activeThread?.id != event.threadId) return;
+    _ses.applyGoalUpdate(event);
+    _folio.notify(StoreMask.session);
+  }
+
+  void _onEventsLagged() {
+    _folio.sessionOpsController.recordUiLog(
+      'warn',
+      'event_bus',
+      'events_lagged',
+    );
+    unawaited(_reconcileEventsLagged());
+  }
+
+  void _onWindowActionRequested(WindowActionRequestedEvent event) {
+    if (event.action != 'quit') return;
+    unawaited(() async {
+      await _folio.lifecycleController.shutdownEngine();
+      await BistreHostBridge.desktop?.quitWindow();
+    }());
+  }
+
+  void _onEventStreamRestored() {
+    _ses.markEventStreamRestored();
+    unawaited(reconcileAfterReconnect());
+    _folio.notify(StoreMask.sessionComposer);
+  }
+
+  void _onSubagentUpdated(String subRunId) {
+    _ses.bumpSubagentTranscriptRevision(subRunId);
+    if (!_ses.agentRuns.any(
+      (r) => r.id == subRunId || r.subRunId == subRunId,
+    )) {
+      _folio.agentRunController.maybeEnsureSubagentRunsLoaded(
+        forceRefresh: true,
+      );
+    }
+  }
+
+  void _onContextStateInvalidated(ContextStateInvalidatedEvent event) {
+    if (event.threadId != null && event.threadId != _ts.activeThread?.id) {
+      return;
+    }
+    _folio.invalidateContextUsage();
+    if (event.domain == 'skills') runRefreshSkillsState(_folio);
+    _folio.notify(StoreMask.threadCtx);
   }
 
   Future<void> _reconcileEventsLagged() async {
