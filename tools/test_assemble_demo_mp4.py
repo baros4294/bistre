@@ -75,6 +75,26 @@ def _write_synthetic_png(
 
 
 class CommandConstructionTests(unittest.TestCase):
+    def test_presets_write_mp4s_and_hero_pngs_under_build_demo_mp4(self) -> None:
+        self.assertEqual(
+            mod.DESKTOP_PRESET.output_path,
+            Path("apps/bistre_app/build/demo_mp4/bistre-demo-60fps.mp4"),
+        )
+        self.assertEqual(
+            mod.DESKTOP_PRESET.hero_png_path,
+            Path("apps/bistre_app/build/demo_mp4/bistre-demo-desktop.png"),
+        )
+        self.assertEqual(
+            mod.MOBILE_PRESET.output_path,
+            Path("apps/bistre_app/build/demo_mp4/bistre-demo-mobile-60fps.mp4"),
+        )
+        self.assertEqual(
+            mod.MOBILE_PRESET.hero_png_path,
+            Path("apps/bistre_app/build/demo_mp4/bistre-demo-mobile.png"),
+        )
+        for preset in (mod.DESKTOP_PRESET, mod.MOBILE_PRESET):
+            self.assertNotIn("docs", preset.hero_png_path.parts)
+
     def test_build_encode_command_high_l42_full_range_flags(self) -> None:
         cmd = mod.build_encode_command(
             Path("/tmp/frames"),
