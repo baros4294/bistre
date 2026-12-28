@@ -8,11 +8,10 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use serde_json::value::RawValue;
 
 use crate::replay_policy::{
-    ParsedTurnWireMeta, ReasoningBlock, ReplayContext, can_replay_opaque_reasoning,
+    ParsedTurnWireMeta, RawJsonValue, ReasoningBlock, ReplayContext, can_replay_opaque_reasoning,
 };
 
 /// The `type` of an encrypted entry: never merged with another fragment, never readable.
@@ -193,7 +192,7 @@ impl DetailsAssembler {
     }
 
     /// The finished entries, in the order they started.
-    pub(crate) fn finish(self) -> Vec<Value> {
+    pub(crate) fn finish(self) -> Vec<RawJsonValue> {
         if self.dropped > 0 {
             tracing::warn!(
                 dropped = self.dropped,
@@ -203,7 +202,9 @@ impl DetailsAssembler {
         }
         self.entries
             .into_iter()
-            .filter_map(|entry| crate::ok_opt(serde_json::to_value(entry)))
+            .filter_map(|entry| {
+                crate::ok_opt(serde_json::value::to_raw_value(&entry)).map(RawJsonValue::from_boxed)
+            })
             .collect()
     }
 }
@@ -247,11 +248,16 @@ pub(crate) fn is_placeholder(text: &str) -> bool {
 }
 
 /// An entry another model can take: neither encrypted nor signed.
-fn portable(entry: &Value) -> bool {
-    let encrypted = entry.get("type").and_then(Value::as_str) == Some(ENCRYPTED_TYPE);
-    let signed = entry
-        .get("signature")
-        .is_some_and(|s| !s.is_null() && s.as_str() != Some(""));
+fn portable(entry: &RawJsonValue) -> bool {
+    let Ok(RawObjectPairs(pairs)) = serde_json::from_str::<RawObjectPairs<'_>>(entry.get()) else {
+        return false;
+    };
+    let encrypted = find_field(&pairs, "type")
+        .and_then(decode_raw_str)
+        .as_deref()
+        == Some(ENCRYPTED_TYPE);
+    let signed = find_field(&pairs, "signature")
+        .is_some_and(|s| s.get().trim() != "null" && decode_raw_str(s).as_deref() != Some(""));
     !encrypted && !signed
 }
 
@@ -262,7 +268,7 @@ pub(crate) fn replay_for_target<'a>(
     meta: &'a ParsedTurnWireMeta,
     target: &ReplayContext,
     made_before_compaction: bool,
-) -> Vec<&'a Value> {
+) -> Vec<&'a RawJsonValue> {
     let same_origin =
         can_replay_opaque_reasoning(meta.origin.as_ref(), target, made_before_compaction);
     meta.reasoning_blocks
@@ -281,53 +287,64 @@ mod tests {
     use super::*;
     use crate::replay_policy::{TurnOriginMeta, blake3_short_hash};
     use bistre_protocol::ProviderDialect;
-    use serde_json::json;
 
-    fn assemble(fragments: &[Value]) -> (Vec<Value>, String) {
+    fn assemble(fragments: &[&str]) -> (Vec<RawJsonValue>, String) {
         let mut asm = DetailsAssembler::default();
         let mut readable = String::new();
         for f in fragments {
-            if let Ok(raw) = RawValue::from_string(f.to_string()) {
-                asm.push_raw(&raw, Some(&mut readable));
+            if let Ok(raw_val) = RawValue::from_string((*f).to_owned()) {
+                asm.push_raw(&raw_val, Some(&mut readable));
             }
         }
         (asm.finish(), readable)
     }
 
     #[test]
-    fn fragments_join_by_index_and_keep_every_raw_field() {
+    fn fragments_join_by_index_and_keep_every_raw_field() -> Result<(), serde_json::Error> {
         let (out, readable) = assemble(&[
-            json!({"type": "reasoning.text", "index": 0, "format": "anthropic-claude-v1", "text": "Let me "}),
-            json!({"type": "reasoning.text", "index": 0, "text": "check."}),
-            json!({"type": "reasoning.text", "index": 0, "signature": "sig-a", "extra": {"k": 1}}),
+            r#"{"type":"reasoning.text","index":0,"format":"anthropic-claude-v1","text":"Let me "}"#,
+            r#"{"type":"reasoning.text","index":0,"text":"check."}"#,
+            r#"{"type":"reasoning.text","index":0,"signature":"sig-a","extra":{"k":1}}"#,
         ]);
         assert_eq!(readable, "Let me check.");
         assert_eq!(
             out,
-            [
-                json!({"type": "reasoning.text", "index": 0, "format": "anthropic-claude-v1", "text": "Let me check.", "signature": "sig-a", "extra": {"k": 1}})
-            ]
+            [RawJsonValue::from_raw_str(
+                r#"{"extra":{"k":1},"format":"anthropic-claude-v1","index":0,"signature":"sig-a","text":"Let me check.","type":"reasoning.text"}"#,
+            )?]
         );
+        Ok(())
     }
 
     #[test]
     fn distinct_encrypted_blocks_are_never_merged() {
         let (out, _) = assemble(&[
-            json!({"type": "reasoning.encrypted", "index": 0, "id": "tool_1", "data": "AAA"}),
-            json!({"type": "reasoning.encrypted", "index": 0, "id": "tool_2", "data": "BBB"}),
-            json!({"type": "reasoning.encrypted", "index": 0, "data": "CCC"}),
-            json!({"type": "reasoning.summary", "index": 0, "summary": "x"}),
-            json!({"type": "reasoning.text", "text": "no index"}),
-            json!({"type": "reasoning.text", "text": "no index either"}),
+            r#"{"type":"reasoning.encrypted","index":0,"id":"tool_1","data":"AAA"}"#,
+            r#"{"type":"reasoning.encrypted","index":0,"id":"tool_2","data":"BBB"}"#,
+            r#"{"type":"reasoning.encrypted","index":0,"data":"CCC"}"#,
+            r#"{"type":"reasoning.summary","index":0,"summary":"x"}"#,
+            r#"{"type":"reasoning.text","text":"no index"}"#,
+            r#"{"type":"reasoning.text","text":"no index either"}"#,
         ]);
-        let data: Vec<Option<&Value>> = out.iter().map(|e| e.get("data")).collect();
+        let data: Vec<Option<String>> = out
+            .iter()
+            .map(|e| {
+                crate::ok_opt(serde_json::from_str::<RawObjectPairs<'_>>(e.get())).and_then(
+                    |RawObjectPairs(pairs)| {
+                        find_field(&pairs, "data")
+                            .and_then(decode_raw_str)
+                            .map(Cow::into_owned)
+                    },
+                )
+            })
+            .collect();
         assert_eq!(
             data.get(..3),
             Some(
                 &[
-                    Some(&json!("AAA")),
-                    Some(&json!("BBB")),
-                    Some(&json!("CCC"))
+                    Some("AAA".to_owned()),
+                    Some("BBB".to_owned()),
+                    Some("CCC".to_owned())
                 ][..]
             )
         );
@@ -337,40 +354,44 @@ mod tests {
     #[test]
     fn readable_text_skips_encrypted_and_placeholder_entries() {
         let (_, readable) = assemble(&[
-            json!({"type": "reasoning.text", "text": "Plan."}),
-            json!({"type": "reasoning.encrypted", "data": "opaque"}),
-            json!({"type": "reasoning.text", "text": "[REDACTED]"}),
-            json!({"type": "reasoning.summary", "summary": " Done."}),
+            r#"{"type":"reasoning.text","text":"Plan."}"#,
+            r#"{"type":"reasoning.encrypted","data":"opaque"}"#,
+            r#"{"type":"reasoning.text","text":"[REDACTED]"}"#,
+            r#"{"type":"reasoning.summary","summary":" Done."}"#,
         ]);
         assert_eq!(readable, "Plan. Done.");
         assert!(is_placeholder(" [REDACTED] "));
     }
 
     #[test]
-    fn push_raw_ignores_non_objects_handles_escapes_and_replaces_null_on_merge() {
+    fn push_raw_ignores_non_objects_handles_escapes_and_replaces_null_on_merge()
+    -> Result<(), serde_json::Error> {
         let (out, readable) = assemble(&[
-            json!(null),
-            json!(42),
-            json!(["ignored"]),
-            json!({"type": "reasoning.text", "index": 0, "id": null, "text": "line1\n", "signature": null}),
-            json!({"type": "reasoning.text", "index": 0, "id": "id_1", "text": "\"quoted\"", "signature": "sig-1"}),
+            "null",
+            "42",
+            r#"["ignored"]"#,
+            r#"{"type":"reasoning.text","index":0,"id":null,"text":"line1\n","signature":null}"#,
+            r#"{"type":"reasoning.text","index":0,"id":"id_1","text":"\"quoted\"","signature":"sig-1"}"#,
         ]);
         assert_eq!(readable, "line1\n\"quoted\"");
         assert_eq!(
             out,
-            [
-                json!({"type": "reasoning.text", "index": 0, "id": "id_1", "text": "line1\n\"quoted\"", "signature": "sig-1"})
-            ]
+            [RawJsonValue::from_raw_str(
+                r#"{"id":"id_1","index":0,"signature":"sig-1","text":"line1\n\"quoted\"","type":"reasoning.text"}"#,
+            )?]
         );
+        Ok(())
     }
 
     #[test]
-    fn replay_is_whole_for_the_origin_and_portable_only_after_a_switch() {
+    fn replay_is_whole_for_the_origin_and_portable_only_after_a_switch()
+    -> Result<(), serde_json::Error> {
         let details = vec![
-            json!({"type": "reasoning.text", "text": "a", "signature": "s"}),
-            json!({"type": "reasoning.summary", "summary": "b"}),
-            json!({"type": "reasoning.encrypted", "data": "c"}),
-            json!({"type": "reasoning.text", "text": "d", "signature": null}),
+            RawJsonValue::from_raw_str(r#"{"type":"reasoning.text","text":"a","signature":"s"}"#)?,
+            RawJsonValue::from_raw_str(r#"{"type":"reasoning.summary","summary":"b"}"#)?,
+            RawJsonValue::from_raw_str(r#"{"type":"reasoning.encrypted","data":"c"}"#)?,
+            RawJsonValue::from_raw_str(r#"{"type":"reasoning.text","text":"d","signature":null}"#)?,
+            RawJsonValue::from_raw_str(r#"{"type":"reasoning.text","text":"e","signature":""}"#)?,
         ];
         let meta = ParsedTurnWireMeta {
             origin: Some(TurnOriginMeta {
@@ -396,7 +417,7 @@ mod tests {
             )
         };
         let same = replay_for_target(&meta, &ctx("vendor/m1"), false);
-        let expected_refs: Vec<&Value> = details.iter().collect();
+        let expected_refs: Vec<&RawJsonValue> = details.iter().collect();
         assert_eq!(same, expected_refs);
         if let Some(ReasoningBlock::OpenRouterDetails { details: stored }) =
             meta.reasoning_blocks.first()
@@ -407,14 +428,19 @@ mod tests {
         }
         let switched = replay_for_target(&meta, &ctx("vendor/m2"), false);
         let expected_switched = [
-            json!({"type": "reasoning.summary", "summary": "b"}),
-            json!({"type": "reasoning.text", "text": "d", "signature": null}),
+            RawJsonValue::from_raw_str(r#"{"type":"reasoning.summary","summary":"b"}"#)?,
+            RawJsonValue::from_raw_str(r#"{"type":"reasoning.text","text":"d","signature":null}"#)?,
+            RawJsonValue::from_raw_str(r#"{"type":"reasoning.text","text":"e","signature":""}"#)?,
         ];
-        assert_eq!(switched, expected_switched.iter().collect::<Vec<&Value>>());
+        assert_eq!(
+            switched,
+            expected_switched.iter().collect::<Vec<&RawJsonValue>>()
+        );
         let compacted = replay_for_target(&meta, &ctx("vendor/m1"), true);
         assert_eq!(
             compacted, switched,
             "a rewritten prefix strips signed entries"
         );
+        Ok(())
     }
 }

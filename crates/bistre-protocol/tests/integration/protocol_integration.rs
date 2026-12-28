@@ -515,7 +515,9 @@ fn custom_deserialize_protocol_types_round_trip() -> TestResult {
             signatures: vec!["p1".to_owned()],
         },
         ReasoningBlock::OpenRouterDetails {
-            details: vec![serde_json::json!({"type": "reasoning.text"})],
+            details: vec![bistre_protocol::replay_types::RawJsonValue::from_raw_str(
+                r#"{"type":"reasoning.text"}"#,
+            )?],
         },
     ] {
         assert_rt(&block)?;

@@ -1386,7 +1386,17 @@ fn openai_compat_openrouter_reasoning_details_borrow_without_cloning() {
         Some(ReasoningBlock::OpenRouterDetails { details }) => details.as_slice(),
         _ => &[],
     };
-    assert_eq!(stored.len(), 2);
+    let stored_raw: Vec<&str> = stored
+        .iter()
+        .map(crate::replay_policy::RawJsonValue::get)
+        .collect();
+    assert_eq!(
+        stored_raw,
+        [
+            r#"{"signature":"sig_1","text":"plan","type":"reasoning.text"}"#,
+            r#"{"summary":"sum","type":"reasoning.summary"}"#,
+        ]
+    );
     assert!(matches!(
         msgs.get(1),
         Some(OpenAiCompatMessage::Assistant { reasoning_details, .. })
