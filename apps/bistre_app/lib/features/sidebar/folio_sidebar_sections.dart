@@ -433,31 +433,23 @@ class _SidebarPinnedNodeRow extends StatelessWidget {
                         start: true,
                       ),
                     ).exp,
-                    AdaptiveTapTarget(
-                      compact: true,
-                      child: BistreIconButton(
-                        key: ValueKey<String>(
-                          'sidebar_pinned_unpin_${node.id}',
-                        ),
-                        icon: BistreUiIcon.pinFilled,
-                        size: 12,
-                        dimension: 24,
-                        color: iconTint,
-                        semanticsLabel: l10n.t(L10nKey.chatUnpinReply),
-                        onPressed: unpin,
-                      ),
+                    BistreIconButton(
+                      key: ValueKey<String>('sidebar_pinned_unpin_${node.id}'),
+                      icon: BistreUiIcon.pinFilled,
+                      size: 12,
+                      dimension: 24,
+                      color: iconTint,
+                      semanticsLabel: l10n.t(L10nKey.chatUnpinReply),
+                      onPressed: unpin,
                     ),
-                    AdaptiveTapTarget(
-                      compact: true,
-                      child: BistreIconButton(
-                        key: ValueKey<String>('sidebar_pinned_jump_${node.id}'),
-                        icon: BistreUiIcon.chevronEnd,
-                        size: 12,
-                        dimension: 24,
-                        color: active ? theme.accentBrass : iconTint,
-                        semanticsLabel: l10n.t(L10nKey.chatPinnedShow),
-                        onPressed: jump,
-                      ),
+                    BistreIconButton(
+                      key: ValueKey<String>('sidebar_pinned_jump_${node.id}'),
+                      icon: BistreUiIcon.chevronEnd,
+                      size: 12,
+                      dimension: 24,
+                      color: active ? theme.accentBrass : iconTint,
+                      semanticsLabel: l10n.t(L10nKey.chatPinnedShow),
+                      onPressed: jump,
                     ),
                   ],
                   spacing: 4,
@@ -508,30 +500,24 @@ Widget sidebarQuietFooter(
             onTap: () => onCloseThen(ctrl.openSettings),
           ).exp,
           if (showStudioButton)
-            TapTargetExpander(
-              minSize: minTapTarget,
-              child: BistreIconButton(
-                icon: BistreUiIcon.server,
-                size: 15,
-                dimension: 30,
-                active: ctrl.workbenchOpen,
-                semanticsLabel: l10n.t(L10nKey.studioTitle),
-                onPressed: () => onCloseThen(ctrl.toggleWorkbench),
-              ),
-            ),
-          TapTargetExpander(
-            minSize: showStudioButton ? minTapTarget : 30,
-            child: BistreIconButton(
-              icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
-              morphIcon: true,
+            BistreIconButton(
+              icon: BistreUiIcon.server,
               size: 15,
               dimension: 30,
-              color: theme.inkSecondary,
-              semanticsLabel: l10n.t(
-                ctrl.isDark ? L10nKey.shellThemeDay : L10nKey.shellThemeNight,
-              ),
-              onPressed: ctrl.toggleTheme,
+              active: ctrl.workbenchOpen,
+              semanticsLabel: l10n.t(L10nKey.studioTitle),
+              onPressed: () => onCloseThen(ctrl.toggleWorkbench),
             ),
+          BistreIconButton(
+            icon: ctrl.isDark ? BistreUiIcon.sun : BistreUiIcon.moon,
+            morphIcon: true,
+            size: 15,
+            dimension: 30,
+            color: theme.inkSecondary,
+            semanticsLabel: l10n.t(
+              ctrl.isDark ? L10nKey.shellThemeDay : L10nKey.shellThemeNight,
+            ),
+            onPressed: ctrl.toggleTheme,
           ),
         ],
         spacing: 4,

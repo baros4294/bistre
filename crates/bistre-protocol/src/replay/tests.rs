@@ -6,7 +6,8 @@ use super::{
     ExchangeTerminal, ProviderExchangeQuery, REPLAY_BUNDLE_SCHEMA_VERSION,
     RecordedProviderExchange, RecordedToolExecution, RecordedToolOutcome, RecordedWireFrame,
     ReplayBundle, ReplayCursor, ReplayDiagnostic, ReplayFault, ReplayLineage, ReplayRecorder,
-    ToolExecutionQuery, canonicalize_json_value, digest_canonical_json, fingerprint_request,
+    ToolExecutionQuery, canonicalize_json_value, digest_canonical_json,
+    digest_canonical_json_slice, fingerprint_request,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -86,6 +87,32 @@ fn canonical_json_normalizes_nested_key_order() {
     assert_eq!(canonicalize_json_value(&a), canonicalize_json_value(&b));
     assert_eq!(digest_canonical_json(&a), digest_canonical_json(&b));
     assert_eq!(digest_canonical_json(&a).len(), 64);
+}
+
+#[test]
+fn digest_canonical_json_slice_matches_value_array_bit_for_bit() {
+    use serde_json::Value;
+
+    assert_eq!(
+        digest_canonical_json_slice(&[]),
+        digest_canonical_json(&Value::Array(Vec::new()))
+    );
+    let items = vec![
+        json!({"z": 1, "a": {"y": true, "x": [3, 2, 1]}}),
+        json!({"name": "write", "args": {"b": "two", "a": "one"}}),
+    ];
+    let reordered = vec![
+        json!({"a": {"x": [3, 2, 1], "y": true}, "z": 1}),
+        json!({"args": {"a": "one", "b": "two"}, "name": "write"}),
+    ];
+    assert_eq!(
+        digest_canonical_json_slice(&items),
+        digest_canonical_json(&Value::Array(items.clone()))
+    );
+    assert_eq!(
+        digest_canonical_json_slice(&items),
+        digest_canonical_json_slice(&reordered)
+    );
 }
 
 #[test]
