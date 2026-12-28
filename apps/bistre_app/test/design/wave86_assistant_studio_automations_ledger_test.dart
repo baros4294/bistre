@@ -167,23 +167,10 @@ void main() {
 
         expect(
           find.byKey(const Key('assistant_studio_master_detail')),
-          findsOneWidget,
+          findsNothing,
         );
-        expect(find.byKey(const Key('assistant_detail_pane')), findsOneWidget);
-        final editRect = t.getRect(
-          find.byKey(
-            const ValueKey<String>('assistant_detail_edit_ast_archivist'),
-          ),
-        );
-        final deleteRect = t.getRect(
-          find.byKey(
-            const ValueKey<String>('assistant_detail_delete_ast_archivist'),
-          ),
-        );
-        expect(
-          (editRect.center.dy - deleteRect.center.dy).abs(),
-          lessThanOrEqualTo(1.5),
-        );
+        expect(find.byKey(const Key('assistant_detail_pane')), findsNothing);
+        expect(find.byKey(const Key('sidebar_assistant_list')), findsOneWidget);
 
         await t.pumpWidget(
           _wrapSurface(

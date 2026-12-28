@@ -191,10 +191,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(McpDirectoryWorkspace), findsOneWidget);
-        expect(
-          find.byKey(const Key('mcp_master_detail_split')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const Key('mcp_master_detail_split')), findsNothing);
         expect(
           find.descendant(
             of: find.byType(McpServerRow),
@@ -234,10 +231,7 @@ void main() {
         await tester.enterText(srvSearch, 'sql insp');
         await tester.pumpAndSettle();
         expect(find.text('1 / 40'), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('mcp_dir_row_srv_17')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('mcp_row_srv_17')), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     },

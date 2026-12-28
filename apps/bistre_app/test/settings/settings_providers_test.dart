@@ -42,6 +42,8 @@ Future<(FolioController, BistreLocalizationController)> _pumpProviders(
 }
 
 Future<void> _tap(WidgetTester t, Finder f) async {
+  await t.ensureVisible(f);
+  await t.pumpAndSettle();
   await t.tap(f);
   await t.pumpAndSettle(const Duration(milliseconds: 250));
 }

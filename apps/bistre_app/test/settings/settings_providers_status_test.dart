@@ -420,7 +420,7 @@ void main() {
         size: const Size(1280, 960),
         settle: true,
       );
-      await tapSettled(t, find.text('DeepSeek').first);
+      await tapVisible(t, find.text('DeepSeek').first);
       final testBtn = t.widget<EngravedButton>(
         find.widgetWithText(
           EngravedButton,
@@ -560,7 +560,6 @@ void main() {
           find.byKey(const Key('mcp_servers_empty_state')),
           findsOneWidget,
         );
-        await _tapSubTab(t, f(L10nKey.settingsBack));
         await _tapSubTab(t, f(L10nKey.settingsSubtabAgentWorkspaceTools));
         final sc = find
             .descendant(
@@ -570,32 +569,17 @@ void main() {
             .first;
         await t.drag(sc, const Offset(0, -40));
         await t.pumpAndSettle();
-        await t.sendKeyEvent(LogicalKeyboardKey.escape);
-        await t.pumpAndSettle();
-        expect(c.settingsOpen, isTrue);
         await _tapSubTab(t, f(L10nKey.settingsSubtabAgentMcp));
         expect(
-          t
-              .state<ScrollableState>(
-                find
-                    .descendant(
-                      of: find.byType(AgentToolsSettingsView),
-                      matching: find.byType(Scrollable),
-                    )
-                    .first,
-              )
-              .position
-              .pixels,
-          0.0,
+          find.byKey(const Key('mcp_servers_empty_state')),
+          findsOneWidget,
         );
 
         await openSettingsTab(t, c, SettingsTab.data, sectionKey: 'updates');
         final feed = _inputPlaceholder(s.t(L10nKey.placeholderOwnerRepo));
         await scrollSettingsTo(t, feed);
         await t.enterText(feed, 'custom/draft-repo');
-        await tapScrolled(t, f(L10nKey.settingsBack));
         await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesStorageBackup));
-        await _tapSubTab(t, f(L10nKey.settingsBack));
         await _tapSubTab(t, f(L10nKey.settingsSubtabUpdatesUpdates));
         expect(find.text('custom/draft-repo'), findsOneWidget);
 
@@ -856,7 +840,9 @@ void main() {
 }
 
 Future<void> _tapSubTab(WidgetTester t, Finder f) async {
-  await t.tap(f);
+  await t.ensureVisible(f.first);
+  await t.pumpAndSettle();
+  await t.tap(f.first);
   await t.pumpAndSettle(const Duration(milliseconds: 250));
 }
 

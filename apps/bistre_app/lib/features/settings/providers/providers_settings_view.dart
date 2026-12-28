@@ -7,7 +7,12 @@ import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/scroll_edge_fade.dart';
+import '../../../design/primitives/bistre_icons.dart';
+import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -56,8 +61,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     with SettingsControllerListenerMixin<ProvidersSettingsView> {
   String? _selectedId;
   bool _creating = false;
-  bool _mobileShowingDetail = false;
-  bool _lastWide = true;
   bool _showKey = false;
   bool _iconPickerOpen = false;
   EngineProviderPreset? _createPreset;
@@ -73,7 +76,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   String _syncedBaseUrl = '';
   String _syncedModel = '';
 
-  final ScrollController _masterScrollCtrl = ScrollController();
   final ScrollController _detailScrollCtrl = ScrollController();
 
   final SettingsTextFields _fields = SettingsTextFields(
@@ -133,14 +135,10 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
 
   void _maybeScrollToPendingSection({bool fromBuildPhase = false}) {
     if (widget.controller.pendingSettingsSectionKey != 'provider') return;
-    final wantDetail = widget.controller.providers.isNotEmpty;
-    if (_creating ||
-        _subpage != 'main' ||
-        (!_lastWide && _mobileShowingDetail != wantDetail)) {
+    if (_creating || _subpage != 'main') {
       void apply() {
         _creating = false;
         _subpage = 'main';
-        _mobileShowingDetail = wantDetail;
       }
 
       if (fromBuildPhase) {
@@ -160,14 +158,9 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       });
       return true;
     }
-    if (!_lastWide && (_mobileShowingDetail || _creating)) {
-      if (widget.controller.providers.isNotEmpty) {
-        setState(() {
-          _creating = false;
-          _mobileShowingDetail = false;
-        });
-        return true;
-      }
+    if (_creating && widget.controller.providers.isNotEmpty) {
+      setState(() => _creating = false);
+      return true;
     }
     return false;
   }
@@ -187,7 +180,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
 
   @override
   void dispose() {
-    disposeNotifiers(<ChangeNotifier>[_masterScrollCtrl, _detailScrollCtrl]);
+    _detailScrollCtrl.dispose();
     _fields.dispose();
     super.dispose();
   }
@@ -218,7 +211,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       if (match != null) {
         _flushIfDirty(exceptId: match.id);
         _loadProviderIntoForm(match);
-        if (!_lastWide) _mobileShowingDetail = true;
         return true;
       }
     }
@@ -337,7 +329,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
   void _openCreateFlow([EngineProviderPreset? tpl]) {
     setState(() {
       _creating = true;
-      _mobileShowingDetail = true;
       _createPreset = tpl;
     });
   }
@@ -428,56 +419,21 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       return _buildDetailPanel(theme, l10n, ctrl, selected);
     }
 
-    final showDetailOnly =
-        ctrl.providers.isEmpty ||
-        _creating ||
-        _subpage != 'main' ||
-        _mobileShowingDetail;
-    final showMobileBack = ctrl.providers.isNotEmpty && _subpage == 'main';
+    final spacing = isPhoneWidth(context) || textScaleOf(context) >= 1.5
+        ? 14.0
+        : 20.0;
+    final activeId = ctrl.activeProvider?.id;
+    final searchCtrl = _ctrl(_ProviderField.providerSearch);
+    final showSearch = ctrl.providers.length > 3 || searchCtrl.text.isNotEmpty;
+    final shown = fuzzyFilter<EngineProvider>(
+      ctrl.providers,
+      showSearch ? searchCtrl.text : '',
+      (p) => <String>[p.name, p.defaultModel, p.dialect, p.baseUrl],
+    );
 
-    return SettingsMasterDetailPane(
-      showingDetail: showDetailOnly,
-      desktopRailWidth: 264,
-      masterScrollController: _masterScrollCtrl,
-      detailScrollController: _detailScrollCtrl,
-      onWideChanged: (wide) => _lastWide = wide,
-      mobileBackLabel: showMobileBack
-          ? l10n.t(L10nKey.settingsTabProviders)
-          : null,
-      onMobileBack: showMobileBack
-          ? () {
-              _flushIfDirty();
-              setState(() {
-                _creating = false;
-                _mobileShowingDetail = false;
-              });
-            }
-          : null,
-      masterChildrenBuilder: (context, wide) => <Widget>[
-        buildProviderSidebarList(
-          theme: theme,
-          l10n: l10n,
-          ctrl: ctrl,
-          searchCtrl: _ctrl(_ProviderField.providerSearch),
-          searchFocus: _node(_ProviderField.providerSearch),
-          creating: _creating,
-          selectedId: _selectedId,
-          phone: !wide,
-          onSearchChanged: () => setState(() {}),
-          onOpenCreate: (tpl) {
-            _flushIfDirty();
-            _openCreateFlow(tpl);
-          },
-          onSelectProvider: (p) {
-            _flushIfDirty(exceptId: p.id);
-            setState(() {
-              _loadProviderIntoForm(p);
-              if (!wide) _mobileShowingDetail = true;
-            });
-          },
-        ),
-      ],
-      detailChildrenBuilder: (context, wide) => <Widget>[
+    final List<Widget> bodyChildren;
+    if (ctrl.providers.isEmpty || _creating) {
+      bodyChildren = <Widget>[
         RepaintBoundary(
           child: FolioFadeSlide(
             key: ValueKey<Object>((
@@ -486,16 +442,95 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               _selectedId,
               _editingModelId,
             )),
-            beginOffset: _subpage != 'main' || _creating
-                ? const Offset(0.03, 0)
-                : const Offset(0, 0.014),
+            beginOffset: const Offset(0, 0.014),
             fade: true,
             duration: BistreMotion.travelling,
             reduceMotionOverride: ctrl.reduceMotionOverride,
             child: buildRightPane(),
           ),
         ),
-      ],
+      ];
+    } else {
+      bodyChildren = <Widget>[
+        InkText(
+          l10n.t(L10nKey.settingsTabProviders),
+          role: InkTextRole.sectionEyebrow,
+          color: theme.inkMuted,
+        ),
+        bistreWrap(
+          [
+            EngravedButton(
+              label: l10n.t(L10nKey.providerAddButton),
+              compact: true,
+              icon: BistreUiIcon.plus,
+              iconColor: theme.accentBrass,
+              onPressed: () {
+                _flushIfDirty();
+                _openCreateFlow(ctrl.gateway.providerPresets().firstOrNull);
+              },
+            ),
+            if (showSearch)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 320),
+                child: buildSettingsSearchField(
+                  l10n,
+                  fieldKey: const ValueKey('providers_sidebar_search'),
+                  controller: searchCtrl,
+                  focusNode: _node(_ProviderField.providerSearch),
+                  placeholder: l10n.t(L10nKey.settingsProvidersSearchProviders),
+                  onChanged: () => setState(() {}),
+                ),
+              ),
+          ],
+          spacing: BistreSpacing.s8,
+          runSpacing: BistreSpacing.s8,
+          center: true,
+        ),
+        if (shown.isEmpty)
+          BistreLiveStatus.text(
+            l10n.t(L10nKey.commonNoMatches),
+            padding: BistreSpacing.xy(BistreSpacing.s4, 12),
+            debounce: BistreLiveStatus.defaultDebounce,
+          )
+        else
+          bistreColumn([
+            for (var i = 0; i < shown.length; i++) ...[
+              if (i > 0) const FolioDivider(),
+              ProviderListRow(
+                provider: shown[i],
+                selected: selected?.id == shown[i].id,
+                isActiveGlobal: activeId == shown[i].id && shown[i].isReady,
+                onTap: () {
+                  _flushIfDirty(exceptId: shown[i].id);
+                  setState(() => _loadProviderIntoForm(shown[i]));
+                },
+              ),
+              DisclosureReveal(
+                open: selected?.id == shown[i].id,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                childBuilder: (_) => Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                    top: 12,
+                    bottom: 16,
+                  ),
+                  child: buildRightPane(),
+                ),
+              ),
+            ],
+          ], max: true),
+      ];
+    }
+
+    return SettingsScrollAnchorHost(
+      controller: _detailScrollCtrl,
+      child: ScrollEdgeFade(
+        fadeColor: theme.bgCanvas,
+        child: SingleChildScrollView(
+          controller: _detailScrollCtrl,
+          padding: settingsPagePadding(context, top: 22, bottom: 36),
+          child: bistreColumn(bodyChildren, spacing: spacing, max: true),
+        ),
+      ),
     );
   }
 
@@ -621,7 +656,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               if (cardBox.maxWidth < BistreBreakpoints.compactPane) {
                 return bistreColumn([
                   identityHeader,
-                  BistreActionBar(secondary: actions),
+                  bistreWrap(actions, spacing: 6, runSpacing: 6, center: true),
                 ], spacing: BistreSpacing.s12);
               }
               return LabelControlLayout(
@@ -786,7 +821,6 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
               if (!mounted) return;
               setState(() {
                 _selectedId = null;
-                _mobileShowingDetail = false;
                 _syncSelection();
               });
             }()),

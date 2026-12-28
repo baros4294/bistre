@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
@@ -148,8 +149,11 @@ class _ProviderDiagnosticsLedgerState extends State<ProviderDiagnosticsLedger> {
           rubricColor: rubricColor,
           padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 4, 8),
           child: bistreColumn([
-            bistreRow([
-              bistreWrap(
+            LabelControlLayout(
+              minLabelWidth: 140,
+              gap: 8,
+              stackGap: 6,
+              label: bistreWrap(
                 [
                   if (probing)
                     StreamingPulseDot(
@@ -191,37 +195,42 @@ class _ProviderDiagnosticsLedgerState extends State<ProviderDiagnosticsLedger> {
                 spacing: 8,
                 runSpacing: 4,
                 center: true,
-              ).exp,
-              bistreRow([
-                SettingsQuietActionButton(
-                  key: const Key('provider_diagnostics_copy'),
-                  label: l10n.t(L10nKey.settingsProviderDiagCopy),
-                  confirmedLabel: l10n.t(L10nKey.chatActionCopied),
-                  icon: BistreUiIcon.copy,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  onPressed: () => ctrl.copyText(
-                    _buildDiagnosticReport(context, l10n, probe),
+              ),
+              control: bistreWrap(
+                [
+                  SettingsQuietActionButton(
+                    key: const Key('provider_diagnostics_copy'),
+                    label: l10n.t(L10nKey.settingsProviderDiagCopy),
+                    confirmedLabel: l10n.t(L10nKey.chatActionCopied),
+                    icon: BistreUiIcon.copy,
+                    reduceMotionOverride: ctrl.reduceMotionOverride,
+                    onPressed: () => ctrl.copyText(
+                      _buildDiagnosticReport(context, l10n, probe),
+                    ),
                   ),
-                ),
-                AdaptiveTapTarget(
-                  child: PressableArea(
-                    key: const Key('provider_diagnostics_toggle'),
-                    label: l10n.t(L10nKey.settingsProviderDiagTitle),
-                    expanded: _expanded,
-                    onPressed: () => setState(() => _expanded = !_expanded),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.all(6),
-                      child: VSyncDisclosureChevron(
-                        open: _expanded,
-                        vertical: true,
-                        color: theme.inkMuted,
-                        reduceMotionOverride: ctrl.reduceMotionOverride,
+                  AdaptiveTapTarget(
+                    child: PressableArea(
+                      key: const Key('provider_diagnostics_toggle'),
+                      label: l10n.t(L10nKey.settingsProviderDiagTitle),
+                      expanded: _expanded,
+                      onPressed: () => setState(() => _expanded = !_expanded),
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.all(6),
+                        child: VSyncDisclosureChevron(
+                          open: _expanded,
+                          vertical: true,
+                          color: theme.inkMuted,
+                          reduceMotionOverride: ctrl.reduceMotionOverride,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ], spacing: 2),
-            ], max: true),
+                ],
+                spacing: 2,
+                runSpacing: 4,
+                center: true,
+              ),
+            ),
             if (probing) ...[
               const SizedBox(height: 6),
               LiveHairlineActivityRule(

@@ -680,11 +680,11 @@ void main() {
         size: const Size(1000, 1200),
         settle: true,
       );
-      await tester.tap(find.text(l10n.t(L10nKey.settingsSubtabAgentMcp)));
-      await tester.pumpAndSettle();
       final mcp = ink(l10n.t(L10nKey.settingsSubtabAgentMcp));
       await tester.ensureVisible(mcp);
-      await tester.pump();
+      await tester.pumpAndSettle();
+      await tester.tap(mcp);
+      await tester.pumpAndSettle();
       expect(isHdr(mcp), isTrue);
 
       await pumpFresh(

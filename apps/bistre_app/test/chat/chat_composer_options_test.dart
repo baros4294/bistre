@@ -815,10 +815,6 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         s.controller.openSettings(SettingsTab.data);
         await t.pumpAndSettle();
-        await tapVisible(
-          t,
-          find.text(s.t(L10nKey.settingsSubtabUpdatesStorageBackup)),
-        );
         expect(
           find.text(s.t(L10nKey.settingsStorageExportAll)),
           findsOneWidget,

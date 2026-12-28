@@ -917,12 +917,13 @@ int flatWithGuards(bool a, bool b, List<int> items, int mode) {
     expect(good.deepNesting, isEmpty);
   });
 
-  test('bistre_forbid_settings_multi_column flags two-column bands, grids, and side-by-side section rows', () {
+  test('bistre_forbid_settings_multi_column flags two-column bands, master-detail panes, grids, and side-by-side section rows', () {
     final bad = _analyze('''
 Widget buildBad() {
   return Column(children: [
     SettingsTwoColumnBand(start: a(), end: b()),
     SettingsTwoColumnGrid(children: [a(), b()]),
+    SettingsMasterDetailPane(master: a(), detail: b()),
     GridView.count(crossAxisCount: 2, children: [a(), b()]),
     Row(children: [
       Expanded(child: BistreSettingsSection(children: [a()])),
@@ -935,7 +936,7 @@ Widget buildBad() {
   ]);
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/settings/bad.dart');
-    expect(bad.settingsMultiColumn, hasLength(5));
+    expect(bad.settingsMultiColumn, hasLength(6));
 
     final good = _analyze('''
 Widget buildGood() {

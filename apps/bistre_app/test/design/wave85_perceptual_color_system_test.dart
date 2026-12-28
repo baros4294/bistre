@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_color_picker.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
@@ -409,22 +410,35 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final header = find.byType(SettingsSubpageHeader);
-        final backRect = tester.getRect(
-          find.descendant(of: header, matching: find.byType(EngravedButton)),
+        expect(find.byType(SettingsSubpageHeader), findsNothing);
+        final header = find.byKey(
+          const ValueKey<String>('appearance_customize_surfaces_toggle'),
         );
         final titleRect = tester.getRect(
           find.descendant(of: header, matching: find.text('Customize colors')),
         );
+        final headerChevronRect = tester.getRect(
+          find
+              .descendant(
+                of: header,
+                matching: find.byType(VSyncDisclosureChevron),
+              )
+              .last,
+        );
         expect(
-          (backRect.center.dy - titleRect.center.dy).abs(),
+          (headerChevronRect.center.dy - titleRect.center.dy).abs(),
           lessThanOrEqualTo(1.5),
         );
 
         final contrastLabelRect = tester.getRect(
           find.text('Keep readable contrast'),
         );
-        final contrastSwitchRect = tester.getRect(find.byType(BistreSwitch));
+        final contrastSwitchRect = tester.getRect(
+          find.descendant(
+            of: find.byType(AppearanceThemeCustomizer),
+            matching: find.byType(BistreSwitch),
+          ),
+        );
         expect(
           (contrastLabelRect.center.dy - contrastSwitchRect.center.dy).abs(),
           lessThanOrEqualTo(1.5),

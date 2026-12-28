@@ -71,10 +71,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(McpDirectoryWorkspace), findsOneWidget);
-        expect(
-          find.byKey(const Key('mcp_master_detail_split')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const Key('mcp_master_detail_split')), findsNothing);
         // Zero horizontal InkChip auth bars inside McpTokenRow.
         expect(
           find.descendant(
@@ -96,23 +93,19 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Café Research Hub'), findsWidgets);
 
-        // Clear search and select stdio server to verify McpEnvEditor chevron + DisclosureReveal.
+        // Search stdio server to verify McpEnvEditor chevron + DisclosureReveal.
         await tester.enterText(
           find.byKey(const Key('mcp_server_search_input')),
-          '',
+          'MCP Server 1',
         );
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey<String>('mcp_dir_row_srv_1')),
-        );
-        await tester.pumpAndSettle();
-        expect(find.byType(McpEnvEditor), findsOneWidget);
+        expect(find.byType(McpEnvEditor), findsWidgets);
         expect(
           find.descendant(
             of: find.byType(McpEnvEditor),
             matching: find.byType(VSyncDisclosureChevron),
           ),
-          findsOneWidget,
+          findsWidgets,
         );
         expect(tester.takeException(), isNull);
       });

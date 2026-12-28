@@ -19,8 +19,8 @@ import 'pinned_replies_row.dart';
 
 /// Hairline-separated ledger listing all pinned messages in the
 /// active conversation with fuzzy filtering, unlimited vertical searchable
-/// role/tag filtering, desktop master-detail reading pane, system-aware 24h/ISO
-/// timestamps, instant jump-to-message, and inline copy confirmation motion.
+/// role/tag filtering, system-aware 24h/ISO timestamps, instant
+/// jump-to-message, and inline copy confirmation motion.
 class PinnedRepliesModal extends StatefulWidget {
   const PinnedRepliesModal({
     super.key,
@@ -36,14 +36,11 @@ class PinnedRepliesModal extends StatefulWidget {
 }
 
 class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
-  static const double _kMasterDetailBreakpoint = 680.0;
-
   final TextEditingController _queryCtrl = TextEditingController();
   final FocusNode _queryFocus = FocusNode();
   bool _searchFocused = false;
   String _query = '';
   String _filterValue = kLedgerFilterAll;
-  String? _selectedId;
   List<EngineNode> _indexedSource = const <EngineNode>[];
   String _indexedLocale = '';
   FuzzySearchIndex<EngineNode> _index = FuzzySearchIndex<EngineNode>(
@@ -204,97 +201,29 @@ class _PinnedRepliesModalState extends State<PinnedRepliesModal> {
     BistreThemeData t,
     List<EngineNode> pinned,
     List<EngineNode> filtered,
-  ) {
-    final selectedNode = filtered.firstWhere(
-      (n) => n.id == _selectedId,
-      orElse: () => filtered.first,
-    );
-    return LayoutBuilder(
-      builder: (ctx, constraints) {
-        final textScale = MediaQuery.textScalerOf(ctx).scale(1.0);
-        final effectiveW = constraints.maxWidth / textScale;
-        final masterDetail =
-            effectiveW >= _kMasterDetailBreakpoint &&
-            constraints.maxHeight >= 220;
-        final list = ScrollEdgeFade(
-          fadeColor: t.bgElevated,
-          child: ListView.separated(
-            shrinkWrap: !masterDetail && filtered.length <= 6,
-            itemCount: filtered.length,
-            separatorBuilder: (_, _) => const FolioDivider(),
-            itemBuilder: (_, i) {
-              final node = filtered[i];
-              final originalIdx = pinned.indexOf(node) + 1;
-              return PinnedLedgerRow(
-                key: ValueKey<String>('pinned_item_${node.id}'),
-                node: node,
-                indexNumber: originalIdx > 0 ? originalIdx : i + 1,
-                selected: masterDetail && node.id == selectedNode.id,
-                reduceMotionOverride: widget.controller.reduceMotionOverride,
-                onSelect: masterDetail
-                    ? () {
-                        if (node.id == selectedNode.id) {
-                          _jumpToNode(node);
-                        } else {
-                          setState(() => _selectedId = node.id);
-                        }
-                      }
-                    : null,
-                onJump: () => _jumpToNode(node),
-                onCopy: () =>
-                    unawaited(widget.controller.copyText(node.content)),
-                onUnpin: () => unawaited(
-                  widget.controller.threadBranchController.togglePinNode(
-                    node.id,
-                  ),
-                ),
-              );
-            },
+  ) => ScrollEdgeFade(
+    fadeColor: t.bgElevated,
+    child: ListView.separated(
+      shrinkWrap: filtered.length <= 6,
+      itemCount: filtered.length,
+      separatorBuilder: (_, _) => const FolioDivider(),
+      itemBuilder: (_, i) {
+        final node = filtered[i];
+        final originalIdx = pinned.indexOf(node) + 1;
+        return PinnedLedgerRow(
+          key: ValueKey<String>('pinned_item_${node.id}'),
+          node: node,
+          indexNumber: originalIdx > 0 ? originalIdx : i + 1,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+          onJump: () => _jumpToNode(node),
+          onCopy: () => unawaited(widget.controller.copyText(node.content)),
+          onUnpin: () => unawaited(
+            widget.controller.threadBranchController.togglePinNode(node.id),
           ),
         );
-        if (!masterDetail) return list;
-        final selIdx = pinned.indexOf(selectedNode) + 1;
-        return Row(
-          key: const Key('pinned_master_detail_split'),
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(flex: 3, child: list),
-            Expanded(
-              flex: 2,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: BorderDirectional(
-                    start: BorderSide(
-                      color: t.reducedEffects
-                          ? t.borderControl
-                          : t.borderHairline,
-                    ),
-                  ),
-                ),
-                child: BistreSpacing.only(s: 12).pad(
-                  PinnedReplyDetailPane(
-                    node: selectedNode,
-                    indexNumber: selIdx > 0 ? selIdx : 1,
-                    reduceMotionOverride:
-                        widget.controller.reduceMotionOverride,
-                    onJump: () => _jumpToNode(selectedNode),
-                    onCopy: () => unawaited(
-                      widget.controller.copyText(selectedNode.content),
-                    ),
-                    onUnpin: () => unawaited(
-                      widget.controller.threadBranchController.togglePinNode(
-                        selectedNode.id,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
       },
-    );
-  }
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {

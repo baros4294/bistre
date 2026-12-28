@@ -179,8 +179,8 @@ void main() {
         expect(openFontDisclosures, isNotEmpty);
 
         await openSettingsTab(tester, s.controller, SettingsTab.providers);
-        expect(find.byType(SlidingRubricSelectionRail<String>), findsOneWidget);
-        expect(find.byType(FolioFadeSlide), findsWidgets);
+        expect(find.byType(SlidingRubricSelectionRail<String>), findsNothing);
+        expect(find.byType(DisclosureReveal), findsWidgets);
         expect(tester.takeException(), isNull);
       });
     },
