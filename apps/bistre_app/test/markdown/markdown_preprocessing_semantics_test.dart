@@ -49,7 +49,7 @@ Prose \(a + b\) and existing $e = mc^2$.
       final firstPara = blocks[0] as ParagraphDisplayBlock;
       final inlineCodes = [
         for (final run in firstPara.runs)
-          if (run.kind == 'code') run.text,
+          if (run.kind == DisplayRunKind.code) run.text,
       ];
       expect(inlineCodes, <String>[
         r"grep '\(foo\)'",
@@ -68,11 +68,11 @@ Prose \(a + b\) and existing $e = mc^2$.
       expect(codeBlocks[1], contains(r'\[tilde_display\]'));
 
       final proseBlock = blocks.whereType<ParagraphDisplayBlock>().firstWhere(
-        (b) => b.runs.any((r) => r.kind == 'latex'),
+        (b) => b.runs.any((r) => r.kind == DisplayRunKind.latex),
       );
       final latexInlines = [
         for (final run in proseBlock.runs)
-          if (run.kind == 'latex') run.text,
+          if (run.kind == DisplayRunKind.latex) run.text,
       ];
       expect(latexInlines, <String>['a + b', 'e = mc^2']);
 
@@ -90,7 +90,7 @@ Prose \(a + b\) and existing $e = mc^2$.
       final latexInlines = [
         for (final b in blocks.whereType<ParagraphDisplayBlock>())
           for (final r in b.runs)
-            if (r.kind == 'latex') r.text,
+            if (r.kind == DisplayRunKind.latex) r.text,
       ];
       expect(latexInlines, <String>['x + 1', 'y']);
     });

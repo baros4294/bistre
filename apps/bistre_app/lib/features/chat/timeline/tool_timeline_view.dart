@@ -9,6 +9,7 @@ import '../../../bridge/bistre_engine.dart' show EngineNodeAttachment;
 import '../../../bridge/display_frame.dart'
     show
         DiffDisplayFrame,
+        DiffLineKind,
         ProjectedDiffLine,
         ProjectedSplitDiffRow,
         projectDiffFrameOrNull;
@@ -113,16 +114,27 @@ DiffDisplayFrame _projectDiffFrame(String diffText) {
     for (final l in lines)
       ProjectedSplitDiffRow(
         left: l.text,
-        right: l.kind == 'header' || l.kind == 'hunk' ? null : l.text,
+        right: l.kind == DiffLineKind.header || l.kind == DiffLineKind.hunk
+            ? null
+            : l.text,
         leftKind: l.kind,
         rightKind: l.kind,
-        isHeader: l.kind == 'header' || l.kind == 'hunk',
+        isHeader: l.kind == DiffLineKind.header || l.kind == DiffLineKind.hunk,
       ),
   ];
   var added = 0, removed = 0;
   for (final l in lines) {
-    if (l.kind == 'added') added++;
-    if (l.kind == 'removed') removed++;
+    switch (l.kind) {
+      case DiffLineKind.added:
+        added++;
+      case DiffLineKind.removed:
+        removed++;
+      case DiffLineKind.header ||
+          DiffLineKind.hunk ||
+          DiffLineKind.context ||
+          DiffLineKind.unknown:
+        break;
+    }
   }
   return DiffDisplayFrame(
     added: added,
@@ -132,17 +144,17 @@ DiffDisplayFrame _projectDiffFrame(String diffText) {
   );
 }
 
-String _fallbackKind(String line) {
-  if (line.startsWith('@@')) return 'hunk';
+DiffLineKind _fallbackKind(String line) {
+  if (line.startsWith('@@')) return DiffLineKind.hunk;
   if (line.startsWith('+++') ||
       line.startsWith('---') ||
       line.startsWith('diff ') ||
       line.startsWith('index ')) {
-    return 'header';
+    return DiffLineKind.header;
   }
-  if (line.startsWith('+')) return 'added';
-  if (line.startsWith('-')) return 'removed';
-  return 'context';
+  if (line.startsWith('+')) return DiffLineKind.added;
+  if (line.startsWith('-')) return DiffLineKind.removed;
+  return DiffLineKind.context;
 }
 
 /// Pairs a unified diff into side-by-side rows via Rust's diff projector.
@@ -318,7 +330,7 @@ class ToolDiffViewer extends StatefulWidget {
 
 String? _extractDiffFilePath(List<ProjectedDiffLine> lines) {
   for (final l in lines) {
-    if (l.kind != 'header') continue;
+    if (l.kind != DiffLineKind.header) continue;
     final t = l.text.trim();
     if (t.startsWith('+++ ') || t.startsWith('--- ')) {
       var p = t.substring(4).trim();
@@ -330,8 +342,8 @@ String? _extractDiffFilePath(List<ProjectedDiffLine> lines) {
   return null;
 }
 
-bool _isRedundantFileHeader(String text, String kind) =>
-    kind == 'header' &&
+bool _isRedundantFileHeader(String text, DiffLineKind kind) =>
+    kind == DiffLineKind.header &&
     (text.startsWith('--- ') ||
         text.startsWith('+++ ') ||
         text.startsWith('diff ') ||
@@ -797,7 +809,7 @@ Widget _splitDiffRowView(
   int? oldLine,
   int? newLine,
 }) {
-  Widget cell(String? line, String kind, int? lineNumber) =>
+  Widget cell(String? line, DiffLineKind kind, int? lineNumber) =>
       (line == null
               ? const SizedBox.shrink()
               : _diffLine(line, kind, theme, lineNumber: lineNumber))
@@ -818,7 +830,7 @@ Widget _splitDiffRowView(
 
 Widget _diffLine(
   String line,
-  String kind,
+  DiffLineKind kind,
   BistreThemeData theme, {
   int? lineNumber,
   bool unwrapped = false,
@@ -834,7 +846,9 @@ Widget _diffLine(
     pal.codeColor,
     config: theme.typography,
   );
-  final hasSign = (kind == 'added' || kind == 'removed') && line.isNotEmpty;
+  final hasSign =
+      (kind == DiffLineKind.added || kind == DiffLineKind.removed) &&
+      line.isNotEmpty;
   final textWidget = Text.rich(
     hasSign
         ? TextSpan(
@@ -851,7 +865,7 @@ Widget _diffLine(
           )
         : TextSpan(
             text: line,
-            style: kind == 'hunk'
+            style: kind == DiffLineKind.hunk
                 ? codeStyle.copyWith(
                     fontWeight: focusedHunk ? FontWeight.w600 : FontWeight.w500,
                     fontFeatures: const <FontFeature>[
@@ -901,7 +915,7 @@ Widget _diffLine(
         ),
       ),
     unwrapped ? codeCell : codeCell.exp,
-    if (kind == 'hunk' && onCopyHunk != null && hunkIndex != null)
+    if (kind == DiffLineKind.hunk && onCopyHunk != null && hunkIndex != null)
       BistreSpacing.only(e: 6).pad(
         BistreCopyIconButton(
           key: ValueKey<String>('diff_copy_hunk_$hunkIndex'),
@@ -918,7 +932,7 @@ Widget _diffLine(
   ], max: !unwrapped);
   final decoration = BoxDecoration(
     color: pal.bg,
-    border: kind == 'hunk'
+    border: kind == DiffLineKind.hunk
         ? BorderDirectional(
             top: BorderSide(color: pal.dividerColor),
             bottom: BorderSide(color: pal.dividerColor),
@@ -932,7 +946,7 @@ Widget _diffLine(
                 )
               : null),
   );
-  if (kind == 'hunk' && !reduceMotion) {
+  if (kind == DiffLineKind.hunk && !reduceMotion) {
     return EaseDecoration(decoration: decoration, child: rowChild);
   }
   return DecoratedBox(decoration: decoration, child: rowChild);

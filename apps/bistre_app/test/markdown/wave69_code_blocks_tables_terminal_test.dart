@@ -40,7 +40,7 @@ test display_frame::tests::diff_frame_slices ... ok
 test result: ok. 14 passed; 0 failed; finished in 0.04s''';
 
 DisplayTableCell _cell(String text) => DisplayTableCell(
-  runs: <DisplayRun>[DisplayRun(kind: 'text', text: text)],
+  runs: <DisplayRun>[DisplayRun(kind: DisplayRunKind.text, text: text)],
   plain: text,
 );
 
@@ -214,8 +214,16 @@ void main() {
       for (final preset in BistreThemePreset.presets) {
         final theme = preset.theme;
         final surface = theme.codeCardSurface;
-        final added = resolveFencedDiffPalette(theme, 'added', surface);
-        final removed = resolveFencedDiffPalette(theme, 'removed', surface);
+        final added = resolveFencedDiffPalette(
+          theme,
+          DiffLineKind.added,
+          surface,
+        );
+        final removed = resolveFencedDiffPalette(
+          theme,
+          DiffLineKind.removed,
+          surface,
+        );
         expect(added.stripeWidth, 2.0);
         expect(removed.stripeWidth, 2.0);
         expect(
@@ -238,7 +246,7 @@ void main() {
             themeId: preset.id,
             highContrast: true,
           ),
-          'added',
+          DiffLineKind.added,
           surface,
         );
         expect(hcAdded.stripeWidth, 3.0);

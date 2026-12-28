@@ -23,7 +23,7 @@ import '../support/gallery_harness.dart';
 import '../support/shell_harness.dart' show configureTestView;
 
 DisplayTableCell _cell(String text) => DisplayTableCell(
-  runs: <DisplayRun>[DisplayRun(kind: 'text', text: text)],
+  runs: <DisplayRun>[DisplayRun(kind: DisplayRunKind.text, text: text)],
   plain: text,
 );
 
@@ -202,7 +202,7 @@ void main() {
             ParagraphDisplayBlock(
               id: 'p-$i',
               runs: <DisplayRun>[
-                DisplayRun(kind: 'text', text: 'Item ${i + 1}'),
+                DisplayRun(kind: DisplayRunKind.text, text: 'Item ${i + 1}'),
               ],
               plain: 'Item ${i + 1}',
             ),

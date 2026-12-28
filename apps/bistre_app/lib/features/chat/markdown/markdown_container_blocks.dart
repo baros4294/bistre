@@ -17,39 +17,37 @@ Widget buildMarkdownBlockQuote(
   BuildContext context,
   BistreThemeData theme,
   BistreLocalizationController? l10n, {
-  required String? callout,
+  required CalloutKind? callout,
   required List<DisplayBlock> blocks,
   required TextStyle baseStyle,
   required double gap,
   required MarkdownBlockBuilder blockBuilder,
 }) {
   final calloutKey = switch (callout) {
-    'note' => L10nKey.chatCalloutNote,
-    'tip' => L10nKey.chatCalloutTip,
-    'important' => L10nKey.chatCalloutImportant,
-    'warning' => L10nKey.chatCalloutWarning,
-    'caution' => L10nKey.chatCalloutCaution,
-    _ => null,
+    CalloutKind.note => L10nKey.chatCalloutNote,
+    CalloutKind.tip => L10nKey.chatCalloutTip,
+    CalloutKind.important => L10nKey.chatCalloutImportant,
+    CalloutKind.warning => L10nKey.chatCalloutWarning,
+    CalloutKind.caution => L10nKey.chatCalloutCaution,
+    CalloutKind.unknown || null => null,
   };
   final isCallout = calloutKey != null;
   final quoteStyle = baseStyle.copyWith(
     color: theme.inkSecondary,
     fontStyle: isCallout ? null : FontStyle.italic,
   );
-  final accent = switch (calloutKey) {
-    L10nKey.chatCalloutTip => theme.statusOk,
-    L10nKey.chatCalloutImportant => theme.accentWax,
-    L10nKey.chatCalloutWarning => theme.statusWarn,
-    L10nKey.chatCalloutCaution => theme.statusErr,
-    _ => theme.accentBrass,
+  final accent = switch (callout) {
+    CalloutKind.tip => theme.statusOk,
+    CalloutKind.important => theme.accentWax,
+    CalloutKind.warning => theme.statusWarn,
+    CalloutKind.caution => theme.statusErr,
+    CalloutKind.note || CalloutKind.unknown || null => theme.accentBrass,
   };
-  final calloutIcon = switch (calloutKey) {
-    L10nKey.chatCalloutTip => BistreUiIcon.think,
-    L10nKey.chatCalloutWarning ||
-    L10nKey.chatCalloutCaution => BistreUiIcon.shield,
-    L10nKey.chatCalloutNote ||
-    L10nKey.chatCalloutImportant => BistreUiIcon.info,
-    _ => null,
+  final calloutIcon = switch (callout) {
+    CalloutKind.tip => BistreUiIcon.think,
+    CalloutKind.warning || CalloutKind.caution => BistreUiIcon.shield,
+    CalloutKind.note || CalloutKind.important => BistreUiIcon.info,
+    CalloutKind.unknown || null => null,
   };
   final railColor = isCallout
       ? accent

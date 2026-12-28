@@ -1,3 +1,4 @@
+import 'package:bistre_app/bridge/display_frame.dart' show DiffLineKind;
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
@@ -325,11 +326,11 @@ void main() {
             );
           }
         }
-        for (final kind in const <String>[
-          'added',
-          'removed',
-          'hunk',
-          'context',
+        for (final kind in const <DiffLineKind>[
+          DiffLineKind.added,
+          DiffLineKind.removed,
+          DiffLineKind.hunk,
+          DiffLineKind.context,
         ]) {
           final diffPal = resolveDiffLinePalette(theme, kind);
           final effectiveBg = diffPal.bg.a < 1.0
