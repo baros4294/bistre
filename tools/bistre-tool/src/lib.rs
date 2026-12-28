@@ -9,6 +9,7 @@ pub mod asset_checks;
 mod async_blocking;
 mod attr_checks;
 mod checks;
+pub mod color_checks;
 pub mod doc_checks;
 pub mod elf;
 mod fs_read_checks;
@@ -146,6 +147,8 @@ pub fn run_check(repo_root: &Path, staged: bool, with_fmt: bool) -> Result<Vec<F
         doc_checks::check_doc_refs(repo_root, &mut findings);
         doc_checks::check_doc_mandate_parity(repo_root, &mut findings);
         workflow_checks::check_workflow_doc_sync(repo_root, &mut findings);
+        workflow_checks::check_showcase_asset_freshness(repo_root, &mut findings);
+        color_checks::check_bistre_palette_colors(repo_root, &mut findings);
         asset_checks::check_flutter_assets(repo_root, &mut findings);
         check_flutter_test_shards(repo_root, &mut findings);
         orphan_checks::check_orphaned_rust_files(repo_root, &mut findings);
