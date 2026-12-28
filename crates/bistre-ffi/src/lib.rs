@@ -249,4 +249,75 @@ mod build_linker_tests {
             Some("/usr/bin/mold"),
         ));
     }
+
+    #[test]
+    fn selects_safe_discard_script_for_modern_lld_android_and_skips_legacy_lld10() {
+        assert_eq!(
+            build_linker::parse_lld_major_version("LLD 10.0.0 (compatible with GNU linkers)"),
+            Some(10),
+        );
+        assert_eq!(
+            build_linker::parse_lld_major_version(
+                "Ubuntu LLD 18.1.3 (compatible with GNU linkers)"
+            ),
+            Some(18),
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind_with_probe(
+                Some("--remap-path-prefix=/work=/bistre\x1f-C\x1flink-arg=-fuse-ld=lld"),
+                None,
+                Some("clang"),
+                false,
+                |_| Some(10),
+            ),
+            build_linker::LinkerKind::LldLegacy,
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind_with_probe(
+                Some("--remap-path-prefix=/work=/bistre\x1f-C\x1flink-arg=-fuse-ld=lld"),
+                None,
+                Some("clang"),
+                false,
+                |_| Some(18),
+            ),
+            build_linker::LinkerKind::Lld,
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind(
+                None,
+                Some("-C link-arg=-fuse-ld=lld-10"),
+                None,
+                false,
+            ),
+            build_linker::LinkerKind::LldLegacy,
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind(None, None, Some("/usr/bin/ld.lld-18"), false,),
+            build_linker::LinkerKind::Lld,
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind(None, None, None, true),
+            build_linker::LinkerKind::Lld,
+        );
+        assert_eq!(
+            build_linker::detect_linker_kind(None, None, Some("clang"), false),
+            build_linker::LinkerKind::Other,
+        );
+
+        let lld_script = build_linker::discard_eh_frame_script(build_linker::LinkerKind::Lld);
+        assert!(lld_script.is_some_and(|s| s.contains("/DISCARD/") && s.contains("*(.eh_frame)")));
+        assert!(lld_script.is_some_and(|s| s.contains("INSERT AFTER .text;")));
+
+        let gnu_script = build_linker::discard_eh_frame_script(build_linker::LinkerKind::Other);
+        assert!(gnu_script.is_some_and(|s| s.contains("INSERT AFTER .text;")));
+
+        assert_eq!(
+            build_linker::discard_eh_frame_script(build_linker::LinkerKind::LldLegacy),
+            None,
+        );
+        assert_eq!(
+            build_linker::discard_eh_frame_script(build_linker::LinkerKind::Mold),
+            None,
+        );
+    }
 }

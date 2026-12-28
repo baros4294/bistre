@@ -207,6 +207,10 @@ WORKFLOW_SECURITY_TRIGGER_FILES: Set[str] = {
     "apps/bistre_app/windows/CMakeLists.txt",
     "apps/bistre_app/windows/runner/CMakeLists.txt",
     "apps/bistre_app/linux/CMakeLists.txt",
+    "apps/bistre_app/linux/runner/my_application.cc",
+    "crates/bistre-daemon/build.rs",
+    "crates/bistre-ffi/build.rs",
+    "crates/bistre-ffi/build_linker.rs",
     ".config/nextest.toml",
     "crates/bistre-core/Cargo.toml",
 }
