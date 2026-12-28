@@ -85,9 +85,9 @@ void main() {
     expect((await gateway.listAssistants()).length, 1);
 
     final presets = gateway.providerPresets();
-    expect(presets.length, 12);
+    expect(presets.length, 5);
     expect(
-      presets.firstWhere((p) => p.name == 'Ollama'),
+      presets.firstWhere((p) => p.name == 'Custom'),
       isA<EngineProviderPreset>()
           .having((p) => p.defaultBaseUrl, 'url', 'http://127.0.0.1:11434/v1')
           .having((p) => p.requiresApiKey, 'requiresApiKey', isFalse),

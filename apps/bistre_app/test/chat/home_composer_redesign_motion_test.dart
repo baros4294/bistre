@@ -150,18 +150,15 @@ void main() {
         await t.pumpAndSettle();
 
         final intro = find.text(s.t(L10nKey.chatEmptyIntro));
-        final starter = find.text(s.t(L10nKey.chatEmptyStarterExplainTitle));
         final feed = find.byType(FolioMessageFeed);
         final composer = find.byType(FolioComposer);
         expect(intro, findsOneWidget);
-        expect(starter, findsOneWidget);
 
         final introRect = t.getRect(intro);
         final feedRect = t.getRect(feed);
         final composerRect = t.getRect(composer);
         expect(feedRect.bottom, lessThanOrEqualTo(composerRect.top + 0.5));
         expect(introRect.bottom, lessThanOrEqualTo(composerRect.top));
-        expect(t.getRect(starter).top, greaterThanOrEqualTo(introRect.bottom));
 
         t.view.physicalSize = const Size(320, 640);
         await t.pumpAndSettle();

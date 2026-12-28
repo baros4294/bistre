@@ -377,41 +377,33 @@ void main() {
       });
       await ctrl.lifecycleController.bootstrap('/tmp/bistre_test');
 
-      final ollama = await ctrl.providerCatalogController.createProvider(
-        name: 'Ollama',
+      final localServer = await ctrl.providerCatalogController.createProvider(
+        name: 'Local Server',
         dialect: 'custom_openai',
         baseUrl: 'http://127.0.0.1:11434/v1',
         defaultModel: '',
-        iconSlug: 'ollama',
+        iconSlug: 'server',
       );
       final imported = await ctrl.providerCatalogController
           .importProviderShareCode('bistre1:local');
-      final deepseek = await ctrl.providerCatalogController.createProvider(
-        name: 'DeepSeek',
-        dialect: 'custom_openai',
-        baseUrl: 'https://api.deepseek.com/v1',
-        defaultModel: '',
-        iconSlug: 'deepseek',
-      );
-      final groq = await ctrl.providerCatalogController.createProvider(
-        name: 'Groq',
-        dialect: 'custom_openai',
-        baseUrl: 'https://api.groq.com/openai/v1',
-        defaultModel: '',
-        iconSlug: 'groq',
-      );
+      final openRouterMirror = await ctrl.providerCatalogController
+          .createProvider(
+            name: 'OpenRouter Mirror',
+            dialect: 'custom_openai',
+            baseUrl: 'https://openrouter.ai/api/v1',
+            defaultModel: '',
+            iconSlug: 'openrouter',
+          );
       await t.pump();
 
-      expect(ctrl.modelsForProvider(ollama!.id).map((m) => m.id), [
+      expect(ctrl.modelsForProvider(localServer!.id).map((m) => m.id), [
         kTestLocalModel,
       ]);
       expect(ctrl.modelsForProvider(imported!.id).map((m) => m.id), [
         kTestLocalModel,
       ]);
-      expect(deepseek!.requiresApiKey, isTrue);
-      expect(deepseek.isReady, isFalse);
-      expect(groq!.requiresApiKey, isTrue);
-      expect(groq.isReady, isFalse);
+      expect(openRouterMirror!.requiresApiKey, isTrue);
+      expect(openRouterMirror.isReady, isFalse);
       expect(gw.callsTo('fetchProviderModels'), hasLength(2));
 
       final l = await pumpFresh(
@@ -420,7 +412,7 @@ void main() {
         size: const Size(1280, 960),
         settle: true,
       );
-      await tapVisible(t, find.text('DeepSeek').first);
+      await tapVisible(t, find.text('OpenRouter Mirror').first);
       final testBtn = t.widget<EngravedButton>(
         find.widgetWithText(
           EngravedButton,
@@ -429,10 +421,10 @@ void main() {
       );
       expect(testBtn.onPressed, isNull);
 
-      await ctrl.saveProviderApiKey(deepseek.id, 'sk-deepseek-test-1234');
+      await ctrl.saveProviderApiKey(openRouterMirror.id, 'sk-or-v1-test-1234');
       await t.pumpAndSettle();
       expect(
-        ctrl.providers.firstWhere((p) => p.id == deepseek.id).isReady,
+        ctrl.providers.firstWhere((p) => p.id == openRouterMirror.id).isReady,
         isTrue,
       );
       expect(gw.callsTo('fetchProviderModels'), hasLength(3));

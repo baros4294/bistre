@@ -134,7 +134,7 @@ class _OnboardingProviderRosterState extends State<OnboardingProviderRoster> {
       (
         id: widget.customId,
         label: l10n.t(L10nKey.providerSetupLocalOption),
-        dialect: 'local custom server ollama',
+        dialect: 'local custom server',
         icon: BistreUiIcon.server.glyph(15, theme.inkSecondary),
       ),
     ];

@@ -73,7 +73,7 @@ fn provider_presets_bin_and_provider_projection_expose_curated_policy()
     let raw = provider_presets_bin();
     let mut r = bistre_protocol::binary_ipc::BinReader::new(&raw);
     let count = r.read_usize_u32()?;
-    assert_eq!(count, 12);
+    assert_eq!(count, 5);
     let mut list = Vec::with_capacity(count);
     for _ in 0..count {
         list.push((
@@ -85,31 +85,32 @@ fn provider_presets_bin_and_provider_projection_expose_curated_policy()
         ));
     }
     r.finish()?;
-    let ollama = list
+    let openrouter = list
         .iter()
-        .find(|p| p.0 == "Ollama")
-        .ok_or("missing Ollama preset")?;
-    assert_eq!(ollama.2, "http://127.0.0.1:11434/v1");
-    assert!(!ollama.3);
-    let lm_studio = list
+        .find(|p| p.0 == "OpenRouter")
+        .ok_or("missing OpenRouter preset")?;
+    assert_eq!(openrouter.2, "https://openrouter.ai/api/v1");
+    assert!(openrouter.3);
+    let custom = list
         .iter()
-        .find(|p| p.0 == "LM Studio")
-        .ok_or("missing LM Studio preset")?;
-    assert_eq!(lm_studio.2, "http://127.0.0.1:1234/v1");
+        .find(|p| p.0 == "Custom")
+        .ok_or("missing Custom preset")?;
+    assert_eq!(custom.2, "http://127.0.0.1:11434/v1");
+    assert!(!custom.3);
 
     let providers = vec![
         sample_provider(
-            "ds",
+            "or",
             ProviderDialect::CustomOpenAi,
-            "https://api.deepseek.com/v1",
+            "https://openrouter.ai/api/v1",
         ),
         sample_provider(
-            "gq",
+            "unk",
             ProviderDialect::Unknown,
-            "https://api.groq.com/openai/v1",
+            "https://api.example.com/v1",
         ),
         sample_provider(
-            "ol",
+            "local",
             ProviderDialect::CustomOpenAi,
             "http://127.0.0.1:11434/v1",
         ),
@@ -123,7 +124,7 @@ fn provider_presets_bin_and_provider_projection_expose_curated_policy()
     );
     assert_eq!(
         projected.get(1).map(|p| (p.dialect, p.requires_api_key)),
-        Some((ProviderDialect::CustomOpenAi, true))
+        Some((ProviderDialect::CustomOpenAi, false))
     );
     assert_eq!(
         projected.get(2).map(|p| (p.is_local, p.requires_api_key)),

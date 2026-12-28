@@ -362,22 +362,13 @@ class LabIconEntry {
   String get assetPath => 'assets/icons/labs/$slug.vec';
 }
 
-/// Pure offline registry of 42 pre-compiled `.vec` AI lab icons (zero external references).
+/// Pure offline registry of 6 pre-compiled `.vec` AI lab icons for the built-in providers.
 class LabIconCatalog {
   const LabIconCatalog._();
 
   static final List<LabIconEntry> all = List<LabIconEntry>.unmodifiable(
     '*openai:OpenAI,gemini:Gemini,google:Google,claude:Claude,'
-            '*anthropic:Anthropic,deepseek:DeepSeek,qwen:Qwen,mistral:Mistral,'
-            'meta:Meta,*ollama:Ollama,openrouter:OpenRouter,*xai:xAI,*grok:Grok,'
-            '*groq:Groq,cohere:Cohere,perplexity:Perplexity,together:Together,'
-            'fireworks:Fireworks,huggingface:Hugging Face,azureai:Azure AI,'
-            'azure:Azure,bedrock:Bedrock,vertexai:Vertex AI,kimi:Kimi,'
-            '*moonshot:Moonshot,zhipu:Zhipu,nvidia:NVIDIA,cloudflare:Cloudflare,'
-            '*github:GitHub,*lmstudio:LM Studio,vllm:vLLM,sambanova:SambaNova,'
-            'cerebras:Cerebras,*reka:Reka,yi:Yi,minimax:MiniMax,'
-            'siliconcloud:SiliconCloud,*vercel:Vercel,deepinfra:DeepInfra,'
-            'novita:Novita,*replicate:Replicate,hyperbolic:Hyperbolic'
+            '*anthropic:Anthropic,openrouter:OpenRouter'
         .split(',')
         .map((e) {
           final mono = e.startsWith('*');
@@ -405,7 +396,9 @@ class LabIconCatalog {
     final s = iconSlug?.trim().toLowerCase() ?? '';
     if (s.isNotEmpty && _bySlug.containsKey(s)) return _bySlug[s];
 
-    final probe = '${modelId ?? ''} ${providerName ?? ''} ${dialect ?? ''}'
+    final d = dialect?.trim().toLowerCase() ?? '';
+    final dialectProbe = d == 'custom_openai' ? '' : d;
+    final probe = '${modelId ?? ''} ${providerName ?? ''} $dialectProbe'
         .toLowerCase();
     for (final entry in _probeAliases) {
       if (probe.contains(entry.$1)) return _bySlug[entry.$2];
@@ -417,11 +410,7 @@ class LabIconCatalog {
   }
 
   static final List<(String, String)> _probeAliases =
-      'claude,anthropic:claude,gemini,google,deepseek,qwen,mistral,mixtral:mistral,'
-              'llama:meta,meta,ollama,openrouter,grok,xai,x.ai:xai,groq,cohere,'
-              'command-r:cohere,perplexity,sonar:perplexity,together,fireworks,'
-              'hugging:huggingface,kimi,moonshot,zhipu,glm:zhipu,nvidia,bedrock,'
-              'vertex:vertexai,azure:azureai,lmstudio,lm studio:lmstudio,vllm,openai'
+      'claude,anthropic:claude,gemini,google,openrouter,openai'
           .split(',')
           .map((e) {
             final p = e.split(':');

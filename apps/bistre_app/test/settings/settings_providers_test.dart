@@ -428,14 +428,33 @@ void main() {
         findsOneWidget,
       );
 
-      await t.enterText(search, 'Ollama');
+      await t.enterText(search, 'openrouter');
       await t.pumpAndSettle();
       await _tap(
         t,
         find.descendant(
           of: panel,
           matching: find.byWidgetPredicate(
-            (w) => w is Text && w.data == 'Ollama',
+            (w) => w is Text && w.data == 'OpenRouter',
+          ),
+        ),
+      );
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.text('https://openrouter.ai/api/v1'),
+        ),
+        findsOneWidget,
+      );
+
+      await t.enterText(search, 'Custom');
+      await t.pumpAndSettle();
+      await _tap(
+        t,
+        find.descendant(
+          of: panel,
+          matching: find.byWidgetPredicate(
+            (w) => w is Text && w.data == 'Custom',
           ),
         ),
       );
@@ -447,26 +466,12 @@ void main() {
         findsOneWidget,
       );
 
-      await t.enterText(search, 'lmstudio');
-      await t.pumpAndSettle();
-      await _tap(
-        t,
-        find.descendant(of: panel, matching: find.text('LM Studio')),
-      );
-      expect(
-        find.descendant(
-          of: panel,
-          matching: find.text('http://127.0.0.1:1234/v1'),
-        ),
-        findsOneWidget,
-      );
-
       final urlEditable = find.descendant(
         of: panel,
         matching: find.byWidgetPredicate(
           (w) =>
               w is EditableText &&
-              w.controller.text == 'http://127.0.0.1:1234/v1',
+              w.controller.text == 'http://127.0.0.1:11434/v1',
         ),
       );
       await t.enterText(urlEditable, 'http://127.0.0.1:4321/v1');

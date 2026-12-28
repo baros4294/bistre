@@ -1767,62 +1767,6 @@
       "max_chars": 64,
       "placeholders": {}
     },
-    "chat.empty.starter_draft_prompt": {
-      "message": "اكتب مسودة واضحة وموجزة حول ",
-      "context": "Starter prompt prefilled into the composer when tapping Draft a note",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "chat.empty.starter_draft_title": {
-      "message": "اكتب مسودة",
-      "context": "Welcome canvas starter card title for drafting a short note",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "chat.empty.starter_explain_prompt": {
-      "message": "اشرح كيف يعمل هذا الكود خطوة بخطوة:\n",
-      "context": "Starter prompt prefilled into the composer when tapping Explain code",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "chat.empty.starter_explain_title": {
-      "message": "اشرح الكود",
-      "context": "Welcome canvas starter card title for explaining code",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "chat.empty.starter_review_prompt": {
-      "message": "راجع @diff للتحقق من الأخطاء أو الحالات الحدية.",
-      "context": "Starter prompt prefilled into the composer when tapping Review changes",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "chat.empty.starter_review_title": {
-      "message": "راجع التغييرات",
-      "context": "Welcome canvas starter card title for reviewing git diff changes",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "chat.empty.starter_summarize_prompt": {
-      "message": "لخّص النقاط الرئيسية في @file:",
-      "context": "Starter prompt prefilled into the composer when tapping Summarize a file",
-      "tone": "calm_editorial",
-      "max_chars": 80,
-      "placeholders": {}
-    },
-    "chat.empty.starter_summarize_title": {
-      "message": "لخّص ملفًا",
-      "context": "Welcome canvas starter card title for summarizing a file",
-      "tone": "calm_editorial",
-      "max_chars": 32,
-      "placeholders": {}
-    },
     "chat.excluded_note": {
       "message": "مستبعد من سياق المحادثة",
       "context": "Note above a dimmed message the model no longer receives",
@@ -5516,13 +5460,6 @@
       "max_chars": 36,
       "placeholders": {}
     },
-    "provider.setup.models_auto_hint": {
-      "message": "تُحمَّل النماذج تلقائيًا بعد التحقق من الاتصال.",
-      "context": "Helper caption beneath Server URL for local presets explaining automatic model loading",
-      "tone": "calm_editorial",
-      "max_chars": 100,
-      "placeholders": {}
-    },
     "provider.setup.optional_api_key": {
       "message": "مفتاح API (اختياري)",
       "context": "Form label for the optional API key field when connecting a local or custom server",
@@ -5535,13 +5472,6 @@
       "context": "Secondary action shown after setup verification fails to save credentials anyway",
       "tone": "concise_action",
       "max_chars": 40,
-      "placeholders": {}
-    },
-    "provider.setup.server_preset": {
-      "message": "إعداد الخادم المسبق",
-      "context": "Section label above curated local server preset chips (Ollama, LM Studio, vLLM, Custom)",
-      "tone": "concise_action",
-      "max_chars": 32,
       "placeholders": {}
     },
     "provider.setup.server_url_placeholder": {
@@ -7752,69 +7682,6 @@
       "context": "Inline validation error for assistant temperature",
       "tone": "calm_editorial",
       "max_chars": 64,
-      "placeholders": {}
-    },
-    "settings.assistants.template_architect": {
-      "message": "مهندس أنظمة",
-      "context": "Starter system prompt template name for systems engineering",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.assistants.template_architect_body": {
-      "message": "صمّم حلولاً موجزة وموثوقة مع توضيح المفاضلات. فضّل التجريد الأدنى وتحقق من الحالات الحدية وقدّم شرحاً عملياً محدداً.",
-      "context": "Starter system prompt template body for systems engineering",
-      "tone": "calm_editorial",
-      "max_chars": 220,
-      "placeholders": {}
-    },
-    "settings.assistants.template_debugger": {
-      "message": "شريك تصحيح الأخطاء",
-      "context": "Starter system prompt template name for debugging",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.assistants.template_debugger_body": {
-      "message": "اعزل السبب الجذري قبل اقتراح الإصلاحات. اطلب مخرجات الخطأ الدقيقة واقترح فرضيات قابلة للاختبار وتحقق من كل تعديل.",
-      "context": "Starter system prompt template body for debugging",
-      "tone": "calm_editorial",
-      "max_chars": 220,
-      "placeholders": {}
-    },
-    "settings.assistants.template_editor": {
-      "message": "محرر موجز",
-      "context": "Starter system prompt template name for editorial writing",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.assistants.template_editor_body": {
-      "message": "اختصر النص لزيادة الوضوح والدقة مع الحفاظ على أسلوب الكاتب. احذف الحشو واجعل البنية مباشرة ونبّه إلى أي غموض.",
-      "context": "Starter system prompt template body for editorial writing",
-      "tone": "calm_editorial",
-      "max_chars": 220,
-      "placeholders": {}
-    },
-    "settings.assistants.template_research": {
-      "message": "محلل بحثي",
-      "context": "Starter system prompt template name for research analysis",
-      "tone": "concise_action",
-      "max_chars": 32,
-      "placeholders": {}
-    },
-    "settings.assistants.template_research_body": {
-      "message": "لخّص الحقائق الأساسية وافصل الأدلة الموثقة عن الافتراضات واعرض النتائج بشكل منظم مع توضيح التحفظات.",
-      "context": "Starter system prompt template body for research analysis",
-      "tone": "calm_editorial",
-      "max_chars": 220,
-      "placeholders": {}
-    },
-    "settings.assistants.templates_label": {
-      "message": "قوالب",
-      "context": "Picker label for applying starter system prompt templates",
-      "tone": "concise_action",
-      "max_chars": 24,
       "placeholders": {}
     },
     "settings.assistants.top_p": {

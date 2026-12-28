@@ -14,7 +14,7 @@ Bistre speaks directly to AI providers and local tools from `crates/bistre-core`
 `ProviderDialect` supports four native HTTP/SSE wire protocols over the OS-native HTTP/TLS transport stack in `crates/bistre-core/src/platform/http_clients/`:
 
 1. OpenAI Responses (`openai`): `/v1/responses` streaming SSE, reasoning summaries, server-side compaction, image/audio/video generation, and built-in web search.
-2. OpenAI Chat Completions (`openai_compatible`): `/v1/chat/completions` for OpenRouter, Ollama, LM Studio, vLLM, and custom compatible gateways, with streaming tool calls and reasoning delta extraction.
+2. OpenAI Chat Completions (`openai_compatible`): `/v1/chat/completions` for OpenRouter and custom compatible gateways, with streaming tool calls and reasoning delta extraction.
 3. Anthropic Messages (`anthropic`): `/v1/messages` with prompt caching breakpoints, extended thinking blocks, thinking signatures, and tool use/result pairing.
 4. Google Gemini (`gemini`): `streamGenerateContent` with thought parts, multimodal inline/file data, and function call/response turns.
 

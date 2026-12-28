@@ -12,9 +12,8 @@ pub struct ProviderPresetDescriptor {
     pub icon_slug: &'static str,
 }
 
-/// Canonical curated provider presets (Big 3, popular cloud OpenAI-compatible hosts, local servers,
-/// and Custom).
-pub const PROVIDER_PRESETS: [ProviderPresetDescriptor; 12] = [
+/// Canonical curated provider presets (`OpenAI`, Google Gemini, Anthropic, `OpenRouter`, and Custom).
+pub const PROVIDER_PRESETS: [ProviderPresetDescriptor; 5] = [
     ProviderPresetDescriptor {
         name: "OpenAI",
         dialect: ProviderDialect::OpenAi,
@@ -44,55 +43,6 @@ pub const PROVIDER_PRESETS: [ProviderPresetDescriptor; 12] = [
         icon_slug: "openrouter",
     },
     ProviderPresetDescriptor {
-        name: "Ollama",
-        dialect: ProviderDialect::CustomOpenAi,
-        default_base_url: "http://127.0.0.1:11434/v1",
-        requires_api_key: false,
-        icon_slug: "ollama",
-    },
-    ProviderPresetDescriptor {
-        name: "LM Studio",
-        dialect: ProviderDialect::CustomOpenAi,
-        default_base_url: "http://127.0.0.1:1234/v1",
-        requires_api_key: false,
-        icon_slug: "lmstudio",
-    },
-    ProviderPresetDescriptor {
-        name: "vLLM",
-        dialect: ProviderDialect::CustomOpenAi,
-        default_base_url: "http://127.0.0.1:8000/v1",
-        requires_api_key: false,
-        icon_slug: "vllm",
-    },
-    ProviderPresetDescriptor {
-        name: "DeepSeek",
-        dialect: ProviderDialect::CustomOpenAi,
-        default_base_url: "https://api.deepseek.com/v1",
-        requires_api_key: true,
-        icon_slug: "deepseek",
-    },
-    ProviderPresetDescriptor {
-        name: "Groq",
-        dialect: ProviderDialect::CustomOpenAi,
-        default_base_url: "https://api.groq.com/openai/v1",
-        requires_api_key: true,
-        icon_slug: "groq",
-    },
-    ProviderPresetDescriptor {
-        name: "xAI",
-        dialect: ProviderDialect::CustomOpenAi,
-        default_base_url: "https://api.x.ai/v1",
-        requires_api_key: true,
-        icon_slug: "xai",
-    },
-    ProviderPresetDescriptor {
-        name: "Mistral",
-        dialect: ProviderDialect::CustomOpenAi,
-        default_base_url: "https://api.mistral.ai/v1",
-        requires_api_key: true,
-        icon_slug: "mistral",
-    },
-    ProviderPresetDescriptor {
         name: "Custom",
         dialect: ProviderDialect::CustomOpenAi,
         default_base_url: ProviderDialect::CustomOpenAi.default_base_url(),
@@ -120,8 +70,8 @@ fn https_host(url: &str) -> Option<String> {
 /// Whether requests to `(dialect, base_url)` require an API key before sending.
 ///
 /// Always `true` for the Big 3 dialects, `OpenRouter` (including regional subdomains), and any
-/// curated cloud preset host in [`PROVIDER_PRESETS`]. Local loopback servers and generic custom
-/// endpoints remain keyless.
+/// keyed preset host in [`PROVIDER_PRESETS`]. Local loopback servers and generic custom endpoints
+/// remain keyless.
 #[must_use]
 pub fn requires_api_key_for_endpoint(dialect: ProviderDialect, base_url: &str) -> bool {
     if dialect.requires_api_key() || is_openrouter_base(base_url) {
@@ -142,7 +92,7 @@ mod tests {
     use crate::dialect::is_loopback_url;
 
     #[test]
-    fn curated_presets_cover_all_required_cloud_and_local_providers() {
+    fn curated_presets_cover_big_four_and_custom_only() {
         let names: Vec<&str> = PROVIDER_PRESETS.iter().map(|p| p.name).collect();
         assert_eq!(
             names,
@@ -151,14 +101,7 @@ mod tests {
                 "Google Gemini",
                 "Anthropic",
                 "OpenRouter",
-                "Ollama",
-                "LM Studio",
-                "vLLM",
-                "DeepSeek",
-                "Groq",
-                "xAI",
-                "Mistral",
-                "Custom",
+                "Custom"
             ]
         );
         for preset in PROVIDER_PRESETS {
@@ -173,14 +116,10 @@ mod tests {
     }
 
     #[test]
-    fn requires_api_key_for_endpoint_enforces_cloud_presets_and_allows_keyless_local() {
+    fn requires_api_key_for_endpoint_enforces_big_four_and_allows_keyless_custom() {
         for cloud_url in [
             "https://openrouter.ai/api/v1",
             "https://eu.openrouter.ai/api/v1",
-            "https://api.deepseek.com/v1",
-            "https://api.groq.com/openai/v1",
-            "https://api.x.ai/v1",
-            "https://api.mistral.ai/v1",
         ] {
             assert!(
                 requires_api_key_for_endpoint(ProviderDialect::CustomOpenAi, cloud_url),
@@ -189,10 +128,8 @@ mod tests {
         }
         for keyless_url in [
             "http://127.0.0.1:11434/v1",
-            "http://127.0.0.1:1234/v1",
-            "http://127.0.0.1:8000/v1",
             "http://localhost:8080/v1",
-            "https://api.deepseek.com.evil.example/v1",
+            "https://openrouter.ai.evil.example/v1",
             "https://my-private-gateway.internal/v1",
         ] {
             assert!(

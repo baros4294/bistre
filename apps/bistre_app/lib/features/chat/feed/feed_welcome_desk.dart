@@ -1,11 +1,8 @@
 import 'package:flutter/widgets.dart';
 
-import '../../../design/controls/bistre_interactive.dart';
-import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -47,7 +44,6 @@ class _FolioWelcomeDesk extends StatefulWidget {
 class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
   Widget? _cached;
   bool? _lastCompact;
-  bool? _lastShowStarters;
   double? _lastMinHeight;
 
   @override
@@ -73,15 +69,12 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
           double.infinity,
         );
         final compact = widget.isPhone || constraints.maxWidth < 520;
-        final showStarters = constraints.maxHeight >= 210;
         if (_cached != null &&
             _lastCompact == compact &&
-            _lastShowStarters == showStarters &&
             _lastMinHeight == minHeight) {
           return _cached!;
         }
         _lastCompact = compact;
-        _lastShowStarters = showStarters;
         _lastMinHeight = minHeight;
         final content = FolioSwitchTransition(
           transitionKey: widget.needsSetup ? 'onboarding' : 'welcome_canvas',
@@ -100,7 +93,6 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
                     child: _FolioWelcomeCanvas(
                       controller: widget.controller,
                       compact: compact,
-                      showStarters: showStarters,
                     ),
                   ),
                 ),
@@ -121,15 +113,10 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
 }
 
 class _FolioWelcomeCanvas extends StatelessWidget {
-  const _FolioWelcomeCanvas({
-    required this.controller,
-    required this.compact,
-    required this.showStarters,
-  });
+  const _FolioWelcomeCanvas({required this.controller, required this.compact});
 
   final FolioController controller;
   final bool compact;
-  final bool showStarters;
 
   String _workspaceLabel() {
     final root = controller.workspaceRootPath.trim();
@@ -147,31 +134,6 @@ class _FolioWelcomeCanvas extends StatelessWidget {
         ? controller.activeAssistant!.name.trim()
         : l10n.t(L10nKey.appTitle);
     final workspace = _workspaceLabel();
-    final starters = <(BistreUiIcon, L10nKey, L10nKey)>[
-      (
-        BistreUiIcon.code,
-        L10nKey.chatEmptyStarterExplainTitle,
-        L10nKey.chatEmptyStarterExplainPrompt,
-      ),
-      (
-        BistreUiIcon.branchTree,
-        L10nKey.chatEmptyStarterReviewTitle,
-        L10nKey.chatEmptyStarterReviewPrompt,
-      ),
-      (
-        BistreUiIcon.document,
-        L10nKey.chatEmptyStarterSummarizeTitle,
-        L10nKey.chatEmptyStarterSummarizePrompt,
-      ),
-      (
-        BistreUiIcon.edit,
-        L10nKey.chatEmptyStarterDraftTitle,
-        L10nKey.chatEmptyStarterDraftPrompt,
-      ),
-    ];
-
-    final showIndices =
-        !compact && MediaQuery.textScalerOf(context).scale(1.0) < 1.5;
     final reduce = BistreMotion.shouldReduceMotion(
       context,
       reduceMotionOverride: controller.reduceMotionOverride,
@@ -253,156 +215,7 @@ class _FolioWelcomeCanvas extends StatelessWidget {
               isHeader: true,
             ),
           ),
-          if (showStarters) ...[
-            const SizedBox(height: BistreSpacing.s24),
-            DecoratedBox(
-              key: const Key('welcome_starter_index'),
-              decoration: BoxDecoration(
-                border: theme.reducedEffects
-                    ? Border.all(color: theme.borderControl)
-                    : Border(
-                        top: BorderSide(color: theme.borderHairline),
-                        bottom: BorderSide(color: theme.borderHairline),
-                      ),
-              ),
-              child: bistreColumn([
-                for (var i = 0; i < starters.length; i++) ...[
-                  if (i > 0) const FolioDivider(),
-                  _WelcomeStarterRow(
-                    rowKey: ValueKey<String>('welcome_starter_$i'),
-                    indexLabel: '${i + 1}'.padLeft(2, '0'),
-                    showIndex: showIndices,
-                    icon: starters[i].$1,
-                    title: l10n.t(starters[i].$2),
-                    delayMs: 65 + i * 25,
-                    reduceMotionOverride: reduce,
-                    onTap: () =>
-                        controller.insertDraftText(l10n.t(starters[i].$3)),
-                  ),
-                ],
-              ]),
-            ).constrain(maxWidth: 560),
-          ],
         ],
-      ),
-    );
-  }
-}
-
-class _WelcomeStarterRow extends StatelessWidget {
-  const _WelcomeStarterRow({
-    required this.rowKey,
-    required this.indexLabel,
-    required this.showIndex,
-    required this.icon,
-    required this.title,
-    required this.delayMs,
-    required this.reduceMotionOverride,
-    required this.onTap,
-  });
-
-  final Key rowKey;
-  final String indexLabel;
-  final bool showIndex;
-  final BistreUiIcon icon;
-  final String title;
-  final int delayMs;
-  final bool reduceMotionOverride;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    return FolioFadeSlide(
-      beginOffset: const Offset(0, 0.05),
-      fade: true,
-      duration: BistreMotion.arriving,
-      delay: Duration(milliseconds: delayMs),
-      reduceMotionOverride: reduceMotionOverride,
-      child: BistreInteractive(
-        key: rowKey,
-        onTap: onTap,
-        semanticsLabel: title,
-        focusBorderRadius: 0,
-        pressScale: 0.99,
-        builder: (_, hovered, focused) {
-          final active = hovered || focused;
-          final fill = active ? theme.hoverTint : const Color(0x00000000);
-          final surface = active
-              ? BistreHsv.blendOver(theme.hoverTint, theme.bgCanvas)
-              : theme.bgCanvas;
-          final minRatio = theme.reducedEffects ? 7.0 : 4.5;
-          final brassInk = BistreAccentOption.readableInk(
-            theme.accentBrass,
-            <Color>[surface],
-            theme.inkPrimary,
-            minRatio: minRatio,
-          );
-          final railColor = theme.reducedEffects
-              ? theme.borderControl
-              : brassInk;
-          return EaseDecoration(
-            decoration: BoxDecoration(color: fill),
-            child: Stack(
-              children: [
-                if (active)
-                  PositionedDirectional(
-                    start: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: 2,
-                    child: ColoredBox(color: railColor),
-                  ),
-                BistreSpacing.steb(16, 13, 14, 13).pad(
-                  bistreRow(
-                    [
-                      if (showIndex)
-                        Directionality(
-                          textDirection: TextDirection.ltr,
-                          child: InkText(
-                            indexLabel,
-                            role: InkTextRole.sectionEyebrow,
-                            color: active ? brassInk : theme.inkMuted,
-                            tabularFigures: true,
-                            singleLine: true,
-                          ),
-                        ),
-                      SizedBox.square(
-                        dimension: 18.0 * iconScaleOf(context),
-                        child: Center(
-                          child: icon.glyph(
-                            15,
-                            active
-                                ? BistreAccentOption.readableInk(
-                                    theme.accentWax,
-                                    <Color>[surface],
-                                    theme.inkPrimary,
-                                    minRatio: minRatio,
-                                  )
-                                : brassInk,
-                          ),
-                        ),
-                      ),
-                      InkText.compact(
-                        title,
-                        color: theme.inkPrimary,
-                        fontWeight: FontWeight.w500,
-                      ).exp,
-                      BistreUiIcon.chevronEnd.glyph(
-                        12,
-                        active ? brassInk : theme.inkMuted,
-                      ),
-                    ],
-                    spacing: 12,
-                    max: true,
-                  ),
-                ),
-              ],
-            ),
-          ).constrain(
-            minHeight: isTouchPlatform || isPhoneWidth(context) ? 48 : 46,
-          );
-        },
       ),
     );
   }

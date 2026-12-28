@@ -52,54 +52,11 @@ Widget buildQuickSetupProviderSelector(
         value: customId,
         label: l10n.t(L10nKey.providerSetupLocalOption),
         leading: BistreUiIcon.server.glyph(14, theme.inkSecondary),
-        searchTerms: const <String>['local', 'custom', 'server', 'ollama'],
+        searchTerms: const <String>['local', 'custom', 'server'],
       ),
     ],
   ),
 ], spacing: BistreSpacing.s8);
-
-/// Searchable vertical local-server preset dropdown (`Ollama`, `LM Studio`, `vLLM`, `Custom`).
-Widget buildQuickSetupPresetSelector(
-  BistreThemeData theme,
-  BistreLocalizationController l10n, {
-  required List<EngineProviderPreset> presets,
-  required String? activeSlug,
-  required ValueChanged<EngineProviderPreset> onSelected,
-  bool reduceMotionOverride = false,
-}) {
-  final bySlug = {for (final p in presets) p.iconSlug: p};
-  final selectedSlug = activeSlug != null && bySlug.containsKey(activeSlug)
-      ? activeSlug
-      : presets.first.iconSlug;
-  return bistreColumn([
-    InkText.label(
-      l10n.t(L10nKey.providerSetupServerPreset),
-      color: theme.inkPrimary,
-    ),
-    BistreDropdown<String>(
-      key: const ValueKey('quick_setup_preset_dropdown'),
-      semanticsLabel: l10n.t(L10nKey.providerSetupServerPreset),
-      selected: selectedSlug,
-      expand: true,
-      alignStart: true,
-      formField: true,
-      searchable: true,
-      reduceMotionOverride: reduceMotionOverride,
-      onSelected: (slug) {
-        final preset = bySlug[slug];
-        if (preset != null) onSelected(preset);
-      },
-      options: [
-        for (final preset in presets)
-          BistreDropdownOption<String>(
-            value: preset.iconSlug,
-            label: preset.name,
-            searchTerms: <String>[preset.iconSlug, preset.defaultBaseUrl],
-          ),
-      ],
-    ),
-  ], spacing: BistreSpacing.s8);
-}
 
 /// Spatially stable inline error slot for [ProviderQuickSetupCard] with
 /// directional `2 px` semantic start rail and crisp `1 px` hairline frame.

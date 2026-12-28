@@ -44,7 +44,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
   final _ctrls = List.generate(4, (_) => TextEditingController());
   final _focus = List.generate(4, (_) => FocusNode());
   late String _selectedId;
-  String _selectedPresetSlug = '';
   bool _showKey = false, _showCustomKey = false;
   bool _saving = false, _verificationFailed = false;
   (int, String)? _fieldError;
@@ -55,7 +54,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     super.initState();
     final starters = _starterProviders();
     _selectedId = starters.isNotEmpty ? starters.first.id : _kCustomId;
-    if (_selectedId == _kCustomId) _applyInitialLocalPreset();
   }
 
   @override
@@ -79,24 +77,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       if (p.requiresApiKey && seen.add(p.id)) ordered.add(p);
     }
     return ordered;
-  }
-
-  List<EngineProviderPreset> _localPresets() => [
-    for (final p in widget.controller.gateway.providerPresets())
-      if (!p.requiresApiKey) p,
-  ];
-
-  EngineProviderPreset? _resolveLocalPreset(List<EngineProviderPreset> list) =>
-      list.where((p) => p.iconSlug == _selectedPresetSlug).firstOrNull ??
-      list.firstOrNull;
-
-  void _applyInitialLocalPreset() {
-    final preset = _resolveLocalPreset(_localPresets());
-    if (preset == null) return;
-    _selectedPresetSlug = preset.iconSlug;
-    if (_ctrls[1].text.trim().isEmpty && preset.iconSlug != 'server') {
-      _ctrls[1].text = preset.defaultBaseUrl;
-    }
   }
 
   EngineProvider? _resolveSelected(List<EngineProvider> starters) =>
@@ -127,16 +107,6 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     setState(() {
       _selectedId = id;
       _resetError();
-      if (id == _kCustomId) _applyInitialLocalPreset();
-    });
-  }
-
-  void _selectPreset(EngineProviderPreset preset) {
-    if (_selectedPresetSlug == preset.iconSlug) return;
-    setState(() {
-      _selectedPresetSlug = preset.iconSlug;
-      _resetError();
-      _ctrls[1].text = preset.iconSlug == 'server' ? '' : preset.defaultBaseUrl;
     });
   }
 
@@ -186,16 +156,13 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       _failField(msg, idx);
       return;
     }
-    final preset = _resolveLocalPreset(_localPresets());
-    final isCustom = preset == null || preset.iconSlug == 'server';
     final host = Uri.tryParse(url)?.host.trim() ?? '';
-    final name = !isCustom
-        ? preset.name
-        : (host.isNotEmpty ? host : l10n.t(L10nKey.providerSetupLocalOption));
+    final name = host.isNotEmpty
+        ? host
+        : l10n.t(L10nKey.providerSetupLocalOption);
     await _runSave(
       l10n,
       verify: verify,
-      localName: isCustom ? null : preset.name,
       localHost: displayServerHost(url),
       action: () async {
         final create = verify
@@ -207,10 +174,10 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         return (await create(
               name: name,
               baseUrl: url,
-              defaultModel: isCustom ? _ctrls[2].text.trim() : '',
-              dialect: preset?.dialect ?? 'custom_openai',
-              iconSlug: preset?.iconSlug ?? 'server',
-              apiKey: isCustom ? _ctrls[3].text.trim() : null,
+              defaultModel: _ctrls[2].text.trim(),
+              dialect: 'custom_openai',
+              iconSlug: 'server',
+              apiKey: _ctrls[3].text.trim(),
             )) !=
             null;
       },
@@ -308,47 +275,28 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         ),
       ];
     }
-    final presets = _localPresets();
-    final active = _resolveLocalPreset(presets);
-    final isCustom = active == null || active.iconSlug == 'server';
     return [
-      if (presets.isNotEmpty)
-        buildQuickSetupPresetSelector(
-          theme,
-          l10n,
-          presets: presets,
-          activeSlug: active?.iconSlug,
-          reduceMotionOverride: widget.controller.reduceMotionOverride,
-          onSelected: _selectPreset,
-        ),
       _field(
         1,
         'quick_setup_server_url_input',
         L10nKey.providerFieldBaseUrl,
         tr(L10nKey.providerSetupServerUrlPlaceholder),
       ),
-      if (!isCustom)
-        InkText.caption(
-          tr(L10nKey.providerSetupModelsAutoHint),
-          color: theme.inkMuted,
-        )
-      else ...[
-        _field(
-          2,
-          'quick_setup_model_input',
-          L10nKey.providerFieldModel,
-          tr(L10nKey.providerFieldModelPlaceholder),
-        ),
-        _field(
-          3,
-          'quick_setup_custom_api_key_input',
-          L10nKey.providerSetupOptionalApiKey,
-          tr(L10nKey.providerFieldApiKeyPlaceholder),
-          revealed: _showCustomKey,
-          toggleKey: 'quick_setup_toggle_custom_key',
-          onToggle: () => setState(() => _showCustomKey = !_showCustomKey),
-        ),
-      ],
+      _field(
+        2,
+        'quick_setup_model_input',
+        L10nKey.providerFieldModel,
+        tr(L10nKey.providerFieldModelPlaceholder),
+      ),
+      _field(
+        3,
+        'quick_setup_custom_api_key_input',
+        L10nKey.providerSetupOptionalApiKey,
+        tr(L10nKey.providerFieldApiKeyPlaceholder),
+        revealed: _showCustomKey,
+        toggleKey: 'quick_setup_toggle_custom_key',
+        onToggle: () => setState(() => _showCustomKey = !_showCustomKey),
+      ),
     ];
   }
 
@@ -462,7 +410,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       const SizedBox(height: 16),
       RepaintBoundary(
         child: FolioSwitchTransition(
-          transitionKey: selected?.id ?? '$_kCustomId:$_selectedPresetSlug',
+          transitionKey: selected?.id ?? _kCustomId,
           beginOffset: const Offset(0, 0.02),
           beginOpacity: 0.15,
           duration: BistreMotion.arriving,
