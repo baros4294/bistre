@@ -133,6 +133,7 @@ class BistreTypography {
     bool mono = false,
     double? letterSpacing,
     bool tabularFigures = false,
+    bool isRtl = false,
   }) {
     final configured = (mono ? c.monoFontFamily : c.proseFontFamily).trim();
     final requested = configured.isEmpty
@@ -141,6 +142,7 @@ class BistreTypography {
     final family = mono && requested == fontMono && !LazyFontGate.mono.isLoaded
         ? null
         : requested;
+    final effectiveTracking = isRtl && !mono ? 0.0 : letterSpacing;
     return TextStyle(
       fontFamily: family,
       fontFamilyFallback: _resolveFallback(mono: mono),
@@ -149,7 +151,7 @@ class BistreTypography {
       leadingDistribution: TextLeadingDistribution.even,
       fontWeight: weight,
       color: color,
-      letterSpacing: letterSpacing,
+      letterSpacing: effectiveTracking,
       fontFeatures: tabularFigures ? _tabular : null,
     );
   }
@@ -160,6 +162,7 @@ class BistreTypography {
     Color color, {
     BistreTypographyConfig config = _d,
     bool tabularFigures = false,
+    bool isRtl = false,
   }) => _style(
     color,
     config,
@@ -168,12 +171,14 @@ class BistreTypography {
     weight: FontWeight.w700,
     letterSpacing: -0.45,
     tabularFigures: tabularFigures,
+    isRtl: isRtl,
   );
 
   static TextStyle titleMedium(
     Color color, {
     BistreTypographyConfig config = _d,
     bool tabularFigures = false,
+    bool isRtl = false,
   }) => _style(
     color,
     config,
@@ -182,12 +187,14 @@ class BistreTypography {
     weight: FontWeight.w600,
     letterSpacing: -0.22,
     tabularFigures: tabularFigures,
+    isRtl: isRtl,
   );
 
   static TextStyle bodyProse(
     Color color, {
     BistreTypographyConfig config = _d,
     bool tabularFigures = false,
+    bool isRtl = false,
   }) => _style(
     color,
     config,
@@ -195,24 +202,28 @@ class BistreTypography {
     config.lineHeightFactor,
     letterSpacing: -0.02,
     tabularFigures: tabularFigures,
+    isRtl: isRtl,
   );
 
   static TextStyle bodyCompact(
     Color color, {
     BistreTypographyConfig config = _d,
     bool tabularFigures = false,
+    bool isRtl = false,
   }) => _style(
     color,
     config,
     (config.baseFontSizePx - 1.0).clamp(12.0, 24.0),
     1.46,
     tabularFigures: tabularFigures,
+    isRtl: isRtl,
   );
 
   static TextStyle labelStrong(
     Color color, {
     BistreTypographyConfig config = _d,
     bool tabularFigures = false,
+    bool isRtl = false,
   }) => _style(
     color,
     config,
@@ -221,12 +232,14 @@ class BistreTypography {
     weight: FontWeight.w600,
     letterSpacing: -0.06,
     tabularFigures: tabularFigures,
+    isRtl: isRtl,
   );
 
   static TextStyle captionMeta(
     Color color, {
     BistreTypographyConfig config = _d,
     bool tabularFigures = false,
+    bool isRtl = false,
   }) => _style(
     color,
     config,
@@ -235,6 +248,7 @@ class BistreTypography {
     weight: FontWeight.w500,
     letterSpacing: 0.05,
     tabularFigures: tabularFigures,
+    isRtl: isRtl,
   );
 
   static TextStyle codeBlock(

@@ -203,6 +203,7 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
       theme.inkPrimary,
       config: theme.typography,
       tabularFigures: true,
+      isRtl: isRtl,
     ).copyWith(fontFeatures: const <FontFeature>[FontFeature.tabularFigures()]);
     final textScale = MediaQuery.textScalerOf(context)
         .scale(1.0)

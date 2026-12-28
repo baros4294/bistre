@@ -407,6 +407,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
     final style = BistreTypography.captionMeta(
       theme.inkPrimary,
       config: theme.typography,
+      isRtl: dir == TextDirection.rtl,
     ).copyWith(fontWeight: FontWeight.w600);
     final contentW = <double>[
       for (final opt in widget.options)

@@ -297,6 +297,7 @@ class _BranchDiffLineRow extends StatelessWidget {
     final proseStyle = BistreTypography.bodyProse(
       textInk,
       config: theme.typography,
+      isRtl: contentDirection(row.text) == TextDirection.rtl,
     );
     return OwnDirection(
       text: row.text,

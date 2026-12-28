@@ -46,7 +46,7 @@ String formatFolioTimestamp(
 class FolioErrorFallback extends StatelessWidget {
   const FolioErrorFallback({
     super.key,
-    required this.title,
+    this.title,
     this.detail,
     this.diagnosticText,
     this.occurredAt,
@@ -75,7 +75,6 @@ class FolioErrorFallback extends StatelessWidget {
     );
     return FolioErrorFallback(
       key: key,
-      title: 'View could not be rendered',
       detail: redactedSummary,
       diagnosticText: report,
       occurredAt: DateTime.now(),
@@ -83,18 +82,18 @@ class FolioErrorFallback extends StatelessWidget {
     );
   }
 
-  final String title;
+  final String? title;
   final String? detail;
   final String? diagnosticText;
   final DateTime? occurredAt;
   final VoidCallback? onRetry;
   final String? retryLabel;
 
-  Future<void> _copyDiagnostics() async {
+  Future<void> _copyDiagnostics(String effectiveTitle) async {
     final raw =
         diagnosticText ??
         <String>[
-          title,
+          effectiveTitle,
           if (detail != null && detail!.trim().isNotEmpty) detail!.trim(),
         ].join('\n');
     await Clipboard.setData(
@@ -106,6 +105,10 @@ class FolioErrorFallback extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = BistreTheme.maybeOf(context) ?? BistreThemeData.warmSepia;
     final l10n = BistreLocalizations.maybeOf(context);
+    final effectiveTitle =
+        title ??
+        l10n?.t(L10nKey.appErrorViewRenderFailed) ??
+        'View could not be rendered';
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
@@ -156,7 +159,10 @@ class FolioErrorFallback extends StatelessWidget {
                       scaleMinLabelWidth: false,
                       label: Semantics(
                         liveRegion: true,
-                        child: InkText.label(title, color: theme.inkPrimary),
+                        child: InkText.label(
+                          effectiveTitle,
+                          color: theme.inkPrimary,
+                        ),
                       ),
                       control: Directionality(
                         textDirection: TextDirection.ltr,
@@ -174,7 +180,7 @@ class FolioErrorFallback extends StatelessWidget {
                       semanticsLabel: copyLabel,
                       copiedSemanticsLabel: copiedLabel,
                       color: theme.inkSecondary,
-                      onCopy: () => unawaited(_copyDiagnostics()),
+                      onCopy: () => unawaited(_copyDiagnostics(effectiveTitle)),
                     ),
                   ],
                   spacing: BistreSpacing.s8,

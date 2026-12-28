@@ -8,6 +8,7 @@ enum L10nKey {
   agentNotifReadyBackground,
   appCompactMillions,
   appCompactThousands,
+  appErrorViewRenderFailed,
   appMetaSeparator,
   appSizeBytes,
   appSizeKb,
