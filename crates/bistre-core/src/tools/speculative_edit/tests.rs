@@ -406,6 +406,16 @@ async fn confinement_blocks_traversal_secret_paths_and_secret_verify_commands() 
         .is_err()
     );
     assert!(std::fs::symlink_metadata(env.ws.join("src/ok.txt")).is_err());
+
+    let malformed_ops = json!({
+        "operations": "not-an-array",
+        "verify": [{ "command": "echo ok" }]
+    });
+    assert!(has_forbidden_speculative_args(&malformed_ops));
+    assert_eq!(
+        classify_tool_risk("speculative_edit", &malformed_ops),
+        ToolRiskTier::Tier3Blocked
+    );
     Ok(())
 }
 
