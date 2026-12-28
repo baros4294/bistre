@@ -121,7 +121,7 @@ fn forward_unknown_event_row_skipped_benignly() -> TestResult {
 
 fn seed_mem(
     storage: &StorageHandle,
-    scope: &str,
+    scope: MemoryScopeKind,
     scope_id: &str,
     key: &str,
     content: &str,
@@ -129,7 +129,7 @@ fn seed_mem(
 ) -> Result<MemoryEntryRecord, Box<dyn std::error::Error>> {
     Ok(storage.upsert_memory_entry(
         None,
-        scope.into(),
+        scope,
         scope_id.into(),
         key.into(),
         content.into(),
@@ -144,31 +144,52 @@ fn scoped_memory_list_search_isolate_scopes() -> TestResult {
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_scope.sqlite"))?;
     seed_mem(
         &storage,
-        "global",
+        MemoryScopeKind::Global,
         "default",
         "g_note",
         "CANARY_GLOBAL",
         false,
     )?;
-    seed_mem(&storage, "thread", "thread-a", "ta_note", "CANARY_TA", true)?;
     seed_mem(
         &storage,
-        "thread",
+        MemoryScopeKind::Thread,
+        "thread-a",
+        "ta_note",
+        "CANARY_TA",
+        true,
+    )?;
+    seed_mem(
+        &storage,
+        MemoryScopeKind::Thread,
         "thread-b",
         "tb_note",
         "CANARY_TB",
         false,
     )?;
-    seed_mem(&storage, "workspace", "ws-a", "wa_note", "CANARY_WA", true)?;
-    seed_mem(&storage, "workspace", "ws-b", "wb_note", "CANARY_WB", false)?;
     seed_mem(
         &storage,
-        "project",
+        MemoryScopeKind::Workspace,
+        "ws-a",
+        "wa_note",
+        "CANARY_WA",
+        true,
+    )?;
+    seed_mem(
+        &storage,
+        MemoryScopeKind::Workspace,
         "ws-b",
-        "legacy_proj",
-        "CANARY_PROJ",
+        "wb_note",
+        "CANARY_WB",
         false,
     )?;
+    storage.write(|conn| {
+        conn.execute(
+            "INSERT INTO memory_entries (id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms) VALUES (?1, 'project', 'ws-b', 'legacy_proj', 'CANARY_PROJ', NULL, 0, 1)",
+            ["legacy-proj-id"],
+        )
+        .map_err(crate::map_sqlite_err)?;
+        Ok(())
+    })?;
 
     let scope_b = crate::MemoryAccessScope::new("thread-b", Some("ws-b"));
     let all_b: Vec<String> = storage
@@ -181,7 +202,8 @@ fn scoped_memory_list_search_isolate_scopes() -> TestResult {
     assert!(all_b.contains(&"tb_note".to_owned()));
     assert!(all_b.contains(&"wb_note".to_owned()));
 
-    let thread_only_b = storage.list_memory_entries_scoped(Some("thread"), &scope_b)?;
+    let thread_only_b =
+        storage.list_memory_entries_scoped(Some(MemoryScopeKind::Thread), &scope_b)?;
     assert_eq!(thread_only_b.len(), 1);
     assert_eq!(
         thread_only_b.first().map(|m| m.key.as_str()),
@@ -196,7 +218,7 @@ fn scoped_memory_list_search_isolate_scopes() -> TestResult {
         Some("g_note")
     );
     assert_eq!(
-        storage.list_memory_entries_scoped(Some("workspace"), &unassigned)?,
+        storage.list_memory_entries_scoped(Some(MemoryScopeKind::Workspace), &unassigned)?,
         Vec::new()
     );
 
@@ -221,7 +243,12 @@ fn scoped_memory_list_search_isolate_scopes() -> TestResult {
     assert!(!scan_hits.contains(&"ta_note".to_owned()));
     assert!(!scan_hits.contains(&"wa_note".to_owned()));
     assert_eq!(
-        storage.search_memory_entries_scoped("CANARY", Some("workspace"), &unassigned, 12)?,
+        storage.search_memory_entries_scoped(
+            "CANARY",
+            Some(MemoryScopeKind::Workspace),
+            &unassigned,
+            12
+        )?,
         Vec::new()
     );
     Ok(())
@@ -229,7 +256,7 @@ fn scoped_memory_list_search_isolate_scopes() -> TestResult {
 
 fn mk_mem(
     id: &str,
-    scope: &str,
+    scope: MemoryScopeKind,
     scope_id: &str,
     key: &str,
     content: &str,
@@ -237,7 +264,7 @@ fn mk_mem(
 ) -> MemoryEntryRecord {
     MemoryEntryRecord {
         id: id.into(),
-        scope: scope.into(),
+        scope,
         scope_id: scope_id.into(),
         key: key.into(),
         content: content.into(),
@@ -253,7 +280,7 @@ fn scoped_memory_upsert_delete_block_cross() -> TestResult {
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_mut.sqlite"))?;
     let thread_entry = seed_mem(
         &storage,
-        "thread",
+        MemoryScopeKind::Thread,
         "thread-a",
         "secret_a",
         "ORIGINAL_THREAD_A",
@@ -261,7 +288,7 @@ fn scoped_memory_upsert_delete_block_cross() -> TestResult {
     )?;
     let workspace_entry = seed_mem(
         &storage,
-        "workspace",
+        MemoryScopeKind::Workspace,
         "ws-alpha",
         "secret_wa",
         "ORIGINAL_WORKSPACE_A",
@@ -275,7 +302,7 @@ fn scoped_memory_upsert_delete_block_cross() -> TestResult {
             &scope_b,
             mk_mem(
                 &thread_entry.id,
-                "global",
+                MemoryScopeKind::Global,
                 "default",
                 "hijack",
                 "OVERWRITTEN",
@@ -290,7 +317,14 @@ fn scoped_memory_upsert_delete_block_cross() -> TestResult {
     let err_ws = storage
         .upsert_memory_entry_scoped(
             &scope_b,
-            mk_mem("", "workspace", "ws-alpha", "inject", "POISON", false),
+            mk_mem(
+                "",
+                MemoryScopeKind::Workspace,
+                "ws-alpha",
+                "inject",
+                "POISON",
+                false,
+            ),
         )
         .err()
         .map(|e| e.key);
@@ -315,11 +349,25 @@ fn scoped_memory_upsert_delete_block_cross() -> TestResult {
     // Original rows remain intact; owned entries can still be created, updated, and deleted.
     let owned = storage.upsert_memory_entry_scoped(
         &scope_b,
-        mk_mem("", "thread", "thread-b", "own_note", "v1", false),
+        mk_mem(
+            "",
+            MemoryScopeKind::Thread,
+            "thread-b",
+            "own_note",
+            "v1",
+            false,
+        ),
     )?;
     let updated = storage.upsert_memory_entry_scoped(
         &scope_b,
-        mk_mem(&owned.id, "thread", "thread-b", "own_note", "v2", true),
+        mk_mem(
+            &owned.id,
+            MemoryScopeKind::Thread,
+            "thread-b",
+            "own_note",
+            "v2",
+            true,
+        ),
     )?;
     assert_eq!(updated.content, "v2");
     storage.delete_memory_entry_scoped(owned.id, &scope_b)?;
@@ -344,29 +392,41 @@ fn memory_access_scope_permits_global_workspace() -> TestResult {
     let scope_b = crate::MemoryAccessScope::new("thread-b", Some(" ws-beta "));
     let unassigned = crate::MemoryAccessScope::new("thread-c", Some("   "));
 
-    assert!(scope_b.allows("global", "default"));
-    assert!(scope_b.allows("thread", "thread-b"));
-    assert!(!scope_b.allows("thread", "thread-a"));
-    assert!(scope_b.allows("workspace", "ws-beta"));
-    assert!(!scope_b.allows("workspace", "ws-alpha"));
-    assert!(!scope_b.allows("project", "ws-beta"));
-    assert!(!scope_b.allows("unknown", "thread-b"));
-    assert!(unassigned.allows("global", "default"));
-    assert!(!unassigned.allows("workspace", "ws-beta"));
-    assert!(!unassigned.allows("workspace", ""));
+    assert!(scope_b.allows(MemoryScopeKind::Global, "default"));
+    assert!(scope_b.allows(MemoryScopeKind::Thread, "thread-b"));
+    assert!(!scope_b.allows(MemoryScopeKind::Thread, "thread-a"));
+    assert!(scope_b.allows(MemoryScopeKind::Workspace, "ws-beta"));
+    assert!(!scope_b.allows(MemoryScopeKind::Workspace, "ws-alpha"));
+    assert!(unassigned.allows(MemoryScopeKind::Global, "default"));
+    assert!(!unassigned.allows(MemoryScopeKind::Workspace, "ws-beta"));
+    assert!(!unassigned.allows(MemoryScopeKind::Workspace, ""));
 
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_allow.sqlite"))?;
     let global_entry = storage.upsert_memory_entry_scoped(
         &scope_b,
-        mk_mem("", "global", "default", "g_ok", "global", false),
+        mk_mem(
+            "",
+            MemoryScopeKind::Global,
+            "default",
+            "g_ok",
+            "global",
+            false,
+        ),
     )?;
     let workspace_entry = storage.upsert_memory_entry_scoped(
         &scope_b,
-        mk_mem("", "workspace", "ws-beta", "w_ok", "workspace", false),
+        mk_mem(
+            "",
+            MemoryScopeKind::Workspace,
+            "ws-beta",
+            "w_ok",
+            "workspace",
+            false,
+        ),
     )?;
-    assert_eq!(global_entry.scope, "global");
-    assert_eq!(workspace_entry.scope, "workspace");
+    assert_eq!(global_entry.scope, MemoryScopeKind::Global);
+    assert_eq!(workspace_entry.scope, MemoryScopeKind::Workspace);
     assert_eq!(workspace_entry.scope_id, "ws-beta");
 
     storage.delete_memory_entry_scoped(global_entry.id, &scope_b)?;

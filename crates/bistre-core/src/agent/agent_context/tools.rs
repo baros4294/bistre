@@ -74,7 +74,7 @@ fn format_memory_entries(
     } else {
         let body = items
             .iter()
-            .map(|m| format!("[{}] ({}) {}: {}", m.id, m.scope, m.key, m.content))
+            .map(|m| format!("[{}] ({}) {}: {}", m.id, m.scope.as_str(), m.key, m.content))
             .collect::<Vec<_>>()
             .join("\n");
         crate::tools::untrusted::wrap_untrusted("saved_memory", &body)
@@ -100,12 +100,10 @@ fn parse_memory_scope(args: &Value) -> BistreResult<Option<MemoryScopeKind>> {
     let Some(raw) = args.get("scope").filter(|v| !v.is_null()) else {
         return Ok(None);
     };
-    match raw.as_str().map(str::trim) {
-        Some("thread") => Ok(Some(MemoryScopeKind::Thread)),
-        Some("workspace") => Ok(Some(MemoryScopeKind::Workspace)),
-        Some("global") => Ok(Some(MemoryScopeKind::Global)),
-        _ => Err(crate::tool_spill::err_invalid("invalid_memory_scope")),
-    }
+    raw.as_str()
+        .and_then(MemoryScopeKind::try_parse)
+        .map(Some)
+        .ok_or_else(|| crate::tool_spill::err_invalid("invalid_memory_scope"))
 }
 
 fn save_agent_memory(
@@ -140,7 +138,7 @@ fn save_agent_memory(
         access,
         bistre_protocol::MemoryEntryRecord {
             id: opt_trimmed(args, "id").unwrap_or_default().to_owned(),
-            scope: scope_str.to_owned(),
+            scope,
             scope_id,
             key: key.to_owned(),
             content,
@@ -172,18 +170,17 @@ pub(crate) fn run_agent_memory(
         .unwrap_or("list")
         .trim();
     let scope_kind = parse_memory_scope(args)?;
-    let scope_opt = scope_kind.map(MemoryScopeKind::as_str);
     let workspace_id = resolve_thread_workspace(storage, thread_id);
     let access = MemoryAccessScope::new(thread_id, workspace_id.as_deref());
     match action {
         "list" => Ok(format_memory_entries(
-            &storage.list_memory_entries_scoped(scope_opt, &access)?,
+            &storage.list_memory_entries_scoped(scope_kind, &access)?,
             "(no saved memory entries)",
             "Listed",
         )),
         "search" => {
             let q = req_trimmed(args, "query")?;
-            let items = storage.search_memory_entries_scoped(q, scope_opt, &access, 12)?;
+            let items = storage.search_memory_entries_scoped(q, scope_kind, &access, 12)?;
             Ok(format_memory_entries(
                 &items,
                 "(no matching memory entries)",

@@ -410,7 +410,7 @@ fn schema_v6_checkpoints_memory_cron_replay() -> TestResult {
         storage
             .upsert_memory_entry(
                 None,
-                "global".to_owned(),
+                bistre_protocol::MemoryScopeKind::Global,
                 String::new(),
                 "style".to_owned(),
                 "Prefer pure Rust".to_owned(),

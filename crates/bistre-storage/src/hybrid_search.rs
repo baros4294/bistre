@@ -30,7 +30,7 @@ pub struct HybridSearchQuery<'a> {
     pub allow_cross_thread: bool,
     pub include_nodes: bool,
     pub include_memories: bool,
-    pub memory_scope: Option<&'a str>,
+    pub memory_scope: Option<MemoryScopeKind>,
     pub active_head_override: Option<&'a str>,
     pub reference_time_ms: Option<i64>,
     pub limit: u32,
@@ -181,7 +181,7 @@ impl StorageHandle {
         &self,
         conn: &Connection,
         (trimmed, terms, is_cjk): (&str, &[String], bool),
-        scope_opt: Option<&str>,
+        scope_opt: Option<MemoryScopeKind>,
         access: &MemoryAccessScope<'_>,
         limit: i64,
     ) -> BistreResult<Vec<RawMemoryCandidate>> {
@@ -374,7 +374,7 @@ fn map_raw_memory_candidate(
 fn scan_hybrid_memories(
     conn: &Connection,
     terms: &[String],
-    scope_opt: Option<&str>,
+    scope_opt: Option<MemoryScopeKind>,
     access: &MemoryAccessScope<'_>,
     limit: i64,
 ) -> BistreResult<Vec<RawMemoryCandidate>> {

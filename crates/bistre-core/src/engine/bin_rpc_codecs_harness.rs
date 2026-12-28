@@ -224,7 +224,7 @@ pub(super) fn write_mcp_registry_page(
 
 pub(super) fn write_memory_entry(w: &mut BinWriter<'_>, m: &MemoryEntryRecord) -> BistreResult<()> {
     w.write_str(&m.id)?;
-    w.write_str(&m.scope)?;
+    w.write_str(m.scope.as_str())?;
     w.write_str(&m.scope_id)?;
     w.write_str(&m.key)?;
     w.write_str(&m.content)?;

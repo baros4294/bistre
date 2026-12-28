@@ -349,3 +349,44 @@ fn zero_dom_extract_tool_is_error_matches_dom_and_beats_dom_on_large_payloads() 
         );
     }
 }
+
+#[test]
+fn memory_scope_kind_try_parse_fails_closed_and_preserves_wire_format()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(
+        MemoryScopeKind::try_parse("thread"),
+        Some(MemoryScopeKind::Thread)
+    );
+    assert_eq!(
+        MemoryScopeKind::try_parse("  workspace  "),
+        Some(MemoryScopeKind::Workspace)
+    );
+    assert_eq!(
+        MemoryScopeKind::try_parse("global"),
+        Some(MemoryScopeKind::Global)
+    );
+    for invalid in ["", "   ", "project", "team", "Global", "THREAD", "user"] {
+        assert_eq!(
+            MemoryScopeKind::try_parse(invalid),
+            None,
+            "try_parse must fail closed on {invalid:?}"
+        );
+    }
+    assert_eq!(MemoryScopeKind::parse("project"), MemoryScopeKind::Global);
+
+    let entry = crate::MemoryEntryRecord {
+        id: "m-1".to_owned(),
+        scope: MemoryScopeKind::Workspace,
+        scope_id: "ws-1".to_owned(),
+        key: "k".to_owned(),
+        content: "v".to_owned(),
+        source_thread_id: None,
+        pinned: true,
+        updated_at_ms: 42,
+    };
+    let encoded = serde_json::to_string(&entry)?;
+    assert!(encoded.contains(r#""scope":"workspace""#));
+    let decoded: crate::MemoryEntryRecord = serde_json::from_str(&encoded)?;
+    assert_eq!(decoded, entry);
+    Ok(())
+}

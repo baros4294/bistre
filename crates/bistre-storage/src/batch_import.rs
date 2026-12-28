@@ -182,7 +182,7 @@ fn apply_memories(
     for m in memories.iter().filter(|m| !m.key.trim().is_empty()) {
         let rec = MemoryEntryRecord {
             id: id_or_v7(&m.id),
-            scope: m.scope.trim().to_owned(),
+            scope: m.scope,
             scope_id: m.scope_id.trim().to_owned(),
             key: m.key.trim().to_owned(),
             content: m.content.clone(),

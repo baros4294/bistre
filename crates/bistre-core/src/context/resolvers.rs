@@ -180,7 +180,9 @@ fn resolve_memory(storage: &StorageHandle, target: &str) -> ResolvedContextItem 
         }
         lines.push(format!(
             "- [{}] {}: {}",
-            entry.scope, entry.key, entry.content
+            entry.scope.as_str(),
+            entry.key,
+            entry.content
         ));
         if lines.len() >= 25 {
             break;

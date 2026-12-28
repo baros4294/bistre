@@ -291,14 +291,19 @@ fn scoped_search_corrupt_vtab_respects_scope() -> TestResult {
     // Pinned bit round-trips through search_memory_entries.
     storage.upsert_memory_entry(
         None,
-        "global".to_owned(),
+        bistre_protocol::MemoryScopeKind::Global,
         String::new(),
         "pin_key".to_owned(),
         "quasar_memory_note".to_owned(),
         Some(t_a.id.clone()),
         true,
     )?;
-    let mem_hits = storage.search_memory_entries("quasar_memory_note", Some("global"), None, 10)?;
+    let mem_hits = storage.search_memory_entries(
+        "quasar_memory_note",
+        Some(bistre_protocol::MemoryScopeKind::Global),
+        None,
+        10,
+    )?;
     assert_eq!(mem_hits.len(), 1);
     assert_eq!(mem_hits.first().map(|m| m.pinned), Some(true));
 
@@ -310,7 +315,12 @@ fn scoped_search_corrupt_vtab_respects_scope() -> TestResult {
     })?;
     assert!(
         storage
-            .search_memory_entries("quasar_memory_note", Some("global"), None, 10)
+            .search_memory_entries(
+                "quasar_memory_note",
+                Some(bistre_protocol::MemoryScopeKind::Global),
+                None,
+                10
+            )
             .is_err()
     );
 

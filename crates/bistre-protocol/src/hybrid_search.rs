@@ -62,13 +62,21 @@ pub enum MemoryScopeKind {
 }
 
 impl MemoryScopeKind {
+    /// Parses a canonical memory scope string (`"thread"`, `"workspace"`, `"global"`), failing
+    /// closed with `None` on unknown or empty inputs.
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "thread" => Some(Self::Thread),
+            "workspace" => Some(Self::Workspace),
+            "global" => Some(Self::Global),
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn parse(raw: &str) -> Self {
-        match raw.trim() {
-            "thread" => Self::Thread,
-            "workspace" => Self::Workspace,
-            _ => Self::Global,
-        }
+        Self::try_parse(raw).unwrap_or(Self::Global)
     }
 
     #[must_use]

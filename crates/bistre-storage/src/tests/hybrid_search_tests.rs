@@ -30,7 +30,7 @@ fn hybrid_search_unifies_dag_nodes_and_memories() -> BistreResult<()> {
     )?;
     let m = store.upsert_memory_entry(
         None,
-        "thread".to_owned(),
+        MemoryScopeKind::Thread,
         t.id.clone(),
         "zephyr_rule".to_owned(),
         "zephyr_token persistent rule".to_owned(),
@@ -182,7 +182,7 @@ fn hybrid_search_cjk_nodes_and_memories_with_corrupt_rebuild() -> BistreResult<(
     )?;
     let m = store.upsert_memory_entry(
         None,
-        "thread".to_owned(),
+        MemoryScopeKind::Thread,
         t.id.clone(),
         "設計メモ".to_owned(),
         "日本語設計レビューの要点".to_owned(),
@@ -253,7 +253,7 @@ fn hybrid_search_enforces_strict_workspace_isolation() -> BistreResult<()> {
 
     let ma_ws = store.upsert_memory_entry(
         None,
-        "workspace".to_owned(),
+        MemoryScopeKind::Workspace,
         "ws-a".to_owned(),
         "a_ws".to_owned(),
         "prism_secret ws alpha".to_owned(),
@@ -262,7 +262,7 @@ fn hybrid_search_enforces_strict_workspace_isolation() -> BistreResult<()> {
     )?;
     store.upsert_memory_entry(
         None,
-        "workspace".to_owned(),
+        MemoryScopeKind::Workspace,
         "ws-b".to_owned(),
         "b_ws".to_owned(),
         "prism_secret ws beta".to_owned(),
@@ -271,7 +271,7 @@ fn hybrid_search_enforces_strict_workspace_isolation() -> BistreResult<()> {
     )?;
     store.upsert_memory_entry(
         None,
-        "global".to_owned(),
+        MemoryScopeKind::Global,
         "default".to_owned(),
         "b_global".to_owned(),
         "prism_secret global from beta".to_owned(),

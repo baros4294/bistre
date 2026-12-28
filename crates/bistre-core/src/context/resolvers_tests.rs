@@ -76,7 +76,7 @@ async fn resolves_file_memory_and_thread_mentions_wrapped_as_untrusted() -> Test
     storage.set_kv_meta("agent.workspace_root".into(), ws.display().to_string())?;
     storage.upsert_memory_entry(
         None,
-        "global".into(),
+        bistre_protocol::MemoryScopeKind::Global,
         String::new(),
         "style".into(),
         "prefer concise answers".into(),
@@ -251,7 +251,7 @@ fn batched_off_worker_preserves_mixed_kind_order_across_all_kinds() -> TestResul
     storage.set_kv_meta("agent.workspace_root".into(), ws.display().to_string())?;
     storage.upsert_memory_entry(
         None,
-        "global".into(),
+        bistre_protocol::MemoryScopeKind::Global,
         String::new(),
         "pref".into(),
         "keep diffs small".into(),
