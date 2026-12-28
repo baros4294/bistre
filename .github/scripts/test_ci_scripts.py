@@ -34,7 +34,7 @@ NO_FLAGS = {
 class CiPlannerTests(unittest.TestCase):
     def test_plan_single_pr_rust_crate_routing(self) -> None:
         pr_plan = ci_planner.plan_single_pr(["crates/bistre-protocol/src/lib.rs"], NO_FLAGS)
-        self.assertEqual(pr_plan["selected_jobs"], ["guard-and-lint", "rust-linux"])
+        self.assertEqual(pr_plan["selected_jobs"], ["guard-and-lint", "rust-linux", "flutter-desktop-linux"])
         self.assertIn("bistre-core", pr_plan["impacted_crates"])
         self.assertIn("bistre-ffi", pr_plan["impacted_crates"])
         self.assertFalse(pr_plan["dart_guard"])
@@ -86,7 +86,7 @@ class CiPlannerTests(unittest.TestCase):
 
     def test_plan_single_pr_dart_and_android_kotlin(self) -> None:
         dart_plan = ci_planner.plan_single_pr(["apps/bistre_app/lib/main.dart"], NO_FLAGS)
-        self.assertEqual(dart_plan["selected_jobs"], ["guard-and-lint", "flutter-test-linux"])
+        self.assertEqual(dart_plan["selected_jobs"], ["guard-and-lint", "flutter-test-linux", "flutter-desktop-linux"])
         self.assertTrue(dart_plan["dart_guard"])
 
         kt_file = next(iter(ci_planner.ANDROID_KOTLIN_SERVICE_FILES))
@@ -665,7 +665,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         pkg_file = "packaging/linux/dev.bistre.bistre_app.metainfo.xml"
         self.assertEqual(
             ci_planner.plan_single_pr([pkg_file], NO_FLAGS)["selected_jobs"],
-            ["guard-and-lint"],
+            ["guard-and-lint", "flutter-desktop-linux"],
         )
         main_pkg = ci_planner.plan_single_pr([pkg_file], NO_FLAGS, is_main_commit=True)
         self.assertEqual(
@@ -890,7 +890,7 @@ strong-leaf = { path = "../strong-leaf", optional = true }
         pr_plan, pr_out = run_case(desktop_edit, is_main_commit=False)
         self.assertEqual(pr_out["android"], "false")
         self.assertEqual(pr_out["android_perf"], "false")
-        self.assertEqual(pr_plan["selected_jobs"], ["guard-and-lint", "workflow-security"])
+        self.assertEqual(pr_plan["selected_jobs"], ["guard-and-lint", "workflow-security", "flutter-desktop-linux"])
 
         main_plan, main_out = run_case(desktop_edit, is_main_commit=True)
         self.assertEqual(main_out["android"], "false")
@@ -4081,7 +4081,7 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
                 f"{wf_name} must pass --obfuscate and --split-debug-info for Windows desktop release builds",
             )
             self.assertIn(
-                'CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /DSQLITE_OMIT_EXPLAIN /Gy /Gw"',
+                'CFLAGS_x86_64_pc_windows_msvc="/O1 /Os /DSQLITE_OMIT_EXPLAIN /DSQLITE_OMIT_JSON /DSQLITE_OMIT_DEPRECATED /Gy /Gw"',
                 wf_text,
                 f"{wf_name} must set target-prefixed CFLAGS_x86_64_pc_windows_msvc for Windows release daemon C objects",
             )
@@ -4091,7 +4091,7 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
                 f"{wf_name} must set target-prefixed CFLAGS_x86_64_pc_windows_msvc for Windows release FFI C objects",
             )
             self.assertIn(
-                'CFLAGS_x86_64_unknown_linux_gnu="-Oz -DSQLITE_OMIT_EXPLAIN -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables"',
+                'CFLAGS_x86_64_unknown_linux_gnu="-Oz -DSQLITE_OMIT_EXPLAIN -DSQLITE_OMIT_JSON -DSQLITE_OMIT_DEPRECATED -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables"',
                 wf_text,
                 f"{wf_name} must set target-prefixed CFLAGS_x86_64_unknown_linux_gnu for Linux release daemon C objects",
             )
@@ -4730,6 +4730,47 @@ class InstallRustScriptTests(unittest.TestCase):
             rel_rustflags,
             "ci.yml flutter-desktop and release.yml build-desktop-and-attest drifted on RUSTFLAGS",
         )
+
+    def test_release_desktop_job_title_excludes_container_digest_and_pr_gates_desktop_linux(
+        self,
+    ) -> None:
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        desktop_rel = release_text.split("  build-desktop-and-attest:\n", 1)[1].split(
+            "  build-android:\n", 1
+        )[0]
+        pinned_image = "ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214"
+        self.assertIn("    name: Build & Attest Desktop\n", desktop_rel)
+        matrix_block = desktop_rel.split("    runs-on:", 1)[0]
+        self.assertNotIn(
+            pinned_image,
+            matrix_block,
+            "build-desktop-and-attest must keep the pinned container digest out of matrix keys so GitHub Actions job titles stay concise",
+        )
+        self.assertIn(
+            f"container: ${{{{ matrix.target == 'linux-x64' && '{pinned_image}' || '' }}}}",
+            desktop_rel,
+            "build-desktop-and-attest must preserve the SHA-256 pinned ubuntu:20.04 container for linux-x64",
+        )
+
+        ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        desktop_ci = ci_text.split("  flutter-desktop:\n", 1)[1].split(
+            "  android-apk-verify:\n", 1
+        )[0]
+        self.assertIn("github.event_name == 'pull_request'", desktop_ci.splitlines()[2])
+        self.assertIn("PLAN_DESKTOP: ${{ (needs.plan.outputs.desktop_linux == 'true' || needs.plan.outputs.desktop_windows == 'true') && (github.event_name == 'pull_request'", ci_text)
+
+        for changed_path in (
+            "crates/bistre-core/src/lib.rs",
+            "crates/bistre-daemon/src/main.rs",
+            "apps/bistre_app/lib/main.dart",
+            "tools/bistre-tool/src/size_check.rs",
+        ):
+            pr_plan = ci_planner.plan_single_pr([changed_path], NO_FLAGS)
+            self.assertIn(
+                "flutter-desktop-linux",
+                pr_plan["selected_jobs"],
+                f"Expected PR touching {changed_path} to run flutter-desktop-linux size-check",
+            )
 
 
 if __name__ == "__main__":

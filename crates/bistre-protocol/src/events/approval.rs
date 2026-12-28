@@ -1,9 +1,11 @@
 //! Live tool-approval responses, `/goal` lifecycle status, and background task records.
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 /// User's response to a live tool-approval request paused inside an agent run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, bistre_protocol_macros::MapDeserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolApprovalDecision {
     /// Run this exact call once.
@@ -31,7 +33,7 @@ impl ToolApprovalDecision {
 
 /// Complete user response to a live tool-approval prompt: decision, optional steering feedback,
 /// and whether to persist the verified shell command prefix in the workspace allowlist.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
 pub struct ToolApprovalResponse {
     pub decision: ToolApprovalDecision,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,7 +71,17 @@ impl From<ToolApprovalDecision> for ToolApprovalResponse {
 }
 
 /// Lifecycle state of a chat's `/goal` objective (distinct from `todo_write` checklists).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    Serialize,
+    bistre_protocol_macros::MapDeserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum GoalStatus {
     WaitingTasks,
@@ -104,7 +116,17 @@ impl GoalStatus {
 }
 
 /// Lifecycle state of a background shell or async task (`background_tasks` table).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    Serialize,
+    bistre_protocol_macros::MapDeserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum BackgroundTaskStatus {
     #[default]
@@ -154,7 +176,7 @@ impl TryFrom<&str> for BackgroundTaskStatus {
 }
 
 /// Persisted background shell or async task linked to a chat thread (`background_tasks` table).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
 pub struct BackgroundTaskRecord {
     pub id: String,
     pub thread_id: String,

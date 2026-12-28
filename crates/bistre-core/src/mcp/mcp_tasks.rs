@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use bistre_protocol::BistreResult;
 use bistre_protocol::finish::{OptStr, OptU64};
-use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::mcp::mcp_support::{CancellationToken, mcp_err};
@@ -40,7 +39,7 @@ pub(crate) enum CallAnswer<'a> {
     Task { task_id: String, poll: Duration },
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol::MapDeserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct CallAnswerWire<'a> {
     #[serde(rename = "resultType")]
@@ -89,7 +88,7 @@ enum TaskState {
     Wait(Duration),
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol::MapDeserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct TaskGetWire<'a> {
     status: OptStr<'a>,

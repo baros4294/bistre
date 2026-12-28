@@ -4,7 +4,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use bistre_protocol::{BistreResult, GenerationParams, NodeRecord, NodeRole, ProviderDialect};
-use serde::Deserialize;
 use serde::de::IgnoredAny;
 
 use super::stream::{PreparedStream, StreamCompletionRequest};
@@ -18,7 +17,7 @@ use crate::request_body::{
     has_legacy_fallback,
 };
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol::MapDeserialize)]
 struct AttachmentMetaProbe {
     #[serde(default, deserialize_with = "lenient_or_default")]
     attachments: Vec<IgnoredAny>,
@@ -26,7 +25,7 @@ struct AttachmentMetaProbe {
     tool_result: Option<ToolResultMediaProbe>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol::MapDeserialize)]
 struct ToolResultMediaProbe {
     #[serde(default, deserialize_with = "lenient_or_default")]
     media_attachments: Vec<IgnoredAny>,

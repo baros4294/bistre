@@ -7,13 +7,12 @@ use bistre_protocol::ProviderDialect;
 use bistre_protocol::finish::{
     WireError, de_opt_code, de_opt_str, error_kind_from_parts, extract_error_message,
 };
-use serde::Deserialize;
 
 use super::super::wire_decode_gemini::dedup_gemini_delta;
 use super::{AnthropicBlockAcc, DecodedFrame, StreamState};
 use crate::finish::FinishKind;
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct UnknownFrame<'a> {
     #[serde(rename = "type", borrow, default, deserialize_with = "de_opt_str")]
     kind: Option<Cow<'a, str>>,

@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
 use bistre_protocol::{ProviderDialect, lock_or_recover};
+use serde::Serialize;
 use serde::de::{Deserializer, MapAccess, Visitor};
-use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 const REMOTE_CACHE_VERSION: u32 = 1;
@@ -19,7 +19,7 @@ const MAX_REMOTE_CACHE_ENTRIES: usize = 1024;
 const MAX_REMOTE_CACHE_DIRS: usize = 16;
 const MAX_REMOTE_CACHE_FILE_BYTES: usize = 2 * 1024 * 1024;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, bistre_protocol::MapDeserialize)]
 struct CachedRemoteRef {
     reference: String,
     expires_at_ms: u64,
@@ -70,7 +70,7 @@ fn deserialize_tolerant_remote_entries<'de, D: Deserializer<'de>>(
     deserializer.deserialize_map(EntriesVisitor)
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct DecodedRemoteCache {
     version: u32,
     #[serde(deserialize_with = "deserialize_tolerant_remote_entries")]

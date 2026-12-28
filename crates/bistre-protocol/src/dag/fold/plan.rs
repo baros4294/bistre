@@ -1,7 +1,6 @@
 //! Deterministic fold-point planning, atomic turn-group partitioning, and token estimation
 //! over active DAG context slices.
 
-use serde::Deserialize;
 use serde::de::IgnoredAny;
 
 use crate::NodeRole;
@@ -59,7 +58,7 @@ fn dag_node_is_tool_result(node: &DagNode) -> bool {
     )
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol_macros::MapDeserialize)]
 struct ToolCallsProbe {
     #[serde(default)]
     tool_calls: Option<Vec<IgnoredAny>>,

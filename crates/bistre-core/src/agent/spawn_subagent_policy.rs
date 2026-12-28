@@ -96,7 +96,7 @@ pub(crate) struct SubagentRequest<'a> {
     pub(crate) max_steps: u32,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol::MapDeserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct RawSubagentRequest<'a> {
     task: OptStr<'a>,

@@ -1,11 +1,21 @@
 //! App settings and their stored defaults.
 
 use super::MoneyMicros;
-use bistre_protocol_macros::SettingSchema;
-use serde::{Deserialize, Serialize};
+use bistre_protocol_macros::{MapDeserialize, SettingSchema};
+use serde::Serialize;
 
 /// Trust preset governing automatic tool execution tiers (Spec 06).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    Serialize,
+    bistre_protocol_macros::MapDeserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum TrustPreset {
     #[default]
@@ -149,7 +159,17 @@ pub(crate) const fn default_wallet_ceiling() -> Option<MoneyMicros> {
 }
 
 /// Policy governing Tier-2 approvals during unattended, overnight, or scheduled agent runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    Serialize,
+    bistre_protocol_macros::MapDeserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum UnattendedPolicy {
     /// Automatically return a structured policy denial for Tier-2 tools so the agent adapts without hanging.
@@ -185,7 +205,7 @@ impl UnattendedPolicy {
     clippy::struct_excessive_bools,
     reason = "Flat user preference record with independent boolean toggles serialized to kv_meta."
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, SettingSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize, SettingSchema)]
 pub struct AppSettings {
     #[setting(ui_key = "appearance.theme")]
     #[serde(default = "default_theme")]
@@ -403,7 +423,9 @@ impl Default for AppSettings {
 }
 
 /// Interactive provider service tier (`Auto` omits the field and leaves the provider default).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ServiceTier {
     Standard,

@@ -12,7 +12,6 @@ use std::time::Instant;
 
 use bistre_protocol::{BistreResult, SpeculativeEditRequest, validate_speculative_request};
 use bistre_storage::StorageHandle;
-use serde::Deserialize;
 use serde_json::Value;
 
 use crate::agent_tools::WireFunctionDef;
@@ -24,7 +23,7 @@ use crate::tools::secret_paths::{
 };
 use crate::tools::{ReadLedger, ToolExecutionOutput};
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
 struct SpeculativeArgsProbe {
     #[serde(default)]
     operations: Vec<SpeculativeOpPathProbe>,
@@ -32,12 +31,12 @@ struct SpeculativeArgsProbe {
     verify: Vec<SpeculativeVerifyProbe>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
 struct SpeculativeOpPathProbe {
     path: Option<String>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
 struct SpeculativeVerifyProbe {
     command: Option<String>,
 }

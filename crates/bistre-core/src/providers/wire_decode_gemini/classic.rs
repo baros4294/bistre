@@ -1,27 +1,27 @@
 //! Classic Gemini `generateContent` candidate, parts, and function-call decoding (zero-DOM).
 
+use bistre_protocol::MapDeserialize;
 use bistre_protocol::finish::{OptBool, OptStr};
-use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::value::RawValue;
 
 use super::super::wire_stream::{DecodedFrame, GeminiPartialCallAcc, StreamState};
 use super::partial_args::merge_gemini_partial_args;
 
-#[derive(Default, Deserialize)]
+#[derive(Default, MapDeserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiGroundingWeb<'a> {
     uri: OptStr<'a>,
     title: OptStr<'a>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, MapDeserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiGroundingChunk<'a> {
     web: Option<GeminiGroundingWeb<'a>>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, MapDeserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiGroundingMetadata<'a> {
     #[serde(rename = "webSearchQueries")]
@@ -32,7 +32,7 @@ struct GeminiGroundingMetadata<'a> {
     grounding_chunks: Option<Vec<GeminiGroundingChunk<'a>>>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, MapDeserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiClassicFnCall<'a> {
     name: OptStr<'a>,
@@ -44,7 +44,7 @@ struct GeminiClassicFnCall<'a> {
     partial_args: Option<&'a RawValue>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, MapDeserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiClassicPart<'a> {
     text: OptStr<'a>,
@@ -64,13 +64,13 @@ struct GeminiClassicPart<'a> {
     function_call: Option<GeminiClassicFnCall<'a>>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, MapDeserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiClassicContent<'a> {
     parts: Option<Vec<GeminiClassicPart<'a>>>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, MapDeserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 pub(super) struct GeminiCandidate<'a> {
     #[serde(rename = "finishReason")]

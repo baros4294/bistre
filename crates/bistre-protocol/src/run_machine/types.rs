@@ -43,7 +43,7 @@ pub fn classify_tool_replay_safety(tool_name: &str) -> ToolReplaySafety {
 }
 
 /// Whether a run is a top-level user conversation run or a delegated subagent helper run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunKind {
     Primary,

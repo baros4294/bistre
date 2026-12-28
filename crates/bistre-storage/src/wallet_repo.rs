@@ -9,7 +9,6 @@ use super::{
 use crate::durability::{err_detail, query_exists};
 use crate::thread_commit::AtomicWalletSettlement;
 use bistre_protocol::{SpendPurpose, WalletLedgerStatus};
-use serde::Deserialize;
 use serde_json::value::RawValue;
 
 type OpenReservationRow = (String, String, Option<String>, String, String, i64);
@@ -21,7 +20,7 @@ pub(crate) struct CommittedMetaSpend {
     output_tokens: i64,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct CommittedMetaSpendWire<'a> {
     #[serde(default, borrow)]
     request_id: Option<&'a RawValue>,

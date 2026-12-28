@@ -2,10 +2,12 @@
 
 use std::net::IpAddr;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 /// Strictly Big 3 + Custom OpenAI-Compatible wire dialects (Spec 02).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, bistre_protocol_macros::MapDeserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderDialect {
     #[serde(alias = "openai")]

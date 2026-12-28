@@ -4,8 +4,8 @@
 use std::borrow::Cow;
 
 use base64::Engine as _;
+use serde::Serialize;
 use serde::ser::SerializeMap;
-use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 use super::media_pick::VideoWireFields;
@@ -16,7 +16,7 @@ use super::media_wire_gen::{ImageUrlRef, OpenRouterPrivacyProvider};
 
 /// Which video job API a provider speaks; an `OpenAI`-shaped provider that answers 404 on
 /// one is tried on the next.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum VideoApi {
     /// `POST /videos`, poll `GET /videos/{id}`.
@@ -194,7 +194,7 @@ pub(crate) enum JobState {
 }
 
 /// Typed video job submit/poll reply.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
 pub(crate) struct VideoJobReply {
     pub(crate) id: Option<String>,
     pub(crate) status: Option<String>,
@@ -205,17 +205,17 @@ pub(crate) struct VideoJobReply {
     pub(crate) error: Option<Box<RawValue>>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
 pub(crate) struct VideoJobContent {
     pub(crate) video_url: Option<String>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
 pub(crate) struct VideoJobUsage {
     pub(crate) cost: Option<Box<RawValue>>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct VideoErrorObject<'a> {
     #[serde(borrow)]
     message: Option<Cow<'a, str>>,
@@ -385,19 +385,19 @@ pub(crate) fn gemini_video_request<'a>(
 }
 
 /// Typed reply of a Gemini Interactions response (`steps[]` of type `model_output`).
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
 pub(crate) struct GeminiInteractionReply {
     pub(crate) steps: Option<Vec<GeminiInteractionStep>>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
 pub(crate) struct GeminiInteractionStep {
     #[serde(rename = "type")]
     pub(crate) kind: Option<String>,
     pub(crate) content: Option<Vec<GeminiInteractionBlock>>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
 pub(crate) struct GeminiInteractionBlock {
     pub(crate) mime_type: Option<String>,
     pub(crate) uri: Option<String>,

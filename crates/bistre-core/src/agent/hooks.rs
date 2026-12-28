@@ -8,13 +8,13 @@ use std::time::Duration;
 
 #[cfg(feature = "desktop-host")]
 use bistre_protocol::BistreResult;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 #[cfg(feature = "desktop-host")]
 use crate::process_util::{decode_clixml, preferred_shell, run_bounded, shell_command};
 
 /// Supported workspace lifecycle hook events.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HookEventKind {
     PreToolUse,
@@ -24,7 +24,7 @@ pub enum HookEventKind {
 }
 
 /// Configured hook entry inside `.bistre/hooks.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
 pub struct WorkspaceHookConfig {
     pub event: HookEventKind,
     pub command: String,
@@ -40,7 +40,7 @@ const fn default_hook_timeout_secs() -> u64 {
 
 /// Execution outcome of a single workspace lifecycle hook.
 #[cfg(feature = "desktop-host")]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
 pub struct HookExecutionResult {
     pub event: HookEventKind,
     pub command: String,
@@ -59,7 +59,7 @@ pub struct WorkspaceHooks {
 }
 
 /// A workspace's hooks as shown to the user for approval.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
 pub struct WorkspaceHooksStatus {
     pub hooks: Vec<WorkspaceHookConfig>,
     pub digest: String,

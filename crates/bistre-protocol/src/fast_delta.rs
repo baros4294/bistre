@@ -5,8 +5,6 @@
 
 use std::borrow::Cow;
 
-use serde::Deserialize;
-
 use crate::ProviderDialect;
 
 /// Whether a fast-path delta carries visible assistant text or thinking/reasoning text.
@@ -44,7 +42,7 @@ pub fn try_parse_fast_text_delta(
 }
 
 fn parse_openai_delta(payload: &str) -> Option<FastTextDelta<'_>> {
-    #[derive(Deserialize)]
+    #[derive(bistre_protocol_macros::MapDeserialize)]
     #[serde(deny_unknown_fields)]
     struct Frame<'a> {
         #[serde(rename = "type")]
@@ -92,7 +90,7 @@ fn parse_openai_delta(payload: &str) -> Option<FastTextDelta<'_>> {
 }
 
 fn parse_anthropic_delta(payload: &str) -> Option<FastTextDelta<'_>> {
-    #[derive(Deserialize)]
+    #[derive(bistre_protocol_macros::MapDeserialize)]
     #[serde(deny_unknown_fields)]
     struct Inner<'a> {
         #[serde(rename = "type")]
@@ -102,7 +100,7 @@ fn parse_anthropic_delta(payload: &str) -> Option<FastTextDelta<'_>> {
         #[serde(borrow, default)]
         thinking: Option<Cow<'a, str>>,
     }
-    #[derive(Deserialize)]
+    #[derive(bistre_protocol_macros::MapDeserialize)]
     #[serde(deny_unknown_fields)]
     struct Frame<'a> {
         #[serde(rename = "type")]
@@ -141,7 +139,7 @@ fn parse_anthropic_delta(payload: &str) -> Option<FastTextDelta<'_>> {
 }
 
 fn parse_gemini_interaction_delta(payload: &str) -> Option<FastTextDelta<'_>> {
-    #[derive(Deserialize)]
+    #[derive(bistre_protocol_macros::MapDeserialize)]
     #[serde(deny_unknown_fields)]
     struct Content<'a> {
         #[serde(rename = "type", borrow, default)]
@@ -149,7 +147,7 @@ fn parse_gemini_interaction_delta(payload: &str) -> Option<FastTextDelta<'_>> {
         #[serde(borrow, default)]
         text: Option<Cow<'a, str>>,
     }
-    #[derive(Deserialize)]
+    #[derive(bistre_protocol_macros::MapDeserialize)]
     #[serde(deny_unknown_fields)]
     struct Delta<'a> {
         #[serde(rename = "type")]
@@ -161,7 +159,7 @@ fn parse_gemini_interaction_delta(payload: &str) -> Option<FastTextDelta<'_>> {
         #[serde(borrow, default)]
         content: Option<Content<'a>>,
     }
-    #[derive(Deserialize)]
+    #[derive(bistre_protocol_macros::MapDeserialize)]
     #[serde(deny_unknown_fields)]
     struct Frame<'a> {
         event_type: &'a str,
@@ -215,7 +213,7 @@ fn parse_gemini_delta(payload: &str) -> Option<FastTextDelta<'_>> {
         return parse_gemini_interaction_delta(payload);
     }
     if payload.contains("\"candidates\"") {
-        #[derive(Deserialize)]
+        #[derive(bistre_protocol_macros::MapDeserialize)]
         #[serde(deny_unknown_fields)]
         struct Part<'a> {
             #[serde(borrow)]
@@ -223,7 +221,7 @@ fn parse_gemini_delta(payload: &str) -> Option<FastTextDelta<'_>> {
             #[serde(default)]
             thought: Option<bool>,
         }
-        #[derive(Deserialize)]
+        #[derive(bistre_protocol_macros::MapDeserialize)]
         #[serde(deny_unknown_fields)]
         struct Content<'a> {
             #[serde(borrow)]
@@ -231,7 +229,7 @@ fn parse_gemini_delta(payload: &str) -> Option<FastTextDelta<'_>> {
             #[serde(rename = "role", borrow, default)]
             _role: Option<Cow<'a, str>>,
         }
-        #[derive(Deserialize)]
+        #[derive(bistre_protocol_macros::MapDeserialize)]
         #[serde(deny_unknown_fields)]
         struct Candidate<'a> {
             #[serde(borrow)]
@@ -239,7 +237,7 @@ fn parse_gemini_delta(payload: &str) -> Option<FastTextDelta<'_>> {
             #[serde(rename = "index", default)]
             _index: Option<u64>,
         }
-        #[derive(Deserialize)]
+        #[derive(bistre_protocol_macros::MapDeserialize)]
         #[serde(deny_unknown_fields)]
         struct Frame<'a> {
             #[serde(borrow)]
@@ -271,7 +269,7 @@ fn parse_gemini_delta(payload: &str) -> Option<FastTextDelta<'_>> {
 }
 
 fn parse_custom_openai_delta(payload: &str) -> Option<FastTextDelta<'_>> {
-    #[derive(Deserialize)]
+    #[derive(bistre_protocol_macros::MapDeserialize)]
     #[serde(deny_unknown_fields)]
     struct Delta<'a> {
         #[serde(rename = "role", borrow, default)]
@@ -285,7 +283,7 @@ fn parse_custom_openai_delta(payload: &str) -> Option<FastTextDelta<'_>> {
         #[serde(default)]
         refusal: Option<serde::de::IgnoredAny>,
     }
-    #[derive(Deserialize)]
+    #[derive(bistre_protocol_macros::MapDeserialize)]
     #[serde(deny_unknown_fields)]
     struct Choice<'a> {
         #[serde(rename = "index", default)]
@@ -299,7 +297,7 @@ fn parse_custom_openai_delta(payload: &str) -> Option<FastTextDelta<'_>> {
         #[serde(default)]
         logprobs: Option<serde::de::IgnoredAny>,
     }
-    #[derive(Deserialize)]
+    #[derive(bistre_protocol_macros::MapDeserialize)]
     #[serde(deny_unknown_fields)]
     struct Frame<'a> {
         #[serde(borrow)]

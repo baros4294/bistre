@@ -45,7 +45,7 @@ fn parse_output_kind(raw: &str) -> Option<ModalitySet> {
     }
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol::MapDeserialize)]
 #[serde(rename_all = "camelCase")]
 struct WireModelOverride {
     #[serde(default, deserialize_with = "lenient_opt")]
@@ -313,7 +313,7 @@ fn deserialize_model_overrides<'de, D: Deserializer<'de>>(
         .collect())
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol::MapDeserialize)]
 #[serde(rename_all = "camelCase")]
 struct WireProviderAdvanced {
     #[serde(default, deserialize_with = "lenient_opt")]
@@ -388,7 +388,7 @@ impl From<WireProviderAdvanced> for ProviderAdvancedPrefs {
     }
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Default, bistre_protocol::MapDeserialize, Serialize)]
 struct WireProviderOverrides {
     #[serde(default, deserialize_with = "lenient_or_default")]
     headers_json: String,

@@ -7,10 +7,21 @@
 
 use std::collections::HashSet;
 
-use serde::{Deserialize, Serialize};
+use bistre_protocol_macros::MapDeserialize;
+use serde::Serialize;
 
 /// Lifecycle status of a DAG-anchored todo item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    Serialize,
+    bistre_protocol_macros::MapDeserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum TodoStatus {
     #[default]
@@ -49,7 +60,17 @@ impl TodoStatus {
 }
 
 /// Kind of evidence attached to a todo item as proof of completion.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    Serialize,
+    bistre_protocol_macros::MapDeserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum TodoProofKind {
     Node,
@@ -63,7 +84,7 @@ pub enum TodoProofKind {
 }
 
 /// Structured proof-of-done link attached to a [`TodoItemRecord`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
 pub struct TodoProofLink {
     pub kind: TodoProofKind,
     pub target: String,
@@ -72,7 +93,7 @@ pub struct TodoProofLink {
 }
 
 /// Canonical DAG-anchored todo item persisted in Schema v1 `todo_items`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, MapDeserialize)]
 pub struct TodoItemRecord {
     pub id: String,
     pub thread_id: String,
@@ -95,7 +116,7 @@ pub struct TodoItemRecord {
 }
 
 /// Input payload for creating a new DAG-anchored todo item.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, MapDeserialize)]
 pub struct CreateTodoInput {
     pub thread_id: String,
     pub title: String,
@@ -116,7 +137,7 @@ pub struct CreateTodoInput {
 }
 
 /// Partial update patch for an existing [`TodoItemRecord`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, MapDeserialize)]
 pub struct UpdateTodoPatch {
     pub title: Option<String>,
     pub details: Option<String>,

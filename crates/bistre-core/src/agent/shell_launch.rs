@@ -243,7 +243,7 @@ pub(crate) fn should_auto_approve_tool(
 }
 
 /// Strongly typed arguments for the `shell` tool, parsed once at the boundary.
-#[derive(Debug, Clone, serde::Deserialize)]
+#[derive(Debug, Clone, bistre_protocol::MapDeserialize)]
 pub(crate) struct ShellToolArgs {
     pub(crate) command: String,
     #[serde(default)]

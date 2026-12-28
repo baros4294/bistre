@@ -26,7 +26,7 @@ pub(crate) const ROLLBACK_RECEIPT_FILE: &str = "rollback.json";
 const MAX_ROLLBACK_RECEIPT_BYTES: usize = 64 * 1024;
 
 /// Lifecycle state recorded in [`RollbackReceipt`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, bistre_protocol::MapDeserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RollbackState {
     HandedOver,
@@ -34,7 +34,7 @@ pub(crate) enum RollbackState {
 }
 
 /// Persistent rollback metadata written before swapping `$APPIMAGE` and cleared on first healthy boot.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, bistre_protocol::MapDeserialize)]
 pub(crate) struct RollbackReceipt {
     pub(crate) target_version: String,
     pub(crate) previous_version: String,

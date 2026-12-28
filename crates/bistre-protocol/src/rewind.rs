@@ -1,6 +1,6 @@
 //! Protocol DTOs for turn-level and single-checkpoint workspace rewind previews and execution.
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 /// What scope a rewind preview or execution targets.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -22,7 +22,7 @@ crate::impl_tagged_deserialize!(
 );
 
 /// Which state domains a rewind restores.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RewindMode {
     CodeAndConversation,
@@ -33,7 +33,7 @@ pub enum RewindMode {
 }
 
 /// Disk operation a rewind will perform for one file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RewindFileAction {
     Restore,
@@ -44,7 +44,7 @@ pub enum RewindFileAction {
 }
 
 /// Preview of one file affected by a rewind, including unified diff and external-conflict status.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
 pub struct RewindFilePreview {
     pub file_path: String,
     pub action: RewindFileAction,
@@ -58,7 +58,9 @@ pub struct RewindFilePreview {
 }
 
 /// Complete preview payload returned before any disk or conversation mutation occurs.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize,
+)]
 pub struct RewindPreview {
     pub thread_id: String,
     pub files: Vec<RewindFilePreview>,
@@ -68,7 +70,9 @@ pub struct RewindPreview {
 }
 
 /// Summary returned after executing a rewind.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize,
+)]
 pub struct RewindExecutionResult {
     pub restored_files: Vec<String>,
     pub skipped_files: Vec<String>,

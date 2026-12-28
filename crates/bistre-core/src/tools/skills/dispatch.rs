@@ -112,7 +112,7 @@ pub(crate) fn build_skills_index_section(
 }
 
 #[cfg(feature = "desktop-host")]
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, Default, bistre_protocol::MapDeserialize)]
 struct SkillLoadArgs {
     slug: Option<String>,
     name: Option<String>,

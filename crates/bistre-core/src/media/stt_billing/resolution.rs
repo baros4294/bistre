@@ -4,7 +4,6 @@ use std::borrow::Cow;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, ProviderDialect, ProviderProfile};
 use bistre_storage::StorageHandle;
-use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::{
@@ -12,13 +11,13 @@ use crate::{
     registry::{CatalogScope, Modality, ModelRates, RateTable},
 };
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct CachedModelsPayload<'a> {
     #[serde(borrow, default)]
     models: Vec<&'a RawValue>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct CachedModelIdEntry<'a> {
     #[serde(borrow)]
     id: Cow<'a, str>,

@@ -231,7 +231,6 @@ ALL_JOBS: List[str] = [
 PR_EXCLUDED_JOBS: Set[str] = {
     "packaging-validate",
     "rust-windows",
-    "flutter-desktop-linux",
     "flutter-desktop-windows",
     "android-arm64-16kb",
 }
@@ -1569,6 +1568,12 @@ def plan_single_pr(
             has_flutter_ui = True
             has_guard_lint = True
             has_dart_guard = True
+        if f == "tools/bistre-tool/src/size_check.rs":
+            has_desktop_linux = True
+        if f.startswith("apps/bistre_app/lib/") or f in ("apps/bistre_app/pubspec.yaml", "pubspec.yaml", "pubspec.lock"):
+            has_desktop_linux = True
+        if f.startswith("l10n/"):
+            has_desktop_linux = True
         if f == "apps/bistre_app/integration_test/ui_frame_jank_trace_test.dart" or f.startswith(
             "apps/bistre_app/test_driver/"
         ):
@@ -1585,6 +1590,8 @@ def plan_single_pr(
     if directly_touched_crates:
         has_guard_lint = True
         has_rust_linux = True
+        if impacted_crates & {"bistre-daemon", "bistre-ffi"}:
+            has_desktop_linux = True
         if is_main_commit:
             has_rust_windows = True
 

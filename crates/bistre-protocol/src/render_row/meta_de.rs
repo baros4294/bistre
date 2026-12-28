@@ -4,7 +4,6 @@ use std::borrow::Cow;
 use std::fmt;
 use std::marker::PhantomData;
 
-use serde::Deserialize;
 use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 
@@ -63,7 +62,7 @@ pub(super) fn parse_plan_approval_args(arguments_json: &str) -> Option<PlanAppro
     }
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol_macros::MapDeserialize)]
 pub(super) struct ToolSummaryArgs {
     #[serde(default)]
     pub path: LossyString,
@@ -79,7 +78,7 @@ pub(super) struct ToolSummaryArgs {
     pub query: LossyString,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol_macros::MapDeserialize)]
 pub(super) struct AskUserArgs {
     #[serde(default)]
     pub question: LossyString,
@@ -87,7 +86,7 @@ pub(super) struct AskUserArgs {
     pub options: LossyStringVec,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol_macros::MapDeserialize)]
 pub(super) struct PlanApprovalArgs {
     #[serde(default)]
     pub title: LossyString,
@@ -403,7 +402,7 @@ impl<'de> Visitor<'de> for ToolCallsVisitor {
     }
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol_macros::MapDeserialize)]
 struct RawToolResult {
     #[serde(default)]
     call_id: LossyString,

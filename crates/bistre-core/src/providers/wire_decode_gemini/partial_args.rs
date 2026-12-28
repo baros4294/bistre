@@ -65,7 +65,7 @@ impl<'de: 'a, 'a> Deserialize<'de> for GeminiPartialArgsWire<'a> {
     }
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol::MapDeserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
 struct GeminiPartialEntryWire<'a> {
     #[serde(rename = "jsonPath", alias = "json_path", borrow)]

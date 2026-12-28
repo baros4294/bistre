@@ -39,14 +39,14 @@ fn read_kv_meta(engine: &InProcessEngine, key: &str, ctx: &str) -> Option<String
     }
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 #[serde(rename_all = "camelCase")]
 struct TrayPrefsWire<'a> {
     #[serde(default, borrow)]
     system_tray_enabled: Option<&'a RawValue>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct TrayLabelsWire<'a> {
     #[serde(default, borrow)]
     open: Option<&'a RawValue>,

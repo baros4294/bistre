@@ -17,7 +17,7 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, MoneyMicros, ProviderDialect, ProviderProfile,
     UsageMetrics,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 pub(crate) use super::live_voice_wire::live_ws_target_with_auth;
 pub use super::live_voice_wire::{LiveTarget, live_ws_target};
@@ -325,31 +325,31 @@ struct GeminiTtsPrebuiltVoiceConfig<'a> {
     voice_name: &'a str,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct GeminiTtsResponse<'a> {
     #[serde(borrow)]
     candidates: Option<Vec<GeminiTtsCandidate<'a>>>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct GeminiTtsCandidate<'a> {
     #[serde(borrow)]
     content: Option<GeminiTtsResponseContent<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct GeminiTtsResponseContent<'a> {
     #[serde(borrow)]
     parts: Option<Vec<GeminiTtsResponsePart<'a>>>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct GeminiTtsResponsePart<'a> {
     #[serde(rename = "inlineData", alias = "inline_data", borrow)]
     inline_data: Option<GeminiTtsInlineData<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct GeminiTtsInlineData<'a> {
     #[serde(borrow)]
     data: Option<Cow<'a, str>>,

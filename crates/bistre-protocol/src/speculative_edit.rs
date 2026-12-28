@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::{BistreError, BistreResult, DiagnosticKey};
 
@@ -70,7 +70,7 @@ impl SpeculativeFileOp {
 }
 
 /// Explicit verification command executed against the speculative workspace state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
 pub struct VerificationCommand {
     /// Explicit command string (no implicit auto-detection or fallback heuristics).
     pub command: String,
@@ -103,7 +103,7 @@ impl VerificationCommand {
 }
 
 /// Request payload for a checkpoint-verified speculative edit batch.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
 pub struct SpeculativeEditRequest {
     pub operations: Vec<SpeculativeFileOp>,
     pub verify: Vec<VerificationCommand>,
@@ -181,7 +181,7 @@ impl PreEditFileState {
 }
 
 /// Checkpoint record captured before mutating a workspace file in a speculative batch.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
 pub struct CapturedSnapshot {
     pub file_path: String,
     pub pre_state: PreEditFileState,
@@ -190,7 +190,7 @@ pub struct CapturedSnapshot {
 }
 
 /// Disk operation needed to restore one file during speculative rollback.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RollbackAction {
     /// Restore exact pre-edit bytes (handles both modified and deleted files).
@@ -202,7 +202,7 @@ pub enum RollbackAction {
 }
 
 /// One deterministic step in a [`RollbackPlan`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
 pub struct RollbackStep {
     pub file_path: String,
     pub action: RollbackAction,
@@ -215,7 +215,9 @@ pub struct RollbackStep {
 }
 
 /// Ordered rollback plan that restores all files touched by a speculative batch.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize,
+)]
 pub struct RollbackPlan {
     pub steps: Vec<RollbackStep>,
 }
@@ -232,7 +234,9 @@ impl RollbackPlan {
 }
 
 /// Summary of executing a [`RollbackPlan`] on disk and pruning speculative checkpoints.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize,
+)]
 pub struct RollbackReport {
     pub restored_files: Vec<String>,
     pub deleted_files: Vec<String>,
@@ -349,7 +353,7 @@ pub fn bound_verification_output(raw: &str, max_bytes: usize) -> (String, bool) 
 }
 
 /// Recorded result of one verification check executed against the speculative workspace state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
 pub struct VerificationCheckResult {
     pub label: String,
     pub command: String,
@@ -593,7 +597,7 @@ impl SpeculativeBatchMachine {
 }
 
 /// Complete structured outcome of a checkpoint-verified speculative edit batch.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
 pub struct SpeculativeEditOutcome {
     pub phase: SpeculativeEditPhase,
     pub committed_files: Vec<String>,

@@ -15,7 +15,6 @@ use bistre_protocol::{BistreResult, DiagnosticKey, ToolRiskTier};
 use bistre_storage::StorageHandle;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use serde::Deserialize;
 use serde_json::Value;
 
 use crate::agent_tools::WireFunctionDef;
@@ -57,31 +56,31 @@ static EXTRA_MANAGE_SCHEMAS: LazyLock<Vec<WireFunctionDef>> = LazyLock::new(|| {
     ]
 });
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, bistre_protocol::MapDeserialize)]
 struct WriteArgs {
     path: String,
     content: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, bistre_protocol::MapDeserialize)]
 pub(super) struct EditHunkArg {
     pub(super) target: String,
     pub(super) replacement: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, bistre_protocol::MapDeserialize)]
 struct MultiEditArgs {
     path: String,
     edits: Vec<EditHunkArg>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, bistre_protocol::MapDeserialize)]
 struct FsMoveArgs {
     from: String,
     to: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, bistre_protocol::MapDeserialize)]
 struct FsDeleteArgs {
     path: String,
 }

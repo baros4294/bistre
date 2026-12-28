@@ -115,7 +115,7 @@ pub const CRON_WORKTREE_ROOT_NAME: &str = "cron-worktrees";
 pub const CRON_WORKTREE_DIR_PREFIX: &str = "bistre-cron-";
 
 /// Durable registry entry recording a cron-created isolated worktree in SQLite `kv_meta`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, bistre_protocol::MapDeserialize)]
 pub struct RegisteredCronWorktree {
     pub path: String,
     pub source_root: String,

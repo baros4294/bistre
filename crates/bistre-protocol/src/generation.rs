@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 /// Exact integer generation parameters forwarded cleanly to any LLM wire dialect (zero floats).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize,
+)]
 pub struct GenerationParams {
     /// Fixed-point temperature in thousandths (`0..=2000`, e.g., `700` = `0.7`).
     pub temperature_milli: Option<u32>,
@@ -98,7 +100,7 @@ impl ReasoningEffort {
 }
 
 /// Live model metadata discovered from a provider's `/models` endpoint (zero hardcoded models).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize)]
 pub struct ProviderModelInfo {
     pub id: String,
     pub display_name: String,
@@ -123,7 +125,9 @@ impl ProviderModelInfo {
     clippy::struct_excessive_bools,
     reason = "Independent output-modality capability flags serialized across FFI."
 )]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol_macros::MapDeserialize,
+)]
 pub struct ModelCatalogInfo {
     pub context_window: Option<u32>,
     pub max_output_tokens: Option<u32>,

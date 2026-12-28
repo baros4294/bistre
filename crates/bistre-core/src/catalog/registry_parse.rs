@@ -79,7 +79,7 @@ macro_rules! impl_lenient {
     };
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 #[serde(rename_all = "snake_case")]
 enum DocKey {
     Data,
@@ -87,7 +87,7 @@ enum DocKey {
     Other,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 #[serde(rename_all = "snake_case")]
 enum EntryKey {
     Id,
@@ -101,7 +101,7 @@ enum EntryKey {
     Other,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 #[serde(rename_all = "snake_case")]
 enum PricingKey {
     Prompt,
@@ -114,7 +114,7 @@ enum PricingKey {
     Other,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 #[serde(rename_all = "snake_case")]
 enum ArchitectureKey {
     InputModalities,
@@ -123,7 +123,7 @@ enum ArchitectureKey {
     Other,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 #[serde(rename_all = "snake_case")]
 enum TopProviderKey {
     MaxCompletionTokens,
@@ -471,7 +471,7 @@ impl<'de> DeserializeSeed<'de> for EntrySeqSeed {
     }
 }
 
-fn parse_openrouter_doc(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>> {
+fn parse_openrouter_doc(body: &str) -> serde_json::Result<Vec<CatalogEntry>> {
     struct CatalogDocVisitor;
     impl<'de> Visitor<'de> for CatalogDocVisitor {
         type Value = Vec<CatalogEntry>;
@@ -491,7 +491,7 @@ fn parse_openrouter_doc(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>> {
             Ok(entries)
         }
     }
-    let mut de = serde_json::Deserializer::from_slice(body);
+    let mut de = serde_json::Deserializer::from_str(body);
     let entries = Deserializer::deserialize_map(&mut de, CatalogDocVisitor)?;
     de.end()?;
     Ok(entries)
@@ -499,7 +499,11 @@ fn parse_openrouter_doc(body: &[u8]) -> serde_json::Result<Vec<CatalogEntry>> {
 
 /// Parses `OpenRouter`'s raw catalog JSON; an unreadable document yields an empty list.
 pub(crate) fn parse_openrouter_catalog(body: &[u8]) -> Vec<CatalogEntry> {
-    parse_openrouter_doc(body).unwrap_or_else(|err| {
+    let Ok(text) = std::str::from_utf8(body) else {
+        tracing::warn!("openrouter price list invalid utf-8");
+        return Vec::new();
+    };
+    parse_openrouter_doc(text).unwrap_or_else(|err| {
         tracing::warn!(%err, "openrouter price list unreadable");
         Vec::new()
     })

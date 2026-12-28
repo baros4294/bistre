@@ -10,7 +10,6 @@ use std::fmt;
 use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NetworkHostScope, ToolRiskTier};
-use serde::Deserialize;
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 
@@ -228,7 +227,7 @@ async fn fetch_search_body(
     Ok(String::from_utf8_lossy(&fetched.body).into_owned())
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct RawSearchHit<'a> {
     #[serde(borrow, default)]
     title: Option<&'a RawValue>,

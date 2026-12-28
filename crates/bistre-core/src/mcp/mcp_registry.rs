@@ -104,7 +104,7 @@ fn matches_version_grammar(raw: &str) -> bool {
 }
 
 /// One server from the registry, ready to add.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
 pub struct McpRegistryEntry {
     /// The registry name (`io.github.owner/server`).
     pub name: String,
@@ -115,7 +115,7 @@ pub struct McpRegistryEntry {
 }
 
 /// One page of search results.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
 pub struct McpRegistryPage {
     pub entries: Vec<McpRegistryEntry>,
     /// Pass back to get the next page; `None` on the last one.
@@ -149,7 +149,7 @@ pub(crate) async fn search_registry(
     parse_registry_page(&fetched.body)
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct RawRegistryPage<'a> {
     #[serde(borrow)]
     servers: Vec<RawServerWrapper<'a>>,
@@ -157,19 +157,19 @@ struct RawRegistryPage<'a> {
     metadata: Option<RawMetadata<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct RawMetadata<'a> {
     #[serde(default, borrow, rename = "nextCursor")]
     next_cursor: Option<Cow<'a, str>>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct RawServerWrapper<'a> {
     #[serde(default, borrow)]
     server: Option<RawServer<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct RawServer<'a> {
     #[serde(default, borrow)]
     name: Option<Cow<'a, str>>,
@@ -185,7 +185,7 @@ struct RawServer<'a> {
     packages: Vec<RawPackage<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct RawRemote<'a> {
     #[serde(default, borrow, rename = "type")]
     kind: Option<Cow<'a, str>>,
@@ -197,7 +197,7 @@ struct RawRemote<'a> {
     variables: Vec<RawInputField>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct RawPackage<'a> {
     #[serde(default, borrow, rename = "registryType")]
     registry_type: Option<Cow<'a, str>>,
@@ -227,13 +227,13 @@ struct RawPackage<'a> {
     runtime_arguments: Vec<RawInputField>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct RawTransport<'a> {
     #[serde(default, borrow, rename = "type")]
     kind: Option<Cow<'a, str>>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct RawInputField {
     #[serde(default, rename = "isRequired")]
     is_required: Option<bool>,

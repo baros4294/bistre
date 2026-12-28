@@ -72,7 +72,7 @@ fn is_valid_repo_slug(repo: &str) -> bool {
     ok(owner) && ok(name)
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 #[serde(deny_unknown_fields)]
 struct StrictManifestJson<'a> {
     #[serde(default)]
@@ -89,7 +89,7 @@ struct StrictManifestJson<'a> {
     targets: Option<&'a RawValue>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 #[serde(deny_unknown_fields)]
 struct StrictAssetJson {
     #[serde(default, rename = "url")]
@@ -100,7 +100,7 @@ struct StrictAssetJson {
     _size_bytes: Option<IgnoredAny>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 #[serde(deny_unknown_fields)]
 struct StrictTargetsJson {
     #[serde(rename = "windows-x64")]

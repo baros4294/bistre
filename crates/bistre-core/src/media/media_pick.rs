@@ -37,7 +37,7 @@ fn clean_str(raw: Option<String>, max_chars: usize) -> Option<String> {
 }
 
 /// User-selected image generation options.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
 #[serde(default)]
 pub(crate) struct ImagePick {
     pub(crate) aspect_ratio: Option<String>,
@@ -102,7 +102,7 @@ impl ImagePick {
 }
 
 /// User-selected video generation options.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
 #[serde(default)]
 pub(crate) struct VideoPick {
     pub(crate) aspect_ratio: Option<String>,
@@ -135,7 +135,7 @@ impl VideoPick {
 }
 
 /// User-selected audio and speech generation options.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, bistre_protocol::MapDeserialize)]
 #[serde(default)]
 pub(crate) struct AudioPick {
     pub(crate) voice: Option<String>,
@@ -169,7 +169,7 @@ pub(crate) struct MediaPick {
     pub(crate) audio: AudioPick,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol::MapDeserialize)]
 #[serde(default)]
 struct MediaPickWire {
     image: Option<ImagePick>,

@@ -7,7 +7,6 @@ use base64::Engine as _;
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, EngineEvent, ProviderDialect, UsageMetrics,
 };
-use serde::Deserialize;
 use tokio::sync::broadcast;
 
 use super::live_voice_codec::{GeminiLiveEvent, LiveStreamState};
@@ -175,7 +174,7 @@ fn build_gemini_live_auth(
     }
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct OpenAiLiveEvent<'a> {
     #[serde(rename = "type", borrow)]
     kind: Option<Cow<'a, str>>,
@@ -192,12 +191,12 @@ struct OpenAiLiveEvent<'a> {
     error: Option<OpenAiLiveError<'a>>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct OpenAiLiveResponse {
     usage: Option<OpenAiLiveUsage>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct OpenAiLiveUsage {
     input_tokens: Option<u64>,
     output_tokens: Option<u64>,
@@ -205,13 +204,13 @@ struct OpenAiLiveUsage {
     output_token_details: Option<OpenAiTokenDetails>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct OpenAiTokenDetails {
     audio_tokens: Option<u64>,
     cached_tokens: Option<u64>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct OpenAiLiveItem<'a> {
     #[serde(borrow)]
     role: Option<Cow<'a, str>>,
@@ -219,7 +218,7 @@ struct OpenAiLiveItem<'a> {
     content: Option<Vec<OpenAiItemContent<'a>>>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct OpenAiItemContent<'a> {
     #[serde(borrow)]
     transcript: Option<Cow<'a, str>>,
@@ -227,7 +226,7 @@ struct OpenAiItemContent<'a> {
     text: Option<Cow<'a, str>>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct OpenAiLiveError<'a> {
     #[serde(borrow)]
     code: Option<Cow<'a, str>>,

@@ -99,7 +99,7 @@ pub async fn probe_handshake(endpoint: &str) -> BistreResult<DaemonHandshake> {
     parse_version_probe_payload(&response)
 }
 
-#[derive(serde::Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct VersionProbeWire {
     #[serde(default)]
     protocol_version: Option<u32>,

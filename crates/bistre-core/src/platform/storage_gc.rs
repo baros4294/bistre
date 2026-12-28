@@ -8,7 +8,6 @@ use std::time::{Duration, SystemTime};
 
 use bistre_protocol::{BistreResult, StorageFileCategory};
 use bistre_storage::StorageHandle;
-use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use super::storage_files::{
@@ -54,7 +53,7 @@ fn collect_live_storage_ref_set(
     Ok(live)
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct SteeringAttachmentRefWire<'a> {
     #[serde(default, borrow, rename = "blob_rel_path")]
     blob_rel: Option<&'a RawValue>,
@@ -64,7 +63,7 @@ struct SteeringAttachmentRefWire<'a> {
     local: Option<&'a RawValue>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct SteeringAttachmentsObjectWire<'a> {
     #[serde(default, borrow)]
     attachments: Option<&'a RawValue>,

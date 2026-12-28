@@ -9,8 +9,8 @@ use std::collections::HashMap;
 use std::fmt;
 
 use bistre_storage::StorageHandle;
+use serde::Serialize;
 use serde::de::{Deserializer, MapAccess, Visitor};
-use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 /// Persisted `kv_meta` key; bump version suffix on schema change to rebuild cleanly.
@@ -147,7 +147,7 @@ fn deserialize_tolerant_entries<'de, D: Deserializer<'de>>(
     deserializer.deserialize_map(EntriesVisitor)
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct DecodedCapabilityCache {
     v: u64,
     #[serde(deserialize_with = "deserialize_tolerant_entries")]

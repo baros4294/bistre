@@ -15,13 +15,13 @@ use crate::net::is_windows_unc_path;
 use crate::platform::mini_zip::MiniZipArchive;
 use crate::tools::secret_paths::is_windows_reserved_device_name;
 
-#[derive(serde::Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct MetaAttachmentsOnly<'a> {
     #[serde(default, borrow)]
     attachments: Option<&'a RawValue>,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct AttachmentMetaRef<'a> {
     #[serde(borrow)]
     blob_rel_path: Cow<'a, str>,

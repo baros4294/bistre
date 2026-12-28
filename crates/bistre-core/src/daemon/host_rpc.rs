@@ -45,13 +45,13 @@ fn de_opt_cow_str<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Cow<'de, str
 #[derive(Deserialize)]
 struct LinuxHostCall<'a>(#[serde(borrow)] Cow<'a, str>, &'a RawValue);
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol::MapDeserialize)]
 struct PickFolderArgs<'a> {
     #[serde(default, borrow, deserialize_with = "de_opt_cow_str")]
     title: Cow<'a, str>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol::MapDeserialize)]
 struct NotifyArgs<'a> {
     #[serde(default, borrow, deserialize_with = "de_opt_cow_str")]
     title: Cow<'a, str>,
@@ -63,19 +63,19 @@ struct NotifyArgs<'a> {
     urgency: Cow<'a, str>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol::MapDeserialize)]
 struct PathArgs<'a> {
     #[serde(default, borrow, deserialize_with = "de_opt_cow_str")]
     path: Cow<'a, str>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol::MapDeserialize)]
 struct OpenWebLinkArgs<'a> {
     #[serde(default, borrow, deserialize_with = "de_opt_cow_str")]
     url: Cow<'a, str>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, bistre_protocol::MapDeserialize)]
 struct SpeakTextArgs<'a> {
     #[serde(default, borrow, deserialize_with = "de_opt_cow_str")]
     text: Cow<'a, str>,

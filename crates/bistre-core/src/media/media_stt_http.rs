@@ -80,14 +80,14 @@ impl<'de> Deserialize<'de> for SttSeconds {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct OpenAiSttUsage {
     seconds: Option<SttSeconds>,
     input_tokens: Option<u64>,
     output_tokens: Option<u64>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct OpenAiSttResponse {
     text: Option<String>,
     duration: Option<SttSeconds>,
@@ -122,30 +122,30 @@ struct GeminiSttRequest<'a> {
     contents: [GeminiSttContent<'a>; 1],
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 #[serde(rename_all = "camelCase")]
 struct GeminiSttResponse {
     candidates: Option<Vec<GeminiSttCandidate>>,
     usage_metadata: Option<GeminiSttUsageMetadata>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct GeminiSttCandidate {
     content: Option<GeminiSttCandidateContent>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct GeminiSttCandidateContent {
     parts: Option<Vec<GeminiSttResponsePart>>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 struct GeminiSttResponsePart {
     thought: Option<bool>,
     text: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(bistre_protocol::MapDeserialize)]
 #[serde(rename_all = "camelCase")]
 struct GeminiSttUsageMetadata {
     prompt_token_count: Option<u64>,

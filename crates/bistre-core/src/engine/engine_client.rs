@@ -31,7 +31,7 @@ use crate::{
 };
 
 /// What happens after core hands an update over.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, bistre_protocol::MapDeserialize)]
 pub struct StagedInstall {
     pub version: String,
     /// Android: the verified APK the app hands to the system installer. Empty on desktop,
