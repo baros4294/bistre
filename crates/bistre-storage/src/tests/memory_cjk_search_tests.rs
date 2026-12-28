@@ -72,7 +72,7 @@ fn memory_cjk_query_plans_use_index_without_table_scan() -> BistreResult<()> {
     )?;
 
     let reader = store.open_reader()?;
-    let access = MemoryAccessScope::new(&t.id, Some("proj-1")).with_workspace(Some("ws-plan"));
+    let access = MemoryAccessScope::new(&t.id, Some("ws-plan"));
 
     let q_unscoped = build_memory_fts_query(
         MemoryFtsIndex::Cjk,
@@ -620,7 +620,7 @@ fn memory_cjk_enforces_strict_workspace_and_scope_isolation() -> BistreResult<()
         false,
     )?;
 
-    let scope_a = MemoryAccessScope::new(&a1.id, None).with_workspace(Some("ws-a"));
+    let scope_a = MemoryAccessScope::new(&a1.id, Some("ws-a"));
     for stale in [false, true] {
         store.shared.fts_stale.store(stale, Ordering::Release);
         let scoped = store.search_memory_entries_scoped("機密設計", None, &scope_a, 10)?;

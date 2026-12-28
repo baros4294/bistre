@@ -1,12 +1,12 @@
-//! Thread and global scope isolation tests for `agent_memory` and prompt memory injection.
+//! Thread, workspace, and global scope isolation tests for `agent_memory` and prompt memory injection.
 
 use bistre_protocol::{DiagnosticKey, ThreadMode};
 use bistre_storage::StorageHandle;
 use serde_json::json;
 
 use crate::agent_context::{
-    append_agent_prompt_context, resolve_thread_project, run_agent_memory,
-    saved_memory_delta_section, snapshot_saved_memory_entries,
+    append_agent_prompt_context, run_agent_memory, saved_memory_delta_section,
+    snapshot_saved_memory_entries,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -69,11 +69,7 @@ fn seed_isolated_fixture(
 fn agent_memory_list_and_search_isolate_threads() -> TestResult {
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_read.sqlite"))?;
-    let (thread_a, thread_b, thread_c, _mem_ta_id) = seed_isolated_fixture(&storage)?;
-
-    assert_eq!(resolve_thread_project(&storage, &thread_a), None);
-    assert_eq!(resolve_thread_project(&storage, &thread_b), None);
-    assert_eq!(resolve_thread_project(&storage, &thread_c), None);
+    let (_thread_a, thread_b, thread_c, _mem_ta_id) = seed_isolated_fixture(&storage)?;
 
     let list_b = run_agent_memory(
         &storage,
@@ -119,20 +115,140 @@ fn agent_memory_save_and_delete_block_cross_scope_mutation() -> TestResult {
     .map(|e| e.key);
     assert_eq!(del_hijack, Some(DiagnosticKey::StorageNotFound));
 
-    // Unassigned thread cannot save into a fallback "default" project bucket.
-    let save_unassigned = run_agent_memory(
+    // Legacy "project" and unknown scopes are rejected explicitly on save.
+    let save_project = run_agent_memory(
         &storage,
         &thread_c,
         &json!({"action": "save", "scope": "project", "key": "k", "content": "v"}),
     )
     .err()
-    .map(|e| e.key);
-    assert_eq!(save_unassigned, Some(DiagnosticKey::InvalidInput));
+    .map(|e| (e.key, e.detail_code));
+    assert_eq!(
+        save_project,
+        Some((
+            DiagnosticKey::InvalidInput,
+            Some("invalid_memory_scope".to_owned())
+        ))
+    );
+
+    let save_unknown = run_agent_memory(
+        &storage,
+        &thread_c,
+        &json!({"action": "save", "scope": "team", "key": "k", "content": "v"}),
+    )
+    .err()
+    .map(|e| (e.key, e.detail_code));
+    assert_eq!(
+        save_unknown,
+        Some((
+            DiagnosticKey::InvalidInput,
+            Some("invalid_memory_scope".to_owned())
+        ))
+    );
 
     let all = storage.list_memory_entries(None)?;
     assert!(
         all.iter()
             .any(|m| m.id == mem_ta_id && m.content == "CANARY_THREAD_A_PRIVATE")
+    );
+    Ok(())
+}
+
+#[test]
+fn agent_memory_workspace_scope_roundtrip_and_isolation() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_ws.sqlite"))?;
+    let a1 = storage.create_thread(Some("ws-alpha".into()), "A1", ThreadMode::Act, None, None)?;
+    let a2 = storage.create_thread(Some("ws-alpha".into()), "A2", ThreadMode::Act, None, None)?;
+    let b1 = storage.create_thread(Some("ws-beta".into()), "B1", ThreadMode::Act, None, None)?;
+
+    run_agent_memory(
+        &storage,
+        &a1.id,
+        &json!({"action": "save", "scope": "workspace", "key": "ws_note", "content": "ALPHA_WORKSPACE_SECRET"}),
+    )?;
+    let stored = storage.list_memory_entries(Some("workspace"))?;
+    let saved_id = stored
+        .iter()
+        .find(|m| m.scope == "workspace" && m.scope_id == "ws-alpha" && m.key == "ws_note")
+        .map(|m| m.id.clone())
+        .ok_or("expected workspace memory row for ws-alpha")?;
+
+    let list_a2 = run_agent_memory(
+        &storage,
+        &a2.id,
+        &json!({"action": "list", "scope": "workspace"}),
+    )?;
+    assert!(list_a2.output_text.contains("ALPHA_WORKSPACE_SECRET"));
+
+    let search_a2 = run_agent_memory(
+        &storage,
+        &a2.id,
+        &json!({"action": "search", "scope": "workspace", "query": "ALPHA_WORKSPACE_SECRET"}),
+    )?;
+    assert!(search_a2.output_text.contains("ALPHA_WORKSPACE_SECRET"));
+
+    let list_b = run_agent_memory(
+        &storage,
+        &b1.id,
+        &json!({"action": "list", "scope": "workspace"}),
+    )?;
+    assert!(!list_b.output_text.contains("ALPHA_WORKSPACE_SECRET"));
+
+    let search_b = run_agent_memory(
+        &storage,
+        &b1.id,
+        &json!({"action": "search", "query": "ALPHA_WORKSPACE_SECRET"}),
+    )?;
+    assert!(!search_b.output_text.contains("ALPHA_WORKSPACE_SECRET"));
+
+    let overwrite_b = run_agent_memory(
+        &storage,
+        &b1.id,
+        &json!({"action": "save", "id": saved_id, "scope": "workspace", "key": "ws_note", "content": "POISON"}),
+    )
+    .err()
+    .map(|e| e.key);
+    assert_eq!(overwrite_b, Some(DiagnosticKey::ToolPathDenied));
+
+    let delete_b = run_agent_memory(
+        &storage,
+        &b1.id,
+        &json!({"action": "delete", "id": saved_id}),
+    )
+    .err()
+    .map(|e| e.key);
+    assert_eq!(delete_b, Some(DiagnosticKey::StorageNotFound));
+
+    run_agent_memory(
+        &storage,
+        &a2.id,
+        &json!({"action": "delete", "id": saved_id}),
+    )?;
+    let list_after_del = run_agent_memory(
+        &storage,
+        &a1.id,
+        &json!({"action": "list", "scope": "workspace"}),
+    )?;
+    assert!(
+        !list_after_del
+            .output_text
+            .contains("ALPHA_WORKSPACE_SECRET")
+    );
+
+    let unassigned_err = run_agent_memory(
+        &storage,
+        "nonexistent-thread",
+        &json!({"action": "save", "scope": "workspace", "key": "k", "content": "v"}),
+    )
+    .err()
+    .map(|e| (e.key, e.detail_code));
+    assert_eq!(
+        unassigned_err,
+        Some((
+            DiagnosticKey::InvalidInput,
+            Some("thread_workspace_not_assigned".to_owned())
+        ))
     );
     Ok(())
 }

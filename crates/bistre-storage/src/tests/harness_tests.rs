@@ -159,18 +159,18 @@ fn scoped_memory_list_search_isolate_scopes() -> TestResult {
         "CANARY_TB",
         false,
     )?;
-    seed_mem(&storage, "project", "proj-a", "pa_note", "CANARY_PA", true)?;
-    seed_mem(&storage, "project", "proj-b", "pb_note", "CANARY_PB", false)?;
+    seed_mem(&storage, "workspace", "ws-a", "wa_note", "CANARY_WA", true)?;
+    seed_mem(&storage, "workspace", "ws-b", "wb_note", "CANARY_WB", false)?;
     seed_mem(
         &storage,
         "project",
-        "default",
-        "pdef_note",
-        "CANARY_DEF",
+        "ws-b",
+        "legacy_proj",
+        "CANARY_PROJ",
         false,
     )?;
 
-    let scope_b = crate::MemoryAccessScope::new("thread-b", Some("proj-b"));
+    let scope_b = crate::MemoryAccessScope::new("thread-b", Some("ws-b"));
     let all_b: Vec<String> = storage
         .list_memory_entries_scoped(None, &scope_b)?
         .into_iter()
@@ -179,7 +179,7 @@ fn scoped_memory_list_search_isolate_scopes() -> TestResult {
     assert_eq!(all_b.len(), 3);
     assert!(all_b.contains(&"g_note".to_owned()));
     assert!(all_b.contains(&"tb_note".to_owned()));
-    assert!(all_b.contains(&"pb_note".to_owned()));
+    assert!(all_b.contains(&"wb_note".to_owned()));
 
     let thread_only_b = storage.list_memory_entries_scoped(Some("thread"), &scope_b)?;
     assert_eq!(thread_only_b.len(), 1);
@@ -196,7 +196,7 @@ fn scoped_memory_list_search_isolate_scopes() -> TestResult {
         Some("g_note")
     );
     assert_eq!(
-        storage.list_memory_entries_scoped(Some("project"), &unassigned)?,
+        storage.list_memory_entries_scoped(Some("workspace"), &unassigned)?,
         Vec::new()
     );
 
@@ -208,7 +208,7 @@ fn scoped_memory_list_search_isolate_scopes() -> TestResult {
         .collect();
     assert_eq!(fts_hits.len(), 3);
     assert!(!fts_hits.contains(&"ta_note".to_owned()));
-    assert!(!fts_hits.contains(&"pa_note".to_owned()));
+    assert!(!fts_hits.contains(&"wa_note".to_owned()));
 
     // Force scan fallback (`fts_stale = true`) and verify identical scope isolation.
     storage.mark_fts_stale();
@@ -219,9 +219,9 @@ fn scoped_memory_list_search_isolate_scopes() -> TestResult {
         .collect();
     assert_eq!(scan_hits.len(), 3);
     assert!(!scan_hits.contains(&"ta_note".to_owned()));
-    assert!(!scan_hits.contains(&"pa_note".to_owned()));
+    assert!(!scan_hits.contains(&"wa_note".to_owned()));
     assert_eq!(
-        storage.search_memory_entries_scoped("CANARY", Some("project"), &unassigned, 12)?,
+        storage.search_memory_entries_scoped("CANARY", Some("workspace"), &unassigned, 12)?,
         Vec::new()
     );
     Ok(())
@@ -259,15 +259,15 @@ fn scoped_memory_upsert_delete_block_cross() -> TestResult {
         "ORIGINAL_THREAD_A",
         false,
     )?;
-    let project_entry = seed_mem(
+    let workspace_entry = seed_mem(
         &storage,
-        "project",
-        "project-alpha",
-        "secret_pa",
-        "ORIGINAL_PROJECT_A",
+        "workspace",
+        "ws-alpha",
+        "secret_wa",
+        "ORIGINAL_WORKSPACE_A",
         false,
     )?;
-    let scope_b = crate::MemoryAccessScope::new("thread-b", Some("project-beta"));
+    let scope_b = crate::MemoryAccessScope::new("thread-b", Some("ws-beta"));
 
     // Cross-thread overwrite by existing ID fails even when targeting global scope.
     let err_hijack = storage
@@ -286,17 +286,17 @@ fn scoped_memory_upsert_delete_block_cross() -> TestResult {
         .map(|e| e.key);
     assert_eq!(err_hijack, Some(DiagnosticKey::ToolPathDenied));
 
-    // Cross-project target scope fails.
-    let err_proj = storage
+    // Cross-workspace target scope fails.
+    let err_ws = storage
         .upsert_memory_entry_scoped(
             &scope_b,
-            mk_mem("", "project", "project-alpha", "inject", "POISON", false),
+            mk_mem("", "workspace", "ws-alpha", "inject", "POISON", false),
         )
         .err()
         .map(|e| e.key);
-    assert_eq!(err_proj, Some(DiagnosticKey::ToolPathDenied));
+    assert_eq!(err_ws, Some(DiagnosticKey::ToolPathDenied));
 
-    // Cross-thread and cross-project deletes fail with StorageNotFound.
+    // Cross-thread and cross-workspace deletes fail with StorageNotFound.
     assert_eq!(
         storage
             .delete_memory_entry_scoped(thread_entry.id.clone(), &scope_b)
@@ -306,7 +306,7 @@ fn scoped_memory_upsert_delete_block_cross() -> TestResult {
     );
     assert_eq!(
         storage
-            .delete_memory_entry_scoped(project_entry.id.clone(), &scope_b)
+            .delete_memory_entry_scoped(workspace_entry.id.clone(), &scope_b)
             .err()
             .map(|e| e.key),
         Some(DiagnosticKey::StorageNotFound)
@@ -334,25 +334,26 @@ fn scoped_memory_upsert_delete_block_cross() -> TestResult {
     assert!(
         remaining
             .iter()
-            .any(|m| m.id == project_entry.id && m.content == "ORIGINAL_PROJECT_A")
+            .any(|m| m.id == workspace_entry.id && m.content == "ORIGINAL_WORKSPACE_A")
     );
     Ok(())
 }
 
 #[test]
-fn memory_access_scope_permits_global_project() -> TestResult {
-    let scope_b = crate::MemoryAccessScope::new("thread-b", Some(" project-beta "));
+fn memory_access_scope_permits_global_workspace() -> TestResult {
+    let scope_b = crate::MemoryAccessScope::new("thread-b", Some(" ws-beta "));
     let unassigned = crate::MemoryAccessScope::new("thread-c", Some("   "));
 
     assert!(scope_b.allows("global", "default"));
     assert!(scope_b.allows("thread", "thread-b"));
     assert!(!scope_b.allows("thread", "thread-a"));
-    assert!(scope_b.allows("project", "project-beta"));
-    assert!(!scope_b.allows("project", "project-alpha"));
+    assert!(scope_b.allows("workspace", "ws-beta"));
+    assert!(!scope_b.allows("workspace", "ws-alpha"));
+    assert!(!scope_b.allows("project", "ws-beta"));
     assert!(!scope_b.allows("unknown", "thread-b"));
     assert!(unassigned.allows("global", "default"));
-    assert!(!unassigned.allows("project", "project-beta"));
-    assert!(!unassigned.allows("project", ""));
+    assert!(!unassigned.allows("workspace", "ws-beta"));
+    assert!(!unassigned.allows("workspace", ""));
 
     let dir = tempfile::tempdir()?;
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("mem_allow.sqlite"))?;
@@ -360,16 +361,16 @@ fn memory_access_scope_permits_global_project() -> TestResult {
         &scope_b,
         mk_mem("", "global", "default", "g_ok", "global", false),
     )?;
-    let project_entry = storage.upsert_memory_entry_scoped(
+    let workspace_entry = storage.upsert_memory_entry_scoped(
         &scope_b,
-        mk_mem("", "project", "project-beta", "p_ok", "project", false),
+        mk_mem("", "workspace", "ws-beta", "w_ok", "workspace", false),
     )?;
     assert_eq!(global_entry.scope, "global");
-    assert_eq!(project_entry.scope, "project");
-    assert_eq!(project_entry.scope_id, "project-beta");
+    assert_eq!(workspace_entry.scope, "workspace");
+    assert_eq!(workspace_entry.scope_id, "ws-beta");
 
     storage.delete_memory_entry_scoped(global_entry.id, &scope_b)?;
-    storage.delete_memory_entry_scoped(project_entry.id, &scope_b)?;
+    storage.delete_memory_entry_scoped(workspace_entry.id, &scope_b)?;
     assert_eq!(storage.list_memory_entries(None)?, Vec::new());
     Ok(())
 }
