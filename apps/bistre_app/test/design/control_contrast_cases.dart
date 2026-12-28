@@ -222,13 +222,8 @@ void registerControlContrastCases() {
               matching: find.byType(DecoratedBox),
             ),
           );
-          final triggerBorder = triggerRowBox.border! as BorderDirectional;
-          _expectTokenContrast(
-            triggerBorder.start.color,
-            theme.accentBrass,
-            theme.bgElevated,
-            'selected trigger row rubric bar',
-          );
+          expect(triggerRowBox.borderRadius, BistreRadius.chip);
+          expect(triggerRowBox.border, isA<Border>());
         }
         expect(find.byType(Opacity), findsNothing);
         expect(find.byType(ColorFiltered), findsNothing);

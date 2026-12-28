@@ -151,11 +151,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
     final hideRowDiffMeta = awaiting && hasDiff;
     final showRowHeader = !(awaiting && widget.suppressApprovalHeader);
     final showRail = _expanded || running || failed || awaiting;
-    final railColor = theme.reducedEffects
-        ? theme.borderControl
-        : (failed
-              ? theme.statusErr
-              : (awaiting ? theme.accentWax : theme.accentBrass));
     final headerPad = BistreSpacing.steb(
       showRail ? 6 : 0,
       awaiting ? 4 : 2,
@@ -266,17 +261,6 @@ class ToolTimelineRowState extends State<ToolTimelineRow> {
                   max: true,
                 ),
               ),
-              if (showRail)
-                PositionedDirectional(
-                  start: 0,
-                  top: 2,
-                  bottom: 2,
-                  width: 2,
-                  child: DecoratedBox(
-                    key: const Key('tool_timeline_active_rail'),
-                    decoration: BoxDecoration(color: railColor),
-                  ),
-                ),
             ],
           ),
         ),

@@ -153,8 +153,8 @@ void main() {
                   .decoration
               as BoxDecoration;
       expect(foldBox.color, hcTheme.bgSurface);
-      final foldBorder = foldBox.border! as BorderDirectional;
-      expect(foldBorder.start.width, 2.5);
+      expect(foldBox.borderRadius, BistreRadius.card);
+      final foldBorder = foldBox.border! as Border;
       expect(foldBorder.top.color, hcTheme.borderControl);
       expect(foldBorder.bottom.color, hcTheme.borderControl);
       expect(deltas, 0);
@@ -187,7 +187,8 @@ void main() {
                   )
                   .decoration
               as BoxDecoration;
-      expect((frame.border! as BorderDirectional).start.width, 2.0);
+      expect(frame.borderRadius, BistreRadius.card);
+      expect(frame.border, isA<Border>());
       expect(find.byType(FolioSurface), findsNothing);
 
       final diffBadge = find.byKey(

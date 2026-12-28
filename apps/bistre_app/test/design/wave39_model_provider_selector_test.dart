@@ -340,13 +340,13 @@ void main() {
         expect(t.takeException(), isNull);
       }
 
-      // Verify activeRailDecoration uses 2.5px start-edge rail.
+      // Verify activeRailDecoration uses a rounded-rectangle container.
       final rail = activeRailDecoration(
         BistreThemeData.warmSepia,
         selected: true,
       );
-      final border = rail.border as BorderDirectional;
-      expect(border.start.width, 2.5);
+      expect(rail.borderRadius, BistreRadius.chip);
+      expect(rail.border, isA<Border>());
     },
   );
 }

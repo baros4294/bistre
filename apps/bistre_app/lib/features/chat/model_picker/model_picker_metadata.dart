@@ -231,14 +231,13 @@ BoxDecoration activeRailDecoration(
   final fill = selected
       ? selectedFill
       : (highlighted || hovered ? theme.hoverTint : null);
-  final railColor = selected
-      ? accent
-      : highlighted
-      ? accent.withValues(alpha: theme.isDark ? 0.55 : 0.45)
-      : theme.borderHairline.withValues(alpha: 0);
+  final borderColor = selected
+      ? (theme.reducedEffects ? theme.borderControl : theme.borderHairline)
+      : null;
   return BoxDecoration(
     color: fill,
-    border: BorderDirectional(start: BorderSide(color: railColor, width: 2.5)),
+    borderRadius: BistreRadius.chip,
+    border: borderColor == null ? null : Border.all(color: borderColor),
   );
 }
 

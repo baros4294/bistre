@@ -127,7 +127,6 @@ class FloatingVoicePill extends StatelessWidget {
       borderRadius: BistreRadius.surface,
       border: Border.all(color: surfaceBorder),
     );
-    final railDecoration = BoxDecoration(color: accentInk);
     final stripRow = BistreSpacing.steb(14, 6, 8, 6).pad(
       bistreRow([
         VoiceAcousticWaveform(
@@ -194,17 +193,6 @@ class FloatingVoicePill extends StatelessWidget {
             decoration: stripDecoration,
             child: stripRow,
           );
-    final railWidget = reduce
-        ? DecoratedBox(
-            key: const Key('voice_acoustic_rail'),
-            decoration: railDecoration,
-            child: const SizedBox.expand(),
-          )
-        : EaseDecoration(
-            key: const Key('voice_acoustic_rail'),
-            decoration: railDecoration,
-            child: const SizedBox.expand(),
-          );
 
     return Align(
       alignment: AlignmentDirectional.center,
@@ -220,18 +208,7 @@ class FloatingVoicePill extends StatelessWidget {
           ),
           child: ClipRRect(
             borderRadius: BistreRadius.surface,
-            child: Stack(
-              children: [
-                stripSurface,
-                PositionedDirectional(
-                  start: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: 2.0,
-                  child: IgnorePointer(child: railWidget),
-                ),
-              ],
-            ),
+            child: stripSurface,
           ),
         ),
       ),

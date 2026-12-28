@@ -263,19 +263,12 @@ void main() {
         final wfRect = tester.getRect(
           find.byKey(const Key('voice_waveform_meter')),
         );
-        final railRect = tester.getRect(
-          find.byKey(const Key('voice_acoustic_rail')),
-        );
+        expect(find.byKey(const Key('voice_acoustic_rail')), findsNothing);
         expect(stripRect.height, lessThanOrEqualTo(scale > 1.5 ? 72.0 : 54.0));
         expect(
           (wfRect.center.dy - stripRect.center.dy).abs(),
           lessThanOrEqualTo(2.0),
         );
-        if (locale == 'ar') {
-          expect(railRect.center.dx, greaterThan(stripRect.center.dx));
-        } else {
-          expect(railRect.center.dx, lessThan(stripRect.center.dx));
-        }
 
         // Anti-slop structural audit: zero shadows, zero gradients, zero nested 4-sided borders.
         var fourBorderCount = 0;

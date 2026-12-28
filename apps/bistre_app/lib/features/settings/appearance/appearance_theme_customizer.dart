@@ -366,35 +366,27 @@ class _SpecimenWell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final decoration = railColor == null
-        ? const BoxDecoration()
-        : BoxDecoration(
-            border: BorderDirectional(
-              start: BorderSide(color: railColor!, width: 2),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(BistreRadius.r4),
+        border: railColor == null
+            ? null
+            : Border.all(color: railColor!.withValues(alpha: 0.45)),
+      ),
+      child: Padding(
+        padding: BistreSpacing.xy(10, 10),
+        child: bistreColumn(
+          [
+            SizedBox(
+              width: 34,
+              height: 3,
+              child: ColoredBox(color: barPrimary),
             ),
-          );
-    return ColoredBox(
-      color: bg,
-      child: DecoratedBox(
-        decoration: decoration,
-        child: Padding(
-          padding: BistreSpacing.xy(10, 10),
-          child: bistreColumn(
-            [
-              SizedBox(
-                width: 34,
-                height: 3,
-                child: ColoredBox(color: barPrimary),
-              ),
-              SizedBox(
-                width: 22,
-                height: 2,
-                child: ColoredBox(color: barMuted),
-              ),
-            ],
-            spacing: 5,
-            start: true,
-          ),
+            SizedBox(width: 22, height: 2, child: ColoredBox(color: barMuted)),
+          ],
+          spacing: 5,
+          start: true,
         ),
       ),
     );
@@ -415,16 +407,6 @@ class _SurfaceTokenRow extends StatelessWidget {
   final bool reduceMotionOverride;
   final ValueChanged<BistreCustomThemeOverrides> onPreview;
   final ValueChanged<BistreCustomThemeOverrides> onCommit;
-
-  Color _railColor(BistreThemeData theme, bool active, bool isOverridden) {
-    if (active) {
-      return theme.reducedEffects ? theme.borderControl : theme.accentBrass;
-    }
-    if (isOverridden) {
-      return theme.reducedEffects ? theme.borderControl : theme.accentWax;
-    }
-    return theme.borderHairline.withValues(alpha: 0);
-  }
 
   Color? _rowFill(BistreThemeData theme, bool isOpen, bool hovered) {
     if (isOpen) {
@@ -464,11 +446,12 @@ class _SurfaceTokenRow extends StatelessWidget {
       onChangeEnd: (hex) => onCommit(overrides.withToken(token.wireKey, hex)),
       triggerBuilder: (context, isOpen, toggle) => BistreActionRow(
         builder: (_, hovered, hasFocusWithin) {
-          final railColor = _railColor(
-            theme,
-            isOpen || hasFocusWithin,
-            isOverridden,
-          );
+          final active = isOpen || hasFocusWithin;
+          final borderColor = active || isOverridden
+              ? (theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline)
+              : null;
           final hexWidget = InkText.caption(
             hexLabel,
             color: isOverridden ? theme.accentWax : theme.inkMuted,
@@ -479,9 +462,10 @@ class _SurfaceTokenRow extends StatelessWidget {
           return EaseDecoration(
             decoration: BoxDecoration(
               color: _rowFill(theme, isOpen, hovered),
-              border: BorderDirectional(
-                start: BorderSide(color: railColor, width: 2),
-              ),
+              borderRadius: BistreRadius.chip,
+              border: borderColor == null
+                  ? null
+                  : Border.all(color: borderColor),
             ),
             child: Padding(
               padding: BistreSpacing.steb(

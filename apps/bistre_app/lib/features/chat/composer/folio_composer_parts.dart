@@ -222,85 +222,70 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
       theme.inkPrimary,
       minRatio: theme.reducedEffects ? 7.0 : 4.5,
     );
-    final railColor = theme.reducedEffects ? theme.borderControl : accent;
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: bg,
-        border: BorderDirectional(
-          top: BorderSide(color: hairline),
-          bottom: BorderSide(color: hairline),
-          end: BorderSide(color: hairline),
+    return ClipRRect(
+      borderRadius: BistreRadius.card,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BistreRadius.card,
+          border: Border.all(color: hairline),
         ),
-      ),
-      child: Stack(
-        children: [
-          PositionedDirectional(
-            start: 0,
-            top: 0,
-            bottom: 0,
-            width: 2,
-            child: ColoredBox(
-              key: const Key('backoff_notice_accent_bar'),
-              color: railColor,
+        child: bistreColumn([
+          BistreSpacing.steb(12, 7, 10, 7).pad(
+            bistreRow(
+              [
+                buildBannerIconBadge(
+                  theme,
+                  icon: BistreUiIcon.refresh,
+                  color: accent,
+                ),
+                LabelControlLayout(
+                  gap: BistreSpacing.s8,
+                  label: Semantics(
+                    liveRegion: true,
+                    child: bistreColumn([
+                      InkText.caption(
+                        l10n.t(
+                          widget.attempt == null
+                              ? L10nKey.chatBackoffNotice
+                              : L10nKey.chatBackoffNoticeAttempt,
+                          {'duration': dur, 'attempt': ?widget.attempt},
+                        ),
+                        color: theme.inkPrimary,
+                        fontWeight: FontWeight.w500,
+                        tabularFigures: true,
+                      ),
+                      if (detail.isNotEmpty)
+                        InkText.caption(
+                          l10n.tRawKey(detail),
+                          color: theme.inkSecondary,
+                          singleLine: true,
+                        ),
+                    ], start: true),
+                  ),
+                  control: EngravedButton(
+                    label: l10n.t(L10nKey.chatActionRetryNow),
+                    primary: true,
+                    compact: true,
+                    onPressed: widget.onRetryNow,
+                  ),
+                ).exp,
+              ],
+              spacing: 10,
+              max: true,
             ),
           ),
-          bistreColumn([
-            BistreSpacing.steb(14, 7, 8, 7).pad(
-              bistreRow(
-                [
-                  buildBannerIconBadge(
-                    theme,
-                    icon: BistreUiIcon.refresh,
-                    color: accent,
-                  ),
-                  LabelControlLayout(
-                    gap: BistreSpacing.s8,
-                    label: Semantics(
-                      liveRegion: true,
-                      child: bistreColumn([
-                        InkText.caption(
-                          l10n.t(
-                            widget.attempt == null
-                                ? L10nKey.chatBackoffNotice
-                                : L10nKey.chatBackoffNoticeAttempt,
-                            {'duration': dur, 'attempt': ?widget.attempt},
-                          ),
-                          color: theme.inkPrimary,
-                          fontWeight: FontWeight.w500,
-                          tabularFigures: true,
-                        ),
-                        if (detail.isNotEmpty)
-                          InkText.caption(
-                            l10n.tRawKey(detail),
-                            color: theme.inkSecondary,
-                            singleLine: true,
-                          ),
-                      ], start: true),
-                    ),
-                    control: EngravedButton(
-                      label: l10n.t(L10nKey.chatActionRetryNow),
-                      primary: true,
-                      compact: true,
-                      onPressed: widget.onRetryNow,
-                    ),
-                  ).exp,
-                ],
-                spacing: 10,
-                max: true,
-              ),
-            ),
-            FolioProgressBar(
-              progress: progress,
-              color: accent,
-              height: 2,
-              borderless: true,
-              reduceMotionOverride: widget.reduceMotionOverride,
-            ),
-          ]),
-        ],
+          FolioProgressBar(
+            progress: progress,
+            color: accent,
+            height: 2,
+            borderless: true,
+            reduceMotionOverride: widget.reduceMotionOverride,
+          ),
+        ]),
       ),
     );
   }

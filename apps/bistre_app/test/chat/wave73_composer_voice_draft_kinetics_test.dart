@@ -126,14 +126,8 @@ void main() {
         findsOneWidget,
       );
 
-      final stripRect = tester.getRect(
-        find.byKey(const Key('floating_voice_strip')),
-      );
-      final railRect = tester.getRect(
-        find.byKey(const Key('voice_acoustic_rail')),
-      );
-      expect(railRect.width, closeTo(2.0, 0.2));
-      expect((railRect.left - stripRect.left).abs(), lessThanOrEqualTo(0.5));
+      expect(find.byKey(const Key('floating_voice_strip')), findsOneWidget);
+      expect(find.byKey(const Key('voice_acoustic_rail')), findsNothing);
 
       var fourSided = 0;
       for (final d in tester.widgetList<DecoratedBox>(
@@ -241,28 +235,15 @@ void main() {
         );
         await tester.pump();
 
-        final bannerRect = tester.getRect(
+        expect(
           find.byKey(const Key('composer_draft_recovery_banner')),
+          findsOneWidget,
         );
-        final railRect = tester.getRect(
+        expect(
           find.byKey(const Key('composer_draft_recovery_rail')),
+          findsNothing,
         );
-        expect(railRect.width, closeTo(2.0, 0.2));
-        if (locale == 'ar') {
-          expect(
-            (railRect.right - bannerRect.right).abs(),
-            lessThanOrEqualTo(0.5),
-          );
-        } else {
-          expect(
-            (railRect.left - bannerRect.left).abs(),
-            lessThanOrEqualTo(0.5),
-          );
-        }
-        final quoteRail = tester.getRect(
-          find.byKey(const Key('composer_quote_rail')),
-        );
-        expect(quoteRail.width, closeTo(2.0, 0.2));
+        expect(find.byKey(const Key('composer_quote_rail')), findsNothing);
         expect(tester.takeException(), isNull);
       }
 

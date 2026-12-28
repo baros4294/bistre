@@ -402,31 +402,32 @@ Widget _triggerRow(
   required VoidCallback onHover,
   required VoidCallback onTap,
 }) {
-  final railColor = theme.accentBrass;
   final selectedFill = theme.reducedEffects
       ? theme.hoverTint
       : theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08);
   final row = BistreInteractive(
     onTap: onTap,
     selected: selected,
-    focusBorderRadius: 0,
+    focusBorderRadius: BistreRadius.r6,
     semanticsLabel: item.semanticLabel,
     onHoverChanged: (inside) {
       if (inside) onHover();
     },
     builder: (_, hovered, focused) {
-      final showRail = selected || hovered || focused;
+      final showActive = selected || hovered || focused;
       final fill = selected
           ? selectedFill
           : (hovered || focused ? theme.hoverTint : null);
       final rowBox = BoxDecoration(
         color: fill,
-        border: BorderDirectional(
-          start: BorderSide(
-            color: showRail ? railColor : const Color(0x00000000),
-            width: 2.5,
-          ),
-        ),
+        borderRadius: BistreRadius.chip,
+        border: selected
+            ? Border.all(
+                color: theme.reducedEffects
+                    ? theme.borderControl
+                    : theme.borderHairline,
+              )
+            : null,
       );
       final rowBody = BistreSpacing.steb(11.5, 8, 14, 8)
           .pad(
@@ -475,14 +476,14 @@ Widget _triggerRow(
           .constrain(minHeight: phone ? 48.0 : 0.0);
       return reduceMotionOverride
           ? DecoratedBox(
-              key: showRail
+              key: showActive
                   ? const ValueKey<String>('composer_trigger_active_rail')
                   : null,
               decoration: rowBox,
               child: rowBody,
             )
           : EaseDecoration(
-              key: showRail
+              key: showActive
                   ? const ValueKey<String>('composer_trigger_active_rail')
                   : null,
               decoration: rowBox,

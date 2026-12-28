@@ -275,15 +275,12 @@ void registerWave11ModalsApprovalsCraftCases() {
           matching: find.byType(DecoratedBox),
         ),
       );
-      final hasErrRail = railBox.any((box) {
+      final hasRoundedFrame = railBox.any((box) {
         final dec = box.decoration;
         if (dec is! BoxDecoration) return false;
-        final border = dec.border;
-        return border is BorderDirectional &&
-            border.start.width == 3.0 &&
-            border.start.color == BistreThemeData.warmSepia.statusErr;
+        return dec.borderRadius == BistreRadius.card && dec.border is Border;
       });
-      expect(hasErrRail, isTrue);
+      expect(hasRoundedFrame, isTrue);
 
       await tester.tap(find.text('Comment'));
       await tester.pump();

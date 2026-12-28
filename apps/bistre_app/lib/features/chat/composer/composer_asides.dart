@@ -56,35 +56,26 @@ Widget buildComposerSteeringBanner(
   final items = controller.pendingSteering;
   return _composerBanner(
     t.bgSurface.withValues(alpha: 0.65),
-    DecoratedBox(
-      decoration: BoxDecoration(
-        border: BorderDirectional(
-          start: BorderSide(color: t.statusWarn, width: 2.5),
+    bistreColumn([
+      bistreRow([
+        BistreStatusMark(
+          shape: BistreStatusShape.dot,
+          color: t.statusWarn,
+          size: 8,
         ),
-      ),
-      child: BistreSpacing.only(s: 10).pad(
-        bistreColumn([
-          bistreRow([
-            BistreStatusMark(
-              shape: BistreStatusShape.dot,
-              color: t.statusWarn,
-              size: 8,
-            ),
-            InkText.caption(
-              l.t(L10nKey.composerSteerQueued, {'count': items.length}),
-              color: t.statusWarn,
-              fontWeight: FontWeight.w600,
-              singleLine: true,
-              tabularFigures: true,
-            ),
-          ], spacing: 6).align(AlignmentDirectional.centerStart),
-          for (final (i, item) in items.indexed) ...[
-            if (i > 0) const FolioDivider(),
-            _buildSteeringItemRow(t, l, controller, item, onEdit),
-          ],
-        ], spacing: 5),
-      ),
-    ),
+        InkText.caption(
+          l.t(L10nKey.composerSteerQueued, {'count': items.length}),
+          color: t.statusWarn,
+          fontWeight: FontWeight.w600,
+          singleLine: true,
+          tabularFigures: true,
+        ),
+      ], spacing: 6).align(AlignmentDirectional.centerStart),
+      for (final (i, item) in items.indexed) ...[
+        if (i > 0) const FolioDivider(),
+        _buildSteeringItemRow(t, l, controller, item, onEdit),
+      ],
+    ], spacing: 5),
   );
 }
 
@@ -196,7 +187,6 @@ Widget _buildSteeringItemRow(
 Widget _composerAccentRailBanner(
   BistreThemeData theme, {
   required Key bannerKey,
-  required Key railKey,
   bool topRounded = true,
   required Widget child,
 }) {
@@ -215,20 +205,7 @@ Widget _composerAccentRailBanner(
       color: bg,
       border: Border(bottom: BorderSide(color: hairline)),
     ),
-    child: Stack(
-      children: [
-        PositionedDirectional(
-          start: 0,
-          top: 0,
-          bottom: 0,
-          width: 2.0,
-          child: IgnorePointer(
-            child: ColoredBox(key: railKey, color: theme.accentBrass),
-          ),
-        ),
-        BistreSpacing.steb(BistreSpacing.s12, 6, 8, 6).pad(child),
-      ],
-    ),
+    child: BistreSpacing.steb(BistreSpacing.s12, 6, 8, 6).pad(child),
   );
   return Padding(
     padding: EdgeInsetsDirectional.fromSTEB(1, topRounded ? 1 : 0, 1, 0),
@@ -250,7 +227,6 @@ Widget buildComposerDraftRecoveryBanner(
   return _composerAccentRailBanner(
     t,
     bannerKey: const Key('composer_draft_recovery_banner'),
-    railKey: const Key('composer_draft_recovery_rail'),
     child: bistreRow(
       [
         const BistreIcon.accent(BistreUiIcon.edit, size: 13),
@@ -286,7 +262,6 @@ Widget buildComposerQuoteBanner(
   return _composerAccentRailBanner(
     t,
     bannerKey: const Key('composer_quote_banner'),
-    railKey: const Key('composer_quote_rail'),
     topRounded: topRounded,
     child: bistreRow(
       [
@@ -390,13 +365,12 @@ class _SideAnswerCard extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: theme.bgElevated,
-        border: theme.reducedEffects
-            ? Border.all(color: theme.borderControl)
-            : BorderDirectional(
-                start: BorderSide(color: theme.accentBrass, width: 2.5),
-                top: BorderSide(color: theme.borderHairline),
-                bottom: BorderSide(color: theme.borderHairline),
-              ),
+        borderRadius: BistreRadius.card,
+        border: Border.all(
+          color: theme.reducedEffects
+              ? theme.borderControl
+              : theme.borderHairline,
+        ),
       ),
       child:
           BistreSpacing.steb(

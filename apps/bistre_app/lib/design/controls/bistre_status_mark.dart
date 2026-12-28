@@ -237,9 +237,6 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
       theme.inkPrimary,
       minRatio: minRatio,
     );
-    final railColor = theme.reducedEffects
-        ? theme.borderControl
-        : readableAccent;
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
@@ -315,30 +312,14 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: bg,
-          border: BorderDirectional(
-            top: BorderSide(color: hairline),
-            bottom: BorderSide(color: hairline),
-            end: BorderSide(color: hairline),
-          ),
+          borderRadius: BistreRadius.card,
+          border: Border.all(color: hairline),
         ),
-        child: Stack(
-          children: [
-            PositionedDirectional(
-              start: 0,
-              top: 0,
-              bottom: 0,
-              width: 2,
-              child: ColoredBox(
-                key: const Key('diagnostic_banner_accent_bar'),
-                color: railColor,
-              ),
-            ),
+        child:
             (widget.icon != null
-                    ? BistreSpacing.steb(14, 8, 8, 8)
-                    : BistreSpacing.steb(14, 7, 8, 7))
+                    ? BistreSpacing.steb(12, 8, 10, 8)
+                    : BistreSpacing.steb(12, 7, 10, 7))
                 .pad(content),
-          ],
-        ),
       ),
     );
     if (!widget.animate) return panel;

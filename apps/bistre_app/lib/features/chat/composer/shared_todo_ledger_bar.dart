@@ -68,116 +68,121 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
     );
     final listMaxHeight = (availHeight * 0.34).clamp(96.0, 320.0);
 
-    return DecoratedBox(
-      key: const Key('shared_todo_ledger_bar'),
-      decoration: BoxDecoration(
-        color: theme.bgElevated,
-        border: theme.reducedEffects
-            ? Border.all(color: theme.borderControl)
-            : Border(
-                top: BorderSide(color: theme.borderHairline),
-                bottom: BorderSide(color: theme.borderHairline),
-              ),
-      ),
-      child: bistreColumn([
-        BistreInteractive(
-          key: const Key('shared_todo_ledger_toggle'),
-          semanticsLabel: l10n.t(L10nKey.chatTodoLedgerSemantics, countArgs),
-          expanded: _expanded,
-          onTap: () => setState(() => _expanded = !_expanded),
-          builder: (_, hovered, _) => ColoredBox(
-            color: hovered ? theme.hoverTint : const Color(0x00000000),
-            child: BistreSpacing.steb(12, 10, 10, 8).pad(
-              bistreColumn([
-                bistreRow(
-                  [
-                    _TodoStatusGlyph(
-                      status: allDone ? 'completed' : 'pending_header',
-                      color: statusColor,
-                      reduceMotionOverride: widget.reduceMotionOverride,
-                    ),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: countFill,
-                        borderRadius: BistreRadius.tiny,
-                      ),
-                      child: BistreSpacing.xy(7, 2).pad(
-                        InkText.caption(
-                          l10n.t(L10nKey.chatTodoLedgerBadge, countArgs),
-                          color: allDone ? theme.statusOk : theme.inkSecondary,
-                          fontWeight: FontWeight.w600,
-                          singleLine: true,
-                          tabularFigures: true,
-                        ),
-                      ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 13,
-                      color: theme.reducedEffects
-                          ? theme.borderControl
-                          : theme.borderHairline,
-                    ),
-                    InkText.compact(
-                      headline.title,
-                      color: theme.inkPrimary,
-                      fontWeight: FontWeight.w500,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ).exp,
-                    RepaintBoundary(
-                      child: AnimatedRotation(
-                        turns: _expanded ? 0.5 : 0.0,
-                        duration: BistreMotion.microDuration(
-                          context,
-                          reduceMotionOverride: widget.reduceMotionOverride,
-                        ),
-                        curve: BistreMotion.easeOut,
-                        child: BistreUiIcon.chevronDown.glyph(
-                          14,
-                          theme.inkMuted,
-                        ),
-                      ),
-                    ),
-                  ],
-                  spacing: BistreSpacing.s8,
-                  max: true,
-                ),
-                const SizedBox(height: 6),
-                _TodoAnimatedProgressBar(
-                  progress: progress,
-                  color: progressColor,
-                  trackColor: theme.contextRingTrack,
-                  trackBorderColor: theme.reducedEffects
-                      ? theme.borderControl
-                      : theme.borderHairline,
-                  reduceMotionOverride: widget.reduceMotionOverride,
-                ),
-              ]),
-            ),
+    return ClipRRect(
+      borderRadius: BistreRadius.card,
+      child: DecoratedBox(
+        key: const Key('shared_todo_ledger_bar'),
+        decoration: BoxDecoration(
+          color: theme.bgElevated,
+          borderRadius: BistreRadius.card,
+          border: Border.all(
+            color: theme.reducedEffects
+                ? theme.borderControl
+                : theme.borderHairline,
           ),
         ),
-        DisclosureReveal(
-          open: _expanded,
-          reduceMotionOverride: widget.reduceMotionOverride,
-          child: bistreColumn([
-            const FolioDivider(),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: listMaxHeight),
-              child: ScrollEdgeFade.singleChild(
-                fadeColor: theme.bgElevated,
-                padding: EdgeInsetsDirectional.zero,
-                child: bistreColumn([
-                  for (var i = 0; i < todos.length; i++) ...[
-                    if (i > 0) const FolioDivider(),
-                    _buildTodoRow(theme, todos[i]),
-                  ],
+        child: bistreColumn([
+          BistreInteractive(
+            key: const Key('shared_todo_ledger_toggle'),
+            semanticsLabel: l10n.t(L10nKey.chatTodoLedgerSemantics, countArgs),
+            expanded: _expanded,
+            onTap: () => setState(() => _expanded = !_expanded),
+            builder: (_, hovered, _) => ColoredBox(
+              color: hovered ? theme.hoverTint : const Color(0x00000000),
+              child: BistreSpacing.steb(12, 10, 10, 8).pad(
+                bistreColumn([
+                  bistreRow(
+                    [
+                      _TodoStatusGlyph(
+                        status: allDone ? 'completed' : 'pending_header',
+                        color: statusColor,
+                        reduceMotionOverride: widget.reduceMotionOverride,
+                      ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: countFill,
+                          borderRadius: BistreRadius.tiny,
+                        ),
+                        child: BistreSpacing.xy(7, 2).pad(
+                          InkText.caption(
+                            l10n.t(L10nKey.chatTodoLedgerBadge, countArgs),
+                            color: allDone
+                                ? theme.statusOk
+                                : theme.inkSecondary,
+                            fontWeight: FontWeight.w600,
+                            singleLine: true,
+                            tabularFigures: true,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 13,
+                        color: theme.reducedEffects
+                            ? theme.borderControl
+                            : theme.borderHairline,
+                      ),
+                      InkText.compact(
+                        headline.title,
+                        color: theme.inkPrimary,
+                        fontWeight: FontWeight.w500,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ).exp,
+                      RepaintBoundary(
+                        child: AnimatedRotation(
+                          turns: _expanded ? 0.5 : 0.0,
+                          duration: BistreMotion.microDuration(
+                            context,
+                            reduceMotionOverride: widget.reduceMotionOverride,
+                          ),
+                          curve: BistreMotion.easeOut,
+                          child: BistreUiIcon.chevronDown.glyph(
+                            14,
+                            theme.inkMuted,
+                          ),
+                        ),
+                      ),
+                    ],
+                    spacing: BistreSpacing.s8,
+                    max: true,
+                  ),
+                  const SizedBox(height: 6),
+                  _TodoAnimatedProgressBar(
+                    progress: progress,
+                    color: progressColor,
+                    trackColor: theme.contextRingTrack,
+                    trackBorderColor: theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.borderHairline,
+                    reduceMotionOverride: widget.reduceMotionOverride,
+                  ),
                 ]),
               ),
             ),
-          ]),
-        ),
-      ]),
+          ),
+          DisclosureReveal(
+            open: _expanded,
+            reduceMotionOverride: widget.reduceMotionOverride,
+            child: bistreColumn([
+              const FolioDivider(),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: listMaxHeight),
+                child: ScrollEdgeFade.singleChild(
+                  fadeColor: theme.bgElevated,
+                  padding: EdgeInsetsDirectional.zero,
+                  child: bistreColumn([
+                    for (var i = 0; i < todos.length; i++) ...[
+                      if (i > 0) const FolioDivider(),
+                      _buildTodoRow(theme, todos[i]),
+                    ],
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 
@@ -252,15 +257,7 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
             theme.accentBrass.withValues(alpha: theme.isDark ? 0.12 : 0.065),
             theme.bgElevated,
           );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: activeBg,
-        border: BorderDirectional(
-          start: BorderSide(color: theme.accentBrass, width: 2.5),
-        ),
-      ),
-      child: BistreSpacing.steb(9.5, 9, 12, 9).pad(row),
-    );
+    return ColoredBox(color: activeBg, child: BistreSpacing.xy(12, 9).pad(row));
   }
 }
 

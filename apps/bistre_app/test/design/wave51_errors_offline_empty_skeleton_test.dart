@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:bistre_app/design/controls/bistre_status_mark.dart';
 import 'package:bistre_app/design/motion/folio_activity_indicators.dart';
+import 'package:bistre_app/design/motion/folio_top_banner.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/folio_async_panel.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -114,23 +115,20 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.byKey(const Key('boot_failed_accent_rail')), findsOneWidget);
+      expect(find.byKey(const Key('boot_failed_accent_rail')), findsNothing);
       expect(find.byKey(const Key('boot_failed_copy_icon')), findsOneWidget);
-      expect(
-        find.byKey(const Key('folio_error_fallback_rail')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('folio_error_fallback_rail')), findsNothing);
       expect(
         find.byKey(const Key('folio_error_fallback_copy')),
         findsOneWidget,
       );
       expect(find.text('2026-04-18 14:05'), findsNWidgets(2));
 
-      // Verify zero drop shadows on editorial error containers (excluding primary CTA buttons).
+      // Verify zero drop shadows and rounded-rectangle frames on error containers.
       final bootBox = tester.widget<DecoratedBox>(
         find
-            .ancestor(
-              of: find.byKey(const Key('boot_failed_accent_rail')),
+            .descendant(
+              of: find.byType(BootFailedPage),
               matching: find.byType(DecoratedBox),
             )
             .first,
@@ -139,10 +137,14 @@ void main() {
         (bootBox.decoration as BoxDecoration).boxShadow ?? const <BoxShadow>[],
         isEmpty,
       );
+      expect(
+        (bootBox.decoration as BoxDecoration).borderRadius,
+        BistreRadius.card,
+      );
       final fallbackBox = tester.widget<DecoratedBox>(
         find
-            .ancestor(
-              of: find.byKey(const Key('folio_error_fallback_rail')),
+            .descendant(
+              of: find.byType(FolioErrorFallback),
               matching: find.byType(DecoratedBox),
             )
             .first,
@@ -151,6 +153,10 @@ void main() {
         (fallbackBox.decoration as BoxDecoration).boxShadow ??
             const <BoxShadow>[],
         isEmpty,
+      );
+      expect(
+        (fallbackBox.decoration as BoxDecoration).borderRadius,
+        BistreRadius.card,
       );
 
       // Verify liveRegion semantics exist.
@@ -180,10 +186,8 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(
-        find.byKey(const Key('folio_error_fallback_rail')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('folio_error_fallback_rail')), findsNothing);
+      expect(find.byType(FolioErrorFallback), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -221,21 +225,29 @@ void main() {
         );
       }
 
-      // 1. Connected: banner collapsed (no rail rendered).
+      // 1. Connected: banner collapsed.
       await pumpPhase(ConnectivityPhase.connected);
       await tester.pump();
       expect(find.byKey(const Key('folio_top_banner_rail')), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(FolioTopBanner),
+          matching: find.byType(DecoratedBox),
+        ),
+        findsNothing,
+      );
 
-      // 2. Offline: banner visible with 2.5px statusErr rail and zero shadows.
+      // 2. Offline: rounded-rectangle banner visible with zero shadows.
       await pumpPhase(ConnectivityPhase.offline);
       for (var i = 0; i < 16; i++) {
         await tester.pump(const Duration(milliseconds: 16));
       }
-      expect(find.byKey(const Key('folio_top_banner_rail')), findsOneWidget);
+      expect(find.byKey(const Key('folio_top_banner_rail')), findsNothing);
+      expect(find.byType(FolioTopBanner), findsOneWidget);
       final bannerBox = tester.widget<DecoratedBox>(
         find
-            .ancestor(
-              of: find.byKey(const Key('folio_top_banner_rail')),
+            .descendant(
+              of: find.byType(FolioTopBanner),
               matching: find.byType(DecoratedBox),
             )
             .first,

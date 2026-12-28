@@ -19,16 +19,20 @@ import 'package:bistre_lints/src/target_path.dart';
 ///    `DecoratedBox`, `Container`, or `FolioSurface` directly wraps another
 ///    bordered `DecoratedBox`, `Container`, or `FolioSurface`.
 /// 4. Forbids decorative emoji characters in UI string literals.
+/// 5. Forbids colorized left-border blockquote or callout bars thicker than
+///    1.5 dp (`Border(left: BorderSide(width: > 1.5))` or
+///    `BorderDirectional(start: BorderSide(width: > 1.5))`).
 class ForbidAiSlopChromeRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'bistre_forbid_ai_slop_chrome',
-    'AI-slop UI chrome detected (gratuitous gradient, heavy/raw BoxShadow glow, nested bordered box-in-box, or decorative emoji in UI copy).',
-    correctionMessage: 'Use stepped Sepia Book tonal surfaces, 1px borderHairline dividers, pre-compiled .vec icons, and approved theme shadow tokens (see docs/UI_DESIGN.md).',
+    'AI-slop UI chrome detected (gratuitous gradient, heavy/raw BoxShadow glow, nested bordered box-in-box, decorative emoji in UI copy, or >1.5dp left-border callout bar).',
+    correctionMessage: 'Use stepped Sepia Book tonal surfaces, rounded-rectangle FolioSurface containers with 1px borderHairline dividers, pre-compiled .vec icons, and approved theme shadow tokens (see docs/UI_DESIGN.md).',
     severity: DiagnosticSeverity.ERROR,
   );
 
   static const double _maxInlineShadowBlur = 16.0;
   static const double _maxInlineShadowSpread = 4.0;
+  static const double _maxStartBorderWidth = 1.5;
 
   static const Set<String> _gradientTypes = <String>{
     'LinearGradient',
@@ -131,7 +135,40 @@ class ForbidAiSlopChromeRule extends AnalysisRule {
       return true;
     }
 
+    if ((target.typeName == 'Border' &&
+            _hasThickBorderSide(args, 'left', prefixes)) ||
+        (target.typeName == 'BorderDirectional' &&
+            _hasThickBorderSide(args, 'start', prefixes))) {
+      return true;
+    }
+
     return false;
+  }
+
+  static bool _hasThickBorderSide(
+    ArgumentList args,
+    String sideName,
+    Set<String> prefixes,
+  ) {
+    final sideExpr = _findNamedArg(args, sideName);
+    if (sideExpr == null) return false;
+    ArgumentList? sideArgs;
+    if (sideExpr is InstanceCreationExpression) {
+      final t = extractCallTarget(sideExpr, prefixes);
+      if (t != null && t.typeName == 'BorderSide') {
+        sideArgs = sideExpr.argumentList;
+      }
+    } else if (sideExpr is MethodInvocation) {
+      final t = extractCallTarget(sideExpr, prefixes);
+      if (t != null && t.typeName == 'BorderSide') {
+        sideArgs = sideExpr.argumentList;
+      }
+    }
+    if (sideArgs == null) return false;
+    final widthExpr = _findNamedArg(sideArgs, 'width');
+    if (widthExpr == null) return false;
+    final width = _extractNumericLiteral(widthExpr);
+    return width != null && width > _maxStartBorderWidth;
   }
 
   static bool _isHeavyOrRawShadow(ArgumentList args, Set<String> prefixes) {

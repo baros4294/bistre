@@ -71,14 +71,23 @@ void main() {
           settle: true,
         );
 
-        final rails = tester.widgetList<PositionedDirectional>(
-          find.byType(PositionedDirectional),
+        final boxes = tester.widgetList<DecoratedBox>(
+          find.descendant(
+            of: find.byType(MarkdownFolioView),
+            matching: find.byType(DecoratedBox),
+          ),
         );
-        expect(rails.length, greaterThanOrEqualTo(2), reason: 'locale=$locale');
-        for (final rail in rails) {
-          expect(rail.start, 0.0, reason: 'locale=$locale');
-          expect(rail.width, 2.5, reason: 'locale=$locale');
-        }
+        final roundedCallouts = boxes.where((b) {
+          final dec = b.decoration;
+          return dec is BoxDecoration &&
+              dec.borderRadius == BistreRadius.card &&
+              dec.border is Border;
+        });
+        expect(
+          roundedCallouts.length,
+          greaterThanOrEqualTo(2),
+          reason: 'locale=$locale',
+        );
         expect(tester.takeException(), isNull);
       }
     },

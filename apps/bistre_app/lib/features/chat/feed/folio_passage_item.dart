@@ -342,11 +342,14 @@ class _PassageItemState extends State<PassageItem>
             InkText.caption(l10n.t(L10nKey.chatExcludedNote)),
             DecoratedBox(
               decoration: BoxDecoration(
-                border: BorderDirectional(
-                  start: BorderSide(color: theme.borderHairline, width: 2),
+                borderRadius: BistreRadius.chip,
+                border: Border.all(
+                  color: theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.borderHairline,
                 ),
               ),
-              child: BistreSpacing.only(s: 10).pad(
+              child: BistreSpacing.xy(10, 8).pad(
                 BistreTheme(data: excludedMutedTheme(theme), child: readBody),
               ),
             ),
@@ -376,15 +379,14 @@ class _PassageItemState extends State<PassageItem>
               theme.bgSurface.withValues(alpha: theme.isDark ? 0.62 : 0.56),
               theme.bgCanvas,
             );
-      final promptRail = theme.reducedEffects
+      final promptBorder = theme.reducedEffects
           ? theme.borderControl
-          : theme.accentWax.withValues(alpha: theme.isDark ? 0.64 : 0.52);
+          : theme.borderHairline;
       final userRegister = DecoratedBox(
         decoration: BoxDecoration(
           color: promptFill,
-          border: BorderDirectional(
-            start: BorderSide(color: promptRail, width: 2.5),
-          ),
+          borderRadius: BistreRadius.card,
+          border: Border.all(color: promptBorder),
         ),
         child:
             (phone

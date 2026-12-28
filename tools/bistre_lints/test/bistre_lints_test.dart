@@ -950,4 +950,47 @@ Widget buildGood() {
 ''', filePath: '/repo/apps/bistre_app/lib/features/settings/good.dart');
     expect(good.settingsMultiColumn, isEmpty);
   });
+
+  test('bistre_forbid_ai_slop_chrome flags >1.5dp left/start border callout bars while allowing <=1.5dp hairlines and rounded Border.all containers', () {
+    final bad = _analyze('''
+Widget buildBad() {
+  return Column(children: [
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(left: BorderSide(color: c, width: 2.5)),
+      ),
+      child: Text('quote'),
+    ),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(start: BorderSide(color: c, width: 2)),
+      ),
+      child: Text('callout'),
+    ),
+  ]);
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_quote.dart');
+    expect(bad.aiSlopChrome, hasLength(2));
+
+    final good = _analyze('''
+Widget buildGood() {
+  return Column(children: [
+    DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c),
+      ),
+      child: Text('rounded callout'),
+    ),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        border: BorderDirectional(start: BorderSide(color: c, width: 1.5)),
+      ),
+      child: Text('diff stripe'),
+    ),
+  ]);
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/good_quote.dart');
+    expect(good.aiSlopChrome, isEmpty);
+  });
 }

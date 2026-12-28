@@ -296,43 +296,56 @@ class _UnifiedThinkingToolDrawerState extends State<UnifiedThinkingToolDrawer> {
         ? approvalAccent
         : _t.borderHairline;
     final isThoughtOnly = !hasTools && !_hasPendingApproval && !isLiveToolCard;
-    final thoughtRailColor = _t.reducedEffects
+    final thoughtFill = _t.reducedEffects
+        ? _t.bgSurface
+        : BistreHsv.blendOver(
+            _t.bgSurface.withValues(alpha: _t.isDark ? 0.50 : 0.44),
+            _t.bgCanvas,
+          );
+    final thoughtBorder = _t.reducedEffects
         ? _t.borderControl
-        : (effectiveOpen || widget.isStreaming)
-        ? _t.accentBrass.withValues(alpha: _t.isDark ? 0.50 : 0.42)
         : _t.borderHairline;
     return BistreSpacing.only(b: BistreSpacing.s8).pad(
       _hasPendingApproval
           ? DecoratedBox(
               decoration: BoxDecoration(
                 color: _t.bgElevated,
-                border: BorderDirectional(
-                  start: BorderSide(color: approvalAccent, width: 3),
-                  top: BorderSide(color: approvalHairline),
-                  bottom: BorderSide(color: approvalHairline),
-                ),
+                borderRadius: BistreRadius.card,
+                border: Border.all(color: approvalHairline),
               ),
-              child: BistreSpacing.steb(16, 12, 14, 12).pad(bodyCol),
+              child: BistreSpacing.steb(14, 12, 14, 12).pad(bodyCol),
             )
           : isLiveToolCard
-          ? DecoratedBox(
-              decoration: BoxDecoration(
-                color: _t.isDark
-                    ? _t.bgSurface.withValues(alpha: 0.45)
-                    : _t.bgElevated.withValues(alpha: 0.58),
-              ),
-              child: bistreColumn([
-                LiveHairlineActivityRule(
-                  active: true,
-                  color: _t.accentBrass,
-                  height: 1.5,
-                  reduceMotionOverride: widget.reduceMotionOverride,
+          ? ClipRRect(
+              borderRadius: BistreRadius.card,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: _t.isDark
+                      ? _t.bgSurface.withValues(alpha: 0.45)
+                      : _t.bgElevated.withValues(alpha: 0.58),
+                  borderRadius: BistreRadius.card,
+                  border: Border.all(color: thoughtBorder),
                 ),
-                BistreSpacing.steb(0, 6, 8, 6).pad(bodyCol),
-              ]),
+                child: bistreColumn([
+                  LiveHairlineActivityRule(
+                    active: true,
+                    color: _t.accentBrass,
+                    height: 1.5,
+                    reduceMotionOverride: widget.reduceMotionOverride,
+                  ),
+                  BistreSpacing.steb(10, 6, 10, 6).pad(bodyCol),
+                ]),
+              ),
             )
           : isThoughtOnly
-          ? _startBorderBox(thoughtRailColor, 1.5, 10, bodyCol)
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                color: thoughtFill,
+                borderRadius: BistreRadius.card,
+                border: Border.all(color: thoughtBorder),
+              ),
+              child: BistreSpacing.xy(12, 8).pad(bodyCol),
+            )
           : bodyCol,
     );
   }

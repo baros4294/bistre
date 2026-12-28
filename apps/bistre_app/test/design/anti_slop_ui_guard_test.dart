@@ -270,11 +270,9 @@ void main() {
       expect(bar, findsOneWidget);
       final outerBox =
           tester.widget<DecoratedBox>(bar).decoration as BoxDecoration;
+      expect(outerBox.borderRadius, BistreRadius.card);
       final outerBorder = outerBox.border! as Border;
-      expect(_sideVisible(outerBorder.top), isTrue);
-      expect(_sideVisible(outerBorder.bottom), isTrue);
-      expect(_sideVisible(outerBorder.left), isFalse);
-      expect(_sideVisible(outerBorder.right), isFalse);
+      expect(_hasAllFourBorders(outerBorder), isTrue);
 
       await tester.tap(find.byKey(const Key('shared_todo_ledger_toggle')));
       await tester.pumpAndSettle();
@@ -574,7 +572,13 @@ void main() {
           final box =
               tester.widget<DecoratedBox>(bar).decoration as BoxDecoration;
           final border = box.border! as Border;
-          expect(_hasAllFourBorders(border), hc, reason: tag);
+          expect(box.borderRadius, BistreRadius.card, reason: tag);
+          expect(_hasAllFourBorders(border), isTrue, reason: tag);
+          expect(
+            border.top.color,
+            hc ? theme.borderControl : theme.borderHairline,
+            reason: tag,
+          );
           expect(
             _auditAntiSlopSubtree(tester, bar, forbidAllShadows: true),
             isEmpty,

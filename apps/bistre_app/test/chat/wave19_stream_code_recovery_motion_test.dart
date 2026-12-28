@@ -213,12 +213,14 @@ void main() {
         await tester.pump();
         expect(
           find.byKey(const Key('diagnostic_banner_accent_bar')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(const Key('backoff_notice_accent_bar')),
-          findsOneWidget,
+          findsNothing,
         );
+        expect(find.byType(ComposerNotice), findsOneWidget);
+        expect(find.byType(ComposerBackoffNotice), findsOneWidget);
         final secondaryBtn = tester.widget<EngravedButton>(
           find.byKey(const ValueKey('wallet_bump_preset_5')),
         );

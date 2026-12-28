@@ -202,7 +202,7 @@ void main() {
         expect(find.byType(ComposerNotice), findsOneWidget);
         expect(
           find.byKey(const Key('diagnostic_banner_accent_bar')),
-          findsOneWidget,
+          findsNothing,
         );
       });
 
@@ -248,7 +248,8 @@ void main() {
         size: const Size(360, 780),
         withOverlay: false,
       );
-      expect(find.byKey(const Key('quick_setup_error_rail')), findsOneWidget);
+      expect(find.byKey(const Key('quick_setup_error_rail')), findsNothing);
+      expect(find.text('Verification failed'), findsOneWidget);
       final expander = tester.widget<TapTargetExpander>(
         find.ancestor(
           of: find.byKey(const Key('wave68_footer_link')),

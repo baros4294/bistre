@@ -121,58 +121,40 @@ Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) {
     theme.inkPrimary,
     minRatio: minRatio,
   );
-  final railColor = theme.reducedEffects ? theme.borderControl : errInk;
   return DecoratedBox(
     key: const Key('quick_setup_error_banner'),
     decoration: BoxDecoration(
       color: bg,
-      border: BorderDirectional(
-        top: BorderSide(color: hairline),
-        bottom: BorderSide(color: hairline),
-        end: BorderSide(color: hairline),
-      ),
+      borderRadius: BistreRadius.card,
+      border: Border.all(color: hairline),
     ),
-    child: Stack(
-      children: [
-        PositionedDirectional(
-          start: 0,
-          top: 0,
-          bottom: 0,
-          width: 2,
-          child: ColoredBox(
-            key: const Key('quick_setup_error_rail'),
-            color: railColor,
-          ),
-        ),
-        BistreSpacing.steb(12, 8, 10, 8).pad(
-          Builder(
-            builder: (context) {
-              final scaledIcon = 14.0 * iconScaleOf(context);
-              final firstLineH =
-                  (theme.typography.baseFontSizePx - 1.0).clamp(12.0, 24.0) *
-                  1.44 *
-                  textScaleOf(context);
-              final iconTop = ((firstLineH - scaledIcon) / 2).clamp(
-                0.0,
-                double.infinity,
-              );
-              return bistreRow(
-                [
-                  BistreSpacing.only(t: iconTop)
-                      .pad(BistreUiIcon.info.glyph(14, errInk)),
-                  Semantics(
-                    liveRegion: true,
-                    child: QuillInlineError(message: message),
-                  ).exp,
-                ],
-                spacing: BistreSpacing.s8,
-                max: true,
-                crossAxisAlignment: CrossAxisAlignment.start,
-              );
-            },
-          ),
-        ),
-      ],
+    child: BistreSpacing.steb(12, 8, 12, 8).pad(
+      Builder(
+        builder: (context) {
+          final scaledIcon = 14.0 * iconScaleOf(context);
+          final firstLineH =
+              (theme.typography.baseFontSizePx - 1.0).clamp(12.0, 24.0) *
+              1.44 *
+              textScaleOf(context);
+          final iconTop = ((firstLineH - scaledIcon) / 2).clamp(
+            0.0,
+            double.infinity,
+          );
+          return bistreRow(
+            [
+              BistreSpacing.only(t: iconTop)
+                  .pad(BistreUiIcon.info.glyph(14, errInk)),
+              Semantics(
+                liveRegion: true,
+                child: QuillInlineError(message: message),
+              ).exp,
+            ],
+            spacing: BistreSpacing.s8,
+            max: true,
+            crossAxisAlignment: CrossAxisAlignment.start,
+          );
+        },
+      ),
     ),
   ).constrain(minHeight: 20);
 }
