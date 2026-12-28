@@ -47,6 +47,8 @@ import 'shard_harness.dart';
 
 /// Balanced Flutter test shard 3 (45 suites).
 const List<ShardSuite> shard3Suites = <ShardSuite>[
+  // Run before suites calling loadBundledFonts() so Ahem font metrics stay deterministic.
+  ShardSuite('settings/settings_agent_ota_test.dart', s33.main),
   ShardSuite('bridge/engine_event_bin_test.dart', s01.main),
   ShardSuite('chat/branch_compare_canvas_test.dart', s02.main),
   ShardSuite('chat/chat_composer_options_test.dart', s03.main),
@@ -91,7 +93,6 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('perf/single_pass_streaming_test.dart', s30.main),
   ShardSuite('platform/host_action_l10n_suite.dart', s31.main),
   ShardSuite('search/wave29_editorial_search_test.dart', s32.main),
-  ShardSuite('settings/settings_agent_ota_test.dart', s33.main),
   ShardSuite('settings/settings_mcp_dirty_test.dart', s34.main),
   ShardSuite('settings/settings_search_focus_test.dart', s35.main),
   ShardSuite('settings/wave17_settings_studio_vsync_test.dart', s36.main),
