@@ -616,6 +616,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
           selected: _section,
           counts: counts,
           reduceMotionOverride: ctrl.reduceMotionOverride,
+          fullWidth: stackControls,
           onSelected: (sec) => setState(() => _section = sec),
         );
 
@@ -624,7 +625,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
             bistreColumn([searchBar, sectionFilter], spacing: BistreSpacing.s8)
           else
             bistreRow(
-              [searchBar.exp, SizedBox(width: 210, child: sectionFilter)],
+              [searchBar.exp, sectionFilter],
               spacing: BistreSpacing.s12,
               max: true,
             ),

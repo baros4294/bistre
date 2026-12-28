@@ -317,11 +317,9 @@ class MemoryLedgerRow extends StatelessWidget {
             spacing: 4,
             start: true,
           ).exp,
-          const SizedBox(width: 8),
           RestAccessibleActions(
             visible: showActions,
-            collapseWhenHidden: false,
-            child: actions,
+            child: BistreSpacing.only(s: BistreSpacing.s8).pad(actions),
           ),
         ], max: true),
       ),

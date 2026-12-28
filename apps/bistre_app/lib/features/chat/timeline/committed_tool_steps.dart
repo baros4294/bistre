@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -56,11 +57,13 @@ Widget _cardBtn(
   VoidCallback? onPressed, {
   Key? key,
   bool primary = false,
+  bool expand = false,
 }) => EngravedButton(
   key: key,
   label: label,
   primary: primary,
   compact: true,
+  expand: expand,
   onPressed: onPressed,
 );
 
@@ -115,6 +118,9 @@ class PlanApprovalCard extends StatelessWidget {
   }
 }
 
+/// Threshold above which [AskUserCard] switches from vertical buttons to a searchable dropdown.
+const int _kAskUserInlineOptionLimit = 6;
+
 /// The assistant's question in the feed. [onAnswer] is null once it was answered.
 class AskUserCard extends StatelessWidget {
   const AskUserCard({super.key, required this.question, this.onAnswer});
@@ -125,13 +131,41 @@ class AskUserCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context);
+    final l = BistreLocalizations.of(context);
+    final options = question.options;
     return _stepCard(t, [
       InkText(question.question, color: t.inkPrimary),
-      if (question.options.isNotEmpty)
-        bistreWrap([
-          for (final o in question.options)
-            _cardBtn(o, onAnswer == null ? null : () => onAnswer!(o)),
-        ], spacing: 8),
+      if (options.isNotEmpty && options.length <= _kAskUserInlineOptionLimit)
+        bistreVerticalList(
+          [
+            for (final o in options)
+              _cardBtn(
+                o,
+                onAnswer == null ? null : () => onAnswer!(o),
+                expand: true,
+              ),
+          ],
+          key: const ValueKey<String>('ask_user_options_list'),
+          spacing: 6,
+          stretch: true,
+        )
+      else if (options.length > _kAskUserInlineOptionLimit)
+        IgnorePointer(
+          ignoring: onAnswer == null,
+          child: BistreDropdown<String>(
+            key: const ValueKey<String>('ask_user_options_dropdown'),
+            selected: options.first,
+            searchable: true,
+            expand: true,
+            semanticsLabel: question.question,
+            searchPlaceholder: l.t(L10nKey.settingsSearchPlaceholder),
+            onSelected: (v) => onAnswer?.call(v),
+            options: [
+              for (final o in options)
+                BistreDropdownOption<String>(value: o, label: o),
+            ],
+          ),
+        ),
     ]);
   }
 }

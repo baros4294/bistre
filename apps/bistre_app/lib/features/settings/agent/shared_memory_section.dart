@@ -15,6 +15,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shared/settings_rows.dart' show buildSettingsLedgerFilter;
 import 'memory_detail_pane.dart';
 import 'memory_ledger_facets.dart';
 import 'memory_ledger_row.dart';
@@ -273,7 +274,7 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
               bistreWrap(
                 [
                   if (showFilter)
-                    BistreDropdown<String>(
+                    buildSettingsLedgerFilter<String>(
                       key: const Key('memory_filter_dropdown'),
                       options: filterOptions,
                       selected: activeFilter,
@@ -281,10 +282,7 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
                       semanticsLabel: l.t(L10nKey.memoryTitle),
                       searchPlaceholder: l.t(L10nKey.settingsSearchPlaceholder),
                       searchFieldKey: const Key('memory_filter_search_input'),
-                      searchable: true,
-                      quiet: true,
                       active: activeFilter != kLedgerFilterAll,
-                      minMenuWidth: 196,
                       reduceMotionOverride:
                           widget.controller.reduceMotionOverride,
                     ),
