@@ -193,35 +193,35 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
             visibleNodes.isNotEmpty &&
             !railVisible;
         if (visibleNodes.isEmpty && !voice) return const SizedBox.shrink();
-        final col = Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: BistreSpacing.s8,
-          crossAxisAlignment: voice
-              ? CrossAxisAlignment.center
-              : CrossAxisAlignment.end,
-          children: [
-            if (visibleNodes.isNotEmpty)
-              ScrollToLatestSlot(
-                visible: jump,
-                isStreaming: ctrl.isStreaming,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                onPressed: _coordinator.jumpToLatest,
-              ),
-            if (voice) FloatingVoicePill(controller: ctrl),
-          ],
-        );
-        return BistreSpacing.steb(
-              kFeedTrailingOverlayInset,
-              0,
-              kFeedTrailingOverlayInset,
-              BistreSpacing.s12,
-            )
-            .pad(col)
-            .align(
-              voice
-                  ? AlignmentDirectional.bottomCenter
-                  : AlignmentDirectional.bottomEnd,
-            );
+        final jumpWidget = visibleNodes.isNotEmpty
+            ? BistreSpacing.steb(
+                    kFeedTrailingOverlayInset,
+                    0,
+                    kFeedTrailingOverlayInset,
+                    BistreSpacing.s12 + (voice ? 60.0 : 0.0),
+                  )
+                  .pad(
+                    ScrollToLatestSlot(
+                      visible: jump,
+                      isStreaming: ctrl.isStreaming,
+                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                      onPressed: _coordinator.jumpToLatest,
+                    ),
+                  )
+                  .align(AlignmentDirectional.bottomEnd)
+            : null;
+        if (!voice) return jumpWidget ?? const SizedBox.shrink();
+        final voiceWidget =
+            BistreSpacing.steb(
+                  kFeedTrailingOverlayInset,
+                  0,
+                  kFeedTrailingOverlayInset,
+                  BistreSpacing.s12,
+                )
+                .pad(FloatingVoicePill(controller: ctrl))
+                .align(AlignmentDirectional.bottomCenter);
+        if (jumpWidget == null) return voiceWidget;
+        return Stack(children: [jumpWidget, voiceWidget]);
       },
     );
   }

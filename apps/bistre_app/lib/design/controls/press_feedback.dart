@@ -164,7 +164,9 @@ class _EaseDecorationState extends State<EaseDecoration>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_controller != null && BistreMotion.shouldReduceMotion(context)) {
+    if (_controller != null &&
+        (BistreMotion.shouldReduceMotion(context) ||
+            !TickerMode.valuesOf(context).enabled)) {
       _controller!.stop();
       _controller!.value = 1.0;
       _tween = null;
@@ -175,7 +177,8 @@ class _EaseDecorationState extends State<EaseDecoration>
   void didUpdateWidget(EaseDecoration oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.decoration == widget.decoration) return;
-    if (BistreMotion.shouldReduceMotion(context)) {
+    if (BistreMotion.shouldReduceMotion(context) ||
+        !TickerMode.valuesOf(context).enabled) {
       _controller?.stop();
       _tween = null;
       return;
