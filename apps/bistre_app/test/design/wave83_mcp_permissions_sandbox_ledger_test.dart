@@ -3,6 +3,7 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_action_row.dart';
+import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/primitives/tap_target_expander.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -108,18 +109,20 @@ Widget _wrapEnv(
         controller: l10n,
         child: BistreTheme(
           data: t,
-          child: WidgetsApp(
-            color: t.accentWax,
-            debugShowCheckedModeBanner: false,
-            pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
-              settings: settings,
-              pageBuilder: (context, _, _) => builder(context),
-            ),
-            home: ColoredBox(
-              color: t.bgCanvas,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: child,
+          child: ViewportLayoutScope(
+            child: WidgetsApp(
+              color: t.accentWax,
+              debugShowCheckedModeBanner: false,
+              pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
+                settings: settings,
+                pageBuilder: (context, _, _) => builder(context),
+              ),
+              home: ColoredBox(
+                color: t.bgCanvas,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: child,
+                ),
               ),
             ),
           ),
@@ -127,6 +130,117 @@ Widget _wrapEnv(
       ),
     ),
   );
+}
+
+Future<void> _assertMcpAlignment(
+  WidgetTester tester, {
+  required Size physicalSize,
+  required double dpr,
+  required bool expectFlushTrailingHeader,
+}) async {
+  final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+  await withShell(tester, gw: gw, (s) async {
+    await _seedMcpAndSandbox(s.controller);
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    tester.view
+      ..physicalSize = physicalSize
+      ..devicePixelRatio = dpr;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _wrapEnv(
+        tester,
+        s.l10n,
+        McpDirectoryWorkspace(
+          controller: s.controller,
+          outcomes: _sampleOutcomes(),
+          discoveringBusy: false,
+          registryOpen: false,
+          addBtnFocus: focus,
+          onOpenAdd: () {},
+          onToggleRegistry: () {},
+          onDiscoverServer: (_) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mcp_tools_toggle_srv_fs')));
+    await tester.pumpAndSettle();
+
+    final swRect = tester.getRect(
+      find.byKey(const ValueKey('mcp_enabled_srv_fs')),
+    );
+    final refreshRect = tester.getRect(
+      find.byKey(const ValueKey<String>('mcp_discover_srv_fs')),
+    );
+    final removeRect = tester.getRect(
+      find.byKey(const ValueKey<String>('mcp_remove_srv_fs')),
+    );
+    expect(
+      (swRect.center.dy - refreshRect.center.dy).abs(),
+      lessThanOrEqualTo(1.5),
+    );
+    expect(
+      (swRect.center.dy - removeRect.center.dy).abs(),
+      lessThanOrEqualTo(1.5),
+    );
+    if (!expectFlushTrailingHeader) {
+      final copyRect = tester.getRect(
+        find.byKey(const ValueKey<String>('mcp_copy_endpoint_srv_fs')),
+      );
+      expect(
+        (swRect.center.dy - copyRect.center.dy).abs(),
+        lessThanOrEqualTo(1.5),
+      );
+    }
+
+    final serverPermRect = tester.getRect(
+      find.byKey(const ValueKey('mcp_server_perm_srv_fs')),
+    );
+    if (expectFlushTrailingHeader) {
+      expect(
+        (removeRect.right - serverPermRect.right).abs(),
+        lessThanOrEqualTo(1.0),
+      );
+    }
+
+    final toolsToggle = find.byKey(const ValueKey('mcp_tools_toggle_srv_fs'));
+    final envToggle = find.byKey(
+      const ValueKey<String>('mcp_env_toggle_srv_fs'),
+    );
+    final toolsChevron = tester.getRect(
+      find.descendant(
+        of: toolsToggle,
+        matching: find.byType(VSyncDisclosureChevron),
+      ),
+    );
+    final envChevron = tester.getRect(
+      find.descendant(
+        of: envToggle,
+        matching: find.byType(VSyncDisclosureChevron),
+      ),
+    );
+    final toolsText = tester.getRect(
+      find.descendant(of: toolsToggle, matching: find.text('3 tools')),
+    );
+    final envText = tester.getRect(
+      find.descendant(of: envToggle, matching: find.text('Environment')),
+    );
+    expect(toolsChevron.right, lessThan(toolsText.left));
+    expect(envChevron.right, lessThan(envText.left));
+    expect((toolsChevron.left - envChevron.left).abs(), lessThanOrEqualTo(1.0));
+
+    final toolRects = <Rect>[
+      for (final t in const ['read_file', 'write_file', 'delete_file'])
+        tester.getRect(find.byKey(ValueKey('mcp_tool_perm_srv_fs_$t'))),
+    ];
+    for (final rect in toolRects) {
+      expect((rect.width - serverPermRect.width).abs(), lessThanOrEqualTo(1.0));
+      expect((rect.right - serverPermRect.right).abs(), lessThanOrEqualTo(1.0));
+    }
+    expect(tester.takeException(), isNull);
+  });
 }
 
 void main() {
@@ -438,5 +552,25 @@ void main() {
         }
       });
     },
+  );
+
+  testWidgets(
+    'MCP inspector desktop header controls, disclosure chevrons, and tool dropdowns align',
+    (tester) => _assertMcpAlignment(
+      tester,
+      physicalSize: const Size(1920, 1080),
+      dpr: 1.5,
+      expectFlushTrailingHeader: true,
+    ),
+  );
+
+  testWidgets(
+    'MCP inspector mobile header controls, disclosure chevrons, and tool dropdowns align',
+    (tester) => _assertMcpAlignment(
+      tester,
+      physicalSize: const Size(1080, 2340),
+      dpr: 3.0,
+      expectFlushTrailingHeader: false,
+    ),
   );
 }
