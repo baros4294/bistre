@@ -30,6 +30,7 @@ class QuillInput extends StatefulWidget {
     this.onTapOutside,
     this.tapRegionGroupId = EditableText,
     this.errorText,
+    this.showInlineError = true,
     this.hasError = false,
     this.contentInsertionConfiguration,
     this.leading,
@@ -51,7 +52,11 @@ class QuillInput extends StatefulWidget {
   final int maxLines, minLines;
   final int? placeholderMaxLines;
   final bool submitOnEnter, obscureText, frameless, compact, tonal, inset;
-  final bool hasError, showFocusBorder, technical, scrollEdgeFade;
+  final bool hasError,
+      showFocusBorder,
+      showInlineError,
+      technical,
+      scrollEdgeFade;
   final TapRegionCallback? onTapOutside;
   final Object tapRegionGroupId;
   final String? errorText;
@@ -367,7 +372,7 @@ class _QuillInputState extends State<QuillInput>
       onKeyEvent: _handleKeyEvent,
       child: surface,
     );
-    if (err == null || err.isEmpty) return field;
+    if (!widget.showInlineError || err == null || err.isEmpty) return field;
     return bistreColumn([field, QuillInlineError(message: err)]);
   }
 }
