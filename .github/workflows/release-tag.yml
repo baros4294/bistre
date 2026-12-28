@@ -1,15 +1,10 @@
 name: Release tag
 
-# Zero-checkout: once CI passed on a main commit whose version has no tag yet, tags that commit
-# `v<version>` and starts the release on the tag. Raise the version with `just bump` when a PR
-# should ship a release; Dependabot and maintenance merges keep the version and ship nothing.
-# Also accepts workflow_dispatch (from ci.yml when GITHUB_TOKEN-dispatched main CI suppresses
-# workflow_run, or manual recovery) and verifies a completed passing full CI run on the exact SHA.
+# Zero-checkout manual release tagger: runs only on workflow_dispatch. Verifies a completed
+# passing full CI run on the target main HEAD commit, checks that Cargo.toml's version has no
+# `v<version>` tag yet, creates the tag, and dispatches release.yml. Merging a PR or running CI
+# on main never triggers this workflow automatically.
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] -- zero checkout; reads Cargo.toml of a CI-tested main SHA through the API
-    workflows: ["CI"]
-    types: [completed]
-    branches: ["main"]
   workflow_dispatch:
     inputs:
       tested_sha:
@@ -26,15 +21,7 @@ concurrency:
 jobs:
   tag:
     name: tag
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (
-        github.event_name == 'workflow_run' &&
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.head_branch == 'main' &&
-        github.event.workflow_run.head_repository.full_name == github.repository &&
-        (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
-      )
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -46,8 +33,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
-          WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
           INPUT_TESTED_SHA: ${{ inputs.tested_sha }}
         run: |
           set -euo pipefail
@@ -96,46 +81,40 @@ jobs:
             echo "ERROR: invalid main HEAD SHA" >&2
             exit 1
           fi
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            if [ -n "$INPUT_TESTED_SHA" ]; then
-              TESTED_SHA="$INPUT_TESTED_SHA"
-            else
-              TESTED_SHA="$main_sha"
-            fi
+          if [ -n "$INPUT_TESTED_SHA" ]; then
+            TESTED_SHA="$INPUT_TESTED_SHA"
           else
-            TESTED_SHA="$WORKFLOW_RUN_SHA"
+            TESTED_SHA="$main_sha"
           fi
           if ! [[ "$TESTED_SHA" =~ $valid_sha ]]; then
             echo "ERROR: invalid tested SHA" >&2
             exit 1
           fi
           if [ "$main_sha" != "$TESTED_SHA" ]; then
-            echo "main moved past ${TESTED_SHA}; its own CI run tags it."
+            echo "main moved past ${TESTED_SHA}; re-run release-tag.yml against current main HEAD once CI passes."
             exit 0
           fi
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            # When dispatched by ci.yml's final job, wait briefly for the CI run to record
-            # status=completed and conclusion=success so release.yml's Verify Full CI Run passes.
-            ci_verified=false
-            ci_poll_delay="${RELEASE_TAG_CI_POLL_DELAY_SECONDS:-5}"
-            for ((attempt = 1; attempt <= 18; attempt++)); do
-              runs_json="$(gh_retry api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&head_sha=${TESTED_SHA}&per_page=20")"
-              passed="$(jq '[.workflow_runs[] | select((.event == "push" or .event == "workflow_dispatch") and .status == "completed" and .conclusion == "success")] | length' <<<"$runs_json")"
-              if [ "$passed" -gt 0 ]; then
-                ci_verified=true
-                break
-              fi
-              active="$(jq '[.workflow_runs[] | select((.event == "push" or .event == "workflow_dispatch") and (.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending" or .status == "requested"))] | length' <<<"$runs_json")"
-              if [ "$active" -eq 0 ]; then
-                break
-              fi
-              echo "Waiting for full CI run on ${TESTED_SHA} to finish (${attempt}/18)..."
-              sleep "$ci_poll_delay"
-            done
-            if [ "$ci_verified" != "true" ]; then
-              echo "ERROR: no full CI run passed on ${TESTED_SHA}" >&2
-              exit 1
+          # Wait briefly if a full CI run on TESTED_SHA is still in progress so release.yml's
+          # Verify Full CI Run passes once the tag is created.
+          ci_verified=false
+          ci_poll_delay="${RELEASE_TAG_CI_POLL_DELAY_SECONDS:-5}"
+          for ((attempt = 1; attempt <= 18; attempt++)); do
+            runs_json="$(gh_retry api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&head_sha=${TESTED_SHA}&per_page=20")"
+            passed="$(jq '[.workflow_runs[] | select((.event == "push" or .event == "workflow_dispatch") and .status == "completed" and .conclusion == "success")] | length' <<<"$runs_json")"
+            if [ "$passed" -gt 0 ]; then
+              ci_verified=true
+              break
             fi
+            active="$(jq '[.workflow_runs[] | select((.event == "push" or .event == "workflow_dispatch") and (.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending" or .status == "requested"))] | length' <<<"$runs_json")"
+            if [ "$active" -eq 0 ]; then
+              break
+            fi
+            echo "Waiting for full CI run on ${TESTED_SHA} to finish (${attempt}/18)..."
+            sleep "$ci_poll_delay"
+          done
+          if [ "$ci_verified" != "true" ]; then
+            echo "ERROR: no full CI run passed on ${TESTED_SHA}" >&2
+            exit 1
           fi
           # The first `version = "X.Y.Z[-prerelease]"` line is `[workspace.package]`'s;
           # `just check` keeps pubspec.yaml equal to it (A-065).
