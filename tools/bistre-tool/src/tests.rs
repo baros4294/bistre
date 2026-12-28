@@ -3797,14 +3797,16 @@ fn doc_mandate_parity_flags_missing_mandates_and_passes_complete_docs() -> Resul
 
     let complete = concat!(
         "# Complete Doc\n",
-        "Direct architectural replacement mandate: reject timid incremental patches, replace weak layers from scratch, and beat ground-truth baselines.\n",
-        "Objective human visual psychology (OKLCH, APCA, Gestalt, Fitts) paired with restrained creativity.\n",
+        "Direct architectural replacement mandate: reject timid incremental patches, replace weak layers from scratch, beat ground-truth baselines, and never relax stretch targets.\n",
+        "Objective human visual psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\n",
         "Anti-me-too competitor parity: use competitors and Mobbin strictly to identify user friction; never clone competitor UI; design original local-first workflows.\n",
         "Preserve Bistre dark brown soot-and-sepia pigment palette and reserve red strictly for critical or destructive actions.\n",
         "Empirical code architecture: Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
         "Rust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n",
         "Show-don't-tell UI/UX: communicate visually and strip redundant prose.\n",
         "Unlimited-item scaling: use vertical lists or fuzzy-searchable dropdowns instead of horizontal chip rows.\n",
+        "UI verification: 60 fps MP4 walkthroughs (16 ms VSYNC steps), static PNG screenshots, and Linux gallery goldens.\n",
+        "Strict technical writing: minimal markdown, zero U+2014 em dashes, and zero buzzwords.\n",
     );
     crate::io_util::write_string(&root.join("SOUL.md"), complete)?;
     crate::io_util::write_string(
@@ -5303,13 +5305,16 @@ fn doc_mandate_parity_enforces_psychology_and_bistre_pigment_critical_red() -> R
         .map_err(|e| e.to_string())?;
 
     let base = concat!(
-        "Direct architectural replacement from scratch rejecting timid tweaks against ground-truth baselines.\n",
+        "Direct architectural replacement from scratch rejecting timid tweaks against ground-truth baselines and never relax stretch targets.\n",
         "Show-don't-tell UI/UX: communicate visually.\n",
         "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
     );
     let anti_me_too = "Use competitors and Mobbin strictly to identify user friction; never clone competitor UI; design original local-first workflows.\n";
+    let ui_verify = "UI verification: 60 fps MP4 walkthroughs at 16 ms VSYNC steps with PNG screenshots and Linux gallery goldens.\n";
+    let tech_writing =
+        "Strict technical writing: minimal markdown, zero U+2014 em dashes, and zero buzzwords.\n";
     let full = format!(
-        "{base}{anti_me_too}Objective human psychology (OKLCH, APCA, Gestalt, Fitts) paired with restrained creativity.\nPreserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\nOusterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\nRust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n"
+        "{base}{anti_me_too}{ui_verify}{tech_writing}Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\nPreserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\nOusterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\nRust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n"
     );
 
     crate::io_util::write_string(&root.join("SOUL.md"), &full)?;
@@ -5524,7 +5529,7 @@ fn doc_mandate_parity_enforces_empirical_code_architecture_and_rust_flutter_phil
     std::fs::create_dir_all(root.join(".agents/skills/debug")).map_err(|e| e.to_string())?;
 
     let base = concat!(
-        "Direct architectural replacement from scratch rejecting timid tweaks against ground-truth baselines.\n",
+        "Direct architectural replacement from scratch rejecting timid tweaks against ground-truth baselines; never relax stretch targets.\n",
         "Show-don't-tell UI/UX: communicate visually.\n",
         "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
     );
@@ -5700,4 +5705,66 @@ fn doc_technical_writing_flags_buzzwords_and_allows_code_and_soul_filename() {
             "clean technical doc {rel} must not trigger doc-technical-writing: {findings:?}"
         );
     }
+}
+
+#[test]
+fn doc_mandate_parity_enforces_stretch_targets_ui_verification_and_technical_writing()
+-> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_doc_7point_parity")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join(".agents/skills/verify-test")).map_err(|e| e.to_string())?;
+
+    let common = concat!(
+        "Show-don't-tell UI/UX: communicate visually.\n",
+        "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
+        "Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\n",
+        "Use competitors and Mobbin strictly to identify user friction; never clone competitor UI; design original local-first workflows.\n",
+        "Preserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\n",
+        "Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
+    );
+
+    // Complete verify-test skill passes.
+    crate::io_util::write_string(
+        &root.join(".agents/skills/verify-test/SKILL.md"),
+        &format!(
+            "---\nname: verify-test\n---\nDirect architectural replacement from scratch rejecting timid tweaks against ground-truth baselines; never relax stretch targets.\n{common}60 fps MP4 walkthroughs (16 ms VSYNC steps), static PNG screenshots, and Linux gallery goldens.\nStrict technical writing: minimal markdown, zero U+2014 em dashes, zero buzzwords.\n"
+        ),
+    )?;
+    // Missing stretch-target ban, UI verification, and technical writing in CI_AND_RELEASE.md fails all 3.
+    crate::io_util::write_string(
+        &root.join("docs/CI_AND_RELEASE.md"),
+        &format!(
+            "Direct architectural replacement from scratch rejecting timid tweaks against ground-truth baselines.\n{common}"
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_mandate_parity(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.file == ".agents/skills/verify-test/SKILL.md"),
+        "complete verify-test SKILL.md must pass parity: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| f.file == "docs/CI_AND_RELEASE.md"
+            && f.rule == "doc-mandate-parity"
+            && f.message.contains("stretch targets")),
+        "missing stretch-target ban must fail parity: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| f.file == "docs/CI_AND_RELEASE.md"
+            && f.rule == "doc-mandate-parity"
+            && f.message.contains("UI verification")),
+        "missing UI verification mandate must fail parity: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| f.file == "docs/CI_AND_RELEASE.md"
+            && f.rule == "doc-mandate-parity"
+            && f.message.contains("strict technical writing")),
+        "missing strict technical writing mandate must fail parity: {findings:?}"
+    );
+    Ok(())
 }
