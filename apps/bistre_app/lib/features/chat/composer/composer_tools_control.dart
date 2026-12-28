@@ -10,7 +10,6 @@ import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -77,7 +76,7 @@ class ComposerToolsPanel extends StatelessWidget {
             : webSearch.replaceFirst('searxng:', ''),
         asst = ctrl.activeAssistant;
 
-    const div = [SizedBox(height: 8), FolioDivider(), SizedBox(height: 8)];
+    const div = [SizedBox(height: 6), FolioDivider(), SizedBox(height: 6)];
     Widget row(Widget a, Widget b, {double gap = 8}) =>
         LabelControlLayout(label: a, control: b, gap: gap, stackGap: 6);
     Widget cap(L10nKey k, {Color? color, bool header = false}) =>
@@ -241,7 +240,6 @@ class _ComposerMcpServersSectionState
     extends State<_ComposerMcpServersSection> {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
-  final ScrollController _listScroll = ScrollController();
   String _query = '';
   int _highlightedIndex = 0;
   bool _keyboardHighlight = false;
@@ -250,7 +248,6 @@ class _ComposerMcpServersSectionState
   void dispose() {
     _searchCtrl.dispose();
     _searchFocus.dispose();
-    _listScroll.dispose();
     super.dispose();
   }
 
@@ -291,13 +288,6 @@ class _ComposerMcpServersSectionState
       _highlightedIndex = next;
       _keyboardHighlight = true;
     });
-    BistreListboxScroll.revealScrollIndex(
-      context,
-      _listScroll,
-      index: next,
-      itemCount: filtered.length,
-      reduceMotionOverride: widget.controller.reduceMotionOverride,
-    );
     return KeyEventResult.handled;
   }
 
@@ -474,26 +464,22 @@ class _ComposerMcpServersSectionState
             debounce: BistreLiveStatus.defaultDebounce,
           )
         else
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 204),
-            child: ScrollEdgeFade(
-              fadeColor: theme.bgElevated,
-              child: ListView.separated(
-                key: const Key('composer_mcp_list'),
-                controller: _listScroll,
-                shrinkWrap: filtered.length <= 5,
-                padding: EdgeInsetsDirectional.zero,
-                itemCount: filtered.length,
-                separatorBuilder: (_, _) => const FolioDivider(),
-                itemBuilder: (_, index) => _buildServerRow(
+          Column(
+            key: const Key('composer_mcp_list'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var index = 0; index < filtered.length; index++) ...[
+                if (index > 0) const FolioDivider(),
+                _buildServerRow(
                   theme,
                   l10n,
                   filtered[index],
                   index: index,
                   highlighted: _keyboardHighlight && index == safeIdx,
                 ),
-              ),
-            ),
+              ],
+            ],
           ),
       ], spacing: 6),
     );
