@@ -366,6 +366,15 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
             );
         }
 
+        if self.is_prod() && matches!(method.as_str(), "unwrap" | "expect") {
+            self.push(
+                node.method.span().start().line,
+                "rust-prod-unwrap-expect",
+                format!("Production Rust code invokes `.{method}()` which can panic at runtime."),
+                "Propagate errors with `?`, match explicitly, or parse into a validated type at the boundary (see `SOUL.md`, `AGENTS.md` invariant 3, and `docs/ARCHITECTURE.md`).",
+            );
+        }
+
         if self.is_prod()
             && matches!(method.as_str(), "ok" | "unwrap_or" | "unwrap_or_else")
             && is_direct_critical_call(&node.receiver)

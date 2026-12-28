@@ -301,6 +301,11 @@ fn has_forbidden_tool_path_blocks_subpath() {
         ToolRiskTier::Tier3Blocked,
     );
     assert!(!has_forbidden_tool_path("grep", &json!({"subpath": "src"})));
+    assert!(has_forbidden_tool_path("read", &json!({"path": [".env"]})));
+    assert_eq!(
+        classify_tool_risk("read", &json!({"path": 123})),
+        ToolRiskTier::Tier3Blocked,
+    );
 }
 
 fn make_test_symlink(target: &Path, link: &Path) -> Result<bool, std::io::Error> {

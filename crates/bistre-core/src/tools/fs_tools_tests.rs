@@ -376,3 +376,27 @@ fn dead_legacy_tool_and_permission_aliases_fail_closed_and_stay_absent() -> Test
     }
     Ok(())
 }
+
+#[test]
+fn fs_tools_reject_malformed_typed_arguments_fail_closed() -> TestResult {
+    let (_tmp, storage, ws, thread) = setup()?;
+    let ledger = ReadLedger::default();
+    let cases = [
+        ("write", json!({ "path": "src/a.txt", "content": 42 })),
+        (
+            "edit",
+            json!({ "path": "src/a.txt", "edits": [{ "target": "one" }] }),
+        ),
+        ("fs_move", json!({ "from": "src/a.txt", "to": 123 })),
+        ("fs_delete", json!({ "path": ["src/a.txt"] })),
+    ];
+    for (name, args) in cases {
+        let err = call(&storage, &ledger, &ws, &thread, name, &args);
+        assert_eq!(
+            err.err().map(|e| e.key),
+            Some(DiagnosticKey::InvalidInput),
+            "{name} must reject malformed args"
+        );
+    }
+    Ok(())
+}
