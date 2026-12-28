@@ -27,7 +27,7 @@ Platform ABI policy (v3.0.0): Windows (`x64`), Linux (`x64`), and Android (`arm6
 
 - Local-first privacy and Wallet Shield: SQLite WAL storage with FTS5 search stays on your device. Requests default to stateless mode (`store: false`). API keys stay encrypted in OS keystores. Integer `MoneyMicros` spending limits stop runs before a daily or per-chat cap is exceeded.
 - Multi-provider Rust engine: Connect OpenAI, Google Gemini, Anthropic, OpenRouter, local servers, or custom OpenAI-compatible endpoints over a 16 ms delta-coalesced `dart:ffi` bridge with multi-key rotation and bounded retries.
-- Pure-Widgets Flutter UI: Built directly on `package:flutter/widgets.dart` with zero Material, Cupertino, or webview dependencies. Includes four light and dark presets (`Light Bistre`, `Deep Sepia`, `Dark Bistre`, `Pure Black`), offline LaTeX math, GFM tables, Mermaid diagrams, 200% text scaling, and full RTL (`en`, `vi`, `ar`).
+- Pure-Widgets Flutter UI: Built directly on `package:flutter/widgets.dart` with zero Material, Cupertino, or webview dependencies. Includes four light and dark presets (`Light Bistre`, `Sepia`, `Dark Bistre`, `Pure Black`), offline LaTeX math, GFM tables, Mermaid diagrams, 200% text scaling, and full RTL (`en`, `vi`, `ar`).
 - Studio Workbench and Diff Review: Track live agent runs, background tasks, and workspace files in Studio. Compare forked replies side by side with inline diff highlighting, and rewind turns in one tap.
 - Tools, MCP, and structured context: Attach files, git diffs, memory, threads, and MCP toolsets with `@` mentions. Trigger workflows with `/` commands or the Command Palette. Track multi-step plans in the Shared Todo Ledger, and gate MCP tools with per-tool approval rules (`Ask`, `Allow`, `Off`).
 
