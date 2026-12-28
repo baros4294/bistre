@@ -6,6 +6,69 @@ use serde_json::Value;
 use super::classify::{has_any, is_effort_value_rejection};
 use super::mutate;
 
+/// Closed set of applied HTTP 400, header, and fallback heals mapped exhaustively to
+/// [`crate::capability_cache::CachedCapability`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HealEvent {
+    ConvertGeminiTurnsToSteps,
+    ConvertGeminiStepsToTurns,
+    StripOpaqueThoughtSignatures,
+    StripContextManagement,
+    StripAllAnthropicBeta,
+    StripFilesApiBeta,
+    StripReplyPrefill,
+    DowngradeAnthropicTopLevelCacheToBlock,
+    StripPromptCacheControl,
+    StripGeminiApiRevision,
+    StripInclude,
+    FallbackInputFileToExtractedText,
+    StripAnthropicThinkingDisplay,
+    StripAnthropicAdaptiveThinking,
+    GeminiThinkingLevelToBudget,
+    StripStreamOptions,
+    UseMaxCompletionTokens,
+    UseMaxTokens,
+    StripBuiltinTools,
+    StripSamplingParams,
+    StripServiceTier,
+    DropReasoning,
+    DropReasoningOnce,
+    FallbackGeminiGenerateContent,
+}
+
+impl HealEvent {
+    /// Stable diagnostic detail code for logs and UI notices.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::ConvertGeminiTurnsToSteps => "heal_gemini_step_list",
+            Self::ConvertGeminiStepsToTurns => "heal_gemini_turn_list",
+            Self::StripOpaqueThoughtSignatures => "heal_strip_thought_signatures",
+            Self::StripContextManagement => "heal_strip_context_management",
+            Self::StripAllAnthropicBeta => "heal_strip_anthropic_beta",
+            Self::StripFilesApiBeta => "heal_strip_files_api_beta",
+            Self::StripReplyPrefill => "heal_strip_reply_prefill",
+            Self::DowngradeAnthropicTopLevelCacheToBlock => "heal_downgrade_anthropic_top_cache",
+            Self::StripPromptCacheControl => "heal_strip_prompt_cache_control",
+            Self::StripGeminiApiRevision => "heal_strip_gemini_api_revision",
+            Self::StripInclude => "heal_strip_include",
+            Self::FallbackInputFileToExtractedText => "heal_fallback_input_file",
+            Self::StripAnthropicThinkingDisplay => "heal_strip_thinking_display",
+            Self::StripAnthropicAdaptiveThinking => "heal_strip_adaptive_thinking",
+            Self::GeminiThinkingLevelToBudget => "heal_thinking_level_to_budget",
+            Self::StripStreamOptions => "heal_strip_stream_options",
+            Self::UseMaxCompletionTokens => "heal_use_max_completion_tokens",
+            Self::UseMaxTokens => "heal_use_max_tokens",
+            Self::StripBuiltinTools => "heal_strip_builtin_tools",
+            Self::StripSamplingParams => "heal_strip_sampling_params",
+            Self::StripServiceTier => "heal_strip_service_tier",
+            Self::DropReasoning => "heal_drop_reasoning",
+            Self::DropReasoningOnce => "heal_drop_reasoning_once",
+            Self::FallbackGeminiGenerateContent => "fallback_gemini_generate_content",
+        }
+    }
+}
+
 /// Ordered HTTP 400 heal steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Http400Heal {
@@ -40,25 +103,22 @@ pub(crate) const SAFE_COMPAT_LADDER: [Http400Heal; 5] = [
     Http400Heal::ToggleMaxTokensField,
 ];
 
-/// Declarative per-heal metadata shared by diagnostics, UI notices, and beta-header cleanup.
+/// Declarative per-heal metadata shared by UI notices and beta-header cleanup.
 pub(super) struct HealSpec {
-    pub(super) code: &'static str,
     pub(super) user_visible: bool,
     pub(super) beta_prefixes: &'static [&'static str],
 }
 
 impl HealSpec {
-    const fn quiet(code: &'static str, beta_prefixes: &'static [&'static str]) -> Self {
+    const fn quiet(beta_prefixes: &'static [&'static str]) -> Self {
         Self {
-            code,
             user_visible: false,
             beta_prefixes,
         }
     }
 
-    const fn visible(code: &'static str, beta_prefixes: &'static [&'static str]) -> Self {
+    const fn visible(beta_prefixes: &'static [&'static str]) -> Self {
         Self {
-            code,
             user_visible: true,
             beta_prefixes,
         }
@@ -68,49 +128,26 @@ impl HealSpec {
 impl Http400Heal {
     pub(super) const fn spec(self) -> HealSpec {
         match self {
-            Self::ConvertGeminiTurnsToSteps => HealSpec::quiet("heal_gemini_step_list", &[]),
-            Self::ConvertGeminiStepsToTurns => HealSpec::quiet("heal_gemini_turn_list", &[]),
-            Self::StripOpaqueThoughtSignatures => {
-                HealSpec::visible("heal_strip_thought_signatures", &[])
-            }
-            Self::StripContextManagement => {
-                HealSpec::quiet("heal_strip_context_management", &["context-management"])
-            }
-            Self::StripReplyPrefill => HealSpec::visible("heal_strip_reply_prefill", &[]),
-            Self::DowngradeAnthropicTopLevelCacheToBlock => {
-                HealSpec::quiet("heal_downgrade_anthropic_top_cache", &[])
-            }
-            Self::StripPromptCacheControl => {
-                HealSpec::visible("heal_strip_prompt_cache_control", &[])
-            }
-            Self::StripGeminiApiRevision => HealSpec::quiet("heal_strip_gemini_api_revision", &[]),
-            Self::StripInclude => HealSpec::visible("heal_strip_include", &[]),
-            Self::FallbackInputFileToExtractedText => {
-                HealSpec::visible("heal_fallback_input_file", &["files-api"])
-            }
-            Self::StripAnthropicThinkingDisplay => {
-                HealSpec::quiet("heal_strip_thinking_display", &[])
-            }
-            Self::StripAnthropicAdaptiveThinking => {
-                HealSpec::visible("heal_strip_adaptive_thinking", &[])
-            }
-            Self::GeminiThinkingLevelToBudget => {
-                HealSpec::quiet("heal_thinking_level_to_budget", &[])
-            }
-            Self::StripStreamOptions => HealSpec::quiet("heal_strip_stream_options", &[]),
-            Self::ToggleMaxTokensField => HealSpec::quiet("heal_toggle_max_tokens_field", &[]),
-            Self::StripBuiltinTools => {
-                HealSpec::visible("heal_strip_builtin_tools", &["web-fetch", "code-execution"])
-            }
-            Self::StripSamplingParams => HealSpec::visible("heal_strip_sampling_params", &[]),
-            Self::StripServiceTier => HealSpec::visible("heal_strip_service_tier", &[]),
-            Self::DropReasoning => HealSpec::visible("heal_drop_reasoning", &[]),
+            Self::ConvertGeminiTurnsToSteps
+            | Self::ConvertGeminiStepsToTurns
+            | Self::DowngradeAnthropicTopLevelCacheToBlock
+            | Self::StripGeminiApiRevision
+            | Self::StripAnthropicThinkingDisplay
+            | Self::GeminiThinkingLevelToBudget
+            | Self::StripStreamOptions
+            | Self::ToggleMaxTokensField => HealSpec::quiet(&[]),
+            Self::StripContextManagement => HealSpec::quiet(&["context-management"]),
+            Self::StripOpaqueThoughtSignatures
+            | Self::StripReplyPrefill
+            | Self::StripPromptCacheControl
+            | Self::StripInclude
+            | Self::StripAnthropicAdaptiveThinking
+            | Self::StripSamplingParams
+            | Self::StripServiceTier
+            | Self::DropReasoning => HealSpec::visible(&[]),
+            Self::FallbackInputFileToExtractedText => HealSpec::visible(&["files-api"]),
+            Self::StripBuiltinTools => HealSpec::visible(&["web-fetch", "code-execution"]),
         }
-    }
-
-    /// Stable detail code reported with `DiagnosticKey::ProviderRequestHealed`.
-    pub(crate) const fn code(self) -> &'static str {
-        self.spec().code
     }
 
     /// True when changing this field affects user-visible behavior or cost (worth an amber

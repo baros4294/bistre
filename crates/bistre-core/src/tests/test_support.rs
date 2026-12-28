@@ -588,7 +588,7 @@ mod fixture_tests {
             let body = sse_fixture(dialect, name)?;
             let (outcome, seen) = run_fixture(dialect, vec![Scripted::sse(body)], suffix).await?;
             assert_eq!(outcome.full_text, "Hello world", "{dialect:?}");
-            assert!(!outcome.interrupted, "{dialect:?}");
+            assert!(!outcome.is_interrupted(), "{dialect:?}");
             assert_eq!(outcome.usage.input_tokens, 12, "{dialect:?}");
             assert_eq!(outcome.usage.output_tokens, 2, "{dialect:?}");
             assert_eq!(seen.len(), 1, "{dialect:?}");

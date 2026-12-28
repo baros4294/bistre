@@ -248,7 +248,7 @@ impl StreamState {
                         item.thought_signature.as_deref(),
                         None,
                     ]) {
-                        self.gemini_latest_thought_sig = Some(sig.to_owned());
+                        self.dialect.gemini_mut().latest_thought_sig = Some(sig.to_owned());
                         if !self.out.reasoning_blocks.iter().any(|b| {
                             matches!(b, ReasoningBlock::GeminiThought { signature: Some(s), .. } if s == sig)
                         }) {
@@ -282,7 +282,7 @@ impl StreamState {
 
     fn capture_gemini_output_function_call(&mut self, out_item: &GeminiStep<'_>) {
         let cid = out_item.id.non_empty().unwrap_or("").to_owned();
-        if cid.is_empty() && self.gemini_streamed_calls {
+        if cid.is_empty() && self.dialect.gemini_mut().streamed_calls {
             return;
         }
         let name = out_item.name.non_empty().unwrap_or("").to_owned();
@@ -293,24 +293,26 @@ impl StreamState {
             None,
         ])
         .map(ToOwned::to_owned);
-        if !cid.is_empty()
-            && let Some(matched_key) = self
-                .gemini_calls_by_slot
-                .iter()
-                .find(|(_, acc)| acc.call_id == cid)
-                .map(|(k, _)| k.clone())
-            && let Some(acc) = self.gemini_calls_by_slot.remove(&matched_key)
-        {
-            if is_empty_args_json(&args) && !is_empty_args_json(&acc.arguments) {
-                args = acc.arguments;
+        let (thought_sig, latest_thought_sig) = {
+            let gem = self.dialect.gemini_mut();
+            if !cid.is_empty()
+                && let Some(matched_key) = gem
+                    .calls_by_slot
+                    .iter()
+                    .find(|(_, acc)| acc.call_id == cid)
+                    .map(|(k, _)| k.clone())
+                && let Some(acc) = gem.calls_by_slot.remove(&matched_key)
+            {
+                if is_empty_args_json(&args) && !is_empty_args_json(&acc.arguments) {
+                    args = acc.arguments;
+                }
+                if sig.is_none() {
+                    sig = acc.thought_signature;
+                }
             }
-            if sig.is_none() {
-                sig = acc.thought_signature;
-            }
-        }
-        let sig = sig
-            .or_else(|| self.gemini_thought_sig.clone())
-            .or_else(|| self.gemini_latest_thought_sig.clone());
+            (gem.thought_sig.clone(), gem.latest_thought_sig.clone())
+        };
+        let sig = sig.or(thought_sig).or(latest_thought_sig);
         self.push_validated_tool_call(&cid, name, &args, sig, true);
     }
 }

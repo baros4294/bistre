@@ -23,7 +23,7 @@ use crate::providers::idle_timeout::StreamIdleTracker;
 #[cfg(any(test, feature = "replay-harness"))]
 use crate::run_machine::wire_tap::{WireExchangeTap, WireTapInit};
 use crate::tool_spill::err_stream;
-use crate::wire_stream::{StreamOutcome, StreamState};
+use crate::wire_stream::{StreamDisposition, StreamOutcome, StreamState};
 
 /// Explicit immutable parameters for a single provider streaming completion call.
 pub(crate) struct StreamCompletionRequest<'a, 'o> {
@@ -85,7 +85,7 @@ async fn stream_completion_dyn(
     let Some(uploaded) = preupload_for_stream(req, base, primary_key, store_server_state).await
     else {
         return Ok(StreamOutcome {
-            cancelled: true,
+            disposition: StreamDisposition::Cancelled,
             ..StreamOutcome::default()
         });
     };
@@ -220,7 +220,7 @@ async fn execute_stream_session(
         req.options,
         !prepared.uploaded.refs.is_empty(),
     );
-    let mut state = StreamState::default();
+    let mut state = StreamState::for_dialect(req.provider.dialect);
     state.allowed_tool_names =
         crate::long_decode::extract_allowed_tool_names(req.options.tools_wire);
     #[cfg(any(test, feature = "replay-harness"))]
@@ -332,7 +332,7 @@ async fn dispatch_stream_with_chain_fallback(
         #[cfg(any(test, feature = "replay-harness"))]
         wire_tap.finish_cancelled();
         state.finalize_timing_at(Instant::now());
-        state.out.cancelled = true;
+        state.out.disposition = StreamDisposition::Cancelled;
         return Ok(None);
     };
     match dispatched {
@@ -349,11 +349,9 @@ async fn dispatch_stream_with_chain_fallback(
 }
 
 fn is_chain_rejection(err: &BistreError) -> bool {
-    err.detail_code.as_deref().is_some_and(|d| {
-        ["http_400", "http_404", "http_410", "http_422"]
-            .iter()
-            .any(|prefix| d.starts_with(prefix))
-    })
+    err.retry_meta
+        .as_ref()
+        .is_some_and(|m| matches!(m.status, 400 | 404 | 410 | 422))
 }
 
 async fn finalize_dispatch_failure(

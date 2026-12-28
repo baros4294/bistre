@@ -41,14 +41,12 @@ fn warn_err<T>(res: BistreResult<T>, msg: &str) -> Option<T> {
 pub(crate) fn is_auto_retryable(err: &BistreError) -> bool {
     match err.key {
         DiagnosticKey::ProviderRateLimited | DiagnosticKey::ProviderStreamInterrupted => true,
-        DiagnosticKey::ProviderRequestFailed => err.detail_code.as_deref().is_some_and(|d| {
-            d == "connect"
-                || d.split(';').any(|part| part == "transient")
-                || d.starts_with("http_5")
-                || d.starts_with("http_408")
-                || d.starts_with("http_409")
-                || d.starts_with("http_425")
-        }),
+        DiagnosticKey::ProviderRequestFailed => match &err.retry_meta {
+            Some(meta) => {
+                meta.transient || meta.status >= 500 || matches!(meta.status, 408 | 409 | 425)
+            }
+            None => err.detail_code.as_deref() == Some("connect"),
+        },
         _ => false,
     }
 }

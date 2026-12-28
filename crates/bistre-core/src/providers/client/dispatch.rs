@@ -12,7 +12,7 @@ use bistre_protocol::{
 use super::wire_prep::LazyFallbackBuilder;
 use crate::credentials::{KeyRing, is_key_failover_status};
 use crate::error_policy::{
-    FailureKind, MAX_ERROR_BODY_SCAN_BYTES, MAX_HTTP_400_HEALS, classify_http_failure,
+    FailureKind, HealEvent, MAX_ERROR_BODY_SCAN_BYTES, MAX_HTTP_400_HEALS, classify_http_failure,
     failure_error, log_http_status_error, parse_retry_hint, should_fallback_wire,
     try_apply_wire_heal_step, try_heal_header_error,
 };
@@ -65,7 +65,7 @@ pub(super) struct DispatchContext<'a, 'o, S> {
     pub(super) keys: &'a KeyRing,
     pub(super) request_timeout: Option<Duration>,
     pub(super) notices: &'a mut Vec<(DiagnosticKey, String)>,
-    pub(super) applied_heals: &'a mut Vec<String>,
+    pub(super) applied_heals: &'a mut Vec<HealEvent>,
     pub(super) allow_heal_and_fallback: bool,
     pub(super) extracted_files: &'a HashMap<String, String, S>,
     pub(super) started_at_out: &'a mut Option<Instant>,
@@ -76,7 +76,7 @@ struct RetryLoopState {
     key_idx: usize,
     heal_cursor: usize,
     heals: usize,
-    pending_speculative_heal: Option<String>,
+    pending_speculative_heals: Vec<HealEvent>,
 }
 
 impl RetryLoopState {
@@ -85,7 +85,7 @@ impl RetryLoopState {
             key_idx: 0,
             heal_cursor: 0,
             heals: 0,
-            pending_speculative_heal: None,
+            pending_speculative_heals: Vec::new(),
         }
     }
 }
@@ -200,7 +200,6 @@ async fn handle_http_error_response<S: BuildHasher>(
         && kind == FailureKind::BadRequest
         && loop_state.heals < MAX_HTTP_400_HEALS;
     if can_heal && try_heal_header_error(wire, &body_text, ctx.applied_heals) {
-        loop_state.pending_speculative_heal = None;
         loop_state.heals += 1;
         return Ok(());
     }
@@ -211,7 +210,7 @@ async fn handle_http_error_response<S: BuildHasher>(
             &body_text,
             ctx.extracted_files,
             ctx.applied_heals,
-            &mut loop_state.pending_speculative_heal,
+            &mut loop_state.pending_speculative_heals,
             ctx.notices,
         )
     {
@@ -249,12 +248,12 @@ fn apply_wire_fallback(
     wire: &mut WireRequest,
     fallback: WireRequest,
     status: u16,
-    applied_heals: &mut Vec<String>,
+    applied_heals: &mut Vec<HealEvent>,
     loop_state: &mut RetryLoopState,
 ) {
-    loop_state.pending_speculative_heal = None;
+    loop_state.pending_speculative_heals.clear();
     if wire.dialect == ProviderDialect::GoogleGemini {
-        applied_heals.push("fallback_gemini_generate_content".to_owned());
+        applied_heals.push(HealEvent::FallbackGeminiGenerateContent);
     }
     crate::diag_log::record(
         "info",
@@ -301,9 +300,8 @@ pub(super) async fn dispatch_with_context<S: BuildHasher>(
         let status = resp.status().as_u16();
         if resp.status().is_success() {
             check_captive_portal(&resp).map_err(DispatchFailure::Other)?;
-            if let Some(code) = loop_state.pending_speculative_heal.take() {
-                ctx.applied_heals.push(code);
-            }
+            ctx.applied_heals
+                .append(&mut loop_state.pending_speculative_heals);
             return Ok((resp, wire));
         }
         if is_key_failover_status(status) && loop_state.key_idx + 1 < order.len() {

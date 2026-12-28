@@ -22,7 +22,7 @@ use crate::http_types::{HeaderMap, HeaderValue};
 
 #[cfg(test)]
 pub(crate) use crate::provider_backoff::parse_imf_fixdate;
-pub(crate) use crate::provider_backoff::{parse_retry_hint, retry_after_from_detail};
+pub(crate) use crate::provider_backoff::parse_retry_hint;
 use crate::providers::WireRequest;
 
 #[cfg(test)]
@@ -31,8 +31,8 @@ pub(crate) use classify::{
     FailureKind, MAX_ERROR_BODY_SCAN_BYTES, classify_http_failure, failure_error,
     says_reasoning_unsupported, should_fallback_wire,
 };
-pub use heals::Http400Heal;
 pub(crate) use heals::SAFE_COMPAT_LADDER;
+pub use heals::{HealEvent, Http400Heal};
 pub(crate) use mutate::fallback_input_files_with_extracted;
 
 /// Maximum resends after HTTP 400 heals for one request.
@@ -130,6 +130,46 @@ pub(crate) fn log_http_status_error(
     );
 }
 
+fn heal_event_for_step(heal: Http400Heal, body: &Value, body_text: &str) -> HealEvent {
+    match heal {
+        Http400Heal::ConvertGeminiTurnsToSteps => HealEvent::ConvertGeminiTurnsToSteps,
+        Http400Heal::ConvertGeminiStepsToTurns => HealEvent::ConvertGeminiStepsToTurns,
+        Http400Heal::StripOpaqueThoughtSignatures => HealEvent::StripOpaqueThoughtSignatures,
+        Http400Heal::StripContextManagement => HealEvent::StripContextManagement,
+        Http400Heal::StripReplyPrefill => HealEvent::StripReplyPrefill,
+        Http400Heal::DowngradeAnthropicTopLevelCacheToBlock => {
+            HealEvent::DowngradeAnthropicTopLevelCacheToBlock
+        }
+        Http400Heal::StripPromptCacheControl => HealEvent::StripPromptCacheControl,
+        Http400Heal::StripGeminiApiRevision => HealEvent::StripGeminiApiRevision,
+        Http400Heal::StripInclude => HealEvent::StripInclude,
+        Http400Heal::FallbackInputFileToExtractedText => {
+            HealEvent::FallbackInputFileToExtractedText
+        }
+        Http400Heal::StripAnthropicThinkingDisplay => HealEvent::StripAnthropicThinkingDisplay,
+        Http400Heal::StripAnthropicAdaptiveThinking => HealEvent::StripAnthropicAdaptiveThinking,
+        Http400Heal::GeminiThinkingLevelToBudget => HealEvent::GeminiThinkingLevelToBudget,
+        Http400Heal::StripStreamOptions => HealEvent::StripStreamOptions,
+        Http400Heal::ToggleMaxTokensField => {
+            if body.get("max_completion_tokens").is_some() {
+                HealEvent::UseMaxCompletionTokens
+            } else {
+                HealEvent::UseMaxTokens
+            }
+        }
+        Http400Heal::StripBuiltinTools => HealEvent::StripBuiltinTools,
+        Http400Heal::StripSamplingParams => HealEvent::StripSamplingParams,
+        Http400Heal::StripServiceTier => HealEvent::StripServiceTier,
+        Http400Heal::DropReasoning => {
+            if says_reasoning_unsupported(body_text) {
+                HealEvent::DropReasoning
+            } else {
+                HealEvent::DropReasoningOnce
+            }
+        }
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit heal state avoids mutating capability cache on failed speculative steps."
@@ -139,8 +179,8 @@ pub(crate) fn try_apply_wire_heal_step<S: BuildHasher>(
     heal_cursor: &mut usize,
     body_text: &str,
     extracted_files: &HashMap<String, String, S>,
-    applied_heals: &mut Vec<String>,
-    pending_speculative: &mut Option<String>,
+    applied_heals: &mut Vec<HealEvent>,
+    pending_speculative: &mut Vec<HealEvent>,
     notices: &mut Vec<(DiagnosticKey, String)>,
 ) -> bool {
     let Some(body) = wire
@@ -159,28 +199,15 @@ pub(crate) fn try_apply_wire_heal_step<S: BuildHasher>(
     if !spec.beta_prefixes.is_empty() {
         strip_anthropic_beta_prefixes(&mut wire.headers, spec.beta_prefixes);
     }
-    let code = match heal {
-        Http400Heal::DropReasoning if !says_reasoning_unsupported(body_text) => {
-            "heal_drop_reasoning_once"
-        }
-        Http400Heal::ToggleMaxTokensField => {
-            if body.get("max_completion_tokens").is_some() {
-                "heal_use_max_completion_tokens"
-            } else {
-                "heal_use_max_tokens"
-            }
-        }
-        _ => spec.code,
-    }
-    .to_owned();
+    let event = heal_event_for_step(heal, body, body_text);
+    let code = event.code();
     if is_speculative {
-        *pending_speculative = Some(code.clone());
+        pending_speculative.push(event);
     } else {
-        *pending_speculative = None;
-        applied_heals.push(code.clone());
+        applied_heals.push(event);
     }
     if heal.is_user_visible() {
-        notices.push((DiagnosticKey::ProviderRequestHealed, code.clone()));
+        notices.push((DiagnosticKey::ProviderRequestHealed, code.to_owned()));
     }
     crate::diag_log::record(
         "info",
@@ -193,18 +220,15 @@ pub(crate) fn try_apply_wire_heal_step<S: BuildHasher>(
 pub(crate) fn try_heal_header_error(
     wire: &mut WireRequest,
     body_text: &str,
-    applied_heals: &mut Vec<String>,
+    applied_heals: &mut Vec<HealEvent>,
 ) -> bool {
     let lower_err = body_text.to_ascii_lowercase();
     if wire.dialect == ProviderDialect::Anthropic && wire.headers.contains_key("anthropic-beta") {
-        let mut stripped_ctx =
+        let stripped_ctx =
             classify::has_any(&lower_err, &["context_management", "context-management"])
                 && strip_anthropic_beta_prefixes(&mut wire.headers, &["context-management"]);
         let stripped_files = classify::has_any(&lower_err, &["files-api", "files_api"])
             && strip_anthropic_beta_prefixes(&mut wire.headers, &["files-api"]);
-        if !stripped_ctx && !stripped_files && lower_err.contains("beta") {
-            stripped_ctx = strip_anthropic_beta_prefixes(&mut wire.headers, &[]);
-        }
         if stripped_ctx {
             if let Some(obj) = wire
                 .body
@@ -214,12 +238,16 @@ pub(crate) fn try_heal_header_error(
             {
                 obj.remove("context_management");
             }
-            applied_heals.push(Http400Heal::StripContextManagement.code().to_owned());
+            applied_heals.push(HealEvent::StripContextManagement);
         }
         if stripped_files {
-            applied_heals.push("heal_strip_files_api_beta".to_owned());
+            applied_heals.push(HealEvent::StripFilesApiBeta);
         }
         if stripped_ctx || stripped_files {
+            return true;
+        }
+        if lower_err.contains("beta") && strip_anthropic_beta_prefixes(&mut wire.headers, &[]) {
+            applied_heals.push(HealEvent::StripAllAnthropicBeta);
             return true;
         }
     }
@@ -227,7 +255,7 @@ pub(crate) fn try_heal_header_error(
         && lower_err.contains("api-revision")
         && wire.headers.remove("Api-Revision").is_some()
     {
-        applied_heals.push(Http400Heal::StripGeminiApiRevision.code().to_owned());
+        applied_heals.push(HealEvent::StripGeminiApiRevision);
         return true;
     }
     false
