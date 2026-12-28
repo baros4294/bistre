@@ -9,6 +9,75 @@ import '../theme/bistre_theme.dart';
 
 export 'bistre_bottom_sheet.dart';
 
+/// Opaque page route driving smooth GPU-composited fade + micro-slide transitions
+/// (`BistreMotion.open` forward, `BistreMotion.close` reverse) with `0 ms` snap
+/// under [BistreMotion.shouldReduceMotion].
+class BistrePageRoute<T> extends PageRoute<T> {
+  BistrePageRoute({
+    required this.pageBuilder,
+    this.reduceMotion = false,
+    super.settings,
+  });
+
+  final WidgetBuilder pageBuilder;
+  final bool reduceMotion;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  String? get barrierLabel => null;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  Duration get transitionDuration =>
+      reduceMotion ? Duration.zero : BistreMotion.open;
+
+  @override
+  Duration get reverseTransitionDuration =>
+      reduceMotion ? Duration.zero : BistreMotion.close;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) => pageBuilder(context);
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (reduceMotion ||
+        BistreMotion.shouldReduceMotion(context) ||
+        animation.status == AnimationStatus.completed) {
+      return child;
+    }
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: BistreMotion.easeOut,
+      reverseCurve: BistreMotion.easeIn,
+    );
+    return FadeTransition(
+      opacity: curved,
+      alwaysIncludeSemantics: true,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.015),
+          end: Offset.zero,
+        ).animate(curved),
+        textDirection: Directionality.maybeOf(context),
+        child: child,
+      ),
+    );
+  }
+}
+
 /// Opaque-free modal route driving GPU-composited push and pop transitions in
 /// coordination with [FolioModalBackdrop] while honoring [BistreMotion.shouldReduceMotion].
 class BistreModalRoute<T> extends PageRoute<T> {

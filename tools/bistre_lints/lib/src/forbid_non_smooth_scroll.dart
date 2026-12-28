@@ -23,13 +23,6 @@ class ForbidNonSmoothScrollRule extends AnalysisRule {
   static const String _canonicalScrollBehaviorPath =
       'apps/bistre_app/lib/design/controls/bistre_scrollbar.dart';
 
-  /// Narrow pre-migration baseline allowlist.
-  /// Phase 2 removes this allowlist once all scroll views inherit smooth
-  /// scrolling through BistreScrollBehavior.
-  static const Set<String> baselineAllowlist = <String>{
-    'apps/bistre_app/lib/features/chat/feed/branch_compare_views.dart',
-  };
-
   static const Set<String> _forbiddenPhysics = <String>{
     'BouncingScrollPhysics',
     'ClampingScrollPhysics',
@@ -51,8 +44,7 @@ class ForbidNonSmoothScrollRule extends AnalysisRule {
   ) {
     if (!isBistreAppLib(context)) return;
     final rel = repoRelativePath(normalizedRulePath(context));
-    if (rel == _canonicalScrollBehaviorPath ||
-        baselineAllowlist.contains(rel)) {
+    if (rel == _canonicalScrollBehaviorPath) {
       return;
     }
     final visitor = _NonSmoothScrollVisitor(this);
@@ -85,8 +77,7 @@ class ForbidNonSmoothScrollRule extends AnalysisRule {
   static bool _isExemptPath(String? filePath) {
     if (filePath == null) return false;
     final rel = repoRelativePath(filePath.replaceAll('\\', '/'));
-    return rel == _canonicalScrollBehaviorPath ||
-        baselineAllowlist.contains(rel);
+    return rel == _canonicalScrollBehaviorPath;
   }
 }
 

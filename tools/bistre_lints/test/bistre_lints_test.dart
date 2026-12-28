@@ -1191,7 +1191,7 @@ Widget buildSmooth(BuildContext context, Widget child, bool reduceMotion) {
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/good_motion.dart');
     expect(good.instantTransitions, isEmpty);
 
-    final allowlisted = _analyze('''
+    final enforcedRootShell = _analyze('''
 Route<void> buildLegacy(Widget child) {
   return PageRouteBuilder(
     pageBuilder: (_, __, ___) => child,
@@ -1199,7 +1199,7 @@ Route<void> buildLegacy(Widget child) {
   );
 }
 ''', filePath: '/repo/apps/bistre_app/lib/app/bistre_root_app_shell.dart');
-    expect(allowlisted.instantTransitions, isEmpty);
+    expect(enforcedRootShell.instantTransitions, hasLength(1));
   });
 
   test('forbids BouncingScrollPhysics, direct ClampingScrollPhysics, and ad-hoc ScrollBehavior subclasses', () {
@@ -1227,7 +1227,7 @@ class BistreScrollBehavior extends ScrollBehavior {
     );
     expect(canonical.nonSmoothScroll, isEmpty);
 
-    final allowlisted = _analyze(
+    final enforcedCompare = _analyze(
       '''
 Widget buildLegacyCompare() {
   return ListView(physics: const ClampingScrollPhysics());
@@ -1235,7 +1235,7 @@ Widget buildLegacyCompare() {
 ''',
       filePath: '/repo/apps/bistre_app/lib/features/chat/feed/branch_compare_views.dart',
     );
-    expect(allowlisted.nonSmoothScroll, isEmpty);
+    expect(enforcedCompare.nonSmoothScroll, hasLength(1));
   });
 
   test('forbids hardcoded extra provider preset URLs and canned prompt template catalogs', () {
