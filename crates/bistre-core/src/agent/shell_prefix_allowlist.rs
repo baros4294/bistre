@@ -5,9 +5,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use bistre_protocol::DiagnosticKey;
 #[cfg(feature = "desktop-host")]
-use bistre_protocol::{BistreError, BistreResult};
+use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
 use bistre_storage::StorageHandle;
 
 #[cfg(feature = "desktop-host")]
@@ -152,27 +151,29 @@ pub(crate) struct ShellApprovalContext {
 }
 
 #[cfg(feature = "desktop-host")]
-fn speculative_verify_needs_interpreter(
-    parsed_args: &serde_json::Value,
-    primary_ws: Option<&Path>,
-) -> bool {
-    let Some(checks) = parsed_args
-        .get("verify")
-        .and_then(serde_json::Value::as_array)
-        .filter(|arr| !arr.is_empty())
-    else {
+#[derive(Debug, Clone, serde::Deserialize)]
+struct SpeculativeVerifyCheck {
+    command: String,
+}
+
+#[cfg(feature = "desktop-host")]
+#[derive(Debug, Clone, serde::Deserialize)]
+struct SpeculativeVerifyArgs {
+    verify: Vec<SpeculativeVerifyCheck>,
+}
+
+#[cfg(feature = "desktop-host")]
+fn speculative_verify_needs_interpreter(raw_args_json: &str, primary_ws: Option<&Path>) -> bool {
+    let Ok(parsed) = serde_json::from_str::<SpeculativeVerifyArgs>(raw_args_json) else {
         return true;
     };
-    checks.iter().any(|check| {
-        let Some(cmd) = check
-            .get("command")
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        else {
-            return true;
-        };
-        crate::agent::shell_exec::resolve_direct_shell_invocation(cmd, primary_ws).is_none()
+    if parsed.verify.is_empty() {
+        return true;
+    }
+    parsed.verify.iter().any(|check| {
+        let cmd = check.command.trim();
+        cmd.is_empty()
+            || crate::agent::shell_exec::resolve_direct_shell_invocation(cmd, primary_ws).is_none()
     })
 }
 
@@ -188,24 +189,23 @@ pub(crate) fn resolve_shell_approval_context(
     storage: &StorageHandle,
     tool_name: &str,
     risk: bistre_protocol::ToolRiskTier,
-    parsed_args: &serde_json::Value,
+    raw_args_json: &str,
     primary_ws: Option<&Path>,
     trust_preset: bistre_protocol::TrustPreset,
     explicit_perm: Option<crate::ToolPermission>,
     always_asks: bool,
     chat_granted: bool,
 ) -> ShellApprovalContext {
-    let direct_shell = (tool_name == "shell")
-        .then(|| {
-            parsed_args
-                .get("command")
-                .and_then(serde_json::Value::as_str)
-        })
-        .flatten()
-        .and_then(|c| crate::agent::shell_exec::resolve_direct_shell_invocation(c, primary_ws));
+    let direct_shell = if tool_name == "shell"
+        && let Ok(args) = crate::agent::shell_launch::ShellToolArgs::parse_json(raw_args_json)
+    {
+        crate::agent::shell_exec::resolve_direct_shell_invocation(&args.command, primary_ws)
+    } else {
+        None
+    };
     let shell_needs_interpreter = match tool_name {
         "shell" => direct_shell.is_none(),
-        "speculative_edit" => speculative_verify_needs_interpreter(parsed_args, primary_ws),
+        "speculative_edit" => speculative_verify_needs_interpreter(raw_args_json, primary_ws),
         _ => false,
     };
     let allowlisted_prefix = direct_shell
@@ -247,7 +247,7 @@ pub(crate) fn resolve_shell_approval_context(
     _storage: &StorageHandle,
     tool_name: &str,
     risk: bistre_protocol::ToolRiskTier,
-    _parsed_args: &serde_json::Value,
+    _raw_args_json: &str,
     _primary_ws: Option<&Path>,
     trust_preset: bistre_protocol::TrustPreset,
     explicit_perm: Option<crate::ToolPermission>,
@@ -280,7 +280,7 @@ pub(crate) async fn resolve_shell_approval_context_off_worker(
     storage: &Arc<StorageHandle>,
     tool_name: &str,
     risk: bistre_protocol::ToolRiskTier,
-    parsed_args: &serde_json::Value,
+    raw_args_json: &str,
     primary_ws: Option<&Path>,
     trust_preset: bistre_protocol::TrustPreset,
     explicit_perm: Option<crate::ToolPermission>,
@@ -291,7 +291,7 @@ pub(crate) async fn resolve_shell_approval_context_off_worker(
     if matches!(tool_name, "shell" | "speculative_edit") {
         let storage = Arc::clone(storage);
         let tool = tool_name.to_owned();
-        let args = parsed_args.clone();
+        let args = raw_args_json.to_owned();
         let ws = primary_ws.map(Path::to_path_buf);
         return match crate::task_spawn::spawn_blocking_erased(move || {
             resolve_shell_approval_context(
@@ -325,7 +325,7 @@ pub(crate) async fn resolve_shell_approval_context_off_worker(
         storage,
         tool_name,
         risk,
-        parsed_args,
+        raw_args_json,
         primary_ws,
         trust_preset,
         explicit_perm,
@@ -364,29 +364,17 @@ pub(crate) fn append_approval_feedback(output: String, feedback: Option<&str>) -
     }
 }
 
-/// Persists a saved shell prefix allowlist entry (offloaded via `task_spawn`) and/or records a
-/// thread-scoped grant after approval.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Internal approval-grant helper forwarding already-validated execute_tool_batch inputs."
-)]
-pub(crate) async fn record_approval_grants(
+/// Persists a saved shell prefix allowlist entry off the Tokio worker via `task_spawn`.
+pub(crate) async fn save_shell_prefix_allowlist_off_worker(
     #[cfg(feature = "desktop-host")] storage: &Arc<StorageHandle>,
     #[cfg(not(feature = "desktop-host"))] _storage: &Arc<StorageHandle>,
-    thread_auto_approvals: &std::sync::Mutex<crate::agent::agent_approvals::ApprovalMemory>,
-    thread_id: &str,
-    tool_name: &str,
-    parsed_args: &serde_json::Value,
-    risk: bistre_protocol::ToolRiskTier,
-    primary_ws: Option<&Path>,
+    #[cfg(feature = "desktop-host")] primary_ws: Option<&Path>,
+    #[cfg(not(feature = "desktop-host"))] _primary_ws: Option<&Path>,
     #[cfg(feature = "desktop-host")] eligible_allowlist_prefix: Option<&str>,
     #[cfg(not(feature = "desktop-host"))] _eligible_allowlist_prefix: Option<&str>,
-    response: &bistre_protocol::ToolApprovalResponse,
 ) {
     #[cfg(feature = "desktop-host")]
-    if response.save_allowlist
-        && let (Some(ws), Some(prefix)) = (primary_ws, eligible_allowlist_prefix)
-    {
+    if let (Some(ws), Some(prefix)) = (primary_ws, eligible_allowlist_prefix) {
         let storage = Arc::clone(storage);
         let ws = ws.to_path_buf();
         let prefix = prefix.to_owned();
@@ -399,22 +387,6 @@ pub(crate) async fn record_approval_grants(
             Ok(Err(err)) => tracing::warn!(%err, "save_shell_prefix_allowlist failed"),
             Err(err) => tracing::warn!(%err, "save_shell_prefix_allowlist blocking task failed"),
         }
-    }
-    if response.decision == bistre_protocol::ToolApprovalDecision::ApproveForThread
-        && tool_name != "computer_use"
-        && !bistre_protocol::lock_or_recover(thread_auto_approvals, "approval_memory").grant(
-            thread_id,
-            tool_name,
-            parsed_args,
-            risk,
-            primary_ws,
-        )
-    {
-        tracing::warn!(
-            key = ?DiagnosticKey::ToolApprovalRequired,
-            detail = "approval_memory_full",
-            "chat grant not remembered; the next identical call asks again"
-        );
     }
 }
 
@@ -551,26 +523,9 @@ mod tests {
         let storage = StorageHandle::open(dir.path().join("off_worker.sqlite"))?;
         let ws = dir.path().join("ws");
         std::fs::create_dir_all(&ws).map_err(io)?;
-        let approvals =
-            std::sync::Mutex::new(crate::agent::agent_approvals::ApprovalMemory::default());
-        let args = serde_json::json!({ "command": "cargo test" });
-        let response = bistre_protocol::ToolApprovalResponse {
-            decision: bistre_protocol::ToolApprovalDecision::ApproveOnce,
-            save_allowlist: true,
-            feedback: None,
-        };
+        let args_json = r#"{"command":"cargo test"}"#;
         assert_runs_on_blocking_pool(|| {
-            record_approval_grants(
-                &storage,
-                &approvals,
-                "t1",
-                "shell",
-                &args,
-                ToolRiskTier::Tier2ExternalSideEffect,
-                Some(&ws),
-                Some("cargo test"),
-                &response,
-            )
+            save_shell_prefix_allowlist_off_worker(&storage, Some(&ws), Some("cargo test"))
         })
         .map_err(|e| BistreError::with_detail(DiagnosticKey::InternalError, e.to_string()))?;
         assert!(is_shell_prefix_allowlisted(&storage, &ws, "cargo test"));
@@ -580,7 +535,7 @@ mod tests {
                 &storage,
                 "shell",
                 ToolRiskTier::Tier2ExternalSideEffect,
-                &args,
+                args_json,
                 Some(&ws),
                 TrustPreset::GuidedCraft,
                 None,
@@ -591,6 +546,62 @@ mod tests {
         .map_err(|e| BistreError::with_detail(DiagnosticKey::InternalError, e.to_string()))?;
         assert!(ctx.auto_approve);
         assert_eq!(ctx.eligible_allowlist_prefix.as_deref(), Some("cargo test"));
+        Ok(())
+    }
+
+    #[test]
+    fn shell_and_speculative_verify_typed_args_fail_closed_on_malformed_inputs() -> BistreResult<()>
+    {
+        use crate::agent::shell_launch::ShellToolArgs;
+        let io = |e: std::io::Error| {
+            BistreError::with_detail(DiagnosticKey::StorageIoError, e.to_string())
+        };
+        let dir = tempfile::tempdir().map_err(io)?;
+        let storage = StorageHandle::open(dir.path().join("malformed_args.sqlite"))?;
+        let ws = dir.path().join("ws");
+        std::fs::create_dir_all(&ws).map_err(io)?;
+
+        for bad in [
+            "{}",
+            r#"{"command":null}"#,
+            r#"{"command":123}"#,
+            r#"{"command":"echo hi","timeout_secs":"60"}"#,
+            r#"{"command":"echo hi","background":"yes"}"#,
+            r#"{"command":"echo hi","is_daemon":1}"#,
+            r#"{"command":"echo hi","wait_ms":-1}"#,
+            r#"{"command":"echo hi","label":42}"#,
+        ] {
+            assert!(
+                ShellToolArgs::parse_json(bad).is_err(),
+                "expected InvalidInput for malformed shell args: {bad}"
+            );
+            let ctx = resolve_shell_approval_context(
+                &storage,
+                "shell",
+                ToolRiskTier::Tier2ExternalSideEffect,
+                bad,
+                Some(&ws),
+                TrustPreset::GuidedCraft,
+                Some(ToolPermission::Allow),
+                false,
+                false,
+            );
+            assert!(!ctx.auto_approve);
+            assert!(ctx.eligible_allowlist_prefix.is_none());
+        }
+
+        for bad_verify in [
+            "{}",
+            r#"{"verify":[]}"#,
+            r#"{"verify":[{}]}"#,
+            r#"{"verify":[{"command":123}]}"#,
+            r#"{"verify":[{"command":"   "}]}"#,
+        ] {
+            assert!(
+                speculative_verify_needs_interpreter(bad_verify, Some(&ws)),
+                "expected speculative_verify_needs_interpreter fail-closed for: {bad_verify}"
+            );
+        }
         Ok(())
     }
 }

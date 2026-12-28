@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/bistre_motion_widgets.dart' show FolioFadeSlide;
@@ -11,14 +12,12 @@ import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/motion/sliding_rubric_rail.dart'
     show VSyncDisclosureChevron;
 import '../../../design/primitives/bistre_icons.dart';
-import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../feed/content_direction.dart';
 import '../feed/folio_message_cards.dart'
     show attachmentIconFor, middleEllipsis;
 
@@ -64,6 +63,8 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode(debugLabel: 'composer_att_search');
   bool _expanded = true;
+  String _cachedIndexSig = '';
+  FuzzySearchIndex<ComposerAttachment>? _cachedIndex;
 
   @override
   void dispose() {
@@ -79,14 +80,19 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
     if (query.isEmpty || items.length < kComposerAttachmentSearchThreshold) {
       return items;
     }
-    return FuzzySearchIndex<ComposerAttachment>(
-      items,
-      fieldsOf: (a) => <String>[
-        a.name,
-        a.mimeType,
-        attachmentTypeBadgeFor(a.mimeType, a.name),
-      ],
-    ).search(query);
+    final sig = items.map((a) => '${a.id}:${a.name}').join('\u0000');
+    if (_cachedIndex == null || _cachedIndexSig != sig) {
+      _cachedIndexSig = sig;
+      _cachedIndex = FuzzySearchIndex<ComposerAttachment>(
+        items,
+        fieldsOf: (a) => <String>[
+          a.name,
+          a.mimeType,
+          attachmentTypeBadgeFor(a.mimeType, a.name),
+        ],
+      );
+    }
+    return _cachedIndex!.search(query);
   }
 
   @override
@@ -126,10 +132,10 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
     );
 
     final Widget listBody = filtered.isEmpty
-        ? BistreLiveStatus.text(
-            l10n.t(L10nKey.commonNoMatches),
+        ? FolioEmptyState.compact(
+            icon: BistreUiIcon.search,
+            title: l10n.t(L10nKey.commonNoMatches),
             padding: BistreSpacing.xy(14, 10),
-            debounce: BistreLiveStatus.defaultDebounce,
           )
         : ScrollEdgeFade(
             fadeColor: theme.bgElevated,
@@ -299,6 +305,13 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
             bistreRow(
               [
                 BistreUiIcon.paperclip.glyph(12, theme.accentBrass),
+                InkText(
+                  l10n.t(L10nKey.settingsStorageFootprintAttachments),
+                  role: InkTextRole.sectionEyebrow,
+                  color: theme.inkMuted,
+                  isHeader: true,
+                  singleLine: true,
+                ).flexible,
                 Directionality(
                   textDirection: TextDirection.ltr,
                   child: bistreRow([
@@ -322,7 +335,7 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
                         color: theme.inkMuted,
                         singleLine: true,
                         tabularFigures: true,
-                      ),
+                      ).flexible,
                     ],
                   ], spacing: 5),
                 ).exp,
@@ -400,50 +413,58 @@ Widget buildComposerAttachmentRow(
   final rubricColor = theme.reducedEffects
       ? theme.borderControl
       : theme.accentBrass;
-  final metaRow = Directionality(
-    textDirection: TextDirection.ltr,
-    child: bistreWrap(
-      [
-        InkText.caption(
-          badge,
-          key: ValueKey<String>('composer_att_badge_${att.id}'),
-          color: theme.inkMuted,
-          fontWeight: FontWeight.w600,
+  void openPreview() => ctrl.threadTransferController.openAttachmentPreview(
+    att,
+    siblings: ctrl.attachments,
+  );
+  return BistreActionRow(
+    builder: (context, hovered, hasFocusWithin) {
+      final active = hovered || hasFocusWithin;
+      final showActions = compact || active;
+      final stackMeta = compact && textScaleOf(context) >= 1.4;
+      final nameText = Directionality(
+        textDirection: TextDirection.ltr,
+        child: InkText(
+          middleEllipsis(att.name, max: 36),
+          role: InkTextRole.codeBlock,
+          color: theme.inkPrimary,
           singleLine: true,
-          tabularFigures: true,
         ),
-        if (sizeText.isNotEmpty)
+      );
+      final metaRow = Directionality(
+        textDirection: TextDirection.ltr,
+        child: bistreWrap([
           InkText.caption(
-            sizeText,
-            color: theme.inkMuted,
+            badge,
+            key: ValueKey<String>('composer_att_badge_${att.id}'),
+            color: active ? theme.accentBrass : theme.inkMuted,
+            fontWeight: FontWeight.w600,
             singleLine: true,
             tabularFigures: true,
           ),
-      ],
-      spacing: 6,
-      runSpacing: 2,
-    ),
-  );
-  return bistreRow(
-    [
-      _AttachmentRowButton(
-        theme: theme,
-        att: att,
-        leading: leading,
-        badge: badge,
-        sizeText: sizeText,
-        metaRow: metaRow,
-        rubricColor: rubricColor,
-        compact: compact,
-        target: target,
-        onPreview: () => ctrl.threadTransferController.openAttachmentPreview(
-          att,
-          siblings: ctrl.attachments,
-        ),
-      ).exp,
-      Padding(
-        padding: BistreSpacing.only(e: compact ? 4 : 8),
-        child: TapTargetExpander(
+          if (sizeText.isNotEmpty) ...[
+            InkText.caption('\u00b7', color: theme.inkMuted, singleLine: true),
+            InkText.caption(
+              sizeText,
+              color: theme.inkMuted,
+              singleLine: true,
+              tabularFigures: true,
+            ),
+          ],
+        ], spacing: 6),
+      );
+      final actions = bistreRow([
+        if (!compact)
+          BistreIconButton(
+            key: ValueKey<String>('composer_att_inspect_${att.id}'),
+            icon: BistreUiIcon.eye,
+            size: 12,
+            dimension: 24,
+            deferChrome: true,
+            semanticsLabel: l10n.t(L10nKey.subagentActionInspect),
+            onPressed: openPreview,
+          ),
+        TapTargetExpander(
           minSize: target,
           child: bistreCloseButton(
             l10n.t(L10nKey.shellRemove),
@@ -452,129 +473,73 @@ Widget buildComposerAttachmentRow(
             dimension: compact ? 48.0 : 24.0,
           ),
         ),
-      ),
-    ],
-    spacing: 2,
-    max: true,
-  );
-}
-
-class _AttachmentRowButton extends StatefulWidget {
-  const _AttachmentRowButton({
-    required this.theme,
-    required this.att,
-    required this.leading,
-    required this.badge,
-    required this.sizeText,
-    required this.metaRow,
-    required this.rubricColor,
-    required this.compact,
-    required this.target,
-    required this.onPreview,
-  });
-
-  final BistreThemeData theme;
-  final ComposerAttachment att;
-  final Widget leading, metaRow;
-  final String badge, sizeText;
-  final Color rubricColor;
-  final bool compact;
-  final double target;
-  final VoidCallback onPreview;
-
-  @override
-  State<_AttachmentRowButton> createState() => _AttachmentRowButtonState();
-}
-
-class _AttachmentRowButtonState extends State<_AttachmentRowButton> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = widget.theme;
-    final att = widget.att;
-    final stackMeta = widget.compact && textScaleOf(context) >= 1.4;
-    final nameText = OwnDirection(
-      text: att.name,
-      child: InkText.caption(
-        middleEllipsis(att.name, max: 36),
-        color: theme.inkPrimary,
-        fontWeight: FontWeight.w500,
-        singleLine: true,
-      ),
-    );
-    final inlineMeta = Directionality(
-      textDirection: TextDirection.ltr,
-      child: bistreWrap([
-        InkText.caption(
-          widget.badge,
-          key: ValueKey<String>('composer_att_badge_${att.id}'),
-          color: _hovered ? theme.accentBrass : theme.inkMuted,
-          fontWeight: FontWeight.w600,
-          singleLine: true,
-          tabularFigures: true,
-        ),
-        if (widget.sizeText.isNotEmpty) ...[
-          InkText.caption('\u00b7', color: theme.inkMuted, singleLine: true),
-          InkText.caption(
-            widget.sizeText,
-            color: theme.inkMuted,
-            singleLine: true,
-            tabularFigures: true,
-          ),
-        ],
-      ], spacing: 6),
-    );
-    return MouseRegion(
-      opaque: false,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: TapTargetExpander(
-        minSize: widget.target,
-        child: PressableArea(
-          label: att.name,
-          onPressed: widget.onPreview,
-          child: Stack(
-            children: [
-              ColoredBox(
-                color: _hovered ? theme.hoverTint : const Color(0x00000000),
-                child:
-                    BistreSpacing.steb(
-                      14,
-                      widget.compact ? 4 : 5,
-                      6,
-                      widget.compact ? 4 : 5,
-                    ).pad(
-                      bistreRow(
-                        [
-                          widget.leading,
-                          if (stackMeta)
-                            bistreColumn([
-                              nameText,
-                              widget.metaRow,
-                            ], spacing: 2).exp
-                          else ...[
-                            nameText.exp,
-                            inlineMeta,
-                          ],
-                        ],
-                        spacing: 8,
-                        max: true,
-                      ),
-                    ),
-              ).constrain(minHeight: widget.compact ? 48.0 : 28.0),
-              if (_hovered)
-                PositionedDirectional(
-                  start: 0,
-                  top: 4,
-                  bottom: 4,
-                  width: 2,
-                  child: ColoredBox(color: widget.rubricColor),
+      ], spacing: 2);
+      return Stack(
+        children: [
+          ColoredBox(
+            color: active ? theme.hoverTint : const Color(0x00000000),
+            child: bistreRow(
+              [
+                TapTargetExpander(
+                  minSize: target,
+                  child: PressableArea(
+                    label: att.name,
+                    onPressed: openPreview,
+                    child:
+                        BistreSpacing.steb(
+                          14,
+                          compact ? 4 : 5,
+                          6,
+                          compact ? 4 : 5,
+                        ).pad(
+                          bistreRow(
+                            [
+                              leading,
+                              if (stackMeta)
+                                bistreColumn([
+                                  nameText,
+                                  metaRow,
+                                ], spacing: 2).exp
+                              else ...[
+                                nameText.exp,
+                                metaRow,
+                              ],
+                            ],
+                            spacing: 8,
+                            max: true,
+                          ),
+                        ),
+                  ),
+                ).constrain(minHeight: compact ? 48.0 : 30.0).exp,
+                Padding(
+                  padding: BistreSpacing.only(e: compact ? 4 : 8),
+                  child: compact
+                      ? actions
+                      : RestAccessibleActions(
+                          visible: showActions,
+                          collapseWhenHidden: false,
+                          reduceMotionOverride: ctrl.reduceMotionOverride,
+                          child: actions,
+                        ),
                 ),
-            ],
+              ],
+              spacing: 2,
+              max: true,
+            ),
           ),
-        ),
-      ),
-    );
-  }
+          if (active)
+            PositionedDirectional(
+              start: 0,
+              top: 0,
+              bottom: 0,
+              width: 2,
+              child: ColoredBox(
+                key: ValueKey<String>('composer_att_rail_${att.id}'),
+                color: rubricColor,
+              ),
+            ),
+        ],
+      );
+    },
+  );
 }

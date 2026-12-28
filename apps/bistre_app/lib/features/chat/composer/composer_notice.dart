@@ -193,6 +193,9 @@ class _ComposerNoticeState extends State<ComposerNotice> {
         : (needsContinue || hasInterrupted || isReconnect)
         ? BistreUiIcon.refresh
         : BistreUiIcon.info;
+    final diagCode = (!isHealNotice && !isMentionWarning && !isSpendingLimit)
+        ? _extractDiagnosticCode(diag, ctrl.lastDiagnosticDetail)
+        : null;
     return buildDiagnosticBannerSurface(
       theme,
       l10n,
@@ -202,8 +205,12 @@ class _ComposerNoticeState extends State<ComposerNotice> {
       animate: widget.animate,
       fade: true,
       message: displayText,
+      diagnosticCode: diagCode,
       reason: reasonText,
+      occurredAt: isHealNotice ? null : ctrl.lastDiagnosticAt,
       reduceMotionOverride: ctrl.reduceMotionOverride,
+      copyKey: const Key('composer_notice.copy_details'),
+      useCopyIconButton: true,
       onDismiss: hasInterrupted
           ? ctrl.agentRunController.dismissInterruptedRun
           : ctrl.clearDiagnostic,
@@ -225,6 +232,17 @@ class _ComposerNoticeState extends State<ComposerNotice> {
           ),
       ],
     );
+  }
+
+  static final RegExp _kHttpCodeRe = RegExp(
+    r'(?:\bhttp[_:\s]?|\b(?:status|reason)[=:\s]+)([45]\d{2})\b',
+    caseSensitive: false,
+  );
+
+  static String? _extractDiagnosticCode(String diag, String? detail) {
+    final m = detail == null ? null : _kHttpCodeRe.firstMatch(detail);
+    if (m != null) return 'HTTP ${m.group(1)}';
+    return diag.isEmpty ? null : diag;
   }
 
   static const _p = SettingsTab.providers,

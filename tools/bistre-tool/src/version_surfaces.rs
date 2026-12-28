@@ -164,6 +164,12 @@ pub(crate) fn write_all_version_surfaces(
     Ok(())
 }
 
+/// Verifies `README.md` Rust, Flutter, and Android NDK versions match `rust-toolchain.toml`
+/// and `.github/workflows/ci.yml`.
+pub(crate) fn check_readme_toolchain_parity(repo_root: &Path, findings: &mut Vec<Finding>) {
+    crate::doc_checks::verify_readme_toolchain_parity(repo_root, findings);
+}
+
 /// Verifies every required versioned surface matches `Cargo.toml` `[workspace.package] version`.
 pub(crate) fn verify_all_version_surfaces(repo_root: &Path, findings: &mut Vec<Finding>) {
     let Some(cargo_toml) = read_string_opt(&repo_root.join("Cargo.toml")) else {

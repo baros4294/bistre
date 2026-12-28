@@ -251,14 +251,28 @@ Widget _buildPassageRow(
       listenable: ctrl.search,
       selector: () => ctrl.search.highlightForNode(id),
       builder: _wrapSearchHighlight,
-      child: _buildPassageItem(
-        rowCtx,
-        row,
-        node,
-        branchInfo,
-        isComparing,
-        index,
-      ),
+      child: branchInfo != null
+          ? FolioSwitchTransition(
+              transitionKey: id,
+              beginOffset: const Offset(0, 0.01),
+              reduceMotionOverride: ctrl.reduceMotionOverride,
+              child: _buildPassageItem(
+                rowCtx,
+                row,
+                node,
+                branchInfo,
+                isComparing,
+                index,
+              ),
+            )
+          : _buildPassageItem(
+              rowCtx,
+              row,
+              node,
+              branchInfo,
+              isComparing,
+              index,
+            ),
     ),
     if (isComparing)
       FolioFadeSlide(
@@ -388,6 +402,9 @@ Widget _buildPassageItem(
     onBranchDelta: branchInfo == null
         ? null
         : (d) => rowCtx.onSelectBranch(branchInfo.parentKey, d),
+    onBranchSelectIndex: branchInfo == null
+        ? null
+        : (idx) => rowCtx.onSelectBranchIndex(branchInfo.parentKey, idx),
     isComparingBranch: isComparing,
     onToggleBranchCompare: branchInfo == null
         ? null

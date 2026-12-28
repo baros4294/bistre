@@ -154,7 +154,7 @@ jobs:
                 echo "rust_windows=false"
                 echo "rust_test=true"
                 echo 'rust_os_matrix=["ubuntu-24.04"]'
-                echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":2},{"os":"ubuntu-24.04","shard":2,"shards":2}]'
+                echo 'rust_test_matrix=[{"os":"ubuntu-24.04","shard":1,"shards":1}]'
                 echo "ffi_roundtrip=false"
                 echo "flutter=true"
                 echo "desktop_linux=false"
@@ -172,7 +172,7 @@ jobs:
               printf '{"plan":{"selected_jobs":["guard-and-lint","workflow-security","rust-linux","flutter-test-linux"],"impacted_crates":[],"dart_guard":true,"rust_full_workspace":true,"rust_callgrind":true,"android_clippy":true,"android_perf":true},"outputs":{"security":"true","packaging":"false","rust_linux":"true","rust_windows":"false","rust_test":"true","ffi_roundtrip":"false","flutter":"true","desktop_linux":"false","desktop_windows":"false","android":"false","android_clippy":"true","android_perf":"true","dart_guard":"true","rust_full_workspace":"true","rust_callgrind":"true","impacted_crates":"[]"}}\n' > "$plan_json"
               exit 0
             fi
-            local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":2},{"os":"ubuntu-24.04","shard":2,"shards":2},{"os":"windows-2025","shard":1,"shards":4},{"os":"windows-2025","shard":2,"shards":4},{"os":"windows-2025","shard":3,"shards":4},{"os":"windows-2025","shard":4,"shards":4}]'
+            local fallback_rust_test_matrix='[{"os":"ubuntu-24.04","shard":1,"shards":1},{"os":"windows-2025","shard":1,"shards":4},{"os":"windows-2025","shard":2,"shards":4},{"os":"windows-2025","shard":3,"shards":4},{"os":"windows-2025","shard":4,"shards":4}]'
             {
               echo "security=true"
               echo "packaging=true"
@@ -1266,8 +1266,8 @@ jobs:
       - name: Setup Rust toolchain, cargo cache, and cargo-nextest
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          cache-shared-key: rust-fortress-v4-${{ matrix.os }} # shared with release.yml (keep key version and Linux mold linker flags aligned)
-          cache-workspace-crates: "true"
+          cache-shared-key: rust-fortress-v5-${{ matrix.os }} # shared with release.yml (keep key version and Linux mold linker flags aligned)
+          cache-workspace-crates: "false"
           cache-save-if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && matrix.shard == 1 }}
           install-tools: cargo-nextest@0.9.152
       - name: Run sharded Rust nextest suite
@@ -1515,8 +1515,8 @@ jobs:
       - name: Setup Rust toolchain, cargo cache, and cargo-nextest
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          cache-shared-key: rust-fortress-v4-${{ matrix.os }} # reuse rust-test cache read-only (shared Linux mold linker flags)
-          cache-workspace-crates: "true"
+          cache-shared-key: rust-fortress-v5-${{ matrix.os }} # reuse rust-test cache read-only (shared Linux mold linker flags)
+          cache-workspace-crates: "false"
           cache-save-if: "false"
           install-tools: cargo-nextest@0.9.152
       - name: Build daemon and FFI library for round-trip test
@@ -1665,8 +1665,8 @@ jobs:
       - name: Setup Rust toolchain (read-only cache)
         uses: ./.github/actions/setup-rust # zizmor: ignore[self-repository] -- actionlint 1.7.12 rejects $/... syntax; runs after checkout in contents: read job
         with:
-          cache-shared-key: rust-fortress-v4-ubuntu-24.04 # reuse rust-test cache read-only (shared Linux mold linker flags)
-          cache-workspace-crates: "true"
+          cache-shared-key: rust-fortress-v5-ubuntu-24.04 # reuse rust-test cache read-only (shared Linux mold linker flags)
+          cache-workspace-crates: "false"
           cache-save-if: "false"
       - name: Build libbistre_ffi library
         shell: bash
@@ -2250,7 +2250,7 @@ jobs:
         with:
           path: target/release/bistre-tool.exe
           key: bistre-tool-win-bin-v1-${{ env.RUST_VERSION }}-${{ hashFiles('tools/bistre-tool/**', 'Cargo.lock') }}
-      - name: Enforce Spec 11 desktop budgets and run profile perf & platform tests
+      - name: Enforce desktop size/perf budgets and run profile perf & platform tests
         shell: bash
         env:
           RUNNER_OS_NAME: ${{ runner.os }}

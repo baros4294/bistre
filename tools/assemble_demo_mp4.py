@@ -2,9 +2,10 @@
 """Encode and audit universally decodable full-range 1080p60 H.264 High@L4.2 MP4 walkthroughs.
 
 Always encodes at full visually lossless -crf 1 (High@L4.2, yuv420p, bt709/pc, 60/1 CFR, +faststart)
-with no file-size cap. Default presets write MP4s into apps/bistre_app/build/demo_mp4/ for publishing
-to the orphan `assets` branch (`demos/bistre-demo-60fps.mp4` and `demos/bistre-demo-mobile-60fps.mp4`)
-while updating the static hero PNG previews in docs/assets/ on `main`.
+with no file-size cap. Default presets write MP4s and static hero PNG previews into
+apps/bistre_app/build/demo_mp4/ for publishing to the orphan `assets` branch
+(`demos/bistre-demo-desktop.png`, `demos/bistre-demo-mobile.png`, `demos/bistre-demo-60fps.mp4`,
+and `demos/bistre-demo-mobile-60fps.mp4`).
 
 Usage:
     python3 tools/assemble_demo_mp4.py --all
@@ -83,7 +84,7 @@ DESKTOP_PRESET = DemoPreset(
     name="desktop",
     frames_dir=Path("apps/bistre_app/build/demo_frames"),
     output_path=Path("apps/bistre_app/build/demo_mp4/bistre-demo-60fps.mp4"),
-    hero_png_path=Path("docs/assets/bistre-demo-desktop.png"),
+    hero_png_path=Path("apps/bistre_app/build/demo_mp4/bistre-demo-desktop.png"),
     hero_frame_frac=0.0,
     exact_width=1920,
     exact_height=1080,
@@ -93,7 +94,7 @@ MOBILE_PRESET = DemoPreset(
     name="mobile",
     frames_dir=Path("apps/bistre_app/build/demo_frames_mobile"),
     output_path=Path("apps/bistre_app/build/demo_mp4/bistre-demo-mobile-60fps.mp4"),
-    hero_png_path=Path("docs/assets/bistre-demo-mobile.png"),
+    hero_png_path=Path("apps/bistre_app/build/demo_mp4/bistre-demo-mobile.png"),
     hero_frame_frac=0.0,
     min_width=1080,
     min_height=1920,
@@ -840,8 +841,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Encode at CRF 1 and audit universally decodable full-range 1080p60 H.264 High@L4.2 "
-            "MP4 walkthroughs. Publish assembled MP4s to the orphan `assets` branch "
-            "(demos/bistre-demo-60fps.mp4 and demos/bistre-demo-mobile-60fps.mp4) to keep `main` "
+            "MP4 walkthroughs and static hero PNG previews under apps/bistre_app/build/demo_mp4/. "
+            "Publish assembled assets to the orphan `assets` branch "
+            "(demos/bistre-demo-desktop.png, demos/bistre-demo-mobile.png, "
+            "demos/bistre-demo-60fps.mp4, and demos/bistre-demo-mobile-60fps.mp4) to keep `main` "
             "lightweight."
         )
     )

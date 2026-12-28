@@ -203,25 +203,35 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
-    final dur = l10n.formatDuration(_seconds * 1000);
+    final rawDur = l10n.formatDuration(_seconds * 1000);
+    final dur = Directionality.of(context) == TextDirection.rtl
+        ? l10n.isolateLtr(rawDur)
+        : rawDur;
     final detail = widget.reasonDetail?.trim() ?? '';
     final progress = (_seconds / _totalSeconds).clamp(0.0, 1.0);
-    final accent = theme.statusWarn;
     final bg = theme.reducedEffects
         ? theme.bgElevated
         : BistreHsv.blendOver(
-            accent.withValues(alpha: theme.isDark ? 0.08 : 0.045),
+            theme.statusWarn.withValues(alpha: theme.isDark ? 0.08 : 0.045),
             theme.bgCanvas,
           );
+    final accent = BistreAccentOption.readableInk(
+      theme.statusWarn,
+      <Color>[bg, theme.bgCanvas],
+      theme.inkPrimary,
+      minRatio: theme.reducedEffects ? 7.0 : 4.5,
+    );
+    final railColor = theme.reducedEffects ? theme.borderControl : accent;
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: bg,
-        border: Border(
+        border: BorderDirectional(
           top: BorderSide(color: hairline),
           bottom: BorderSide(color: hairline),
+          end: BorderSide(color: hairline),
         ),
       ),
       child: Stack(
@@ -230,10 +240,10 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
             start: 0,
             top: 0,
             bottom: 0,
-            width: 2.5,
+            width: 2,
             child: ColoredBox(
               key: const Key('backoff_notice_accent_bar'),
-              color: accent,
+              color: railColor,
             ),
           ),
           bistreColumn([
@@ -373,13 +383,24 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
   BistreLocalizationController l10n,
   FolioController ctrl,
 ) {
-  ComposerTriggerItem entry(String t, L10nKey d, BistreUiIcon i) =>
-      ComposerTriggerItem(
-        token: t,
-        label: t.trimRight(),
-        description: l10n.t(d),
-        icon: i,
-      );
+  final slashGroup = l10n.t(L10nKey.composerSlashTitle);
+  final skillsGroup = l10n.t(L10nKey.skillsHubTitle);
+  final mentionGroup = l10n.t(L10nKey.composerMentionTitle);
+  final filesGroup = l10n.t(L10nKey.studioTabFiles);
+  final chatsGroup = l10n.t(L10nKey.sidebarTabChat);
+  final mcpGroup = l10n.t(L10nKey.chatContextMcpPageTitle);
+  ComposerTriggerItem entry(
+    String t,
+    L10nKey d,
+    BistreUiIcon i, {
+    String? group,
+  }) => ComposerTriggerItem(
+    token: t,
+    label: t.trimRight(),
+    description: l10n.t(d),
+    icon: i,
+    group: group,
+  );
   final nodes = ctrl.visibleBranchNodes, idle = !ctrl.isStreaming;
   final isSlash = prefix == '/';
   final candidates = isSlash
@@ -401,14 +422,15 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
               if (idle) ..._idleSpecs,
             ],
           ])
-            entry(t, d, i),
+            entry(t, d, i, group: slashGroup),
           for (final s in ctrl.catalog.enabledInvokableSkills)
             ComposerTriggerItem(
               token: '/${s.name}',
               label: '/${s.name}',
               description: s.description,
               icon: BistreUiIcon.think,
-              badge: l10n.t(L10nKey.skillsHubTitle),
+              badge: skillsGroup,
+              group: skillsGroup,
             ),
         ]
       : <ComposerTriggerItem>[
@@ -418,6 +440,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
             description: l10n.t(L10nKey.composerMentionFileDesc),
             icon: BistreUiIcon.document,
             badge: 'file',
+            group: mentionGroup,
           ),
           ComposerTriggerItem(
             token: '@diff ',
@@ -425,6 +448,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
             description: l10n.t(L10nKey.composerMentionDiffDesc),
             icon: BistreUiIcon.code,
             badge: 'diff',
+            group: mentionGroup,
           ),
           ComposerTriggerItem(
             token: '@memory ',
@@ -432,6 +456,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
             description: l10n.t(L10nKey.composerMentionMemoryDesc),
             icon: BistreUiIcon.bookOpen,
             badge: 'memory',
+            group: mentionGroup,
           ),
           ComposerTriggerItem(
             token: '@thread:',
@@ -439,6 +464,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
             description: l10n.t(L10nKey.composerMentionThreadDesc),
             icon: BistreUiIcon.chat,
             badge: 'thread',
+            group: mentionGroup,
           ),
           ComposerTriggerItem(
             token: '@mcp:',
@@ -446,11 +472,13 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
             description: l10n.t(L10nKey.composerMentionMcpDesc),
             icon: BistreUiIcon.server,
             badge: 'mcp',
+            group: mentionGroup,
           ),
           entry(
             '@mount',
             L10nKey.composerMentionMountDesc,
             BistreUiIcon.folder,
+            group: mentionGroup,
           ),
           for (final (name, isDir)
               in ctrl.threadWorkspaceController.workspaceEntries)
@@ -459,6 +487,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
               label: '@file:$name',
               description: ctrl.workspaceRootPath.trim(),
               icon: isDir ? BistreUiIcon.folder : BistreUiIcon.document,
+              group: filesGroup,
               descriptionDirection: TextDirection.ltr,
             ),
           for (final t
@@ -471,6 +500,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
               description: t.id,
               icon: BistreUiIcon.chat,
               badge: 'thread',
+              group: chatsGroup,
             ),
           for (final srv in ctrl.mcpServers.where((s) => s.enabled))
             ComposerTriggerItem(
@@ -479,6 +509,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
               description: srv.id,
               icon: BistreUiIcon.server,
               badge: 'mcp',
+              group: mcpGroup,
             ),
         ];
 
@@ -493,7 +524,7 @@ List<ComposerTriggerItem> buildComposerTriggerItems(
         id: id,
         trigger: isSlash ? 'slash' : 'mention',
         source: isSlash
-            ? (c.badge != null ? 'skill' : 'slash_command')
+            ? (c.group == skillsGroup ? 'skill' : 'slash_command')
             : (c.badge != null ? 'mention_kind' : 'workspace_file'),
         token: c.token,
         label: c.label,
