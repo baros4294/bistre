@@ -227,8 +227,8 @@ mod tests {
             classify_rpc_method("list_cron_jobs")
         );
         assert_eq!(
-            crate::RunStatus::parse(crate::RunStatus::ReviewPending.as_str()),
-            crate::RunStatus::ReviewPending
+            crate::RunStatus::try_parse(crate::RunStatus::ReviewPending.as_str()),
+            Some(crate::RunStatus::ReviewPending)
         );
     }
 }

@@ -165,7 +165,7 @@ fn seed_resumable_branch(
             TEST_LOCAL_MODEL.to_owned(),
             ToolRiskTier::Tier0ReadOnly,
             format!("prev-{seq}"),
-            "completed".to_owned(),
+            bistre_protocol::RunStepStatus::Completed,
             "{}".to_owned(),
             "{}".to_owned(),
             1,

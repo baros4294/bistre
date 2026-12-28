@@ -98,7 +98,12 @@ impl InProcessEngine {
                 .and_then(|r| settle_tts_cost_micros(profile.dialect, r, text, &audio))
                 .unwrap_or((fallback_est, 0, 0));
             blocking(move || {
-                reservation.settle(cost, in_units, out_tokens, "estimated".to_owned())
+                reservation.settle(
+                    cost,
+                    in_units,
+                    out_tokens,
+                    bistre_protocol::WalletLedgerStatus::Estimated,
+                )
             })
             .await?;
         }

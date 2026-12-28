@@ -207,16 +207,22 @@ impl DurableRun<'_> {
         res: &providers::StreamOutcome,
     ) -> Option<crate::run_commit::PendingWalletSettlement> {
         let (status, settle_status) = if res.is_cancelled() {
-            ("cancelled", "cancelled")
+            (
+                bistre_protocol::RunStepStatus::Cancelled,
+                bistre_protocol::WalletLedgerStatus::Cancelled,
+            )
         } else {
-            ("completed", "settled")
+            (
+                bistre_protocol::RunStepStatus::Completed,
+                bistre_protocol::WalletLedgerStatus::Settled,
+            )
         };
         if let Some(id) = step_rec_id {
             let (i, o) = (res.usage.input_tokens, res.usage.output_tokens);
             let out = format!("{{\"input_tokens\":{i},\"output_tokens\":{o}}}");
-            let r =
-                self.storage
-                    .complete_run_step(id.to_owned(), status.to_owned(), out, elapsed_ms);
+            let r = self
+                .storage
+                .complete_run_step(id.to_owned(), status, out, elapsed_ms);
             note_write("run_step_complete", r);
         }
         let u = &res.usage;

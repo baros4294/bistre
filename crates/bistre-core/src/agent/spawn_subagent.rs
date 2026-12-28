@@ -92,7 +92,7 @@ fn settle_subagent_spend(
         cost,
         usage.input_tokens,
         usage.output_tokens,
-        "settled".to_owned(),
+        bistre_protocol::WalletLedgerStatus::Settled,
     ) {
         tracing::warn!(
             key = err.key.as_key(),

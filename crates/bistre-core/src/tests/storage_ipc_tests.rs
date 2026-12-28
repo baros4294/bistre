@@ -186,7 +186,7 @@ async fn engine_lightweight_queries_and_lazy_checkpoints() -> TestResult {
         bistre_protocol::MoneyMicros::from_micros(900),
         50,
         25,
-        "settled".to_owned(),
+        bistre_protocol::WalletLedgerStatus::Settled,
         SpendPurpose::Chat,
     )?;
     let cp = engine.storage.save_workspace_checkpoint(

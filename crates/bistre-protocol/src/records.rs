@@ -419,23 +419,38 @@ impl RunStatus {
         }
     }
 
-    pub fn parse(raw: &str) -> Self {
-        match raw {
-            "running" => Self::Running,
-            "waiting_approval" | "awaiting_approval" => Self::WaitingApproval,
-            "waiting_for_tasks" => Self::WaitingForTasks,
-            "backoff_wait" => Self::BackoffWait,
-            "sleep_paused" => Self::SleepPaused,
-            "indeterminate_halt" => Self::IndeterminateHalt,
-            "completed" => Self::Completed,
-            "incomplete" => Self::Incomplete,
-            "cancelled" => Self::Cancelled,
-            "stopped" => Self::Stopped,
-            "interrupted" => Self::Interrupted,
-            "review_pending" => Self::ReviewPending,
-            "conflict_preserved" => Self::ConflictPreserved,
-            _ => Self::Failed,
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "running" => Some(Self::Running),
+            "waiting_approval" | "awaiting_approval" => Some(Self::WaitingApproval),
+            "waiting_for_tasks" => Some(Self::WaitingForTasks),
+            "backoff_wait" => Some(Self::BackoffWait),
+            "sleep_paused" => Some(Self::SleepPaused),
+            "indeterminate_halt" => Some(Self::IndeterminateHalt),
+            "completed" => Some(Self::Completed),
+            "incomplete" => Some(Self::Incomplete),
+            "failed" => Some(Self::Failed),
+            "cancelled" => Some(Self::Cancelled),
+            "stopped" => Some(Self::Stopped),
+            "interrupted" => Some(Self::Interrupted),
+            "review_pending" => Some(Self::ReviewPending),
+            "conflict_preserved" => Some(Self::ConflictPreserved),
+            _ => None,
         }
+    }
+}
+
+impl TryFrom<&str> for RunStatus {
+    type Error = crate::BistreError;
+
+    fn try_from(raw: &str) -> crate::BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "invalid_run_status",
+            )
+        })
     }
 }
 
@@ -492,15 +507,30 @@ impl RunStepKind {
         }
     }
 
-    pub fn parse(raw: &str) -> Self {
-        match raw {
-            "tool_call" => Self::ToolCall,
-            "tool_result" => Self::ToolResult,
-            "compaction" => Self::Compaction,
-            "steering_injected" => Self::SteeringInjected,
-            "checkpoint" => Self::Checkpoint,
-            _ => Self::LlmCall,
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "llm_call" => Some(Self::LlmCall),
+            "tool_call" => Some(Self::ToolCall),
+            "tool_result" => Some(Self::ToolResult),
+            "compaction" => Some(Self::Compaction),
+            "steering_injected" => Some(Self::SteeringInjected),
+            "checkpoint" => Some(Self::Checkpoint),
+            _ => None,
         }
+    }
+}
+
+impl TryFrom<&str> for RunStepKind {
+    type Error = crate::BistreError;
+
+    fn try_from(raw: &str) -> crate::BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "invalid_run_step_kind",
+            )
+        })
     }
 }
 
@@ -514,7 +544,7 @@ pub struct RunStepRecord {
     pub tool_name: String,
     pub risk_tier: ToolRiskTier,
     pub idempotency_key: String,
-    pub status: String,
+    pub status: crate::RunStepStatus,
     pub input_json: String,
     pub output_json: String,
     pub duration_ms: i64,
@@ -564,7 +594,7 @@ pub struct CronJobRecord {
     pub enabled: bool,
     pub next_run_ms: i64,
     pub last_run_id: Option<String>,
-    pub last_status: String,
+    pub last_status: crate::CronJobStatus,
 }
 
 /// Live OS power/sleep inhibition & background daemon health surfaced to the Runs Dock & Settings.

@@ -32,11 +32,25 @@ impl SteeringLane {
     }
 
     #[must_use]
-    pub fn parse(raw: &str) -> Self {
+    pub fn try_parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "steer" => Self::Steer,
-            _ => Self::FollowUp,
+            "steer" => Some(Self::Steer),
+            "follow_up" => Some(Self::FollowUp),
+            _ => None,
         }
+    }
+}
+
+impl TryFrom<&str> for SteeringLane {
+    type Error = crate::BistreError;
+
+    fn try_from(raw: &str) -> crate::BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            crate::BistreError::with_detail(
+                crate::DiagnosticKey::InvalidInput,
+                "invalid_steering_lane",
+            )
+        })
     }
 }
 

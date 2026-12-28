@@ -372,7 +372,7 @@ fn memory_scope_kind_try_parse_fails_closed_and_preserves_wire_format()
             "try_parse must fail closed on {invalid:?}"
         );
     }
-    assert_eq!(MemoryScopeKind::parse("project"), MemoryScopeKind::Global);
+    assert!(MemoryScopeKind::try_from("project").is_err());
 
     let entry = crate::MemoryEntryRecord {
         id: "m-1".to_owned(),

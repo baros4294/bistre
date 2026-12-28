@@ -120,7 +120,7 @@ impl InProcessEngine {
     }
 }
 
-fn catalog_scope_from_storage(
+pub(crate) fn catalog_scope_from_storage(
     storage: &StorageHandle,
     provider_id: &str,
 ) -> BistreResult<CatalogScope> {

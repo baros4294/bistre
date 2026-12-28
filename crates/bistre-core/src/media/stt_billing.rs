@@ -215,7 +215,12 @@ impl SttReservation {
         reported_seconds: Option<u64>,
         reported_usage: &UsageMetrics,
         transcript: &str,
-    ) -> (UsageMetrics, MoneyMicros, &'static str, String) {
+    ) -> (
+        UsageMetrics,
+        MoneyMicros,
+        bistre_protocol::WalletLedgerStatus,
+        String,
+    ) {
         let (usage, status) = if reported_usage.is_zero() {
             let in_tok = reported_seconds.map_or(self.estimated_input_tokens, |secs| {
                 secs.max(1).saturating_mul(AUDIO_TOKENS_PER_SECOND)
@@ -228,10 +233,13 @@ impl SttReservation {
                     output_tokens: out_tok,
                     ..UsageMetrics::default()
                 },
-                "estimated",
+                bistre_protocol::WalletLedgerStatus::Estimated,
             )
         } else {
-            (*reported_usage, "settled")
+            (
+                *reported_usage,
+                bistre_protocol::WalletLedgerStatus::Settled,
+            )
         };
         let cost = if self.is_local {
             MoneyMicros::ZERO
@@ -266,7 +274,7 @@ impl SttReservation {
                 cost,
                 usage.input_tokens,
                 usage.output_tokens,
-                status.to_owned(),
+                status,
             )
         })
         .await;

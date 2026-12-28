@@ -366,7 +366,7 @@ fn schedules_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Err
         enabled: true,
         next_run_ms: 0,
         last_run_id: None,
-        last_status: String::new(),
+        last_status: bistre_protocol::CronJobStatus::Idle,
     })?;
     let disabled_job = storage.upsert_cron_job(CronJobRecord {
         id: "job_disabled".to_owned(),

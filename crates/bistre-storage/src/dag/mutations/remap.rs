@@ -143,6 +143,7 @@ pub(super) fn remap_node_side_table_rows(
         "UPDATE todo_items SET created_at_node_id = r.new_id FROM remap_node_ids r WHERE todo_items.thread_id = ?1 AND todo_items.created_at_node_id = r.old_id",
         "UPDATE todo_items SET completed_at_node_id = r.new_id FROM remap_node_ids r WHERE todo_items.thread_id = ?1 AND todo_items.completed_at_node_id = r.old_id",
         "UPDATE workspace_checkpoints SET node_id = r.new_id FROM remap_node_ids r WHERE workspace_checkpoints.thread_id = ?1 AND workspace_checkpoints.node_id = r.old_id",
+        "UPDATE agent_runs SET root_node_id = r.new_id FROM remap_node_ids r WHERE agent_runs.thread_id = ?1 AND agent_runs.root_node_id = r.old_id",
     ] {
         exec_cached(tx, sql, [thread_id])?;
     }
@@ -193,6 +194,8 @@ fn check_no_lingering_old_side_rows_set(
         SELECT 1 FROM todo_items t JOIN moved_old_ids m ON t.completed_at_node_id = m.id WHERE t.thread_id = ?1
         UNION ALL
         SELECT 1 FROM workspace_checkpoints w JOIN moved_old_ids m ON w.node_id = m.id WHERE w.thread_id = ?1
+        UNION ALL
+        SELECT 1 FROM agent_runs ar JOIN moved_old_ids m ON ar.root_node_id = m.id WHERE ar.thread_id = ?1
     )";
     populate_temp_ids(tx, "moved_old_ids", moved_old.iter().map(String::as_str))?;
     let has_lingering: bool = query_one(tx, SQL, [thread_id], |r| r.get(0))?;

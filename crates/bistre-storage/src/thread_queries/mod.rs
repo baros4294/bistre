@@ -417,7 +417,12 @@ pub(crate) fn list_tree_outline_on(
             Ok(TreeOutlineNode {
                 id: row.get(0)?,
                 parent_id: row.get(1)?,
-                role: NodeRole::parse(&row.get::<_, String>(2)?),
+                role: crate::query_util::parse_sql_enum(
+                    2,
+                    &row.get::<_, String>(2)?,
+                    NodeRole::try_parse,
+                    "node_role",
+                )?,
                 preview: row.get(3)?,
                 created_at_ms: row.get(4)?,
             })

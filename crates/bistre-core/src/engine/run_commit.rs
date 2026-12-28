@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bistre_protocol::{
     BistreError, BistreResult, EngineEvent, ProviderDialect, ProviderProfile, SpendPurpose,
-    StoredAttachment, UsageMetrics,
+    StoredAttachment, UsageMetrics, WalletLedgerStatus,
 };
 use bistre_storage::{
     AtomicAssistantCommit, AtomicTurnFinalization, AtomicWalletSettlement, StorageHandle,
@@ -28,7 +28,7 @@ pub(crate) struct PendingWalletSettlement {
     pub(crate) reservation: Option<SpendReservation>,
     pub(crate) request_id: String,
     pub(crate) usage: UsageMetrics,
-    pub(crate) settle_status: &'static str,
+    pub(crate) settle_status: WalletLedgerStatus,
 }
 
 impl PendingWalletSettlement {
@@ -49,7 +49,7 @@ impl PendingWalletSettlement {
                 cost: self.usage.estimated_cost_micros,
                 input_tokens: self.usage.input_tokens,
                 output_tokens: self.usage.output_tokens,
-                status: self.settle_status.to_owned(),
+                status: self.settle_status,
             },
             None => AtomicWalletSettlement::RecordEntry {
                 thread_id: Some(thread_id.to_owned()),
@@ -58,7 +58,7 @@ impl PendingWalletSettlement {
                 cost: self.usage.estimated_cost_micros,
                 input_tokens: self.usage.input_tokens,
                 output_tokens: self.usage.output_tokens,
-                status: self.settle_status.to_owned(),
+                status: self.settle_status,
                 purpose: SpendPurpose::Chat,
             },
         }
@@ -79,7 +79,7 @@ impl PendingWalletSettlement {
                 u.estimated_cost_micros,
                 u.input_tokens,
                 u.output_tokens,
-                self.settle_status.to_owned(),
+                self.settle_status,
             ),
             None => storage.record_wallet_entry_with_usage(
                 Some(thread_id.to_owned()),
@@ -88,7 +88,7 @@ impl PendingWalletSettlement {
                 u.estimated_cost_micros,
                 u.input_tokens,
                 u.output_tokens,
-                self.settle_status.to_owned(),
+                self.settle_status,
                 SpendPurpose::Chat,
             ),
         };

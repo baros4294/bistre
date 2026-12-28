@@ -273,7 +273,7 @@ fn node_delete_export_wallet_spend_atomic() -> TestResult {
                 MoneyMicros::from_micros(250_000),
                 100,
                 200,
-                "settled".to_owned(),
+                bistre_protocol::WalletLedgerStatus::Settled,
                 SpendPurpose::Chat,
             )
             .is_ok()
@@ -354,7 +354,7 @@ fn schema_v6_durable_runs_steering_queue() -> TestResult {
                 "shell".to_owned(),
                 ToolRiskTier::Tier2ExternalSideEffect,
                 "idem-step-0".to_owned(),
-                "running".to_owned(),
+                bistre_protocol::RunStepStatus::Running,
                 "{\"cmd\":\"cargo test\"}".to_owned(),
                 "{}".to_owned(),
                 0,
@@ -435,7 +435,7 @@ fn schema_v6_checkpoints_memory_cron_replay() -> TestResult {
                 enabled: true,
                 next_run_ms: 1000,
                 last_run_id: None,
-                last_status: "idle".to_owned(),
+                last_status: bistre_protocol::CronJobStatus::Idle,
             })
             .is_ok()
     );
@@ -526,7 +526,7 @@ fn reservation_exceeding_ceiling_is_refused() -> TestResult {
         MoneyMicros::from_micros(990_000),
         0,
         0,
-        "settled".to_owned(),
+        bistre_protocol::WalletLedgerStatus::Settled,
         SpendPurpose::Chat,
     )?;
     let over = storage.reserve_wallet_spend_with_chat_cap(
@@ -602,7 +602,7 @@ fn chat_cap_counts_ledger_spend_estimate() -> TestResult {
         MoneyMicros::from_micros(900_000),
         0,
         0,
-        "settled".to_owned(),
+        bistre_protocol::WalletLedgerStatus::Settled,
         SpendPurpose::Chat,
     )?;
     let cap = Some(MoneyMicros::from_micros(1_000_000));
@@ -651,7 +651,7 @@ fn seed_mixed_wallet_entries(storage: &StorageHandle) -> TestResult {
             MoneyMicros::from_micros(micros),
             input,
             output,
-            "settled".to_owned(),
+            bistre_protocol::WalletLedgerStatus::Settled,
             purpose,
         )
     };
@@ -675,7 +675,7 @@ fn seed_mixed_wallet_entries(storage: &StorageHandle) -> TestResult {
         MoneyMicros::from_micros(700),
         40,
         0,
-        "settled".to_owned(),
+        bistre_protocol::WalletLedgerStatus::Settled,
     )?;
     storage.reserve_wallet_spend_with_chat_cap(
         None,
@@ -728,7 +728,7 @@ fn settled_spend_summed_excluding_reservations() -> TestResult {
         MoneyMicros::from_micros(1_250),
         0,
         0,
-        "settled".to_owned(),
+        bistre_protocol::WalletLedgerStatus::Settled,
         SpendPurpose::Chat,
     )?;
     storage.reserve_wallet_spend_with_chat_cap(
@@ -836,7 +836,7 @@ fn durable_work_counts_includes_parked_runs_and_excludes_indeterminate_halt() ->
             enabled,
             next_run_ms: 10_000,
             last_run_id: None,
-            last_status: "idle".to_owned(),
+            last_status: bistre_protocol::CronJobStatus::Idle,
         })?;
     }
 

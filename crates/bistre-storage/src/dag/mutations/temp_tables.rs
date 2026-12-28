@@ -120,6 +120,7 @@ pub(super) fn purge_doomed_side_tables_in_tx(
         "UPDATE todo_items SET created_at_node_id = NULL WHERE thread_id = ?1 AND created_at_node_id IN (SELECT id FROM doomed_nodes)",
         "UPDATE todo_items SET completed_at_node_id = NULL WHERE thread_id = ?1 AND completed_at_node_id IN (SELECT id FROM doomed_nodes)",
         "DELETE FROM workspace_checkpoints WHERE thread_id = ?1 AND node_id IN (SELECT id FROM doomed_nodes)",
+        "UPDATE agent_runs SET root_node_id = NULL WHERE thread_id = ?1 AND root_node_id IN (SELECT id FROM doomed_nodes)",
     ] {
         exec_cached(tx, sql, [thread_id])?;
     }

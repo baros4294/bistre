@@ -69,6 +69,11 @@ pub use branch_compare_bin::{
     decode_branch_compare_frame, decode_branch_compare_request, encode_branch_compare_frame,
     encode_branch_compare_request,
 };
+pub mod status_enums;
+pub use status_enums::{
+    CronJobStatus, RunStepStatus, SubagentMailboxDeliveryMode, SubagentMailboxSender,
+    WalletLedgerStatus,
+};
 pub mod streaming_ring;
 pub use streaming_ring::{
     DEFAULT_STREAM_RING_BYTES, DEFAULT_STREAM_RING_SLOTS, MAX_COALESCED_CHUNK_BYTES,
@@ -638,11 +643,23 @@ impl ThreadMode {
         }
     }
 
-    pub fn parse(raw: &str) -> Self {
-        match raw {
-            "plan" => Self::Plan,
-            _ => Self::Act,
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "act" | "chat" | "code" | "build" => Some(Self::Act),
+            "plan" => Some(Self::Plan),
+            _ => None,
         }
+    }
+}
+
+impl TryFrom<&str> for ThreadMode {
+    type Error = BistreError;
+
+    fn try_from(raw: &str) -> BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_thread_mode")
+        })
     }
 }
 
@@ -669,13 +686,25 @@ impl NodeRole {
         }
     }
 
-    pub fn parse(raw: &str) -> Self {
-        match raw {
-            "system" => Self::System,
-            "assistant" => Self::Assistant,
-            "tool" => Self::Tool,
-            _ => Self::User,
+    #[must_use]
+    pub fn try_parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "system" => Some(Self::System),
+            "user" => Some(Self::User),
+            "assistant" => Some(Self::Assistant),
+            "tool" => Some(Self::Tool),
+            _ => None,
         }
+    }
+}
+
+impl TryFrom<&str> for NodeRole {
+    type Error = BistreError;
+
+    fn try_from(raw: &str) -> BistreResult<Self> {
+        Self::try_parse(raw).ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_node_role")
+        })
     }
 }
 

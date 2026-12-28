@@ -298,7 +298,7 @@ fn load_boot_snapshot_window_meta_spend() -> TestResult {
         MoneyMicros::from_micros(42_000),
         10,
         20,
-        "settled".to_owned(),
+        bistre_protocol::WalletLedgerStatus::Settled,
         SpendPurpose::Chat,
     )?;
 

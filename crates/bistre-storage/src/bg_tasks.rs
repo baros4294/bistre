@@ -24,7 +24,12 @@ fn map_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<BackgroundTaskRecord> {
         run_id: row.get(2)?,
         label: row.get(3)?,
         command: row.get(4)?,
-        status: BackgroundTaskStatus::parse(&row.get::<_, String>(5)?),
+        status: crate::query_util::parse_sql_enum(
+            5,
+            &row.get::<_, String>(5)?,
+            BackgroundTaskStatus::try_parse,
+            "background_task_status",
+        )?,
         is_daemon: is_daemon_raw != 0,
         exit_code: row.get(7)?,
         output_tail: row.get(8)?,

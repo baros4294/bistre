@@ -344,6 +344,12 @@ async fn live_voice_billing_settles_on_drop_after_connect_and_releases_before_co
             "Be concise.",
         )?;
     }
+    for _ in 0..200 {
+        if engine.storage.sum_wallet_spend_micros()?.as_micros() == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
     assert_eq!(engine.storage.sum_wallet_spend_micros()?.as_micros(), 0);
 
     // Dropping after connect + streamed audio settles non-zero usage into wallet_ledger.
@@ -361,7 +367,7 @@ async fn live_voice_billing_settles_on_drop_after_connect_and_releases_before_co
         connected.record_input_pcm(32_000); // 1s @ 16kHz PCM16
         connected.record_output_pcm(96_000); // 2s @ 24kHz PCM16
         let (usage, cost, status) = connected.final_settlement();
-        assert_eq!(status, "estimated");
+        assert_eq!(status, bistre_protocol::WalletLedgerStatus::Estimated);
         assert!(usage.output_audio_tokens >= 64);
         assert!(cost.as_micros() > 0);
     }

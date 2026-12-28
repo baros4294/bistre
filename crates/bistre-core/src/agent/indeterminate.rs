@@ -10,7 +10,7 @@ use crate::events::emit;
 use crate::replay_policy::{StoredToolCall, parse_turn_wire_meta};
 use bistre_protocol::{
     AgentRunRecord, BistreResult, DiagnosticKey, EngineEvent, NodeRecord, NodeRole, RunStatus,
-    RunStepRecord, ToolRiskTier,
+    RunStepRecord, RunStepStatus, ToolRiskTier,
 };
 use bistre_storage::{
     AgentRunUpdate, AtomicToolPostDispatch, StorageHandle, ToolExecutionIntent, ToolIntentState,
@@ -39,13 +39,13 @@ pub(crate) fn resolve_indeterminate_run(
     let now_ms = crate::turn_context::utc_now_unix_ms();
     let (next_step_status, reconciled_json, next_intent_state) = if confirm_completed {
         (
-            "confirmed_by_user",
+            RunStepStatus::ConfirmedByUser,
             "{\"reconciled\":\"confirmed_completed\"}",
             ToolIntentState::Completed,
         )
     } else {
         (
-            "retry_authorized",
+            RunStepStatus::RetryAuthorized,
             "{\"reconciled\":\"retry_authorized\"}",
             ToolIntentState::Pending,
         )
@@ -87,7 +87,7 @@ pub(crate) fn resolve_indeterminate_run(
     {
         storage.complete_run_step(
             step.id.clone(),
-            next_step_status.to_owned(),
+            next_step_status,
             reconciled_json.to_owned(),
             0,
         )?;
@@ -125,7 +125,7 @@ fn settle_confirmed_indeterminate_intents(
     run: &AgentRunRecord,
     steps: &[RunStepRecord],
     indeterminate_intents: &[&ToolExecutionIntent],
-    (next_step_status, reconciled_json): (&str, &str),
+    (next_step_status, reconciled_json): (RunStepStatus, &str),
     now_ms: i64,
 ) -> BistreResult<HashSet<String>> {
     let mut settled_step_ids = HashSet::new();
@@ -160,7 +160,7 @@ fn settle_confirmed_indeterminate_intents(
             settled_step_ids.insert(s.id.clone());
             ToolStepSettlement::UpdateExisting {
                 step_id: s.id.clone(),
-                status: next_step_status.to_owned(),
+                status: next_step_status,
                 output_json: reconciled_json.to_owned(),
                 duration_ms: 0,
             }

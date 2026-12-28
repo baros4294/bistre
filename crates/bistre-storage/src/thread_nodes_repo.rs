@@ -183,7 +183,12 @@ fn copy_thread_row_returning(
 }
 
 pub(crate) fn map_node_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NodeRecord> {
-    let role = NodeRole::parse(row.get_ref(3)?.as_str()?);
+    let role = crate::query_util::parse_sql_enum(
+        3,
+        row.get_ref(3)?.as_str()?,
+        NodeRole::try_parse,
+        "node_role",
+    )?;
     Ok(NodeRecord {
         id: row.get(0)?,
         thread_id: row.get(1)?,
@@ -210,7 +215,12 @@ pub(crate) fn list_nodes_with_files_on(
                 id: row.get(0)?,
                 thread_id: row.get(1)?,
                 parent_id: row.get(2)?,
-                role: NodeRole::parse(&row.get::<_, String>(3)?),
+                role: crate::query_util::parse_sql_enum(
+                    3,
+                    &row.get::<_, String>(3)?,
+                    NodeRole::try_parse,
+                    "node_role",
+                )?,
                 content: String::new(),
                 provider_meta_json: row.get(4)?,
                 created_at_ms: row.get(5)?,

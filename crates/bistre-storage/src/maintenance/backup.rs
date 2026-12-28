@@ -224,12 +224,12 @@ pub(crate) fn remove_file_if_exists(path: &Path, context: &str) -> bool {
 }
 
 pub(crate) fn remove_sqlite_sidecars(path: &Path) {
-    for suffix in ["-journal", "-wal", "-shm", ".clean-boot"] {
+    for suffix in ["-journal", "-wal", "-shm", ".clean"] {
         remove_file_if_exists(&append_os_suffix(path, suffix), "sqlite_sidecar");
     }
 }
 
-/// Removes a temporary SQLite file and its sidecars (`-journal`, `-wal`, `-shm`, `.clean-boot`)
+/// Removes a temporary SQLite file and its sidecars (`-journal`, `-wal`, `-shm`, `.clean`)
 /// on drop unless explicitly disarmed after a successful rename.
 #[derive(Debug)]
 pub(crate) struct SqliteTempFileGuard {

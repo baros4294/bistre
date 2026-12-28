@@ -32,15 +32,12 @@ const FAIL_ACTIVE_AGENT_RUNS_SQL: &str = concat!(
     "UPDATE agent_runs SET status = CASE WHEN worktree_owner = 'subagent' THEN 'interrupted' ELSE 'failed' END, stop_reason = CASE WHEN worktree_owner = 'subagent' THEN 'daemon_restart' ELSE stop_reason END, error_key = ?1, last_heartbeat_ms = ?2, updated_at_ms = ?2 WHERE ",
     active_run_status_sql!()
 );
-const LIST_RUNNING_TOOL_STEPS_SQL: &str = concat!(
-    "SELECT s.id, s.tool_name FROM run_steps s JOIN agent_runs r ON s.run_id = r.id WHERE r.",
-    active_run_status_sql!(),
-    " AND s.kind = 'tool_call' AND s.status = 'running'"
-);
+const LIST_RUNNING_TOOL_STEPS_SQL: &str =
+    "SELECT id, tool_name FROM run_steps WHERE kind = 'tool_call' AND status = 'running'";
 const HAS_INTERRUPTED_RECOVERY_WORK_SQL: &str = concat!(
     "SELECT EXISTS(SELECT 1 FROM agent_runs WHERE ",
     active_run_status_sql!(),
-    ") OR EXISTS(SELECT 1 FROM tool_execution_intents WHERE state IN ('pending', 'executing')) OR EXISTS(SELECT 1 FROM cron_jobs WHERE last_status IN ('started', 'triggered'))"
+    ") OR EXISTS(SELECT 1 FROM run_steps WHERE kind = 'tool_call' AND status = 'running') OR EXISTS(SELECT 1 FROM tool_execution_intents WHERE state IN ('pending', 'executing')) OR EXISTS(SELECT 1 FROM cron_jobs WHERE last_status IN ('started', 'triggered'))"
 );
 
 pub(crate) fn write_agent_run_update(
@@ -132,13 +129,12 @@ impl StorageHandle {
                     [],
                     map_agent_run_row,
                 )?;
-                let (mut non_idempotent_steps, mut replay_safe_steps, mut logged_events) =
-                    (0_u32, 0_u32, Vec::new());
+                let (non_idempotent_steps, replay_safe_steps) =
+                    interrupt_running_tool_steps(tx, &safe_set)?;
+                let mut logged_events = Vec::new();
 
                 if !runs.is_empty() {
                     hydrate_runs_chunks_batch(tx, &mut runs)?;
-                    (non_idempotent_steps, replay_safe_steps) =
-                        interrupt_running_tool_steps(tx, &safe_set)?;
                     exec_cached(
                         tx,
                         FAIL_ACTIVE_AGENT_RUNS_SQL,
@@ -261,8 +257,18 @@ pub(crate) fn map_agent_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Age
         thread_id: row.get(1)?,
         parent_run_id: row.get(2)?,
         root_node_id: row.get(3)?,
-        mode: ThreadMode::parse(&row.get::<_, String>(4)?),
-        status: RunStatus::parse(&row.get::<_, String>(5)?),
+        mode: crate::query_util::parse_sql_enum(
+            4,
+            &row.get::<_, String>(4)?,
+            ThreadMode::try_parse,
+            "thread_mode",
+        )?,
+        status: crate::query_util::parse_sql_enum(
+            5,
+            &row.get::<_, String>(5)?,
+            RunStatus::try_parse,
+            "run_status",
+        )?,
         step_index: u32::try_from(row.get::<_, i64>(6)?).unwrap_or(0),
         max_steps: u32::try_from(row.get::<_, i64>(7)?).unwrap_or(40),
         unattended_policy: UnattendedPolicy::parse(&row.get::<_, String>(8)?),
@@ -303,10 +309,7 @@ fn interrupt_running_tool_steps(
         })?;
     let (mut non_idempotent, mut replay_safe_count) = (0_u32, 0_u32);
     for (step_id, tool_name) in running_steps {
-        if tool_name.is_empty() {
-            continue;
-        }
-        let policy = if replay_safe.contains(&tool_name) {
+        let policy = if !tool_name.is_empty() && replay_safe.contains(&tool_name) {
             replay_safe_count = replay_safe_count.saturating_add(1);
             "replay_safe_interrupted"
         } else {

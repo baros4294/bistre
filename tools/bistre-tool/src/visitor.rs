@@ -13,14 +13,15 @@ use syn::{
 use crate::Finding;
 use crate::async_blocking::{
     check_async_blocking_call, check_async_blocking_fn, check_async_blocking_use,
+    check_async_rpc_macro, check_debug_assert_ffi, check_ffi_catch_unwind, check_prod_lit_str,
+    check_protocol_silent_parse,
 };
 use crate::attr_checks::{
     check_attribute, check_enum_item, check_struct_item, collect_lazylock_only_helpers,
 };
 use crate::checks::{
-    find_banned_brand, has_cfg_test, has_literal_store_true, is_bare_wildcard_pat,
-    is_debug_assert_macro, is_direct_critical_call, is_hardcoded_model_literal,
-    is_without_rowid_large_table, path_to_string, tokens_contain_ffi_path,
+    has_cfg_test, has_literal_store_true, is_bare_wildcard_pat, is_direct_critical_call,
+    path_to_string,
 };
 use crate::fs_read_checks::{check_unbounded_fs_read_call, check_unbounded_fs_read_use};
 use crate::json_dom_checks::{
@@ -61,6 +62,7 @@ pub(crate) fn lint_file(
         in_shell_allowlist: false,
         file_hints,
         current_fn_name: None,
+        current_impl_ty: None,
         lazy_only_helpers,
         findings,
     };
@@ -80,6 +82,7 @@ struct AstLinter<'a> {
     in_shell_allowlist: bool,
     file_hints: u8,
     current_fn_name: Option<String>,
+    current_impl_ty: Option<String>,
     lazy_only_helpers: BTreeSet<String>,
     findings: &'a mut Vec<Finding>,
 }
@@ -101,23 +104,10 @@ impl AstLinter<'_> {
     }
 
     fn check_macro_common(&mut self, mac: &syn::Macro) {
-        self.check_debug_assert_ffi(mac);
+        check_debug_assert_ffi(self.rel, mac, self.findings);
         if self.is_prod() {
             check_prod_serde_json_json_macro(self.rel, mac, self.findings);
-        }
-    }
-
-    fn check_debug_assert_ffi(&mut self, mac: &syn::Macro) {
-        if is_debug_assert_macro(&mac.path) && tokens_contain_ffi_path(mac.tokens.clone()) {
-            let mac_name = path_to_string(&mac.path);
-            self.push(
-                mac.span().start().line,
-                "rust-debug-assert-ffi",
-                format!(
-                    "`{mac_name}!` invokes an FFI call (`libc::`/`windows_sys::`) that is stripped in release builds."
-                ),
-                "Execute the FFI call unconditionally, bind its return value, and propagate or handle errors explicitly.",
-            );
+            check_async_rpc_macro(self.rel, mac, self.findings);
         }
     }
 }
@@ -219,31 +209,10 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
         }
 
         if self.is_prod() {
-            check_async_blocking_fn(
-                self.rel,
-                &fn_name,
-                node.sig.ident.span().start().line,
-                self.findings,
-            );
-        }
-
-        if self.is_prod()
-            && let Some(abi) = &node.sig.abi
-            && let Some(abi_name) = &abi.name
-            && matches!(abi_name.value().as_str(), "C" | "system")
-        {
-            let body_tokens = node.block.to_token_stream().to_string();
-            if !body_tokens.contains("catch_unwind") {
-                self.push(
-                    node.sig.ident.span().start().line,
-                    "ffi-safety",
-                    format!(
-                        "FFI function `{}` must guard its body with `std::panic::catch_unwind(...)`.",
-                        node.sig.ident
-                    ),
-                    "Wrap the FFI body in `std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ...))`.",
-                );
-            }
+            let line = node.sig.ident.span().start().line;
+            check_async_blocking_fn(self.rel, &fn_name, line, self.findings);
+            check_protocol_silent_parse(self.rel, None, &node.sig, self.findings);
+            check_ffi_catch_unwind(self.rel, node, self.findings);
         }
 
         visit::visit_item_fn(self, node);
@@ -329,13 +298,15 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
                 && !(self.rel == "crates/bistre-protocol/src/settings_ui/project.rs"
                     && self.current_fn_name.as_deref() == Some("general_language_section"))
             {
+                let msg = format!(
+                    "`{callee}(...)` hardcodes a non-localized settings choice outside `SettingId::Locale` language autonyms."
+                );
+                let hint = "Use `choice(value, label_key, icon)` with a localized catalog key instead of `literal_choice`.";
                 self.push(
                     ep.span().start().line,
                     "rust-literal-choice-outside-language",
-                    format!(
-                        "`{callee}(...)` hardcodes a non-localized settings choice outside `SettingId::Locale` language autonyms."
-                    ),
-                    "Use `choice(value, label_key, icon)` with a localized catalog key instead of `literal_choice`.",
+                    msg,
+                    hint,
                 );
             }
             if self.is_prod()
@@ -348,11 +319,15 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
                         | "regex::RegexBuilder::new"
                 )
             {
+                let msg =
+                    format!("`{callee}(...)` compiles a regex at runtime outside `LazyLock`.");
+                let hint =
+                    "Hoist the compiled regex into a `static RE: LazyLock<...>` initializer.";
                 self.push(
                     ep.span().start().line,
                     "rust-regex-outside-lazylock",
-                    format!("`{callee}(...)` compiles a regex at runtime outside `LazyLock`."),
-                    "Hoist the compiled regex into a `static RE: LazyLock<...>` initializer.",
+                    msg,
+                    hint,
                 );
             }
         }
@@ -441,50 +416,47 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
         visit::visit_stmt_macro(self, node);
     }
 
-    fn visit_lit_str(&mut self, node: &'ast syn::LitStr) {
-        if !self.is_prod() {
-            return;
-        }
-        let val = node.value();
-        let line = node.span().start().line;
-
-        if self.rel != "crates/bistre-storage/src/wal_maintenance.rs"
-            && is_without_rowid_large_table(&val)
+    fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
+        let prev = self.current_impl_ty.take();
+        if let syn::Type::Path(tp) = &*node.self_ty
+            && let Some(seg) = tp.path.segments.last()
         {
-            self.push(
-                line,
-                "rust-sqlite-without-rowid",
-                "SQLite `WITHOUT ROWID` table contains TEXT/BLOB columns (causes B-tree write amplification).",
-                "Remove `WITHOUT ROWID` from tables holding variable-length TEXT or BLOB payloads.",
+            self.current_impl_ty = Some(seg.ident.to_string());
+        }
+        visit::visit_item_impl(self, node);
+        self.current_impl_ty = prev;
+    }
+
+    fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
+        let prev = self.scope;
+        if has_cfg_test(&node.attrs) {
+            self.scope = ScopeKind::Test;
+        }
+        if self.is_prod() {
+            check_protocol_silent_parse(
+                self.rel,
+                self.current_impl_ty.as_deref(),
+                &node.sig,
+                self.findings,
             );
         }
+        visit::visit_impl_item_fn(self, node);
+        self.scope = prev;
+    }
 
-        if has_literal_store_true(&val) {
-            self.push(
-                line,
-                "rust-literal-store-true",
-                "Literal store=true in production string enables provider-side prompt retention.",
-                "Default `store` to `false` or gate it behind an explicit user setting.",
-            );
+    fn visit_impl_item_macro(&mut self, node: &'ast syn::ImplItemMacro) {
+        let prev = self.scope;
+        if has_cfg_test(&node.attrs) {
+            self.scope = ScopeKind::Test;
         }
+        self.check_macro_common(&node.mac);
+        visit::visit_impl_item_macro(self, node);
+        self.scope = prev;
+    }
 
-        if self.rel.starts_with("crates/") && self.rel.contains("/src/") {
-            if is_hardcoded_model_literal(&val) {
-                self.push(
-                    line,
-                    "hardcoded-model",
-                    "Hardcodes a model ID in production Rust code; read models from the provider registry.",
-                    "Resolve model identifiers from the provider catalog/registry instead of string literals (see `AGENTS.md` invariant 4 and `docs/PROVIDERS_AND_AGENT.md`).",
-                );
-            }
-            if let Some(brand) = find_banned_brand(&val) {
-                self.push(
-                    line,
-                    "device-brand",
-                    format!("Names OEM device brand (`{brand}`) in production Rust code."),
-                    "Use generic platform capability checks instead of OEM brand names.",
-                );
-            }
+    fn visit_lit_str(&mut self, node: &'ast syn::LitStr) {
+        if self.is_prod() {
+            check_prod_lit_str(self.rel, node, self.findings);
         }
     }
 }
