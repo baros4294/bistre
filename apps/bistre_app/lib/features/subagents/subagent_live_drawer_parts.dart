@@ -67,9 +67,6 @@ Widget buildSubagentDrawerHeader(
 }) {
   final statusColor = subagentStatusColor(theme, run.status);
   final statusLabel = l10n.t(subagentStatusKey(run.status));
-  final hairlineColor = theme.reducedEffects
-      ? theme.borderControl
-      : theme.borderHairline;
   final profile = l10n.t(subagentProfileKey(run));
   final heldKey = subagentHeldByKey(run.heldBy);
   final telemetry = l10n.joinMeta([
@@ -101,7 +98,7 @@ Widget buildSubagentDrawerHeader(
             theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.55),
             theme.bgElevated,
           ),
-    child: BistreSpacing.steb(16, 14, 12, 12).pad(
+    child: BistreSpacing.steb(16, 14, 10, 12).pad(
       bistreColumn([
         BistrePanelHeader(
           title: l10n.t(L10nKey.subagentDrawerTitle),
@@ -138,7 +135,6 @@ Widget buildSubagentDrawerHeader(
                 singleLine: true,
               ),
             ], spacing: 6),
-            Container(width: 1, height: 12, color: hairlineColor),
             _buildHandoffBreadcrumb(theme, l10n, run, profile, heldKey),
             if (run.hasPendingWorktreeReview && onOpenConflict != null)
               EngravedButton(
@@ -671,6 +667,7 @@ class SubagentDirectComposer extends StatelessWidget {
           spacing: 8,
           runSpacing: 6,
           alignment: WrapAlignment.end,
+          center: true,
         ),
       ], spacing: 10),
     );

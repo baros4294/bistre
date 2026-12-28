@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use bistre_protocol::replay::{
     ExchangeTerminal, RecordedProviderExchange, RecordedToolExecution, RecordedToolOutcome,
     RecordedWireFrame, ReplayRecorder, RequestFingerprint, digest_canonical_json,
+    digest_canonical_json_slice,
 };
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, NodeRecord, ProviderDialect, ToolRiskTier,
@@ -23,8 +24,7 @@ use crate::tools::{OutputTrustPolicy, ToolExecutionOutput};
 /// Computes the canonical BLAKE3 digest for a dialect-formatted `tools_wire` slice.
 #[must_use]
 pub fn hash_tools_wire(tools_wire: Option<&[Value]>) -> String {
-    let arr = Value::Array(tools_wire.map_or_else(Vec::new, <[Value]>::to_vec));
-    digest_canonical_json(&arr)
+    digest_canonical_json_slice(tools_wire.unwrap_or(&[]))
 }
 
 /// Determines whether an HTTP response `Content-Type` header indicates plain JSON

@@ -82,23 +82,23 @@ abstract final class BistreContrast {
     return (0xFF << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
   }
 
-  /// Distinct WCAG-checked light/dark ARGB colors keyed by context breakdown segment kind.
+  /// Distinct WCAG-checked, zero-red light/dark ARGB colors keyed by context breakdown segment kind.
   static const Map<String, (int, int)> contextSegmentPalette =
       <String, (int, int)>{
-        'messages': (0xFF2563EB, 0xFF60A5FA),
-        'system_prompt': (0xFF7C3AED, 0xFFC084FC),
-        'built_in_tools': (0xFFA16207, 0xFFF59E0B),
-        'mcp_tools': (0xFF0F766E, 0xFF2DD4BF),
-        'project_instructions': (0xFF1E3A8A, 0xFF8C96FA),
-        'workspace_instructions': (0xFF9A342A, 0xFFE38B82),
-        'workspace_rules': (0xFFC2410C, 0xFFFB923C),
-        'skills_index': (0xFF657A0C, 0xFFA3E635),
-        'loaded_skills': (0xFF15803D, 0xFF4ADE80),
-        'saved_memory': (0xFFC026A3, 0xFFF472B6),
-        'attachments': (0xFF0369A1, 0xFF38BDF8),
-        'draft': (0xFF831843, 0xFFFDE047),
-        'deferred_mcp_tools': (0xFF334155, 0xFF94A3B8),
-        'reserve': (0xFF64748B, 0xFFCBD5E1),
+        'messages': (0xFF1D4ED8, 0xFF60A5FA),
+        'system_prompt': (0xFF6D28D9, 0xFFB084FC),
+        'built_in_tools': (0xFF755200, 0xFFF59E0B),
+        'mcp_tools': (0xFF0B5F58, 0xFF2DD4BF),
+        'project_instructions': (0xFF1A2E7A, 0xFF8C96FA),
+        'workspace_instructions': (0xFF5E3A20, 0xFFD9A066),
+        'workspace_rules': (0xFF9F3704, 0xFFFB923C),
+        'skills_index': (0xFF4A5C04, 0xFFA3E635),
+        'loaded_skills': (0xFF126330, 0xFF4ADE80),
+        'saved_memory': (0xFF86198F, 0xFFE879F9),
+        'attachments': (0xFF025A8C, 0xFF38BDF8),
+        'draft': (0xFF4A1888, 0xFFFDE047),
+        'deferred_mcp_tools': (0xFF273449, 0xFF94A3B8),
+        'reserve': (0xFF5A5652, 0xFFCBC6C0),
       };
 
   static int contextSegmentArgb(String kind, {required bool isDark}) {

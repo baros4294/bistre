@@ -377,7 +377,7 @@ class _SubagentLiveDrawerState extends State<SubagentLiveDrawer> {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: theme.bgElevated,
-            boxShadow: theme.floatingShadow,
+            boxShadow: theme.reducedEffects ? null : theme.floatingShadow,
             border: BorderDirectional(
               start: BorderSide(
                 color: theme.reducedEffects

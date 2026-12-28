@@ -165,8 +165,8 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
         (
           tokens: free,
           color: theme.reducedEffects
-              ? theme.borderControl.withValues(alpha: 0.35)
-              : theme.contextRingTrack.withValues(alpha: 0.42),
+              ? theme.borderControl
+              : theme.contextRingTrack,
         ),
     ];
     final rows = _collectRows(
@@ -248,8 +248,8 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
   ) => ContextBudgetMeter(
     segments: bar,
     trackColor: theme.reducedEffects
-        ? theme.borderControl.withValues(alpha: 0.35)
-        : theme.contextRingTrack.withValues(alpha: 0.42),
+        ? theme.borderControl
+        : theme.contextRingTrack,
     highContrast: theme.reducedEffects,
     highlightedIndex: _hoveredBarIndex,
   );
