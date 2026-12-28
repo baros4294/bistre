@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Boot a headless x86_64 Android emulator on Linux CI, install the built x86_64 release APK,
 # and measure cold start TotalTime and 10s idle TOTAL PSS directly via adb.
-# Usage: run-android-emulator-perf.sh [--prepare-only | <apk-path>]
+# Usage: run-android-emulator-perf.sh [--prepare-only | --boot-only | <apk-path>]
 set -euo pipefail
 
 prepare_only=false
+boot_only=false
 apk=""
 if [ "${1:-}" = "--prepare-only" ]; then
   prepare_only=true
+elif [ "${1:-}" = "--boot-only" ]; then
+  boot_only=true
 else
   apk="${1:?APK path required}"
   test -f "$apk"
@@ -27,29 +30,37 @@ boot_timeout_s="${ANDROID_EMU_BOOT_TIMEOUT_S:-240}"
 sys_image="system-images;android-${api_level};${img_tag};${emu_arch}"
 avd_name="bistre_ci_perf"
 
-packages=()
-if [ ! -x "$adb_bin" ]; then
-  packages+=("platform-tools")
-fi
-if [ ! -x "$emulator_bin" ]; then
-  packages+=("emulator")
-fi
-if [ ! -d "${sdk_root}/system-images/android-${api_level}/${img_tag}/${emu_arch}" ]; then
-  packages+=("$sys_image")
-fi
+use_running_emu="${ANDROID_EMU_USE_RUNNING:-0}"
+emu_state_file="${ANDROID_EMU_STATE_FILE:-}"
+emu_log_override="${ANDROID_EMU_LOG_FILE:-}"
 
-if [ "${#packages[@]}" -gt 0 ]; then
-  sudo mkdir -p "${sdk_root}/system-images" "${sdk_root}/emulator" "${sdk_root}/platform-tools" "${sdk_root}/licenses"
-  sudo chown -R "$(id -u):$(id -g)" "$sdk_root"
-  set +o pipefail
-  yes | "$sdkmanager_bin" --sdk_root="$sdk_root" --licenses >/dev/null
-  set -o pipefail
-  bash "${script_dir}/with-download-retry.sh" "$sdkmanager_bin" --sdk_root="$sdk_root" --install "${packages[@]}"
-fi
+if [ "$use_running_emu" != "1" ]; then
+  packages=()
+  if [ ! -x "$adb_bin" ]; then
+    packages+=("platform-tools")
+  fi
+  if [ ! -x "$emulator_bin" ]; then
+    packages+=("emulator")
+  fi
+  if [ ! -d "${sdk_root}/system-images/android-${api_level}/${img_tag}/${emu_arch}" ]; then
+    packages+=("$sys_image")
+  fi
 
-test -x "$adb_bin"
-test -x "$emulator_bin"
-test -x "$avdmanager_bin"
+  if [ "${#packages[@]}" -gt 0 ]; then
+    sudo mkdir -p "${sdk_root}/system-images" "${sdk_root}/emulator" "${sdk_root}/platform-tools" "${sdk_root}/licenses"
+    sudo chown -R "$(id -u):$(id -g)" "$sdk_root"
+    set +o pipefail
+    yes | "$sdkmanager_bin" --sdk_root="$sdk_root" --licenses >/dev/null
+    set -o pipefail
+    bash "${script_dir}/with-download-retry.sh" "$sdkmanager_bin" --sdk_root="$sdk_root" --install "${packages[@]}"
+  fi
+
+  test -x "$adb_bin"
+  test -x "$emulator_bin"
+  test -x "$avdmanager_bin"
+else
+  test -x "$adb_bin"
+fi
 
 kvm_status="unavailable"
 accel_args=(-accel off)
@@ -78,45 +89,135 @@ emu_cores="${ANDROID_EMU_CORES:-$default_emu_cores}"
 echo "Android emulator perf environment: api=${api_level} tag=${img_tag} arch=${emu_arch} kvm=${kvm_status} cores=${emu_cores}"
 
 avd_log="$(mktemp)"
-emu_log="$(mktemp)"
+emu_log_owned=true
+if [ -n "$emu_log_override" ]; then
+  emu_log="$emu_log_override"
+  emu_log_owned=false
+else
+  emu_log="$(mktemp)"
+fi
 phase_dir="$(mktemp -d)"
 emu_pid=""
+boot_ready_epoch=""
+coloredbox_preinstalled=0
+boot_only_ready=false
 cleanup() {
-  if [ "$prepare_only" != true ] && [ -n "$emu_pid" ]; then
-    "$adb_bin" emu kill >/dev/null 2>&1 || true
-  fi
-  if [ -n "$emu_pid" ] && kill -0 "$emu_pid" 2>/dev/null; then
-    kill "$emu_pid" 2>/dev/null || true
-    wait "$emu_pid" 2>/dev/null || true
+  if [ "$prepare_only" != true ] && [ "$boot_only_ready" != true ]; then
+    if [ -n "$emu_pid" ] || [ "$use_running_emu" = "1" ]; then
+      "$adb_bin" emu kill >/dev/null 2>&1 || true
+    fi
+    if [ -n "$emu_pid" ] && kill -0 "$emu_pid" 2>/dev/null; then
+      kill "$emu_pid" 2>/dev/null || true
+      wait "$emu_pid" 2>/dev/null || true
+    fi
   fi
   rm -rf "$phase_dir"
-  rm -f "$emu_log" "$avd_log"
+  rm -f "$avd_log"
+  if [ "$emu_log_owned" = true ] && [ "$boot_only_ready" != true ]; then
+    rm -f "$emu_log"
+  fi
 }
 trap cleanup EXIT
 
-if [ ! -f "${ANDROID_AVD_HOME}/${avd_name}.ini" ] || [ "${ANDROID_EMU_RECREATE_AVD:-0}" = "1" ]; then
-  set +o pipefail
-  if ! echo "no" | "$avdmanager_bin" create avd --force -n "$avd_name" -k "$sys_image" --device "pixel_6" >"$avd_log" 2>&1; then
-    if ! echo "no" | "$avdmanager_bin" create avd --force -n "$avd_name" -k "$sys_image" >"$avd_log" 2>&1; then
-      set -o pipefail
-      echo "ERROR: avdmanager failed to create AVD '${avd_name}' in '${ANDROID_AVD_HOME}'." >&2
-      cat "$avd_log" >&2 || true
-      exit 1
+if [ "$use_running_emu" != "1" ]; then
+  if [ ! -f "${ANDROID_AVD_HOME}/${avd_name}.ini" ] || [ "${ANDROID_EMU_RECREATE_AVD:-0}" = "1" ]; then
+    set +o pipefail
+    if ! echo "no" | "$avdmanager_bin" create avd --force -n "$avd_name" -k "$sys_image" --device "pixel_6" >"$avd_log" 2>&1; then
+      if ! echo "no" | "$avdmanager_bin" create avd --force -n "$avd_name" -k "$sys_image" >"$avd_log" 2>&1; then
+        set -o pipefail
+        echo "ERROR: avdmanager failed to create AVD '${avd_name}' in '${ANDROID_AVD_HOME}'." >&2
+        cat "$avd_log" >&2 || true
+        exit 1
+      fi
     fi
+    set -o pipefail
   fi
-  set -o pipefail
-fi
 
-if ! test -f "${ANDROID_AVD_HOME}/${avd_name}.ini"; then
-  echo "ERROR: Expected AVD config '${ANDROID_AVD_HOME}/${avd_name}.ini' was not created." >&2
-  echo "ANDROID_USER_HOME=${ANDROID_USER_HOME} ANDROID_AVD_HOME=${ANDROID_AVD_HOME}" >&2
-  ls -la "$ANDROID_AVD_HOME" >&2 || true
-  cat "$avd_log" >&2 || true
-  exit 1
+  if ! test -f "${ANDROID_AVD_HOME}/${avd_name}.ini"; then
+    echo "ERROR: Expected AVD config '${ANDROID_AVD_HOME}/${avd_name}.ini' was not created." >&2
+    echo "ANDROID_USER_HOME=${ANDROID_USER_HOME} ANDROID_AVD_HOME=${ANDROID_AVD_HOME}" >&2
+    ls -la "$ANDROID_AVD_HOME" >&2 || true
+    cat "$avd_log" >&2 || true
+    exit 1
+  fi
 fi
 
 if [ "$prepare_only" = true ]; then
   echo "Prepared Android emulator image and AVD '${avd_name}' (${sys_image})."
+  exit 0
+fi
+
+boot_and_configure_emulator() {
+  "$adb_bin" start-server >/dev/null
+  "$emulator_bin" \
+    -avd "$avd_name" \
+    -no-window \
+    -no-audio \
+    -no-boot-anim \
+    -no-snapshot \
+    -gpu swiftshader_indirect \
+    "${accel_args[@]}" \
+    -memory 2048 \
+    -cores "$emu_cores" \
+    -camera-back none \
+    -camera-front none \
+    -no-metrics </dev/null >"$emu_log" 2>&1 &
+  emu_pid=$!
+
+  local elapsed=0 booted=false sys_boot="" dev_boot=""
+  while [ "$elapsed" -lt "$boot_timeout_s" ]; do
+    if ! kill -0 "$emu_pid" 2>/dev/null; then
+      echo "ERROR: Android emulator exited unexpectedly before completing boot." >&2
+      tail -n 60 "$emu_log" >&2 || true
+      exit 1
+    fi
+    sys_boot="$("$adb_bin" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)"
+    if [ "$sys_boot" = "1" ]; then
+      dev_boot="$("$adb_bin" shell getprop dev.bootcomplete 2>/dev/null | tr -d '\r\n' || true)"
+      if [ "$dev_boot" = "1" ]; then
+        booted=true
+        break
+      fi
+    fi
+    sleep 1
+    elapsed=$((elapsed + 1))
+  done
+
+  if [ "$booted" != true ]; then
+    echo "ERROR: Android emulator did not finish booting within ${boot_timeout_s}s." >&2
+    tail -n 60 "$emu_log" >&2 || true
+    exit 1
+  fi
+
+  "$adb_bin" shell wm dismiss-keyguard >/dev/null 2>&1 || true
+  "$adb_bin" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
+  "$adb_bin" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
+  "$adb_bin" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
+  boot_ready_epoch="$(date +%s)"
+}
+
+if [ "$boot_only" = true ]; then
+  boot_and_configure_emulator
+  floor_apk_pre="${ANDROID_COLOREDBOX_FLOOR_APK:-}"
+  floor_comp_pre="${ANDROID_COLOREDBOX_FLOOR_COMPONENT:-dev.bistre.coloredbox_floor/dev.bistre.coloredbox_floor.MainActivity}"
+  if [ -n "$floor_apk_pre" ] && [ -s "$floor_apk_pre" ] && [[ "$floor_comp_pre" == */* ]]; then
+    floor_pkg_pre="${floor_comp_pre%%/*}"
+    "$adb_bin" install -r -g "$floor_apk_pre"
+    "$adb_bin" shell cmd package compile -m speed-profile -f "$floor_pkg_pre" >/dev/null 2>&1 || true
+    "$adb_bin" shell am force-stop "$floor_pkg_pre" || true
+    coloredbox_preinstalled=1
+  fi
+  if [ -n "$emu_state_file" ]; then
+    mkdir -p "$(dirname "$emu_state_file")"
+    {
+      printf 'emu_pid=%s\n' "$emu_pid"
+      printf 'boot_ready_epoch=%s\n' "$boot_ready_epoch"
+      printf 'emu_log=%s\n' "$emu_log"
+      printf 'coloredbox_preinstalled=%s\n' "$coloredbox_preinstalled"
+    } > "$emu_state_file"
+  fi
+  boot_only_ready=true
+  echo "Booted Android emulator '${avd_name}' (pid=${emu_pid}, coloredbox_preinstalled=${coloredbox_preinstalled})."
   exit 0
 fi
 
@@ -185,50 +286,40 @@ else
   exit 2
 fi
 
-"$adb_bin" start-server >/dev/null
-"$emulator_bin" \
-  -avd "$avd_name" \
-  -no-window \
-  -no-audio \
-  -no-boot-anim \
-  -no-snapshot \
-  -gpu swiftshader_indirect \
-  "${accel_args[@]}" \
-  -memory 2048 \
-  -cores "$emu_cores" \
-  -camera-back none \
-  -camera-front none \
-  -no-metrics >"$emu_log" 2>&1 &
-emu_pid=$!
-
-elapsed=0
-booted=false
-while [ "$elapsed" -lt "$boot_timeout_s" ]; do
-  if ! kill -0 "$emu_pid" 2>/dev/null; then
-    echo "ERROR: Android emulator exited unexpectedly before completing boot." >&2
+if [ "$use_running_emu" = "1" ]; then
+  if [ -n "$emu_state_file" ] && [ -f "$emu_state_file" ]; then
+    while IFS='=' read -r state_key state_val; do
+      case "$state_key" in
+        emu_pid) emu_pid="$state_val" ;;
+        boot_ready_epoch) boot_ready_epoch="$state_val" ;;
+        emu_log)
+          if [ -n "$state_val" ]; then
+            if [ "$emu_log_owned" = true ] && [ "$emu_log" != "$state_val" ]; then
+              rm -f "$emu_log"
+            fi
+            emu_log="$state_val"
+            emu_log_owned=false
+          fi
+          ;;
+        coloredbox_preinstalled) coloredbox_preinstalled="$state_val" ;;
+      esac
+    done < "$emu_state_file"
+  fi
+  if [ -n "$emu_pid" ] && ! kill -0 "$emu_pid" 2>/dev/null; then
+    echo "ERROR: Pre-booted Android emulator (pid=${emu_pid}) exited before measurement started." >&2
     tail -n 60 "$emu_log" >&2 || true
     exit 1
   fi
   sys_boot="$("$adb_bin" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)"
   dev_boot="$("$adb_bin" shell getprop dev.bootcomplete 2>/dev/null | tr -d '\r\n' || true)"
-  if [ "$sys_boot" = "1" ] && [ "$dev_boot" = "1" ]; then
-    booted=true
-    break
+  if [ "$sys_boot" != "1" ] || [ "$dev_boot" != "1" ]; then
+    echo "ERROR: Pre-booted Android emulator is not ready (sys.boot_completed='${sys_boot}', dev.bootcomplete='${dev_boot}')." >&2
+    tail -n 60 "$emu_log" >&2 || true
+    exit 1
   fi
-  sleep 2
-  elapsed=$((elapsed + 2))
-done
-
-if [ "$booted" != true ]; then
-  echo "ERROR: Android emulator did not finish booting within ${boot_timeout_s}s." >&2
-  tail -n 60 "$emu_log" >&2 || true
-  exit 1
+else
+  boot_and_configure_emulator
 fi
-
-"$adb_bin" shell wm dismiss-keyguard >/dev/null 2>&1 || true
-"$adb_bin" shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
-"$adb_bin" shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
-"$adb_bin" shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
 
 if command -v unzip >/dev/null 2>&1; then
   if ! apk_entries="$(unzip -l "$apk")" || [[ "$apk_entries" != *'assets/dexopt/baseline.prof'* ]]; then
@@ -250,15 +341,29 @@ fi
 "$adb_bin" shell am force-stop dev.bistre.app || true
 
 if [ "$boot_settle_secs" -gt 0 ]; then
-  sleep "$boot_settle_secs"
+  remaining_boot_settle="$boot_settle_secs"
+  if [[ "$boot_ready_epoch" =~ ^[0-9]+$ ]] && [ "$boot_ready_epoch" -gt 0 ]; then
+    now_epoch="$(date +%s)"
+    elapsed_since_boot=$((now_epoch - boot_ready_epoch))
+    if [ "$elapsed_since_boot" -ge "$boot_settle_secs" ]; then
+      remaining_boot_settle=0
+    elif [ "$elapsed_since_boot" -gt 0 ]; then
+      remaining_boot_settle=$((boot_settle_secs - elapsed_since_boot))
+    fi
+  fi
+  if [ "$remaining_boot_settle" -gt 0 ]; then
+    sleep "$remaining_boot_settle"
+  fi
 fi
 
 coloredbox_floor_samples=()
 coloredbox_pss_kb_samples=()
 if [ -z "$coloredbox_floor_ms_env" ]; then
   floor_pkg="${coloredbox_floor_component%%/*}"
-  "$adb_bin" install -r -g "$coloredbox_floor_apk"
-  "$adb_bin" shell cmd package compile -m speed-profile -f "$floor_pkg" >/dev/null 2>&1 || true
+  if [ "$coloredbox_preinstalled" != "1" ]; then
+    "$adb_bin" install -r -g "$coloredbox_floor_apk"
+    "$adb_bin" shell cmd package compile -m speed-profile -f "$floor_pkg" >/dev/null 2>&1 || true
+  fi
   "$adb_bin" shell am force-stop "$floor_pkg" || true
   for ((run = 1; run <= coloredbox_floor_runs; run++)); do
     if [ "$run" -eq 1 ]; then
