@@ -201,6 +201,30 @@ class BranchCompareHeader extends StatelessWidget {
         ),
       ],
     );
+    final headerBg = theme.reducedEffects
+        ? theme.bgSurface
+        : theme.recessedSurfaceOn(
+            theme.bgElevated,
+            lightDepth: 0.035,
+            darkDepth: 0.28,
+          );
+    final minDiffRatio = theme.reducedEffects ? 7.0 : 4.5;
+    final addedInk = frame.addedLines > 0
+        ? BistreAccentOption.readableInk(
+            theme.statusOk,
+            <Color>[headerBg, theme.bgElevated],
+            theme.inkPrimary,
+            minRatio: minDiffRatio,
+          )
+        : theme.inkMuted;
+    final removedInk = frame.removedLines > 0
+        ? BistreAccentOption.readableInk(
+            theme.statusErr,
+            <Color>[headerBg, theme.bgElevated],
+            theme.inkPrimary,
+            minRatio: minDiffRatio,
+          )
+        : theme.inkMuted;
     final diffSummary = formatBranchCompareDiffSummary(
       l10n,
       added: frame.addedLines,
@@ -216,7 +240,7 @@ class BranchCompareHeader extends StatelessWidget {
             bistreRow([
               InkText.caption(
                 '+${frame.addedLines}',
-                color: frame.addedLines > 0 ? theme.statusOk : theme.inkMuted,
+                color: addedInk,
                 fontWeight: FontWeight.w600,
                 tabularFigures: true,
                 singleLine: true,
@@ -225,9 +249,7 @@ class BranchCompareHeader extends StatelessWidget {
               InkText.caption('/', color: theme.inkMuted, singleLine: true),
               InkText.caption(
                 '-${frame.removedLines}',
-                color: frame.removedLines > 0
-                    ? theme.statusErr
-                    : theme.inkMuted,
+                color: removedInk,
                 fontWeight: FontWeight.w600,
                 tabularFigures: true,
                 singleLine: true,
@@ -271,12 +293,6 @@ class BranchCompareHeader extends StatelessWidget {
             ],
           );
 
-    final headerBg = theme.reducedEffects
-        ? theme.bgSurface
-        : BistreHsv.blendOver(
-            theme.bgSurface.withValues(alpha: theme.isDark ? 0.72 : 0.64),
-            theme.bgElevated,
-          );
     return DecoratedBox(
       decoration: BoxDecoration(
         color: headerBg,
