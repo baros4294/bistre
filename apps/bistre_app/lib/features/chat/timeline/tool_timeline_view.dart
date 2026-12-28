@@ -613,7 +613,11 @@ class _ToolDiffViewerState extends State<ToolDiffViewer> {
           : theme.borderHairline;
       return DecoratedBox(
         decoration: BoxDecoration(
-          color: theme.bgCanvas.withValues(alpha: theme.isDark ? 0.65 : 0.55),
+          color: theme.surfaceWash(
+            theme.bgCanvas,
+            darkAlpha: 0.65,
+            lightAlpha: 0.55,
+          ),
           border: Border(
             top: BorderSide(color: dividerColor),
             bottom: BorderSide(color: dividerColor),

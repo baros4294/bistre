@@ -96,7 +96,7 @@ pub(super) fn toggle_ext(meta: RowMeta<'_>, value: bool) -> SettingRow {
 #[must_use]
 pub fn project_settings(s: &AppSettings, u: &UiPrefsRecord) -> SettingsProjection {
     let mut sections = vec![
-        general_profile_section(s),
+        general_profile_section(s, u),
         general_language_section(s),
         general_behavior_section(s, u),
         general_rendering_section(u),
@@ -122,30 +122,40 @@ pub fn project_settings(s: &AppSettings, u: &UiPrefsRecord) -> SettingsProjectio
     }
 }
 
-fn general_profile_section(s: &AppSettings) -> SettingSection {
+fn general_profile_section(s: &AppSettings, u: &UiPrefsRecord) -> SettingSection {
     let g = SettingTabId::General;
     SettingSection {
         id: "general.profile".to_owned(),
         tab: g,
         title_key: "settings.profile_section".to_owned(),
-        rows: vec![make_row(
-            RowMeta {
-                id: SettingId::UserDisplayName,
-                anchor: "appearance.profile_name",
-                tab: g,
-                sec: "general.profile",
-                label: "settings.profile_name",
-                desc: Some("settings.profile_name_hint"),
-                platform: SettingPlatform::All,
-                verb: None,
-            },
-            ControlSpec::Text {
-                value: s.user_display_name.clone(),
-                placeholder_key: Some("settings.profile_name".to_owned()),
-                secret: false,
-                technical_ltr: false,
-            },
-        )],
+        rows: vec![
+            make_row(
+                RowMeta {
+                    id: SettingId::UserDisplayName,
+                    anchor: "appearance.profile_name",
+                    tab: g,
+                    sec: "general.profile",
+                    label: "settings.profile_name",
+                    desc: Some("settings.profile_name_hint"),
+                    platform: SettingPlatform::All,
+                    verb: None,
+                },
+                ControlSpec::Text {
+                    value: s.user_display_name.clone(),
+                    placeholder_key: Some("settings.profile_name".to_owned()),
+                    secret: false,
+                    technical_ltr: false,
+                },
+            ),
+            toggle(
+                SettingId::ShowUserAvatar,
+                "appearance.show_user_avatar",
+                g,
+                "general.profile",
+                "settings.profile.show_avatar",
+                u.show_user_avatar,
+            ),
+        ],
     }
 }
 

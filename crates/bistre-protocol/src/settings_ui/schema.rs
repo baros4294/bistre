@@ -112,6 +112,7 @@ impl SettingId {
     /// Complete ordered list of every schema-owned setting identifier.
     pub const ALL: &'static [Self] = &[
         Self::UserDisplayName,
+        Self::ShowUserAvatar,
         Self::Locale,
         Self::ClockFormat,
         Self::SendOnEnter,
