@@ -9,11 +9,11 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
 import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/media_options_control.dart';
-import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
 import 'package:bistre_app/features/chat/timeline/inline_sources_drawer.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
@@ -241,7 +241,7 @@ void main() {
             StatefulBuilder(
               builder: (_, setState) => Wrap(
                 children: [
-                  ThinkingControl(value: 'auto', onChanged: (_) {}),
+                  ComposerModelPill(controller: shell.controller),
                   MediaOptionsControl(
                     info: const EngineModelCatalogInfo(
                       writesImages: true,
@@ -269,24 +269,21 @@ void main() {
             size: const Size(1280, 760),
           );
 
-          final thinkingChip = find.descendant(
-            of: find.byType(ThinkingControl),
-            matching: find.byType(ComposerGhostChip),
-          );
+          final modelChip = find.byKey(const Key('composer_model_switcher'));
           expect(
-            _buttonDataOf(tester, thinkingChip).flagsCollection.isExpanded,
+            _buttonDataOf(tester, modelChip).flagsCollection.isExpanded,
             Tristate.isFalse,
           );
-          await tester.tap(thinkingChip);
+          await tester.tap(modelChip);
           await tester.pumpAndSettle();
           expect(
-            _buttonDataOf(tester, thinkingChip).flagsCollection.isExpanded,
+            _buttonDataOf(tester, modelChip).flagsCollection.isExpanded,
             Tristate.isTrue,
           );
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await tester.pumpAndSettle();
           expect(
-            _buttonDataOf(tester, thinkingChip).flagsCollection.isExpanded,
+            _buttonDataOf(tester, modelChip).flagsCollection.isExpanded,
             Tristate.isFalse,
           );
 

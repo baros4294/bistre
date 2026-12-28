@@ -165,13 +165,20 @@ android_sqlite_cflags=(
 target_dir="${CARGO_TARGET_DIR:-${repo_root}/target}"
 export ANDROID_NDK_HOME="$ndk_home"
 export CARGO_TARGET_DIR="$target_dir"
-# Size-focused release profile overrides so libbistre_ffi.so stays under the 4.0 MiB budget.
-# `panic=immediate-abort` with `-Z build-std=std,panic_abort` and `optimize_for_size` eliminates
-# `std::backtrace_rs::symbolize::gimli` (~132 KiB) and panic formatting machinery from the Android cdylib.
+# Size-focused release profile overrides so shipping arm64-v8a libbistre_ffi.so stays under the
+# 4.0 MiB budget. `panic=immediate-abort` with `-Z build-std=std,panic_abort` and
+# `optimize_for_size` eliminates `std::backtrace_rs::symbolize::gimli` (~132 KiB) and panic
+# formatting machinery from the Android cdylib. Emulator-only x86_64 builds use ThinLTO and 16
+# codegen units to parallelize across CI vCPUs while keeping `-Oz` and stripped symbols.
 export RUSTC_BOOTSTRAP="1"
 export CARGO_PROFILE_RELEASE_OPT_LEVEL="z"
-export CARGO_PROFILE_RELEASE_LTO="fat"
-export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1"
+if [ "$abi" = "x86_64" ]; then
+  export CARGO_PROFILE_RELEASE_LTO="thin"
+  export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16"
+else
+  export CARGO_PROFILE_RELEASE_LTO="fat"
+  export CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1"
+fi
 export CARGO_PROFILE_RELEASE_PANIC="immediate-abort"
 export CARGO_PROFILE_RELEASE_STRIP="symbols"
 
