@@ -417,21 +417,25 @@ class _ChatFilesTabState extends State<ChatFilesTab> {
         [
           header,
           BistreSpacing.only(s: 24, t: 2, b: 4).pad(
-            bistreWrap([
-              EngravedButton(
-                label: l10n.t(L10nKey.studioCommentAdd),
-                compact: true,
-                onPressed: () => ctrl.attachmentController
-                    .attachInlineFileComment(group.filePath, range),
-              ),
-              EngravedButton(
-                key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
-                label: l10n.t(L10nKey.toolRewind),
-                compact: true,
-                leading: BistreUiIcon.rewind.glyph(12, theme.inkSecondary),
-                onPressed: () => ctrl.openRewindMenu(checkpointId: cp.id),
-              ),
-            ], spacing: 6),
+            bistreWrap(
+              [
+                EngravedButton(
+                  label: l10n.t(L10nKey.studioCommentAdd),
+                  compact: true,
+                  onPressed: () => ctrl.attachmentController
+                      .attachInlineFileComment(group.filePath, range),
+                ),
+                EngravedButton(
+                  key: ValueKey<String>('checkpoint_rewind_${cp.id}'),
+                  label: l10n.t(L10nKey.toolRewind),
+                  compact: true,
+                  leading: BistreUiIcon.rewind.glyph(12, theme.inkSecondary),
+                  onPressed: () => ctrl.openRewindMenu(checkpointId: cp.id),
+                ),
+              ],
+              spacing: 6,
+              center: true,
+            ),
           ),
           DisclosureReveal(
             open: expanded,

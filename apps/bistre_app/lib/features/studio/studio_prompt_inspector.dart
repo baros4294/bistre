@@ -183,28 +183,28 @@ class _StudioPromptInspectorState extends State<StudioPromptInspector> {
     builder: (ctx, hovered, hasFocusWithin) {
       final isDesktop = isStudioDesktopWidth(ctx);
       final showActions = !isDesktop || hovered || hasFocusWithin;
-      return bistreRow(
-        [
-          InkText(
-            req.method,
-            role: InkTextRole.codeBlock,
-            color: theme.accentBrass,
-            fontWeight: FontWeight.w600,
-            singleLine: true,
-            textDirection: TextDirection.ltr,
-          ),
-          InkText.caption(
-            req.model,
-            color: theme.inkPrimary,
-            fontWeight: FontWeight.w500,
-            singleLine: true,
-            textDirection: TextDirection.ltr,
-          ).exp,
-          RestAccessibleActions(
-            visible: showActions,
-            collapseWhenHidden: false,
-            reduceMotionOverride: widget.reduceMotionOverride,
-            child: bistreRow([
+      return bistreRow([
+        InkText(
+          req.method,
+          role: InkTextRole.codeBlock,
+          color: theme.accentBrass,
+          fontWeight: FontWeight.w600,
+          singleLine: true,
+          textDirection: TextDirection.ltr,
+        ),
+        const SizedBox(width: 6),
+        InkText.caption(
+          req.model,
+          color: theme.inkPrimary,
+          fontWeight: FontWeight.w500,
+          singleLine: true,
+          textDirection: TextDirection.ltr,
+        ).exp,
+        RestAccessibleActions(
+          visible: showActions,
+          reduceMotionOverride: widget.reduceMotionOverride,
+          child: BistreSpacing.only(s: 6).pad(
+            bistreRow([
               BistreIconButton(
                 icon: BistreUiIcon.copy,
                 size: 13,
@@ -223,10 +223,8 @@ class _StudioPromptInspectorState extends State<StudioPromptInspector> {
               ),
             ]),
           ),
-        ],
-        spacing: 6,
-        max: true,
-      );
+        ),
+      ], max: true).constrain(minHeight: isDesktop ? 28 : 36);
     },
   );
 
@@ -249,12 +247,6 @@ class _StudioPromptInspectorState extends State<StudioPromptInspector> {
           padding: BistreSpacing.xy(4, 5),
           child: bistreRow(
             [
-              VSyncDisclosureChevron(
-                open: _headersOpen,
-                size: 10,
-                color: theme.inkMuted,
-                reduceMotionOverride: widget.reduceMotionOverride,
-              ),
               InkText.caption(
                 headersLabel,
                 color: theme.inkSecondary,
@@ -262,6 +254,12 @@ class _StudioPromptInspectorState extends State<StudioPromptInspector> {
                 singleLine: true,
               ).exp,
               StudioLtrMetricText('${headers.length}', color: theme.inkMuted),
+              VSyncDisclosureChevron(
+                open: _headersOpen,
+                size: 11,
+                color: _headersOpen ? theme.inkSecondary : theme.inkMuted,
+                reduceMotionOverride: widget.reduceMotionOverride,
+              ),
             ],
             spacing: 6,
             max: true,
