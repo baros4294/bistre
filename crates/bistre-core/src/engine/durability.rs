@@ -6,11 +6,11 @@ use bistre_storage::{
     AtomicToolPostDispatch, AtomicToolPreDispatch, StorageHandle, ToolIntentState,
     ToolStepSettlement,
 };
-use serde_json::{Value, json};
+use serde::Serialize;
 use tokio::sync::broadcast;
 
 use crate::events::emit;
-use crate::replay_policy::{StoredToolCall, StoredToolResult};
+use crate::replay_policy::StoredToolCall;
 
 use bistre_protocol::run_machine::REPLAY_SAFE_TOOLS;
 pub(crate) use bistre_protocol::run_machine::{ToolReplaySafety, classify_tool_replay_safety};
@@ -91,6 +91,28 @@ pub struct PostDispatchCommit<'a> {
     pub duration_ms: i64,
 }
 
+#[derive(Serialize)]
+struct StoredToolResultRef<'a> {
+    call_id: &'a str,
+    name: &'a str,
+    is_error: bool,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    media_attachments: &'a [StoredAttachment],
+}
+
+#[derive(Serialize)]
+struct ToolResultMetaPayload<'a> {
+    run_id: &'a str,
+    tool_result: StoredToolResultRef<'a>,
+    risk_tier: ToolRiskTier,
+    duration_ms: i64,
+    recorded_at_ms: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diff_text: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    checkpoint_id: Option<&'a str>,
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "Builds one structured paired NodeRole::Tool metadata payload with optional diff/checkpoint/media fields."
@@ -100,34 +122,33 @@ pub(crate) fn build_tool_result_meta(
     call: &StoredToolCall,
     risk_tier: ToolRiskTier,
     is_error: bool,
-    media_attachments: Vec<StoredAttachment>,
-    diff_text: Option<String>,
-    checkpoint_id: Option<String>,
+    media_attachments: &[StoredAttachment],
+    diff_text: Option<&str>,
+    checkpoint_id: Option<&str>,
     duration_ms: i64,
     recorded_at_ms: i64,
 ) -> String {
-    let result_meta = StoredToolResult {
-        call_id: call.call_id.clone(),
-        name: call.name.clone(),
-        is_error,
-        media_attachments,
+    let payload = ToolResultMetaPayload {
+        run_id,
+        tool_result: StoredToolResultRef {
+            call_id: &call.call_id,
+            name: &call.name,
+            is_error,
+            media_attachments,
+        },
+        risk_tier,
+        duration_ms,
+        recorded_at_ms,
+        diff_text,
+        checkpoint_id,
     };
-    let mut meta = json!({
-        "run_id": run_id,
-        "tool_result": result_meta,
-        "risk_tier": risk_tier,
-        "duration_ms": duration_ms,
-        "recorded_at_ms": recorded_at_ms,
-    });
-    if let Some(map) = meta.as_object_mut() {
-        if let Some(diff) = diff_text {
-            map.insert("diff_text".to_owned(), Value::String(diff));
-        }
-        if let Some(cp) = checkpoint_id {
-            map.insert("checkpoint_id".to_owned(), Value::String(cp));
+    match serde_json::to_string(&payload) {
+        Ok(encoded) => encoded,
+        Err(err) => {
+            tracing::warn!(%err, "failed to serialize tool result metadata");
+            "{}".to_owned()
         }
     }
-    meta.to_string()
 }
 
 /// Atomically commits intent transition, step settlement, `NodeRole::Tool` append, and
@@ -144,9 +165,9 @@ pub fn finish_tool_post_dispatch(
         spec.call,
         spec.risk_tier,
         spec.is_error,
-        spec.media_attachments,
-        spec.diff_text,
-        spec.checkpoint_id,
+        &spec.media_attachments,
+        spec.diff_text.as_deref(),
+        spec.checkpoint_id.as_deref(),
         spec.duration_ms,
         now_ms,
     );

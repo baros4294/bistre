@@ -36,7 +36,10 @@ void _expectAlignedY(Rect a, Rect b, {double maxDelta = 1.5}) {
 
 Future<FolioController> _bootStudioController(RecordingStubGateway gw) async {
   final t1 = gw.seedThread(title: 'Storage WAL audit', updatedAtMs: _kTs);
-  final t2 = gw.seedThread(title: 'Protocol cleanup', updatedAtMs: _kTs - 60000);
+  final t2 = gw.seedThread(
+    title: 'Protocol cleanup',
+    updatedAtMs: _kTs - 60000,
+  );
   gw.on<List<EngineAgentRun>>(
     'listAgentRuns',
     (_) => <EngineAgentRun>[
@@ -78,8 +81,7 @@ Future<FolioController> _bootStudioController(RecordingStubGateway gw) async {
       dialect: 'openai_compat',
       model: 'test-chat-model',
       headers: <(String, String)>[('content-type', 'application/json')],
-      bodyJson:
-          '{"model":"test-chat-model","messages":[{"role":"user","content":"hi"}]}',
+      bodyJson: '{"model":"test-chat-model","messages":[{"role":"user","content":"hi"}]}',
     ),
   );
   gw.on<List<EngineCheckpoint>>(
@@ -218,7 +220,9 @@ void main() {
       _expectAlignedY(t.getRect(toolChevron), t.getRect(toolLabel));
 
       // Run card header controls share one vertical center.
-      final runCard = find.byKey(const ValueKey<String>('studio_run_card_run-1'));
+      final runCard = find.byKey(
+        const ValueKey<String>('studio_run_card_run-1'),
+      );
       final runMark = find
           .descendant(of: runCard, matching: find.byType(BistreStatusMark))
           .first;
@@ -273,9 +277,16 @@ void main() {
       );
       await pumpFrames(t, 6);
 
-      // Chat file row collapses desktop actions at rest.
-      final fileActions = find.byType(RestAccessibleActions).first;
-      expect(t.getRect(fileActions).width, equals(0.0));
+      // Chat file row keeps trailing actions visible and aligned at rest (no hidden void).
+      final openBtn = find.bySemanticsLabel(
+        l10n.t(L10nKey.studioFilesOpen, {'name': sampleFile.name}),
+      );
+      final showInChatBtn = find.bySemanticsLabel(
+        l10n.t(L10nKey.studioFilesShowInChat),
+      );
+      expect(openBtn, findsOneWidget);
+      expect(showInChatBtn, findsOneWidget);
+      _expectAlignedY(t.getRect(openBtn), t.getRect(showInChatBtn));
 
       // Checkpoint action bar buttons (text-only + leading-icon) share one vertical center.
       final addCommentBtn = find.widgetWithText(
@@ -529,8 +540,7 @@ void main() {
         role: 'assistant',
         content: 'Detailed response #design',
         createdAtMs: _kTs,
-        providerMetaJson:
-            '{"model_id":"test-chat-model","provider_name":"Local","input_tokens":120,"output_tokens":80,"total_tokens":200}',
+        providerMetaJson: '{"model_id":"test-chat-model","provider_name":"Local","input_tokens":120,"output_tokens":80,"total_tokens":200}',
       );
 
       for (final (size, dpr, locale, scale) in const [

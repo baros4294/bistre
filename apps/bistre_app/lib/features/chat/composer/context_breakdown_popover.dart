@@ -499,8 +499,14 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
           if (lo.stack && hasDrill && r.tap != null) chevron,
         ], max: true),
         control: lo.stack
-            ? BistreSpacing.only(s: 16)
-                  .pad(bistreWrap([tokW, pctW], spacing: 8, runSpacing: 2))
+            ? BistreSpacing.only(s: 16).pad(
+                bistreWrap(
+                  [tokW, pctW],
+                  spacing: 8,
+                  runSpacing: 2,
+                  center: true,
+                ),
+              )
             : bistreRow([
                 tokW,
                 const SizedBox(width: 8),
@@ -644,7 +650,8 @@ class _ContextBreakdownPanelState extends State<ContextBreakdownPanel> {
       if (costWidget != null) costWidget,
       if (costWidget != null && actions.isNotEmpty)
         const SizedBox(height: BistreSpacing.s8),
-      if (actions.isNotEmpty) bistreWrap(actions, spacing: 8, runSpacing: 6),
+      if (actions.isNotEmpty)
+        bistreWrap(actions, spacing: 8, runSpacing: 6, center: true),
     ];
   }
 }

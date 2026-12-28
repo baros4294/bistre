@@ -347,9 +347,15 @@ class _MarkdownTableCardState extends State<MarkdownTableCard> {
     BistreLocalizationController? l10n, {
     required bool prominent,
   }) {
-    final actionInk = prominent
-        ? theme.inkSecondary
-        : theme.inkMuted.withValues(alpha: theme.isDark ? 0.52 : 0.48);
+    final restInk = BistreAccentOption.readableInk(theme.inkMuted, <Color>[
+      theme.bgCanvas,
+    ], theme.inkPrimary);
+    final prominentInk = BistreAccentOption.readableInk(
+      theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary,
+      <Color>[theme.bgCanvas],
+      theme.inkPrimary,
+    );
+    final actionInk = prominent ? prominentInk : restInk;
     return SelectionContainer.disabled(
       child: Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(2, 2, 0, 5),

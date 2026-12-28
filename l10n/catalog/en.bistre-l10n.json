@@ -10474,15 +10474,15 @@
       "placeholders": {}
     },
     "shell.theme.day": {
-      "message": "Light",
-      "context": "Light sepia theme option",
+      "message": "Light Bistre",
+      "context": "Light Bistre theme option",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "shell.theme.night": {
-      "message": "Dark",
-      "context": "Dark sepia theme option",
+      "message": "Dark Bistre",
+      "context": "Dark Bistre theme option",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}

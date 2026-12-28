@@ -295,6 +295,7 @@ class _AddMemoryDialogState extends State<AddMemoryDialog> {
         ],
         spacing: BistreSpacing.s8,
         alignment: WrapAlignment.end,
+        center: true,
       ),
       child: QuillInput(
         key: const Key('memory_modal_input'),
