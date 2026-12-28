@@ -772,7 +772,7 @@ class _FolioComposerState extends State<FolioComposer> {
         ),
       BistreSpacing.steb(
         hPad,
-        shortCompact ? 9 : (compact ? 11 : 13),
+        shortCompact ? 9 : (compact ? 10 : 13),
         hPad,
         shortCompact ? 7 : (compact ? 2 : 6),
       ).pad(

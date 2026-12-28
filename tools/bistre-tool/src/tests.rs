@@ -3801,6 +3801,7 @@ fn doc_mandate_parity_flags_missing_mandates_and_passes_complete_docs() -> Resul
         "Objective human visual psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\n",
         "Original local-first design: analyze user friction directly; never clone competitor UI; design original local-first workflows.\n",
         "Preserve Bistre dark brown soot-and-sepia pigment palette and reserve red strictly for critical or destructive actions.\n",
+        "UI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\n",
         "Empirical code architecture: Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
         "Rust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n",
         "Show-don't-tell UI/UX: communicate visually and strip redundant prose.\n",
@@ -5329,7 +5330,7 @@ fn doc_mandate_parity_enforces_psychology_and_bistre_pigment_critical_red() -> R
     let tech_writing =
         "Strict technical writing: minimal markdown, zero U+2014 em dashes, and zero buzzwords.\n";
     let full = format!(
-        "{base}{anti_me_too}{ui_verify}{tech_writing}Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\nPreserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\nOusterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\nRust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n"
+        "{base}{anti_me_too}{ui_verify}{tech_writing}Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\nPreserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\nUI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\nOusterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\nRust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n"
     );
 
     crate::io_util::write_string(&root.join("SOUL.md"), &full)?;
@@ -5403,7 +5404,7 @@ fn bistre_palette_critical_red_allows_canonical_palettes_and_rejects_aggressive_
         "  statusErr: Color(0xFFDC2626),\n",
         ");\n",
         "final a = BistreAccentOption._p('wax', 'FF8E291A,FF75480E,FFE87F6D,FFECB86E');\n",
-        "final p = _p('deep_sepia', false, 'FFEFE2CA,FFE4D3B5,FFFBF4E7,FF21160F,FF4E3929,FF5C4635,FF7D2D1B,FFFFFDF8,FF6A420E,FF1F5134,FF704108,FFDC2626,30523D2B,FF75604A,3DA87028,1421160F,5221160F,FFCBB795,FFE6D7BC');\n",
+        "final p = _p('sepia', false, 'FFEFE2CA,FFE4D3B5,FFFBF4E7,FF21160F,FF4E3929,FF5C4635,FF7D2D1B,FFFFFDF8,FF6A420E,FF1F5134,FF704108,FFDC2626,30523D2B,FF75604A,3DA87028,1421160F,5221160F,FFCBB795,FFE6D7BC');\n",
     );
     crate::io_util::write_string(&root.join("docs/tokens/sepia_palettes.json"), clean_json)?;
     crate::io_util::write_string(
@@ -5735,6 +5736,7 @@ fn doc_mandate_parity_enforces_stretch_targets_ui_verification_and_technical_wri
         "Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\n",
         "Analyze user friction directly; never clone competitor UI; design original local-first workflows.\n",
         "Preserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\n",
+        "UI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\n",
         "Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
     );
 
@@ -6218,6 +6220,55 @@ fn protocol_silent_parse_guard_rejects_infallible_parse_and_allows_try_parse() -
         silent
             .first()
             .is_some_and(|f| f.message.contains("parse(&str) -> Self"))
+    );
+    Ok(())
+}
+
+#[test]
+fn doc_mandate_parity_enforces_ui_design_spec_anchors() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_doc_ui_spec_parity")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join(".agents/skills/fullstack-architect"))
+        .map_err(|e| e.to_string())?;
+
+    let common = concat!(
+        "Direct architectural replacement from scratch rejecting timid tweaks against ground-truth baselines; never relax stretch targets.\n",
+        "Show-don't-tell UI/UX: communicate visually.\n",
+        "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
+        "Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\n",
+        "Analyze user friction directly; never clone competitor UI; design original local-first workflows.\n",
+        "Preserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\n",
+        "Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
+        "Rust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n",
+        "60 fps MP4 walkthroughs (16 ms VSYNC steps), static PNG screenshots, and Linux gallery goldens.\n",
+        "Strict technical writing: minimal markdown, zero U+2014 em dashes, zero buzzwords.\n",
+    );
+    let ui_spec = "UI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\n";
+
+    crate::io_util::write_string(
+        &root.join("docs/UI_DESIGN.md"),
+        &format!("{common}{ui_spec}"),
+    )?;
+    crate::io_util::write_string(
+        &root.join(".agents/skills/fullstack-architect/SKILL.md"),
+        &format!("---\nname: fullstack-architect\n---\n{common}"),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_mandate_parity(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert!(
+        !findings.iter().any(|f| f.file == "docs/UI_DESIGN.md"),
+        "complete UI_DESIGN.md must pass parity: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == ".agents/skills/fullstack-architect/SKILL.md"
+                && f.rule == "doc-mandate-parity"
+                && f.message.contains("UI/UX Design Specification")
+        }),
+        "missing UI/UX Design Specification anchors must fail parity: {findings:?}"
     );
     Ok(())
 }

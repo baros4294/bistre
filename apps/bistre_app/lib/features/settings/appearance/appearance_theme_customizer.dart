@@ -15,7 +15,6 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/markdown/syntax_specimen.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shared/settings_layout_surface.dart';
 import '../shared/settings_rows.dart';
 
 /// Code block syntax theme row displayed inside Custom surface colors.
@@ -248,14 +247,8 @@ class AppearanceThemeCustomizer extends StatelessWidget {
             ),
         ],
       ),
-      SettingsTwoColumnBand(
-        start: _groupSection(l10n, overrides, _kSurfaceGroups[0]),
-        end: _groupSection(l10n, overrides, _kSurfaceGroups[1]),
-      ),
-      SettingsTwoColumnBand(
-        start: _groupSection(l10n, overrides, _kSurfaceGroups[2]),
-        end: _groupSection(l10n, overrides, _kSurfaceGroups[3]),
-      ),
+      for (final group in _kSurfaceGroups)
+        _groupSection(l10n, overrides, group),
     ], spacing: BistreSpacing.s16);
   }
 }

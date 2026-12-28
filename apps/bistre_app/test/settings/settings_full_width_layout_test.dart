@@ -2,7 +2,6 @@ import 'package:bistre_app/design/controls/bistre_settings_section.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
-import 'package:bistre_app/features/settings/shared/settings_layout_surface.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,14 +38,59 @@ void main() {
           await openSettingsTab(tester, s.controller, tab);
           final sections = find.byType(BistreSettingsSection);
           expect(sections, findsWidgets, reason: 'sections on $tab');
-          final maxRight = sections
+          final rects = sections
               .evaluate()
-              .map((e) => tester.getRect(find.byWidget(e.widget)).right)
+              .map((e) => tester.getRect(find.byWidget(e.widget)))
+              .toList();
+          final maxRight = rects
+              .map((r) => r.right)
               .reduce((a, b) => a > b ? a : b);
           expect(
             maxRight,
             greaterThanOrEqualTo(1820.0),
             reason: '$tab should fill 1920dp desktop without dead right gutter',
+          );
+          for (var i = 0; i < rects.length; i++) {
+            for (var j = i + 1; j < rects.length; j++) {
+              final a = rects[i];
+              final b = rects[j];
+              final verticalOverlap = a.top < b.bottom && b.top < a.bottom;
+              final sideBySide = a.right <= b.left || b.right <= a.left;
+              expect(
+                verticalOverlap && sideBySide,
+                isFalse,
+                reason:
+                    '$tab must stack sections vertically in one continuous column ($a vs $b)',
+              );
+            }
+          }
+        }
+        // Verify Agent > Background stacks Background survival and Device Control
+        // vertically in a single full-width column (zero two-column whitespace).
+        s.controller.openSettingsAt(
+          SettingsTab.agent,
+          sectionKey: 'background',
+        );
+        await tester.pumpAndSettle();
+        final bgRects = find
+            .byType(BistreSettingsSection)
+            .evaluate()
+            .map((e) => tester.getRect(find.byWidget(e.widget)))
+            .toList();
+        expect(bgRects.length, greaterThanOrEqualTo(2));
+        for (final rect in bgRects) {
+          expect(
+            rect.right,
+            greaterThanOrEqualTo(1820.0),
+            reason: 'Background section must span full expanded detail pane',
+          );
+        }
+        for (var i = 0; i < bgRects.length - 1; i++) {
+          expect(
+            bgRects[i].bottom,
+            lessThanOrEqualTo(bgRects[i + 1].top),
+            reason:
+                'Background sections must stack vertically, never side-by-side',
           );
         }
         expect(tester.takeException(), isNull);
@@ -125,10 +169,7 @@ void main() {
         );
         await pumpFresh(
           tester,
-          const SettingsTwoColumnBand(
-            start: AppearancePreviewCard(),
-            end: AppearancePreviewCard(),
-          ),
+          const BistreSettingsSection(children: [AppearancePreviewCard()]),
           theme: theme,
           size: const Size(1280, 320),
         );

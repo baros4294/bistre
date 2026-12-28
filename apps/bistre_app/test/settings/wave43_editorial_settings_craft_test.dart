@@ -1,4 +1,5 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_settings_section.dart';
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -6,7 +7,6 @@ import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/provider_model_config_row.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
-import 'package:bistre_app/features/settings/shared/settings_layout_surface.dart';
 import 'package:bistre_app/features/settings/shared/settings_search.dart';
 import 'package:bistre_app/features/settings/shell/diagnostic_log_card.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -77,7 +77,7 @@ void main() {
         await tester.pumpAndSettle(const Duration(milliseconds: 250));
         expect(s.controller.settings.theme, 'pure_black');
 
-        expect(find.byType(SettingsTwoColumnBand), findsWidgets);
+        expect(find.byType(BistreSettingsSection), findsWidgets);
         expect(tester.takeException(), isNull);
       });
     },
