@@ -162,69 +162,75 @@ class AssistantModelParametersSection extends StatelessWidget {
     return bistreColumn([
       bistreRow(
         [
-          BistreInteractive(
-            key: const Key('assistant_editor_sampling_toggle'),
-            onTap: onToggleSampling,
-            expanded: samplingExpanded,
-            semanticsLabel: toggleLabel,
-            builder: (_, hovered, _) => DecoratedBox(
-              decoration: BoxDecoration(
-                color: hovered ? theme.hoverTint : null,
-                borderRadius: BistreRadius.chip,
-              ),
-              child: BistreSpacing.xy(4, 6).pad(
-                bistreRow(
-                  [
-                    BistreUiIcon.sliders.glyph(13, theme.accentBrass),
-                    InkText.label(
-                      toggleLabel,
-                      color: theme.inkSecondary,
-                      singleLine: true,
-                    ).exp,
-                    if (hasCustomSampling)
-                      InkText.caption(
-                        l10n.t(L10nKey.settingsAssistantsSamplingCustom),
-                        key: const Key('assistant_editor_sampling_summary'),
-                        color: theme.accentBrass,
-                        fontWeight: FontWeight.w600,
+          AdaptiveTapTarget(
+            compact: true,
+            child: BistreInteractive(
+              key: const Key('assistant_editor_sampling_toggle'),
+              onTap: onToggleSampling,
+              expanded: samplingExpanded,
+              semanticsLabel: toggleLabel,
+              builder: (_, hovered, _) => DecoratedBox(
+                decoration: BoxDecoration(
+                  color: hovered ? theme.hoverTint : null,
+                  borderRadius: BistreRadius.chip,
+                ),
+                child: BistreSpacing.xy(4, 6).pad(
+                  bistreRow(
+                    [
+                      BistreUiIcon.sliders.glyph(13, theme.accentBrass),
+                      InkText.label(
+                        toggleLabel,
+                        color: theme.inkSecondary,
                         singleLine: true,
+                      ).exp,
+                      if (hasCustomSampling)
+                        InkText.caption(
+                          l10n.t(L10nKey.settingsAssistantsSamplingCustom),
+                          key: const Key('assistant_editor_sampling_summary'),
+                          color: theme.accentBrass,
+                          fontWeight: FontWeight.w600,
+                          singleLine: true,
+                        ),
+                      VSyncDisclosureChevron(
+                        open: samplingExpanded,
+                        vertical: true,
+                        size: 13,
+                        color: theme.inkSecondary,
+                        reduceMotionOverride: controller.reduceMotionOverride,
                       ),
-                    VSyncDisclosureChevron(
-                      open: samplingExpanded,
-                      vertical: true,
-                      size: 13,
-                      color: theme.inkSecondary,
-                      reduceMotionOverride: controller.reduceMotionOverride,
-                    ),
-                  ],
-                  spacing: BistreSpacing.s8,
-                  max: true,
+                    ],
+                    spacing: BistreSpacing.s8,
+                    max: true,
+                  ),
                 ),
               ),
             ),
           ).exp,
           if (hasCustomSampling)
-            BistreInteractive(
-              key: const Key('assistant_editor_sampling_reset_btn'),
-              onTap: onResetSampling,
-              semanticsLabel: l10n.t(
-                L10nKey.settingsAssistantsCapabilitiesReset,
-              ),
-              builder: (_, hovered, focused) => EaseDecoration(
-                decoration: bistreBox(
-                  color: hovered ? theme.hoverTint : null,
-                  radius: BistreRadius.chip,
-                  borderColor: focused
-                      ? theme.accentBrass
-                      : (theme.reducedEffects ? theme.borderControl : null),
-                  borderWidth: focused ? 1.5 : 1,
+            AdaptiveTapTarget(
+              compact: true,
+              child: BistreInteractive(
+                key: const Key('assistant_editor_sampling_reset_btn'),
+                onTap: onResetSampling,
+                semanticsLabel: l10n.t(
+                  L10nKey.settingsAssistantsCapabilitiesReset,
                 ),
-                child: BistreSpacing.xy(6, 4).pad(
-                  InkText.caption(
-                    l10n.t(L10nKey.settingsAssistantsCapabilitiesReset),
-                    color: theme.inkSecondary,
-                    fontWeight: FontWeight.w500,
-                    singleLine: true,
+                builder: (_, hovered, focused) => EaseDecoration(
+                  decoration: bistreBox(
+                    color: hovered ? theme.hoverTint : null,
+                    radius: BistreRadius.chip,
+                    borderColor: focused
+                        ? theme.accentBrass
+                        : (theme.reducedEffects ? theme.borderControl : null),
+                    borderWidth: focused ? 1.5 : 1,
+                  ),
+                  child: BistreSpacing.xy(6, 4).pad(
+                    InkText.caption(
+                      l10n.t(L10nKey.settingsAssistantsCapabilitiesReset),
+                      color: theme.inkSecondary,
+                      fontWeight: FontWeight.w500,
+                      singleLine: true,
+                    ),
                   ),
                 ),
               ),

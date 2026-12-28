@@ -179,13 +179,39 @@ class _McpServerRowState extends State<McpServerRow> {
     );
   }
 
+  double _measurePermDropdownWidth(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    String inherited,
+  ) {
+    final dir = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final style = BistreTypography.captionMeta(
+      theme.inkPrimary,
+      config: theme.typography,
+    );
+    var widest = 0.0;
+    for (final opt in _permOptions(l10n, inherited)) {
+      final w = measureSingleLineWidth(
+        opt.label,
+        style,
+        textDirection: dir,
+        textScaler: scaler,
+      );
+      if (w > widest) widest = w;
+    }
+    return (widest + 42.0).ceilToDouble();
+  }
+
   Widget _permRow(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     String key,
     String label,
     String permKey,
-    String inherited, {
+    String inherited,
+    double dropdownWidth, {
     bool isTool = false,
   }) {
     final override = mcpPermissionOverrideFor(widget.controller, permKey);
@@ -206,15 +232,20 @@ class _McpServerRowState extends State<McpServerRow> {
               ),
             )
           : InkText(label, role: InkTextRole.bodyCompact),
-      control: BistreDropdown<String>(
-        key: ValueKey(key),
-        semanticsLabel: label,
-        selected: override,
-        searchable: true,
-        reduceMotionOverride: widget.controller.reduceMotionOverride,
-        onSelected: (v) =>
-            unawaited(setMcpPermissionOverride(widget.controller, permKey, v)),
-        options: _permOptions(l10n, inherited),
+      control: SizedBox(
+        width: dropdownWidth,
+        child: BistreDropdown<String>(
+          key: ValueKey(key),
+          semanticsLabel: label,
+          selected: override,
+          expand: true,
+          searchable: true,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+          onSelected: (v) => unawaited(
+            setMcpPermissionOverride(widget.controller, permKey, v),
+          ),
+          options: _permOptions(l10n, inherited),
+        ),
       ),
     );
     if (!isTool) return row;
@@ -387,6 +418,7 @@ class _McpServerRowState extends State<McpServerRow> {
     BistreLocalizationController l10n,
     BistreThemeData theme,
     List<String> tools,
+    double dropdownWidth,
   ) {
     final sid = widget.server.id;
     final inherited = effectiveMcpServerPermissionFor(widget.controller, sid);
@@ -403,6 +435,7 @@ class _McpServerRowState extends State<McpServerRow> {
         tool,
         mcpToolPermissionKey(sid, tool),
         inherited,
+        dropdownWidth,
         isTool: true,
       ),
     );
@@ -514,6 +547,23 @@ class _McpServerRowState extends State<McpServerRow> {
     final tools = widget.report?.toolNames.isNotEmpty == true
         ? (widget.report!.toolNames.toSet().toList()..sort())
         : cachedMcpToolsFor(ctrl, s.id);
+    final serverInherited = ctrl.threadWorkspaceController.toolPermissionFor(
+      'mcp',
+    );
+    final toolInherited = effectiveMcpServerPermissionFor(ctrl, s.id);
+    final serverDropW = _measurePermDropdownWidth(
+      context,
+      theme,
+      l10n,
+      serverInherited,
+    );
+    final toolDropW = _measurePermDropdownWidth(
+      context,
+      theme,
+      l10n,
+      toolInherited,
+    );
+    final dropdownWidth = serverDropW > toolDropW ? serverDropW : toolDropW;
     return bistreColumn([
       _buildHeader(
         theme,
@@ -528,11 +578,12 @@ class _McpServerRowState extends State<McpServerRow> {
         'mcp_server_perm_${s.id}',
         l10n.t(L10nKey.settingsAgentMcpServerPerm),
         mcpServerPermissionKey(s.id),
-        ctrl.threadWorkspaceController.toolPermissionFor('mcp'),
+        serverInherited,
+        dropdownWidth,
       ),
       if (tools.isNotEmpty) ...[
         const FolioDivider(),
-        _buildToolsSection(l10n, theme, tools),
+        _buildToolsSection(l10n, theme, tools, dropdownWidth),
       ],
       const FolioDivider(),
       if (s.transport == 'stdio')
