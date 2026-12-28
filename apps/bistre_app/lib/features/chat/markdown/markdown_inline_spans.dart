@@ -83,10 +83,10 @@ void _appendRunSpan(
 }) {
   final style = _applyRunStyle(baseStyle, run);
   switch (run.kind) {
-    case 'text':
+    case DisplayRunKind.text:
       LazyFontGate.ensureArabicForText(run.text);
       _appendTextOrHighlight(spans, run.text, style, theme, highlightCursor);
-    case 'code':
+    case DisplayRunKind.code:
       unawaited(LazyFontGate.mono.ensureLoaded());
       LazyFontGate.ensureArabicForText(run.text);
       final baseSize = baseStyle.fontSize ?? theme.typography.baseFontSizePx;
@@ -112,9 +112,9 @@ void _appendRunSpan(
           style: codeStyle,
         ),
       );
-    case 'latex':
+    case DisplayRunKind.latex:
       spans.add(_buildLatexSpan(run, style, l10n, renderMath: renderMath));
-    case 'link':
+    case DisplayRunKind.link:
       spans.add(
         _buildLinkRunSpan(
           run,
@@ -126,7 +126,7 @@ void _appendRunSpan(
           onOpenLink: onOpenLink,
         ),
       );
-    case 'image':
+    case DisplayRunKind.image:
       spans.add(
         _buildImageRunSpan(
           run,
@@ -136,10 +136,12 @@ void _appendRunSpan(
           onOpenLink: onOpenLink,
         ),
       );
-    case 'soft_break':
+    case DisplayRunKind.softBreak:
       spans.add(TextSpan(text: ' ', style: style));
-    case 'hard_break':
+    case DisplayRunKind.hardBreak:
       spans.add(TextSpan(text: '\n', style: style));
+    case DisplayRunKind.unknown:
+      break;
   }
 }
 

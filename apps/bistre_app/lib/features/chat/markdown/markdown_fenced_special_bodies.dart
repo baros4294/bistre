@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/display_frame.dart' show DiffLineKind;
 import '../../../design/controls/focusable_horizontal_scroller.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../timeline/tool_diff_blocks.dart' show DiffLinePalette;
@@ -42,7 +43,7 @@ bool isFencedTerminalLanguage(String language) =>
 /// start-edge stripes for fenced diff/patch lines inside chat messages.
 DiffLinePalette resolveFencedDiffPalette(
   BistreThemeData theme,
-  String kind,
+  DiffLineKind kind,
   Color surface,
 ) {
   final divider = theme.reducedEffects
@@ -59,7 +60,7 @@ DiffLinePalette resolveFencedDiffPalette(
   );
 
   return switch (kind) {
-    'added' => () {
+    DiffLineKind.added => () {
       final bg = theme.reducedEffects
           ? surface
           : BistreHsv.blendOver(
@@ -83,7 +84,7 @@ DiffLinePalette resolveFencedDiffPalette(
         stripeWidth: stripeWidth,
       );
     }(),
-    'removed' => () {
+    DiffLineKind.removed => () {
       final bg = theme.reducedEffects
           ? surface
           : BistreHsv.blendOver(
@@ -107,7 +108,7 @@ DiffLinePalette resolveFencedDiffPalette(
         stripeWidth: stripeWidth,
       );
     }(),
-    'hunk' => () {
+    DiffLineKind.hunk => () {
       final bg = theme.reducedEffects
           ? theme.bgSurface
           : theme.recessedSurfaceOn(
@@ -126,7 +127,7 @@ DiffLinePalette resolveFencedDiffPalette(
         stripeWidth: stripeWidth,
       );
     }(),
-    'header' => () {
+    DiffLineKind.header => () {
       final bg = theme.reducedEffects
           ? surface
           : theme.recessedSurfaceOn(
@@ -143,7 +144,7 @@ DiffLinePalette resolveFencedDiffPalette(
         dividerColor: divider,
       );
     }(),
-    _ => () {
+    DiffLineKind.context || DiffLineKind.unknown => () {
       final gutterBg = theme.reducedEffects
           ? surface
           : theme.recessedSurfaceOn(surface, lightDepth: 0.03, darkDepth: 0.22);
@@ -170,21 +171,21 @@ DiffLinePalette resolveFencedDiffPalette(
   };
 }
 
-String _classifyDiffLine(String line) {
-  if (line.startsWith('@@')) return 'hunk';
+DiffLineKind _classifyDiffLine(String line) {
+  if (line.startsWith('@@')) return DiffLineKind.hunk;
   if (line.startsWith('--- ') ||
       line.startsWith('+++ ') ||
       line.startsWith('diff ') ||
       line.startsWith('index ')) {
-    return 'header';
+    return DiffLineKind.header;
   }
-  if (line.startsWith('+')) return 'added';
-  if (line.startsWith('-')) return 'removed';
-  return 'context';
+  if (line.startsWith('+')) return DiffLineKind.added;
+  if (line.startsWith('-')) return DiffLineKind.removed;
+  return DiffLineKind.context;
 }
 
 typedef _ParsedDiffRow = ({
-  String kind,
+  DiffLineKind kind,
   String sign,
   String body,
   int? lineNumber,
@@ -196,33 +197,34 @@ List<_ParsedDiffRow> _parseDiffRows(String code) {
   var oldLine = 1, newLine = 1;
   for (final line in rawLines) {
     final kind = _classifyDiffLine(line);
-    if (kind == 'hunk') {
-      final m = _kHunkHeaderRe.firstMatch(line);
-      if (m != null) {
-        oldLine = int.tryParse(m.group(1)!) ?? oldLine;
-        newLine = int.tryParse(m.group(2)!) ?? newLine;
-      }
-      rows.add((kind: kind, sign: '@@', body: line, lineNumber: null));
-    } else if (kind == 'header') {
-      rows.add((kind: kind, sign: '', body: line, lineNumber: null));
-    } else if (kind == 'added') {
-      rows.add((
-        kind: kind,
-        sign: '+',
-        body: line.length > 1 ? line.substring(1) : '',
-        lineNumber: newLine++,
-      ));
-    } else if (kind == 'removed') {
-      rows.add((
-        kind: kind,
-        sign: '-',
-        body: line.length > 1 ? line.substring(1) : '',
-        lineNumber: oldLine++,
-      ));
-    } else {
-      final trimmed = line.startsWith(' ') ? line.substring(1) : line;
-      rows.add((kind: kind, sign: ' ', body: trimmed, lineNumber: newLine++));
-      oldLine++;
+    switch (kind) {
+      case DiffLineKind.hunk:
+        final m = _kHunkHeaderRe.firstMatch(line);
+        if (m != null) {
+          oldLine = int.tryParse(m.group(1)!) ?? oldLine;
+          newLine = int.tryParse(m.group(2)!) ?? newLine;
+        }
+        rows.add((kind: kind, sign: '@@', body: line, lineNumber: null));
+      case DiffLineKind.header:
+        rows.add((kind: kind, sign: '', body: line, lineNumber: null));
+      case DiffLineKind.added:
+        rows.add((
+          kind: kind,
+          sign: '+',
+          body: line.length > 1 ? line.substring(1) : '',
+          lineNumber: newLine++,
+        ));
+      case DiffLineKind.removed:
+        rows.add((
+          kind: kind,
+          sign: '-',
+          body: line.length > 1 ? line.substring(1) : '',
+          lineNumber: oldLine++,
+        ));
+      case DiffLineKind.context || DiffLineKind.unknown:
+        final trimmed = line.startsWith(' ') ? line.substring(1) : line;
+        rows.add((kind: kind, sign: ' ', body: trimmed, lineNumber: newLine++));
+        oldLine++;
     }
   }
   return rows;
@@ -320,8 +322,8 @@ class _FencedDiffLineRow extends StatelessWidget {
       config: theme.typography,
       tabularFigures: true,
     );
-    final isHunk = row.kind == 'hunk';
-    final isHeader = row.kind == 'header';
+    final isHunk = row.kind == DiffLineKind.hunk;
+    final isHeader = row.kind == DiffLineKind.header;
     final showGutter = !isHunk && !isHeader;
 
     final bodyText = Text(
@@ -341,7 +343,7 @@ class _FencedDiffLineRow extends StatelessWidget {
       children: [
         if (showGutter)
           DecoratedBox(
-            key: ValueKey<String>('fenced_diff_gutter_${row.kind}'),
+            key: ValueKey<String>('fenced_diff_gutter_${row.kind.name}'),
             decoration: BoxDecoration(
               color: pal.gutterBg,
               border: BorderDirectional(

@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/display_frame.dart'
-    show ProjectedDiffLine, ProjectedSplitDiffRow;
+    show DiffLineKind, ProjectedDiffLine, ProjectedSplitDiffRow;
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -95,7 +95,7 @@ class DiffLinePalette {
 /// across all 4 theme presets and High Contrast mode.
 DiffLinePalette resolveDiffLinePalette(
   BistreThemeData theme,
-  String kind, {
+  DiffLineKind kind, {
   bool focusedHunk = false,
   Color? surface,
 }) {
@@ -117,7 +117,7 @@ DiffLinePalette resolveDiffLinePalette(
   }
 
   return switch (kind) {
-    'added' => () {
+    DiffLineKind.added => () {
       final bg = theme.reducedEffects
           ? baseSurface
           : BistreHsv.blendOver(
@@ -140,7 +140,7 @@ DiffLinePalette resolveDiffLinePalette(
         stripeWidth: theme.reducedEffects ? 3.0 : 2.5,
       );
     }(),
-    'removed' => () {
+    DiffLineKind.removed => () {
       final bg = theme.reducedEffects
           ? baseSurface
           : BistreHsv.blendOver(
@@ -163,7 +163,7 @@ DiffLinePalette resolveDiffLinePalette(
         stripeWidth: theme.reducedEffects ? 3.0 : 2.5,
       );
     }(),
-    'hunk' => () {
+    DiffLineKind.hunk => () {
       final accent = focusedHunk ? theme.accentWax : theme.accentBrass;
       final bg = theme.reducedEffects
           ? theme.bgSurface
@@ -188,7 +188,9 @@ DiffLinePalette resolveDiffLinePalette(
         stripeWidth: focusedHunk || theme.reducedEffects ? 3.0 : 2.0,
       );
     }(),
-    _ => DiffLinePalette(
+    DiffLineKind.header ||
+    DiffLineKind.context ||
+    DiffLineKind.unknown => DiffLinePalette(
       bg: baseSurface.withValues(alpha: 0),
       gutterBg: theme.reducedEffects
           ? baseSurface
@@ -208,7 +210,7 @@ String extractDiffHunkText(List<ProjectedDiffLine> lines, int hunkIndex) {
   var current = -1;
   final out = <String>[];
   for (final l in lines) {
-    if (l.kind == 'hunk') {
+    if (l.kind == DiffLineKind.hunk) {
       current++;
       if (current > hunkIndex) break;
     }
@@ -225,24 +227,25 @@ DiffBlocksPlan buildUnifiedDiffBlocks(
   final numbered = <DiffUnifiedLineBlock>[];
   var oldLine = 1, newLine = 1, hunkIdx = 0;
   for (final l in lines) {
-    if (l.kind == 'hunk') {
-      final m = _kHunkLineRe.firstMatch(l.text);
-      if (m != null) {
-        oldLine = int.tryParse(m.group(1)!) ?? oldLine;
-        newLine = int.tryParse(m.group(2)!) ?? newLine;
-      }
-      numbered.add(
-        DiffUnifiedLineBlock(line: l, lineNumber: null, hunkIndex: hunkIdx++),
-      );
-    } else if (l.kind == 'removed') {
-      numbered.add(DiffUnifiedLineBlock(line: l, lineNumber: oldLine++));
-    } else if (l.kind == 'added') {
-      numbered.add(DiffUnifiedLineBlock(line: l, lineNumber: newLine++));
-    } else if (l.kind == 'context') {
-      numbered.add(DiffUnifiedLineBlock(line: l, lineNumber: newLine++));
-      oldLine++;
-    } else {
-      numbered.add(DiffUnifiedLineBlock(line: l, lineNumber: null));
+    switch (l.kind) {
+      case DiffLineKind.hunk:
+        final m = _kHunkLineRe.firstMatch(l.text);
+        if (m != null) {
+          oldLine = int.tryParse(m.group(1)!) ?? oldLine;
+          newLine = int.tryParse(m.group(2)!) ?? newLine;
+        }
+        numbered.add(
+          DiffUnifiedLineBlock(line: l, lineNumber: null, hunkIndex: hunkIdx++),
+        );
+      case DiffLineKind.removed:
+        numbered.add(DiffUnifiedLineBlock(line: l, lineNumber: oldLine++));
+      case DiffLineKind.added:
+        numbered.add(DiffUnifiedLineBlock(line: l, lineNumber: newLine++));
+      case DiffLineKind.context:
+        numbered.add(DiffUnifiedLineBlock(line: l, lineNumber: newLine++));
+        oldLine++;
+      case DiffLineKind.header || DiffLineKind.unknown:
+        numbered.add(DiffUnifiedLineBlock(line: l, lineNumber: null));
     }
   }
   return _foldUnifiedRuns(numbered, enableContextFolds: enableContextFolds);
@@ -257,9 +260,9 @@ DiffBlocksPlan _foldUnifiedRuns(
   var i = 0, foldSeq = 0;
   while (i < items.length) {
     final item = items[i];
-    if (enableContextFolds && item.line.kind == 'context') {
+    if (enableContextFolds && item.line.kind == DiffLineKind.context) {
       var j = i;
-      while (j < items.length && items[j].line.kind == 'context') {
+      while (j < items.length && items[j].line.kind == DiffLineKind.context) {
         j++;
       }
       final runLen = j - i;
@@ -295,7 +298,7 @@ DiffBlocksPlan buildSplitDiffBlocks(
   var oldLine = 1, newLine = 1, hunkIdx = 0;
   for (final r in rows) {
     if (r.isHeader) {
-      if (r.leftKind == 'hunk') {
+      if (r.leftKind == DiffLineKind.hunk) {
         final m = _kHunkLineRe.firstMatch(r.left ?? '');
         if (m != null) {
           oldLine = int.tryParse(m.group(1)!) ?? oldLine;
@@ -323,8 +326,8 @@ DiffBlocksPlan buildSplitDiffBlocks(
 
 bool _isSplitContextRow(DiffSplitRowBlock b) =>
     !b.row.isHeader &&
-    b.row.leftKind == 'context' &&
-    b.row.rightKind == 'context';
+    b.row.leftKind == DiffLineKind.context &&
+    b.row.rightKind == DiffLineKind.context;
 
 DiffBlocksPlan _foldSplitRuns(
   List<DiffSplitRowBlock> items, {

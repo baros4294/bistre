@@ -106,11 +106,7 @@ abstract final class MarkdownFrameCache {
     for (final r in runs) {
       total +=
           48 +
-          (r.kind.length +
-                  r.text.length +
-                  (r.url?.length ?? 0) +
-                  (r.title?.length ?? 0)) *
-              2;
+          (r.text.length + (r.url?.length ?? 0) + (r.title?.length ?? 0)) * 2;
     }
     return total;
   }
@@ -118,16 +114,10 @@ abstract final class MarkdownFrameCache {
   static int _estimateDiffBytes(DiffDisplayFrame diff) {
     var total = 64 + (diff.lineRange?.length ?? 0) * 2;
     for (final line in diff.lines) {
-      total += 32 + (line.kind.length + line.text.length) * 2;
+      total += 32 + line.text.length * 2;
     }
     for (final row in diff.splitRows) {
-      total +=
-          48 +
-          ((row.left?.length ?? 0) +
-                  (row.right?.length ?? 0) +
-                  row.leftKind.length +
-                  row.rightKind.length) *
-              2;
+      total += 48 + ((row.left?.length ?? 0) + (row.right?.length ?? 0)) * 2;
     }
     return total;
   }
@@ -147,11 +137,8 @@ abstract final class MarkdownFrameCache {
       SvgDisplayBlock(:final source) => 48 + idBytes + source.length * 2,
       LatexDisplayBlock(:final expression) =>
         48 + idBytes + expression.length * 2,
-      BlockQuoteDisplayBlock(:final callout, :final blocks) =>
-        64 +
-            idBytes +
-            (callout?.length ?? 0) * 2 +
-            _estimateBlocksBytes(blocks),
+      BlockQuoteDisplayBlock(:final blocks) =>
+        64 + idBytes + _estimateBlocksBytes(blocks),
       DetailsDisplayBlock(:final summary, :final blocks) =>
         64 + idBytes + summary.length * 2 + _estimateBlocksBytes(blocks),
       ListDisplayBlock(:final items) =>

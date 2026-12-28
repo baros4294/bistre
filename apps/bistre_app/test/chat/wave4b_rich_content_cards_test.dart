@@ -418,19 +418,27 @@ void main() {
         id: 'tbl-1',
         header: <DisplayTableCell>[
           DisplayTableCell(
-            runs: <DisplayRun>[DisplayRun(kind: 'text', text: 'Region')],
+            runs: <DisplayRun>[
+              DisplayRun(kind: DisplayRunKind.text, text: 'Region'),
+            ],
             plain: 'Region',
           ),
           DisplayTableCell(
-            runs: <DisplayRun>[DisplayRun(kind: 'text', text: 'Spend')],
+            runs: <DisplayRun>[
+              DisplayRun(kind: DisplayRunKind.text, text: 'Spend'),
+            ],
             plain: 'Spend',
           ),
           DisplayTableCell(
-            runs: <DisplayRun>[DisplayRun(kind: 'text', text: 'Delta')],
+            runs: <DisplayRun>[
+              DisplayRun(kind: DisplayRunKind.text, text: 'Delta'),
+            ],
             plain: 'Delta',
           ),
           DisplayTableCell(
-            runs: <DisplayRun>[DisplayRun(kind: 'text', text: 'Status')],
+            runs: <DisplayRun>[
+              DisplayRun(kind: DisplayRunKind.text, text: 'Status'),
+            ],
             plain: 'Status',
           ),
         ],
@@ -443,19 +451,27 @@ void main() {
         rows: <List<DisplayTableCell>>[
           <DisplayTableCell>[
             DisplayTableCell(
-              runs: <DisplayRun>[DisplayRun(kind: 'text', text: 'eu-west-1')],
+              runs: <DisplayRun>[
+                DisplayRun(kind: DisplayRunKind.text, text: 'eu-west-1'),
+              ],
               plain: 'eu-west-1',
             ),
             DisplayTableCell(
-              runs: <DisplayRun>[DisplayRun(kind: 'text', text: '48,210')],
+              runs: <DisplayRun>[
+                DisplayRun(kind: DisplayRunKind.text, text: '48,210'),
+              ],
               plain: '48,210',
             ),
             DisplayTableCell(
-              runs: <DisplayRun>[DisplayRun(kind: 'text', text: '+12%')],
+              runs: <DisplayRun>[
+                DisplayRun(kind: DisplayRunKind.text, text: '+12%'),
+              ],
               plain: '+12%',
             ),
             DisplayTableCell(
-              runs: <DisplayRun>[DisplayRun(kind: 'text', text: 'OK')],
+              runs: <DisplayRun>[
+                DisplayRun(kind: DisplayRunKind.text, text: 'OK'),
+              ],
               plain: 'OK',
             ),
           ],

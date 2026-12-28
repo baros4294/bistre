@@ -15,34 +15,52 @@ TextDirection? _readTextDir(BinReader r) => switch (r.readU8()) {
   _ => null,
 };
 
-String? _readCallout(BinReader r) => switch (r.readU8()) {
+/// Discriminator for a flat inline run (`bistre_protocol::DisplayRunKind`).
+enum DisplayRunKind {
+  text,
+  code,
+  latex,
+  link,
+  image,
+  softBreak,
+  hardBreak,
+  unknown,
+}
+
+/// Line classification inside a unified or split diff (`bistre_protocol::DiffLineKind`).
+enum DiffLineKind { header, hunk, added, removed, context, unknown }
+
+/// GitHub-flavored callout classification on a blockquote (`bistre_protocol::CalloutKind`).
+enum CalloutKind { note, tip, important, warning, caution, unknown }
+
+CalloutKind? _readCallout(BinReader r) => switch (r.readU8()) {
   0 => null,
-  1 => 'note',
-  2 => 'tip',
-  3 => 'important',
-  4 => 'warning',
-  5 => 'caution',
-  _ => 'unknown',
+  1 => CalloutKind.note,
+  2 => CalloutKind.tip,
+  3 => CalloutKind.important,
+  4 => CalloutKind.warning,
+  5 => CalloutKind.caution,
+  _ => CalloutKind.unknown,
 };
 
-String _readRunKind(BinReader r) => switch (r.readU8()) {
-  0 => 'text',
-  1 => 'code',
-  2 => 'latex',
-  3 => 'link',
-  4 => 'image',
-  5 => 'soft_break',
-  6 => 'hard_break',
-  _ => 'unknown',
+DisplayRunKind _readRunKind(BinReader r) => switch (r.readU8()) {
+  0 => DisplayRunKind.text,
+  1 => DisplayRunKind.code,
+  2 => DisplayRunKind.latex,
+  3 => DisplayRunKind.link,
+  4 => DisplayRunKind.image,
+  5 => DisplayRunKind.softBreak,
+  6 => DisplayRunKind.hardBreak,
+  _ => DisplayRunKind.unknown,
 };
 
-String _readDiffKind(BinReader r) => switch (r.readU8()) {
-  0 => 'header',
-  1 => 'hunk',
-  2 => 'added',
-  3 => 'removed',
-  4 => 'context',
-  _ => 'unknown',
+DiffLineKind _readDiffKind(BinReader r) => switch (r.readU8()) {
+  0 => DiffLineKind.header,
+  1 => DiffLineKind.hunk,
+  2 => DiffLineKind.added,
+  3 => DiffLineKind.removed,
+  4 => DiffLineKind.context,
+  _ => DiffLineKind.unknown,
 };
 
 TextAlign _readAlign(BinReader r) => switch (r.readU8()) {
@@ -61,7 +79,8 @@ final class DisplayRun {
     this.title,
   });
 
-  final String kind, text;
+  final DisplayRunKind kind;
+  final String text;
   final int style;
   final String? url, title;
 
@@ -88,7 +107,8 @@ final class DisplayListItem {
 final class ProjectedDiffLine {
   const ProjectedDiffLine({required this.kind, required this.text});
 
-  final String kind, text;
+  final DiffLineKind kind;
+  final String text;
 }
 
 final class ProjectedSplitDiffRow {
@@ -101,7 +121,7 @@ final class ProjectedSplitDiffRow {
   });
 
   final String? left, right;
-  final String leftKind, rightKind;
+  final DiffLineKind leftKind, rightKind;
   final bool isHeader;
 }
 
@@ -214,7 +234,7 @@ final class BlockQuoteDisplayBlock extends DisplayBlock {
     required this.blocks,
   });
 
-  final String? callout;
+  final CalloutKind? callout;
   final List<DisplayBlock> blocks;
 }
 
@@ -575,7 +595,9 @@ DisplayFrame projectDisplayFrame(String markdown, {bool isStreaming = false}) {
     blocks: <DisplayBlock>[
       ParagraphDisplayBlock(
         id: 'b:0',
-        runs: <DisplayRun>[DisplayRun(kind: 'text', text: markdown)],
+        runs: <DisplayRun>[
+          DisplayRun(kind: DisplayRunKind.text, text: markdown),
+        ],
         plain: markdown,
       ),
     ],

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/display_frame.dart' show DiffLineKind;
 import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
@@ -177,7 +178,7 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
     final frame = memoizedDiffFrame(file.callId, file.diffText);
     var count = 0;
     for (final l in frame.lines) {
-      if (l.kind == 'hunk') count++;
+      if (l.kind == DiffLineKind.hunk) count++;
     }
     return count;
   }
