@@ -48,7 +48,9 @@ pub use ota::release_cli::run_ota_manifest_cli;
 #[cfg(feature = "desktop-host")]
 pub use platform::desktop_helpers;
 #[cfg(target_os = "android")]
-pub use platform::http_clients::{android_jstring_to_string, register_android_jvm};
+pub use platform::http_clients::{
+    android_jstring_to_string, register_android_class_loader, register_android_jvm,
+};
 #[doc(hidden)]
 pub use platform::mini_zip;
 pub use platform::{data_wipe, http_types, net, process_util, url_parse, vault_key};

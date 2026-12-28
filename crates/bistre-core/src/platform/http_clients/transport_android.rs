@@ -21,26 +21,45 @@ pub(super) struct AndroidJniBridge {
     pub(super) bridge_class: GlobalRef,
 }
 
+static ANDROID_JVM: OnceLock<RawJavaVm> = OnceLock::new();
+static ANDROID_CLASS_LOADER: OnceLock<GlobalRef> = OnceLock::new();
 static ANDROID_BRIDGE: OnceLock<AndroidJniBridge> = OnceLock::new();
 
-/// Captures the Android `JavaVM` and `AndroidHttpBridge` class reference during `JNI_OnLoad`.
+/// Captures only the Android `JavaVM` during `JNI_OnLoad`; `AndroidHttpBridge` is resolved
+/// lazily on the first HTTP request.
 #[must_use]
 pub fn register_android_jvm(vm_ptr: *mut JavaVM) -> bool {
     let Some(vm) = RawJavaVm::from_raw(vm_ptr) else {
         return false;
     };
-    let registered = vm.attach_current_thread(|env| {
-        let cls = env.find_class(c"dev/bistre/bistre_app/AndroidHttpBridge")?;
-        let bridge_class = env.new_global_ref(vm, cls.as_raw())?;
-        if ANDROID_BRIDGE
-            .set(AndroidJniBridge { vm, bridge_class })
-            .is_err()
-        {
-            tracing::debug!("Android JNI HTTP bridge already registered");
+    if ANDROID_JVM.set(vm).is_err() {
+        tracing::debug!("Android JavaVM already registered");
+    }
+    true
+}
+
+/// Caches the application `ClassLoader` so Rust worker threads can lazily resolve app classes.
+#[must_use]
+pub fn register_android_class_loader(env_ptr: *mut JNIEnv, class_loader: jobject) -> bool {
+    let (Some(&vm), Some(env)) = (ANDROID_JVM.get(), JniEnv::from_raw(env_ptr)) else {
+        return false;
+    };
+    if class_loader.is_null() {
+        return false;
+    }
+    match env.new_global_ref(vm, class_loader) {
+        Ok(global_ref) => {
+            if ANDROID_CLASS_LOADER.set(global_ref).is_err() {
+                tracing::debug!("Android ClassLoader already registered");
+            }
+            true
         }
-        Ok(())
-    });
-    registered.is_ok()
+        Err(err) => {
+            clear_pending_exception(&env);
+            tracing::warn!(%err, "failed to pin Android ClassLoader global ref");
+            false
+        }
+    }
 }
 
 /// Converts a JNI `jstring` from an active native callback into a Rust `String`, clearing any exception.
@@ -56,9 +75,83 @@ pub fn android_jstring_to_string(env_ptr: *mut JNIEnv, raw: jstring) -> Option<S
 }
 
 pub(super) fn android_bridge() -> Result<&'static AndroidJniBridge, HttpError> {
+    if let Some(bridge) = ANDROID_BRIDGE.get() {
+        return Ok(bridge);
+    }
+    let vm = *ANDROID_JVM
+        .get()
+        .ok_or_else(|| HttpError::msg("android_jni_bridge_not_initialized"))?;
+    let bridge = resolve_android_bridge(vm)?;
+    if ANDROID_BRIDGE.set(bridge).is_err() {
+        tracing::debug!("Android JNI HTTP bridge resolved concurrently");
+    }
     ANDROID_BRIDGE
         .get()
         .ok_or_else(|| HttpError::msg("android_jni_bridge_not_initialized"))
+}
+
+fn resolve_android_bridge(vm: RawJavaVm) -> Result<AndroidJniBridge, HttpError> {
+    let mut resolved: Result<GlobalRef, HttpError> =
+        Err(HttpError::msg("android_jni_bridge_lookup_failed"));
+    let attach_res = vm.attach_current_thread(|env| {
+        let cls = find_bridge_class(env).map_err(|err| map_jni_error(env, err));
+        resolved = cls.and_then(|local| {
+            env.new_global_ref(vm, local.as_raw())
+                .map_err(|err| map_jni_error(env, err))
+        });
+        Ok(())
+    });
+    if let Err(err) = attach_res {
+        return Err(HttpError::msg(format!("android_jni_attach:{err}")));
+    }
+    Ok(AndroidJniBridge {
+        vm,
+        bridge_class: resolved?,
+    })
+}
+
+fn find_bridge_class<'local>(env: &JniEnv<'local>) -> Result<LocalRef<'local>, JniError> {
+    if let Some(loader) = ANDROID_CLASS_LOADER.get() {
+        return load_class_with_loader(env, loader.as_raw());
+    }
+    if let Ok(cls) = env.find_class(c"dev/bistre/bistre_app/AndroidHttpBridge") {
+        return Ok(cls);
+    }
+    clear_pending_exception(env);
+    let thread_cls = env.find_class(c"java/lang/Thread")?;
+    let thread = env.call_static_object_method(
+        thread_cls.as_raw(),
+        c"currentThread",
+        c"()Ljava/lang/Thread;",
+        &[],
+    )?;
+    let loader = env.call_object_method(
+        thread.as_raw(),
+        c"getContextClassLoader",
+        c"()Ljava/lang/ClassLoader;",
+        &[],
+    )?;
+    if loader.is_null() {
+        return Err(JniError::NullResult("context_class_loader"));
+    }
+    load_class_with_loader(env, loader.as_raw())
+}
+
+fn load_class_with_loader<'local>(
+    env: &JniEnv<'local>,
+    loader: jobject,
+) -> Result<LocalRef<'local>, JniError> {
+    let name = env.new_string("dev.bistre.bistre_app.AndroidHttpBridge")?;
+    let cls = env.call_object_method(
+        loader,
+        c"loadClass",
+        c"(Ljava/lang/String;)Ljava/lang/Class;",
+        &[jval_obj(name.as_raw())],
+    )?;
+    if cls.is_null() {
+        return Err(JniError::NullResult("load_class"));
+    }
+    Ok(cls)
 }
 
 struct AndroidCallHandle {

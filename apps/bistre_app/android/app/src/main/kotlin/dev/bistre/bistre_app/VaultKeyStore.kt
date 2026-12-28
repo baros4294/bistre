@@ -52,6 +52,7 @@ object VaultKeyStore {
     private const val KEYSTORE = "AndroidKeyStore"
     private const val ALIAS = "bistre_vault_kek_v1"
     internal const val WRAPPED_FILE = "bistre_vault.key.wrapped"
+    internal const val VAULT_BLOB_FILE = "bistre_vault.local.json"
     private const val WIPE_MARKER = "erase-on-start"
     private const val FORMAT_VERSION: Byte = 1
     private const val IV_LEN = 12
@@ -82,6 +83,26 @@ object VaultKeyStore {
     }
 
     private fun activeBackend(): KeyBackend = backendOverride ?: defaultBackend
+
+    /**
+     * Returns true when a wrapped vault key, encrypted vault blob, or pending erase marker
+     * exists on disk. Used on startup to avoid Android Keystore Binder IPC on clean installs.
+     */
+    fun hasVaultMaterialOnDisk(context: Context): Boolean {
+        val dataDir = File(context.filesDir, "bistre_data")
+        return File(context.noBackupFilesDir, WRAPPED_FILE).exists() ||
+            File(dataDir, VAULT_BLOB_FILE).exists() ||
+            File(dataDir, WIPE_MARKER).exists()
+    }
+
+    /**
+     * Returns the existing vault data key when vault material already exists on disk, or `null`
+     * on a clean install without invoking Android Keystore Binder IPC.
+     */
+    fun obtainExistingDataKey(context: Context): ByteArray? {
+        if (!hasVaultMaterialOnDisk(context)) return null
+        return obtainDataKey(context)
+    }
 
     /**
      * Returns the vault data key, creating and wrapping a new one ONLY on first use (when no

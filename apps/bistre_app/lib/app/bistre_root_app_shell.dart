@@ -12,6 +12,14 @@ import '../platform/host_memory.dart';
 import '../platform/target_platform.dart';
 import 'app_appearance.dart';
 
+/// Paints the minimal Frame 1 canvas matching the active warm dark or sepia theme
+/// without allocating controllers or mounting `WidgetsApp`.
+Widget buildBootCanvas({required bool isDark}) => ColoredBox(
+  color: isDark
+      ? BistreThemeData.warmDark.bgCanvas
+      : BistreThemeData.warmSepia.bgCanvas,
+);
+
 /// Pure-`WidgetsApp` root shell used by `BistreApp`
 /// (ADR-0001: zero Material or Cupertino UI library dependencies).
 ///
@@ -261,11 +269,8 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
   @override
   Widget build(BuildContext context) {
     if (_useTwoPhaseBootGate && !_bootReady) {
-      final isDark = widget.folioController.appearance.value.isDark;
-      return ColoredBox(
-        color: isDark
-            ? BistreThemeData.warmDark.bgCanvas
-            : BistreThemeData.warmSepia.bgCanvas,
+      return buildBootCanvas(
+        isDark: widget.folioController.appearance.value.isDark,
       );
     }
     return BistreLocalizations(

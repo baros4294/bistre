@@ -77,6 +77,9 @@ class FrbBistreEngineGateway
   }) async {
     final keyResult =
         VaultKeyHooks.takePrewarmed() ?? await VaultKeyHooks.obtainKey();
+    VaultKeyHooks.markDeferredVaultPending(
+      keyResult is AndroidVaultKeyDeferred,
+    );
     final key = keyResult is AndroidVaultKeyReady ? keyResult.bytes : null;
     try {
       if (!_libInitialized) {

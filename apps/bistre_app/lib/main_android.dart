@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'app/bistre_app_bootstrap.dart';
+import 'app/bistre_root_app_shell.dart';
 import 'features/shell/controller/folio_controller.dart';
 import 'features/shell/screen/folio_mobile_shell_screen.dart';
 import 'l10n/bistre_localizations.dart';
@@ -16,23 +17,78 @@ import 'platform/vault_key_host.dart';
 /// Built with `flutter build apk -t lib/main_android.dart`.
 /// Excludes desktop-only feature trees (`features/shell/chrome`,
 /// `features/settings/shell`, `features/settings/agent`, `features/studio`) and
-/// `platform/desktop_host.dart` from the Android AOT snapshot while preserving
-/// `MainActivity.onFlutterUiDisplayed` boot sequencing, vault key prewarm, and
-/// Android SAF/handoff flows.
+/// `platform/desktop_host.dart` from the Android AOT snapshot while isolating
+/// Frame 1 paint from controller allocation, native library loading, and vault IPC.
 Future<void> main(List<String> args) async {
+  final bootClock = initBistreFlutterBinding();
   registerAndroidVaultKeyHooks();
   IdleMemoryManager.instance.registerAndroidMaintenanceWaiter(
     BistreAndroidHostCallbacks.waitForDeferredMaintenance,
   );
-  final handles = createBistreBootstrapControllers();
 
-  scheduleAndroidBootstrapAfterFirstFrame(
-    bootClock: handles.bootClock,
-    onBootstrap: () {
-      debugPrint(
-        '[BISTRE_PERF] bootstrap_start_ms=${handles.bootClock.elapsedMilliseconds}',
-      );
-      final prewarm = BistreAndroidHostCallbacks.takeBootstrapPrewarm();
+  assertNativeBridgeNotInitialized(
+    'BistreNativeBridge must not initialize before runApp',
+  );
+
+  runApp(BistreAndroidBootGate(bootClock: bootClock));
+
+  assertNativeBridgeNotInitialized(
+    'BistreNativeBridge must remain uninitialized until SessionLifecycleController.bootstrap runs after runApp',
+  );
+}
+
+/// Minimal Frame 1 `ColoredBox` boot gate for Android that defers constructing
+/// [FolioController] and [BistreLocalizationController] until `onFlutterUiDisplayed` fires.
+class BistreAndroidBootGate extends StatefulWidget {
+  const BistreAndroidBootGate({
+    super.key,
+    required this.bootClock,
+    @visibleForTesting this.createControllers,
+    @visibleForTesting this.onStartBootstrap,
+    @visibleForTesting this.ensureChannelHandler,
+  });
+
+  final Stopwatch bootClock;
+  final BistreBootstrapHandles Function(Stopwatch bootClock)? createControllers;
+  final void Function(
+    BistreBootstrapHandles handles,
+    AndroidBootstrapPrewarm? prewarm,
+  )?
+  onStartBootstrap;
+  final VoidCallback? ensureChannelHandler;
+
+  @override
+  State<BistreAndroidBootGate> createState() => _BistreAndroidBootGateState();
+}
+
+class _BistreAndroidBootGateState extends State<BistreAndroidBootGate>
+    with WidgetsBindingObserver {
+  BistreBootstrapHandles? _handles;
+  VoidCallback? _cancelSchedule;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _cancelSchedule = scheduleAndroidBootstrapAfterFirstFrame(
+      bootClock: widget.bootClock,
+      ensureChannelHandler: widget.ensureChannelHandler,
+      onBootstrap: _onFlutterUiDisplayed,
+    );
+  }
+
+  void _onFlutterUiDisplayed() {
+    if (!mounted || _handles != null) return;
+    final handles =
+        widget.createControllers?.call(widget.bootClock) ??
+        createBistreBootstrapControllers(bootClock: widget.bootClock);
+    debugPrint(
+      '[BISTRE_PERF] bootstrap_start_ms=${handles.bootClock.elapsedMilliseconds}',
+    );
+    final prewarm = BistreAndroidHostCallbacks.takeBootstrapPrewarm();
+    if (widget.onStartBootstrap case final customStart?) {
+      customStart(handles, prewarm);
+    } else {
       primePrewarmedAndroidVaultKey(prewarm?.vaultKey);
       unawaited(
         runBistreBootstrap(
@@ -42,23 +98,39 @@ Future<void> main(List<String> args) async {
           prewarmedAndroidDir: prewarm?.dataDir,
         ),
       );
-    },
-  );
+    }
+    setState(() => _handles = handles);
+  }
 
-  assertNativeBridgeNotInitialized(
-    'BistreNativeBridge must not initialize before runApp',
-  );
+  @override
+  void didChangePlatformBrightness() {
+    if (_handles == null && mounted) setState(() {});
+  }
 
-  runApp(
-    BistreAndroidApp(
+  @override
+  void dispose() {
+    _cancelSchedule?.call();
+    _cancelSchedule = null;
+    WidgetsBinding.instance.removeObserver(this);
+    _handles?.folioController.dispose();
+    _handles?.l10nController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final handles = _handles;
+    if (handles == null) {
+      final isDark =
+          WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+          Brightness.dark;
+      return buildBootCanvas(isDark: isDark);
+    }
+    return BistreAndroidApp(
       l10nController: handles.l10nController,
       folioController: handles.folioController,
-    ),
-  );
-
-  assertNativeBridgeNotInitialized(
-    'BistreNativeBridge must remain uninitialized until SessionLifecycleController.bootstrap runs after runApp',
-  );
+    );
+  }
 }
 
 /// Waits for `MainActivity.onFlutterUiDisplayed` before kicking off Android FFI
