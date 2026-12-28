@@ -33,7 +33,7 @@ void main() {
           const ValueKey('settings_nav_active_rubric'),
         );
         expect(navRubric, findsOneWidget);
-        expect(tester.getSize(navRubric).width, closeTo(2.5, 0.01));
+        expect(tester.getSize(navRubric).width, closeTo(2.0, 0.01));
 
         expect(
           find.ancestor(

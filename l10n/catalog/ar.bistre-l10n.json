@@ -5881,6 +5881,69 @@
       "max_chars": 64,
       "placeholders": {}
     },
+    "settings.about.copy_info": {
+      "message": "نسخ معلومات النظام",
+      "context": "Action button copying app version, schema, runtime, and storage summary",
+      "tone": "concise_action",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.about.corpus": {
+      "message": "الأرشيف المحلي",
+      "context": "Key-value row label for local thread, node, and storage size metrics",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.about.heading": {
+      "message": "حول Bistre",
+      "context": "Section heading for the About and system info panel",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.about.runtime": {
+      "message": "بيئة التشغيل",
+      "context": "Key-value row label for operating system and daemon status",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.about.schema": {
+      "message": "المخطط",
+      "context": "Key-value row label for SQLite schema version and WAL mode",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.about.telemetry": {
+      "message": "القياس عن بُعد",
+      "context": "Key-value row label for local-first privacy and telemetry posture",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.about.telemetry_local_only": {
+      "message": "معطل (محلي فقط)",
+      "context": "Value showing that cloud telemetry is disabled and data stays local",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.about.vault": {
+      "message": "الخزنة المحلية",
+      "context": "Key-value row label for encrypted local key vault state",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.about.version": {
+      "message": "الإصدار",
+      "context": "Key-value row label for installed Bistre version and channel",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "settings.agent.add_folder": {
       "message": "إضافة مجلد",
       "context": "Add another workspace folder button",
@@ -8088,6 +8151,76 @@
       "max_chars": 41,
       "placeholders": {}
     },
+    "settings.diag.empty_log": {
+      "message": "لا توجد سجلات",
+      "context": "Empty state title when the diagnostic log buffer has no entries",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
+    "settings.diag.export_log": {
+      "message": "تصدير السجل",
+      "context": "Action button exporting the redacted diagnostic log to a file",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.diag.filter_all": {
+      "message": "كل السجلات",
+      "context": "Dropdown filter option showing all diagnostic log entries",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.diag.filter_core": {
+      "message": "المحرك الأساسي",
+      "context": "Dropdown filter option showing only Rust core engine log entries",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.diag.filter_error": {
+      "message": "أخطاء",
+      "context": "Dropdown filter option showing only error severity log entries",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.diag.filter_info": {
+      "message": "معلومات",
+      "context": "Dropdown filter option showing only info severity log entries",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.diag.filter_label": {
+      "message": "مرشح السجل",
+      "context": "Accessible label for the severity and subsystem log filter dropdown",
+      "tone": "calm_editorial",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.diag.filter_ui": {
+      "message": "الواجهة",
+      "context": "Dropdown filter option showing only UI layer log entries",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.diag.filter_warn": {
+      "message": "تحذيرات",
+      "context": "Dropdown filter option showing only warning severity log entries",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.diag.search_placeholder": {
+      "message": "تصفية السجلات...",
+      "context": "Placeholder inside the diagnostic log fuzzy search input",
+      "tone": "calm_editorial",
+      "max_chars": 28,
+      "placeholders": {}
+    },
     "settings.discard_changes": {
       "message": "تجاهل",
       "context": "Button to discard unsaved edits in a Settings editor",
@@ -8317,6 +8450,27 @@
       "context": "Model max output tokens field",
       "tone": "calm_editorial",
       "max_chars": 32,
+      "placeholders": {}
+    },
+    "settings.nav_group.models": {
+      "message": "النماذج",
+      "context": "Eyebrow group header in Settings navigation for Providers and Default models",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.nav_group.system": {
+      "message": "النظام",
+      "context": "Eyebrow group header in Settings navigation for Safety, Agent, and Data",
+      "tone": "calm_editorial",
+      "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.nav_group.workspace": {
+      "message": "الأساسيات",
+      "context": "Eyebrow group header in Settings navigation for General and Appearance",
+      "tone": "calm_editorial",
+      "max_chars": 20,
       "placeholders": {}
     },
     "settings.ota.active_runs_notice": {
@@ -10510,16 +10664,16 @@
       "max_chars": 20,
       "placeholders": {}
     },
-    "shortcuts.section_chat": {
-      "message": "المحادثة",
-      "context": "Section rail filter for chat keyboard shortcuts",
+    "shortcuts.section_composer": {
+      "message": "المحرر",
+      "context": "Surface group header for composer keyboard shortcuts",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
-    "shortcuts.section_focus": {
-      "message": "التركيز",
-      "context": "Section rail filter for keyboard focus traversal shortcuts",
+    "shortcuts.section_conversation": {
+      "message": "المحادثة",
+      "context": "Surface group header for conversation keyboard shortcuts",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
@@ -10531,9 +10685,9 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "shortcuts.section_search": {
-      "message": "البحث",
-      "context": "Section rail filter for search keyboard shortcuts",
+    "shortcuts.section_window": {
+      "message": "النافذة",
+      "context": "Surface group header for window and focus keyboard shortcuts",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
