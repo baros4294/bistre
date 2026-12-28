@@ -235,9 +235,8 @@ class _PinnedLedgerRowState extends State<PinnedLedgerRow> {
                         trigger.exp,
                         RestAccessibleActions(
                           visible: showActions,
-                          child: BistreSpacing.only(
-                            s: BistreSpacing.s8,
-                          ).pad(actions),
+                          child: BistreSpacing.only(s: BistreSpacing.s8)
+                              .pad(actions),
                         ),
                       ], max: true),
                     if (isExpandable)
