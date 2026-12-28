@@ -1,91 +1,109 @@
-import '../assistants/wave48_assistant_editor_redesign_test.dart' as s32;
-import '../bridge/engine_event_bin_test.dart' as s21;
-import '../chat/chat_runs_approvals_test.dart' as s05;
-import '../chat/voice_playback_dictation_test.dart' as s13;
-import '../design/studio_and_overlays_alignment_test.dart' as s39;
-import '../design/vsync_transitions_reduced_motion_test.dart' as s41;
-import '../design/wave14_overlay_motion_test.dart' as s24;
-import '../design/wave25_shortcuts_focus_test.dart' as s25;
-import '../design/wave40_shortcuts_palette_focus_test.dart' as s30;
-import '../design/wave56_micro_interaction_physics_test.dart' as s34;
-import '../ffi_roundtrip_test.dart' as s03;
-import '../gateway/engine_events_test.dart' as s14;
-import '../gateway/engine_records_test.dart' as s15;
-import '../gateway/recording_stub_gateway_test.dart' as s02;
-import '../l10n/clock_format_test.dart' as s37;
-import '../l10n/localized_surfaces_suite.dart' as s17;
-import '../markdown/diagram_svg_scaling_test.dart' as s01;
-import '../perf/single_pass_streaming_test.dart' as s23;
-import '../perf/ui_frame_jank_trace_test.dart' as s08;
-import '../perf/widget_perf_defects_test.dart' as s09;
-import '../platform/calm_chime_test.dart' as s26;
-import '../platform/host_action_l10n_suite.dart' as s16;
-import '../platform/windows_audio_contract_test.dart' as s18;
-import '../settings/settings_display_prefs_test.dart' as s04;
-import '../settings/settings_shortcuts_models_test.dart' as s10;
-import '../shell/lazy_boot_idle_eviction_test.dart' as s22;
-import '../shell/sheets_drawers_responsive_alignment_test.dart' as s40;
-import '../shell/shell_sidebar_tabs_test.dart' as s07;
-import '../shell/shell_state_reducer_test.dart' as s20;
-import '../shell/shell_store_mutations_test.dart' as s12;
-import '../shell/thread_snapshot_and_cache_test.dart' as s19;
-import '../shell/wave27_mobile_nav_sheets_test.dart' as s28;
-import '../shell/wave30_assistant_mcp_redesign_test.dart' as s27;
-import '../shell/wave31_sidebar_redesign_test.dart' as s29;
-import '../shell/wave46_export_bookmarks_schedules_test.dart' as s31;
-import '../shell/wave54_mobile_tablet_ergonomics_test.dart' as s33;
-import '../shell/wave57_sidebar_bulk_search_test.dart' as s35;
-import '../shell/wave60_window_chrome_split_pane_resize_test.dart' as s36;
-import '../shell/wave70_assistant_memory_schedules_bookmarks_test.dart' as s38;
+import '../bridge/history_bin_test.dart' as s01;
+import '../chat/chat_actions_compaction_test.dart' as s02;
+import '../chat/chat_inline_edit_menu_test.dart' as s03;
+import '../chat/chat_timeline_test.dart' as s04;
+import '../chat/home_composer_redesign_motion_test.dart' as s05;
+import '../chat/turn_rewind_test.dart' as s06;
+import '../chat/wave13_reading_stream_test.dart' as s07;
+import '../chat/wave28_context_ring_inspector_test.dart' as s08;
+import '../chat/wave42_tool_approval_queue_subagent_test.dart' as s09;
+import '../chat/wave4c_composer_chrome_polish_test.dart' as s10;
+import '../chat/wave66_branch_compare_export_test.dart' as s11;
+import '../design/alignment_primitives_vertical_rows_test.dart' as s12;
+import '../design/contrast_copy_avatar_regression_test.dart' as s13;
+import '../design/design_theme_motion_test.dart' as s14;
+import '../design/keyboard_focus_semantics_audit_test.dart' as s15;
+import '../design/overlay_focus_trap_test.dart' as s16;
+import '../design/sibling_action_row_semantics_test.dart' as s17;
+import '../design/utilitarian_motion_conformance_test.dart' as s18;
+import '../design/wave26_empty_loading_craft_test.dart' as s19;
+import '../design/wave39_model_provider_selector_test.dart' as s20;
+import '../design/wave55_presets_hc_bidi_audit_test.dart' as s21;
+import '../design/wave68_onboarding_empty_error_states_test.dart' as s22;
+import '../design/wave78_prompt_slash_attachments_tool_trace_test.dart' as s23;
+import '../design/wave85_perceptual_color_system_test.dart' as s24;
+import '../feed_paging_test.dart' as s25;
+import '../ffi_roundtrip_test.dart' as s26;
+import '../gateway/recording_stub_gateway_test.dart' as s27;
+import '../markdown/markdown_code_attachment_alignment_test.dart' as s28;
+import '../markdown/markdown_preprocessing_semantics_test.dart' as s29;
+import '../markdown/wave61_diagram_citation_craft_test.dart' as s30;
+import '../perf/ui_frame_jank_trace_test.dart' as s31;
+import '../platform/windows_audio_contract_test.dart' as s32;
+import '../search/wave49_search_typography_test.dart' as s33;
+import '../settings/settings_display_prefs_test.dart' as s34;
+import '../settings/settings_ota_updates_test.dart' as s35;
+import '../settings/settings_shortcuts_models_test.dart' as s36;
+import '../settings/wave43_editorial_settings_craft_test.dart' as s37;
+import '../settings/wave84_settings_shortcuts_diagnostics_about_test.dart'
+    as s38;
+import '../shell/folio_controller_sloc_test.dart' as s39;
+import '../shell/shell_lifecycle_threads_test.dart' as s40;
+import '../shell/shell_sidebar_tabs_test.dart' as s41;
+import '../shell/thread_controller_sloc_test.dart' as s42;
+import '../shell/wave27_mobile_nav_sheets_test.dart' as s43;
+import '../shell/wave46_export_bookmarks_schedules_test.dart' as s44;
+import '../shell/wave70_assistant_memory_schedules_bookmarks_test.dart' as s45;
+import '../ui_guards/ui_design_spec_guards_test.dart' as s46;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 4 (including tagged `ffi` round-trip).
+/// Balanced Flutter test shard 4 (46 suites (including tagged `ffi` round-trip)).
 const List<ShardSuite> shard4Suites = <ShardSuite>[
-  ShardSuite('markdown/diagram_svg_scaling_test.dart', s01.main),
-  ShardSuite('gateway/recording_stub_gateway_test.dart', s02.main),
-  ShardSuite('ffi_roundtrip_test.dart', s03.main, tags: <String>['ffi']),
-  ShardSuite('settings/settings_display_prefs_test.dart', s04.main),
-  ShardSuite('chat/chat_runs_approvals_test.dart', s05.main),
-  ShardSuite('shell/shell_sidebar_tabs_test.dart', s07.main),
-  ShardSuite('perf/ui_frame_jank_trace_test.dart', s08.main),
-  ShardSuite('perf/widget_perf_defects_test.dart', s09.main),
-  ShardSuite('settings/settings_shortcuts_models_test.dart', s10.main),
-  ShardSuite('shell/shell_store_mutations_test.dart', s12.main),
-  ShardSuite('chat/voice_playback_dictation_test.dart', s13.main),
-  ShardSuite('gateway/engine_events_test.dart', s14.main),
-  ShardSuite('gateway/engine_records_test.dart', s15.main),
-  ShardSuite('platform/host_action_l10n_suite.dart', s16.main),
-  ShardSuite('l10n/localized_surfaces_suite.dart', s17.main),
-  ShardSuite('platform/windows_audio_contract_test.dart', s18.main),
-  ShardSuite('shell/thread_snapshot_and_cache_test.dart', s19.main),
-  ShardSuite('shell/shell_state_reducer_test.dart', s20.main),
-  ShardSuite('bridge/engine_event_bin_test.dart', s21.main),
-  ShardSuite('shell/lazy_boot_idle_eviction_test.dart', s22.main),
-  ShardSuite('perf/single_pass_streaming_test.dart', s23.main),
-  ShardSuite('design/wave14_overlay_motion_test.dart', s24.main),
-  ShardSuite('design/wave25_shortcuts_focus_test.dart', s25.main),
-  ShardSuite('platform/calm_chime_test.dart', s26.main),
-  ShardSuite('shell/wave30_assistant_mcp_redesign_test.dart', s27.main),
-  ShardSuite('shell/wave27_mobile_nav_sheets_test.dart', s28.main),
-  ShardSuite('shell/wave31_sidebar_redesign_test.dart', s29.main),
-  ShardSuite('design/wave40_shortcuts_palette_focus_test.dart', s30.main),
-  ShardSuite('shell/wave46_export_bookmarks_schedules_test.dart', s31.main),
-  ShardSuite('assistants/wave48_assistant_editor_redesign_test.dart', s32.main),
-  ShardSuite('shell/wave54_mobile_tablet_ergonomics_test.dart', s33.main),
-  ShardSuite('design/wave56_micro_interaction_physics_test.dart', s34.main),
-  ShardSuite('shell/wave57_sidebar_bulk_search_test.dart', s35.main),
+  ShardSuite('bridge/history_bin_test.dart', s01.main),
+  ShardSuite('chat/chat_actions_compaction_test.dart', s02.main),
+  ShardSuite('chat/chat_inline_edit_menu_test.dart', s03.main),
+  ShardSuite('chat/chat_timeline_test.dart', s04.main),
+  ShardSuite('chat/home_composer_redesign_motion_test.dart', s05.main),
+  ShardSuite('chat/turn_rewind_test.dart', s06.main),
+  ShardSuite('chat/wave13_reading_stream_test.dart', s07.main),
+  ShardSuite('chat/wave28_context_ring_inspector_test.dart', s08.main),
+  ShardSuite('chat/wave42_tool_approval_queue_subagent_test.dart', s09.main),
+  ShardSuite('chat/wave4c_composer_chrome_polish_test.dart', s10.main),
+  ShardSuite('chat/wave66_branch_compare_export_test.dart', s11.main),
+  ShardSuite('design/alignment_primitives_vertical_rows_test.dart', s12.main),
+  ShardSuite('design/contrast_copy_avatar_regression_test.dart', s13.main),
+  ShardSuite('design/design_theme_motion_test.dart', s14.main),
+  ShardSuite('design/keyboard_focus_semantics_audit_test.dart', s15.main),
+  ShardSuite('design/overlay_focus_trap_test.dart', s16.main),
+  ShardSuite('design/sibling_action_row_semantics_test.dart', s17.main),
+  ShardSuite('design/utilitarian_motion_conformance_test.dart', s18.main),
+  ShardSuite('design/wave26_empty_loading_craft_test.dart', s19.main),
+  ShardSuite('design/wave39_model_provider_selector_test.dart', s20.main),
+  ShardSuite('design/wave55_presets_hc_bidi_audit_test.dart', s21.main),
+  ShardSuite('design/wave68_onboarding_empty_error_states_test.dart', s22.main),
   ShardSuite(
-    'shell/wave60_window_chrome_split_pane_resize_test.dart',
-    s36.main,
+    'design/wave78_prompt_slash_attachments_tool_trace_test.dart',
+    s23.main,
   ),
-  ShardSuite('l10n/clock_format_test.dart', s37.main),
+  ShardSuite('design/wave85_perceptual_color_system_test.dart', s24.main),
+  ShardSuite('feed_paging_test.dart', s25.main),
+  ShardSuite('ffi_roundtrip_test.dart', s26.main, tags: <String>['ffi']),
+  ShardSuite('gateway/recording_stub_gateway_test.dart', s27.main),
+  ShardSuite('markdown/markdown_code_attachment_alignment_test.dart', s28.main),
+  ShardSuite('markdown/markdown_preprocessing_semantics_test.dart', s29.main),
+  ShardSuite('markdown/wave61_diagram_citation_craft_test.dart', s30.main),
+  ShardSuite('perf/ui_frame_jank_trace_test.dart', s31.main),
+  ShardSuite('platform/windows_audio_contract_test.dart', s32.main),
+  ShardSuite('search/wave49_search_typography_test.dart', s33.main),
+  ShardSuite('settings/settings_display_prefs_test.dart', s34.main),
+  ShardSuite('settings/settings_ota_updates_test.dart', s35.main),
+  ShardSuite('settings/settings_shortcuts_models_test.dart', s36.main),
+  ShardSuite('settings/wave43_editorial_settings_craft_test.dart', s37.main),
   ShardSuite(
-    'shell/wave70_assistant_memory_schedules_bookmarks_test.dart',
+    'settings/wave84_settings_shortcuts_diagnostics_about_test.dart',
     s38.main,
   ),
-  ShardSuite('design/studio_and_overlays_alignment_test.dart', s39.main),
-  ShardSuite('shell/sheets_drawers_responsive_alignment_test.dart', s40.main),
-  ShardSuite('design/vsync_transitions_reduced_motion_test.dart', s41.main),
+  ShardSuite('shell/folio_controller_sloc_test.dart', s39.main),
+  ShardSuite('shell/shell_lifecycle_threads_test.dart', s40.main),
+  ShardSuite('shell/shell_sidebar_tabs_test.dart', s41.main),
+  ShardSuite('shell/thread_controller_sloc_test.dart', s42.main),
+  ShardSuite('shell/wave27_mobile_nav_sheets_test.dart', s43.main),
+  ShardSuite('shell/wave46_export_bookmarks_schedules_test.dart', s44.main),
+  ShardSuite(
+    'shell/wave70_assistant_memory_schedules_bookmarks_test.dart',
+    s45.main,
+  ),
+  ShardSuite('ui_guards/ui_design_spec_guards_test.dart', s46.main),
 ];
 
 void main() => runShard(shard4Suites);

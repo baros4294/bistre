@@ -124,7 +124,7 @@ jobs:
           trap 'rm -rf "$stage_dir"' EXIT
           export BISTRE_ARABIC_FONT="${HOME}/.local/share/bistre-ci-fonts/NotoSansArabic-Regular.ttf"
           rm -rf build/ui_gallery
-          env BISTRE_GOLDENS=write flutter test -P gallery test/gallery_test.dart
+          env BISTRE_GOLDENS=write flutter test --no-pub -P gallery test/gallery_test.dart
           python3 - "$stage_dir" <<'PY'
           import pathlib, shutil, struct, sys
 
@@ -146,7 +146,7 @@ jobs:
           mkdir -p test/goldens/linux
           rm -f test/goldens/linux/*.png
           cp "$stage_dir"/*.png test/goldens/linux/
-          env BISTRE_GOLDENS=compare flutter test -P gallery test/gallery_test.dart
+          env BISTRE_GOLDENS=compare flutter test --no-pub -P gallery test/gallery_test.dart
       - name: Commit, push, and dispatch CI if baselines changed
         shell: bash
         env:

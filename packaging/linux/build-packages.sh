@@ -26,27 +26,14 @@ mkdir -p "$DIST_DIR"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 
-# 1. Portable tar.gz archive
-tar -czf "${DIST_DIR}/bistre-${RELEASE_TAG}-linux-x64.tar.gz" -C "$STAGE_DIR" .
+if ! command -v rpmbuild >/dev/null 2>&1; then
+  echo "ERROR: rpmbuild not found (install the 'rpm' package on Ubuntu/Debian)" >&2
+  exit 1
+fi
 
-# 2. Debian/Ubuntu .deb package (installs cleanly under /opt/bistre with /usr/bin/bistre symlink)
-deb_root="${work_dir}/deb"
-mkdir -p \
-  "${deb_root}/DEBIAN" \
-  "${deb_root}/opt/bistre" \
-  "${deb_root}/usr/bin" \
-  "${deb_root}/usr/share/applications" \
-  "${deb_root}/usr/share/metainfo" \
-  "${deb_root}/usr/share/icons/hicolor/scalable/apps" \
-  "${deb_root}/usr/share/icons/hicolor/256x256/apps"
-
-cp -a "${STAGE_DIR}/." "${deb_root}/opt/bistre/"
-ln -s /opt/bistre/bistre_app "${deb_root}/usr/bin/bistre"
-cp apps/bistre_app/assets/icons/bistre-icon.svg "${deb_root}/usr/share/icons/hicolor/scalable/apps/bistre.svg"
-cp apps/bistre_app/linux/assets/bistre.png "${deb_root}/usr/share/icons/hicolor/256x256/apps/bistre.png"
-cp "packaging/linux/${APP_ID}.metainfo.xml" "${deb_root}/usr/share/metainfo/${APP_ID}.metainfo.xml"
-
-cat > "${deb_root}/usr/share/applications/${APP_ID}.desktop" <<DESKTOP
+# Shared desktop entry consumed by both .deb and .rpm packages.
+shared_desktop="${work_dir}/${APP_ID}.desktop"
+cat > "$shared_desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Bistre
@@ -58,16 +45,46 @@ Categories=Utility;Office;Development;
 StartupWMClass=${APP_ID}
 DESKTOP
 
-installed_kb="$(du -sk "${deb_root}/opt/bistre" | awk '{print $1}')"
-# Translate SemVer prerelease `-rc.1` to Debian `~rc.1` so `2.6.0~rc.1 < 2.6.0` (A-065).
-deb_base="${VERSION%%-*}"
-if [ "$VERSION" != "$deb_base" ]; then
-  deb_pre="${VERSION#*-}"
-  deb_version="${deb_base}~${deb_pre//-/.}"
-else
-  deb_version="$VERSION"
-fi
-cat > "${deb_root}/DEBIAN/control" <<CONTROL
+rpm_stage_abs="$(cd "$STAGE_DIR" && pwd)"
+repo_root_abs="$(pwd)"
+
+# 1. Portable tar.gz archive (parallel)
+(
+  set -euo pipefail
+  tar -czf "${DIST_DIR}/bistre-${RELEASE_TAG}-linux-x64.tar.gz" -C "$STAGE_DIR" .
+) >"${work_dir}/tar.log" 2>&1 &
+pid_tar=$!
+
+# 2. Debian/Ubuntu .deb package (parallel)
+(
+  set -euo pipefail
+  deb_root="${work_dir}/deb"
+  mkdir -p \
+    "${deb_root}/DEBIAN" \
+    "${deb_root}/opt/bistre" \
+    "${deb_root}/usr/bin" \
+    "${deb_root}/usr/share/applications" \
+    "${deb_root}/usr/share/metainfo" \
+    "${deb_root}/usr/share/icons/hicolor/scalable/apps" \
+    "${deb_root}/usr/share/icons/hicolor/256x256/apps"
+
+  cp -a "${STAGE_DIR}/." "${deb_root}/opt/bistre/"
+  ln -s /opt/bistre/bistre_app "${deb_root}/usr/bin/bistre"
+  cp apps/bistre_app/assets/icons/bistre-icon.svg "${deb_root}/usr/share/icons/hicolor/scalable/apps/bistre.svg"
+  cp apps/bistre_app/linux/assets/bistre.png "${deb_root}/usr/share/icons/hicolor/256x256/apps/bistre.png"
+  cp "packaging/linux/${APP_ID}.metainfo.xml" "${deb_root}/usr/share/metainfo/${APP_ID}.metainfo.xml"
+  cp "$shared_desktop" "${deb_root}/usr/share/applications/${APP_ID}.desktop"
+
+  installed_kb="$(du -sk "${deb_root}/opt/bistre" | awk '{print $1}')"
+  # Translate SemVer prerelease `-rc.1` to Debian `~rc.1` so `2.6.0~rc.1 < 2.6.0` (A-065).
+  deb_base="${VERSION%%-*}"
+  if [ "$VERSION" != "$deb_base" ]; then
+    deb_pre="${VERSION#*-}"
+    deb_version="${deb_base}~${deb_pre//-/.}"
+  else
+    deb_version="$VERSION"
+  fi
+  cat > "${deb_root}/DEBIAN/control" <<CONTROL
 Package: bistre
 Version: ${deb_version}
 Section: utils
@@ -83,7 +100,7 @@ Description: Local-first, zero-telemetry AI workspace
  engine and a thin pure-Widgets Flutter UI.
 CONTROL
 
-cat > "${deb_root}/DEBIAN/prerm" <<'PRERM'
+  cat > "${deb_root}/DEBIAN/prerm" <<'PRERM'
 #!/bin/sh
 set -e
 case "$1" in
@@ -95,7 +112,7 @@ case "$1" in
 esac
 PRERM
 
-cat > "${deb_root}/DEBIAN/postinst" <<'POSTINST'
+  cat > "${deb_root}/DEBIAN/postinst" <<'POSTINST'
 #!/bin/sh
 set -e
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -106,7 +123,7 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 POSTINST
 
-cat > "${deb_root}/DEBIAN/postrm" <<'POSTRM'
+  cat > "${deb_root}/DEBIAN/postrm" <<'POSTRM'
 #!/bin/sh
 set -e
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -117,23 +134,27 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 POSTRM
 
-chmod 0755 "${deb_root}/DEBIAN" "${deb_root}/DEBIAN/prerm" "${deb_root}/DEBIAN/postinst" "${deb_root}/DEBIAN/postrm"
-dpkg-deb --build --root-owner-group "$deb_root" "${DIST_DIR}/bistre-${RELEASE_TAG}-linux-x64.deb"
+  chmod 0755 "${deb_root}/DEBIAN" "${deb_root}/DEBIAN/prerm" "${deb_root}/DEBIAN/postinst" "${deb_root}/DEBIAN/postrm"
+  dpkg-deb --build --root-owner-group "$deb_root" "${DIST_DIR}/bistre-${RELEASE_TAG}-linux-x64.deb"
+) >"${work_dir}/deb.log" 2>&1 &
+pid_deb=$!
 
-# 3. Universal Linux x86_64 AppImage (checksum-pinned appimagetool 1.9.1)
-appdir="${work_dir}/Bistre.AppDir"
-mkdir -p \
-  "${appdir}/usr/bin" \
-  "${appdir}/usr/share/applications" \
-  "${appdir}/usr/share/metainfo" \
-  "${appdir}/usr/share/icons/hicolor/256x256/apps"
-cp -a "${STAGE_DIR}/." "${appdir}/usr/bin/"
-cp apps/bistre_app/linux/assets/bistre.png "${appdir}/bistre.png"
-cp apps/bistre_app/linux/assets/bistre.png "${appdir}/.DirIcon"
-cp apps/bistre_app/linux/assets/bistre.png "${appdir}/usr/share/icons/hicolor/256x256/apps/bistre.png"
-cp "packaging/linux/${APP_ID}.metainfo.xml" "${appdir}/usr/share/metainfo/${APP_ID}.metainfo.xml"
+# 3. Universal Linux x86_64 AppImage (checksum-pinned appimagetool 1.9.1, parallel)
+(
+  set -euo pipefail
+  appdir="${work_dir}/Bistre.AppDir"
+  mkdir -p \
+    "${appdir}/usr/bin" \
+    "${appdir}/usr/share/applications" \
+    "${appdir}/usr/share/metainfo" \
+    "${appdir}/usr/share/icons/hicolor/256x256/apps"
+  cp -a "${STAGE_DIR}/." "${appdir}/usr/bin/"
+  cp apps/bistre_app/linux/assets/bistre.png "${appdir}/bistre.png"
+  cp apps/bistre_app/linux/assets/bistre.png "${appdir}/.DirIcon"
+  cp apps/bistre_app/linux/assets/bistre.png "${appdir}/usr/share/icons/hicolor/256x256/apps/bistre.png"
+  cp "packaging/linux/${APP_ID}.metainfo.xml" "${appdir}/usr/share/metainfo/${APP_ID}.metainfo.xml"
 
-cat > "${appdir}/${APP_ID}.desktop" <<DESKTOP
+  cat > "${appdir}/${APP_ID}.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Bistre
@@ -144,48 +165,44 @@ Terminal=false
 Categories=Utility;Office;Development;
 StartupWMClass=${APP_ID}
 DESKTOP
-cp "${appdir}/${APP_ID}.desktop" "${appdir}/usr/share/applications/${APP_ID}.desktop"
+  cp "${appdir}/${APP_ID}.desktop" "${appdir}/usr/share/applications/${APP_ID}.desktop"
 
-cat > "${appdir}/AppRun" <<'APPRUN'
+  cat > "${appdir}/AppRun" <<'APPRUN'
 #!/usr/bin/env bash
 set -euo pipefail
 HERE="$(dirname "$(readlink -f "$0")")"
 exec "${HERE}/usr/bin/bistre_app" "$@"
 APPRUN
-chmod 0755 "${appdir}/AppRun"
+  chmod 0755 "${appdir}/AppRun"
 
-tool_bin="${work_dir}/appimagetool-x86_64.AppImage"
-bash .github/scripts/with-download-retry.sh curl -fsSL \
-  "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage" \
-  -o "$tool_bin"
-echo "${APPIMAGETOOL_SHA256}  ${tool_bin}" | sha256sum -c -
-chmod 0755 "$tool_bin"
+  tool_bin="${work_dir}/appimagetool-x86_64.AppImage"
+  bash .github/scripts/with-download-retry.sh curl -fsSL \
+    "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage" \
+    -o "$tool_bin"
+  echo "${APPIMAGETOOL_SHA256}  ${tool_bin}" | sha256sum -c -
+  chmod 0755 "$tool_bin"
 
-ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tool_bin" \
-  "$appdir" "${DIST_DIR}/bistre-${RELEASE_TAG}-linux-x64.AppImage"
-chmod 0755 "${DIST_DIR}/bistre-${RELEASE_TAG}-linux-x64.AppImage"
+  ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tool_bin" \
+    "$appdir" "${DIST_DIR}/bistre-${RELEASE_TAG}-linux-x64.AppImage"
+  chmod 0755 "${DIST_DIR}/bistre-${RELEASE_TAG}-linux-x64.AppImage"
+) >"${work_dir}/appimage.log" 2>&1 &
+pid_appimage=$!
 
-# 4. Fedora/RHEL/openSUSE .rpm package (installs cleanly under /opt/bistre with /usr/bin/bistre symlink)
-if ! command -v rpmbuild >/dev/null 2>&1; then
-  echo "ERROR: rpmbuild not found (install the 'rpm' package on Ubuntu/Debian)" >&2
-  exit 1
-fi
+# 4. Fedora/RHEL/openSUSE .rpm package (parallel)
+(
+  set -euo pipefail
+  rpm_top="${work_dir}/rpmbuild"
+  mkdir -p "${rpm_top}"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
 
-rpm_top="${work_dir}/rpmbuild"
-mkdir -p "${rpm_top}"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
+  rpm_version="${VERSION%%-*}"
+  if [ "$VERSION" != "$rpm_version" ]; then
+    rpm_pre="${VERSION#*-}"
+    rpm_release="0.${rpm_pre//-/\.}"
+  else
+    rpm_release="1"
+  fi
 
-rpm_version="${VERSION%%-*}"
-if [ "$VERSION" != "$rpm_version" ]; then
-  rpm_pre="${VERSION#*-}"
-  rpm_release="0.${rpm_pre//-/\.}"
-else
-  rpm_release="1"
-fi
-
-rpm_stage_abs="$(cd "$STAGE_DIR" && pwd)"
-repo_root_abs="$(pwd)"
-
-cat > "${rpm_top}/SPECS/bistre.spec" <<SPEC
+  cat > "${rpm_top}/SPECS/bistre.spec" <<SPEC
 %global debug_package %{nil}
 %global _build_id_links none
 %global __os_install_post %{nil}
@@ -219,7 +236,7 @@ install -m 0644 "${repo_root_abs}/apps/bistre_app/assets/icons/bistre-icon.svg" 
   "%{buildroot}/usr/share/icons/hicolor/scalable/apps/bistre.svg"
 install -m 0644 "${repo_root_abs}/apps/bistre_app/linux/assets/bistre.png" \
   "%{buildroot}/usr/share/icons/hicolor/256x256/apps/bistre.png"
-install -m 0644 "${deb_root}/usr/share/applications/${APP_ID}.desktop" \
+install -m 0644 "${shared_desktop}" \
   "%{buildroot}/usr/share/applications/${APP_ID}.desktop"
 install -m 0644 "${repo_root_abs}/packaging/linux/${APP_ID}.metainfo.xml" \
   "%{buildroot}/usr/share/metainfo/${APP_ID}.metainfo.xml"
@@ -257,8 +274,28 @@ fi
 /usr/share/icons/hicolor/256x256/apps/bistre.png
 SPEC
 
-rpmbuild -bb --target x86_64 --define "_topdir ${rpm_top}" "${rpm_top}/SPECS/bistre.spec"
-rpm_out="${rpm_top}/RPMS/x86_64/bistre-${rpm_version}-${rpm_release}.x86_64.rpm"
-test -f "$rpm_out"
-rpm -qip "$rpm_out"
-cp "$rpm_out" "${DIST_DIR}/bistre-${RELEASE_TAG}-linux-x64.rpm"
+  rpmbuild -bb --target x86_64 --define "_topdir ${rpm_top}" "${rpm_top}/SPECS/bistre.spec"
+  rpm_out="${rpm_top}/RPMS/x86_64/bistre-${rpm_version}-${rpm_release}.x86_64.rpm"
+  test -f "$rpm_out"
+  rpm -qip "$rpm_out"
+  cp "$rpm_out" "${DIST_DIR}/bistre-${RELEASE_TAG}-linux-x64.rpm"
+) >"${work_dir}/rpm.log" 2>&1 &
+pid_rpm=$!
+
+rc_tar=0; wait "$pid_tar" || rc_tar=$?
+rc_deb=0; wait "$pid_deb" || rc_deb=$?
+rc_appimage=0; wait "$pid_appimage" || rc_appimage=$?
+rc_rpm=0; wait "$pid_rpm" || rc_rpm=$?
+
+for item in tar:tar.gz deb:.deb appimage:AppImage rpm:.rpm; do
+  IFS=: read -r log_key label <<<"$item"
+  if [ -s "${work_dir}/${log_key}.log" ]; then
+    echo "=== Linux packaging (${label}) ==="
+    cat "${work_dir}/${log_key}.log"
+  fi
+done
+
+if [ "$rc_tar" -ne 0 ]; then exit "$rc_tar"; fi
+if [ "$rc_deb" -ne 0 ]; then exit "$rc_deb"; fi
+if [ "$rc_appimage" -ne 0 ]; then exit "$rc_appimage"; fi
+if [ "$rc_rpm" -ne 0 ]; then exit "$rc_rpm"; fi
