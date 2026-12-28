@@ -9,6 +9,7 @@ import '../../design/motion/scroll_edge_fade.dart';
 import '../../design/motion/sliding_rubric_rail.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -289,7 +290,10 @@ class _RosterRow extends StatelessWidget {
               BistreSpacing.steb(20, 12, 20, 12).pad(
                 bistreRow(
                   [
-                    SizedBox(width: 18, height: 18, child: Center(child: icon)),
+                    SizedBox.square(
+                      dimension: 18.0 * iconScaleOf(context),
+                      child: Center(child: icon),
+                    ),
                     InkText(
                       label,
                       role: selected

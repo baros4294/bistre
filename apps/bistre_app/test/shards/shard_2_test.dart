@@ -19,6 +19,7 @@ import '../design/demo_pointer_overlay_test.dart' as s26;
 import '../design/design_invariants_test.dart' as s02;
 import '../design/live_status_announcer_suite.dart' as s14;
 import '../design/modals_popovers_context_ring_layout_test.dart' as s43;
+import '../design/onboarding_empty_error_toast_layout_test.dart' as s44;
 import '../design/primitive_semantics_test.dart' as s10;
 import '../design/sibling_action_row_semantics_test.dart' as s11;
 import '../design/wave26_empty_loading_craft_test.dart' as s27;
@@ -103,6 +104,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
     s42.main,
   ),
   ShardSuite('design/modals_popovers_context_ring_layout_test.dart', s43.main),
+  ShardSuite('design/onboarding_empty_error_toast_layout_test.dart', s44.main),
 ];
 
 void main() => runShard(shard2Suites);

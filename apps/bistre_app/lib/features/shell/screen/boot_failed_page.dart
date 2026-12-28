@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -95,81 +96,82 @@ class _BootFailedPageState extends State<BootFailedPage> {
       color: theme.inkSecondary,
       onCopy: () => unawaited(_copyDetails()),
     );
-    return BistreSpacing.steb(16, 10, 10, 10).pad(
-      bistreRow(
-        [
-          BistreUiIcon.shield.glyph(15, readableErr),
-          bistreWrap(
-            [
-              Directionality(
-                textDirection: TextDirection.ltr,
-                child: InkText(
-                  diagCode,
-                  key: const Key('boot_failed_diag_code'),
-                  role: InkTextRole.sectionEyebrow,
-                  color: readableErr,
-                  tabularFigures: true,
-                  singleLine: true,
-                ),
-              ),
-              Directionality(
-                textDirection: TextDirection.ltr,
-                child: InkText.caption(
-                  formatFolioTimestamp(context, widget.occurredAt ?? _openedAt),
-                  key: const Key('boot_failed_timestamp'),
-                  color: theme.inkMuted,
-                  tabularFigures: true,
-                  singleLine: true,
-                ),
-              ),
-            ],
-            spacing: BistreSpacing.s8,
-            runSpacing: BistreSpacing.s4,
-            alignment: WrapAlignment.spaceBetween,
-            center: true,
-          ).exp,
-          if (alwaysShowCopy)
-            copyBtn
-          else
-            RestAccessibleActions(
-              visible: _hovered || _focusedWithin,
-              collapseWhenHidden: false,
-              reduceMotionOverride: reduced,
-              onFocusWithinChanged: (v) {
-                if (_focusedWithin != v) setState(() => _focusedWithin = v);
-              },
-              child: copyBtn,
+    final showCopy = alwaysShowCopy || _hovered || _focusedWithin;
+    return BistreSpacing.steb(16, 10, showCopy ? 10 : 16, 10).pad(
+      bistreRow([
+        BistreUiIcon.shield.glyph(15, readableErr),
+        const SizedBox(width: BistreSpacing.s8),
+        LabelControlLayout(
+          gap: BistreSpacing.s8,
+          stackGap: BistreSpacing.s4,
+          minLabelWidth: 80,
+          scaleMinLabelWidth: false,
+          label: Directionality(
+            textDirection: TextDirection.ltr,
+            child: InkText(
+              diagCode,
+              key: const Key('boot_failed_diag_code'),
+              role: InkTextRole.sectionEyebrow,
+              color: readableErr,
+              tabularFigures: true,
+              singleLine: true,
             ),
-        ],
-        spacing: BistreSpacing.s8,
-        max: true,
-      ),
+          ),
+          control: Directionality(
+            textDirection: TextDirection.ltr,
+            child: InkText.caption(
+              formatFolioTimestamp(context, widget.occurredAt ?? _openedAt),
+              key: const Key('boot_failed_timestamp'),
+              color: theme.inkMuted,
+              tabularFigures: true,
+              singleLine: true,
+            ),
+          ),
+        ).exp,
+        if (alwaysShowCopy)
+          BistreSpacing.only(s: BistreSpacing.s8).pad(copyBtn)
+        else
+          RestAccessibleActions(
+            visible: _hovered || _focusedWithin,
+            reduceMotionOverride: reduced,
+            onFocusWithinChanged: (v) {
+              if (_focusedWithin != v) setState(() => _focusedWithin = v);
+            },
+            child: BistreSpacing.only(s: BistreSpacing.s8).pad(copyBtn),
+          ),
+      ], max: true),
     );
   }
 
   Widget _buildActions(BistreLocalizationController l10n, String? dataDir) =>
-      bistreWrap([
-        EngravedButton(
-          label: l10n.t(L10nKey.bootTryAgain),
-          primary: true,
-          onPressed: widget.onRetry,
-        ),
-        EngravedButton(
-          label: l10n.t(_copied ? L10nKey.bootCopied : L10nKey.bootCopyDetails),
-          icon: _copied ? BistreUiIcon.check : BistreUiIcon.copy,
-          iconSize: 13,
-          quiet: true,
-          onPressed: () => unawaited(_copyDetails()),
-        ),
-        if (dataDir != null)
+      bistreWrap(
+        [
           EngravedButton(
-            label: l10n.t(L10nKey.bootOpenDataFolder),
-            icon: BistreUiIcon.folder,
+            label: l10n.t(L10nKey.bootTryAgain),
+            primary: true,
+            onPressed: widget.onRetry,
+          ),
+          EngravedButton(
+            label: l10n.t(
+              _copied ? L10nKey.bootCopied : L10nKey.bootCopyDetails,
+            ),
+            icon: _copied ? BistreUiIcon.check : BistreUiIcon.copy,
             iconSize: 13,
             quiet: true,
-            onPressed: () => unawaited(BistreHostBridge.openFolder(dataDir)),
+            onPressed: () => unawaited(_copyDetails()),
           ),
-      ], spacing: BistreSpacing.s8);
+          if (dataDir != null)
+            EngravedButton(
+              label: l10n.t(L10nKey.bootOpenDataFolder),
+              icon: BistreUiIcon.folder,
+              iconSize: 13,
+              quiet: true,
+              onPressed: () => unawaited(BistreHostBridge.openFolder(dataDir)),
+            ),
+        ],
+        spacing: BistreSpacing.s8,
+        center: true,
+      );
 
   Widget _buildSupportLink(
     BistreThemeData theme,
