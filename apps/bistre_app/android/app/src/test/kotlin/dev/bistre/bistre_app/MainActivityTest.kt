@@ -748,6 +748,39 @@ class MainActivityTest {
         }
     }
 
+    @Test
+    fun trimHostMemoryWaitsForUiAndRasterDrainAfterLowMemoryWarning() {
+        val (activity, messenger) = createActivityWithChannels()
+        val events = mutableListOf<String>()
+        var pendingDrain: Runnable? = null
+        activity.lowMemoryWarningHookForTest = { events.add("low_memory_warning") }
+        activity.postTrimDrainHookForTest = { next ->
+            events.add("drain_scheduled")
+            pendingDrain = next
+        }
+
+        val pending = messenger.invokeDeferred(
+            AndroidHostContract.DESKTOP_HOST_CHANNEL,
+            AndroidHostContract.METHOD_TRIM_HOST_MEMORY,
+        )
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(listOf("low_memory_warning", "drain_scheduled"), events)
+        assertNull(
+            "trimHostMemory must stay pending until UI/Raster drain finishes",
+            pending.get(),
+        )
+
+        requireNotNull(pendingDrain).run()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+        while (pending.get() == null && System.nanoTime() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertEquals(ChannelOutcome.Success(true), pending.get())
+        assertEquals(1, activity.hostMemoryTrimCountForTest.get())
+    }
+
     private sealed interface ChannelOutcome {
         data class Success(val value: Any?) : ChannelOutcome
         data class Error(val code: String, val message: String?, val details: Any?) : ChannelOutcome

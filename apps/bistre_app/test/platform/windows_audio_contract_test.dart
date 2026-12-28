@@ -227,6 +227,7 @@ void main() {
     expect(flutterWindow, isNot(contains('kPostBootTrimTimerId')));
     expect(flutterWindow, isNot(contains('kPostBootTrimDelayMs')));
     expect(flutterWindow, contains('method == "trimHostMemory"'));
+    expect(flutterWindow, contains('PostPlatformThreadTask'));
     expect(flutterWindow, contains('_heapmin()'));
     expect(flutterWindow, contains('HeapCompact(GetProcessHeap(), 0)'));
     expect(flutterWindow, contains('EmptyWorkingSet(GetCurrentProcess())'));
@@ -239,6 +240,9 @@ void main() {
     expect(linuxMain, contains('setenv("LP_NUM_THREADS", "2", 0)'));
     expect(linuxApp, isNot(contains('kPostBootTrimDelaySeconds')));
     expect(linuxApp, isNot(contains('post_boot_trim_cb')));
+    expect(linuxApp, contains('FlEngine* engine;'));
+    expect(linuxApp, contains('fl_engine_notify_low_memory_warning'));
+    expect(linuxApp, contains('g_idle_add_full'));
     expect(linuxApp, contains('g_strcmp0(method, "trimHostMemory") == 0'));
     expect(linuxApp, contains('malloc_trim(0)'));
   });
