@@ -248,6 +248,11 @@ class _QuillInputState extends State<QuillInput>
     // A one-line field always submits on Enter (`submitOnEnter` only shapes the
     // multi-line composer, where Enter may also add a line).
     final singleLine = widget.obscureText || widget.maxLines == 1;
+    final effectiveDir =
+        widget.textDirection ??
+        (widget.technical
+            ? TextDirection.ltr
+            : Directionality.maybeOf(context));
     final Widget editable = Semantics(
       label: widget.semanticsLabel,
       child: EditableText(
@@ -258,6 +263,7 @@ class _QuillInputState extends State<QuillInput>
         style: BistreTypography.bodyProse(
           theme.inkPrimary,
           config: theme.typography,
+          isRtl: effectiveDir == TextDirection.rtl,
         ),
         cursorColor: theme.accentWax,
         backgroundCursorColor: theme.bgSurface,

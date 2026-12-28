@@ -12,8 +12,8 @@
 //!   Google's documented sentinel [`GEMINI_THOUGHT_SIGNATURE_BYPASS`] prevents 400 validation errors.
 
 pub use bistre_protocol::replay_types::{
-    ContinuationSegment, GEMINI_THOUGHT_SIGNATURE_BYPASS, ReasoningBlock, ServerStateMeta,
-    StoredToolCall, StoredToolResult, TurnOriginMeta,
+    ContinuationSegment, GEMINI_THOUGHT_SIGNATURE_BYPASS, RawJsonValue, ReasoningBlock,
+    ServerStateMeta, StoredToolCall, StoredToolResult, TurnOriginMeta,
 };
 use bistre_protocol::{
     NodeRecord, NodeRole, ProviderDialect, ResolvedContextItem, StoredAttachment,
@@ -297,50 +297,47 @@ pub fn history_has_client_compaction(history: &[NodeRecord]) -> bool {
     history.iter().any(is_compaction_node)
 }
 
-/// Filters `reasoning_blocks` for `node` according to strict provenance and prefix-binding rules.
-/// Returns only the blocks safe to emit on the wire for `target`.
-#[must_use]
-pub fn safe_reasoning_blocks_for_target(
-    meta: &ParsedTurnWireMeta,
+/// Iterates `reasoning_blocks` for `meta` according to strict provenance and prefix-binding rules,
+/// borrowing only the blocks safe to emit on the wire for `target`.
+pub fn safe_reasoning_blocks_iter<'a>(
+    meta: &'a ParsedTurnWireMeta,
     target: &ReplayContext,
     history_compacted: bool,
-) -> Vec<ReasoningBlock> {
+) -> impl Iterator<Item = &'a ReasoningBlock> + use<'a> {
+    let dialect = target.dialect;
     let opaque_ok = can_replay_opaque_reasoning(meta.origin.as_ref(), target, history_compacted);
     let compaction_ok = can_replay_opaque_reasoning(meta.origin.as_ref(), target, false);
-    if !opaque_ok && !compaction_ok {
-        return Vec::new();
-    }
-    meta.reasoning_blocks
-        .iter()
-        .filter(|blk| match (target.dialect, blk) {
-            (ProviderDialect::Anthropic, ReasoningBlock::AnthropicCompaction { content }) => {
-                compaction_ok && !content.is_empty()
-            }
-            _ if !opaque_ok => false,
-            (
-                ProviderDialect::OpenAi,
-                ReasoningBlock::OpenAiReasoning {
-                    encrypted_content, ..
-                },
-            ) => !encrypted_content.is_empty(),
-            (ProviderDialect::Anthropic, ReasoningBlock::AnthropicThinking { signature, .. })
-            | (ProviderDialect::GoogleGemini, ReasoningBlock::GeminiTextSignature { signature }) => {
-                !signature.is_empty()
-            }
-            (ProviderDialect::Anthropic, ReasoningBlock::AnthropicRedactedThinking { data }) => {
-                !data.is_empty()
-            }
-            (ProviderDialect::GoogleGemini, ReasoningBlock::GeminiThought { signature, .. }) => {
-                signature.as_deref().is_some_and(|s| !s.is_empty())
-            }
-            (
-                ProviderDialect::GoogleGemini,
-                ReasoningBlock::GeminiPictureSignatures { signatures },
-            ) => !signatures.is_empty() && signatures.iter().all(|s| !s.is_empty()),
-            _ => false,
-        })
-        .cloned()
-        .collect()
+    let slice: &'a [ReasoningBlock] = if !opaque_ok && !compaction_ok {
+        &[]
+    } else {
+        meta.reasoning_blocks.as_slice()
+    };
+    slice.iter().filter(move |blk| match (dialect, blk) {
+        (ProviderDialect::Anthropic, ReasoningBlock::AnthropicCompaction { content }) => {
+            compaction_ok && !content.is_empty()
+        }
+        _ if !opaque_ok => false,
+        (
+            ProviderDialect::OpenAi,
+            ReasoningBlock::OpenAiReasoning {
+                encrypted_content, ..
+            },
+        ) => !encrypted_content.is_empty(),
+        (ProviderDialect::Anthropic, ReasoningBlock::AnthropicThinking { signature, .. })
+        | (ProviderDialect::GoogleGemini, ReasoningBlock::GeminiTextSignature { signature }) => {
+            !signature.is_empty()
+        }
+        (ProviderDialect::Anthropic, ReasoningBlock::AnthropicRedactedThinking { data }) => {
+            !data.is_empty()
+        }
+        (ProviderDialect::GoogleGemini, ReasoningBlock::GeminiThought { signature, .. }) => {
+            signature.as_deref().is_some_and(|s| !s.is_empty())
+        }
+        (ProviderDialect::GoogleGemini, ReasoningBlock::GeminiPictureSignatures { signatures }) => {
+            !signatures.is_empty() && signatures.iter().all(|s| !s.is_empty())
+        }
+        _ => false,
+    })
 }
 
 /// Resolves the `thoughtSignature` to attach to a Gemini `functionCall` part:

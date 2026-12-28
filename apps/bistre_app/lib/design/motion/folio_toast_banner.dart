@@ -480,7 +480,7 @@ class _FolioToastBannerState extends State<FolioToastBanner>
         ? '${widget.message}. ${widget.expiryWarningLabel!}'
         : null;
     final Widget surface = Semantics(
-      liveRegion: true,
+      liveRegion: widget.visible,
       label: warningLabel,
       child: MouseRegion(
         onEnter: (_) => _setHover(true),

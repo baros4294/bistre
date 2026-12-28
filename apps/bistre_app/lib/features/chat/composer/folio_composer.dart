@@ -795,25 +795,27 @@ class _FolioComposerState extends State<FolioComposer> {
             ),
           ),
           BistreSpacing.steb(8, 2, 10, 8).pad(
-            ComposerToolbarLayout(
-              gap: 0,
-              trailingGap: 4,
-              rowGap: 4,
-              leading: bistreWrap(
-                [
-                  ..._baseLeadingButtons(l10n),
-                  ComposerToolsControl(controller: ctrl, compact: true),
-                  ?thinkingCompact,
-                ],
-                runSpacing: 4,
-                center: true,
-              ),
-              gauge: const SizedBox.shrink(),
-              trailing: bistreWrap(
-                trailingFor(true),
-                runSpacing: 4,
-                alignment: WrapAlignment.end,
-                center: true,
+            FocusTraversalGroup(
+              child: ComposerToolbarLayout(
+                gap: 0,
+                trailingGap: 4,
+                rowGap: 4,
+                leading: bistreWrap(
+                  [
+                    ..._baseLeadingButtons(l10n),
+                    ComposerToolsControl(controller: ctrl, compact: true),
+                    ?thinkingCompact,
+                  ],
+                  runSpacing: 4,
+                  center: true,
+                ),
+                gauge: const SizedBox.shrink(),
+                trailing: bistreWrap(
+                  trailingFor(true),
+                  runSpacing: 4,
+                  alignment: WrapAlignment.end,
+                  center: true,
+                ),
               ),
             ),
           ),

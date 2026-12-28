@@ -6,7 +6,9 @@ use std::path::Path;
 
 use bistre_protocol::{NodeRole, StoredAttachment};
 use serde::Serialize;
+#[cfg(test)]
 use serde_json::Value;
+use serde_json::value::RawValue;
 
 use super::{format_plain_tool_result, prepare_tool_result_media, prepare_user_turn_attachments};
 use crate::attachments::{
@@ -14,7 +16,10 @@ use crate::attachments::{
     read_attachment_base64,
 };
 use crate::context::parsed_history::{WireHistoryPrep, assistant_text_with_calls};
-use crate::replay_policy::{ReasoningBlock, ReplayContext, safe_reasoning_blocks_for_target};
+use crate::reasoning_details::RawObjectPairs;
+use crate::replay_policy::{
+    RawJsonValue, ReasoningBlock, ReplayContext, safe_reasoning_blocks_iter,
+};
 
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
@@ -43,7 +48,17 @@ pub(crate) enum OpenAiResponsesPart<'a> {
     #[serde(rename = "input_file")]
     FileId { file_id: &'a str },
     #[serde(rename = "input_file")]
-    FileData { filename: String, file_data: String },
+    FileData {
+        filename: &'a str,
+        file_data: String,
+    },
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum OpenAiReasoningSummary<'a> {
+    Borrowed(&'a [RawJsonValue]),
+    Cleaned(Vec<Cow<'a, RawJsonValue>>),
 }
 
 #[derive(Debug, Serialize)]
@@ -57,9 +72,9 @@ pub(crate) enum OpenAiResponsesItem<'a> {
         #[serde(rename = "type")]
         kind: &'static str,
         #[serde(skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        summary: Vec<Value>,
-        encrypted_content: String,
+        id: Option<&'a str>,
+        summary: OpenAiReasoningSummary<'a>,
+        encrypted_content: &'a str,
     },
     FunctionCall {
         #[serde(rename = "type")]
@@ -186,21 +201,25 @@ fn push_openai_responses_assistant_items<'a>(
     };
     let stale = prep.is_stale(idx, node);
     if let Some(ctx) = replay_ctx {
-        for blk in safe_reasoning_blocks_for_target(meta, ctx, stale) {
+        for blk in safe_reasoning_blocks_iter(meta, ctx, stale) {
             if let ReasoningBlock::OpenAiReasoning {
                 id,
-                mut summary,
+                summary,
                 encrypted_content,
             } = blk
             {
-                for entry in &mut summary {
-                    crate::replay_policy::strip_null_fields(entry);
-                }
+                let summary = if summary.iter().any(raw_has_null_field) {
+                    OpenAiReasoningSummary::Cleaned(
+                        summary.iter().map(without_null_fields_raw_cow).collect(),
+                    )
+                } else {
+                    OpenAiReasoningSummary::Borrowed(summary)
+                };
                 out.push(OpenAiResponsesItem::Reasoning {
                     kind: "reasoning",
-                    id: (!id.is_empty()).then_some(id),
+                    id: (!id.is_empty()).then_some(id.as_str()),
                     summary,
-                    encrypted_content,
+                    encrypted_content: encrypted_content.as_str(),
                 });
             }
         }
@@ -258,10 +277,10 @@ pub(crate) fn append_openai_responses_transient_images(
 fn encode_openai_user_attachments<'a, S: std::hash::BuildHasher>(
     dir: &Path,
     remote_refs: Option<&'a HashMap<String, String, S>>,
-    atts: &[StoredAttachment],
+    atts: &[&'a StoredAttachment],
 ) -> Vec<OpenAiResponsesPart<'a>> {
     let mut parts = Vec::with_capacity(atts.len());
-    for att in atts {
+    for &att in atts {
         let before = parts.len();
         let file_id = remote_refs.and_then(|refs| refs.get(&att.blake3_hex).map(String::as_str));
         if att.mime_type.starts_with("image/") {
@@ -292,7 +311,7 @@ fn encode_openai_user_attachments<'a, S: std::hash::BuildHasher>(
         {
             if let Some(b64) = read_attachment_base64(dir, att) {
                 parts.push(OpenAiResponsesPart::FileData {
-                    filename: att.name.clone(),
+                    filename: &att.name,
                     file_data: format!("data:{};base64,{b64}", att.mime_type),
                 });
             } else if let Some(block) = read_attachment_as_text_block(dir, att) {
@@ -312,6 +331,100 @@ fn encode_openai_user_attachments<'a, S: std::hash::BuildHasher>(
         }
     }
     parts
+}
+
+const MAX_NULL_STRIP_DEPTH: u8 = 32;
+
+fn raw_has_null_field(raw: &RawJsonValue) -> bool {
+    let s = raw.get();
+    s.contains("null") && raw_slice_has_null_field(s, MAX_NULL_STRIP_DEPTH)
+}
+
+fn raw_slice_has_null_field(s: &str, depth: u8) -> bool {
+    if depth == 0 {
+        return false;
+    }
+    let s = s.trim();
+    if s.starts_with('{') {
+        let Ok(RawObjectPairs(pairs)) = serde_json::from_str::<RawObjectPairs<'_>>(s) else {
+            return false;
+        };
+        return pairs.into_iter().any(|(_, v)| {
+            let vs = v.get().trim();
+            vs == "null"
+                || (vs.contains("null") && raw_slice_has_null_field(vs, depth.saturating_sub(1)))
+        });
+    }
+    if s.starts_with('[') {
+        let Ok(items) = serde_json::from_str::<Vec<&RawValue>>(s) else {
+            return false;
+        };
+        return items.into_iter().any(|item| {
+            let is = item.get().trim();
+            is.contains("null") && raw_slice_has_null_field(is, depth.saturating_sub(1))
+        });
+    }
+    false
+}
+
+fn without_null_fields_raw_cow(raw: &RawJsonValue) -> Cow<'_, RawJsonValue> {
+    if !raw_has_null_field(raw) {
+        return Cow::Borrowed(raw);
+    }
+    let mut out = String::with_capacity(raw.get().len());
+    write_without_null_fields(raw.get(), MAX_NULL_STRIP_DEPTH, &mut out);
+    match RawJsonValue::from_raw_str(&out) {
+        Ok(cleaned) => Cow::Owned(cleaned),
+        Err(_) => Cow::Borrowed(raw),
+    }
+}
+
+fn write_without_null_fields(s: &str, depth: u8, out: &mut String) {
+    let s = s.trim();
+    if depth == 0 {
+        out.push_str(s);
+        return;
+    }
+    if s.starts_with('{') {
+        let Ok(RawObjectPairs(pairs)) = serde_json::from_str::<RawObjectPairs<'_>>(s) else {
+            out.push_str(s);
+            return;
+        };
+        out.push('{');
+        let mut first = true;
+        for (k, v) in pairs {
+            if v.get().trim() == "null" {
+                continue;
+            }
+            if !first {
+                out.push(',');
+            }
+            first = false;
+            if let Ok(encoded_key) = serde_json::to_string(k.as_ref()) {
+                out.push_str(&encoded_key);
+            }
+            out.push(':');
+            write_without_null_fields(v.get(), depth.saturating_sub(1), out);
+        }
+        out.push('}');
+        return;
+    }
+    if s.starts_with('[') {
+        let Ok(items) = serde_json::from_str::<Vec<&RawValue>>(s) else {
+            out.push_str(s);
+            return;
+        };
+        out.push('[');
+        for (idx, item) in items.into_iter().enumerate() {
+            if idx > 0 {
+                out.push(',');
+            }
+            write_without_null_fields(item.get(), depth.saturating_sub(1), out);
+        }
+        out.push(']');
+        return;
+    }
+    out.push_str(s);
 }
 
 #[cfg(test)]

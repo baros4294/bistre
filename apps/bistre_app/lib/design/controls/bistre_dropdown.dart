@@ -11,6 +11,7 @@ import '../primitives/ink_primitives.dart';
 import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 import 'bistre_dropdown_menu.dart';
+import 'bistre_focus_ring.dart';
 import 'bistre_interactive.dart';
 import 'bistre_keyboard_listbox.dart';
 import 'press_feedback.dart';
@@ -142,10 +143,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
   void _toggleMenu() => _open
       ? _closeMenu(restoreFocus: true)
       : _openMenu(
-          keyboard:
-              _triggerFocus.hasFocus &&
-              FocusManager.instance.highlightMode ==
-                  FocusHighlightMode.traditional,
+          keyboard: _triggerFocus.hasFocus && !BistreFocusModality.isSuppressed,
         );
 
   void _selectOption(BistreDropdownOption<T> opt) {
@@ -155,14 +153,17 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
 
   double _measureMenuWidth(BuildContext context, BistreThemeData theme) {
     final dir = Directionality.of(context);
+    final isRtl = dir == TextDirection.rtl;
     final scaler = MediaQuery.textScalerOf(context);
     final style = BistreTypography.bodyCompact(
       theme.inkPrimary,
       config: theme.typography,
+      isRtl: isRtl,
     );
     final badgeStyle = BistreTypography.captionMeta(
       theme.inkMuted,
       config: theme.typography,
+      isRtl: isRtl,
     );
     var widest = 0.0;
     final sampleCount = math.min(widget.options.length, 64);
@@ -308,6 +309,7 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                 vertical: true,
                 size: isForm ? 13 : 11,
                 color: widget.active ? theme.accentBrass : theme.inkSecondary,
+                reduceMotionOverride: widget.reduceMotionOverride,
               );
               final fillWidth = widget.expand || widget.minTriggerWidth != null;
               final box = EaseDecoration(

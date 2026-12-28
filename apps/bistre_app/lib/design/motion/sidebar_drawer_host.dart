@@ -555,17 +555,21 @@ class _SidebarDockState extends State<SidebarDock>
         ? null
         : _SidebarDockSlotWidget(
             slot: _SidebarDockSlot.panel,
-            child: _overlayTrap.wrapPanel(
-              active: _overlayActive && widget.open,
-              onDismiss: widget.onDismissOverlay,
-              child: animatedPanel,
+            child: FocusTraversalGroup(
+              child: _overlayTrap.wrapPanel(
+                active: _overlayActive && widget.open,
+                onDismiss: widget.onDismissOverlay,
+                child: animatedPanel,
+              ),
             ),
           );
     final contentSlot = _SidebarDockSlotWidget(
       slot: _SidebarDockSlot.content,
-      child: excludeInertSubtree(
-        excluding: _overlayActive && widget.open,
-        child: boundedChild,
+      child: FocusTraversalGroup(
+        child: excludeInertSubtree(
+          excluding: _overlayActive && widget.open,
+          child: boundedChild,
+        ),
       ),
     );
     final dismissOverlay = widget.onDismissOverlay;
@@ -577,9 +581,11 @@ class _SidebarDockState extends State<SidebarDock>
               onDismiss: dismissOverlay,
               child: _reduceMotion
                   ? ColoredBox(color: theme.scrim)
-                  : FadeTransition(
-                      opacity: _unitSlide,
-                      child: ColoredBox(color: theme.scrim),
+                  : RepaintBoundary(
+                      child: FadeTransition(
+                        opacity: _unitSlide,
+                        child: ColoredBox(color: theme.scrim),
+                      ),
                     ),
             ),
           )
@@ -768,6 +774,14 @@ class _InteractiveSidebarHostState extends State<InteractiveSidebarHost>
   @override
   void didUpdateWidget(covariant InteractiveSidebarHost oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.reduceMotionOverride != widget.reduceMotionOverride &&
+        _anim.isAnimating &&
+        _reduced) {
+      _dragging = false;
+      _anim
+        ..stop()
+        ..value = _openState ? 1.0 : 0.0;
+    }
     if (oldWidget.controller != widget.controller) {
       if (oldWidget.controller._state == this) {
         oldWidget.controller._state = null;

@@ -70,7 +70,7 @@ pub(crate) enum OpenAiCompatMessage<'a> {
         #[serde(skip_serializing_if = "Vec::is_empty")]
         tool_calls: Vec<OpenAiCompatToolCall<'a>>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
-        reasoning_details: Vec<Value>,
+        reasoning_details: Vec<&'a Value>,
         #[serde(skip_serializing_if = "Option::is_none")]
         reasoning_content: Option<&'a str>,
     },
@@ -201,11 +201,12 @@ pub(crate) fn append_openai_compat_transient_images(
 
 fn encode_compat_user_attachments<'a>(
     dir: &Path,
-    atts: &[StoredAttachment],
+    atts: &[&StoredAttachment],
     reads: Option<crate::registry::ModalitySet>,
     openrouter: bool,
 ) -> Vec<OpenAiCompatPart<'a>> {
     atts.iter()
+        .copied()
         .map(|att| {
             if att.mime_type.starts_with("image/") {
                 read_attachment_base64(dir, att).map_or_else(

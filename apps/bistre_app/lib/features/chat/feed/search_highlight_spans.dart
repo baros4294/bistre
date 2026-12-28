@@ -442,11 +442,12 @@ TextSpan? buildHighlightedSingleSpan(
 
 Widget buildHighlightedPlainText(BuildContext context, String text) {
   final theme = BistreTheme.of(context);
+  final dir = contentDirection(text) ?? Directionality.of(context);
   final style = BistreTypography.bodyProse(
     theme.inkPrimary,
     config: theme.typography,
+    isRtl: dir == TextDirection.rtl,
   );
-  final dir = contentDirection(text) ?? Directionality.of(context);
   final spec = SearchHighlightScope.maybeOf(context)?.spec;
   return spec == null
       ? InkText(text, textDirection: dir)

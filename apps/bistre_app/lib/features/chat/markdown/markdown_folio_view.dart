@@ -115,14 +115,17 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
   Widget _buildView(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.maybeOf(context);
+    final isRtl = Directionality.maybeOf(context) == TextDirection.rtl;
     final baseStyle = widget.compact
         ? BistreTypography.bodyCompact(
             theme.inkSecondary,
             config: theme.typography,
+            isRtl: isRtl,
           )
         : BistreTypography.bodyProse(
             theme.inkPrimary,
             config: theme.typography,
+            isRtl: isRtl,
           );
     final gap = widget.compact ? 7.0 : 13.0;
     if (widget.isStreaming) {
@@ -211,12 +214,13 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     BistreLocalizationController? l10n,
     HeadingDisplayBlock block,
   ) {
+    final headingDir = block.dir ?? Directionality.maybeOf(context);
     final headingText = buildMarkdownRunRichText(
       context,
       theme,
       l10n,
       block.runs,
-      _headingStyle(theme, block.level),
+      _headingStyle(theme, block.level, isRtl: headingDir == TextDirection.rtl),
       renderMath: widget.renderMath,
       onOpenLink: _openLink,
       dir: block.dir,
@@ -368,18 +372,25 @@ class _MarkdownFolioViewState extends State<MarkdownFolioView> {
     DividerDisplayBlock() => const _EditorialSectionRule(),
   };
 
-  TextStyle _headingStyle(BistreThemeData theme, int level) => switch (level) {
+  TextStyle _headingStyle(
+    BistreThemeData theme,
+    int level, {
+    required bool isRtl,
+  }) => switch (level) {
     1 => BistreTypography.titleLarge(
       theme.inkPrimary,
       config: theme.typography,
+      isRtl: isRtl,
     ),
     2 => BistreTypography.titleMedium(
       theme.inkPrimary,
       config: theme.typography,
+      isRtl: isRtl,
     ),
     _ => BistreTypography.labelStrong(
       theme.inkPrimary,
       config: theme.typography,
+      isRtl: isRtl,
     ),
   };
 }

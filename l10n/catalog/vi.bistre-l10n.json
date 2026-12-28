@@ -34,6 +34,13 @@
         }
       }
     },
+    "app.error.view_render_failed": {
+      "message": "Không thể hiển thị giao diện",
+      "context": "Fallback heading shown when a Flutter view fails to render",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "app.meta_separator": {
       "message": " · ",
       "context": "Separator between short meta fragments such as 'Inter · 15px'; keep the surrounding spaces",

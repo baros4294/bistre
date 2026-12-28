@@ -602,10 +602,12 @@ class _PassageItemState extends State<PassageItem>
             DateTime.fromMillisecondsSinceEpoch(widget.node.createdAtMs),
           )
         : null;
+    final isRtl = Directionality.maybeOf(context) == TextDirection.rtl;
     final metaStyle = BistreTypography.captionMeta(
       theme.inkMuted,
       config: theme.typography,
       tabularFigures: true,
+      isRtl: isRtl,
     );
     const metaGap = WidgetSpan(child: SizedBox(width: BistreSpacing.s8));
     final showLeadingIcon = !isAssistant || widget.prefs.showModelIcon;
@@ -652,6 +654,7 @@ class _PassageItemState extends State<PassageItem>
                     style: BistreTypography.labelStrong(
                       isAssistant ? theme.inkPrimary : theme.inkSecondary,
                       config: theme.typography,
+                      isRtl: isRtl,
                     ),
                   ),
                 if (_modelLabel(usage) case final label?) ...[

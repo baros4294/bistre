@@ -3,12 +3,57 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use serde_json::value::RawValue;
 
 use crate::{ProviderDialect, StoredAttachment};
 
 /// Official Google Gemini sentinel value for synthetic or cross-provider-migrated function calls
 /// that lack an original Gemini `thoughtSignature`.
 pub const GEMINI_THOUGHT_SIGNATURE_BYPASS: &str = "skip_thought_signature_validator";
+
+/// Owned raw JSON value stored verbatim without building a `serde_json::Value` DOM tree.
+#[derive(Debug, Clone, Serialize)]
+#[serde(transparent)]
+pub struct RawJsonValue(Box<RawValue>);
+
+impl RawJsonValue {
+    /// Parses and wraps a validated raw JSON string.
+    pub fn from_raw_str(raw: &str) -> Result<Self, serde_json::Error> {
+        RawValue::from_string(raw.to_owned()).map(Self)
+    }
+
+    /// Wraps an already-owned validated `RawValue`.
+    #[must_use]
+    pub const fn from_boxed(raw: Box<RawValue>) -> Self {
+        Self(raw)
+    }
+
+    /// Clones a borrowed `RawValue` into an owned `RawJsonValue`.
+    #[must_use]
+    pub fn from_raw_ref(raw: &RawValue) -> Self {
+        Self(raw.to_owned())
+    }
+
+    /// Returns the underlying raw JSON text slice.
+    #[must_use]
+    pub fn get(&self) -> &str {
+        self.0.get()
+    }
+}
+
+impl PartialEq for RawJsonValue {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.get() == other.0.get()
+    }
+}
+
+impl Eq for RawJsonValue {}
+
+impl<'de> Deserialize<'de> for RawJsonValue {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Box::<RawValue>::deserialize(deserializer).map(Self)
+    }
+}
 
 /// Versioned typed reasoning/thinking block stored inside `NodeRecord.provider_meta_json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -18,7 +63,7 @@ pub enum ReasoningBlock {
     OpenAiReasoning {
         id: String,
         #[serde(default)]
-        summary: Vec<Value>,
+        summary: Vec<RawJsonValue>,
         encrypted_content: String,
     },
     /// Anthropic Messages API `thinking` block with exact cryptographic `signature`.
@@ -53,7 +98,7 @@ crate::impl_tagged_deserialize!(
         OpenAiReasoning => "open_ai_reasoning" {
             id: String,
             #[default]
-            summary: Vec<Value>,
+            summary: Vec<RawJsonValue>,
             encrypted_content: String,
         },
         AnthropicThinking => "anthropic_thinking" {

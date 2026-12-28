@@ -79,8 +79,15 @@ class GlobalSearchHitCard extends StatelessWidget {
 
   static String _pad2(int n) => n.toString().padLeft(2, '0');
 
-  /// Formats [dt] as `HH:mm` (24-hour default) or `h:mm AM/PM` when 12-hour.
-  static String formatClock(DateTime dt, {bool use24Hour = true}) {
+  /// Formats [dt] as `HH:mm` (24-hour default) or localized 12-hour clock time.
+  static String formatClock(
+    DateTime dt, {
+    bool use24Hour = true,
+    BistreLocalizationController? l10n,
+  }) {
+    if (l10n != null) {
+      return l10n.formatClockTime(dt, use24Hour: use24Hour);
+    }
     if (use24Hour) return '${_pad2(dt.hour)}:${_pad2(dt.minute)}';
     final h12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
     final period = dt.hour < 12 ? 'AM' : 'PM';
@@ -94,11 +101,12 @@ class GlobalSearchHitCard extends StatelessWidget {
     required DateTime now,
     bool use24Hour = true,
     bool includeDateAlways = false,
+    BistreLocalizationController? l10n,
   }) {
     if (createdAtMs <= 0) return '';
     final dt = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
     final iso = '${dt.year}-${_pad2(dt.month)}-${_pad2(dt.day)}';
-    final clock = formatClock(dt, use24Hour: use24Hour);
+    final clock = formatClock(dt, use24Hour: use24Hour, l10n: l10n);
     if (includeDateAlways) return '$iso \u00B7 $clock';
     final sameDay =
         dt.year == now.year && dt.month == now.month && dt.day == now.day;
@@ -282,6 +290,7 @@ class GlobalSearchHitCard extends StatelessWidget {
       hit.createdAtMs,
       now: controller.clock(),
       use24Hour: use24Hour,
+      l10n: l10n,
     );
     final snippet = hit.snippet;
     return buildPaletteTile(

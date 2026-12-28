@@ -13,6 +13,7 @@ const FIX_HINT: &str = "Deserialize into a minimal typed `#[derive(Deserialize)]
 fn is_guarded_file(rel: &str) -> bool {
     rel.starts_with("crates/bistre-core/src/context/")
         || rel.starts_with("crates/bistre-core/src/providers/wire_decode_gemini/")
+        || rel.starts_with("crates/bistre-core/src/providers/wire_decode_openai/")
         || rel == "crates/bistre-core/src/providers/wire_decode_anthropic.rs"
         || rel == "crates/bistre-core/src/providers/capability_cache.rs"
         || rel == "crates/bistre-core/src/mcp/mcp_listen.rs"
