@@ -193,6 +193,25 @@ class ForbidNonCriticalRedRule extends AnalysisRule {
       final a = (o.clamp(0.0, 1.0) * 255.0).round();
       return (a, r & 0xFF, g & 0xFF, b & 0xFF);
     }
+    if (ctorName == 'from') {
+      final a = _namedChannelByte(args, 'alpha');
+      final r = _namedChannelByte(args, 'red');
+      final g = _namedChannelByte(args, 'green');
+      final b = _namedChannelByte(args, 'blue');
+      if (a == null || r == null || g == null || b == null) return null;
+      return (a, r, g, b);
+    }
+    return null;
+  }
+
+  static int? _namedChannelByte(ArgumentList args, String name) {
+    for (final arg in args.arguments) {
+      if (arg is NamedArgument && arg.name.lexeme == name) {
+        final v = _numLiteral(arg.argumentExpression);
+        if (v == null) return null;
+        return (v.clamp(0.0, 1.0) * 255.0).round();
+      }
+    }
     return null;
   }
 

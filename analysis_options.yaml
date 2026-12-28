@@ -53,6 +53,7 @@ plugins:
       bistre_forbid_horizontal_extensible_chips: true
       bistre_forbid_ai_slop_chrome: true
       bistre_forbid_non_critical_red: true
+      bistre_forbid_deep_nesting: true
 
 linter:
   rules:

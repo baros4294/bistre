@@ -3799,6 +3799,8 @@ fn doc_mandate_parity_flags_missing_mandates_and_passes_complete_docs() -> Resul
         "Masterpiece mandate: reject timid tweaks and replace weak layers from scratch.\n",
         "Objective human visual psychology (OKLCH, APCA, Gestalt, Fitts) paired with restrained creativity.\n",
         "Preserve Bistre archival soot-and-wash pigment soul and reserve red strictly for critical or destructive actions.\n",
+        "Empirical code architecture: Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
+        "Rust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n",
         "Show-don't-tell UI/UX: communicate visually and strip redundant prose.\n",
         "Unlimited-item scaling: use vertical lists or fuzzy-searchable dropdowns instead of horizontal chip rows.\n",
     );
@@ -5304,7 +5306,7 @@ fn doc_mandate_parity_enforces_psychology_and_bistre_pigment_critical_red() -> R
         "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
     );
     let full = format!(
-        "{base}Objective human psychology (OKLCH, APCA, Gestalt, Fitts) paired with restrained creativity.\nPreserve Bistre archival soot-and-wash pigment soul; reserve red strictly for critical or destructive actions.\n"
+        "{base}Objective human psychology (OKLCH, APCA, Gestalt, Fitts) paired with restrained creativity.\nPreserve Bistre archival soot-and-wash pigment soul; reserve red strictly for critical or destructive actions.\nOusterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\nRust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n"
     );
 
     crate::io_util::write_string(&root.join("SOUL.md"), &full)?;
@@ -5503,4 +5505,128 @@ fn showcase_asset_freshness_verifies_publish_workflow_and_doc_references() -> Re
         "expected missing doc reference finding: {bad:?}"
     );
     Ok(())
+}
+
+#[test]
+fn doc_mandate_parity_enforces_empirical_code_architecture_and_rust_flutter_philosophy()
+-> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_doc_code_arch_parity")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join(".agents/skills/debug")).map_err(|e| e.to_string())?;
+
+    let base = concat!(
+        "Masterpiece craft from scratch rejecting timid tweaks.\n",
+        "Show-don't-tell UI/UX: communicate visually.\n",
+        "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
+    );
+    let empirical = concat!(
+        "Ousterhout deep modules, shallow control-flow nesting via early returns, ",
+        "zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
+    );
+    let rust_flutter = concat!(
+        "Rust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy.\n",
+        "Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n",
+    );
+
+    crate::io_util::write_string(
+        &root.join("docs/ARCHITECTURE.md"),
+        &format!("{base}{empirical}{rust_flutter}"),
+    )?;
+    crate::io_util::write_string(&root.join("docs/PROVIDERS_AND_AGENT.md"), base)?;
+    crate::io_util::write_string(
+        &root.join(".agents/skills/debug/SKILL.md"),
+        &format!("---\nname: debug\n---\n{base}{empirical}"),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_mandate_parity(&root, &mut findings);
+    assert!(
+        !findings.iter().any(|f| f.file == "docs/ARCHITECTURE.md"),
+        "complete ARCHITECTURE.md must pass parity: {findings:?}"
+    );
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.file == ".agents/skills/debug/SKILL.md"),
+        "debug skill with empirical code architecture must pass parity: {findings:?}"
+    );
+    assert!(
+        findings
+            .iter()
+            .any(|f| f.file == "docs/PROVIDERS_AND_AGENT.md"
+                && f.rule == "doc-mandate-parity"
+                && f.message.contains("empirical code-architecture")),
+        "missing empirical code architecture in PROVIDERS_AND_AGENT.md must fail: {findings:?}"
+    );
+
+    // Strip Rust/Flutter philosophy from ARCHITECTURE.md and confirm failure.
+    crate::io_util::write_string(
+        &root.join("docs/ARCHITECTURE.md"),
+        &format!("{base}{empirical}"),
+    )?;
+    let mut missing_lang = Vec::new();
+    crate::doc_checks::check_doc_mandate_parity(&root, &mut missing_lang);
+    let _cleanup = std::fs::remove_dir_all(&root);
+    assert!(
+        missing_lang.iter().any(|f| f.file == "docs/ARCHITECTURE.md"
+            && f.rule == "doc-mandate-parity"
+            && f.message.contains("Rust")
+            && f.message.contains("Flutter/Dart")),
+        "missing Rust/Flutter engineering philosophy in ARCHITECTURE.md must fail: {missing_lang:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn rust_prod_unwrap_expect_flags_production_calls_and_allows_safe_code_and_tests() {
+    let mut bad_sources = BTreeMap::new();
+    bad_sources.insert(
+        "crates/bistre-core/src/sample.rs".to_owned(),
+        concat!(
+            "pub fn bad_parse(v: Option<u32>, r: Result<u32, &'static str>) -> u32 {\n",
+            "    let a = v.unwrap();\n",
+            "    let b = r.expect(\"boom\");\n",
+            "    a + b\n",
+            "}\n",
+        )
+        .to_owned(),
+    );
+    let bad = lint_source_map(&bad_sources);
+    let unwrap_hits: Vec<&Finding> = bad
+        .iter()
+        .filter(|f| f.rule == "rust-prod-unwrap-expect")
+        .collect();
+    assert_eq!(
+        unwrap_hits.len(),
+        2,
+        "expected 2 rust-prod-unwrap-expect findings, got: {bad:?}"
+    );
+    assert_eq!(unwrap_hits.first().map(|f| f.line), Some(2));
+    assert_eq!(unwrap_hits.get(1).map(|f| f.line), Some(3));
+
+    let mut good_sources = BTreeMap::new();
+    good_sources.insert(
+        "crates/bistre-core/src/sample.rs".to_owned(),
+        concat!(
+            "pub fn safe_parse(v: Option<u32>, r: Result<u32, &'static str>) -> Result<u32, &'static str> {\n",
+            "    let a = v.ok_or(\"missing\")?;\n",
+            "    let b = r?;\n",
+            "    Ok(a + b)\n",
+            "}\n",
+            "#[cfg(test)]\n",
+            "mod tests {\n",
+            "    #[test]\n",
+            "    fn test_only_unwrap() {\n",
+            "        assert_eq!(Some(1_u32).unwrap(), 1);\n",
+            "        assert_eq!(Ok::<u32, ()>(2).expect(\"ok\"), 2);\n",
+            "    }\n",
+            "}\n",
+        )
+        .to_owned(),
+    );
+    let good = lint_source_map(&good_sources);
+    assert!(
+        !good.iter().any(|f| f.rule == "rust-prod-unwrap-expect"),
+        "safe production code and #[cfg(test)] unwraps must not fail: {good:?}"
+    );
 }

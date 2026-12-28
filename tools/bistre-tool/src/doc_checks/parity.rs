@@ -70,6 +70,53 @@ fn has_bistre_pigment_critical_red_mandate(lower: &str) -> bool {
     has_pigment && has_critical_red
 }
 
+fn is_code_architecture_mandate_doc(rel: &str) -> bool {
+    matches!(
+        rel,
+        "SOUL.md"
+            | "AGENTS.md"
+            | "docs/ARCHITECTURE.md"
+            | "docs/PROVIDERS_AND_AGENT.md"
+            | ".agents/skills/fullstack-architect/SKILL.md"
+            | ".agents/skills/plan/SKILL.md"
+            | ".agents/skills/verify-test/SKILL.md"
+            | ".agents/skills/debug/SKILL.md"
+    )
+}
+
+fn is_rust_flutter_philosophy_doc(rel: &str) -> bool {
+    matches!(
+        rel,
+        "SOUL.md"
+            | "AGENTS.md"
+            | "docs/ARCHITECTURE.md"
+            | ".agents/skills/fullstack-architect/SKILL.md"
+    )
+}
+
+fn has_empirical_code_architecture_mandate(lower: &str) -> bool {
+    let has_deep_modules = lower.contains("ousterhout") && lower.contains("deep modules");
+    let has_shallow_nesting = lower.contains("nesting")
+        && (lower.contains("early return") || lower.contains("guard clause"));
+    let has_atoms = lower.contains("atoms of confusion");
+    let has_locality_pure_core = lower.contains("locality of behavior")
+        && lower.contains("pure-core")
+        && lower.contains("effectful-shell");
+    has_deep_modules && has_shallow_nesting && has_atoms && has_locality_pure_core
+}
+
+fn has_rust_and_flutter_philosophy_mandate(lower: &str) -> bool {
+    let has_rust_parse =
+        lower.contains("parse, don't validate") || lower.contains("parse-don't-validate");
+    let has_rust_types = lower.contains("typestate") && lower.contains("closed enum");
+    let has_rust_data = lower.contains("zero-copy") && lower.contains("cache-friendly");
+    let has_flutter = lower.contains("const")
+        && lower.contains("sealed")
+        && lower.contains("switch")
+        && lower.contains("repaintboundary");
+    has_rust_parse && has_rust_types && has_rust_data && has_flutter
+}
+
 /// Checks a single doc or skill body for core mandate alignment.
 pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     if !is_mandate_parity_doc(rel) {
@@ -122,6 +169,24 @@ pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<
                 "Align this document with the Bistre pigment soul and critical-only red standard in `SOUL.md`, `AGENTS.md` invariant 4, and `docs/UI_DESIGN.md`.",
             ));
         }
+    }
+    if is_code_architecture_mandate_doc(rel) && !has_empirical_code_architecture_mandate(&lower) {
+        findings.push(Finding::error(
+            rel,
+            1,
+            MANDATE_PARITY_RULE,
+            "Document is missing the empirical code-architecture mandate (Ousterhout deep modules, shallow nesting via early returns, atoms of confusion, locality of behavior, pure-core / effectful-shell).",
+            "Align this document with the empirical code architecture standard in `SOUL.md`, `AGENTS.md` invariant 3, and `docs/ARCHITECTURE.md`.",
+        ));
+    }
+    if is_rust_flutter_philosophy_doc(rel) && !has_rust_and_flutter_philosophy_mandate(&lower) {
+        findings.push(Finding::error(
+            rel,
+            1,
+            MANDATE_PARITY_RULE,
+            "Document is missing the Rust (parse-don't-validate, typestate/closed enums, cache-friendly zero-copy) and Flutter/Dart (`const`, sealed `switch`, `RepaintBoundary`) engineering philosophy mandate.",
+            "Align this document with the Rust and Flutter/Dart engineering philosophy in `SOUL.md`, `AGENTS.md` invariants 3-4, and `docs/ARCHITECTURE.md`.",
+        ));
     }
 }
 
