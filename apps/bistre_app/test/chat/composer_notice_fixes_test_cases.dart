@@ -1,7 +1,7 @@
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -124,7 +124,7 @@ void registerComposerNoticeFixTests() {
       });
 
       await withShell(t, layout: ShellLayout.phone, (s) async {
-        expect(find.byType(ComposerToolsControl).hitTestable(), findsOneWidget);
+        expect(find.byType(ComposerAddControl).hitTestable(), findsOneWidget);
         expect(
           find.descendant(
             of: find.byType(FolioComposer),

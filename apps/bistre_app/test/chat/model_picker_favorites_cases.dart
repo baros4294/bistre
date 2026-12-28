@@ -126,7 +126,7 @@ void registerModelPickerCatalogFavoritesTests() {
       expect(find.text('PDF'), findsOneWidget);
       expect(
         find.descendant(
-          of: find.byType(ListView),
+          of: find.byType(SliverList),
           matching: find.text('Thinking'),
         ),
         findsOneWidget,
@@ -237,10 +237,12 @@ void registerModelPickerCatalogFavoritesTests() {
       await t.scrollUntilVisible(
         find.text('test-model-3'),
         120,
-        scrollable: find.descendant(
-          of: find.byType(ListView),
-          matching: find.byType(Scrollable),
-        ),
+        scrollable: find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
       );
       expect(find.text('test-model-3'), findsOneWidget);
     },

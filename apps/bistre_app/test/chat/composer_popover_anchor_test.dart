@@ -2,8 +2,8 @@ import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_popover_anchor.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/model_picker/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/chrome/chat_header_actions.dart';
 import 'package:flutter/services.dart';
@@ -106,8 +106,17 @@ void main() {
             );
             await t.pumpAndSettle();
 
-            // Tools popover clears sheet, input, and model switcher.
-            await t.tap(find.byType(ComposerToolsControl));
+            // '+' menu and Tools sub-panel clear sheet, input, and model switcher.
+            await t.tap(find.byType(ComposerAddControl));
+            await t.pumpAndSettle();
+            final addRect = _popoverSurfaceRect(t);
+            expect(
+              addRect.bottom,
+              lessThanOrEqualTo(sheetRect.top - 8.0 + 0.5),
+            );
+            expect(addRect.overlaps(inputRect), isFalse);
+            expect(addRect.overlaps(modelRect), isFalse);
+            await t.tap(find.byKey(const Key('composer_add_tools')));
             await t.pumpAndSettle();
             final toolsRect = _popoverSurfaceRect(t);
             expect(
@@ -131,7 +140,9 @@ void main() {
         final sheetRect = _composerSheetRect(t);
         final inputRect = t.getRect(find.byKey(const Key('composer_input')));
 
-        await t.tap(find.byType(ComposerToolsControl));
+        await t.tap(find.byType(ComposerAddControl));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('composer_add_tools')));
         await t.pumpAndSettle();
         final toolsRect = _popoverSurfaceRect(t);
         expect(toolsRect.bottom, lessThanOrEqualTo(sheetRect.top - 8.0 + 0.5));

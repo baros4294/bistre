@@ -10,8 +10,6 @@ import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/layout/formatters.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/layout/label_control_layout.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -25,88 +23,44 @@ import '../../shell/controller/mcp_permission_helpers.dart'
     show updateMcpServerConfig;
 import '../feed/content_direction.dart';
 import '../model_picker/model_picker_metadata.dart' show activeRailDecoration;
-import 'composer_phone_controls.dart';
-import 'composer_popover_anchor.dart';
 
-/// Iconic composer Tools / Agent Mode control opening an above-anchor popover for
+/// Whether any composer tool setting (Plan mode, active MCP, web search, or assistant
+/// tool overrides) is currently active.
+bool isComposerToolsActive(FolioController ctrl) {
+  final toolsOff =
+      ctrl.assistantCatalogController.effectiveTrustPreset == 'off';
+  final isPlan = ctrl.activeThreadMode == 'plan';
+  final hasActiveMcp = !toolsOff && ctrl.mcpServers.any((s) => s.enabled);
+  return isPlan ||
+      hasActiveMcp ||
+      (!toolsOff &&
+          ctrl
+              .assistantCatalogController
+              .effectiveWebSearchEndpoint
+              .isNotEmpty) ||
+      ctrl.assistantCatalogController.activeAssistantHasToolOverrides;
+}
+
+/// Composer Tools / Agent Mode panel rendered inside the `+` popover sub-view for
 /// execution controls (mode, tool access, web search, and MCP server toggles).
-class ComposerToolsControl extends StatefulWidget {
-  const ComposerToolsControl({
+class ComposerToolsPanel extends StatelessWidget {
+  const ComposerToolsPanel({
     super.key,
     required this.controller,
-    this.compact = false,
+    required this.onDismiss,
+    this.onBack,
   });
 
   final FolioController controller;
-  final bool compact;
-
-  @override
-  State<ComposerToolsControl> createState() => _ComposerToolsControlState();
-}
-
-class _ComposerToolsControlState extends State<ComposerToolsControl> {
-  final FolioOverlayController _popover = FolioOverlayController();
-  final LayerLink _link = LayerLink();
+  final VoidCallback onDismiss;
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context),
-        ctrl = widget.controller,
-        toolsOff =
-            ctrl.assistantCatalogController.effectiveTrustPreset == 'off',
-        isPlan = ctrl.activeThreadMode == 'plan',
-        baseLabel = l10n.t(L10nKey.chatToolsButton),
-        semanticsLabel = isPlan
-            ? '$baseLabel (${l10n.t(L10nKey.modePlan)})'
-            : baseLabel;
-    final hasActiveMcp = !toolsOff && ctrl.mcpServers.any((s) => s.enabled);
-    final active =
-        isPlan ||
-        hasActiveMcp ||
-        (!toolsOff &&
-            ctrl
-                .assistantCatalogController
-                .effectiveWebSearchEndpoint
-                .isNotEmpty) ||
-        ctrl.assistantCatalogController.activeAssistantHasToolOverrides;
-
-    return anchoredPopoverTrigger(
-      controller: _popover,
-      link: _link,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-      overlayBuilder: _buildPopover,
-      builder: (_, isOpen) => ComposerGhostChip(
-        label: '',
-        semanticsLabel: semanticsLabel,
-        active: active || isOpen,
-        expanded: isOpen,
-        leading: bistreRow([
-          if (isPlan)
-            Container(
-              width: 3,
-              height: 12,
-              decoration: BoxDecoration(
-                color: theme.accentBrass,
-                borderRadius: BistreRadius.full,
-              ),
-            ),
-          BistreUiIcon.terminal.glyph(
-            15,
-            active || isOpen ? theme.accentBrass : theme.inkSecondary,
-          ),
-          if (active && !isPlan) bistreDot(theme.accentBrass, 6),
-        ], spacing: 5),
-        onPressed: _popover.toggle,
-      ),
-    );
-  }
-
-  Widget _buildPopover(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context),
         tr = l10n.t,
-        ctrl = widget.controller,
+        ctrl = controller,
         effectivePreset = ctrl.assistantCatalogController.effectiveTrustPreset,
         toolsOff = effectivePreset == 'off',
         webSearch = ctrl.assistantCatalogController.effectiveWebSearchEndpoint,
@@ -122,146 +76,149 @@ class _ComposerToolsControlState extends State<ComposerToolsControl> {
             : webSearch.replaceFirst('searxng:', ''),
         asst = ctrl.activeAssistant;
 
-    final maxH = (MediaQuery.sizeOf(context).height * 0.72).clamp(240.0, 560.0);
-    const div = [SizedBox(height: 8), FolioDivider(), SizedBox(height: 8)];
+    const div = [SizedBox(height: 6), FolioDivider(), SizedBox(height: 6)];
     Widget row(Widget a, Widget b, {double gap = 8}) =>
         LabelControlLayout(label: a, control: b, gap: gap, stackGap: 6);
     Widget cap(L10nKey k, {Color? color, bool header = false}) =>
         InkText.caption(tr(k), color: color, isHeader: header);
-    return BistreAnchoredPopover(
-      anchorContext: this.context,
-      verticalAnchorContext: ComposerPopoverAnchorScope.maybeOf(this.context),
-      link: _link,
-      onDismiss: _popover.hide,
-      preferredWidth: 320,
-      minWidth: 280,
-      preferredMaxHeight: maxH,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-      scrollable: true,
-      child: bistreColumn([
-        BistrePanelHeader(
-          title: tr(L10nKey.chatToolsTitle),
-          trailing: BistreIconButton(
-            icon: BistreUiIcon.settings,
-            size: 13,
-            dimension: 28,
-            semanticsLabel: tr(L10nKey.settingsTitle),
-            onPressed: () {
-              _popover.hide();
-              ctrl.openSettings(SettingsTab.agent);
-            },
-          ),
+    return bistreColumn([
+      bistreRow(
+        [
+          if (onBack != null)
+            BistreIconButton(
+              key: const Key('composer_tools_back'),
+              icon: BistreUiIcon.arrowBack,
+              size: 13,
+              dimension: 26,
+              semanticsLabel: tr(L10nKey.chatContextBack),
+              onPressed: onBack,
+            ),
+          BistrePanelHeader(
+            title: tr(L10nKey.chatToolsTitle),
+            trailing: BistreIconButton(
+              icon: BistreUiIcon.settings,
+              size: 13,
+              dimension: 28,
+              semanticsLabel: tr(L10nKey.settingsTitle),
+              onPressed: () {
+                onDismiss();
+                ctrl.openSettings(SettingsTab.agent);
+              },
+            ),
+          ).exp,
+        ],
+        spacing: 4,
+        max: true,
+      ),
+      ...div,
+      // 1. Conversation mode (Act | Plan)
+      if (ctrl.activeThread != null) ...[
+        cap(L10nKey.chatModeHeading, color: theme.inkSecondary, header: true),
+        const SizedBox(height: 6),
+        BistreSegmentedControl<String>(
+          key: const ValueKey('composer_mode_segmented'),
+          expand: true,
+          semanticsLabel: tr(L10nKey.chatModeHeading),
+          selected: ctrl.activeThreadMode == 'plan' ? 'plan' : 'act',
+          onSelected: (m) =>
+              unawaited(ctrl.threadController.setActiveThreadMode(m)),
+          options: [
+            for (final (v, k) in const [
+              ('act', L10nKey.modeAct),
+              ('plan', L10nKey.modePlan),
+            ])
+              BistreSegmentedOption<String>(value: v, label: tr(k)),
+          ],
         ),
         ...div,
-        // 1. Conversation mode (Act | Plan)
-        if (ctrl.activeThread != null) ...[
-          cap(L10nKey.chatModeHeading, color: theme.inkSecondary, header: true),
-          const SizedBox(height: 6),
-          BistreSegmentedControl<String>(
-            key: const ValueKey('composer_mode_segmented'),
-            expand: true,
-            semanticsLabel: tr(L10nKey.chatModeHeading),
-            selected: ctrl.activeThreadMode == 'plan' ? 'plan' : 'act',
-            onSelected: (m) =>
-                unawaited(ctrl.threadController.setActiveThreadMode(m)),
-            options: [
-              for (final (v, k) in const [
-                ('act', L10nKey.modeAct),
-                ('plan', L10nKey.modePlan),
-              ])
-                BistreSegmentedOption<String>(value: v, label: tr(k)),
-            ],
+      ],
+      // 2. Tool access quick switch (No tools / Ask / Balanced / Allow all)
+      row(
+        cap(
+          L10nKey.settingsTrustPresetHeading,
+          color: theme.inkSecondary,
+          header: true,
+        ),
+        BistreDropdown(
+          key: const ValueKey('composer_tool_access_dropdown'),
+          semanticsLabel: tr(L10nKey.settingsTrustPresetHeading),
+          selected: normalizeTrustPreset(effectivePreset),
+          onSelected: (v) => unawaited(
+            ctrl.assistantCatalogController.setEffectiveTrustPreset(v),
           ),
-          ...div,
-        ],
-        // 2. Tool access quick switch (No tools / Ask / Balanced / Allow all)
+          options: trustPresetOptions(l10n),
+        ),
+      ),
+      if (ctrl.assistantCatalogController.activeAssistantHasToolOverrides &&
+          asst != null) ...[
+        const SizedBox(height: 6),
         row(
-          cap(
-            L10nKey.settingsTrustPresetHeading,
-            color: theme.inkSecondary,
-            header: true,
+          InkText.caption(
+            tr(L10nKey.chatToolsAssistantOverrideBadge, {
+              'assistant': asst.name,
+            }),
+            color: theme.accentBrass,
           ),
-          BistreDropdown(
-            key: const ValueKey('composer_tool_access_dropdown'),
-            semanticsLabel: tr(L10nKey.settingsTrustPresetHeading),
-            selected: normalizeTrustPreset(effectivePreset),
-            onSelected: (v) => unawaited(
-              ctrl.assistantCatalogController.setEffectiveTrustPreset(v),
+          EngravedButton(
+            label: tr(L10nKey.chatToolsResetToGlobal),
+            compact: true,
+            onPressed: () => unawaited(
+              ctrl.assistantCatalogController.saveAssistantTools(
+                asst.id,
+                AssistantToolConfig.empty,
+              ),
             ),
-            options: trustPresetOptions(l10n),
           ),
         ),
-        if (ctrl.assistantCatalogController.activeAssistantHasToolOverrides &&
-            asst != null) ...[
-          const SizedBox(height: 6),
-          row(
-            InkText.caption(
-              tr(L10nKey.chatToolsAssistantOverrideBadge, {
-                'assistant': asst.name,
-              }),
-              color: theme.accentBrass,
-            ),
-            EngravedButton(
-              label: tr(L10nKey.chatToolsResetToGlobal),
-              compact: true,
-              onPressed: () => unawaited(
-                ctrl.assistantCatalogController.saveAssistantTools(
-                  asst.id,
-                  AssistantToolConfig.empty,
+      ],
+      ...div,
+      // 3. Web search toggle (keyless Free default or configured endpoint)
+      row(
+        bistreRow(
+          [
+            BistreIcon(BistreUiIcon.globe, size: 13, color: webAccent),
+            bistreColumn(
+              [
+                InkText.caption(
+                  tr(L10nKey.chatToolsWebSearch),
+                  color: toolsOff ? theme.inkMuted : theme.inkPrimary,
+                  singleLine: true,
                 ),
-              ),
-            ),
-          ),
-        ],
-        ...div,
-        // 3. Web search toggle (keyless Free default or configured endpoint)
-        row(
-          bistreRow(
-            [
-              BistreIcon(BistreUiIcon.globe, size: 13, color: webAccent),
-              bistreColumn(
-                [
-                  InkText.caption(
-                    tr(L10nKey.chatToolsWebSearch),
-                    color: toolsOff ? theme.inkMuted : theme.inkPrimary,
-                    singleLine: true,
-                  ),
-                  if (webDetail != null)
-                    OwnDirection(
-                      text: webDetail,
-                      child: InkText.caption(
-                        webDetail,
-                        color: webAccent,
-                        singleLine: true,
-                      ),
+                if (webDetail != null)
+                  OwnDirection(
+                    text: webDetail,
+                    child: InkText.caption(
+                      webDetail,
+                      color: webAccent,
+                      singleLine: true,
                     ),
-                ],
-                max: true,
-                start: true,
-              ).exp,
-            ],
-            spacing: BistreSpacing.s8,
-            max: true,
-          ),
-          BistreSwitch(
-            value: webSearch.isNotEmpty,
-            semanticsLabel: tr(L10nKey.chatToolsWebSearch),
-            reduceMotionOverride: ctrl.reduceMotionOverride,
-            onChanged: (on) => unawaited(
-              ctrl.assistantCatalogController.setEffectiveWebSearchEndpoint(
-                on ? 'auto' : '',
-              ),
+                  ),
+              ],
+              max: true,
+              start: true,
+            ).exp,
+          ],
+          spacing: BistreSpacing.s8,
+          max: true,
+        ),
+        BistreSwitch(
+          value: webSearch.isNotEmpty,
+          semanticsLabel: tr(L10nKey.chatToolsWebSearch),
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          onChanged: (on) => unawaited(
+            ctrl.assistantCatalogController.setEffectiveWebSearchEndpoint(
+              on ? 'auto' : '',
             ),
           ),
-          gap: 6,
         ),
-        // 4. Configured MCP servers quick picker (vertical, fuzzy-searchable)
-        if (ctrl.mcpServers.isNotEmpty) ...[
-          ...div,
-          _ComposerMcpServersSection(controller: ctrl, toolsOff: toolsOff),
-        ],
-      ]),
-    );
+        gap: 6,
+      ),
+      // 4. Configured MCP servers quick picker (vertical, fuzzy-searchable)
+      if (ctrl.mcpServers.isNotEmpty) ...[
+        ...div,
+        _ComposerMcpServersSection(controller: ctrl, toolsOff: toolsOff),
+      ],
+    ]);
   }
 }
 
@@ -283,7 +240,6 @@ class _ComposerMcpServersSectionState
     extends State<_ComposerMcpServersSection> {
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
-  final ScrollController _listScroll = ScrollController();
   String _query = '';
   int _highlightedIndex = 0;
   bool _keyboardHighlight = false;
@@ -292,7 +248,6 @@ class _ComposerMcpServersSectionState
   void dispose() {
     _searchCtrl.dispose();
     _searchFocus.dispose();
-    _listScroll.dispose();
     super.dispose();
   }
 
@@ -333,13 +288,6 @@ class _ComposerMcpServersSectionState
       _highlightedIndex = next;
       _keyboardHighlight = true;
     });
-    BistreListboxScroll.revealScrollIndex(
-      context,
-      _listScroll,
-      index: next,
-      itemCount: filtered.length,
-      reduceMotionOverride: widget.controller.reduceMotionOverride,
-    );
     return KeyEventResult.handled;
   }
 
@@ -516,26 +464,22 @@ class _ComposerMcpServersSectionState
             debounce: BistreLiveStatus.defaultDebounce,
           )
         else
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 204),
-            child: ScrollEdgeFade(
-              fadeColor: theme.bgElevated,
-              child: ListView.separated(
-                key: const Key('composer_mcp_list'),
-                controller: _listScroll,
-                shrinkWrap: filtered.length <= 5,
-                padding: EdgeInsetsDirectional.zero,
-                itemCount: filtered.length,
-                separatorBuilder: (_, _) => const FolioDivider(),
-                itemBuilder: (_, index) => _buildServerRow(
+          Column(
+            key: const Key('composer_mcp_list'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var index = 0; index < filtered.length; index++) ...[
+                if (index > 0) const FolioDivider(),
+                _buildServerRow(
                   theme,
                   l10n,
                   filtered[index],
                   index: index,
                   highlighted: _keyboardHighlight && index == safeIdx,
                 ),
-              ),
-            ),
+              ],
+            ],
           ),
       ], spacing: 6),
     );

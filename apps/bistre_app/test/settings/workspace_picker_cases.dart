@@ -217,9 +217,9 @@ void registerWorkspacePickerCases() {
         ctrl.closeSettings();
         await t.pumpAndSettle();
         nextPick = dirB.path;
-        await t.tap(find.byKey(const Key('composer_plus_button')));
+        await t.tap(find.byKey(const Key('composer_add_button')));
         await t.pumpAndSettle();
-        await t.tap(find.byKey(const Key('composer_plus_folder')));
+        await t.tap(find.byKey(const Key('composer_add_folder')));
         await _drainBranch(t, ctrl, 'beta');
         expect(ctrl.threadWorkspaceController.workspaceFolders, <String>[
           dirA.path,

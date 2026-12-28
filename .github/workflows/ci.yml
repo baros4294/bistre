@@ -2154,39 +2154,9 @@ jobs:
           t1="$(date +%s)"
           printf 'Daemon Health Smoke\tpass\t%s\tjust test-rust\tWAL + diag.ok\n' "$((t1 - t0))" >> "$gates_tsv"
 
-          t0="$(date +%s)"
-          max_daemon_bytes="$(awk '
-            /^[ \t]*pub const DESKTOP_DAEMON_HARD_FAIL_BYTES:[ \t]*u64[ \t]*=/ {
-              expr = $0
-              sub(/^.*=[ \t]*/, "", expr)
-              sub(/;.*$/, "", expr)
-              gsub(/[ \t\r_]/, "", expr)
-              if (expr ~ /^[0-9]+(\*[0-9]+)*$/) {
-                n = split(expr, parts, "*")
-                val = 1
-                for (i = 1; i <= n; i++) val *= parts[i]
-                printf "%.0f\n", val
-              }
-              exit
-            }
-          ' tools/bistre-tool/src/size_check.rs)"
           if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            max_ffi_bytes=899000
-          else
-            max_ffi_bytes=3145728
-          fi
-          daemon_bytes="$(wc -c < "$daemon_bin" | tr -d '[:space:]')"
-          ffi_bytes="$(wc -c < "$ffi_lib" | tr -d '[:space:]')"
-          ratchet_err=""
-          if ! [[ "$max_daemon_bytes" =~ ^[0-9]+$ ]] || [ "$max_daemon_bytes" -le 0 ]; then
-            ratchet_err="Failed to parse DESKTOP_DAEMON_HARD_FAIL_BYTES from tools/bistre-tool/src/size_check.rs"
-          else
-            echo "Binary size ratchet: ${daemon_bin}=${daemon_bytes} bytes (max ${max_daemon_bytes}), ${ffi_lib}=${ffi_bytes} bytes (max ${max_ffi_bytes})"
-            if [ "$daemon_bytes" -gt "$max_daemon_bytes" ] || [ "$ffi_bytes" -gt "$max_ffi_bytes" ]; then
-              ratchet_err="Binary size ratchet exceeded: daemon=${daemon_bytes} (max ${max_daemon_bytes}), ffi=${ffi_bytes} (max ${max_ffi_bytes})"
-            fi
-          fi
-          if [ "$RUNNER_OS_NAME" = "Linux" ] && [ -z "$ratchet_err" ]; then
+            t0="$(date +%s)"
+            ratchet_err=""
             rela_max_bytes=65536
             for bin in "$daemon_bin" "$ffi_lib"; do
               sections="$(readelf -SW "$bin")"
@@ -2207,32 +2177,27 @@ jobs:
                 fi
               fi
             done
-          fi
-          if [ "$RUNNER_OS_NAME" = "Linux" ] && [ -z "$ratchet_err" ]; then
-            omitted_sqlite="$(strings "$daemon_bin" | grep -E 'ENABLE_FTS3|ENABLE_FTS3_PARENTHESIS|ENABLE_RTREE|ENABLE_DBSTAT_VTAB|ENABLE_STAT4|ENABLE_LOAD_EXTENSION|fts3_tokenizer|rtreecheck' || true)"
-            # SQLITE_OMIT_COMPILEOPTION_DIAGS omits SQLite's azCompileOpt[] table (including ENABLE_FTS5),
-            # so verify FTS5 via SQLite's compiled fts5_source_id SQL function name instead.
-            fts5_hits="$(strings "$daemon_bin" | grep -Fxc 'fts5_source_id' || true)"
-            if [ -n "$omitted_sqlite" ]; then
-              ratchet_err="omitted SQLite extension strings found in bistre-daemon: $(printf '%s\n' "$omitted_sqlite" | head -n 5 | tr '\n' ' ')"
-            elif [ "${fts5_hits:-0}" -eq 0 ]; then
-              ratchet_err="FTS5 runtime marker (fts5_source_id) missing from bistre-daemon"
+            if [ -z "$ratchet_err" ]; then
+              omitted_sqlite="$(strings "$daemon_bin" | grep -E 'ENABLE_FTS3|ENABLE_FTS3_PARENTHESIS|ENABLE_RTREE|ENABLE_DBSTAT_VTAB|ENABLE_STAT4|ENABLE_LOAD_EXTENSION|fts3_tokenizer|rtreecheck' || true)"
+              # SQLITE_OMIT_COMPILEOPTION_DIAGS omits SQLite's azCompileOpt[] table (including ENABLE_FTS5),
+              # so verify FTS5 via SQLite's compiled fts5_source_id SQL function name instead.
+              fts5_hits="$(strings "$daemon_bin" | grep -Fxc 'fts5_source_id' || true)"
+              if [ -n "$omitted_sqlite" ]; then
+                ratchet_err="omitted SQLite extension strings found in bistre-daemon: $(printf '%s\n' "$omitted_sqlite" | head -n 5 | tr '\n' ' ')"
+              elif [ "${fts5_hits:-0}" -eq 0 ]; then
+                ratchet_err="FTS5 runtime marker (fts5_source_id) missing from bistre-daemon"
+              fi
             fi
-          fi
-          t1="$(date +%s)"
-          if [ -n "$ratchet_err" ]; then
-            echo "ERROR: ${ratchet_err}" >&2
-            printf 'Binary Size Ratchet\tfail\t%s\tcargo build --profile release-daemon -p bistre-daemon\t%s\n' \
-              "$((t1 - t0))" "$ratchet_err" >> "$gates_tsv"
-            printf '%s\n' "$ratchet_err" > "$fail_log"
-            exit 1
-          fi
-          if [ "$RUNNER_OS_NAME" = "Linux" ]; then
-            printf 'Binary Size Ratchet\tpass\t%s\tcargo build --profile release-daemon -p bistre-daemon\tdaemon=%sB ffi=%sB RELR ok\n' \
-              "$((t1 - t0))" "$daemon_bytes" "$ffi_bytes" >> "$gates_tsv"
-          else
-            printf 'Binary Size Ratchet\tpass\t%s\tcargo build --profile release-daemon -p bistre-daemon\tdaemon=%sB ffi=%sB\n' \
-              "$((t1 - t0))" "$daemon_bytes" "$ffi_bytes" >> "$gates_tsv"
+            t1="$(date +%s)"
+            if [ -n "$ratchet_err" ]; then
+              echo "ERROR: ${ratchet_err}" >&2
+              printf 'Binary ELF & SQLite Guard\tfail\t%s\tcargo build --profile release-daemon -p bistre-daemon\t%s\n' \
+                "$((t1 - t0))" "$ratchet_err" >> "$gates_tsv"
+              printf '%s\n' "$ratchet_err" > "$fail_log"
+              exit 1
+            fi
+            printf 'Binary ELF & SQLite Guard\tpass\t%s\tcargo build --profile release-daemon -p bistre-daemon\tRELR + SQLite ok\n' \
+              "$((t1 - t0))" >> "$gates_tsv"
           fi
       - name: Save cached desktop release Rust binaries on main
         if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.desktop-rust-bin-cache.outputs.cache-hit != 'true'

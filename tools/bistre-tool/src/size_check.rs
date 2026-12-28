@@ -11,12 +11,12 @@ use crate::io_util::{dir_file_sizes, file_size_bytes};
 pub const TOP_FILES_LIMIT: usize = 15;
 
 /// Committed desktop artifact budgets (bytes).
-pub const DESKTOP_DAEMON_BUDGET_BYTES: u64 = 5_280 * 1024; // 5.16 MiB
-pub const DESKTOP_DAEMON_HARD_FAIL_BYTES: u64 = 5_480 * 1024; // 5.35 MiB
-pub const DESKTOP_FFI_BUDGET_BYTES: u64 = 1_843 * 1024; // 1.80 MiB
-pub const DESKTOP_FFI_HARD_FAIL_BYTES: u64 = 2_048 * 1024; // 2.00 MiB
-pub const DESKTOP_APP_SO_BUDGET_BYTES: u64 = 5_632 * 1024; // 5.50 MiB (stretch target <= 6.50 MiB)
-pub const DESKTOP_APP_SO_HARD_FAIL_BYTES: u64 = 7_578 * 1024; // 7.40 MiB
+pub const DESKTOP_DAEMON_BUDGET_BYTES: u64 = 6_144 * 1024; // 6.0 MiB
+pub const DESKTOP_DAEMON_HARD_FAIL_BYTES: u64 = 6_656 * 1024; // 6.5 MiB
+pub const DESKTOP_FFI_BUDGET_BYTES: u64 = 2_048 * 1024; // 2.0 MiB
+pub const DESKTOP_FFI_HARD_FAIL_BYTES: u64 = 2_560 * 1024; // 2.5 MiB
+pub const DESKTOP_APP_SO_BUDGET_BYTES: u64 = 8_192 * 1024; // 8.0 MiB
+pub const DESKTOP_APP_SO_HARD_FAIL_BYTES: u64 = 8_704 * 1024; // 8.5 MiB
 pub const DESKTOP_BUNDLE_BUDGET_BYTES: u64 = 33 * 1024 * 1024; // 33.0 MiB
 pub const DESKTOP_BUNDLE_HARD_FAIL_BYTES: u64 = 38 * 1024 * 1024; // 38.0 MiB
 

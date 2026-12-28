@@ -8,8 +8,8 @@ import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
 import 'package:bistre_app/design/motion/sidebar_drawer_host.dart';
 import 'package:bistre_app/design/overlays/popover_placement.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
@@ -633,8 +633,7 @@ void main() {
         );
 
         await tapSettled(t, find.byType(ComposerTrayToggle));
-        expect(_sem(s.t(L10nKey.composerAttachFile)), findsOneWidget);
-        expect(find.byType(ComposerToolsControl), findsOneWidget);
+        expect(find.byType(ComposerAddControl), findsOneWidget);
         expect(find.byType(ContextGaugeRing), findsOneWidget);
         expect(t.takeException(), isNull);
       });

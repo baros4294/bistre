@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_notice.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -454,7 +454,9 @@ void main() {
     await withShell(t, (s) async {
       final c = s.controller;
       expect((c.isPersistentMode, c.activeThread!.mode), (true, 'act'));
-      await t.tap(find.byType(ComposerToolsControl));
+      await t.tap(find.byType(ComposerAddControl));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('composer_add_tools')));
       await t.pumpAndSettle();
       final modeSwitch = find.byKey(const ValueKey('composer_mode_segmented'));
       await t.tap(

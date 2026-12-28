@@ -2,9 +2,8 @@ import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
-import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_slash_commands.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/timeline/committed_tool_steps.dart';
 import 'package:bistre_app/features/settings/appearance/shortcuts_settings_view.dart';
@@ -66,16 +65,13 @@ void registerPlanModeTests() {
           find.byKey(const ValueKey('composer_plan_mode_pill')),
           findsNothing,
         );
-        ComposerGhostChip toolsChip() => t.widget<ComposerGhostChip>(
-          find.descendant(
-            of: find.byType(ComposerToolsControl),
-            matching: find.byType(ComposerGhostChip),
-          ),
-        );
-        expect(toolsChip().active, isFalse);
+        String addSemantics() =>
+            t.getSemantics(find.byKey(const Key('composer_add_button'))).label;
+        expect(addSemantics(), isNot(contains(s.t(L10nKey.modePlan))));
 
-        // Switching Act -> Plan inside Tools popover marks the Tools chip active.
-        await tapSettled(t, find.byType(ComposerToolsControl));
+        // Switching Act -> Plan inside Tools sub-panel marks the '+' button with Plan semantics.
+        await tapSettled(t, find.byType(ComposerAddControl));
+        await tapSettled(t, find.byKey(const Key('composer_add_tools')));
         final modeSwitch = find.byKey(
           const ValueKey('composer_mode_segmented'),
         );
@@ -88,7 +84,7 @@ void registerPlanModeTests() {
           ),
         );
         expect(ctrl.activeThreadMode, 'plan');
-        expect(toolsChip().active, isTrue);
+        expect(addSemantics(), contains(s.t(L10nKey.modePlan)));
         await t.sendKeyEvent(LogicalKeyboardKey.escape);
         await t.pumpAndSettle();
 
@@ -103,14 +99,14 @@ void registerPlanModeTests() {
           LogicalKeyboardKey.shiftLeft,
         ], LogicalKeyboardKey.keyP);
         expect(ctrl.activeThreadMode, 'act');
-        expect(toolsChip().active, isFalse);
+        expect(addSemantics(), isNot(contains(s.t(L10nKey.modePlan))));
 
         await sendKeyChord(t, const [
           LogicalKeyboardKey.controlLeft,
           LogicalKeyboardKey.shiftLeft,
         ], LogicalKeyboardKey.keyP);
         expect(ctrl.activeThreadMode, 'plan');
-        expect(toolsChip().active, isTrue);
+        expect(addSemantics(), contains(s.t(L10nKey.modePlan)));
 
         // Typing `/` opens trigger menu and bare Tab completes without toggling Plan mode.
         final input = find.descendant(
@@ -147,19 +143,15 @@ void registerPlanModeTests() {
     (t) async {
       await withShell(t, layout: ShellLayout.phone, (s) async {
         final ctrl = s.controller;
-        ComposerGhostChip toolsChip() => t.widget<ComposerGhostChip>(
-          find.descendant(
-            of: find.byType(ComposerToolsControl),
-            matching: find.byType(ComposerGhostChip),
-          ),
-        );
+        String addSemantics() =>
+            t.getSemantics(find.byKey(const Key('composer_add_button'))).label;
 
         expect(ctrl.activeThreadMode, 'act');
         expect(
           find.byKey(const ValueKey('composer_plan_mode_badge')),
           findsNothing,
         );
-        expect(toolsChip().active, isFalse);
+        expect(addSemantics(), isNot(contains(s.t(L10nKey.modePlan))));
 
         await ctrl.threadController.setActiveThreadMode('plan');
         await t.pumpAndSettle();
@@ -167,13 +159,14 @@ void registerPlanModeTests() {
           find.byKey(const ValueKey('composer_plan_mode_badge')),
           findsNothing,
         );
-        expect(toolsChip().active, isTrue);
+        expect(addSemantics(), contains(s.t(L10nKey.modePlan)));
 
         expect(
           find.byKey(const ValueKey('composer_plan_mode_pill')),
           findsNothing,
         );
-        await tapSettled(t, find.byType(ComposerToolsControl));
+        await tapSettled(t, find.byType(ComposerAddControl));
+        await tapSettled(t, find.byKey(const Key('composer_add_tools')));
         await tapSettled(
           t,
           find.descendant(
@@ -184,7 +177,7 @@ void registerPlanModeTests() {
         expect(ctrl.activeThreadMode, 'act');
         await t.sendKeyEvent(LogicalKeyboardKey.escape);
         await t.pumpAndSettle();
-        expect(toolsChip().active, isFalse);
+        expect(addSemantics(), isNot(contains(s.t(L10nKey.modePlan))));
       });
     },
   );
@@ -285,7 +278,8 @@ void registerPlanModeTests() {
     (t) async {
       await withShell(t, (s) async {
         final ctrl = s.controller;
-        await tapSettled(t, find.byType(ComposerToolsControl));
+        await tapSettled(t, find.byType(ComposerAddControl));
+        await tapSettled(t, find.byKey(const Key('composer_add_tools')));
         expect(find.byType(BistreSegmentedControl<String>), findsOneWidget);
         expect(find.text(s.t(L10nKey.chatModeHeading)), findsOneWidget);
         expect(
