@@ -1126,7 +1126,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--frames-dir",
         type=Path,
         default=DESKTOP_PRESET.frames_dir,
-        help="Directory containing contiguous frame_%04d.png files.",
+        help="Directory containing contiguous frame_%%04d.png files.",
     )
     parser.add_argument(
         "--output",
