@@ -17,12 +17,14 @@ class SettingsSubpageHeader extends StatelessWidget {
   const SettingsSubpageHeader({
     super.key,
     required this.onBack,
+    this.backLabel,
     this.title,
     this.trailing,
     this.headingFocusNode,
   });
 
   final VoidCallback onBack;
+  final String? backLabel;
   final String? title;
   final Widget? trailing;
   final FocusNode? headingFocusNode;
@@ -33,7 +35,7 @@ class SettingsSubpageHeader extends StatelessWidget {
     final l10n = BistreLocalizations.of(context);
     return bistreRow([
       EngravedButton(
-        label: l10n.t(L10nKey.settingsBack),
+        label: backLabel ?? l10n.t(L10nKey.settingsBack),
         quiet: true,
         compact: true,
         icon: BistreUiIcon.arrowBack,

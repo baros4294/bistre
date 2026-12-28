@@ -229,6 +229,8 @@ void main() {
         String lbl(L10nKey k, String p, String v) => s.l10n.t(k, {p: v});
         const prKey = L10nKey.providerKeyRemove;
         await openSettingsTab(t, c, SettingsTab.providers);
+        await t.tap(find.text('OpenAI').first);
+        await t.pumpAndSettle();
         for (final label in [
           lbl(prKey, 'label', s.t(L10nKey.providerKeyPrimaryBadge)),
           lbl(L10nKey.settingsProviderRemoveModel, 'model', kTestChatModel),
@@ -275,6 +277,8 @@ void main() {
       await withShell(t, gw: gw, (s) async {
         final c = s.controller;
         await openSettingsTab(t, c, SettingsTab.providers);
+        await t.tap(find.text('OpenAI').first);
+        await t.pumpAndSettle();
         final nameIn = inputByPlaceholder(
           s.t(L10nKey.providerFieldNamePlaceholder),
         );

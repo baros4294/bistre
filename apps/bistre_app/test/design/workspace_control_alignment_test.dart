@@ -129,6 +129,8 @@ void main() {
       //    and Copy report + disclosure chevron share vertical center.
       ctrl.openSettingsAt(SettingsTab.providers);
       await tester.pumpAndSettle();
+      await tester.tap(find.text(ctrl.providers.first.name).first);
+      await tester.pumpAndSettle();
 
       final diag = find.byType(ProviderDiagnosticsLedger).first;
       final diagCopy = find.byKey(const Key('provider_diagnostics_copy'));

@@ -10,6 +10,8 @@ import 'package:bistre_app/features/settings/providers/provider_model_config_row
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/providers_settings_view.dart';
+import 'package:bistre_app/features/settings/shared/settings_rows.dart'
+    show SettingsSubpageHeader;
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
@@ -60,6 +62,7 @@ void main() {
       );
       c.openSettings();
       await t.pumpAndSettle();
+      await _tap(t, find.text('OpenAI').first);
       expect(find.text(s.t(L10nKey.providerHeadersLabel)), findsNothing);
       expect(find.text(s.t(L10nKey.providerExtraBodyLabel)), findsNothing);
       await _tap(t, adv);
@@ -199,6 +202,7 @@ void main() {
 
         c.openSettings();
         await t.pumpAndSettle();
+        await _tap(t, find.text('OpenAI').first);
         await _tap(
           t,
           find.widgetWithText(
@@ -239,6 +243,7 @@ void main() {
         await s.controller.fetchModelsForProvider('openai');
         s.controller.openSettings();
         await t.pumpAndSettle();
+        await _tap(t, find.text('OpenAI').first);
         expect(
           iconButtonByLabel(s.t(L10nKey.providerModelSettings)),
           findsOneWidget,
@@ -280,6 +285,13 @@ void main() {
           allOf(contains(kTestChatModel), isNot(contains(kTestReasoningModel))),
         );
 
+        await _tap(
+          t,
+          find.descendant(
+            of: find.byType(SettingsSubpageHeader),
+            matching: find.text(s.t(L10nKey.settingsTabProviders)),
+          ),
+        );
         await _tap(t, find.text(s.t(L10nKey.providerAddButton)).first);
         expect(
           find.byKey(const ValueKey<String>('provider_add_format_dropdown')),
@@ -589,6 +601,7 @@ void main() {
         final c = s.controller;
         c.openSettings(SettingsTab.providers);
         await t.pumpAndSettle(const Duration(milliseconds: 250));
+        await _tap(t, find.text('OpenAI').first);
         expect(find.byType(DefaultModelsSettingsView), findsNothing);
         expect(find.text(s.t(L10nKey.providerActionClearKey)), findsNothing);
         expect(
@@ -720,6 +733,13 @@ void main() {
 
       reachable = true;
       gw.gate('fetchProviderModels');
+      await _tap(
+        t,
+        find.descendant(
+          of: find.byType(SettingsSubpageHeader),
+          matching: find.text(l.t(L10nKey.settingsTabProviders)),
+        ),
+      );
       await _tap(t, find.text(l.t(L10nKey.providerAddButton)).first);
       await t.enterText(editableFor(L10nKey.providerFieldName), 'Local vLLM');
       await t.enterText(
@@ -742,17 +762,22 @@ void main() {
   );
 
   testWidgets(
-    'expanded provider renders a single consolidated header without repeating icon and title',
+    'Providers drills down into single-column Provider settings subpage with single header and Back navigation',
     (t) async {
       final (c, l) = await _pumpProviders(t);
       final active = c.activeProvider!;
+      expect(find.byType(SettingsSubpageHeader), findsNothing);
       expect(
         find.descendant(
           of: find.byType(ProviderListRow),
           matching: find.text(active.name),
         ),
-        findsNothing,
+        findsOneWidget,
       );
+
+      await _tap(t, find.text(active.name).first);
+      expect(find.byType(SettingsSubpageHeader), findsOneWidget);
+      expect(find.byType(ProviderListRow), findsNothing);
       expect(
         find.descendant(
           of: find.byType(SettingsPageHeader),
@@ -764,6 +789,22 @@ void main() {
         find.widgetWithText(
           EngravedButton,
           l.t(L10nKey.settingsProviderTestAction),
+        ),
+        findsOneWidget,
+      );
+
+      await _tap(
+        t,
+        find.descendant(
+          of: find.byType(SettingsSubpageHeader),
+          matching: find.text(l.t(L10nKey.settingsTabProviders)),
+        ),
+      );
+      expect(find.byType(SettingsSubpageHeader), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(ProviderListRow),
+          matching: find.text(active.name),
         ),
         findsOneWidget,
       );
@@ -782,6 +823,24 @@ Future<void> _openProviderAdvanced(
   );
   s.controller.openSettings();
   await t.pumpAndSettle(const Duration(milliseconds: 250));
+  if (find.byType(SettingsSubpageHeader).evaluate().isNotEmpty) {
+    final backBtn = find.descendant(
+      of: find.byType(SettingsSubpageHeader),
+      matching: find.byType(EngravedButton),
+    );
+    await _tap(t, backBtn.first);
+    if (find.byType(SettingsSubpageHeader).evaluate().isNotEmpty) {
+      await _tap(
+        t,
+        find
+            .descendant(
+              of: find.byType(SettingsSubpageHeader),
+              matching: find.byType(EngravedButton),
+            )
+            .first,
+      );
+    }
+  }
   final item = find.text(name).first;
   await t.ensureVisible(item);
   await t.pumpAndSettle(const Duration(milliseconds: 250));

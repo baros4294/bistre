@@ -146,6 +146,7 @@ void main() {
         final c = s.controller;
         await pumpAct(t, c.openSettings);
         await tapSettled(t, f(L10nKey.settingsTabProviders));
+        await tapSettled(t, _txt(c.providers.first.name).first);
         final adv = f(L10nKey.settingsProviderAdvancedTitle);
         await t.scrollUntilVisible(
           adv,
@@ -158,6 +159,10 @@ void main() {
         await popRoute(t);
         expect(find.byType(ProviderAdvancedSubpage), findsNothing);
         expect(_txt(c.providers.first.name), findsWidgets);
+        expect((c.settingsOpen, exits), (true, 0));
+
+        await popRoute(t);
+        expect(f(L10nKey.providerAddButton), findsOne);
         expect((c.settingsOpen, exits), (true, 0));
 
         await popRoute(t);
@@ -312,6 +317,7 @@ void main() {
 
       final (ctrl, gw, providersTab) = await pumpMobileSettingsWorkspace(t);
       await tapSettled(t, _txt(providersTab));
+      await tapSettled(t, _txt(ctrl.providers.first.name).first);
 
       _scrollPos(t).jumpTo(260);
       await t.pumpAndSettle();
@@ -382,6 +388,7 @@ void main() {
         await openSettingsOn(s, SettingsTab.providers);
         expect(f(L10nKey.settingsTabProviders), findsAtLeastNWidgets(1));
         expect(f(L10nKey.settingsSubAppearance), findsNothing);
+        await tapSettled(t, _txt(s.controller.providers.first.name).first);
         expect(keyIn, findsOne);
         await popRoute(t);
         expect(keyIn, findsNothing);

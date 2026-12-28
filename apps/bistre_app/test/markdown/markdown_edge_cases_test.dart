@@ -461,6 +461,8 @@ Revealed body inside details.
         settle: true,
       );
       final name = ctrl.providers.first.name;
+      await tester.tap(find.text(name).first);
+      await tester.pumpAndSettle();
       expect(
         isHdr(
           find.byWidgetPredicate(

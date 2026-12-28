@@ -145,6 +145,8 @@ void main() {
       );
       await withShell(tester, (s) async {
         await openSettingsTab(tester, s.controller, SettingsTab.providers);
+        await tester.tap(find.text(s.controller.providers.first.name).first);
+        await tester.pumpAndSettle();
         expect(find.byType(SettingsPageHeader), findsWidgets);
         expect(find.byType(SettingsEditorialPanel), findsNothing);
         expect(find.byType(SettingsStatusIndicator), findsWidgets);
