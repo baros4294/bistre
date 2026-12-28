@@ -1,46 +1,26 @@
-/// Deterministic 60 fps editorial caption overlay for Bistre walkthrough captures.
+/// Deterministic 60 fps caption bar for Bistre walkthrough captures.
 /// Driven strictly via [DemoCaptionController.advanceFrame] with zero wall-clock timers.
 library;
 
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:flutter/widgets.dart';
 
-/// Safe layout anchor for [DemoCaptionOverlay] so captions never occlude active
-/// controls, composers, bottom sheets, drawers, or pointer/touch targets.
-enum DemoCaptionPlacement {
-  /// Top-right of the desktop header bar, clear of the 272 px sidebar, long
-  /// thread titles on the left, and top-right header icons.
-  desktopTopRight,
-
-  /// Top safe band on mobile directly below the 56 px header bar.
-  mobileTopSafe,
-
-  /// Mobile safe band directly above the docked bottom composer.
-  mobileAboveComposer,
-
-  /// Mobile bottom safe band when no composer is shown (e.g. Settings screens).
-  mobileBottomSafe,
-}
+/// Fixed height of the dedicated top safe-area caption bar so captions never
+/// overlap app headers, sidebars, drawers, sheets, composers, or touch targets.
+const double kDemoCaptionBarHeight = 36.0;
 
 /// Deterministic 60 fps VSYNC state controller for [DemoCaptionOverlay].
 class DemoCaptionController extends ChangeNotifier {
-  DemoCaptionController({
-    DemoCaptionPlacement initialPlacement =
-        DemoCaptionPlacement.desktopTopRight,
-    this.fadeInFrames = 18,
-    this.fadeOutFrames = 14,
-  }) : _placement = initialPlacement;
+  DemoCaptionController({this.fadeInFrames = 18, this.fadeOutFrames = 14});
 
   final int fadeInFrames;
   final int fadeOutFrames;
 
   String _text = '';
-  DemoCaptionPlacement _placement;
   double _progress = 0.0;
   bool _targetVisible = false;
 
   String get text => _text;
-  DemoCaptionPlacement get placement => _placement;
   bool get targetVisible => _targetVisible;
   bool get isVisible => _text.isNotEmpty && _progress > 0.001;
 
@@ -59,11 +39,8 @@ class DemoCaptionController extends ChangeNotifier {
   }
 
   /// Displays [text] and starts a deterministic VSYNC fade-in.
-  void show(String text, {DemoCaptionPlacement? placement}) {
+  void show(String text) {
     _text = text;
-    if (placement != null) {
-      _placement = placement;
-    }
     _targetVisible = text.isNotEmpty;
     if (!_targetVisible) {
       _progress = 0.0;
@@ -97,8 +74,9 @@ class DemoCaptionController extends ChangeNotifier {
   }
 }
 
-/// Subtle, high-contrast editorial caption pill matching Bistre's Warm Sepia and
-/// Warm Dark typography, with a 1 px hairline border and soft drop shadow.
+/// Reserves a dedicated 36 dp top safe-area caption bar above [child] so demo
+/// subtitles remain readable in Light and Dark themes without overlapping any
+/// interactive control.
 class DemoCaptionOverlay extends StatelessWidget {
   const DemoCaptionOverlay({
     required this.controller,
@@ -118,68 +96,37 @@ class DemoCaptionOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dir = Directionality.maybeOf(context) ?? TextDirection.ltr;
-    return Stack(
-      fit: StackFit.passthrough,
+    return Directionality(
       textDirection: dir,
-      children: <Widget>[
-        child,
-        Positioned.fill(
-          child: IgnorePointer(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          IgnorePointer(
             child: ListenableBuilder(
               listenable: Listenable.merge(<Listenable>[
                 controller,
                 themeListenable,
               ]),
               builder: (_, _) {
-                final alpha = controller.opacity;
-                if (alpha <= 0.004 || controller.text.isEmpty) {
-                  return const SizedBox.shrink();
-                }
                 final theme = resolveTheme();
-                return _buildPositionedPill(theme, alpha);
+                return _DemoCaptionBar(
+                  text: controller.text,
+                  theme: theme,
+                  alpha: controller.opacity,
+                  compact: compact,
+                );
               },
             ),
           ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPositionedPill(BistreThemeData theme, double alpha) {
-    final dy = (1.0 - alpha) * 3.0;
-    final pill = Transform.translate(
-      offset: Offset(0, dy),
-      child: _EditorialCaptionPill(
-        text: controller.text,
-        theme: theme,
-        alpha: alpha,
-        compact: compact,
+          Expanded(child: child),
+        ],
       ),
     );
-
-    return switch (controller.placement) {
-      DemoCaptionPlacement.desktopTopRight => Padding(
-        padding: const EdgeInsets.only(top: 11, right: 136),
-        child: Align(alignment: Alignment.topRight, child: pill),
-      ),
-      DemoCaptionPlacement.mobileTopSafe => Padding(
-        padding: const EdgeInsets.only(top: 62, left: 16, right: 16),
-        child: Align(alignment: Alignment.topCenter, child: pill),
-      ),
-      DemoCaptionPlacement.mobileAboveComposer => Padding(
-        padding: const EdgeInsets.only(bottom: 132, left: 16, right: 16),
-        child: Align(alignment: Alignment.bottomCenter, child: pill),
-      ),
-      DemoCaptionPlacement.mobileBottomSafe => Padding(
-        padding: const EdgeInsets.only(bottom: 24, left: 16, right: 16),
-        child: Align(alignment: Alignment.bottomCenter, child: pill),
-      ),
-    };
   }
 }
 
-class _EditorialCaptionPill extends StatelessWidget {
-  const _EditorialCaptionPill({
+class _DemoCaptionBar extends StatelessWidget {
+  const _DemoCaptionBar({
     required this.text,
     required this.theme,
     required this.alpha,
@@ -193,66 +140,38 @@ class _EditorialCaptionPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = theme.bgElevated.withValues(
-      alpha: (theme.isDark ? 0.96 : 0.97) * alpha,
-    );
-    final border = theme.borderControl.withValues(
-      alpha: (theme.isDark ? 0.85 : 0.78) * alpha,
-    );
-    final ink = theme.inkPrimary.withValues(alpha: alpha);
-    final ambientShadow = Color.fromRGBO(
-      0,
-      0,
-      0,
-      (theme.isDark ? 0.34 : 0.11) * alpha,
-    );
-    final contactShadow = Color.fromRGBO(
-      0,
-      0,
-      0,
-      (theme.isDark ? 0.22 : 0.06) * alpha,
-    );
+    final showText = alpha > 0.004 && text.isNotEmpty;
+    final dy = (1.0 - alpha) * 2.0;
 
-    return DecoratedBox(
+    return Container(
+      height: kDemoCaptionBarHeight,
       decoration: BoxDecoration(
-        color: bg,
-        borderRadius: const BorderRadius.all(Radius.circular(999)),
-        border: Border.all(color: border),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: ambientShadow,
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-          BoxShadow(
-            color: contactShadow,
-            blurRadius: 3,
-            offset: const Offset(0, 1),
-          ),
-        ],
+        color: theme.bgSurface,
+        border: Border(bottom: BorderSide(color: theme.borderHairline)),
       ),
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: compact ? 12 : 15,
-          vertical: compact ? 6 : 7,
-        ),
-        child: Text(
-          text,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          textDirection: TextDirection.ltr,
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: compact ? 11.5 : 12.5,
-            fontWeight: FontWeight.w500,
-            height: 1.2,
-            letterSpacing: -0.1,
-            color: ink,
-            decoration: TextDecoration.none,
-          ),
-        ),
-      ),
+      alignment: Alignment.center,
+      padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 20),
+      child: showText
+          ? Transform.translate(
+              offset: Offset(0, dy),
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                textDirection: TextDirection.ltr,
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: compact ? 11.5 : 12.5,
+                  fontWeight: FontWeight.w500,
+                  height: 1.2,
+                  letterSpacing: -0.1,
+                  color: theme.inkPrimary.withValues(alpha: alpha),
+                  decoration: TextDecoration.none,
+                ),
+              ),
+            )
+          : const SizedBox.shrink(),
     );
   }
 }
