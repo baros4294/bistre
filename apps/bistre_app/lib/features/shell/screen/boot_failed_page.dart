@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_action_row.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -88,18 +89,23 @@ class _BootFailedPageState extends State<BootFailedPage> {
     bistreRow(
       [
         BistreUiIcon.shield.glyph(15, theme.statusErr),
-        InkText.caption(
-          diagCode,
-          color: theme.statusErr,
-          fontWeight: FontWeight.w600,
-          singleLine: true,
+        LabelControlLayout(
+          gap: BistreSpacing.s8,
+          stackGap: 2,
+          minLabelWidth: 80,
+          label: InkText.caption(
+            diagCode,
+            color: theme.statusErr,
+            fontWeight: FontWeight.w600,
+            singleLine: true,
+          ),
+          control: InkText.caption(
+            formatFolioTimestamp(context, widget.occurredAt ?? _openedAt),
+            color: theme.inkMuted,
+            tabularFigures: true,
+            singleLine: true,
+          ),
         ).exp,
-        InkText.caption(
-          formatFolioTimestamp(context, widget.occurredAt ?? _openedAt),
-          color: theme.inkMuted,
-          tabularFigures: true,
-          singleLine: true,
-        ),
         BistreCopyIconButton(
           key: const Key('boot_failed_copy_icon'),
           semanticsLabel: l10n.t(L10nKey.bootCopyDetails),
