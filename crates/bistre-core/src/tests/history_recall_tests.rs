@@ -304,3 +304,78 @@ fn history_search_unifies_dag_and_memory_with_untrusted_framing_and_cjk() -> Tes
     );
     Ok(())
 }
+
+#[test]
+fn history_recall_typed_args_preserve_error_codes() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("args_err.db"))?;
+    let thread = storage.create_thread(None, "ArgsErr", ThreadMode::Act, None, None)?;
+    let node = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::User,
+        "hello world".to_owned(),
+        None,
+    )?;
+
+    let empty = dispatch(&storage, &thread.id, SEARCH, &json!({})).err();
+    assert_eq!(
+        empty.as_ref().map(|e| (e.key, e.detail_code.as_deref())),
+        Some((DiagnosticKey::InvalidInput, Some("empty_query")))
+    );
+
+    let missing_id = dispatch(&storage, &thread.id, OPEN, &json!({})).err();
+    assert_eq!(
+        missing_id.as_ref().map(|e| e.key),
+        Some(DiagnosticKey::InvalidInput)
+    );
+
+    let null_offset = dispatch(
+        &storage,
+        &thread.id,
+        OPEN,
+        &json!({ "id": node.id, "offset": null }),
+    )?;
+    assert_eq!(null_offset.output_text, "hello world");
+
+    let neg_offset = dispatch(
+        &storage,
+        &thread.id,
+        OPEN,
+        &json!({ "id": node.id, "offset": -1 }),
+    )
+    .err();
+    assert_eq!(
+        neg_offset
+            .as_ref()
+            .map(|e| (e.key, e.detail_code.as_deref())),
+        Some((DiagnosticKey::InvalidInput, Some("bad_offset")))
+    );
+
+    let str_offset = dispatch(
+        &storage,
+        &thread.id,
+        OPEN,
+        &json!({ "id": node.id, "offset": "bad" }),
+    )
+    .err();
+    assert_eq!(
+        str_offset
+            .as_ref()
+            .map(|e| (e.key, e.detail_code.as_deref())),
+        Some((DiagnosticKey::InvalidInput, Some("bad_offset")))
+    );
+
+    let past = dispatch(
+        &storage,
+        &thread.id,
+        OPEN,
+        &json!({ "id": node.id, "offset": 999 }),
+    )
+    .err();
+    assert_eq!(
+        past.as_ref().map(|e| (e.key, e.detail_code.as_deref())),
+        Some((DiagnosticKey::InvalidInput, Some("offset_past_end")))
+    );
+    Ok(())
+}
