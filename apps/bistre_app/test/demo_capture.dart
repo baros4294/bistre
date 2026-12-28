@@ -351,9 +351,10 @@ void main() {
 }
 
 BistreThemeData _resolveDemoTheme(FolioController ctrl) =>
-    ctrl.settings.theme == 'night'
-    ? BistreThemeData.warmDark
-    : BistreThemeData.warmSepia;
+    BistreThemePreset.resolvePreset(
+      ctrl.settings.theme,
+      isDark: ctrl.isDark,
+    ).theme;
 
 void _mockDemoDesktopHost(WidgetTester tester) {
   mockHostChannel(tester, (call) {
@@ -1335,6 +1336,16 @@ void _verifyCaptionTimeline(
     expect(span.text.length, lessThanOrEqualTo(54));
     expect(span.text.contains('{'), isFalse);
     expect(span.text.contains('}'), isFalse);
+    expect(span.text.contains('\u2014'), isFalse);
+    final lowerText = span.text.toLowerCase();
+    for (final stale in const <String>[
+      'warm sepia',
+      'warm paper',
+      'warm charcoal',
+      'warm dark',
+    ]) {
+      expect(lowerText.contains(stale), isFalse);
+    }
     if (span.sceneId == 'settings_appearance') {
       expect(span.text, contains(dayLabel));
       expect(span.text, contains(nightLabel));
