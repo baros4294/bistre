@@ -426,17 +426,16 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
                 child: widget.options.length <= 20
                     ? SingleChildScrollView(
                         child: bistreColumn([
-                          for (var i = 0; i < widget.options.length; i++) ...[
-                            if (i > 0) const FolioDivider(),
+                          for (var i = 0; i < widget.options.length; i++)
                             _buildOptionRow(theme, i),
-                          ],
-                        ]),
+                        ], spacing: 2),
                       )
-                    : ListView.separated(
+                    : ListView.builder(
                         padding: EdgeInsetsDirectional.zero,
                         itemCount: widget.options.length,
-                        separatorBuilder: (_, _) => const FolioDivider(),
-                        itemBuilder: (_, i) => _buildOptionRow(theme, i),
+                        itemBuilder: (_, i) =>
+                            BistreSpacing.only(t: i > 0 ? 2 : 0)
+                                .pad(_buildOptionRow(theme, i)),
                       ),
               ),
             ),
@@ -466,53 +465,42 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
       showDefaultFocusRing: false,
       builder: (_, hovered, focused) {
         final showFocusBorder = focused && _keyboardFocus;
-        return DecoratedBox(
+        return EaseDecoration(
           decoration: BoxDecoration(
-            border: BorderDirectional(
-              start: BorderSide(
-                color: selected ? theme.accentBrass : const Color(0x00000000),
-                width: 2.5,
-              ),
+            color: selected
+                ? selectedFill
+                : (highlighted || hovered || focused ? theme.hoverTint : null),
+            borderRadius: BistreRadius.chip,
+            border: Border.all(
+              color: showFocusBorder
+                  ? focusRingColor(theme)
+                  : const Color(0x00000000),
+              width: 2,
             ),
           ),
-          child: EaseDecoration(
-            decoration: BoxDecoration(
-              color: selected
-                  ? selectedFill
-                  : (highlighted || hovered || focused
-                        ? theme.hoverTint
-                        : null),
-              border: Border.all(
-                color: showFocusBorder
-                    ? focusRingColor(theme)
-                    : const Color(0x00000000),
-                width: 2,
-              ),
-            ),
-            child: BistreSpacing.xy(10, 8).pad(
-              bistreRow(
-                [
-                  if (option.leading != null) option.leading!,
-                  InkText(
-                    option.label,
-                    role: selected
-                        ? InkTextRole.labelStrong
-                        : InkTextRole.bodyCompact,
-                    color: selected ? theme.accentBrass : theme.inkPrimary,
+          child: BistreSpacing.xy(10, 7).pad(
+            bistreRow(
+              [
+                if (option.leading != null) option.leading!,
+                InkText(
+                  option.label,
+                  role: selected
+                      ? InkTextRole.labelStrong
+                      : InkTextRole.bodyCompact,
+                  color: selected ? theme.accentBrass : theme.inkPrimary,
+                  singleLine: true,
+                ).exp,
+                if (option.badge case final badge? when badge.isNotEmpty)
+                  InkText.caption(
+                    badge,
+                    color: theme.inkMuted,
+                    tabularFigures: true,
                     singleLine: true,
-                  ).exp,
-                  if (option.badge case final badge? when badge.isNotEmpty)
-                    InkText.caption(
-                      badge,
-                      color: theme.inkMuted,
-                      tabularFigures: true,
-                      singleLine: true,
-                    ),
-                  if (selected) BistreUiIcon.check.glyph(13, theme.accentBrass),
-                ],
-                spacing: 8,
-                max: true,
-              ),
+                  ),
+                if (selected) BistreUiIcon.check.glyph(13, theme.accentBrass),
+              ],
+              spacing: 8,
+              max: true,
             ),
           ),
         ).constrain(minHeight: minTapTargetFor(context));

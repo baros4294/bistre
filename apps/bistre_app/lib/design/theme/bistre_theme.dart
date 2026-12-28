@@ -456,7 +456,7 @@ class BistreThemeData {
 
   /// Architectural shadow for floating composer, popovers, and drawers (cached).
   List<BoxShadow> get floatingShadow =>
-      _cachedShadow(true, (0.50, 22, 8), (0.11, 22, 8));
+      _cachedShadow(true, (0.36, 16, 6), (0.09, 16, 6));
 
   static const BistreThemeData warmSepia = BistreThemeData(
     isDark: false,

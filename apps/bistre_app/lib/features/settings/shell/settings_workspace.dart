@@ -184,8 +184,6 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
               BistreSpacing.settingsNavMinWidth,
               maxNavWidth,
             );
-            final showSummaries =
-                navWidth >= 280.0 && textScaleOf(context) < 1.5;
             return bistreColumn([
               _buildTopBar(theme, l10n, ctrl),
               const FolioDivider(),
@@ -212,10 +210,6 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                                 highlightedAnchorKey:
                                     ctrl.highlightedSettingKey,
                                 reduceMotionOverride: ctrl.reduceMotionOverride,
-                                summaryFor: showSummaries
-                                    ? (tab) =>
-                                          settingsTabSummary(l10n, ctrl, tab)
-                                    : null,
                                 onSelected: (tab, [match]) {
                                   ctrl.openSettingsAt(
                                     match?.entry.tab ?? tab,
@@ -320,11 +314,11 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
             [
               EngravedButton(
                 label: l10n.t(L10nKey.settingsBackToChat),
-                tonal: true,
+                quiet: true,
                 compact: true,
                 icon: BistreUiIcon.arrowBack,
                 iconSize: 14,
-                iconColor: theme.inkPrimary,
+                iconColor: theme.inkSecondary,
                 onPressed: ctrl.closeSettings,
               ),
               SizedBox(

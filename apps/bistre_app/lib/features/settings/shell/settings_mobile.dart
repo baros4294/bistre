@@ -147,12 +147,14 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
 
     final backButton = EngravedButton(
       label: l10n.t(L10nKey.settingsTitle),
+      quiet: true,
       compact: true,
       icon: BistreUiIcon.chevronStart,
       onPressed: _closeMobilePage,
     );
     final chatButton = EngravedButton(
       label: l10n.t(L10nKey.settingsChat),
+      quiet: true,
       compact: true,
       onPressed: ctrl.closeSettings,
     );

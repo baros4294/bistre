@@ -101,45 +101,25 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
   Widget _buildHeader(
     BistreThemeData theme,
     BistreLocalizationController l10n,
+  ) => BistreSpacing.steb(12, 2, 12, 6).pad(
+    Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: _buildAddAssistantAction(
+        theme,
+        l10n.t(L10nKey.settingsAssistantsCreateAction),
+      ),
+    ),
+  );
+
+  Widget _buildSearchBar(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
     int visibleCount,
     int totalCount,
   ) {
     final countText = _query.trim().isEmpty
         ? '$totalCount'
         : '$visibleCount / $totalCount';
-    return BistreSpacing.steb(12, 2, 12, 8).pad(
-      SizedBox(
-        width: double.infinity,
-        child: bistreWrap(
-          [
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: InkText.caption(
-                countText,
-                key: const Key('sidebar_assistant_count'),
-                color: theme.inkMuted,
-                tabularFigures: true,
-                singleLine: true,
-              ),
-            ),
-            _buildAddAssistantAction(
-              theme,
-              l10n.t(L10nKey.settingsAssistantsCreateAction),
-            ),
-          ],
-          spacing: 8,
-          runSpacing: 6,
-          alignment: WrapAlignment.spaceBetween,
-          center: true,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSearchBar(
-    BistreThemeData theme,
-    BistreLocalizationController l10n,
-  ) {
     final fill = _searchFocused || theme.reducedEffects
         ? theme.bgElevated
         : theme.recessedSurfaceOn(theme.bgSurface, lightDepth: 0.05);
@@ -178,13 +158,28 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
                 onSubmitted: () {},
                 onChanged: (v) => setState(() => _query = v),
               ).exp,
-              if (_query.isNotEmpty)
+              if (totalCount > 0) ...[
+                const SizedBox(width: 6),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: InkText.caption(
+                    countText,
+                    key: const Key('sidebar_assistant_count'),
+                    color: theme.inkMuted,
+                    tabularFigures: true,
+                    singleLine: true,
+                  ),
+                ),
+              ],
+              if (_query.isNotEmpty) ...[
+                const SizedBox(width: 4),
                 bistreCloseButton(
                   l10n.t(L10nKey.settingsClearSearch),
                   _clearSearch,
                   size: 12,
                   dimension: 24,
                 ),
+              ],
             ], max: true),
           ),
         ),
@@ -218,8 +213,8 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
     required bool wideSplit,
     required String? inspectedId,
   }) => bistreColumn([
-    _buildHeader(theme, l10n, filtered.length, all.length),
-    _buildSearchBar(theme, l10n),
+    _buildHeader(theme, l10n),
+    _buildSearchBar(theme, l10n, filtered.length, all.length),
     BistreSpacing.xy(12, 0).pad(const FolioDivider()),
     if (filtered.isEmpty)
       FolioEmptyState(

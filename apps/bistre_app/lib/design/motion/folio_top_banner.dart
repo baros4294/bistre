@@ -50,6 +50,7 @@ class FolioTopBanner extends StatelessWidget {
   Widget _buildAction() => EngravedButton(
     label: actionLabel!,
     primary: actionPrimary,
+    tonal: !actionPrimary,
     compact: true,
     pill: true,
     onPressed: actionEnabled ? onAction : null,

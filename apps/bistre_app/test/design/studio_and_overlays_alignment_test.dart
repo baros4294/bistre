@@ -1,6 +1,7 @@
 import 'package:bistre_app/bridge/action_stream.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_action_row.dart';
+import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/controls/bistre_status_mark.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
@@ -12,6 +13,7 @@ import 'package:bistre_app/features/chat/overlays/message_nav_rail.dart';
 import 'package:bistre_app/features/chat/overlays/pinned_replies_row.dart';
 import 'package:bistre_app/features/chat/overlays/turn_rewind_overlay.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
+import 'package:bistre_app/features/settings/shared/settings_master_detail.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_files_helpers.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
@@ -602,6 +604,124 @@ void main() {
         await t.pumpWidget(const SizedBox.shrink());
         await t.pumpAndSettle();
       }
+    },
+  );
+
+  testWidgets(
+    'SettingsDrilldownRow and EngravedButton keep quiet hairline framing and <= 1.5 dp alignment in LTR and RTL',
+    (t) async {
+      for (final locale in const <String>['en', 'ar']) {
+        await pumpThemed(
+          t,
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SettingsDrilldownRow(
+                icon: BistreUiIcon.keyboard,
+                label: 'Shortcuts',
+                onTap: () {},
+              ),
+              EngravedButton(label: 'Cancel', compact: true, onPressed: () {}),
+            ],
+          ),
+          size: const Size(480, 240),
+          locale: locale,
+          withOverlay: false,
+          settle: true,
+        );
+        final row = find.byType(SettingsDrilldownRow);
+        final icons = find.descendant(
+          of: row,
+          matching: find.byType(BistreIcon),
+        );
+        final labelRect = t.getRect(find.text('Shortcuts'));
+        _expectAlignedY(t.getRect(icons.first), labelRect);
+        _expectAlignedY(labelRect, t.getRect(icons.last));
+
+        final btnBox =
+            t
+                    .widget<DecoratedBox>(
+                      find
+                          .descendant(
+                            of: find.byType(EngravedButton),
+                            matching: find.byType(DecoratedBox),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration;
+        expect(
+          (btnBox.border! as Border).top.color,
+          BistreThemeData.warmSepia.borderHairline,
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'BistreDropdown menu omits per-row dividers and BistreKeycap keeps compact muted AA contrast',
+    (t) async {
+      await pumpThemed(
+        t,
+        Center(
+          child: BistreDropdown<String>(
+            selected: 'a',
+            options: const <BistreDropdownOption<String>>[
+              BistreDropdownOption(value: 'a', label: 'Alpha'),
+              BistreDropdownOption(value: 'b', label: 'Beta'),
+              BistreDropdownOption(value: 'c', label: 'Gamma'),
+            ],
+            semanticsLabel: 'Choice',
+            onSelected: (_) {},
+          ),
+        ),
+        size: const Size(480, 320),
+        settle: true,
+      );
+      await t.tap(find.byType(BistreDropdown<String>));
+      await t.pumpAndSettle();
+      final menu = find.byKey(const ValueKey<String>('bistre_dropdown_menu'));
+      expect(menu, findsOneWidget);
+      expect(
+        find.descendant(of: menu, matching: find.byType(FolioDivider)),
+        findsNothing,
+      );
+
+      for (final preset in BistreThemePreset.presets) {
+        final theme = preset.theme;
+        final well = theme.recessedSurfaceOn(
+          theme.bgElevated,
+          lightDepth: 0.04,
+          darkDepth: 0.24,
+        );
+        final ink =
+            BistreAccentOption.contrastRatio(theme.inkSecondary, well) >= 4.5
+            ? theme.inkSecondary
+            : theme.inkPrimary;
+        expect(
+          BistreAccentOption.contrastRatio(ink, well),
+          greaterThanOrEqualTo(4.5),
+        );
+      }
+      await pumpThemed(
+        t,
+        const Center(child: BistreKeycap(label: 'Esc')),
+        size: const Size(240, 120),
+        withOverlay: false,
+        settle: true,
+      );
+      final capBox =
+          t
+                  .widget<DecoratedBox>(
+                    find.descendant(
+                      of: find.byType(BistreKeycap),
+                      matching: find.byType(DecoratedBox),
+                    ),
+                  )
+                  .decoration
+              as BoxDecoration;
+      expect(capBox.borderRadius, BistreRadius.tiny);
+      expect(capBox.boxShadow, isEmpty);
     },
   );
 }

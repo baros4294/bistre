@@ -45,18 +45,8 @@ class SettingsDrilldownRow extends StatelessWidget {
           [
             if (icon case final lead?)
               SizedBox.square(
-                dimension: 32,
-                child: bistrePanel(
-                  BistreHsv.blendOver(
-                    theme.accentBrass.withValues(
-                      alpha: theme.isDark ? 0.14 : 0.08,
-                    ),
-                    theme.bgSurface,
-                  ),
-                  radius: BistreRadius.control,
-                  border: theme.reducedEffects ? theme.borderControl : null,
-                  child: lead.glyph(15, theme.accentBrass).centered,
-                ),
+                dimension: 20,
+                child: lead.glyph(16, theme.inkSecondary).centered,
               ),
             bistreColumn(
               [
