@@ -3810,6 +3810,8 @@ fn doc_mandate_parity_flags_missing_mandates_and_passes_complete_docs() -> Resul
         "Original local-first design: analyze user friction directly; never clone competitor UI; design original local-first workflows.\n",
         "Preserve Bistre dark brown soot-and-sepia pigment palette and reserve red strictly for critical or destructive actions.\n",
         "UI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\n",
+        "Smooth motion and scrolling: critically damped vsync transitions and smooth scrolling via BistreScrollBehavior.\n",
+        "KISS anti-hardcode: only OpenRouter, OpenAI, Anthropic, and Google built in; forbid extra provider presets and canned prompt templates.\n",
         "Empirical code architecture: Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
         "Rust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n",
         "Show-don't-tell UI/UX: communicate visually and strip redundant prose.\n",
@@ -5340,7 +5342,7 @@ fn doc_mandate_parity_enforces_psychology_and_bistre_pigment_critical_red() -> R
         "Strict technical writing: minimal markdown, zero U+2014 em dashes, and zero buzzwords.\n";
     let blockquote_ban = "Ban colorized left-border blockquote and callout styles; use rounded-rectangle containers with uniform 1px hairline borders.\n";
     let full = format!(
-        "{base}{anti_me_too}{ui_verify}{tech_writing}{blockquote_ban}Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\nPreserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\nUI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\nOusterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\nRust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n"
+        "{base}{anti_me_too}{ui_verify}{tech_writing}{blockquote_ban}Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\nPreserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\nUI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\nSmooth motion and scrolling: critically damped vsync transitions and smooth scrolling via BistreScrollBehavior.\nKISS anti-hardcode: only OpenRouter, OpenAI, Anthropic, and Google built in; forbid extra provider presets and canned prompt templates.\nOusterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\nRust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n"
     );
 
     crate::io_util::write_string(&root.join("SOUL.md"), &full)?;
@@ -5747,6 +5749,8 @@ fn doc_mandate_parity_enforces_stretch_targets_ui_verification_and_technical_wri
         "Analyze user friction directly; never clone competitor UI; design original local-first workflows.\n",
         "Preserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\n",
         "UI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\n",
+        "Smooth motion and scrolling: critically damped vsync transitions and smooth scrolling via BistreScrollBehavior.\n",
+        "KISS anti-hardcode: only OpenRouter, OpenAI, Anthropic, and Google built in; forbid extra provider presets and canned prompt templates.\n",
         "Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
     );
 
@@ -6255,6 +6259,8 @@ fn doc_mandate_parity_enforces_ui_design_spec_anchors() -> Result<(), String> {
     );
     let ui_spec = concat!(
         "UI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\n",
+        "Smooth motion and scrolling: critically damped vsync transitions and smooth scrolling via BistreScrollBehavior.\n",
+        "KISS anti-hardcode: only OpenRouter, OpenAI, Anthropic, and Google built in; forbid extra provider presets and canned prompt templates.\n",
         "Ban colorized left-border blockquote and callout styles; use rounded-rectangle containers with uniform 1px hairline borders.\n",
     );
 
@@ -6391,5 +6397,151 @@ Widget goodCallout(dynamic theme) {
             .iter()
             .all(|f| f.rule != "no-colorized-blockquote-border"),
         "rounded-rectangle paired colorized blockquotes and neutral hairlines must pass: {good_findings:?}"
+    );
+}
+
+#[test]
+fn doc_mandate_parity_enforces_smooth_motion_scroll_and_four_provider_kiss() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_doc_motion_kiss_parity")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join(".agents/skills/plan")).map_err(|e| e.to_string())?;
+
+    let common = concat!(
+        "Direct architectural replacement from scratch rejecting timid tweaks against ground-truth baselines; never relax stretch targets.\n",
+        "Show-don't-tell UI/UX: communicate visually.\n",
+        "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
+        "Objective human psychology (OKLCH, APCA/WCAG, Gestalt, Fitts) paired with restrained creativity.\n",
+        "Analyze user friction directly; never clone competitor UI; design original local-first workflows.\n",
+        "Preserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\n",
+        "UI/UX Design Specification: APCA Lc floors, 720 dp prose rail, FontFeature.tabularFigures(), <= 1.5 dp alignment, and test/ui_guards/.\n",
+        "Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
+        "60 fps MP4 walkthroughs (16 ms VSYNC steps), static PNG screenshots, and Linux gallery goldens.\n",
+        "Ban colorized left-border blockquote and callout styles; use rounded-rectangle containers with uniform 1px hairline borders.\n",
+    );
+
+    crate::io_util::write_string(
+        &root.join("docs/UI_DESIGN.md"),
+        &format!(
+            "{common}Smooth critically damped vsync transitions and smooth scrolling via BistreScrollBehavior.\nOnly OpenRouter, OpenAI, Anthropic, and Google built in; forbid extra provider presets and canned prompt templates.\n"
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join(".agents/skills/plan/SKILL.md"),
+        &format!("---\nname: plan\n---\n{common}"),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_mandate_parity(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert!(
+        !findings.iter().any(|f| f.file == "docs/UI_DESIGN.md"),
+        "complete UI_DESIGN.md must pass parity: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == ".agents/skills/plan/SKILL.md"
+                && f.rule == "doc-mandate-parity"
+                && f.message.contains("smooth critically damped")
+        }),
+        "missing smooth motion/scroll mandate must fail parity: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == ".agents/skills/plan/SKILL.md"
+                && f.rule == "doc-mandate-parity"
+                && f.message.contains("4-provider")
+        }),
+        "missing 4-provider KISS anti-hardcode mandate must fail parity: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn hardcode_and_motion_guards_flag_extra_presets_canned_templates_and_instant_routes() {
+    let bad_rust = concat!(
+        "const EXTRA: &str = \"https://api.deepseek.com/v1\";\n",
+        "const STARTER_PROMPTS: &[&str] = &[\"Write code\"];\n",
+        "const USER_FIELD: &str = \"title_prompt_template\";\n",
+        "#[cfg(test)]\n",
+        "mod tests {\n",
+        "    const TEST_URL: &str = \"http://127.0.0.1:11434/v1\";\n",
+        "}\n",
+    );
+    let mut rust_findings = Vec::new();
+    crate::hardcode_checks::scan_hardcode_and_motion_guards(
+        "crates/bistre-core/src/example.rs",
+        bad_rust,
+        &mut rust_findings,
+    );
+    assert_eq!(
+        rust_findings.len(),
+        2,
+        "unexpected rust findings: {rust_findings:?}"
+    );
+    assert!(
+        rust_findings
+            .iter()
+            .any(|f| f.rule == "no-extra-provider-presets")
+    );
+    assert!(
+        rust_findings
+            .iter()
+            .any(|f| f.rule == "no-canned-prompt-templates")
+    );
+
+    let bad_dart = concat!(
+        "const url = 'https://api.groq.com/openai/v1';\n",
+        "const starterTemplates = <String>['Hello'];\n",
+        "final route = PageRouteBuilder(transitionDuration: Duration.zero);\n",
+        "final physics = const BouncingScrollPhysics();\n",
+    );
+    let mut dart_findings = Vec::new();
+    crate::hardcode_checks::scan_hardcode_and_motion_guards(
+        "apps/bistre_app/lib/features/settings/bad_example.dart",
+        bad_dart,
+        &mut dart_findings,
+    );
+    assert_eq!(
+        dart_findings.len(),
+        4,
+        "unexpected dart findings: {dart_findings:?}"
+    );
+
+    let good_rust = concat!(
+        "const BUILTIN: &[&str] = &[\n",
+        "    \"https://openrouter.ai/api/v1\",\n",
+        "    \"https://api.openai.com/v1\",\n",
+        "    \"https://api.anthropic.com/v1\",\n",
+        "    \"https://generativelanguage.googleapis.com/v1beta\",\n",
+        "];\n",
+        "pub struct Settings { pub title_prompt_template: String }\n",
+    );
+    let mut clean_findings = Vec::new();
+    crate::hardcode_checks::scan_hardcode_and_motion_guards(
+        "crates/bistre-core/src/clean.rs",
+        good_rust,
+        &mut clean_findings,
+    );
+    assert!(
+        clean_findings.is_empty(),
+        "4 built-in providers and title_prompt_template must pass: {clean_findings:?}"
+    );
+
+    // Pre-migration baseline allowlists remain green until Phase 2 cleanup.
+    let mut allowlisted = Vec::new();
+    crate::hardcode_checks::scan_hardcode_and_motion_guards(
+        "crates/bistre-protocol/src/presets.rs",
+        "const LEGACY: &str = \"https://api.deepseek.com/v1\";\n",
+        &mut allowlisted,
+    );
+    crate::hardcode_checks::scan_hardcode_and_motion_guards(
+        "apps/bistre_app/lib/app/bistre_root_app_shell.dart",
+        "final r = PageRouteBuilder(transitionDuration: BistreMotion.instant);\n",
+        &mut allowlisted,
+    );
+    assert!(
+        allowlisted.is_empty(),
+        "baseline allowlisted files must pass: {allowlisted:?}"
     );
 }

@@ -56,6 +56,9 @@ plugins:
       bistre_forbid_deep_nesting: true
       bistre_forbid_settings_multi_column: true
       bistre_require_tabular_telemetry: true
+      bistre_forbid_instant_transitions: true
+      bistre_forbid_non_smooth_scroll: true
+      bistre_forbid_hardcoded_presets_and_templates: true
 
 linter:
   rules:
