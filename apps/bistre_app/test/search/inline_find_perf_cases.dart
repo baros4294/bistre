@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
@@ -11,6 +12,66 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/shell_harness.dart';
 import '../support/test_helpers.dart';
+
+({
+  int smallMatchCount,
+  int largeMatchCount,
+  int minSmallUs,
+  int minLargeUs,
+  List<int> smallSamples,
+  List<int> largeSamples,
+})
+_measureInlineFindScaling(
+  List<EngineNode> smallNodes,
+  List<EngineNode> largeNodes,
+) {
+  (int, int) runOnce(List<EngineNode> nodes) {
+    final sw = Stopwatch()..start();
+    final matches = buildInlineFindMatches(
+      visibleNodes: nodes,
+      ftsHits: const <EngineSearchHit>[],
+      query: 'e',
+    );
+    sw.stop();
+    return (matches.length, sw.elapsedMicroseconds);
+  }
+
+  // Warm up both sizes so JIT compilation and heap growth settle before timing.
+  for (var i = 0; i < 2; i++) {
+    runOnce(smallNodes);
+    runOnce(largeNodes);
+  }
+
+  var smallMatchCount = 0;
+  var largeMatchCount = 0;
+  final smallSamples = <int>[];
+  final largeSamples = <int>[];
+  for (var i = 0; i < 7; i++) {
+    if (i.isEven) {
+      final small = runOnce(smallNodes);
+      final large = runOnce(largeNodes);
+      smallMatchCount = small.$1;
+      largeMatchCount = large.$1;
+      smallSamples.add(small.$2);
+      largeSamples.add(large.$2);
+    } else {
+      final large = runOnce(largeNodes);
+      final small = runOnce(smallNodes);
+      largeMatchCount = large.$1;
+      smallMatchCount = small.$1;
+      largeSamples.add(large.$2);
+      smallSamples.add(small.$2);
+    }
+  }
+  return (
+    smallMatchCount: smallMatchCount,
+    largeMatchCount: largeMatchCount,
+    minSmallUs: smallSamples.reduce(math.min),
+    minLargeUs: largeSamples.reduce(math.min),
+    smallSamples: smallSamples,
+    largeSamples: largeSamples,
+  );
+}
 
 void registerInlineFindPerfTests() {
   group('inline find counting, scaling, and rebuild isolation', () {
@@ -120,31 +181,18 @@ void registerInlineFindPerfTests() {
       );
       final smallNodes = makeThread(100);
       final largeNodes = makeThread(400);
-      buildInlineFindMatches(
-        visibleNodes: smallNodes,
-        ftsHits: const <EngineSearchHit>[],
-        query: 'e',
-      );
-      final swSmall = Stopwatch()..start();
-      final smallMatches = buildInlineFindMatches(
-        visibleNodes: smallNodes,
-        ftsHits: const <EngineSearchHit>[],
-        query: 'e',
-      );
-      swSmall.stop();
-      final swLarge = Stopwatch()..start();
-      final largeMatches = buildInlineFindMatches(
-        visibleNodes: largeNodes,
-        ftsHits: const <EngineSearchHit>[],
-        query: 'e',
-      );
-      swLarge.stop();
+      final timing = _measureInlineFindScaling(smallNodes, largeNodes);
 
-      expect(smallMatches.length, 60 * 100 * 7);
-      expect(largeMatches.length, 60 * 400 * 7);
+      expect(timing.smallMatchCount, 60 * 100 * 7);
+      expect(timing.largeMatchCount, 60 * 400 * 7);
       expect(
-        swLarge.elapsedMicroseconds,
-        lessThan(swSmall.elapsedMicroseconds * 10 + 25000),
+        timing.minLargeUs,
+        lessThan(timing.minSmallUs * 8 + 10000),
+        reason:
+            'Expected linear scaling for 4x input: '
+            'minSmallUs=${timing.minSmallUs}, minLargeUs=${timing.minLargeUs}, '
+            'smallSamples=${timing.smallSamples}, '
+            'largeSamples=${timing.largeSamples}',
       );
     });
 
