@@ -15,6 +15,6 @@ pub(crate) use interactions::{
 };
 
 #[cfg(test)]
-pub(crate) use generate_content::build_gemini_generate_contents_with_opts;
+pub(crate) use generate_content::{GeminiPart, build_gemini_generate_contents_with_opts};
 #[cfg(test)]
-pub(crate) use interactions::build_gemini_interactions_input_with_opts;
+pub(crate) use interactions::{GeminiInteractionPart, build_gemini_interactions_input_with_opts};

@@ -1177,3 +1177,315 @@ fn openai_compat_tool_media_emits_omission_note_and_preserves_plain_fallback()
     );
     Ok(())
 }
+
+#[test]
+fn anthropic_reasoning_and_compaction_blocks_borrow_without_cloning() {
+    use super::anthropic::AnthropicBlock;
+    use crate::context::parsed_history::WireHistoryPrep;
+    use crate::replay_policy::ReasoningBlock;
+
+    let origin = TurnOriginMeta {
+        dialect: ProviderDialect::Anthropic,
+        provider_id: "anth".to_owned(),
+        model_id: "test-chat-model".to_owned(),
+        system_hash: blake3_short_hash("sys"),
+        tools_hash: blake3_short_hash(""),
+    };
+    let meta = json!({
+        "origin": origin,
+        "reasoning_blocks": [
+            { "kind": "anthropic_thinking", "thinking": "step 1", "signature": "sig_1" },
+            { "kind": "anthropic_redacted_thinking", "data": "opaque_2" },
+            { "kind": "anthropic_compaction", "content": "compact_3" }
+        ]
+    });
+    let history = vec![
+        rec("u1", NodeRole::User, "Hi", None, 1),
+        rec("a1", NodeRole::Assistant, "Done", Some(meta), 2),
+    ];
+    let ctx = ReplayContext::new(
+        ProviderDialect::Anthropic,
+        "anth",
+        "test-chat-model",
+        "sys",
+        "",
+        Some("t1"),
+    );
+    let prep = WireHistoryPrep::new(&history, 0, Some(&ctx), 64);
+    let empty: HashMap<String, String> = HashMap::new();
+    let msgs = build_anthropic_messages(&prep, None, &empty, Some(&ctx), None, true);
+    let blocks = match msgs.get(1).map(|m| &m.content) {
+        Some(AnthropicContent::Blocks(blocks)) => blocks.as_slice(),
+        _ => &[],
+    };
+    assert_eq!(blocks.len(), 4);
+    let src = prep
+        .metas
+        .get(1)
+        .map_or(&[][..], |m| m.reasoning_blocks.as_slice());
+    assert!(matches!(
+        (blocks.first(), src.first()),
+        (
+            Some(AnthropicBlock::Thinking { thinking, signature, .. }),
+            Some(ReasoningBlock::AnthropicThinking { thinking: s_t, signature: s_s })
+        ) if std::ptr::eq(*thinking, s_t.as_str()) && std::ptr::eq(*signature, s_s.as_str())
+    ));
+    assert!(matches!(
+        (blocks.get(1), src.get(1)),
+        (
+            Some(AnthropicBlock::RedactedThinking { data, .. }),
+            Some(ReasoningBlock::AnthropicRedactedThinking { data: s_d })
+        ) if std::ptr::eq(*data, s_d.as_str())
+    ));
+    assert!(matches!(
+        (blocks.get(2), src.get(2)),
+        (
+            Some(AnthropicBlock::Compaction { content, .. }),
+            Some(ReasoningBlock::AnthropicCompaction { content: s_c })
+        ) if std::ptr::eq(*content, s_c.as_str())
+    ));
+    let wire = serialize_items_to_values(&msgs);
+    assert_eq!(at(&wire, 1, "/content/0/signature"), "sig_1");
+    assert_eq!(at(&wire, 1, "/content/1/data"), "opaque_2");
+    assert_eq!(at(&wire, 1, "/content/2/content"), "compact_3");
+}
+
+#[test]
+fn openai_responses_reasoning_borrows_clean_summary_and_strips_dirty_summary() {
+    use super::openai::OpenAiReasoningSummary;
+    use crate::context::parsed_history::WireHistoryPrep;
+    use crate::replay_policy::ReasoningBlock;
+
+    let origin = TurnOriginMeta {
+        dialect: ProviderDialect::OpenAi,
+        provider_id: "oai".to_owned(),
+        model_id: "test-chat-model".to_owned(),
+        system_hash: blake3_short_hash(""),
+        tools_hash: blake3_short_hash(""),
+    };
+    let meta = json!({
+        "origin": origin,
+        "reasoning_blocks": [
+            {
+                "kind": "open_ai_reasoning",
+                "id": "rs_clean",
+                "summary": [{ "type": "summary_text", "text": "clean" }],
+                "encrypted_content": "enc_clean"
+            },
+            {
+                "kind": "open_ai_reasoning",
+                "id": "rs_mixed",
+                "summary": [
+                    { "type": "summary_text", "text": "kept" },
+                    { "type": "summary_text", "text": "dirty", "status": null }
+                ],
+                "encrypted_content": "enc_mixed"
+            }
+        ]
+    });
+    let history = vec![
+        rec("u1", NodeRole::User, "Hi", None, 1),
+        rec("a1", NodeRole::Assistant, "Ok", Some(meta), 2),
+    ];
+    let ctx = ReplayContext::new(
+        ProviderDialect::OpenAi,
+        "oai",
+        "test-chat-model",
+        "",
+        "",
+        Some("t1"),
+    );
+    let prep = WireHistoryPrep::new(&history, 0, Some(&ctx), 64);
+    let empty: HashMap<String, String> = HashMap::new();
+    let items = build_openai_responses_input(&prep, None, &empty, Some(&ctx), None, true);
+    let src = prep
+        .metas
+        .get(1)
+        .map_or(&[][..], |m| m.reasoning_blocks.as_slice());
+    assert!(matches!(
+        (items.get(1), src.first()),
+        (
+            Some(OpenAiResponsesItem::Reasoning {
+                id: Some(id),
+                summary: OpenAiReasoningSummary::Borrowed(slice),
+                encrypted_content,
+                ..
+            }),
+            Some(ReasoningBlock::OpenAiReasoning {
+                id: s_id,
+                summary: s_sum,
+                encrypted_content: s_enc,
+            })
+        ) if std::ptr::eq(*id, s_id.as_str())
+            && std::ptr::eq(*encrypted_content, s_enc.as_str())
+            && std::ptr::eq(slice.as_ptr(), s_sum.as_ptr())
+    ));
+    assert!(matches!(
+        (items.get(2), src.get(1)),
+        (
+            Some(OpenAiResponsesItem::Reasoning {
+                summary: OpenAiReasoningSummary::Cleaned(entries),
+                ..
+            }),
+            Some(ReasoningBlock::OpenAiReasoning { summary: s_sum, .. })
+        ) if matches!(
+            (entries.first(), s_sum.first()),
+            (Some(Cow::Borrowed(v)), Some(s0)) if std::ptr::eq(*v, s0)
+        ) && matches!(entries.get(1), Some(Cow::Owned(_)))
+    ));
+    let wire = serialize_items_to_values(&items);
+    assert_eq!(at(&wire, 1, "/summary/0/text"), "clean");
+    assert_eq!(at(&wire, 2, "/summary/1/text"), "dirty");
+    assert_eq!(at(&wire, 2, "/summary/1/status"), &Value::Null);
+}
+
+#[test]
+fn gemini_generate_content_reasoning_blocks_borrow_without_cloning() {
+    use crate::context::parsed_history::WireHistoryPrep;
+    use crate::replay_policy::ReasoningBlock;
+    use crate::wire_history_gemini::{GeminiPart, build_gemini_generate_contents};
+
+    let origin = TurnOriginMeta {
+        dialect: ProviderDialect::GoogleGemini,
+        provider_id: "gem".to_owned(),
+        model_id: "test-chat-model".to_owned(),
+        system_hash: blake3_short_hash("sys"),
+        tools_hash: blake3_short_hash(""),
+    };
+    let meta = json!({
+        "origin": origin,
+        "reasoning_blocks": [
+            { "kind": "gemini_thought", "text": "plan", "signature": "sig_thought" },
+            { "kind": "gemini_text_signature", "signature": "sig_text" }
+        ]
+    });
+    let history = vec![
+        rec("u1", NodeRole::User, "Hi", None, 1),
+        rec("a1", NodeRole::Assistant, "Answer", Some(meta), 2),
+    ];
+    let ctx = ReplayContext::new(
+        ProviderDialect::GoogleGemini,
+        "gem",
+        "test-chat-model",
+        "sys",
+        "",
+        Some("t1"),
+    );
+    let prep = WireHistoryPrep::new(&history, 0, Some(&ctx), 64);
+    let empty: HashMap<String, String> = HashMap::new();
+    let contents = build_gemini_generate_contents(&prep, None, &empty, Some(&ctx), None, true);
+    let src = prep
+        .metas
+        .get(1)
+        .map_or(&[][..], |m| m.reasoning_blocks.as_slice());
+    let parts = contents.get(1).map_or(&[][..], |c| c.parts.as_slice());
+    assert!(matches!(
+        (parts.first(), src.first()),
+        (
+            Some(GeminiPart::Thought { text, thought_signature, .. }),
+            Some(ReasoningBlock::GeminiThought { text: s_t, signature: Some(s_sig) })
+        ) if std::ptr::eq(*text, s_t.as_str()) && std::ptr::eq(*thought_signature, s_sig.as_str())
+    ));
+    assert!(matches!(
+        (parts.get(1), src.get(1)),
+        (
+            Some(GeminiPart::Text { thought_signature: Some(sig), .. }),
+            Some(ReasoningBlock::GeminiTextSignature { signature: s_sig })
+        ) if std::ptr::eq(*sig, s_sig.as_str())
+    ));
+    let wire = serialize_items_to_values(&contents);
+    assert_eq!(at(&wire, 1, "/parts/0/thoughtSignature"), "sig_thought");
+    assert_eq!(at(&wire, 1, "/parts/1/thoughtSignature"), "sig_text");
+}
+
+#[test]
+fn gemini_interactions_thought_and_uri_mime_borrow_without_cloning()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::context::parsed_history::WireHistoryPrep;
+    use crate::replay_policy::ReasoningBlock;
+    use crate::wire_history_gemini::{
+        GeminiInteractionPart, GeminiInteractionStep, build_gemini_interactions_input,
+    };
+
+    let dir = tempfile::tempdir()?;
+    let att = store_test_png(dir.path(), "pic.png")?;
+    let mut uris = HashMap::new();
+    uris.insert(
+        att.blake3_hex.clone(),
+        "https://example.invalid/files/pic".to_owned(),
+    );
+    let origin = TurnOriginMeta {
+        dialect: ProviderDialect::GoogleGemini,
+        provider_id: "gem".to_owned(),
+        model_id: "test-model-a".to_owned(),
+        system_hash: blake3_short_hash("sys"),
+        tools_hash: blake3_short_hash(""),
+    };
+    let history = vec![
+        rec(
+            "u1",
+            NodeRole::User,
+            "Look",
+            Some(json!({ "attachments": [att] })),
+            1,
+        ),
+        rec(
+            "a1",
+            NodeRole::Assistant,
+            "Seen",
+            Some(json!({
+                "origin": origin,
+                "reasoning_blocks": [
+                    { "kind": "gemini_thought", "text": "inspect", "signature": "sig_inter" }
+                ]
+            })),
+            2,
+        ),
+    ];
+    let ctx = ReplayContext::new(
+        ProviderDialect::GoogleGemini,
+        "gem",
+        "test-model-b",
+        "sys",
+        "",
+        Some("t1"),
+    );
+    let opts = StreamRequestOptions {
+        replay_ctx: Some(&ctx),
+        ..Default::default()
+    };
+    let prep = WireHistoryPrep::new(&history, 0, Some(&ctx), 64);
+    let steps = build_gemini_interactions_input(&prep, Some(dir.path()), &uris, true, &opts);
+    let user_mime = prep
+        .metas
+        .first()
+        .and_then(|m| m.attachments.first())
+        .map(|a| a.mime_type.as_str());
+    let asst_thought = prep.metas.get(1).and_then(|m| m.reasoning_blocks.first());
+    assert!(matches!(
+        (steps.first(), user_mime),
+        (Some(GeminiInteractionStep::Content { content, .. }), Some(src_mime))
+            if matches!(
+                content.first(),
+                Some(GeminiInteractionPart::Uri { mime_type, .. })
+                    if std::ptr::eq(*mime_type, src_mime)
+            )
+    ));
+    assert!(matches!(
+        (steps.get(1), asst_thought),
+        (
+            Some(GeminiInteractionStep::Thought {
+                signature: Cow::Borrowed(sig),
+                summary: Some([part]),
+                ..
+            }),
+            Some(ReasoningBlock::GeminiThought { text: s_t, signature: Some(s_sig) })
+        ) if std::ptr::eq(*sig, s_sig.as_str())
+            && matches!(part.text, Cow::Borrowed(t) if std::ptr::eq(t, s_t.as_str()))
+    ));
+    let wire = serialize_items_to_values(&steps);
+    assert_eq!(at(&wire, 0, "/content/0/mime_type"), "image/png");
+    assert_eq!(at(&wire, 1, "/signature"), "sig_inter");
+    assert_eq!(at(&wire, 1, "/summary/0/text"), "inspect");
+    Ok(())
+}

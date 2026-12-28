@@ -183,32 +183,35 @@ fn opaque_reasoning_replays_only_on_exact_same_origin_and_unchanged_prefix() {
         ],
         ..ParsedTurnWireMeta::default()
     };
-    assert_eq!(
-        safe_reasoning_blocks_for_target(&meta, &target, false).len(),
-        2
-    );
-    assert_eq!(
-        safe_reasoning_blocks_for_target(&meta, &target, true).len(),
-        0
-    );
+    let kept: Vec<&ReasoningBlock> = safe_reasoning_blocks_iter(&meta, &target, false).collect();
+    assert_eq!(kept.len(), 2);
+    assert!(matches!(
+        (kept.first(), meta.reasoning_blocks.first()),
+        (Some(b), Some(src)) if std::ptr::eq(*b, src)
+    ));
+    assert!(matches!(
+        (kept.get(1), meta.reasoning_blocks.get(1)),
+        (Some(b), Some(src)) if std::ptr::eq(*b, src)
+    ));
+    assert_eq!(safe_reasoning_blocks_iter(&meta, &target, true).count(), 0);
     let changed_sys = ctx(ProviderDialect::Anthropic, "m-a", "sys-2", "tools-1");
     assert_eq!(
-        safe_reasoning_blocks_for_target(&meta, &changed_sys, false).len(),
+        safe_reasoning_blocks_iter(&meta, &changed_sys, false).count(),
         0
     );
     let changed_tools = ctx(ProviderDialect::Anthropic, "m-a", "sys-1", "tools-2");
     assert_eq!(
-        safe_reasoning_blocks_for_target(&meta, &changed_tools, false).len(),
+        safe_reasoning_blocks_iter(&meta, &changed_tools, false).count(),
         0
     );
     let other_model = ctx(ProviderDialect::Anthropic, "m-b", "sys-1", "tools-1");
     assert_eq!(
-        safe_reasoning_blocks_for_target(&meta, &other_model, false).len(),
+        safe_reasoning_blocks_iter(&meta, &other_model, false).count(),
         0
     );
     let other_dialect = ctx(ProviderDialect::OpenAi, "m-a", "sys-1", "tools-1");
     assert_eq!(
-        safe_reasoning_blocks_for_target(&meta, &other_dialect, false).len(),
+        safe_reasoning_blocks_iter(&meta, &other_dialect, false).count(),
         0
     );
 }

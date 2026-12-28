@@ -16,7 +16,7 @@ use crate::attachments::{
 };
 use crate::context::parsed_history::{WireHistoryPrep, assistant_text_with_calls};
 use crate::replay_policy::{
-    ReasoningBlock, ReplayContext, StoredToolCall, safe_reasoning_blocks_for_target,
+    ReasoningBlock, ReplayContext, StoredToolCall, safe_reasoning_blocks_iter,
 };
 
 #[derive(Debug, Serialize)]
@@ -66,18 +66,18 @@ pub(crate) enum AnthropicBlock<'a> {
     Thinking {
         #[serde(rename = "type")]
         kind: &'static str,
-        thinking: String,
-        signature: String,
+        thinking: &'a str,
+        signature: &'a str,
     },
     RedactedThinking {
         #[serde(rename = "type")]
         kind: &'static str,
-        data: String,
+        data: &'a str,
     },
     Compaction {
         #[serde(rename = "type")]
         kind: &'static str,
-        content: String,
+        content: &'a str,
         #[serde(skip_serializing_if = "Option::is_none")]
         cache_control: Option<AnthropicCacheControl>,
     },
@@ -266,26 +266,26 @@ fn build_anthropic_assistant_message<'a>(
     let stale = prep.is_stale(idx, node);
     let mut blocks: Vec<AnthropicBlock<'a>> = Vec::new();
     if let Some(ctx) = replay_ctx {
-        for blk in safe_reasoning_blocks_for_target(meta, ctx, stale) {
+        for blk in safe_reasoning_blocks_iter(meta, ctx, stale) {
             match blk {
                 ReasoningBlock::AnthropicThinking {
                     thinking,
                     signature,
                 } => blocks.push(AnthropicBlock::Thinking {
                     kind: "thinking",
-                    thinking,
-                    signature,
+                    thinking: thinking.as_str(),
+                    signature: signature.as_str(),
                 }),
                 ReasoningBlock::AnthropicRedactedThinking { data } => {
                     blocks.push(AnthropicBlock::RedactedThinking {
                         kind: "redacted_thinking",
-                        data,
+                        data: data.as_str(),
                     });
                 }
                 ReasoningBlock::AnthropicCompaction { content } => {
                     blocks.push(AnthropicBlock::Compaction {
                         kind: "compaction",
-                        content,
+                        content: content.as_str(),
                         cache_control: None,
                     });
                 }
@@ -446,10 +446,10 @@ pub(crate) fn append_anthropic_transient_images<'a>(
 fn encode_anthropic_attachments_with_refs<'a, S: std::hash::BuildHasher>(
     dir: &Path,
     remote_refs: Option<&'a HashMap<String, String, S>>,
-    atts: &[StoredAttachment],
+    atts: &[&'a StoredAttachment],
 ) -> Vec<AnthropicBlock<'a>> {
     let mut blocks = Vec::with_capacity(atts.len());
-    for att in atts {
+    for &att in atts {
         let before = blocks.len();
         let is_img = att.mime_type.starts_with("image/");
         let is_pdf = att.mime_type == "application/pdf";
@@ -471,7 +471,7 @@ fn encode_anthropic_attachments_with_refs<'a, S: std::hash::BuildHasher>(
                 blocks.push(AnthropicBlock::Media {
                     kind,
                     source: AnthropicMediaSource::Base64 {
-                        media_type: Cow::Owned(att.mime_type.clone()),
+                        media_type: Cow::Borrowed(&att.mime_type),
                         data: Cow::Owned(b64),
                     },
                     cache_control: None,
