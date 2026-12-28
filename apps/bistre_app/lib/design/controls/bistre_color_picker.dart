@@ -29,29 +29,34 @@ Widget buildColorContrastLedger(
       : ('<3:1', theme.statusErr);
   return Directionality(
     textDirection: TextDirection.ltr,
-    child: bistreRow([
-      bistreDot(tone, compact ? 5 : 6),
-      InkText.caption(
-        '${ratio.toStringAsFixed(1)}:1',
-        color: theme.inkSecondary,
-        tabularFigures: true,
-        singleLine: true,
-      ),
-      InkText.caption(
-        grade,
-        color: tone,
-        fontWeight: FontWeight.w600,
-        tabularFigures: true,
-        singleLine: true,
-      ),
-      if (apcaLc != null)
+    child: bistreWrap(
+      [
+        bistreDot(tone, compact ? 5 : 6),
         InkText.caption(
-          'Lc ${apcaLc.abs().round()}',
-          color: theme.inkMuted,
+          '${ratio.toStringAsFixed(1)}:1',
+          color: theme.inkSecondary,
           tabularFigures: true,
           singleLine: true,
         ),
-    ], spacing: compact ? 4 : 5),
+        InkText.caption(
+          grade,
+          color: tone,
+          fontWeight: FontWeight.w600,
+          tabularFigures: true,
+          singleLine: true,
+        ),
+        if (apcaLc != null)
+          InkText.caption(
+            'Lc ${apcaLc.abs().round()}',
+            color: theme.inkMuted,
+            tabularFigures: true,
+            singleLine: true,
+          ),
+      ],
+      spacing: compact ? 4 : 5,
+      runSpacing: 2,
+      center: true,
+    ),
   );
 }
 

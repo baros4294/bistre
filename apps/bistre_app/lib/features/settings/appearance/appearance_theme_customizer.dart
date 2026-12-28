@@ -249,14 +249,14 @@ class AppearanceThemeCustomizer extends StatelessWidget {
           color: theme.bgElevated,
           child: BistreSpacing.xy(BistreSpacing.s16, 10).pad(
             bistreColumn([
-              bistreRow(
+              bistreWrap(
                 [
                   InkText.caption(
                     l10n.t(L10nKey.settingsAppearancePreviewTitle),
                     color: theme.accentBrass,
                     fontWeight: FontWeight.w600,
                     singleLine: true,
-                  ).exp,
+                  ),
                   bistreRow([
                     bistreDot(theme.accentWax, 7),
                     bistreDot(theme.accentBrass, 7),
@@ -264,7 +264,6 @@ class AppearanceThemeCustomizer extends StatelessWidget {
                     bistreDot(theme.statusWarn, 7),
                     bistreDot(theme.statusErr, 7),
                   ], spacing: 5),
-                  const SizedBox(width: 4),
                   buildColorContrastLedger(
                     theme,
                     inkRatio,
@@ -272,8 +271,10 @@ class AppearanceThemeCustomizer extends StatelessWidget {
                     compact: true,
                   ),
                 ],
-                spacing: 8,
-                max: true,
+                spacing: 10,
+                runSpacing: 6,
+                alignment: WrapAlignment.spaceBetween,
+                center: true,
               ),
               DecoratedBox(
                 decoration: BoxDecoration(border: Border.all(color: ruleColor)),

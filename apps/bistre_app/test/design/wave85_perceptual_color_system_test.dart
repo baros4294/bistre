@@ -183,6 +183,7 @@ void main() {
         isTrue,
       );
       expect(find.byType(BistreColorPicker), findsNothing);
+      await tester.pumpAndSettle();
     },
   );
 }
