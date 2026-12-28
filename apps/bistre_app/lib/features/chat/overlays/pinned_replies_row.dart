@@ -231,19 +231,15 @@ class _PinnedLedgerRowState extends State<PinnedLedgerRow> {
                         ),
                       ),
                     ] else
-                      bistreRow(
-                        [
-                          trigger.exp,
-                          RestAccessibleActions(
-                            visible: showActions,
-                            collapseWhenHidden: false,
-                            child: actions,
-                          ),
-                        ],
-                        spacing: BistreSpacing.s8,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        max: true,
-                      ),
+                      bistreRow([
+                        trigger.exp,
+                        RestAccessibleActions(
+                          visible: showActions,
+                          child: BistreSpacing.only(
+                            s: BistreSpacing.s8,
+                          ).pad(actions),
+                        ),
+                      ], max: true),
                     if (isExpandable)
                       DisclosureReveal(
                         open: _expanded,
@@ -377,6 +373,7 @@ class PinnedReplyDetailPane extends StatelessWidget {
                       ],
                       spacing: BistreSpacing.s8,
                       runSpacing: 4,
+                      center: true,
                     ),
                   const FolioDivider(),
                   bistreWrap(

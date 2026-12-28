@@ -304,7 +304,6 @@ Widget _architecturalCodeSlab(
             ).exp,
             RestAccessibleActions(
               visible: hovered || focused,
-              collapseWhenHidden: false,
               reduceMotionOverride: reduceMotionOverride,
               child: BistreCopyIconButton(
                 size: 12,
@@ -314,7 +313,7 @@ Widget _architecturalCodeSlab(
                 onCopy: onCopy,
               ),
             ),
-          ], max: true),
+          ], max: true).constrain(minHeight: 24),
         ),
         FolioDivider(color: hairline),
         body,

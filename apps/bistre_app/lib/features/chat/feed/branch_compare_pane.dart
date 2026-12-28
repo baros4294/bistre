@@ -288,32 +288,35 @@ class BranchPaneHeader extends StatelessWidget {
     final actions = hasActions
         ? RestAccessibleActions(
             visible: showActions,
-            collapseWhenHidden: false,
             reduceMotionOverride: reduceMotionOverride,
             onFocusWithinChanged: onFocusWithinChanged,
-            child: bistreRow([
-              if (onCopy != null)
-                BistreCopyIconButton(
-                  key: ValueKey<String>('branch_pane_copy_${summary.index}'),
-                  size: 12,
-                  dimension: 26,
-                  copiedColor: theme.statusOk,
-                  semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-                  copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                  onCopy: onCopy!,
-                ),
-              if (onRestore != null)
-                BistreIconButton(
-                  key: ValueKey<String>('branch_pane_restore_${summary.index}'),
-                  icon: BistreUiIcon.check,
-                  size: 12,
-                  dimension: 26,
-                  color: activeInk,
-                  semanticsLabel: l10n.t(L10nKey.chatBranchCompareSwitch),
-                  tooltip: l10n.t(L10nKey.chatBranchCompareSwitch),
-                  onPressed: onRestore,
-                ),
-            ], spacing: 2),
+            child: BistreSpacing.only(s: 6).pad(
+              bistreRow([
+                if (onCopy != null)
+                  BistreCopyIconButton(
+                    key: ValueKey<String>('branch_pane_copy_${summary.index}'),
+                    size: 12,
+                    dimension: 26,
+                    copiedColor: theme.statusOk,
+                    semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+                    copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                    onCopy: onCopy!,
+                  ),
+                if (onRestore != null)
+                  BistreIconButton(
+                    key: ValueKey<String>(
+                      'branch_pane_restore_${summary.index}',
+                    ),
+                    icon: BistreUiIcon.check,
+                    size: 12,
+                    dimension: 26,
+                    color: activeInk,
+                    semanticsLabel: l10n.t(L10nKey.chatBranchCompareSwitch),
+                    tooltip: l10n.t(L10nKey.chatBranchCompareSwitch),
+                    onPressed: onRestore,
+                  ),
+              ], spacing: 2),
+            ),
           )
         : null;
 
@@ -329,7 +332,6 @@ class BranchPaneHeader extends StatelessWidget {
       child: BistreSpacing.only(b: 6)
           .pad(
             Row(
-              spacing: 6,
               children: [
                 Expanded(child: label),
                 ?actions,

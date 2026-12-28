@@ -34,45 +34,45 @@ Widget buildChatFileRow(
       radius: BistreRadius.control,
       border: hasFocusWithin ? theme.accentBrass : null,
       padding: BistreSpacing.steb(4, 9, 2, 9),
-      child: bistreRow(
-        [
-          attachmentIconFor(
-            file.mimeType,
-            file.name,
-          ).glyph(14, theme.accentBrass),
-          bistreColumn(
-            [
-              InkText.label(
-                middleEllipsis(file.name, max: 40),
-                color: theme.inkPrimary,
-                singleLine: true,
-                textDirection: TextDirection.ltr,
-              ),
-              bistreRow(
-                [
-                  InkText.caption(
-                    kindLabel,
+      child: bistreRow([
+        attachmentIconFor(
+          file.mimeType,
+          file.name,
+        ).glyph(14, theme.accentBrass),
+        const SizedBox(width: 8),
+        bistreColumn(
+          [
+            InkText.label(
+              middleEllipsis(file.name, max: 40),
+              color: theme.inkPrimary,
+              singleLine: true,
+              textDirection: TextDirection.ltr,
+            ),
+            bistreRow(
+              [
+                InkText.caption(
+                  kindLabel,
+                  color: theme.inkMuted,
+                  singleLine: true,
+                ).flexible,
+                if (file.sizeBytes > 0)
+                  StudioLtrMetricText(
+                    l10n.fileSize(file.sizeBytes),
                     color: theme.inkMuted,
-                    singleLine: true,
-                  ).flexible,
-                  if (file.sizeBytes > 0)
-                    StudioLtrMetricText(
-                      l10n.fileSize(file.sizeBytes),
-                      color: theme.inkMuted,
-                    ),
-                ],
-                spacing: 8,
-                max: true,
-              ),
-            ],
-            spacing: 2,
-            start: true,
-          ).exp,
-          RestAccessibleActions(
-            visible: showActions,
-            collapseWhenHidden: false,
-            reduceMotionOverride: reduceMotionOverride,
-            child: bistreRow([
+                  ),
+              ],
+              spacing: 8,
+              max: true,
+            ),
+          ],
+          spacing: 2,
+          start: true,
+        ).exp,
+        RestAccessibleActions(
+          visible: showActions,
+          reduceMotionOverride: reduceMotionOverride,
+          child: BistreSpacing.only(s: 8).pad(
+            bistreRow([
               BistreIconButton(
                 icon: BistreUiIcon.eye,
                 size: 13,
@@ -91,10 +91,8 @@ Widget buildChatFileRow(
               ),
             ]),
           ),
-        ],
-        spacing: 8,
-        max: true,
-      ),
+        ),
+      ], max: true),
     );
   },
 );
