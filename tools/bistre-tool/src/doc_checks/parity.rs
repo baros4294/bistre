@@ -91,6 +91,15 @@ fn has_bistre_pigment_critical_red_mandate(lower: &str) -> bool {
     has_pigment && has_critical_red
 }
 
+fn has_ui_design_spec_mandate(lower: &str) -> bool {
+    let has_apca_lc = lower.contains("apca") && lower.contains("lc");
+    let has_rail_720 = lower.contains("720 dp");
+    let has_tabular = lower.contains("tabularfigures");
+    let has_alignment = lower.contains("1.5 dp");
+    let has_ui_guards = lower.contains("test/ui_guards");
+    has_apca_lc && has_rail_720 && has_tabular && has_alignment && has_ui_guards
+}
+
 fn is_code_architecture_mandate_doc(rel: &str) -> bool {
     matches!(
         rel,
@@ -237,6 +246,15 @@ pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<
                 MANDATE_PARITY_RULE,
                 "Document is missing the original local-first design mandate (analyze user friction directly; never clone or copy competitor UI; design original local-first workflows).",
                 "Align this document with the original local-first design standard in `SOUL.md`, `AGENTS.md` invariant 3, and `docs/UI_DESIGN.md`.",
+            ));
+        }
+        if !has_ui_design_spec_mandate(&lower) {
+            findings.push(Finding::error(
+                rel,
+                1,
+                MANDATE_PARITY_RULE,
+                "Document is missing the UI/UX Design Specification anchors (APCA Lc contrast floors, 720 dp prose rail, tabularFigures, <= 1.5 dp action-bar alignment, and test/ui_guards/).",
+                "Align this document with the UI/UX Design Specification in `docs/UI_DESIGN.md`, `SOUL.md`, and `AGENTS.md` invariant 4.",
             ));
         }
     }
