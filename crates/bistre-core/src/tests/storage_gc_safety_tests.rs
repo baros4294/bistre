@@ -206,14 +206,17 @@ fn concurrent_attachment_writers_survive_gc() -> TestResult {
     )?;
     let read_out =
         crate::tool_read_with_media(ws.path(), "shot.png", None, None, Some(dir.path()))?;
-    let mcp_payload = serde_json::json!({
-        "content": [{
-            "type": "image",
-            "mimeType": "image/png",
-            "data": base64::engine::general_purpose::STANDARD.encode(TINY_PNG),
-        }]
-    });
-    let mcp_out = crate::mcp::sanitize::parse_mcp_call_result(&mcp_payload, Some(dir.path()));
+    let mcp_payload = serde_json::value::RawValue::from_string(
+        serde_json::json!({
+            "content": [{
+                "type": "image",
+                "mimeType": "image/png",
+                "data": base64::engine::general_purpose::STANDARD.encode(TINY_PNG),
+            }]
+        })
+        .to_string(),
+    )?;
+    let mcp_out = crate::mcp::sanitize::parse_mcp_call_result_raw(&mcp_payload, Some(dir.path()))?;
     let generated = crate::media_gen::store_generated(
         dir.path(),
         vec![crate::media_wire::GeneratedMedia {
