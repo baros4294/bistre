@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 
 use regex_lite::Regex;
 
+use super::minimal_markdown::{is_fence_closer, parse_fence_opener, strip_inline_code};
 use crate::io_util::read_string_opt;
 use crate::{CLI_SUBCOMMANDS, Finding};
 
@@ -32,6 +33,33 @@ fn compile_re(pat: &str) -> Option<Regex> {
 
 static TEMPORAL_LABEL_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| compile_re(r"(?i)\b(?:wave|phase|sprint)\s+\d+\b"));
+
+static TECHNICAL_WRITING_BANNED_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    compile_re(concat!(
+        "(?i)\\b(?:",
+        "masterpiece|",
+        "breakthrough|",
+        "world[\\s-]+class|",
+        "extraordinary|",
+        "step[\\s-]+change|",
+        "magic(?:al)?|",
+        "delightful|",
+        "timeless|",
+        "crisp|",
+        "ai[\\s-]+slop|",
+        "anti[\\s-]+slop|",
+        "thin\\s+(?:(?:flutter|cross-platform)\\s+)?glass|",
+        "flutter[\\s-]+glass|",
+        "soul|",
+        "carpet|",
+        "bespoke|",
+        "atelier|",
+        "box-in-box\\s+soup|",
+        "pill[\\s-]+soup|",
+        "soot-and-wash",
+        ")\\b"
+    ))
+});
 
 static RUST_TOOLCHAIN_CHANNEL_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| compile_re(r#"(?m)^\s*channel\s*=\s*"([^"]+)""#));
@@ -88,6 +116,65 @@ pub(crate) fn scan_temporal_labels(rel: &str, text: &str, findings: &mut Vec<Fin
                 "doc-temporal-label",
                 format!("Forbidden temporal label `{}` in documentation.", m.as_str()),
                 "Describe current-state behavior directly without Wave/Phase/Sprint labels (see `AGENTS.md` invariant 4).",
+            ));
+        }
+    }
+}
+
+/// Flags banned buzzwords, marketing keywords, metaphors, and similes across
+/// scoped documentation and skill files (outside YAML frontmatter, fenced code
+/// blocks, inline code spans, and exact `SOUL.md` file path references).
+pub(crate) fn scan_technical_writing(rel: &str, text: &str, findings: &mut Vec<Finding>) {
+    if !is_scoped_doc(rel) {
+        return;
+    }
+    let Some(re) = TECHNICAL_WRITING_BANNED_RE.as_ref() else {
+        return;
+    };
+    let mut fence: Option<(u8, usize)> = None;
+    let mut in_frontmatter = false;
+    for (idx, line) in text.lines().enumerate() {
+        let trimmed = line.trim_start();
+        if idx == 0 && trimmed.trim_end() == "---" {
+            in_frontmatter = true;
+            continue;
+        }
+        if in_frontmatter {
+            if trimmed.trim_end() == "---" {
+                in_frontmatter = false;
+            }
+            continue;
+        }
+        if let Some((marker, min_len)) = fence {
+            if is_fence_closer(trimmed, marker, min_len) {
+                fence = None;
+            }
+            continue;
+        }
+        if let Some(opened) = parse_fence_opener(trimmed) {
+            fence = Some(opened);
+            continue;
+        }
+        let stripped = strip_inline_code(line);
+        for m in re.find_iter(&stripped) {
+            let matched = m.as_str();
+            if matched.eq_ignore_ascii_case("soul")
+                && stripped.get(m.end()..).is_some_and(|rest| {
+                    rest.as_bytes()
+                        .get(..3)
+                        .is_some_and(|b| b.eq_ignore_ascii_case(b".md"))
+                })
+            {
+                continue;
+            }
+            findings.push(Finding::error(
+                rel,
+                idx + 1,
+                "doc-technical-writing",
+                format!(
+                    "Forbidden buzzword, marketing term, or figurative phrase `{matched}` in documentation."
+                ),
+                "Use concrete nouns, active voice, and direct technical terms (see `SOUL.md` and `CONTRIBUTING.md`).",
             ));
         }
     }

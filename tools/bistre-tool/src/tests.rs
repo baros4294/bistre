@@ -3519,6 +3519,7 @@ fn minimal_markdown_flags_all_forbidden_constructs_on_scoped_docs() {
     for rel in [
         "AGENTS.md",
         "CONTRIBUTING.md",
+        "README.md",
         "SOUL.md",
         "docs/ARCHITECTURE.md",
         "docs/UI_DESIGN.md",
@@ -3543,14 +3544,13 @@ fn minimal_markdown_flags_all_forbidden_constructs_on_scoped_docs() {
         );
     }
 
-    for out_of_scope in ["README.md", "CHANGELOG.md"] {
-        let mut findings = Vec::new();
-        crate::text_checks::scan_text_file(out_of_scope, &bad_doc, &mut findings);
-        assert!(
-            !findings.iter().any(|f| f.rule == "doc-minimal-markdown"),
-            "out-of-scope doc {out_of_scope} must not trigger doc-minimal-markdown: {findings:?}"
-        );
-    }
+    let out_of_scope = "CHANGELOG.md";
+    let mut findings = Vec::new();
+    crate::text_checks::scan_text_file(out_of_scope, &bad_doc, &mut findings);
+    assert!(
+        !findings.iter().any(|f| f.rule == "doc-minimal-markdown"),
+        "out-of-scope doc {out_of_scope} must not trigger doc-minimal-markdown: {findings:?}"
+    );
 }
 
 #[test]
@@ -3584,6 +3584,7 @@ fn minimal_markdown_allows_valid_docs_inline_code_and_fences() {
     for rel in [
         "AGENTS.md",
         "CONTRIBUTING.md",
+        "README.md",
         "SOUL.md",
         "docs/CI_AND_RELEASE.md",
     ] {
@@ -3796,9 +3797,10 @@ fn doc_mandate_parity_flags_missing_mandates_and_passes_complete_docs() -> Resul
 
     let complete = concat!(
         "# Complete Doc\n",
-        "Masterpiece mandate: reject timid tweaks and replace weak layers from scratch.\n",
+        "Direct architectural replacement mandate: reject timid incremental patches, replace weak layers from scratch, and beat ground-truth baselines.\n",
         "Objective human visual psychology (OKLCH, APCA, Gestalt, Fitts) paired with restrained creativity.\n",
-        "Preserve Bistre archival soot-and-wash pigment soul and reserve red strictly for critical or destructive actions.\n",
+        "Anti-me-too competitor parity: use competitors and Mobbin strictly to identify user friction; never clone competitor UI; design original local-first workflows.\n",
+        "Preserve Bistre dark brown soot-and-sepia pigment palette and reserve red strictly for critical or destructive actions.\n",
         "Empirical code architecture: Ousterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\n",
         "Rust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n",
         "Show-don't-tell UI/UX: communicate visually and strip redundant prose.\n",
@@ -3807,15 +3809,15 @@ fn doc_mandate_parity_flags_missing_mandates_and_passes_complete_docs() -> Resul
     crate::io_util::write_string(&root.join("SOUL.md"), complete)?;
     crate::io_util::write_string(
         &root.join("AGENTS.md"),
-        "# AGENTS.md\nMasterpiece from scratch without rejecting incremental tweaks; show-don't-tell; unlimited vertical fuzzy dropdowns over horizontal chips.\n",
+        "# AGENTS.md\nReplace weak layers from scratch without rejecting timid patches; show-don't-tell; unlimited vertical fuzzy dropdowns over horizontal chips.\n",
     )?;
     crate::io_util::write_string(
         &root.join("docs/UI_DESIGN.md"),
-        "# UI\nMasterpiece craft from scratch rejecting timid tweaks; unlimited vertical fuzzy lists over horizontal chips.\n",
+        "# UI\nDirect architectural replacement from scratch rejecting timid tweaks against baselines; unlimited vertical fuzzy lists over horizontal chips.\n",
     )?;
     crate::io_util::write_string(
         &root.join(".agents/skills/demo/SKILL.md"),
-        "---\nname: demo\n---\n# Demo\nMasterpiece craft from scratch rejecting timid tweaks, show-don't-tell, and unlimited vertical dropdowns over horizontal chips without search.\n",
+        "---\nname: demo\n---\n# Demo\nDirect architectural replacement from scratch rejecting timid tweaks against baselines, show-don't-tell, and unlimited vertical dropdowns over horizontal chips without search.\n",
     )?;
 
     let mut findings = Vec::new();
@@ -3829,8 +3831,8 @@ fn doc_mandate_parity_flags_missing_mandates_and_passes_complete_docs() -> Resul
     assert!(
         findings.iter().any(|f| f.file == "AGENTS.md"
             && f.rule == "doc-mandate-parity"
-            && f.message.contains("masterpiece")),
-        "expected missing timid rejection in AGENTS.md: {findings:?}"
+            && f.message.contains("direct architectural replacement")),
+        "expected missing direct architectural replacement mandate in AGENTS.md: {findings:?}"
     );
     assert!(
         findings.iter().any(|f| f.file == "docs/UI_DESIGN.md"
@@ -5301,25 +5303,26 @@ fn doc_mandate_parity_enforces_psychology_and_bistre_pigment_critical_red() -> R
         .map_err(|e| e.to_string())?;
 
     let base = concat!(
-        "Masterpiece craft from scratch rejecting timid tweaks.\n",
+        "Direct architectural replacement from scratch rejecting timid tweaks against ground-truth baselines.\n",
         "Show-don't-tell UI/UX: communicate visually.\n",
         "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
     );
+    let anti_me_too = "Use competitors and Mobbin strictly to identify user friction; never clone competitor UI; design original local-first workflows.\n";
     let full = format!(
-        "{base}Objective human psychology (OKLCH, APCA, Gestalt, Fitts) paired with restrained creativity.\nPreserve Bistre archival soot-and-wash pigment soul; reserve red strictly for critical or destructive actions.\nOusterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\nRust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n"
+        "{base}{anti_me_too}Objective human psychology (OKLCH, APCA, Gestalt, Fitts) paired with restrained creativity.\nPreserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\nOusterhout deep modules, shallow nesting via early returns, zero atoms of confusion, locality of behavior, pure-core / effectful-shell.\nRust: parse, don't validate, typestate, closed enums, cache-friendly zero-copy layouts. Flutter: const widgets, exhaustive sealed switch, RepaintBoundary.\n"
     );
 
     crate::io_util::write_string(&root.join("SOUL.md"), &full)?;
     crate::io_util::write_string(
         &root.join("docs/UI_DESIGN.md"),
         &format!(
-            "{base}Preserve Bistre archival pigment soul; reserve red strictly for critical or destructive actions.\n"
+            "{base}Preserve Bistre dark brown soot-and-sepia pigment palette; reserve red strictly for critical or destructive actions.\n"
         ),
     )?;
     crate::io_util::write_string(
         &root.join(".agents/skills/fullstack-architect/SKILL.md"),
         &format!(
-            "---\nname: fullstack-architect\n---\n{base}Objective human psychology (OKLCH, APCA) paired with restrained creativity.\n"
+            "---\nname: fullstack-architect\n---\n{base}{anti_me_too}Objective human psychology (OKLCH, APCA) paired with restrained creativity.\n"
         ),
     )?;
 
@@ -5336,6 +5339,12 @@ fn doc_mandate_parity_enforces_psychology_and_bistre_pigment_critical_red() -> R
             && f.rule == "doc-mandate-parity"
             && f.message.contains("psychology")),
         "missing psychology/restrained creativity in UI_DESIGN.md must fail: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| f.file == "docs/UI_DESIGN.md"
+            && f.rule == "doc-mandate-parity"
+            && f.message.contains("anti-me-too")),
+        "missing anti-me-too competitor parity in UI_DESIGN.md must fail: {findings:?}"
     );
     assert!(
         findings.iter().any(|f| {
@@ -5515,7 +5524,7 @@ fn doc_mandate_parity_enforces_empirical_code_architecture_and_rust_flutter_phil
     std::fs::create_dir_all(root.join(".agents/skills/debug")).map_err(|e| e.to_string())?;
 
     let base = concat!(
-        "Masterpiece craft from scratch rejecting timid tweaks.\n",
+        "Direct architectural replacement from scratch rejecting timid tweaks against ground-truth baselines.\n",
         "Show-don't-tell UI/UX: communicate visually.\n",
         "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
     );
@@ -5629,4 +5638,66 @@ fn rust_prod_unwrap_expect_flags_production_calls_and_allows_safe_code_and_tests
         !good.iter().any(|f| f.rule == "rust-prod-unwrap-expect"),
         "safe production code and #[cfg(test)] unwraps must not fail: {good:?}"
     );
+}
+
+#[test]
+fn doc_technical_writing_flags_buzzwords_and_allows_code_and_soul_filename() {
+    let bad_doc = concat!(
+        "# Title\n",
+        "Build a masterpiece with breakthrough speed.\n",
+        "Ship a world-class and extraordinary step-change.\n",
+        "Keep crisp timeless magic and delightful polish.\n",
+        "Avoid AI-slop, thin glass, carpet layouts, and pigment soul.\n",
+    );
+
+    for rel in [
+        "SOUL.md",
+        "AGENTS.md",
+        "README.md",
+        "CONTRIBUTING.md",
+        "docs/UI_DESIGN.md",
+        ".agents/skills/plan/SKILL.md",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(rel, bad_doc, &mut findings);
+        let tw_lines: Vec<usize> = findings
+            .iter()
+            .filter(|f| f.rule == "doc-technical-writing")
+            .map(|f| f.line)
+            .collect();
+        assert_eq!(
+            tw_lines,
+            vec![2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5],
+            "expected all 13 banned terms flagged by doc-technical-writing in {rel}, got: {findings:?}"
+        );
+    }
+
+    let valid_doc = concat!(
+        "---\n",
+        "name: demo\n",
+        "description: Frontmatter skips masterpiece and soul.\n",
+        "---\n",
+        "# Clean Technical Spec\n",
+        "Follow `SOUL.md` and SOUL.md filename references without buzzwords.\n",
+        "Inline code like `bistre_forbid_ai_slop_chrome` and `masterpiece` stays allowed.\n",
+        "```text\n",
+        "Fenced code blocks allow masterpiece, world-class, and thin glass.\n",
+        "```\n",
+    );
+
+    for rel in [
+        "SOUL.md",
+        "AGENTS.md",
+        "README.md",
+        "CONTRIBUTING.md",
+        "docs/ARCHITECTURE.md",
+        ".agents/skills/plan/SKILL.md",
+    ] {
+        let mut findings = Vec::new();
+        crate::text_checks::scan_text_file(rel, valid_doc, &mut findings);
+        assert!(
+            !findings.iter().any(|f| f.rule == "doc-technical-writing"),
+            "clean technical doc {rel} must not trigger doc-technical-writing: {findings:?}"
+        );
+    }
 }
