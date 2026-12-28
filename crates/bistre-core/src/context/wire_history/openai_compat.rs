@@ -5,7 +5,6 @@ use std::path::Path;
 
 use bistre_protocol::{NodeRole, StoredAttachment};
 use serde::Serialize;
-use serde_json::Value;
 
 use super::openai::OpenAiInputAudio;
 use super::{
@@ -16,7 +15,7 @@ use crate::attachments::{
     attachment_not_sent_note, read_attachment_as_text_block, read_attachment_base64,
 };
 use crate::context::parsed_history::{WireHistoryPrep, assistant_text_with_calls};
-use crate::replay_policy::ReplayContext;
+use crate::replay_policy::{RawJsonValue, ReplayContext};
 
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
@@ -70,7 +69,7 @@ pub(crate) enum OpenAiCompatMessage<'a> {
         #[serde(skip_serializing_if = "Vec::is_empty")]
         tool_calls: Vec<OpenAiCompatToolCall<'a>>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
-        reasoning_details: Vec<&'a Value>,
+        reasoning_details: Vec<&'a RawJsonValue>,
         #[serde(skip_serializing_if = "Option::is_none")]
         reasoning_content: Option<&'a str>,
     },
@@ -351,7 +350,7 @@ pub(crate) fn build_openai_compat_messages_with_opts(
     openrouter: bool,
     reads: Option<crate::registry::ModalitySet>,
     has_tools: bool,
-) -> Vec<Value> {
+) -> Vec<serde_json::Value> {
     let prep = WireHistoryPrep::new(
         history,
         0,

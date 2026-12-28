@@ -88,7 +88,7 @@ pub enum ReasoningBlock {
     /// model's own parts.
     GeminiPictureSignatures { signatures: Vec<String> },
     /// `OpenRouter` `reasoning_details` entries of one reply, raw and in order.
-    OpenRouterDetails { details: Vec<Value> },
+    OpenRouterDetails { details: Vec<RawJsonValue> },
 }
 
 crate::impl_tagged_deserialize!(
@@ -126,7 +126,7 @@ crate::impl_tagged_deserialize!(
             signatures: Vec<String>,
         },
         OpenRouterDetails => "open_router_details" {
-            details: Vec<Value>,
+            details: Vec<RawJsonValue>,
         },
     }
 );
