@@ -4,6 +4,7 @@
 //! Each modality holds its own typed struct so settings chosen for one modality never leak into
 //! requests for another.
 
+use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize};
 
 const MAX_SHORT_OPTION_CHARS: usize = 64;
@@ -210,38 +211,34 @@ pub(crate) enum PickWire {
     GeminiVideo,
 }
 
+fn serialize_opt_entry<M: SerializeMap, T: Serialize>(
+    map: &mut M,
+    key: &'static str,
+    value: Option<&T>,
+) -> Result<(), M::Error> {
+    if let Some(v) = value {
+        map.serialize_entry(key, v)?;
+    }
+    Ok(())
+}
+
 /// Typed wire representation of image generation options for a specific [`PickWire`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ImageWireFields<'a> {
-    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
     pub(crate) kind: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) aspect_ratio: Option<&'a str>,
-    #[serde(rename = "aspectRatio", skip_serializing_if = "Option::is_none")]
     pub(crate) aspect_ratio_camel: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) size: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) resolution: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) image_size: Option<&'a str>,
-    #[serde(rename = "imageSize", skip_serializing_if = "Option::is_none")]
     pub(crate) image_size_camel: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) quality: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) output_format: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) background: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) n: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) seed: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) negative_prompt: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) watermark: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) moderation: Option<&'a str>,
 }
 
@@ -264,6 +261,32 @@ impl ImageWireFields<'_> {
             && self.watermark.is_none()
             && self.moderation.is_none()
     }
+
+    pub(crate) fn serialize_into_map<M: SerializeMap>(&self, map: &mut M) -> Result<(), M::Error> {
+        serialize_opt_entry(map, "type", self.kind.as_ref())?;
+        serialize_opt_entry(map, "aspect_ratio", self.aspect_ratio.as_ref())?;
+        serialize_opt_entry(map, "aspectRatio", self.aspect_ratio_camel.as_ref())?;
+        serialize_opt_entry(map, "size", self.size.as_ref())?;
+        serialize_opt_entry(map, "resolution", self.resolution.as_ref())?;
+        serialize_opt_entry(map, "image_size", self.image_size.as_ref())?;
+        serialize_opt_entry(map, "imageSize", self.image_size_camel.as_ref())?;
+        serialize_opt_entry(map, "quality", self.quality.as_ref())?;
+        serialize_opt_entry(map, "output_format", self.output_format.as_ref())?;
+        serialize_opt_entry(map, "background", self.background.as_ref())?;
+        serialize_opt_entry(map, "n", self.n.as_ref())?;
+        serialize_opt_entry(map, "seed", self.seed.as_ref())?;
+        serialize_opt_entry(map, "negative_prompt", self.negative_prompt.as_ref())?;
+        serialize_opt_entry(map, "watermark", self.watermark.as_ref())?;
+        serialize_opt_entry(map, "moderation", self.moderation.as_ref())
+    }
+}
+
+impl Serialize for ImageWireFields<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        self.serialize_into_map(&mut map)?;
+        map.end()
+    }
 }
 
 /// Wire encoding of video duration (`12` for job APIs, `"12s"` for Gemini Interactions).
@@ -275,28 +298,41 @@ pub(crate) enum VideoDurationWire {
 }
 
 /// Typed wire representation of video generation options for a specific [`PickWire`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct VideoWireFields<'a> {
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) aspect_ratio: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) ratio: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) resolution: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) duration: Option<VideoDurationWire>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) generate_audio: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) camera_fixed: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) fps: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) seed: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) negative_prompt: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) watermark: Option<bool>,
+}
+
+impl VideoWireFields<'_> {
+    pub(crate) fn serialize_into_map<M: SerializeMap>(&self, map: &mut M) -> Result<(), M::Error> {
+        serialize_opt_entry(map, "aspect_ratio", self.aspect_ratio.as_ref())?;
+        serialize_opt_entry(map, "ratio", self.ratio.as_ref())?;
+        serialize_opt_entry(map, "resolution", self.resolution.as_ref())?;
+        serialize_opt_entry(map, "duration", self.duration.as_ref())?;
+        serialize_opt_entry(map, "generate_audio", self.generate_audio.as_ref())?;
+        serialize_opt_entry(map, "camera_fixed", self.camera_fixed.as_ref())?;
+        serialize_opt_entry(map, "fps", self.fps.as_ref())?;
+        serialize_opt_entry(map, "seed", self.seed.as_ref())?;
+        serialize_opt_entry(map, "negative_prompt", self.negative_prompt.as_ref())?;
+        serialize_opt_entry(map, "watermark", self.watermark.as_ref())
+    }
+}
+
+impl Serialize for VideoWireFields<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        self.serialize_into_map(&mut map)?;
+        map.end()
+    }
 }
 
 impl MediaPick {
