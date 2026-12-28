@@ -875,3 +875,169 @@ fn registry_prod_submodules_stay_within_sloc_budget() -> Result<(), Box<dyn std:
     );
     Ok(())
 }
+
+#[test]
+fn streaming_parser_skips_non_object_entries_and_deep_unknown_fields() {
+    let openrouter = json!({
+        "meta": {"nested": [1, {"ignored": true}]},
+        "data": [
+            null,
+            true,
+            42,
+            "junk",
+            [1, {"nested": "array-entry"}],
+            {
+                "id": "vendor/test-chat-model",
+                "description": "long unused text skipped via IgnoredAny",
+                "per_request_limits": {"prompt_tokens": 1000, "nested": [1, 2, {"k": "v"}]},
+                "context_length": 128_000,
+                "pricing": {
+                    "prompt": "0.000001",
+                    "completion": "0.000002",
+                    "image": "0.01",
+                    "extra_nested": {"a": [1, 2]}
+                },
+                "architecture": {
+                    "input_modalities": ["text", "image"],
+                    "output_modalities": ["text"],
+                    "tokenizer": "unused",
+                    "instruct_type": null
+                },
+                "supported_parameters": ["tools", "reasoning"],
+                "top_provider": {
+                    "max_completion_tokens": 16_384,
+                    "is_moderated": false,
+                    "extra": {"deep": [true]}
+                },
+                "supported_voices": ["voice-a", "voice-b"]
+            }
+        ]
+    });
+    let entries = parse(&openrouter);
+    assert_eq!(entries.len(), 1);
+    let Some(entry) = entries.first() else {
+        return;
+    };
+    assert_eq!(entry.id, "vendor/test-chat-model");
+    assert_eq!(entry.rates.input_per_mtok, 1_000_000);
+    assert_eq!(entry.rates.output_per_mtok, 2_000_000);
+    assert_eq!(entry.rates.context_tokens, Some(128_000));
+    assert_eq!(entry.rates.max_output_tokens, Some(16_384));
+    assert_eq!(entry.rates.reasoning, Some(true));
+    assert_eq!(
+        entry.rates.input_modalities,
+        Some(ModalitySet::of(&[Modality::Text, Modality::Image]))
+    );
+    assert_eq!(entry.extras.voice.as_deref(), Some("voice-a"));
+}
+
+#[test]
+fn streaming_parser_rejects_mixed_type_string_arrays_without_dropping_entry() {
+    let openrouter = json!({"data": [
+        {
+            "id": "vendor/mixed-arrays",
+            "pricing": {"prompt": "0.000001", "completion": "0.000002"},
+            "architecture": {
+                "input_modalities": ["text", 123],
+                "output_modalities": ["text", null]
+            },
+            "supported_parameters": ["reasoning", {"bad": true}],
+            "supported_voices": ["v1", 99]
+        },
+        {
+            "id": "vendor/non-arrays",
+            "pricing": {"prompt": "0.000001", "completion": "0.000002"},
+            "architecture": {
+                "input_modalities": "text",
+                "output_modalities": 42
+            },
+            "supported_parameters": true,
+            "supported_voices": {"v": "v1"}
+        },
+        {
+            "id": "vendor/empty-arrays",
+            "pricing": {"prompt": "0.000001", "completion": "0.000002"},
+            "architecture": {
+                "input_modalities": [],
+                "output_modalities": ["text"]
+            },
+            "supported_parameters": [],
+            "supported_voices": []
+        }
+    ]});
+    let entries = parse(&openrouter);
+    assert_eq!(entries.len(), 3);
+    if let Some(mixed) = entries.first() {
+        assert_eq!(mixed.rates.input_modalities, None);
+        assert_eq!(mixed.rates.output_modalities, None);
+        assert_eq!(mixed.rates.reasoning, None);
+        assert_eq!(mixed.extras.voice, None);
+    }
+    if let Some(non_arr) = entries.get(1) {
+        assert_eq!(non_arr.rates.input_modalities, None);
+        assert_eq!(non_arr.rates.output_modalities, None);
+        assert_eq!(non_arr.rates.reasoning, None);
+        assert_eq!(non_arr.extras.voice, None);
+    }
+    if let Some(empty) = entries.get(2) {
+        assert_eq!(empty.rates.input_modalities, Some(ModalitySet::default()));
+        assert_eq!(empty.rates.reasoning, Some(false));
+        assert_eq!(empty.extras.voice, None);
+    }
+}
+
+#[test]
+fn streaming_parser_handles_numeric_vs_string_pricing_and_count_bounds() {
+    let openrouter = json!({"data": [
+        {
+            "id": "vendor/numeric-prices",
+            "context_length": -10,
+            "top_provider": {"max_completion_tokens": 5_000_000_000_u64},
+            "pricing": {
+                "prompt": 1e-6,
+                "completion": 0,
+                "input_cache_read": "0.0000005",
+                "input_cache_write": -0.000_001,
+                "input_cache_write_1h": 1e30
+            }
+        },
+        {
+            "id": "vendor/overflow-context",
+            "context_length": 5_000_000_000_u64,
+            "top_provider": {"max_completion_tokens": 128.5},
+            "pricing": {
+                "prompt": "0.000002",
+                "completion": 2.5e-6,
+                "input_cache_read": [1, 2],
+                "input_cache_write": {"nested": 1},
+                "input_cache_write_1h": 18_446_744_073_709_551_615_u64
+            }
+        },
+        {
+            "id": "vendor/negative-prompt-skipped",
+            "pricing": {"prompt": -1, "completion": "0.000002"}
+        }
+    ]});
+    let entries = parse(&openrouter);
+    assert_eq!(entries.len(), 2);
+    if let Some(first) = entries.first() {
+        assert_eq!(first.id, "vendor/numeric-prices");
+        assert_eq!(first.rates.input_per_mtok, 1_000_000);
+        assert_eq!(first.rates.output_per_mtok, 0);
+        assert_eq!(first.rates.cached_input_per_mtok, Some(500_000));
+        assert_eq!(first.rates.cache_write_per_mtok, None);
+        assert_eq!(first.rates.cache_write_1h_per_mtok, None);
+        assert_eq!(first.rates.context_tokens, None);
+        assert_eq!(first.rates.max_output_tokens, None);
+    }
+    if let Some(second) = entries.get(1) {
+        assert_eq!(second.id, "vendor/overflow-context");
+        assert_eq!(second.rates.input_per_mtok, 2_000_000);
+        assert_eq!(second.rates.output_per_mtok, 2_500_000);
+        assert_eq!(second.rates.cached_input_per_mtok, None);
+        assert_eq!(second.rates.cache_write_per_mtok, None);
+        assert_eq!(second.rates.cache_write_1h_per_mtok, None);
+        assert_eq!(second.rates.context_tokens, None);
+        assert_eq!(second.rates.max_output_tokens, None);
+    }
+}
