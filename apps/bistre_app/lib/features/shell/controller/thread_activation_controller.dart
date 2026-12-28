@@ -7,7 +7,7 @@ import '../../chat/markdown/markdown_folio_view.dart';
 import '../../chat/markdown/markdown_frame_cache.dart';
 import 'folio_controller.dart';
 import 'stores/render_projection_sync.dart'
-    show renderProjectionKeyFor, seedThreadRenderProjection;
+    show isRenderProjectionFresh, seedThreadRenderProjection;
 
 /// Coordinates thread activation, render projection commits, and post-run
 /// thread snapshot refreshes.
@@ -23,6 +23,7 @@ class ThreadActivationController {
   UiPrefsStore get _prefs => _folio.prefs;
 
   ({String threadId, int rev})? _pendingViewedRev;
+  int _appliedThreadSnapshotSeq = 0;
 
   ({String threadId, int rev})? takePendingViewedRev() {
     final pending = _pendingViewedRev;
@@ -37,6 +38,9 @@ class ThreadActivationController {
     final active = _ts.activeThread?.id == threadId;
     final generation = _folio.threadEpoch;
     final snapshotSeq = _ses.nextRunSnapshotSeq();
+    final requestedIsStreaming = _folio.isThreadStreaming(threadId);
+    final requestedShowThinkingCards = _prefs.uiPrefs.showThinkingCards;
+    final requestedShowToolCards = _prefs.uiPrefs.showToolCards;
     final (
       threads,
       spend,
@@ -62,9 +66,9 @@ class ThreadActivationController {
                     ? ThreadStore.kFeedPage
                     : _ts.activeWindowLimit,
                 selectedChildren: Map<String, int>.of(_ts.selectedChildIndex),
-                showThinkingCards: _prefs.uiPrefs.showThinkingCards,
-                showToolCards: _prefs.uiPrefs.showToolCards,
-                isStreaming: _folio.isThreadStreaming(threadId),
+                showThinkingCards: requestedShowThinkingCards,
+                showToolCards: requestedShowToolCards,
+                isStreaming: requestedIsStreaming,
                 includeThreadSummary: _prefs.workbenchOpen,
               ),
             )
@@ -83,13 +87,17 @@ class ThreadActivationController {
       preserveStarted: true,
     );
     _ses.powerStatus = power;
-    if (snap != null && isStillOn(threadId, generation)) {
+    if (snap != null &&
+        isStillOn(threadId, generation) &&
+        snapshotSeq >= _appliedThreadSnapshotSeq) {
+      _appliedThreadSnapshotSeq = snapshotSeq;
       final activeThread = _ts.activeThread;
       if (activeThread != null) {
         _ts.commitThreadSnapshot(
           activeThread,
           snap,
           preserveBranchSelection: true,
+          applyRenderProjection: false,
         );
         _cat.library.checkpointsSlot.succeed(threadId);
         _cat.library.chatFiles = snap.chatFiles;
@@ -100,7 +108,14 @@ class ThreadActivationController {
           ..goal = snap.goal
           ..threadPersistentOverride = snap.persistentOverride
           ..backgroundTasks = snap.backgroundTasks;
-        seedThreadRenderProjection(_folio, threadId, snap.renderProjection);
+        seedThreadRenderProjection(
+          _folio,
+          threadId,
+          snap.renderProjection,
+          requestedIsStreaming: requestedIsStreaming,
+          requestedShowThinkingCards: requestedShowThinkingCards,
+          requestedShowToolCards: requestedShowToolCards,
+        );
       }
     }
     _folio.notify(
@@ -147,9 +162,18 @@ class ThreadActivationController {
     required bool deferExtras,
   }) async {
     var proj = snapshot.activeRenderProjection;
+    var requestedIsStreaming = false;
+    var requestedShowThinkingCards = _prefs.uiPrefs.showThinkingCards;
+    var requestedShowToolCards = _prefs.uiPrefs.showToolCards;
     if (proj == null || proj.threadId != thread.id) {
+      requestedIsStreaming = _folio.isThreadStreaming(thread.id);
+      requestedShowThinkingCards = _prefs.uiPrefs.showThinkingCards;
+      requestedShowToolCards = _prefs.uiPrefs.showToolCards;
       final fetched = await _loadInitialProjection(
         thread.id,
+        isStreaming: requestedIsStreaming,
+        showThinkingCards: requestedShowThinkingCards,
+        showToolCards: requestedShowToolCards,
         limit: snapshot.activeNodes.length > ThreadStore.kFeedPage
             ? snapshot.activeNodes.length
             : ThreadStore.kFeedPage,
@@ -173,13 +197,25 @@ class ThreadActivationController {
       persistentOverride: snapshot.activePersistentOverride,
       backgroundTasks: snapshot.activeBackgroundTasks,
       renderProjection: proj,
+      requestedIsStreaming: requestedIsStreaming,
+      requestedShowThinkingCards: requestedShowThinkingCards,
+      requestedShowToolCards: requestedShowToolCards,
       historyRev: snapshot.activeHistoryRev,
       deferExtras: deferExtras,
       commitStore: () {
-        _ts.commitSnapshot(thread, snapshot, renderProjection: proj);
-        if (proj != null && proj.threadId == thread.id) {
-          _ts.renderProjectionKey = renderProjectionKeyFor(_folio, thread.id);
-        }
+        final fresh =
+            proj != null &&
+            isRenderProjectionFresh(
+              _folio,
+              requestedIsStreaming: requestedIsStreaming,
+              requestedShowThinkingCards: requestedShowThinkingCards,
+              requestedShowToolCards: requestedShowToolCards,
+            );
+        _ts.commitSnapshot(
+          thread,
+          snapshot,
+          renderProjection: fresh ? proj : null,
+        );
       },
     );
   }
@@ -192,13 +228,16 @@ class ThreadActivationController {
     await _ts.transitions.awaitDraftSave(thread.id);
     if (!_ts.transitions.isCurrentToken(token) || _ses.disposed) return;
     final query = _folio.search.query;
+    final requestedIsStreaming = _folio.isThreadStreaming(thread.id);
+    final requestedShowThinkingCards = _prefs.uiPrefs.showThinkingCards;
+    final requestedShowToolCards = _prefs.uiPrefs.showToolCards;
     final snap = await _gw.loadThreadSnapshot(
       EngineThreadSnapshotRequest(
         threadId: thread.id,
         nodeWindowLimit: ThreadStore.kFeedPage,
-        showThinkingCards: _prefs.uiPrefs.showThinkingCards,
-        showToolCards: _prefs.uiPrefs.showToolCards,
-        isStreaming: _folio.isThreadStreaming(thread.id),
+        showThinkingCards: requestedShowThinkingCards,
+        showToolCards: requestedShowToolCards,
+        isStreaming: requestedIsStreaming,
         includeThreadSummary: _prefs.workbenchOpen,
         searchQuery: query.isNotEmpty ? query : null,
       ),
@@ -214,9 +253,21 @@ class ThreadActivationController {
       backgroundTasks: snap.backgroundTasks,
       chatFiles: snap.chatFiles,
       renderProjection: snap.renderProjection,
+      requestedIsStreaming: requestedIsStreaming,
+      requestedShowThinkingCards: requestedShowThinkingCards,
+      requestedShowToolCards: requestedShowToolCards,
       historyRev: snap.historyRev,
       deferExtras: deferExtras,
-      commitStore: () => _ts.commitThreadSnapshot(thread, snap),
+      commitStore: () => _ts.commitThreadSnapshot(
+        thread,
+        snap,
+        applyRenderProjection: isRenderProjectionFresh(
+          _folio,
+          requestedIsStreaming: requestedIsStreaming,
+          requestedShowThinkingCards: requestedShowThinkingCards,
+          requestedShowToolCards: requestedShowToolCards,
+        ),
+      ),
     );
     if (snap.searchHits != null && _folio.search.query == query) {
       _folio.threadSearchController.refreshInlineFindMatches(
@@ -235,6 +286,9 @@ class ThreadActivationController {
     required List<EngineBackgroundTask> backgroundTasks,
     List<EngineChatFile>? chatFiles,
     required EngineRenderProjection? renderProjection,
+    required bool requestedIsStreaming,
+    required bool requestedShowThinkingCards,
+    required bool requestedShowToolCards,
     required int historyRev,
     required bool deferExtras,
     required VoidCallback commitStore,
@@ -262,7 +316,14 @@ class ThreadActivationController {
       ..sideQuestion = ''
       ..sideAnswer = null;
     if (renderProjection != null) {
-      seedThreadRenderProjection(_folio, thread.id, renderProjection);
+      seedThreadRenderProjection(
+        _folio,
+        thread.id,
+        renderProjection,
+        requestedIsStreaming: requestedIsStreaming,
+        requestedShowThinkingCards: requestedShowThinkingCards,
+        requestedShowToolCards: requestedShowToolCards,
+      );
     }
     _folio.syncContextUsage();
     if (deferExtras) {
@@ -281,15 +342,18 @@ class ThreadActivationController {
 
   Future<EngineRenderProjection?> _loadInitialProjection(
     String threadId, {
+    required bool isStreaming,
+    required bool showThinkingCards,
+    required bool showToolCards,
     int limit = ThreadStore.kFeedPage,
   }) async {
     try {
       return await _gw.getThreadRenderProjection(
         EngineRenderProjectionRequest(
           threadId: threadId,
-          showThinkingCards: _prefs.uiPrefs.showThinkingCards,
-          showToolCards: _prefs.uiPrefs.showToolCards,
-          isStreaming: _folio.isThreadStreaming(threadId),
+          showThinkingCards: showThinkingCards,
+          showToolCards: showToolCards,
+          isStreaming: isStreaming,
           limit: limit,
         ),
       );

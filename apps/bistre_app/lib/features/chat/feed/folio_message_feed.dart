@@ -232,7 +232,12 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
     FolioController ctrl,
   ) {
     final proj = _coordinator.matchingProjection;
-    final rows = proj.rows;
+    final hasStreamingRow = proj.rows.any((r) => r.kind == 'streaming_turn');
+    final rows = (!ctrl.isStreaming && hasStreamingRow)
+        ? proj.rows
+              .where((r) => r.kind != 'streaming_turn')
+              .toList(growable: false)
+        : proj.rows;
     if (rows.isEmpty && ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming) {
       // Only messages are selectable; clicks on the empty page select nothing.
       return SelectionContainer.disabled(
@@ -244,7 +249,6 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       );
     }
 
-    final hasStreamingRow = rows.any((r) => r.kind == 'streaming_turn');
     final itemCount =
         rows.length + (ctrl.isStreaming && !hasStreamingRow ? 1 : 0);
     final saveTitle = l10n.t(L10nKey.chatCodeSave);
@@ -252,6 +256,7 @@ class _FolioMessageFeedState extends State<FolioMessageFeed> {
       controller: ctrl,
       l10n: l10n,
       projection: proj,
+      rows: rows,
       itemCount: itemCount,
       activeProvider: ctrl.activeProvider,
       assistantName:

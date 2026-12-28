@@ -177,13 +177,16 @@ class HistoryWindowController {
   }
 
   Future<void> reloadActiveNodes(String threadId) async {
+    final requestedIsStreaming = _folio.isThreadStreaming(threadId);
+    final requestedShowThinkingCards = _prefs.uiPrefs.showThinkingCards;
+    final requestedShowToolCards = _prefs.uiPrefs.showToolCards;
     final proj = await _gw.getThreadRenderProjection(
       EngineRenderProjectionRequest(
         threadId: threadId,
         selectedChildren: Map<String, int>.of(_ts.selectedChildIndex),
-        showThinkingCards: _prefs.uiPrefs.showThinkingCards,
-        showToolCards: _prefs.uiPrefs.showToolCards,
-        isStreaming: _folio.isThreadStreaming(threadId),
+        showThinkingCards: requestedShowThinkingCards,
+        showToolCards: requestedShowToolCards,
+        isStreaming: requestedIsStreaming,
         limit: _ts.activeWindowLimit,
       ),
     );
@@ -191,7 +194,14 @@ class HistoryWindowController {
         ? await _gw.getThreadSpendMicros(threadId)
         : null;
     if (_ts.activeThread?.id != threadId) return;
-    seedThreadRenderProjection(_folio, threadId, proj);
+    seedThreadRenderProjection(
+      _folio,
+      threadId,
+      proj,
+      requestedIsStreaming: requestedIsStreaming,
+      requestedShowThinkingCards: requestedShowThinkingCards,
+      requestedShowToolCards: requestedShowToolCards,
+    );
     _ts.partialThreadSpendMicros = spend;
   }
 

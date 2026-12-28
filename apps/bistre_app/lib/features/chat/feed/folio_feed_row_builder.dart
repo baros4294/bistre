@@ -25,6 +25,7 @@ class FolioFeedRowContext {
     required this.controller,
     required this.l10n,
     required this.projection,
+    required this.rows,
     required this.itemCount,
     required this.activeProvider,
     required this.assistantName,
@@ -46,6 +47,7 @@ class FolioFeedRowContext {
   final FolioController controller;
   final BistreLocalizationController l10n;
   final EngineRenderProjection projection;
+  final List<EngineRenderRow> rows;
   final int itemCount;
   final EngineProvider? activeProvider;
   final String assistantName;
@@ -81,9 +83,10 @@ Widget buildFolioFeedRow(
   FolioFeedRowContext rowCtx,
   int index,
 ) {
-  final rows = rowCtx.projection.rows;
+  final rows = rowCtx.rows;
   final row = index < rows.length ? rows[index] : null;
   if (row == null || row.kind == 'streaming_turn') {
+    if (!rowCtx.controller.isStreaming) return const SizedBox.shrink();
     return _buildStreamingRow(context, rowCtx);
   }
   final special = _buildSpecialRow(rowCtx, row);
