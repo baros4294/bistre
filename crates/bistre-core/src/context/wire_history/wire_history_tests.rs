@@ -1269,7 +1269,7 @@ fn openai_responses_reasoning_borrows_clean_summary_and_strips_dirty_summary() {
             {
                 "kind": "open_ai_reasoning",
                 "id": "rs_clean",
-                "summary": [{ "type": "summary_text", "text": "clean" }],
+                "summary": [{ "type": "summary_text", "text": "clean null literal" }],
                 "encrypted_content": "enc_clean"
             },
             {
@@ -1277,7 +1277,7 @@ fn openai_responses_reasoning_borrows_clean_summary_and_strips_dirty_summary() {
                 "id": "rs_mixed",
                 "summary": [
                     { "type": "summary_text", "text": "kept" },
-                    { "type": "summary_text", "text": "dirty", "status": null }
+                    { "type": "summary_text", "text": "dirty", "status": null, "nested": { "drop": null, "ok": [null, { "x": null, "y": 1 }] } }
                 ],
                 "encrypted_content": "enc_mixed"
             }
@@ -1334,9 +1334,68 @@ fn openai_responses_reasoning_borrows_clean_summary_and_strips_dirty_summary() {
         ) && matches!(entries.get(1), Some(Cow::Owned(_)))
     ));
     let wire = serialize_items_to_values(&items);
-    assert_eq!(at(&wire, 1, "/summary/0/text"), "clean");
+    assert_eq!(at(&wire, 1, "/summary/0/text"), "clean null literal");
     assert_eq!(at(&wire, 2, "/summary/1/text"), "dirty");
     assert_eq!(at(&wire, 2, "/summary/1/status"), &Value::Null);
+    assert_eq!(at(&wire, 2, "/summary/1/nested/drop"), &Value::Null);
+    assert_eq!(at(&wire, 2, "/summary/1/nested/ok/0"), &Value::Null);
+    assert_eq!(at(&wire, 2, "/summary/1/nested/ok/1/x"), &Value::Null);
+    assert_eq!(at(&wire, 2, "/summary/1/nested/ok/1/y"), 1);
+}
+
+#[test]
+fn openai_compat_openrouter_reasoning_details_borrow_without_cloning() {
+    use crate::context::parsed_history::WireHistoryPrep;
+    use crate::replay_policy::ReasoningBlock;
+
+    let origin = TurnOriginMeta {
+        dialect: ProviderDialect::CustomOpenAi,
+        provider_id: "openrouter".to_owned(),
+        model_id: "vendor/m1".to_owned(),
+        system_hash: blake3_short_hash(""),
+        tools_hash: blake3_short_hash(""),
+    };
+    let meta = json!({
+        "origin": origin,
+        "reasoning_blocks": [{
+            "kind": "open_router_details",
+            "details": [
+                {"type": "reasoning.text", "text": "plan", "signature": "sig_1"},
+                {"type": "reasoning.summary", "summary": "sum"}
+            ]
+        }],
+        "tool_calls": [{"call_id": "c1", "name": "read", "arguments_json": "{}"}]
+    });
+    let result = json!({"tool_result": {"call_id": "c1", "name": "read"}});
+    let history = vec![
+        rec("u1", NodeRole::User, "Go", None, 1),
+        rec("a1", NodeRole::Assistant, "", Some(meta), 2),
+        rec("r1", NodeRole::Tool, "ok", Some(result), 3),
+    ];
+    let ctx = ReplayContext::new(
+        ProviderDialect::CustomOpenAi,
+        "openrouter",
+        "vendor/m1",
+        "",
+        "",
+        Some("t1"),
+    );
+    let prep = WireHistoryPrep::new(&history, 0, Some(&ctx), 64);
+    let msgs = build_openai_compat_messages(&prep, None, Some(&ctx), true, None, true);
+    let stored = match prep.metas.get(1).and_then(|m| m.reasoning_blocks.first()) {
+        Some(ReasoningBlock::OpenRouterDetails { details }) => details.as_slice(),
+        _ => &[],
+    };
+    assert_eq!(stored.len(), 2);
+    assert!(matches!(
+        msgs.get(1),
+        Some(OpenAiCompatMessage::Assistant { reasoning_details, .. })
+            if reasoning_details.len() == stored.len()
+                && reasoning_details
+                    .iter()
+                    .zip(stored.iter())
+                    .all(|(borrowed, orig)| std::ptr::eq(*borrowed, orig))
+    ));
 }
 
 #[test]

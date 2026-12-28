@@ -4,9 +4,12 @@
 //! guide requires. A different target model gets only the entries that carry no encrypted or
 //! signed payload, which it could not verify.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
 
-use serde_json::{Map, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use serde_json::value::RawValue;
 
 use crate::replay_policy::{
     ParsedTurnWireMeta, ReasoningBlock, ReplayContext, can_replay_opaque_reasoning,
@@ -21,35 +24,169 @@ const APPENDED_FIELDS: [&str; 3] = ["text", "summary", "signature"];
 /// Most entries kept for one reply; later ones are dropped and logged.
 const MAX_ENTRIES_PER_REPLY: usize = 256;
 
+struct BorrowedStr<'de>(Cow<'de, str>);
+
+impl<'de> Deserialize<'de> for BorrowedStr<'de> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct StrVisitor;
+        impl<'de> serde::de::Visitor<'de> for StrVisitor {
+            type Value = BorrowedStr<'de>;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a JSON string")
+            }
+            fn visit_borrowed_str<E>(self, v: &'de str) -> Result<Self::Value, E> {
+                Ok(BorrowedStr(Cow::Borrowed(v)))
+            }
+            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(BorrowedStr(Cow::Owned(v.to_owned())))
+            }
+            fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+                Ok(BorrowedStr(Cow::Owned(v)))
+            }
+        }
+        deserializer.deserialize_str(StrVisitor)
+    }
+}
+
+pub(crate) struct RawObjectPairs<'de>(pub(crate) Vec<(Cow<'de, str>, &'de RawValue)>);
+
+impl<'de> Deserialize<'de> for RawObjectPairs<'de> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct MapVisitor;
+        impl<'de> serde::de::Visitor<'de> for MapVisitor {
+            type Value = RawObjectPairs<'de>;
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a JSON object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut pairs = Vec::with_capacity(map.size_hint().unwrap_or(4));
+                while let Some((BorrowedStr(k), v)) =
+                    map.next_entry::<BorrowedStr<'de>, &'de RawValue>()?
+                {
+                    pairs.push((k, v));
+                }
+                Ok(RawObjectPairs(pairs))
+            }
+        }
+        deserializer.deserialize_map(MapVisitor)
+    }
+}
+
+#[derive(Debug)]
+enum DetailField {
+    Null,
+    Str(String),
+    Raw(Box<RawValue>),
+}
+
+impl DetailField {
+    fn from_raw(raw: &RawValue) -> Self {
+        let s = raw.get().trim();
+        if s == "null" {
+            return Self::Null;
+        }
+        if let Some(decoded) = decode_raw_str(raw) {
+            return Self::Str(decoded.into_owned());
+        }
+        Self::Raw(raw.to_owned())
+    }
+
+    fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::Str(s) => Some(s.as_str()),
+            Self::Null | Self::Raw(_) => None,
+        }
+    }
+
+    fn matches_raw(&self, raw: &RawValue) -> bool {
+        let s = raw.get().trim();
+        match self {
+            Self::Null => s == "null",
+            Self::Str(cur) => decode_raw_str(raw).is_some_and(|d| d.as_ref() == cur.as_str()),
+            Self::Raw(cur) => cur.get().trim() == s,
+        }
+    }
+}
+
+impl Serialize for DetailField {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Null => serializer.serialize_unit(),
+            Self::Str(s) => serializer.serialize_str(s),
+            Self::Raw(r) => r.serialize(serializer),
+        }
+    }
+}
+
+fn decode_raw_str(raw: &RawValue) -> Option<Cow<'_, str>> {
+    let s = raw.get().trim();
+    if !s.starts_with('"') {
+        return None;
+    }
+    crate::ok_opt(serde_json::from_str::<BorrowedStr<'_>>(s)).map(|b| b.0)
+}
+
+fn find_field<'a>(pairs: &'a [(Cow<'a, str>, &'a RawValue)], name: &str) -> Option<&'a RawValue> {
+    pairs
+        .iter()
+        .rev()
+        .find_map(|(k, v)| (k.as_ref() == name).then_some(*v))
+}
+
 /// Builds a reply's entries from streamed fragments. Fragments of one `index` and `type` join
 /// into one entry (their text, summary, and signature concatenate); an encrypted entry, a
 /// changed `type` or `id`, or a fragment without `index` starts a new entry.
 #[derive(Debug, Default)]
 pub(crate) struct DetailsAssembler {
-    entries: Vec<Value>,
+    entries: Vec<BTreeMap<String, DetailField>>,
     /// `index` -> position in `entries` of the entry that index is still building.
     open: HashMap<u64, usize>,
     dropped: usize,
 }
 
 impl DetailsAssembler {
-    pub(crate) fn push(&mut self, fragment: &Value) {
-        let Some(frag) = fragment.as_object() else {
+    /// Parses one raw JSON `reasoning_details` fragment without building a `Value` DOM,
+    /// extracts readable thinking text into `readable_out` when requested, and merges or
+    /// appends the entry into the reply buffer.
+    pub(crate) fn push_raw(&mut self, raw: &RawValue, readable_out: Option<&mut String>) {
+        let Ok(RawObjectPairs(pairs)) = serde_json::from_str::<RawObjectPairs<'_>>(raw.get())
+        else {
             return;
         };
-        let index = frag.get("index").and_then(Value::as_u64);
-        if let Some(pos) = index.and_then(|i| self.open.get(&i).copied())
-            && let Some(Value::Object(entry)) = self.entries.get_mut(pos)
-            && joins(entry, frag)
+        let frag_kind = find_field(&pairs, "type").and_then(decode_raw_str);
+        if let Some(out) = readable_out
+            && frag_kind.as_deref() != Some(ENCRYPTED_TYPE)
         {
-            merge(entry, frag);
+            for key in ["text", "summary"] {
+                if let Some(t) = find_field(&pairs, key).and_then(decode_raw_str)
+                    && !is_placeholder(&t)
+                {
+                    out.push_str(&t);
+                }
+            }
+        }
+        let index = find_field(&pairs, "index")
+            .and_then(|v| crate::ok_opt(serde_json::from_str::<u64>(v.get().trim())));
+        let frag_id = find_field(&pairs, "id");
+        if let Some(pos) = index.and_then(|i| self.open.get(&i).copied())
+            && let Some(entry) = self.entries.get_mut(pos)
+            && joins(entry, frag_kind.as_deref(), frag_id)
+        {
+            merge_pairs(entry, &pairs);
             return;
         }
         if self.entries.len() >= MAX_ENTRIES_PER_REPLY {
             self.dropped = self.dropped.saturating_add(1);
             return;
         }
-        self.entries.push(Value::Object(frag.clone()));
+        let mut entry = BTreeMap::new();
+        for (k, v) in pairs {
+            entry.insert(k.into_owned(), DetailField::from_raw(v));
+        }
+        self.entries.push(entry);
         if let Some(i) = index {
             self.open.insert(i, self.entries.len() - 1);
         }
@@ -65,57 +202,43 @@ impl DetailsAssembler {
             );
         }
         self.entries
+            .into_iter()
+            .filter_map(|entry| crate::ok_opt(serde_json::to_value(entry)))
+            .collect()
     }
 }
 
-fn joins(entry: &Map<String, Value>, frag: &Map<String, Value>) -> bool {
-    let kind = entry.get("type").and_then(Value::as_str);
-    let same_kind = frag
-        .get("type")
-        .and_then(Value::as_str)
-        .is_none_or(|t| Some(t) == kind);
-    let same_id = match (entry.get("id"), frag.get("id")) {
-        (Some(a), Some(b)) if !a.is_null() && !b.is_null() => a == b,
+fn joins(
+    entry: &BTreeMap<String, DetailField>,
+    frag_kind: Option<&str>,
+    frag_id: Option<&RawValue>,
+) -> bool {
+    let kind = entry.get("type").and_then(DetailField::as_str);
+    let same_kind = frag_kind.is_none_or(|t| Some(t) == kind);
+    let same_id = match (entry.get("id"), frag_id) {
+        (Some(a), Some(b)) if !matches!(a, DetailField::Null) && b.get().trim() != "null" => {
+            a.matches_raw(b)
+        }
         _ => true,
     };
     same_kind && same_id && kind != Some(ENCRYPTED_TYPE)
 }
 
-fn merge(entry: &mut Map<String, Value>, frag: &Map<String, Value>) {
-    for (key, value) in frag {
-        match (entry.get_mut(key), value) {
-            (Some(Value::String(cur)), Value::String(more))
-                if APPENDED_FIELDS.contains(&key.as_str()) =>
-            {
-                cur.push_str(more);
+fn merge_pairs(entry: &mut BTreeMap<String, DetailField>, pairs: &[(Cow<'_, str>, &RawValue)]) {
+    for (key, raw_val) in pairs {
+        match entry.get_mut(key.as_ref()) {
+            Some(DetailField::Str(cur)) if APPENDED_FIELDS.contains(&key.as_ref()) => {
+                if let Some(more) = decode_raw_str(raw_val) {
+                    cur.push_str(&more);
+                }
             }
-            (None | Some(Value::Null), _) => {
-                entry.insert(key.clone(), value.clone());
+            None | Some(DetailField::Null) => {
+                entry.insert(key.as_ref().to_owned(), DetailField::from_raw(raw_val));
             }
             // The first value of `id`, `format`, and other fields stands.
             _ => {}
         }
     }
-}
-
-/// The readable reasoning in one delta's entries (`text` and `summary` strings), never
-/// encrypted data or the redaction placeholder. Used only when the delta has no plain
-/// `reasoning` string, so the same thought is never shown twice.
-pub(crate) fn readable_text(entries: &[Value]) -> String {
-    let mut out = String::new();
-    for entry in entries {
-        if entry.get("type").and_then(Value::as_str) == Some(ENCRYPTED_TYPE) {
-            continue;
-        }
-        for key in ["text", "summary"] {
-            if let Some(t) = entry.get(key).and_then(Value::as_str)
-                && !is_placeholder(t)
-            {
-                out.push_str(t);
-            }
-        }
-    }
-    out
 }
 
 /// Whether a reasoning string is only `OpenRouter`'s stand-in for hidden reasoning.
@@ -135,11 +258,11 @@ fn portable(entry: &Value) -> bool {
 /// The entries to send back with a stored assistant tool-call turn: all of them, unmodified and
 /// in order, to the model (and unchanged prefix) that made them; to any other target only the
 /// portable ones. `made_before_compaction` marks a turn whose prefix a compaction rewrote.
-pub(crate) fn replay_for_target(
-    meta: &ParsedTurnWireMeta,
+pub(crate) fn replay_for_target<'a>(
+    meta: &'a ParsedTurnWireMeta,
     target: &ReplayContext,
     made_before_compaction: bool,
-) -> Vec<Value> {
+) -> Vec<&'a Value> {
     let same_origin =
         can_replay_opaque_reasoning(meta.origin.as_ref(), target, made_before_compaction);
     meta.reasoning_blocks
@@ -150,7 +273,6 @@ pub(crate) fn replay_for_target(
         })
         .flatten()
         .filter(|d| same_origin || portable(d))
-        .cloned()
         .collect()
 }
 
@@ -161,21 +283,25 @@ mod tests {
     use bistre_protocol::ProviderDialect;
     use serde_json::json;
 
-    fn assemble(fragments: &[Value]) -> Vec<Value> {
+    fn assemble(fragments: &[Value]) -> (Vec<Value>, String) {
         let mut asm = DetailsAssembler::default();
+        let mut readable = String::new();
         for f in fragments {
-            asm.push(f);
+            if let Ok(raw) = RawValue::from_string(f.to_string()) {
+                asm.push_raw(&raw, Some(&mut readable));
+            }
         }
-        asm.finish()
+        (asm.finish(), readable)
     }
 
     #[test]
     fn fragments_join_by_index_and_keep_every_raw_field() {
-        let out = assemble(&[
+        let (out, readable) = assemble(&[
             json!({"type": "reasoning.text", "index": 0, "format": "anthropic-claude-v1", "text": "Let me "}),
             json!({"type": "reasoning.text", "index": 0, "text": "check."}),
             json!({"type": "reasoning.text", "index": 0, "signature": "sig-a", "extra": {"k": 1}}),
         ]);
+        assert_eq!(readable, "Let me check.");
         assert_eq!(
             out,
             [
@@ -186,7 +312,7 @@ mod tests {
 
     #[test]
     fn distinct_encrypted_blocks_are_never_merged() {
-        let out = assemble(&[
+        let (out, _) = assemble(&[
             json!({"type": "reasoning.encrypted", "index": 0, "id": "tool_1", "data": "AAA"}),
             json!({"type": "reasoning.encrypted", "index": 0, "id": "tool_2", "data": "BBB"}),
             json!({"type": "reasoning.encrypted", "index": 0, "data": "CCC"}),
@@ -210,14 +336,32 @@ mod tests {
 
     #[test]
     fn readable_text_skips_encrypted_and_placeholder_entries() {
-        let entries = [
+        let (_, readable) = assemble(&[
             json!({"type": "reasoning.text", "text": "Plan."}),
             json!({"type": "reasoning.encrypted", "data": "opaque"}),
             json!({"type": "reasoning.text", "text": "[REDACTED]"}),
             json!({"type": "reasoning.summary", "summary": " Done."}),
-        ];
-        assert_eq!(readable_text(&entries), "Plan. Done.");
+        ]);
+        assert_eq!(readable, "Plan. Done.");
         assert!(is_placeholder(" [REDACTED] "));
+    }
+
+    #[test]
+    fn push_raw_ignores_non_objects_handles_escapes_and_replaces_null_on_merge() {
+        let (out, readable) = assemble(&[
+            json!(null),
+            json!(42),
+            json!(["ignored"]),
+            json!({"type": "reasoning.text", "index": 0, "id": null, "text": "line1\n", "signature": null}),
+            json!({"type": "reasoning.text", "index": 0, "id": "id_1", "text": "\"quoted\"", "signature": "sig-1"}),
+        ]);
+        assert_eq!(readable, "line1\n\"quoted\"");
+        assert_eq!(
+            out,
+            [
+                json!({"type": "reasoning.text", "index": 0, "id": "id_1", "text": "line1\n\"quoted\"", "signature": "sig-1"})
+            ]
+        );
     }
 
     #[test]
@@ -251,15 +395,22 @@ mod tests {
                 Some("t"),
             )
         };
-        assert_eq!(replay_for_target(&meta, &ctx("vendor/m1"), false), details);
+        let same = replay_for_target(&meta, &ctx("vendor/m1"), false);
+        let expected_refs: Vec<&Value> = details.iter().collect();
+        assert_eq!(same, expected_refs);
+        if let Some(ReasoningBlock::OpenRouterDetails { details: stored }) =
+            meta.reasoning_blocks.first()
+        {
+            for (replayed, orig) in same.iter().zip(stored.iter()) {
+                assert!(std::ptr::eq(*replayed, orig));
+            }
+        }
         let switched = replay_for_target(&meta, &ctx("vendor/m2"), false);
-        assert_eq!(
-            switched,
-            [
-                json!({"type": "reasoning.summary", "summary": "b"}),
-                json!({"type": "reasoning.text", "text": "d", "signature": null}),
-            ]
-        );
+        let expected_switched = [
+            json!({"type": "reasoning.summary", "summary": "b"}),
+            json!({"type": "reasoning.text", "text": "d", "signature": null}),
+        ];
+        assert_eq!(switched, expected_switched.iter().collect::<Vec<&Value>>());
         let compacted = replay_for_target(&meta, &ctx("vendor/m1"), true);
         assert_eq!(
             compacted, switched,

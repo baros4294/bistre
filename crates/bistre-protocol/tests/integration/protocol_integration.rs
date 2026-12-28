@@ -496,7 +496,9 @@ fn custom_deserialize_protocol_types_round_trip() -> TestResult {
         },
         ReasoningBlock::OpenAiReasoning {
             id: "r1".to_owned(),
-            summary: vec![serde_json::json!({"text": "s"})],
+            summary: vec![bistre_protocol::replay_types::RawJsonValue::from_raw_str(
+                r#"{"text":"s"}"#,
+            )?],
             encrypted_content: "enc".to_owned(),
         },
         ReasoningBlock::GeminiThought {

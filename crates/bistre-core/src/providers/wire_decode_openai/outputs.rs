@@ -4,7 +4,6 @@ use std::collections::BTreeSet;
 
 use bistre_protocol::finish::OptStr;
 use serde::Deserialize;
-use serde_json::Value;
 
 use super::super::wire_parse::absorb_wire_annotation;
 use super::super::wire_stream::{
@@ -12,7 +11,7 @@ use super::super::wire_stream::{
     normalize_tool_args,
 };
 use super::OpenAiOutputItem;
-use crate::replay_policy::ReasoningBlock;
+use crate::replay_policy::{RawJsonValue, ReasoningBlock};
 
 #[derive(Default, Deserialize)]
 #[serde(default, bound(deserialize = "'de: 'a"))]
@@ -120,12 +119,12 @@ impl StreamState {
         }) {
             return;
         }
-        let summary: Vec<Value> = item
+        let summary: Vec<RawJsonValue> = item
             .summary
             .as_deref()
             .unwrap_or(&[])
             .iter()
-            .filter_map(|raw| crate::ok_opt(serde_json::from_str::<Value>(raw.get())))
+            .map(|raw| RawJsonValue::from_raw_ref(raw))
             .collect();
         self.out
             .reasoning_blocks
