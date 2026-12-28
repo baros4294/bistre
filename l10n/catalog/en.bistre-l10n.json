@@ -262,20 +262,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "automations.edit_title": {
-      "message": "Edit schedule",
-      "context": "Dialog title for editing an existing scheduled task",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "automations.run_now": {
-      "message": "Run now",
-      "context": "Action button to trigger a scheduled task immediately",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "automations.daily_at": {
       "message": "Every day at {time}",
       "context": "Settings > Memory > Scheduled tasks: how often a task runs",
@@ -323,8 +309,15 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "automations.edit_title": {
+      "message": "Edit schedule",
+      "context": "Dialog title for editing an existing scheduled task",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "automations.empty": {
-      "message": "No scheduled tasks yet. Create recurring summaries, checks, or reminders.",
+      "message": "No scheduled tasks.",
       "context": "Empty state for scheduled tasks",
       "tone": "calm_editorial",
       "max_chars": 110,
@@ -488,6 +481,13 @@
       "context": "Inline validation error when the scheduled task prompt field is empty in Settings > Agent",
       "tone": "diagnostic",
       "max_chars": 72,
+      "placeholders": {}
+    },
+    "automations.run_now": {
+      "message": "Run now",
+      "context": "Action button to trigger a scheduled task immediately",
+      "tone": "concise_action",
+      "max_chars": 20,
       "placeholders": {}
     },
     "automations.schedule_hint": {
@@ -6181,7 +6181,7 @@
       "placeholders": {}
     },
     "settings.agent.mcp_env_hint": {
-      "message": "Passed to this local server process. Values are stored in this device’s vault.",
+      "message": "Passed to this local server process. Stored in the device vault.",
       "context": "Settings > Agent > MCP stdio server: explains environment variables are sealed in vault",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -6347,7 +6347,7 @@
       "placeholders": {}
     },
     "settings.agent.mcp_registry_hint": {
-      "message": "Servers you add start turned off, so you can check them first.",
+      "message": "Added servers start disabled for review.",
       "context": "Settings > Agent > MCP servers > MCP Registry browser: note under the search box: a server added from the list is saved switched off so the user can look at its command or address before turning it on",
       "tone": "calm_editorial",
       "max_chars": 90,
@@ -6457,7 +6457,7 @@
       "placeholders": {}
     },
     "settings.agent.mcp_token_hint": {
-      "message": "Sent to this server as a Bearer token, only over HTTPS or to this computer. Kept in this device’s vault.",
+      "message": "Sent as a Bearer token over HTTPS or localhost. Stored in the device vault.",
       "context": "Description of the MCP server token field",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -6661,7 +6661,7 @@
       "placeholders": {}
     },
     "settings.agent.shell_allowlist_empty": {
-      "message": "No saved command prefixes yet.",
+      "message": "No saved command prefixes.",
       "context": "Empty state for local shell command-prefix allowlist in Agent & Tools settings",
       "tone": "calm_editorial",
       "max_chars": 60,
@@ -7025,6 +7025,13 @@
       "context": "Accessible label for horizontal color hue slider",
       "tone": "calm_editorial",
       "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.appearance.color_lightness": {
+      "message": "OKLCH lightness",
+      "context": "Accessible slider label for the perceptual OKLCH lightness bar in the color picker",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "settings.appearance.color_sv": {
@@ -9063,7 +9070,7 @@
       "placeholders": {}
     },
     "settings.provider.background_long_decode_hint": {
-      "message": "Lets the provider continue generating if your connection drops and resume the stream. Requires Private requests to be off.",
+      "message": "Continues generation if disconnected and resumes the stream. Requires Private requests off.",
       "context": "Explanation of background long decode mode",
       "tone": "calm_editorial",
       "max_chars": 160,
@@ -9084,7 +9091,7 @@
       "placeholders": {}
     },
     "settings.provider.cache_hour_hint": {
-      "message": "Saving to the cache costs more; coming back after a pause costs less.",
+      "message": "Higher write cost; lower read cost after a pause.",
       "context": "Under the one-hour prompt cache switch: the cost trade-off",
       "tone": "calm_editorial",
       "max_chars": 90,
@@ -9282,7 +9289,7 @@
       }
     },
     "settings.provider.paid_tools_hint": {
-      "message": "{name} charges for each search, and OpenAI also for each code run. Bistre adds the fee after each reply, so a reply can go over your spending limit. Bistre’s own web search is free.",
+      "message": "{name} bills per search (OpenAI also bills code runs) after each reply, which can exceed your spending limit. Bistre web search is free.",
       "context": "Description under the paid provider tools switch",
       "tone": "calm_editorial",
       "max_chars": 240,
@@ -9331,7 +9338,7 @@
       "placeholders": {}
     },
     "settings.provider.server_compaction_hint": {
-      "message": "Older turns are summarized on Anthropic's side when a chat nears its limit.",
+      "message": "Anthropic summarizes older turns near the context limit.",
       "context": "Under the server-side shortening switch: what happens",
       "tone": "calm_editorial",
       "max_chars": 90,
@@ -9345,7 +9352,7 @@
       "placeholders": {}
     },
     "settings.provider.service_tier_hint": {
-      "message": "Choose standard, lower-cost flex, or faster priority routing when the provider supports it.",
+      "message": "Standard, lower-cost flex, or faster priority routing when supported.",
       "context": "Helper text under Service tier selector",
       "tone": "calm_editorial",
       "max_chars": 140,
@@ -9663,7 +9670,7 @@
       "placeholders": {}
     },
     "settings.storage.app_log_hint": {
-      "message": "Recent requests, tool runs, and errors with keys removed, ready to copy into a bug report.",
+      "message": "Recent requests, tool runs, and errors with keys redacted.",
       "context": "Helper text describing what the copyable app log includes and omits",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -11009,7 +11016,7 @@
       "placeholders": {}
     },
     "skills.app_empty": {
-      "message": "No skills installed yet.",
+      "message": "No skills installed.",
       "context": "Note when Bistre has no skills installed",
       "tone": "calm_editorial",
       "max_chars": 60,
@@ -11257,7 +11264,7 @@
       "placeholders": {}
     },
     "studio.files.empty": {
-      "message": "Files you send, files the AI makes, and workspace files it edits show here.",
+      "message": "No files in this chat.",
       "context": "Empty state in Studio Files tab",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -11400,7 +11407,7 @@
       }
     },
     "studio.runs_empty": {
-      "message": "No active or recent runs yet. Long-running tasks appear here and resume automatically after sleep.",
+      "message": "No runs yet. Active tasks resume after sleep.",
       "context": "Empty state inside Studio Runs panel",
       "tone": "calm_editorial",
       "max_chars": 140,
@@ -11421,7 +11428,7 @@
       "placeholders": {}
     },
     "studio.sources.empty": {
-      "message": "Web pages a reply used will be listed here.",
+      "message": "No sources yet.",
       "context": "Empty state of the Studio Sources tab: no reply in this chat has used a web page yet",
       "tone": "calm_editorial",
       "max_chars": 120,

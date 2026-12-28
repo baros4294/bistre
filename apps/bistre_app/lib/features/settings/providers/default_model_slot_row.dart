@@ -63,26 +63,40 @@ Widget buildDefaultModelSlotRow(
     label: l10n.t(L10nKey.settingsAssistantsDefaultModel),
     trailing: options.isEmpty
         ? null
-        : BistreDropdown(
-            key: dropdownKey,
-            semanticsLabel: l10n.t(L10nKey.settingsAssistantsDefaultProvider),
-            minTriggerWidth: kSettingsTrailingDropdownWidth,
-            searchable: true,
-            reduceMotionOverride: controller.reduceMotionOverride,
-            selected: effectiveSelected,
-            onSelected: (id) {
-              if (id.isEmpty) {
-                onSelectNone?.call();
-              } else {
-                unawaited(
-                  controller.modelCatalogController.ensureCachedModelsLoaded(
-                    id,
+        : Builder(
+            builder: (context) {
+              final target = settingsTrailingDropdownWidth(context);
+              final clamped = (MediaQuery.sizeOf(context).width - 48.0).clamp(
+                140.0,
+                target,
+              );
+              return SizedBox(
+                width: clamped,
+                child: BistreDropdown(
+                  key: dropdownKey,
+                  semanticsLabel: l10n.t(
+                    L10nKey.settingsAssistantsDefaultProvider,
                   ),
-                );
-                onSelectProvider(id);
-              }
+                  minTriggerWidth: kSettingsTrailingDropdownWidth,
+                  expand: true,
+                  searchable: true,
+                  reduceMotionOverride: controller.reduceMotionOverride,
+                  selected: effectiveSelected,
+                  onSelected: (id) {
+                    if (id.isEmpty) {
+                      onSelectNone?.call();
+                    } else {
+                      unawaited(
+                        controller.modelCatalogController
+                            .ensureCachedModelsLoaded(id),
+                      );
+                      onSelectProvider(id);
+                    }
+                  },
+                  options: options,
+                ),
+              );
             },
-            options: options,
           ),
     bottom: (noneLabel == null || selectedProviderId.isNotEmpty)
         ? ModelPickerField(

@@ -6,7 +6,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_color_picker.dart';
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -27,34 +26,29 @@ Widget buildSyntaxThemeRow(BuildContext context, FolioController ctrl) {
   final activeSyntaxId = theme.isDark
       ? p.codeSyntaxThemeDark
       : p.codeSyntaxThemeLight;
-  return BistreSettingRow(
+  return settingsDropdownRow<String>(
     anchorKey: 'appearance.prefs.syntax_theme',
+    dropdownKey: const ValueKey('prefs_syntax_theme_dropdown'),
     label: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
-    trailing: BistreDropdown<String>(
-      key: const ValueKey('prefs_syntax_theme_dropdown'),
-      semanticsLabel: l10n.t(L10nKey.settingsPrefsSyntaxTheme),
-      minTriggerWidth: kSettingsTrailingDropdownWidth,
-      searchable: true,
-      reduceMotionOverride: ctrl.reduceMotionOverride,
-      selected: activeSyntaxId,
-      preferAbove: true,
-      onSelected: (id) => unawaited(
-        ctrl.applySettingMutation(
-          EngineSettingMutation.textValue(
-            theme.isDark ? 'code_syntax_theme_dark' : 'code_syntax_theme_light',
-            id,
-          ),
-          quiet: true,
+    searchable: true,
+    reduceMotionOverride: ctrl.reduceMotionOverride,
+    selected: activeSyntaxId,
+    onSelected: (id) => unawaited(
+      ctrl.applySettingMutation(
+        EngineSettingMutation.textValue(
+          theme.isDark ? 'code_syntax_theme_dark' : 'code_syntax_theme_light',
+          id,
         ),
+        quiet: true,
       ),
-      options: settingsDropdownOptions(l10n, const [
-        ('', L10nKey.settingsPrefsSyntaxThemeAuto),
-        ('sepia_warm', L10nKey.settingsPrefsSyntaxThemeSepiaWarm),
-        ('github_light', L10nKey.settingsPrefsSyntaxThemeGithubLight),
-        ('espresso_amber', L10nKey.settingsPrefsSyntaxThemeEspressoAmber),
-        ('slate_dark', L10nKey.settingsPrefsSyntaxThemeSlateDark),
-      ]),
     ),
+    options: settingsDropdownOptions(l10n, const [
+      ('', L10nKey.settingsPrefsSyntaxThemeAuto),
+      ('sepia_warm', L10nKey.settingsPrefsSyntaxThemeSepiaWarm),
+      ('github_light', L10nKey.settingsPrefsSyntaxThemeGithubLight),
+      ('espresso_amber', L10nKey.settingsPrefsSyntaxThemeEspressoAmber),
+      ('slate_dark', L10nKey.settingsPrefsSyntaxThemeSlateDark),
+    ]),
     bottom: BistreSyntaxSpecimen(
       key: const ValueKey<String>('prefs_syntax_specimen'),
       syntaxThemeIdOverride: activeSyntaxId,
@@ -237,19 +231,21 @@ class AppearanceThemeCustomizer extends StatelessWidget {
             reduceMotionOverride: controller.reduceMotionOverride,
             onChanged: (v) =>
                 _updateOverrides(overrides.copyWithAutoContrast(v)),
-            bottom: overrides.isEmpty
-                ? null
-                : EngravedButton(
-                    key: const ValueKey<String>('appearance_reset_all_colors'),
-                    label: l10n.t(L10nKey.settingsAppearanceResetAllColors),
-                    compact: true,
-                    onPressed: () => _updateOverrides(
-                      BistreCustomThemeOverrides(
-                        autoContrast: overrides.autoContrast,
-                      ),
-                    ),
-                  ).align(AlignmentDirectional.centerStart),
           ),
+          if (!overrides.isEmpty)
+            BistreSettingRow(
+              label: l10n.t(L10nKey.settingsAppearanceResetAllColors),
+              trailing: EngravedButton(
+                key: const ValueKey<String>('appearance_reset_all_colors'),
+                label: l10n.t(L10nKey.settingsAppearanceResetAllColors),
+                compact: true,
+                onPressed: () => _updateOverrides(
+                  BistreCustomThemeOverrides(
+                    autoContrast: overrides.autoContrast,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
       SettingsTwoColumnBand(
@@ -323,7 +319,10 @@ class _PaletteSpecimenStrip extends StatelessWidget {
                 ),
                 DecoratedBox(
                   decoration: BoxDecoration(
-                    border: Border.all(color: ruleColor),
+                    border: Border(
+                      top: BorderSide(color: ruleColor),
+                      bottom: BorderSide(color: ruleColor),
+                    ),
                   ),
                   child: IntrinsicHeight(
                     child: Row(
@@ -462,9 +461,7 @@ class _SurfaceTokenRow extends StatelessWidget {
             compact: true,
           );
     final touchRow = isTouchPlatform || isTouchViewport(context);
-    final wellBorder = theme.reducedEffects
-        ? theme.borderControl
-        : theme.borderHairline;
+    final wellBorder = theme.borderControl;
 
     return BistreColorPickerButton(
       color: liveColor,

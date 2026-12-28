@@ -104,14 +104,6 @@ class _StudioCollapsibleHeaderState extends State<_StudioCollapsibleHeader> {
         child: BistreSpacing.steb(14, 11, 14, 11).pad(
           bistreRow(
             [
-              VSyncDisclosureChevron(
-                open: widget.open,
-                size: 11,
-                color: _hovered || widget.open
-                    ? theme.inkSecondary
-                    : theme.inkMuted,
-                reduceMotionOverride: widget.reduceMotionOverride,
-              ),
               InkText(
                 widget.title,
                 role: InkTextRole.labelStrong,
@@ -126,6 +118,14 @@ class _StudioCollapsibleHeaderState extends State<_StudioCollapsibleHeader> {
                   '$count',
                   color: widget.open ? theme.inkSecondary : theme.inkMuted,
                 ),
+              VSyncDisclosureChevron(
+                open: widget.open,
+                size: 11,
+                color: _hovered || widget.open
+                    ? theme.inkSecondary
+                    : theme.inkMuted,
+                reduceMotionOverride: widget.reduceMotionOverride,
+              ),
             ],
             spacing: 8,
             max: true,

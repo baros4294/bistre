@@ -262,20 +262,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "automations.edit_title": {
-      "message": "Sửa lịch chạy",
-      "context": "Dialog title for editing an existing scheduled task",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "automations.run_now": {
-      "message": "Chạy ngay",
-      "context": "Action button to trigger a scheduled task immediately",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "automations.daily_at": {
       "message": "Mỗi ngày lúc {time}",
       "context": "Settings > Memory > Scheduled tasks: how often a task runs",
@@ -323,8 +309,15 @@
       "max_chars": 40,
       "placeholders": {}
     },
+    "automations.edit_title": {
+      "message": "Sửa lịch chạy",
+      "context": "Dialog title for editing an existing scheduled task",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
     "automations.empty": {
-      "message": "Chưa có tác vụ định kỳ nào. Hãy tạo lịch tóm tắt, kiểm tra hoặc nhắc việc tự động.",
+      "message": "Chưa có tác vụ định kỳ.",
       "context": "Empty state for scheduled tasks",
       "tone": "calm_editorial",
       "max_chars": 110,
@@ -488,6 +481,13 @@
       "context": "Inline validation error when the scheduled task prompt field is empty in Settings > Agent",
       "tone": "diagnostic",
       "max_chars": 72,
+      "placeholders": {}
+    },
+    "automations.run_now": {
+      "message": "Chạy ngay",
+      "context": "Action button to trigger a scheduled task immediately",
+      "tone": "concise_action",
+      "max_chars": 20,
       "placeholders": {}
     },
     "automations.schedule_hint": {
@@ -6181,7 +6181,7 @@
       "placeholders": {}
     },
     "settings.agent.mcp_env_hint": {
-      "message": "Truyền cho tiến trình máy chủ cục bộ này. Giá trị lưu trong kho bảo mật của thiết bị.",
+      "message": "Truyền cho tiến trình máy chủ cục bộ. Lưu trong kho bảo mật thiết bị.",
       "context": "Settings > Agent > MCP stdio server: explains environment variables are sealed in vault",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -6347,7 +6347,7 @@
       "placeholders": {}
     },
     "settings.agent.mcp_registry_hint": {
-      "message": "Máy chủ bạn thêm sẽ ở trạng thái tắt để bạn kiểm tra trước.",
+      "message": "Máy chủ mới thêm ở trạng thái tắt để bạn xem lại.",
       "context": "Settings > Agent > MCP servers > MCP Registry browser: note under the search box: a server added from the list is saved switched off so the user can look at its command or address before turning it on",
       "tone": "calm_editorial",
       "max_chars": 90,
@@ -6457,7 +6457,7 @@
       "placeholders": {}
     },
     "settings.agent.mcp_token_hint": {
-      "message": "Gửi đến máy chủ này dưới dạng Bearer token, chỉ qua HTTPS hoặc đến chính máy này. Lưu trong kho bảo mật của thiết bị.",
+      "message": "Gửi dạng Bearer token qua HTTPS hoặc localhost. Lưu trong kho bảo mật thiết bị.",
       "context": "Description of the MCP server token field",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -6661,7 +6661,7 @@
       "placeholders": {}
     },
     "settings.agent.shell_allowlist_empty": {
-      "message": "Chưa có tiền tố lệnh nào được lưu.",
+      "message": "Chưa có tiền tố lệnh nào.",
       "context": "Empty state for local shell command-prefix allowlist in Agent & Tools settings",
       "tone": "calm_editorial",
       "max_chars": 60,
@@ -7025,6 +7025,13 @@
       "context": "Accessible label for horizontal color hue slider",
       "tone": "calm_editorial",
       "max_chars": 20,
+      "placeholders": {}
+    },
+    "settings.appearance.color_lightness": {
+      "message": "Độ sáng OKLCH",
+      "context": "Accessible slider label for the perceptual OKLCH lightness bar in the color picker",
+      "tone": "concise_action",
+      "max_chars": 32,
       "placeholders": {}
     },
     "settings.appearance.color_sv": {
@@ -9063,7 +9070,7 @@
       "placeholders": {}
     },
     "settings.provider.background_long_decode_hint": {
-      "message": "Cho phép nhà cung cấp tiếp tục tạo khi mất kết nối và nối lại luồng. Yêu cầu tắt Yêu cầu riêng tư.",
+      "message": "Tiếp tục tạo khi mất kết nối và nối lại luồng. Cần tắt Yêu cầu riêng tư.",
       "context": "Explanation of background long decode mode",
       "tone": "calm_editorial",
       "max_chars": 160,
@@ -9084,7 +9091,7 @@
       "placeholders": {}
     },
     "settings.provider.cache_hour_hint": {
-      "message": "Lưu vào bộ nhớ đệm tốn hơn; quay lại sau khi nghỉ thì rẻ hơn.",
+      "message": "Ghi vào bộ nhớ đệm tốn hơn; đọc lại sau khi nghỉ rẻ hơn.",
       "context": "Under the one-hour prompt cache switch: the cost trade-off",
       "tone": "calm_editorial",
       "max_chars": 90,
@@ -9282,7 +9289,7 @@
       }
     },
     "settings.provider.paid_tools_hint": {
-      "message": "{name} tính phí mỗi lần tìm kiếm, và OpenAI tính thêm mỗi lần chạy mã. Bistre cộng khoản phí sau mỗi câu trả lời, nên một câu trả lời có thể vượt hạn mức chi tiêu. Tìm kiếm web của Bistre thì miễn phí.",
+      "message": "{name} tính phí mỗi lượt tìm kiếm (OpenAI tính thêm chạy mã) sau mỗi câu trả lời, có thể vượt hạn mức chi tiêu. Tìm kiếm web của Bistre miễn phí.",
       "context": "Description under the paid provider tools switch",
       "tone": "calm_editorial",
       "max_chars": 240,
@@ -9331,7 +9338,7 @@
       "placeholders": {}
     },
     "settings.provider.server_compaction_hint": {
-      "message": "Các lượt cũ được tóm tắt phía Anthropic khi cuộc trò chuyện gần đến giới hạn.",
+      "message": "Anthropic tóm tắt các lượt cũ khi gần giới hạn ngữ cảnh.",
       "context": "Under the server-side shortening switch: what happens",
       "tone": "calm_editorial",
       "max_chars": 90,
@@ -9345,7 +9352,7 @@
       "placeholders": {}
     },
     "settings.provider.service_tier_hint": {
-      "message": "Chọn định tuyến tiêu chuẩn, linh hoạt tiết kiệm chi phí hoặc ưu tiên tốc độ khi nhà cung cấp hỗ trợ.",
+      "message": "Định tuyến tiêu chuẩn, linh hoạt tiết kiệm hoặc ưu tiên nhanh hơn khi hỗ trợ.",
       "context": "Helper text under Service tier selector",
       "tone": "calm_editorial",
       "max_chars": 140,
@@ -9663,7 +9670,7 @@
       "placeholders": {}
     },
     "settings.storage.app_log_hint": {
-      "message": "Các yêu cầu, công cụ và lỗi gần đây (đã bỏ khóa API), sẵn sàng sao chép khi báo lỗi.",
+      "message": "Yêu cầu, công cụ và lỗi gần đây đã ẩn khóa API.",
       "context": "Helper text describing what the copyable app log includes and omits",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -11257,7 +11264,7 @@
       "placeholders": {}
     },
     "studio.files.empty": {
-      "message": "Tệp bạn gửi, tệp AI tạo và tệp trong thư mục làm việc mà AI sửa sẽ hiện ở đây.",
+      "message": "Chưa có tệp trong cuộc trò chuyện này.",
       "context": "Empty state in Studio Files tab",
       "tone": "calm_editorial",
       "max_chars": 120,
@@ -11400,7 +11407,7 @@
       }
     },
     "studio.runs_empty": {
-      "message": "Chưa có tác vụ nào. Các tác vụ dài hạn sẽ hiện ở đây và tự phục hồi sau khi ngủ.",
+      "message": "Chưa có lượt chạy nào. Tác vụ đang chạy tự nối lại sau khi ngủ.",
       "context": "Empty state inside Studio Runs panel",
       "tone": "calm_editorial",
       "max_chars": 140,
@@ -11421,7 +11428,7 @@
       "placeholders": {}
     },
     "studio.sources.empty": {
-      "message": "Các trang web mà câu trả lời dùng sẽ hiện ở đây.",
+      "message": "Chưa có nguồn nào.",
       "context": "Empty state of the Studio Sources tab: no reply in this chat has used a web page yet",
       "tone": "calm_editorial",
       "max_chars": 120,

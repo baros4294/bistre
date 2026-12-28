@@ -230,37 +230,42 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                   return BistreSettingRow(
                     anchorKey: 'trust.daily_limit',
                     label: l10n.t(L10nKey.settingsBudgetCustomAmount),
-                    trailing: BistreDropdown<int?>(
-                      key: const ValueKey('budget_quick_cap_dropdown'),
-                      semanticsLabel: l10n.t(
-                        L10nKey.settingsBudgetCustomAmount,
-                      ),
-                      minTriggerWidth: kSettingsTrailingDropdownWidth,
-                      searchable: true,
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
-                      selected: showCustom ? null : capMicros,
-                      onSelected: (micros) {
-                        if (micros != null) {
-                          _applyCap(micros);
-                        } else {
-                          setState(() {
-                            _customSelected = true;
-                            _customAmountInvalid = false;
-                          });
-                          restoreFocusNextFrame(_customAmountFocus);
-                        }
-                      },
-                      options: [
-                        BistreDropdownOption<int?>(
-                          value: null,
-                          label: l10n.t(L10nKey.settingsBudgetCustomAmount),
+                    trailing: SizedBox(
+                      width: settingsTrailingDropdownWidth(ctx),
+                      child: BistreDropdown<int?>(
+                        key: const ValueKey('budget_quick_cap_dropdown'),
+                        semanticsLabel: l10n.t(
+                          L10nKey.settingsBudgetCustomAmount,
                         ),
-                        for (final preset in _quickCaps)
+                        expand: true,
+                        searchable: true,
+                        reduceMotionOverride: ctrl.reduceMotionOverride,
+                        selected: showCustom ? null : capMicros,
+                        onSelected: (micros) {
+                          if (micros != null) {
+                            _applyCap(micros);
+                          } else {
+                            setState(() {
+                              _customSelected = true;
+                              _customAmountInvalid = false;
+                            });
+                            restoreFocusNextFrame(_customAmountFocus);
+                          }
+                        },
+                        options: [
                           BistreDropdownOption<int?>(
-                            value: preset.$1,
-                            label: rtl ? l10n.isolateLtr(preset.$2) : preset.$2,
+                            value: null,
+                            label: l10n.t(L10nKey.settingsBudgetCustomAmount),
                           ),
-                      ],
+                          for (final preset in _quickCaps)
+                            BistreDropdownOption<int?>(
+                              value: preset.$1,
+                              label: rtl
+                                  ? l10n.isolateLtr(preset.$2)
+                                  : preset.$2,
+                            ),
+                        ],
+                      ),
                     ),
                     bottomSpacing: showCustom ? BistreSpacing.s12 : 0,
                     bottom: DisclosureReveal(
