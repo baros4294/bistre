@@ -5,11 +5,11 @@ use std::path::Path;
 
 use bistre_protocol::{GenerationParams, NodeRecord, ProviderDialect, ReasoningEffort};
 use serde::Serialize;
-use serde_json::Value;
 
 use super::{
     MilliNumber, chain_skip, encode_typed_body, has_cap, needs_dom_finalization, service_tier_wire,
 };
+use crate::agent_tools::WireTool;
 use crate::capability_cache::CachedCapability;
 use crate::context::parsed_history::WireHistoryPrep;
 use crate::context::wire_history_gemini::{
@@ -83,7 +83,7 @@ enum GeminiInteractionsTool<'a> {
         #[serde(rename = "type")]
         kind: &'static str,
     },
-    Borrowed(&'a Value),
+    Borrowed(&'a WireTool),
 }
 
 #[derive(Serialize)]

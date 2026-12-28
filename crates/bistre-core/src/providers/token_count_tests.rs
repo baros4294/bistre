@@ -57,11 +57,13 @@ async fn anthropic_count_tokens_sends_official_payload_headers_and_caches_hit() 
     let provider = sample_provider(ProviderDialect::Anthropic, format!("{}/v1", server.base()));
     let keys = KeyRing::from_vault_text("sk-ant-test-key");
     let history = vec![sample_node("Explain zero-copy parsing in Rust.")];
-    let tools = vec![json!({
-        "name": "read_file",
-        "description": "Read a workspace file.",
-        "input_schema": { "type": "object", "properties": { "path": { "type": "string" } } }
-    })];
+    let tools = vec![crate::WireTool::anthropic(
+        "read_file",
+        "Read a workspace file.",
+        crate::WireSchema::from_value(
+            &json!({ "type": "object", "properties": { "path": { "type": "string" } } }),
+        ),
+    )];
     let opts = StreamRequestOptions {
         tools_wire: Some(&tools),
         ..StreamRequestOptions::default()
@@ -127,11 +129,13 @@ async fn gemini_count_tokens_sends_generate_content_request_and_parses_total_tok
     let provider = sample_provider(ProviderDialect::GoogleGemini, server.base().to_owned());
     let keys = KeyRing::from_vault_text("AIza-test-key");
     let history = vec![sample_node("Summarize this document.")];
-    let tools = vec![json!({
-        "name": "search_files",
-        "description": "Search workspace files.",
-        "parameters": { "type": "object", "properties": { "q": { "type": "string" } } }
-    })];
+    let tools = vec![crate::WireTool::openai(
+        "search_files",
+        "Search workspace files.",
+        crate::WireSchema::from_value(
+            &json!({ "type": "object", "properties": { "q": { "type": "string" } } }),
+        ),
+    )];
     let opts = StreamRequestOptions {
         tools_wire: Some(&tools),
         ..StreamRequestOptions::default()
@@ -181,11 +185,11 @@ async fn openai_responses_input_tokens_sends_bearer_auth_and_parses_count() -> T
     let provider = sample_provider(ProviderDialect::OpenAi, format!("{}/v1", server.base()));
     let keys = KeyRing::from_vault_text("sk-oai-test-key");
     let history = vec![sample_node("Write a unit test.")];
-    let tools = vec![json!({
-        "type": "function",
-        "name": "run_tests",
-        "parameters": { "type": "object", "properties": {} }
-    })];
+    let tools = vec![crate::WireTool::openai(
+        "run_tests",
+        "",
+        crate::WireSchema::default_object(),
+    )];
     let opts = StreamRequestOptions {
         tools_wire: Some(&tools),
         ..StreamRequestOptions::default()

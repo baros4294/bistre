@@ -10,9 +10,8 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, NodeRecord, NodeRole, ThreadMode, TrustPreset,
 };
 use bistre_storage::StorageHandle;
-use serde_json::Value;
 
-use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
+use crate::agent_tools::{ActiveToolCatalog, ToolPermission, WireTool};
 use crate::compaction;
 
 /// Whether `history_open` is permitted by `catalog` (independent of whether the current branch
@@ -40,23 +39,8 @@ pub(crate) fn resolve_turn_tool_catalog_strict(
 /// Returns `true` only when `tool_name` is actually present in a dialect-formatted outbound
 /// `tools_wire` array (`OpenAI` Responses, Anthropic, Gemini, or `CustomOpenAi`).
 #[must_use]
-pub(crate) fn tools_wire_has_tool(tools_wire: &[Value], tool_name: &str) -> bool {
-    tools_wire.iter().any(|entry| {
-        entry.get("name").and_then(Value::as_str) == Some(tool_name)
-            || entry
-                .get("function")
-                .and_then(|f| f.get("name"))
-                .and_then(Value::as_str)
-                == Some(tool_name)
-            || entry
-                .get("functionDeclarations")
-                .and_then(Value::as_array)
-                .is_some_and(|decls| {
-                    decls
-                        .iter()
-                        .any(|d| d.get("name").and_then(Value::as_str) == Some(tool_name))
-                })
-    })
+pub(crate) fn tools_wire_has_tool(tools_wire: &[WireTool], tool_name: &str) -> bool {
+    tools_wire.iter().any(|entry| entry.name() == tool_name)
 }
 
 /// Positive human-turn predicate used to scope goal work-check budgets: accepts explicit

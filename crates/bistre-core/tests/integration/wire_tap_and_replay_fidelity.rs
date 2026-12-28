@@ -371,7 +371,11 @@ async fn multi_frame_replay_delivers_incremental_callbacks_and_advances_idle_tra
             is_plain_json: false,
         },
     ];
-    let tools = vec![json!({"name": "read", "input_schema": {"type": "object"}})];
+    let tools = vec![bistre_core::WireTool::anthropic(
+        "read",
+        "",
+        bistre_core::WireSchema::from_value(&json!({"type": "object"})),
+    )];
     let tools_hash = hash_tools_wire(Some(&tools));
     assert_eq!(tools_hash.len(), 64);
     let fp = fingerprint_history_request(
@@ -406,7 +410,7 @@ async fn multi_frame_replay_delivers_incremental_callbacks_and_advances_idle_tra
         model: TEST_MODEL.to_owned(),
         system_prompt: String::new(),
         history: Vec::new(),
-        tools_wire: tools,
+        tools_wire: bistre_core::WireTool::to_values(&tools),
         reasoning_effort: ReasoningEffort::Medium,
         continuation_tier: None,
         continuation_token: None,
@@ -449,7 +453,11 @@ async fn replay_enforces_allowed_tool_names_on_xml_tool_calls() -> TestResult {
             is_plain_json: false,
         },
     ];
-    let allowed_tools = vec![json!({"type": "function", "function": {"name": "read"}})];
+    let allowed_tools = vec![bistre_core::WireTool::custom_openai(
+        "read",
+        "",
+        bistre_core::WireSchema::default_object(),
+    )];
     let tools_hash = hash_tools_wire(Some(&allowed_tools));
     let fp = fingerprint_history_request(
         ProviderDialect::CustomOpenAi,
@@ -484,7 +492,7 @@ async fn replay_enforces_allowed_tool_names_on_xml_tool_calls() -> TestResult {
         model: TEST_MODEL.to_owned(),
         system_prompt: String::new(),
         history: Vec::new(),
-        tools_wire: allowed_tools,
+        tools_wire: bistre_core::WireTool::to_values(&allowed_tools),
         reasoning_effort: ReasoningEffort::default(),
         continuation_tier: None,
         continuation_token: None,

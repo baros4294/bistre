@@ -86,7 +86,7 @@ pub(super) struct PreparedStep {
     pub(super) history: Vec<NodeRecord>,
     pub(super) step_gen_params: GenerationParams,
     pub(super) tool_catalog: ActiveToolCatalog,
-    pub(super) tools_wire: Vec<serde_json::Value>,
+    pub(super) tools_wire: Vec<crate::agent_tools::WireTool>,
     pub(super) replay_ctx: ReplayContext,
     pub(super) store_enabled: bool,
     pub(super) chain: Option<crate::replay_policy::ChainPlan>,

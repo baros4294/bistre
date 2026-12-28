@@ -178,7 +178,7 @@ mod tests {
     fn wire_tools_with_deferred_mcp(
         dialect: ProviderDialect,
         deferred_mcp_count: usize,
-    ) -> Vec<Value> {
+    ) -> Vec<crate::WireTool> {
         let mut catalog = crate::agent_tools::ActiveToolCatalog {
             canonical_schemas: crate::tools::builtin_tool_schemas(true),
             ..crate::agent_tools::ActiveToolCatalog::default()
@@ -273,19 +273,14 @@ mod tests {
     #[test]
     fn anthropic_single_deferral_stable_context() {
         let anth_tools = wire_tools_with_deferred_mcp(ProviderDialect::Anthropic, 3);
-        assert!(anth_tools.iter().any(|t| {
-            t.get("type").and_then(Value::as_str) == Some("tool_search_tool_bm25_20251119")
-        }));
-        assert!(!anth_tools.iter().any(|t| matches!(
-            t.get("name").and_then(Value::as_str),
-            Some("mcp_search" | "mcp_schema" | "mcp_call")
-        )));
-        let openai_tools = wire_tools_with_deferred_mcp(ProviderDialect::OpenAi, 3);
+        assert!(anth_tools.contains(&crate::WireTool::anthropic_tool_search()));
         assert!(
-            openai_tools
+            !anth_tools
                 .iter()
-                .any(|t| t.get("name").and_then(Value::as_str) == Some("mcp_search"))
+                .any(|t| matches!(t.name(), "mcp_search" | "mcp_schema" | "mcp_call"))
         );
+        let openai_tools = wire_tools_with_deferred_mcp(ProviderDialect::OpenAi, 3);
+        assert!(openai_tools.iter().any(|t| t.name() == "mcp_search"));
 
         let make_hist = |n: usize| -> Vec<NodeRecord> {
             (0..n)

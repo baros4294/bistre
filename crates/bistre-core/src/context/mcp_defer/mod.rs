@@ -11,7 +11,10 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::mcp::mcp_wire::EmptyObject;
-use crate::{agent_tools::ActiveToolCatalog, tools::ToolExecutionOutput};
+use crate::{
+    agent_tools::{ActiveToolCatalog, WireSchema, WireTool},
+    tools::ToolExecutionOutput,
+};
 
 /// Anthropic native BM25 tool search server tool version (`4B-3`).
 pub(crate) const ANTHROPIC_TOOL_SEARCH_BM25: &str = "tool_search_tool_bm25_20251119";
@@ -34,29 +37,7 @@ pub(crate) fn mcp_search_schema() -> Value {
 #[serde(untagged)]
 pub(crate) enum SchemaRef<'a> {
     Borrowed(&'a Value),
-    DefaultObject {
-        #[serde(rename = "type")]
-        kind: &'static str,
-        properties: EmptyObject,
-    },
     Empty(EmptyObject),
-}
-
-/// Typed Anthropic wire entry for deferred MCP tools (`4B-3`).
-#[derive(Debug, Clone, Copy, Serialize)]
-#[serde(untagged)]
-pub(crate) enum AnthropicDeferredTool<'a> {
-    Search {
-        #[serde(rename = "type")]
-        kind: &'static str,
-        name: &'static str,
-    },
-    Deferred {
-        name: &'a str,
-        description: &'a str,
-        input_schema: SchemaRef<'a>,
-        defer_loading: bool,
-    },
 }
 
 #[derive(Serialize)]
@@ -69,19 +50,14 @@ struct McpSearchHit<'a> {
 
 /// Builds Anthropic `tools` entries for deferred MCP schemas: emits `tool_search_tool_bm25_20251119`
 /// plus each deferred schema tagged with `"defer_loading": true`.
-pub(crate) fn anthropic_deferred_mcp_tools(
-    deferred: &HashMap<String, Value>,
-) -> Vec<AnthropicDeferredTool<'_>> {
+pub(crate) fn anthropic_deferred_mcp_tools(deferred: &HashMap<String, Value>) -> Vec<WireTool> {
     if deferred.is_empty() {
         return Vec::new();
     }
     let mut keys: Vec<&String> = deferred.keys().collect();
     keys.sort_unstable();
     let mut out = Vec::with_capacity(keys.len().saturating_add(1));
-    out.push(AnthropicDeferredTool::Search {
-        kind: ANTHROPIC_TOOL_SEARCH_BM25,
-        name: "tool_search",
-    });
+    out.push(WireTool::anthropic_tool_search());
     for key in keys {
         if let Some(schema) = deferred.get(key) {
             let name = schema.get("name").and_then(Value::as_str).unwrap_or(key);
@@ -89,19 +65,14 @@ pub(crate) fn anthropic_deferred_mcp_tools(
                 .get("description")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            let input_schema = schema.get("parameters").map_or(
-                SchemaRef::DefaultObject {
-                    kind: "object",
-                    properties: EmptyObject,
-                },
-                SchemaRef::Borrowed,
-            );
-            out.push(AnthropicDeferredTool::Deferred {
+            let input_schema = schema
+                .get("parameters")
+                .map_or_else(WireSchema::default_object, WireSchema::from_value);
+            out.push(WireTool::anthropic_deferred(
                 name,
                 description,
                 input_schema,
-                defer_loading: true,
-            });
+            ));
         }
     }
     out
@@ -278,19 +249,24 @@ mod tests {
             "mcp__db__query".to_owned(),
             json!({"name": "mcp__db__query", "description": "Run SQL query", "parameters": {"type": "object"}}),
         );
-        let wire: Vec<Value> = anthropic_deferred_mcp_tools(&deferred)
-            .into_iter()
+        let wire = anthropic_deferred_mcp_tools(&deferred);
+        assert_eq!(wire.len(), 2);
+        assert_eq!(wire.first(), Some(&WireTool::anthropic_tool_search()));
+        assert!(wire.get(1).is_some_and(WireTool::is_deferred));
+        let encoded: Vec<Value> = wire
+            .iter()
             .map(serde_json::to_value)
             .collect::<Result<_, _>>()?;
-        assert_eq!(wire.len(), 2);
         assert_eq!(
-            wire.first()
+            encoded
+                .first()
                 .and_then(|v| v.get("type"))
                 .and_then(Value::as_str),
             Some(ANTHROPIC_TOOL_SEARCH_BM25)
         );
         assert_eq!(
-            wire.get(1)
+            encoded
+                .get(1)
                 .and_then(|v| v.get("defer_loading"))
                 .and_then(Value::as_bool),
             Some(true)

@@ -6,6 +6,7 @@ use std::path::Path;
 
 use bistre_protocol::{NodeRole, StoredAttachment};
 use serde::Serialize;
+#[cfg(test)]
 use serde_json::Value;
 
 use crate::attachments::{
@@ -143,21 +144,10 @@ pub(crate) struct GeminiContent<'a> {
 }
 
 #[derive(Debug, Serialize)]
-#[serde(untagged)]
-pub(crate) enum GeminiParamsWire<'a> {
-    Borrowed(&'a Value),
-    EmptyObject {
-        #[serde(rename = "type")]
-        kind: &'static str,
-        properties: EmptyJsonObject,
-    },
-}
-
-#[derive(Debug, Serialize)]
 pub(crate) struct GeminiFunctionDecl<'a> {
     pub(crate) name: &'a str,
     pub(crate) description: &'a str,
-    pub(crate) parameters: GeminiParamsWire<'a>,
+    pub(crate) parameters: &'a crate::agent_tools::WireSchema,
 }
 
 #[derive(Debug, Serialize)]
@@ -510,7 +500,7 @@ fn encode_gemini_generate_atts<'a, S: std::hash::BuildHasher>(
 
 /// Builds the Gemini `generateContent` `tools` array borrowing function declarations directly.
 pub(crate) fn gemini_generate_content_tools<'a>(
-    base_tools: &'a [Value],
+    base_tools: &'a [crate::agent_tools::WireTool],
     paid_search: bool,
     provider_tools: bool,
 ) -> Vec<GeminiGcTool<'a>> {
@@ -530,26 +520,15 @@ pub(crate) fn gemini_generate_content_tools<'a>(
     }
     let decls: Vec<GeminiFunctionDecl<'a>> = base_tools
         .iter()
-        .filter_map(|t| {
-            let name = t.get("name")?.as_str()?;
-            if paid_search && name == "web_search" {
+        .filter_map(|tool| {
+            let def = tool.function_def()?;
+            if paid_search && def.name.as_ref() == "web_search" {
                 return None;
             }
-            let description = t
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let parameters = t.get("parameters").map_or(
-                GeminiParamsWire::EmptyObject {
-                    kind: "object",
-                    properties: EmptyJsonObject,
-                },
-                GeminiParamsWire::Borrowed,
-            );
             Some(GeminiFunctionDecl {
-                name,
-                description,
-                parameters,
+                name: &def.name,
+                description: &def.description,
+                parameters: &def.parameters,
             })
         })
         .collect();
