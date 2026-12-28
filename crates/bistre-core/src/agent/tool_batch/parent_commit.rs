@@ -5,7 +5,8 @@ use std::time::Instant;
 
 use bistre_protocol::{BistreError, DiagnosticKey, EngineEvent, ToolRiskTier};
 use bistre_storage::{ToolIntentState, ToolStepSettlement};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::agent::shell_prefix_allowlist::append_approval_feedback;
 use crate::durability::{PostDispatchCommit, finish_tool_post_dispatch};
@@ -52,8 +53,6 @@ impl ParentBatchAdapter<'_, '_> {
         risk: ToolRiskTier,
         #[cfg(feature = "desktop-host")] status: &str,
         #[cfg(not(feature = "desktop-host"))] _status: &str,
-        #[cfg(feature = "desktop-host")] output_json: &Value,
-        #[cfg(not(feature = "desktop-host"))] _output_json: &Value,
         message: &str,
     ) {
         #[cfg(feature = "desktop-host")]
@@ -61,7 +60,7 @@ impl ParentBatchAdapter<'_, '_> {
             let step = settle_step_id(
                 hit.pre_dispatch.step_id,
                 status,
-                output_json,
+                &SimpleErrorStepOutput { error: message },
                 hit.duration_ms,
             );
             self.commit_failed(
@@ -128,13 +127,12 @@ impl ParentBatchAdapter<'_, '_> {
             (message.to_owned(), message.to_owned()),
             hook_duration_ms,
         );
-        #[cfg(feature = "desktop-host")]
         let (intent_state, step, duration_ms) = if let Some(hit) = self.current_prefetched.take() {
             let status = if cancelled { "cancelled" } else { "failed" };
             let step = settle_step_id(
                 hit.pre_dispatch.step_id,
                 status,
-                &json!({ "blocked": message }),
+                &BlockedStepOutput { blocked: message },
                 hit.duration_ms,
             );
             (Some(ToolIntentState::Failed), step, hit.duration_ms)
@@ -147,26 +145,12 @@ impl ParentBatchAdapter<'_, '_> {
                     risk_tier: risk,
                     idempotency_key: format!("{}:tool:{}", self.ctx.run_id, call.call_id),
                     input_json: call.arguments_json.clone(),
-                    output_json: json!({ "blocked": message }).to_string(),
+                    output_json: serialize_step_output(&BlockedStepOutput { blocked: message }),
                     duration_ms: hook_duration_ms,
                 },
                 hook_duration_ms,
             )
         };
-        #[cfg(not(feature = "desktop-host"))]
-        let (intent_state, step, duration_ms) = (
-            None,
-            ToolStepSettlement::InsertFailed {
-                step_index: *self.run_step_seq,
-                tool_name: call.name.clone(),
-                risk_tier: risk,
-                idempotency_key: format!("{}:tool:{}", self.ctx.run_id, call.call_id),
-                input_json: call.arguments_json.clone(),
-                output_json: json!({ "blocked": message }).to_string(),
-                duration_ms: hook_duration_ms,
-            },
-            hook_duration_ms,
-        );
         self.commit_failed(call, risk, intent_state, step, message, duration_ms);
     }
 
@@ -198,7 +182,10 @@ impl ParentBatchAdapter<'_, '_> {
         let step = settle_step_id(
             self.current_pre_dispatch.take().and_then(|p| p.step_id),
             step_status,
-            &json!({ "summary": out.summary, "ok": out.ok }),
+            &SummaryStepOutput {
+                summary: &out.summary,
+                ok: out.ok,
+            },
             duration_ms,
         );
         crate::agent::prefix::emit_tool_done_sync_fold(
@@ -280,7 +267,10 @@ impl ParentBatchAdapter<'_, '_> {
         let step = settle_step_id(
             pre.and_then(|p| p.step_id),
             "failed",
-            &json!({ "error": err.key.as_key(), "detail": err.detail_code }),
+            &ErrorStepOutput {
+                error: err.key.as_key(),
+                detail: err.detail_code.as_deref(),
+            },
             duration_ms,
         );
         self.emit_update(
@@ -294,17 +284,51 @@ impl ParentBatchAdapter<'_, '_> {
     }
 }
 
-fn settle_step_id(
+#[cfg(feature = "desktop-host")]
+#[derive(Serialize)]
+struct BlockedStepOutput<'a> {
+    blocked: &'a str,
+}
+
+#[cfg(feature = "desktop-host")]
+#[derive(Serialize)]
+struct SimpleErrorStepOutput<'a> {
+    error: &'a str,
+}
+
+#[derive(Serialize)]
+struct SummaryStepOutput<'a> {
+    summary: &'a str,
+    ok: bool,
+}
+
+#[derive(Serialize)]
+struct ErrorStepOutput<'a> {
+    error: &'a str,
+    detail: Option<&'a str>,
+}
+
+fn serialize_step_output<T: Serialize>(payload: &T) -> String {
+    match serde_json::to_string(payload) {
+        Ok(encoded) => encoded,
+        Err(err) => {
+            tracing::warn!(%err, "failed to serialize tool step settlement payload");
+            "{}".to_owned()
+        }
+    }
+}
+
+fn settle_step_id<T: Serialize>(
     step_id: Option<String>,
     status: &str,
-    output_json: &Value,
+    output: &T,
     duration_ms: i64,
 ) -> ToolStepSettlement {
     step_id.map_or(ToolStepSettlement::Skip, |id| {
         ToolStepSettlement::UpdateExisting {
             step_id: id,
             status: status.to_owned(),
-            output_json: output_json.to_string(),
+            output_json: serialize_step_output(output),
             duration_ms,
         }
     })
