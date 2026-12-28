@@ -4376,27 +4376,29 @@ class JustfileAndDartTestConfigTests(unittest.TestCase):
                 self.assertIn(flag, wf_block, f"{wf_name} must preserve {flag}")
             self.assertNotIn("-Wl,--icf=safe", wf_block, f"{wf_name} should use --icf=all for desktop release binaries")
 
-        match = re.search(r"DESKTOP_DAEMON_HARD_FAIL_BYTES:\s*u64\s*=\s*([0-9_]+)\s*\*\s*1024", size_check_text)
-        self.assertIsNotNone(match, "Expected DESKTOP_DAEMON_HARD_FAIL_BYTES in size_check.rs")
-        hard_fail_bytes = int(match.group(1).replace("_", "")) * 1024
-        self.assertEqual(
-            re.findall(r"max_daemon_bytes=\d+", desktop_job),
-            [],
-            "flutter-desktop must derive max_daemon_bytes from size_check.rs instead of hardcoding it",
+        daemon_match = re.search(
+            r"DESKTOP_DAEMON_HARD_FAIL_BYTES:\s*u64\s*=\s*([0-9_]+)\s*\*\s*1024",
+            size_check_text,
         )
-        awk_match = re.search(
-            r"max_daemon_bytes=\"\$\(awk '([^']+)' tools/bistre-tool/src/size_check\.rs\)\"",
+        self.assertIsNotNone(daemon_match, "Expected DESKTOP_DAEMON_HARD_FAIL_BYTES in size_check.rs")
+        ffi_match = re.search(
+            r"DESKTOP_FFI_HARD_FAIL_BYTES:\s*u64\s*=\s*([0-9_]+)\s*\*\s*1024",
+            size_check_text,
+        )
+        self.assertIsNotNone(ffi_match, "Expected DESKTOP_FFI_HARD_FAIL_BYTES in size_check.rs")
+        self.assertNotIn(
+            "max_daemon_bytes",
             desktop_job,
+            "flutter-desktop must delegate daemon size enforcement to bistre-tool size-check",
         )
-        self.assertIsNotNone(
-            awk_match,
-            "Expected flutter-desktop to parse DESKTOP_DAEMON_HARD_FAIL_BYTES from tools/bistre-tool/src/size_check.rs",
+        self.assertNotIn(
+            "max_ffi_bytes",
+            desktop_job,
+            "flutter-desktop must delegate FFI size enforcement to bistre-tool size-check",
         )
-        resolved = subprocess.check_output(
-            ["awk", awk_match.group(1), str(size_check_path)],
-            text=True,
-        ).strip()
-        self.assertEqual(int(resolved), hard_fail_bytes)
+        self.assertIn('"$tool_bin" size-check', desktop_job)
+        self.assertIn('"$tool_bin" size-check', release_text)
+        self.assertIn("Binary ELF & SQLite Guard", desktop_job)
         self.assertNotIn("\u2014", desktop_job)
         self.assertNotIn("\u2014", release_text)
 
