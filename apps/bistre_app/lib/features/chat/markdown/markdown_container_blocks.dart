@@ -77,10 +77,17 @@ Widget buildMarkdownBlockQuote(
             if (calloutIcon != null) calloutIcon.glyph(13, accent),
             Text(
               l10n?.t(calloutKey) ?? '#${calloutKey.index}',
-              style: BistreTypography.labelStrong(
-                accent,
-                config: theme.typography,
-              ).copyWith(letterSpacing: 0.35),
+              style:
+                  BistreTypography.labelStrong(
+                    accent,
+                    config: theme.typography,
+                    isRtl: Directionality.maybeOf(context) == TextDirection.rtl,
+                  ).copyWith(
+                    letterSpacing:
+                        Directionality.maybeOf(context) == TextDirection.rtl
+                        ? 0.0
+                        : 0.35,
+                  ),
             ).flexible,
           ], spacing: 6),
         for (final child in blocks)

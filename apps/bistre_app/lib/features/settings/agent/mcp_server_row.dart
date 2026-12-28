@@ -190,6 +190,7 @@ class _McpServerRowState extends State<McpServerRow> {
     final style = BistreTypography.captionMeta(
       theme.inkPrimary,
       config: theme.typography,
+      isRtl: dir == TextDirection.rtl,
     );
     var widest = 0.0;
     for (final opt in _permOptions(l10n, inherited)) {

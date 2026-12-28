@@ -8,6 +8,7 @@ const List<String> kEnglishMessages = <String>[
   'Ready in background',
   '{value}M',
   '{value}k',
+  'View could not be rendered',
   ' · ',
   '{size} B',
   '{size} KB',

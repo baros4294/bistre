@@ -298,6 +298,7 @@ class _BistreRootAppShellState extends State<BistreRootAppShell>
               textStyle: BistreTypography.bodyProse(
                 themeData.inkPrimary,
                 config: look.typography,
+                isRtl: widget.l10nController.textDirection == TextDirection.rtl,
               ),
               debugShowCheckedModeBanner: false,
               pageRouteBuilder:

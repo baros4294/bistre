@@ -126,9 +126,10 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                         size: 14,
                       ),
                       InkText.compact(
-                        l10n.isolate(label),
+                        label,
                         color: theme.inkPrimary,
                         fontWeight: FontWeight.w600,
+                        textDirection: TextDirection.ltr,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ).constrain(maxWidth: maxW).flexible,

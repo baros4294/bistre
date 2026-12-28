@@ -170,6 +170,7 @@ Widget buildStreamingPassageCard(
       style: BistreTypography.labelStrong(
         theme.inkPrimary,
         config: theme.typography,
+        isRtl: Directionality.maybeOf(context) == TextDirection.rtl,
       ),
     ).flexible,
     FolioStreamingCursor(reduceMotionOverride: reduceMotionOverride),

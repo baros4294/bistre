@@ -155,14 +155,17 @@ class _BistreDropdownState<T> extends State<BistreDropdown<T>> {
 
   double _measureMenuWidth(BuildContext context, BistreThemeData theme) {
     final dir = Directionality.of(context);
+    final isRtl = dir == TextDirection.rtl;
     final scaler = MediaQuery.textScalerOf(context);
     final style = BistreTypography.bodyCompact(
       theme.inkPrimary,
       config: theme.typography,
+      isRtl: isRtl,
     );
     final badgeStyle = BistreTypography.captionMeta(
       theme.inkMuted,
       config: theme.typography,
+      isRtl: isRtl,
     );
     var widest = 0.0;
     final sampleCount = math.min(widget.options.length, 64);

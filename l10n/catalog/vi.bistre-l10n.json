@@ -34,6 +34,13 @@
         }
       }
     },
+    "app.error.view_render_failed": {
+      "message": "Không thể hiển thị giao diện",
+      "context": "Fallback heading shown when a Flutter view fails to render",
+      "tone": "calm_editorial",
+      "max_chars": 48,
+      "placeholders": {}
+    },
     "app.meta_separator": {
       "message": " · ",
       "context": "Separator between short meta fragments such as 'Inter · 15px'; keep the surrounding spaces",
@@ -262,20 +269,6 @@
       "max_chars": 24,
       "placeholders": {}
     },
-    "automations.edit_title": {
-      "message": "Sửa lịch chạy",
-      "context": "Dialog title for editing an existing scheduled task",
-      "tone": "concise_action",
-      "max_chars": 24,
-      "placeholders": {}
-    },
-    "automations.run_now": {
-      "message": "Chạy ngay",
-      "context": "Action button to trigger a scheduled task immediately",
-      "tone": "concise_action",
-      "max_chars": 20,
-      "placeholders": {}
-    },
     "automations.daily_at": {
       "message": "Mỗi ngày lúc {time}",
       "context": "Settings > Memory > Scheduled tasks: how often a task runs",
@@ -321,6 +314,13 @@
       "context": "Accessible label for the armed delete confirmation state on a scheduled task row in Settings > Agent",
       "tone": "concise_action",
       "max_chars": 40,
+      "placeholders": {}
+    },
+    "automations.edit_title": {
+      "message": "Sửa lịch chạy",
+      "context": "Dialog title for editing an existing scheduled task",
+      "tone": "concise_action",
+      "max_chars": 24,
       "placeholders": {}
     },
     "automations.empty": {
@@ -488,6 +488,13 @@
       "context": "Inline validation error when the scheduled task prompt field is empty in Settings > Agent",
       "tone": "diagnostic",
       "max_chars": 72,
+      "placeholders": {}
+    },
+    "automations.run_now": {
+      "message": "Chạy ngay",
+      "context": "Action button to trigger a scheduled task immediately",
+      "tone": "concise_action",
+      "max_chars": 20,
       "placeholders": {}
     },
     "automations.schedule_hint": {
