@@ -8,6 +8,7 @@ use bistre_protocol::{
     NodeRole, TrustPreset, classify_tool_outcome, scan_lexical_relevance, score_hybrid_candidate,
 };
 use bistre_storage::{HybridSearchQuery, StorageHandle};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
@@ -146,12 +147,62 @@ fn active_branch(storage: &StorageHandle, thread_id: &str) -> BistreResult<Activ
     Ok((branch, pin, workspace_id, excluded.into_iter().collect()))
 }
 
-fn match_row(node: &NodeRecord, text: &str, summary_id: Option<&str>) -> Value {
-    let mut row = json!({ "id": node.id, "role": node.role.as_str(), "text": text });
-    if let (Some(sid), Some(obj)) = (summary_id, row.as_object_mut()) {
-        obj.insert("summary_id".to_owned(), json!(sid));
+#[derive(Default, Serialize)]
+struct HistoryMatchRow {
+    id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thread_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scope: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    role: Option<&'static str>,
+    text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary_id: Option<String>,
+}
+
+#[derive(Serialize)]
+struct HistorySearchResponse {
+    matches: Vec<HistoryMatchRow>,
+    more: bool,
+}
+
+#[derive(Deserialize)]
+struct HistorySearchArgs<'a> {
+    #[serde(default)]
+    query: Option<&'a str>,
+    #[serde(default)]
+    cross_thread: Option<bool>,
+    #[serde(default)]
+    include_memories: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RawOffset {
+    Valid(u64),
+    Invalid(serde::de::IgnoredAny),
+}
+
+#[derive(Deserialize)]
+struct HistoryOpenArgs<'a> {
+    id: &'a str,
+    #[serde(default)]
+    offset: Option<RawOffset>,
+}
+
+fn match_row(node: &NodeRecord, text: String, summary_id: Option<String>) -> HistoryMatchRow {
+    HistoryMatchRow {
+        id: node.id.clone(),
+        role: Some(node.role.as_str()),
+        text,
+        summary_id,
+        ..HistoryMatchRow::default()
     }
-    row
 }
 
 fn unwrap_tool_content(node: &NodeRecord) -> (Option<String>, String) {
@@ -221,7 +272,7 @@ fn first_match_char_index(lower: &str, words: &[String]) -> usize {
         .map_or(0, |prefix| prefix.chars().count())
 }
 
-type RankedMatch = (f64, i64, String, Value);
+type RankedMatch = (f64, i64, String, HistoryMatchRow);
 
 fn format_external_hit_text(role: Option<NodeRole>, snippet: &str) -> String {
     if role == Some(NodeRole::Tool) {
@@ -243,13 +294,14 @@ fn push_hybrid_hit(
     if hit.source_kind == HybridSourceKind::MemoryEntry {
         if seen.insert(format!("mem:{}", hit.id)) {
             let framed = crate::tools::untrusted::wrap_untrusted("saved_memory", &hit.snippet);
-            let row = json!({
-                "id": hit.id,
-                "kind": "memory",
-                "scope": hit.memory_scope.map_or("global", |s| s.as_str()),
-                "key": hit.memory_key.unwrap_or_default(),
-                "text": framed,
-            });
+            let row = HistoryMatchRow {
+                id: hit.id.clone(),
+                kind: Some("memory"),
+                scope: Some(hit.memory_scope.map_or("global", |s| s.as_str())),
+                key: Some(hit.memory_key.unwrap_or_default()),
+                text: framed,
+                ..HistoryMatchRow::default()
+            };
             ranked.push((hit.score.total, hit.created_at_ms, hit.id, row));
         }
         return;
@@ -273,7 +325,7 @@ fn push_hybrid_hit(
                 hit.score.total,
                 node.created_at_ms,
                 node.id.clone(),
-                match_row(node, &framed, None),
+                match_row(node, framed, None),
             ));
         }
     } else if hit.thread_id == hq.thread_id
@@ -281,21 +333,23 @@ fn push_hybrid_hit(
         && seen.insert(hit.id.clone())
     {
         let text = format_external_hit_text(hit.role, &hit.snippet);
-        let row = json!({
-            "id": hit.id,
-            "role": hit.role.map_or("assistant", NodeRole::as_str),
-            "text": text,
-        });
+        let row = HistoryMatchRow {
+            id: hit.id.clone(),
+            role: Some(hit.role.map_or("assistant", NodeRole::as_str)),
+            text,
+            ..HistoryMatchRow::default()
+        };
         ranked.push((hit.score.total, hit.created_at_ms, hit.id, row));
     } else if hq.allow_cross_thread && hit.thread_id != hq.thread_id && seen.insert(hit.id.clone())
     {
         let text = format_external_hit_text(hit.role, &hit.snippet);
-        let row = json!({
-            "id": hit.id,
-            "thread_id": hit.thread_id,
-            "role": hit.role.map_or("assistant", NodeRole::as_str),
-            "text": text,
-        });
+        let row = HistoryMatchRow {
+            id: hit.id.clone(),
+            thread_id: Some(hit.thread_id),
+            role: Some(hit.role.map_or("assistant", NodeRole::as_str)),
+            text,
+            ..HistoryMatchRow::default()
+        };
         ranked.push((hit.score.total, hit.created_at_ms, hit.id, row));
     }
 }
@@ -357,7 +411,7 @@ fn collect_ranked_matches(
             score.total,
             node.created_at_ms,
             node.id.clone(),
-            match_row(node, &framed, None),
+            match_row(node, framed, None),
         ));
     }
     bistre_protocol::sort_by_thin(&mut ranked, &mut |a, b| {
@@ -377,21 +431,16 @@ fn search(
     excluded: &std::collections::HashSet<String>,
     args: &Value,
 ) -> BistreResult<(String, String)> {
-    let query: String = args
-        .get("query")
-        .and_then(Value::as_str)
+    let parsed = HistorySearchArgs::deserialize(args)
+        .map_err(|_| crate::tool_spill::err_invalid("empty_query"))?;
+    let query: String = parsed
+        .query
         .unwrap_or_default()
         .chars()
         .take(MAX_QUERY_CHARS)
         .collect();
-    let allow_cross_thread = args
-        .get("cross_thread")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let include_memories = args
-        .get("include_memories")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+    let allow_cross_thread = parsed.cross_thread.unwrap_or(false);
+    let include_memories = parsed.include_memories.unwrap_or(true);
     let words: Vec<String> = query
         .trim()
         .to_lowercase()
@@ -411,16 +460,15 @@ fn search(
     hq.limit = u32::try_from(MAX_MATCHES * 4).unwrap_or(80);
     let ranked = collect_ranked_matches(storage, &hq, condensed, pin, excluded, &words);
     let more = ranked.len() > MAX_MATCHES;
-    let matches: Vec<Value> = ranked
+    let matches: Vec<HistoryMatchRow> = ranked
         .into_iter()
         .take(MAX_MATCHES)
         .map(|(_, _, _, row)| row)
         .collect();
     let label = query.trim().chars().take(MAX_STEP_LABEL_CHARS).collect();
-    Ok((
-        label,
-        json!({ "matches": matches, "more": more }).to_string(),
-    ))
+    let output = serde_json::to_string(&HistorySearchResponse { matches, more })
+        .map_err(|_| crate::tool_spill::err_internal("history_search_encode"))?;
+    Ok((label, output))
 }
 
 /// About [`SNIPPET_CHARS`] characters around character `at`, whitespace folded.
@@ -431,10 +479,8 @@ fn snippet(text: &str, at: usize) -> String {
 }
 
 fn open(branch: &[NodeRecord], pin: Option<&str>, args: &Value) -> BistreResult<(String, String)> {
-    let id = args
-        .get("id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| BistreError::new(DiagnosticKey::InvalidInput))?;
+    let parsed = HistoryOpenArgs::deserialize(args)
+        .map_err(|_| BistreError::new(DiagnosticKey::InvalidInput))?;
     let start = pin
         .and_then(|p| branch.iter().position(|n| n.id == p))
         .unwrap_or(0);
@@ -442,12 +488,13 @@ fn open(branch: &[NodeRecord], pin: Option<&str>, args: &Value) -> BistreResult<
         .get(start..)
         .unwrap_or_default()
         .iter()
-        .find(|n| n.id == id)
+        .find(|n| n.id == parsed.id)
         .ok_or_else(|| crate::tool_spill::err_not_found("not_in_chat"))?;
     let bad_offset = || crate::tool_spill::err_invalid("bad_offset");
-    let offset = match args.get("offset") {
-        None | Some(Value::Null) => 0,
-        Some(v) => usize::try_from(v.as_u64().ok_or_else(bad_offset)?).map_err(|_| bad_offset())?,
+    let offset = match parsed.offset {
+        None => 0,
+        Some(RawOffset::Valid(v)) => usize::try_from(v).map_err(|_| bad_offset())?,
+        Some(RawOffset::Invalid(_)) => return Err(bad_offset()),
     };
     let (tool_source, plain) = unwrap_tool_content(node);
     let total = plain.chars().count();

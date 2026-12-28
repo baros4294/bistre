@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 
 use base64::Engine as _;
+use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
@@ -48,27 +49,60 @@ pub(crate) enum TaskContentEntry<'a> {
 }
 
 /// Typed request body that starts a video generation job.
-#[derive(Debug, Serialize)]
-#[serde(untagged)]
+#[derive(Debug)]
 pub(crate) enum VideoSubmitRequest<'a> {
     Videos {
         model: &'a str,
         prompt: &'a str,
-        #[serde(skip_serializing_if = "Option::is_none")]
         frame_images: Option<Vec<VideosFrameEntry<'a>>>,
-        #[serde(flatten)]
         options: VideoWireFields<'a>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provider: Option<OpenRouterPrivacyProvider>,
     },
     Tasks {
         model: &'a str,
         content: Vec<TaskContentEntry<'a>>,
-        #[serde(flatten)]
         options: VideoWireFields<'a>,
-        #[serde(skip_serializing_if = "Option::is_none")]
         provider: Option<OpenRouterPrivacyProvider>,
     },
+}
+
+impl Serialize for VideoSubmitRequest<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        match self {
+            Self::Videos {
+                model,
+                prompt,
+                frame_images,
+                options,
+                provider,
+            } => {
+                map.serialize_entry("model", model)?;
+                map.serialize_entry("prompt", prompt)?;
+                if let Some(frames) = frame_images {
+                    map.serialize_entry("frame_images", frames)?;
+                }
+                options.serialize_into_map(&mut map)?;
+                if let Some(prov) = provider {
+                    map.serialize_entry("provider", prov)?;
+                }
+            }
+            Self::Tasks {
+                model,
+                content,
+                options,
+                provider,
+            } => {
+                map.serialize_entry("model", model)?;
+                map.serialize_entry("content", content)?;
+                options.serialize_into_map(&mut map)?;
+                if let Some(prov) = provider {
+                    map.serialize_entry("provider", prov)?;
+                }
+            }
+        }
+        map.end()
+    }
 }
 
 impl VideoApi {
@@ -287,12 +321,19 @@ pub(crate) enum GeminiVideoInput<'a> {
     Parts(Vec<GeminiVideoInputPart<'a>>),
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub(crate) struct GeminiVideoResponseFormat<'a> {
-    #[serde(rename = "type")]
     pub(crate) kind: &'static str,
-    #[serde(flatten)]
     pub(crate) options: VideoWireFields<'a>,
+}
+
+impl Serialize for GeminiVideoResponseFormat<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("type", self.kind)?;
+        self.options.serialize_into_map(&mut map)?;
+        map.end()
+    }
 }
 
 /// Typed request body for Gemini Interactions video generation.
