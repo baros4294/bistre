@@ -13,7 +13,7 @@ import '../../onboarding/onboarding_setup_view.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'folio_message_cards.dart' show ReadingColumn;
 
-/// Quiet empty-chat welcome canvas resting gently above the centered composer,
+/// Quiet empty-chat welcome canvas resting above the bottom-anchored composer,
 /// or the inline quick-setup card shown when no provider is configured yet.
 Widget buildFolioWelcomeDesk(
   BuildContext context, {
@@ -63,7 +63,6 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
 
   @override
   Widget build(BuildContext context) {
-    final centerEmpty = ViewportLayoutScope.tallEnoughToCenterEmptyOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final pad = widget.isPhone ? BistreSpacing.s16 : BistreSpacing.s24;
@@ -111,11 +110,7 @@ class _FolioWelcomeDeskState extends State<_FolioWelcomeDesk> {
               ? BistreSpacing.xy(pad, pad)
               : BistreSpacing.steb(0, pad, 0, BistreSpacing.s16),
           child: content
-              .align(
-                widget.needsSetup || !centerEmpty
-                    ? AlignmentDirectional.center
-                    : AlignmentDirectional.bottomCenter,
-              )
+              .align(AlignmentDirectional.center)
               .constrain(minHeight: minHeight),
         );
         return _cached!;

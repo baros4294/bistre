@@ -369,9 +369,6 @@ class _FolioToastOverlayHostState extends State<_FolioToastOverlayHost> {
     final ctrl = widget.controller;
     final l10n = widget.l10n;
     final theme = widget.theme;
-    final keyboardOpen = ViewportLayoutScope.keyboardOpenOf(context);
-    final tallEnough = ViewportLayoutScope.tallEnoughToCenterEmptyOf(context);
-    final isPhone = ViewportLayoutScope.isPhoneOf(context);
     return ListenableSelector<(bool, double)>(
       listenable: Listenable.merge([
         ctrl.stores.modal,
@@ -385,9 +382,8 @@ class _FolioToastOverlayHostState extends State<_FolioToastOverlayHost> {
             !ctrl.settingsOpen && !hasFolioModalOverlayOpen(ctrl);
         if (!chatVisible) return (false, 0.0);
         final empty = ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming;
-        final centerEmpty =
-            empty && ctrl.hasConfiguredProvider && !keyboardOpen && tallEnough;
-        if (centerEmpty && !isPhone) return (false, 0.0);
+        final hideComposer = !ctrl.hasConfiguredProvider && empty;
+        if (hideComposer) return (false, 0.0);
         final extra =
             (ctrl.activeTodos.isNotEmpty ? 48.0 : 0.0) +
             (FloatingVoicePill.shows(ctrl) ? 64.0 : 0.0);

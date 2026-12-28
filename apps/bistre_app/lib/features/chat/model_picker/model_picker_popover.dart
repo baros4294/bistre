@@ -48,6 +48,7 @@ class ModelPickerPopover extends StatefulWidget {
 class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   final _queryCtrl = TextEditingController();
   final _queryFocus = FocusNode(debugLabel: 'model_picker_search');
+  final _reasoningFocus = FocusNode(debugLabel: 'model_picker_reasoning');
   final _listScroll = ScrollController();
   String _providerFilter = '', _vendorFilter = '', _openFilterMenu = '';
   String _cachedOptionsKey = '';
@@ -69,6 +70,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
   void dispose() {
     _queryCtrl.dispose();
     _queryFocus.dispose();
+    _reasoningFocus.dispose();
     _listScroll.dispose();
     super.dispose();
   }
@@ -155,7 +157,9 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       }
       return KeyEventResult.handled;
     }
-    if (_openFilterMenu.isNotEmpty || optionItemIndices.isEmpty) {
+    if (_openFilterMenu.isNotEmpty ||
+        _reasoningFocus.hasFocus ||
+        optionItemIndices.isEmpty) {
       return KeyEventResult.ignored;
     }
     if (event is KeyDownEvent &&
@@ -227,7 +231,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
         isSelected: isSelected,
         onSelected: onSelected,
       ),
-    ).flexible;
+    );
   }
 
   void _clearFilters() => setState(() {
@@ -255,6 +259,7 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
       preferredWidth: 460,
       preferredMaxHeight: usableHeight,
       preferBelow: widget.preferBelow,
+      scrollable: true,
       reduceMotionOverride: ctrl.reduceMotionOverride,
       child: ListenableBuilder(
         listenable: ctrl.stores.modelPicker,
@@ -550,37 +555,30 @@ class _ModelPickerPopoverState extends State<ModelPickerPopover> {
                     ),
                 },
               ),
-            ).constrain(maxHeight: 280).flexible,
+            ).constrain(maxHeight: 240),
           const SizedBox(height: BistreSpacing.s8),
         ],
         if (_openFilterMenu.isEmpty &&
             widget.onModelSelected == null &&
-            (ctrl.catalog.modelInfo == null ||
-                (ctrl.catalog.modelInfo!.writesText &&
-                    ctrl.catalog.modelInfo!.reasoning != false))) ...[
+            supportsThinkingForModel(ctrl.catalog.modelInfo)) ...[
           const FolioDivider(),
-          const SizedBox(height: 6),
-          KeyedSubtree(
-            key: const Key('model_picker_reasoning_row'),
-            child: bistreRow(
-              [
-                InkText.caption(
-                  tr(L10nKey.settingsDefaultModelsThinkingLevelsHeading),
-                  color: theme.inkMuted,
-                ).exp,
-                ThinkingControl(
-                  value: ctrl.settings.reasoningEffort,
-                  compact: true,
-                  reduceMotionOverride: ctrl.reduceMotionOverride,
-                  disabledLevels: ctrl.disabledThinkingLevels,
-                  onChanged: (v) => unawaited(ctrl.setReasoningEffort(v)),
-                ),
-              ],
-              spacing: 8,
-              max: true,
+          const SizedBox(height: BistreSpacing.s8),
+          Focus(
+            focusNode: _reasoningFocus,
+            canRequestFocus: false,
+            skipTraversal: true,
+            child: KeyedSubtree(
+              key: const Key('model_picker_reasoning_row'),
+              child: ThinkingEffortPicker(
+                value: ctrl.settings.reasoningEffort,
+                compact: true,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                disabledLevels: ctrl.disabledThinkingLevels,
+                onChanged: (v) => unawaited(ctrl.setReasoningEffort(v)),
+              ),
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: BistreSpacing.s8),
         ],
         const FolioDivider(),
         const SizedBox(height: BistreSpacing.s4),

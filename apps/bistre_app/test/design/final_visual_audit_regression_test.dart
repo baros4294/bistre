@@ -51,6 +51,18 @@ void main() {
             reason:
                 'Composer clips 4th starter row at ${size.width}x${size.height}',
           );
+          expect(
+            composerRect.bottom,
+            greaterThanOrEqualTo(size.height - 28.0),
+            reason:
+                'Composer should stay bottom-anchored at ${size.width}x${size.height}',
+          );
+          expect(
+            composerRect.bottom,
+            lessThanOrEqualTo(size.height + 0.5),
+            reason:
+                'Composer overflows viewport bottom at ${size.width}x${size.height}',
+          );
         }
         expect(tester.takeException(), isNull);
       });
