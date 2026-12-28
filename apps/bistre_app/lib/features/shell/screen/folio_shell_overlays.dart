@@ -10,6 +10,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/overlays/chat_overlays.dart';
+import '../../chat/overlays/floating_voice_pill.dart';
 import '../../chat/overlays/turn_rewind_overlay.dart';
 import '../../studio/runs_dock_panel.dart';
 import '../../subagents/subagent_live_drawer.dart';
@@ -364,18 +365,41 @@ class _FolioToastOverlayHostState extends State<_FolioToastOverlayHost> {
 
   @override
   Widget build(BuildContext context) {
+    if (_retained.isEmpty) return const SizedBox.shrink();
     final ctrl = widget.controller;
     final l10n = widget.l10n;
     final theme = widget.theme;
-    return ListenableSelector<bool>(
-      listenable: Listenable.merge([ctrl.stores.modal, ctrl.prefs]),
-      selector: () => !ctrl.settingsOpen && !hasFolioModalOverlayOpen(ctrl),
-      builder: (context, clearComposer, _) {
-        if (_retained.isEmpty) return const SizedBox.shrink();
+    final keyboardOpen = ViewportLayoutScope.keyboardOpenOf(context);
+    final tallEnough = ViewportLayoutScope.tallEnoughToCenterEmptyOf(context);
+    final isPhone = ViewportLayoutScope.isPhoneOf(context);
+    return ListenableSelector<(bool, double)>(
+      listenable: Listenable.merge([
+        ctrl.stores.modal,
+        ctrl.prefs,
+        ctrl.stores.workspace,
+        ctrl.stores.composer,
+        ctrl.voiceControlsState,
+      ]),
+      selector: () {
+        final chatVisible =
+            !ctrl.settingsOpen && !hasFolioModalOverlayOpen(ctrl);
+        if (!chatVisible) return (false, 0.0);
+        final empty = ctrl.visibleBranchNodes.isEmpty && !ctrl.isStreaming;
+        final centerEmpty =
+            empty && ctrl.hasConfiguredProvider && !keyboardOpen && tallEnough;
+        if (centerEmpty && !isPhone) return (false, 0.0);
+        final extra =
+            (ctrl.activeTodos.isNotEmpty ? 48.0 : 0.0) +
+            (FloatingVoicePill.shows(ctrl) ? 64.0 : 0.0);
+        return (true, extra);
+      },
+      builder: (context, layout, _) {
+        final (clearComposer, extraBottomInset) = layout;
         String? opt(bool on, L10nKey k) => on ? l10n.t(k) : null;
         final topId = _retained.last.message.id;
         return FolioToastStack(
           clearHeader: clearComposer,
+          extraBottomInset: extraBottomInset,
           reduceMotionOverride: ctrl.reduceMotionOverride,
           children: [
             for (final slot in _retained)

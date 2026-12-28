@@ -555,6 +555,7 @@ class _FolioToastBannerState extends State<FolioToastBanner>
 Widget _padToastViewport(
   BuildContext context, {
   required bool clearHeader,
+  double extraBottomInset = 0.0,
   required Widget child,
 }) {
   final safe = bistreDirectionalSafePadding(context, top: false);
@@ -566,7 +567,7 @@ Widget _padToastViewport(
             : 132.0)
       : 20.0;
   return BistreSpacing.only(
-    b: bottomClearance + bottomInset,
+    b: bottomClearance + bottomInset + extraBottomInset,
     s: safe.start + BistreSpacing.s16,
     e: safe.end + BistreSpacing.s16,
   ).pad(child).align(AlignmentDirectional.bottomCenter);
@@ -581,12 +582,14 @@ class FolioToastStack extends StatefulWidget {
     super.key,
     required this.children,
     this.clearHeader = true,
+    this.extraBottomInset = 0.0,
     this.expandedOverride,
     this.reduceMotionOverride = false,
   });
 
   final List<Widget> children;
   final bool clearHeader, reduceMotionOverride;
+  final double extraBottomInset;
   final bool? expandedOverride;
 
   @override
@@ -702,6 +705,7 @@ class _FolioToastStackState extends State<FolioToastStack>
     return _padToastViewport(
       context,
       clearHeader: widget.clearHeader,
+      extraBottomInset: widget.extraBottomInset,
       child: MouseRegion(
         opaque: false,
         onEnter: (_) => _setHovered(true),
