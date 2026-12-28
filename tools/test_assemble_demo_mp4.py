@@ -493,9 +493,26 @@ class DemoCaptionAuditTests(unittest.TestCase):
             / "support"
             / "demo_caption_overlay.dart"
         ).read_text(encoding="utf-8")
+        en_catalog = repo_root / "l10n" / "catalog" / "en.bistre-l10n.json"
 
-        violations = mod.validate_demo_captions(capture_dart, overlay_dart)
+        violations = mod.validate_demo_captions(
+            capture_dart, overlay_dart, l10n_catalog=en_catalog
+        )
         self.assertEqual(violations, [], "\n".join(violations))
+
+        # Also prove upcoming Light Bistre / Dark Bistre theme rename resolves
+        # cleanly within the 54-char single-line bar budget with zero drift.
+        upcoming_violations = mod.validate_demo_captions(
+            capture_dart,
+            overlay_dart,
+            theme_labels={
+                "dayTheme": "Light Bistre",
+                "nightTheme": "Dark Bistre",
+            },
+        )
+        self.assertEqual(
+            upcoming_violations, [], "\n".join(upcoming_violations)
+        )
 
         declared, _ = mod.extract_demo_captions(capture_dart)
         self.assertGreaterEqual(len(declared["kDesktopDemoCaptions"]), 10)
@@ -529,6 +546,7 @@ class DemoCaptionAuditTests(unittest.TestCase):
 
         for outdated in (
             "Switch between Warm Sepia and Warm Dark",
+            "Switch between Warm Paper and Night",
             "Inspect runs, tools, prompts, and files",
         ):
             violations = mod.validate_caption_text(outdated)
@@ -552,19 +570,21 @@ class DemoCaptionAuditTests(unittest.TestCase):
             )
         )
 
-    def test_validate_demo_captions_rejects_scene_order_mismatch_and_bar_height(
+    def test_validate_demo_captions_rejects_hardcoded_theme_names_and_order_mismatch(
         self,
     ) -> None:
         synthetic_dart = """
 const List<DemoCaptionCue> kDesktopDemoCaptions = <DemoCaptionCue>[
   DemoCaptionCue('welcome', 'Start local-first chats from starter prompts'),
-  DemoCaptionCue('studio', 'Inspect runs and files in Studio'),
+  DemoCaptionCue('settings_appearance', 'Switch between Light and Dark themes'),
+  DemoCaptionCue('dark_chat', 'Read code and conversations in Dark theme'),
 ];
 const List<DemoCaptionCue> kMobileDemoCaptions = <DemoCaptionCue>[
   DemoCaptionCue('welcome', 'Start local-first chats from starter prompts'),
 ];
 Future<void> _recordDesktopShowcase() async {
-  await _showCaptionCue(rec, cap, kDesktopDemoCaptions, 'studio');
+  await _showCaptionCue(rec, cap, kDesktopDemoCaptions, 'dark_chat');
+  await _showCaptionCue(rec, cap, kDesktopDemoCaptions, 'settings_appearance');
   await _showCaptionCue(rec, cap, kDesktopDemoCaptions, 'welcome');
 }
 Future<void> _recordMobileShowcase() async {
@@ -572,13 +592,20 @@ Future<void> _recordMobileShowcase() async {
 }
 """
         bad_overlay = "const double kDemoCaptionBarHeight = 48.0;\n"
-        violations = mod.validate_demo_captions(synthetic_dart, bad_overlay)
+        violations = mod.validate_demo_captions(
+            synthetic_dart,
+            bad_overlay,
+            theme_labels={"dayTheme": "Light Bistre", "nightTheme": "Dark Bistre"},
+        )
+        self.assertTrue(any("{dayTheme}" in v for v in violations))
+        self.assertTrue(any("{nightTheme}" in v for v in violations))
         self.assertTrue(any("invoked scene order" in v for v in violations))
         self.assertTrue(any("kDemoCaptionBarHeight" in v for v in violations))
 
-    def test_validate_caption_manifest_enforces_monotonic_timestamps_and_loop_bounds(
+    def test_validate_caption_manifest_enforces_monotonic_timestamps_and_theme_sync(
         self,
     ) -> None:
+        theme_labels = {"dayTheme": "Light Bistre", "nightTheme": "Dark Bistre"}
         with tempfile.TemporaryDirectory() as tmp:
             manifest = Path(tmp) / "captions.json"
             manifest.write_text(
@@ -590,13 +617,19 @@ Future<void> _recordMobileShowcase() async {
                                 "scene_id": "welcome",
                                 "text": "Start local-first chats from starter prompts",
                                 "start_frame": 48,
-                                "end_frame": 160,
+                                "end_frame": 120,
                             },
                             {
-                                "scene_id": "studio",
-                                "text": "Inspect tasks, runs, prompts, and files in Studio",
-                                "start_frame": 160,
-                                "end_frame": 240,
+                                "scene_id": "settings_appearance",
+                                "text": "Switch between Light Bistre and Dark Bistre themes",
+                                "start_frame": 120,
+                                "end_frame": 200,
+                            },
+                            {
+                                "scene_id": "dark_chat",
+                                "text": "Read code and conversations in Dark Bistre theme",
+                                "start_frame": 200,
+                                "end_frame": 260,
                             },
                         ],
                     }
@@ -604,7 +637,11 @@ Future<void> _recordMobileShowcase() async {
                 encoding="utf-8",
             )
             self.assertEqual(
-                mod.validate_caption_manifest(manifest, expected_frame_count=300),
+                mod.validate_caption_manifest(
+                    manifest,
+                    expected_frame_count=300,
+                    theme_labels=theme_labels,
+                ),
                 [],
             )
 
@@ -614,14 +651,14 @@ Future<void> _recordMobileShowcase() async {
                         "total_frames": 300,
                         "captions": [
                             {
-                                "scene_id": "welcome",
-                                "text": "Start local-first chats from starter prompts",
+                                "scene_id": "settings_appearance",
+                                "text": "Switch between Light and Dark themes",
                                 "start_frame": 0,
                                 "end_frame": 20,
                             },
                             {
-                                "scene_id": "studio",
-                                "text": "Inspect tasks, runs, prompts, and files in Studio",
+                                "scene_id": "dark_chat",
+                                "text": "Read code and conversations in Dark theme",
                                 "start_frame": 15,
                                 "end_frame": 300,
                             },
@@ -631,8 +668,11 @@ Future<void> _recordMobileShowcase() async {
                 encoding="utf-8",
             )
             violations = mod.validate_caption_manifest(
-                manifest, expected_frame_count=300
+                manifest,
+                expected_frame_count=300,
+                theme_labels=theme_labels,
             )
+            self.assertTrue(any("theme label drift" in v for v in violations))
             self.assertTrue(any("start_frame=0" in v for v in violations))
             self.assertTrue(any("dwell" in v for v in violations))
             self.assertTrue(any("overlapping span" in v for v in violations))
