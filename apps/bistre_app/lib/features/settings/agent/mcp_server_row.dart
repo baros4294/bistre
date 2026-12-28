@@ -179,6 +179,31 @@ class _McpServerRowState extends State<McpServerRow> {
     );
   }
 
+  double _measurePermDropdownWidth(
+    BuildContext context,
+    BistreThemeData theme,
+    List<BistreDropdownOption<String>> options,
+  ) {
+    final dir = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final style = BistreTypography.captionMeta(
+      theme.inkPrimary,
+      config: theme.typography,
+    );
+    var maxLabel = 0.0;
+    for (final opt in options) {
+      final w = measureSingleLineWidth(
+        opt.label,
+        style,
+        textDirection: dir,
+        textScaler: scaler,
+      );
+      if (w > maxLabel) maxLabel = w;
+    }
+    // 20 px horizontal padding + 6 px spacing + 11 px chevron + 4 px border/slack.
+    return (maxLabel + 41.0).clamp(96.0, 220.0);
+  }
+
   Widget _permRow(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -191,6 +216,8 @@ class _McpServerRowState extends State<McpServerRow> {
     final override = mcpPermissionOverrideFor(widget.controller, permKey);
     final effective = override == 'inherit' ? inherited : override;
     final policyRailColor = resolvePermissionPolicyRailColor(theme, effective);
+    final options = _permOptions(l10n, inherited);
+    final dropdownWidth = _measurePermDropdownWidth(context, theme, options);
     final row = LabelControlLayout(
       gap: 8,
       stackGap: 4,
@@ -206,15 +233,20 @@ class _McpServerRowState extends State<McpServerRow> {
               ),
             )
           : InkText(label, role: InkTextRole.bodyCompact),
-      control: BistreDropdown<String>(
-        key: ValueKey(key),
-        semanticsLabel: label,
-        selected: override,
-        searchable: true,
-        reduceMotionOverride: widget.controller.reduceMotionOverride,
-        onSelected: (v) =>
-            unawaited(setMcpPermissionOverride(widget.controller, permKey, v)),
-        options: _permOptions(l10n, inherited),
+      control: SizedBox(
+        width: dropdownWidth,
+        child: BistreDropdown<String>(
+          key: ValueKey(key),
+          semanticsLabel: label,
+          selected: override,
+          expand: true,
+          searchable: true,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+          onSelected: (v) => unawaited(
+            setMcpPermissionOverride(widget.controller, permKey, v),
+          ),
+          options: options,
+        ),
       ),
     );
     if (!isTool) return row;

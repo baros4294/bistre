@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/primitives/tap_target_expander.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -12,6 +13,7 @@ import 'package:bistre_app/features/settings/agent/shell_prefix_allowlist_card.d
 import 'package:bistre_app/features/settings/agent/workspace_hooks_card.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
+import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -175,8 +177,14 @@ void main() {
         );
         expect(find.text('14:35'), findsOneWidget);
 
-        // Header trailing icons are visible at rest, vertically aligned, tightly grouped,
-        // and flush with the Default permission dropdown right edge (zero ghost spacer).
+        // Header controls share the same vertical center (<= 1.5 dp) and align
+        // flush with the Default permission dropdown right edge (<= 2.0 dp).
+        final switchRect = tester.getRect(
+          find.byKey(const ValueKey('mcp_enabled_srv_fs')),
+        );
+        final refreshRect = tester.getRect(
+          find.text(s.l10n.t(L10nKey.settingsAgentMcpDiscover)).first,
+        );
         final copyRect = tester.getRect(
           find.byKey(const ValueKey('mcp_copy_endpoint_srv_fs')),
         );
@@ -186,32 +194,56 @@ void main() {
         final permRect = tester.getRect(
           find.byKey(const ValueKey('mcp_server_perm_srv_fs')),
         );
-        expect(
-          (copyRect.center.dy - removeRect.center.dy).abs(),
-          lessThanOrEqualTo(1.0),
-        );
+        final headerRects = [switchRect, refreshRect, copyRect, removeRect];
+        for (final r in headerRects.skip(1)) {
+          expect(
+            (headerRects.first.center.dy - r.center.dy).abs(),
+            lessThanOrEqualTo(1.5),
+          );
+        }
         expect(
           (removeRect.left - copyRect.right).abs(),
           lessThanOrEqualTo(4.0),
         );
         expect(
           (removeRect.right - permRect.right).abs(),
-          lessThanOrEqualTo(4.0),
+          lessThanOrEqualTo(2.0),
         );
 
-        // Tools and Environment disclosure toggles share the exact flush-left start axis.
-        final toolsToggleRect = tester.getRect(
-          find.byKey(const ValueKey('mcp_tools_toggle_srv_fs')),
+        // Tools and Environment disclosure toggles share the exact flush-left start axis
+        // and place their chevrons on the same leading (left) side of their labels.
+        final toolsToggle = find.byKey(
+          const ValueKey('mcp_tools_toggle_srv_fs'),
         );
-        final envToggleRect = tester.getRect(
-          find.byKey(const ValueKey('mcp_env_toggle_srv_fs')),
-        );
+        final envToggle = find.byKey(const ValueKey('mcp_env_toggle_srv_fs'));
+        final toolsToggleRect = tester.getRect(toolsToggle);
+        final envToggleRect = tester.getRect(envToggle);
         expect(
           (toolsToggleRect.left - envToggleRect.left).abs(),
           lessThanOrEqualTo(1.0),
         );
+        final toolsChevronRect = tester.getRect(
+          find.descendant(
+            of: toolsToggle,
+            matching: find.byType(VSyncDisclosureChevron),
+          ),
+        );
+        final toolsLabelRect = tester.getRect(
+          find.descendant(of: toolsToggle, matching: find.byType(InkText)),
+        );
+        final envChevronRect = tester.getRect(
+          find.descendant(
+            of: envToggle,
+            matching: find.byType(VSyncDisclosureChevron),
+          ),
+        );
+        final envLabelRect = tester.getRect(
+          find.descendant(of: envToggle, matching: find.byType(InkText)),
+        );
+        expect(toolsChevronRect.center.dx, lessThan(toolsLabelRect.center.dx));
+        expect(envChevronRect.center.dx, lessThan(envLabelRect.center.dx));
 
-        await tester.tap(find.byKey(const ValueKey('mcp_tools_toggle_srv_fs')));
+        await tester.tap(toolsToggle);
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey<String>('mcp_tool_rail_srv_fs_read_file')),
@@ -220,6 +252,149 @@ void main() {
         expect(find.text('read_file'), findsOneWidget);
         expect(find.text('write_file'), findsOneWidget);
         expect(find.text('delete_file'), findsOneWidget);
+
+        // All visible tool permission dropdowns (Allow, Ask, Off) form a uniform column.
+        final toolDropdownRects = [
+          for (final t in const ['read_file', 'write_file', 'delete_file'])
+            tester.getRect(find.byKey(ValueKey('mcp_tool_perm_srv_fs_$t'))),
+        ];
+        for (final r in toolDropdownRects.skip(1)) {
+          expect(
+            (toolDropdownRects.first.width - r.width).abs(),
+            lessThanOrEqualTo(1.0),
+          );
+          expect(
+            (toolDropdownRects.first.right - r.right).abs(),
+            lessThanOrEqualTo(1.0),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'Wave 83: Mobile (360x780) McpServerRow keeps header controls vertically centered and tool dropdowns uniform',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      await withShell(tester, gw: gw, (s) async {
+        await _seedMcpAndSandbox(s.controller);
+        final focus = FocusNode();
+        addTearDown(focus.dispose);
+        final checkedAt = DateTime(2026, 6, 15, 14, 35).millisecondsSinceEpoch;
+        tester.view
+          ..physicalSize = const Size(360, 780)
+          ..devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          _wrapEnv(
+            tester,
+            s.l10n,
+            McpDirectoryWorkspace(
+              controller: s.controller,
+              outcomes: _sampleOutcomes(),
+              checkedAtMs: {'srv_fs': checkedAt, 'srv_ci': checkedAt},
+              discoveringBusy: false,
+              registryOpen: false,
+              addBtnFocus: focus,
+              onOpenAdd: () {},
+              onToggleRegistry: () {},
+              onDiscoverServer: (_) {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final rowScope = find.byKey(const ValueKey<String>('mcp_row_srv_fs'));
+        final switchRect = tester.getRect(
+          find.byKey(const ValueKey('mcp_enabled_srv_fs')),
+        );
+        final refreshRect = tester.getRect(
+          find.descendant(
+            of: rowScope,
+            matching: find.text(s.l10n.t(L10nKey.settingsAgentMcpDiscover)),
+          ),
+        );
+        final copyRect = tester.getRect(
+          find.byKey(const ValueKey('mcp_copy_endpoint_srv_fs')),
+        );
+        final removeRect = tester.getRect(
+          find.byKey(const ValueKey('mcp_remove_srv_fs')),
+        );
+        for (final r in [refreshRect, copyRect, removeRect]) {
+          expect(
+            (switchRect.center.dy - r.center.dy).abs(),
+            lessThanOrEqualTo(1.5),
+          );
+        }
+
+        final toolsToggle = find.byKey(
+          const ValueKey('mcp_tools_toggle_srv_fs'),
+        );
+        final envToggle = find.byKey(const ValueKey('mcp_env_toggle_srv_fs'));
+        expect(
+          tester
+              .getRect(
+                find.descendant(
+                  of: toolsToggle,
+                  matching: find.byType(VSyncDisclosureChevron),
+                ),
+              )
+              .center
+              .dx,
+          lessThan(
+            tester
+                .getRect(
+                  find.descendant(
+                    of: toolsToggle,
+                    matching: find.byType(InkText),
+                  ),
+                )
+                .center
+                .dx,
+          ),
+        );
+        expect(
+          tester
+              .getRect(
+                find.descendant(
+                  of: envToggle,
+                  matching: find.byType(VSyncDisclosureChevron),
+                ),
+              )
+              .center
+              .dx,
+          lessThan(
+            tester
+                .getRect(
+                  find.descendant(
+                    of: envToggle,
+                    matching: find.byType(InkText),
+                  ),
+                )
+                .center
+                .dx,
+          ),
+        );
+
+        await tester.ensureVisible(toolsToggle);
+        await tester.tap(toolsToggle);
+        await tester.pumpAndSettle();
+        final toolDropdownRects = [
+          for (final t in const ['read_file', 'write_file', 'delete_file'])
+            tester.getRect(find.byKey(ValueKey('mcp_tool_perm_srv_fs_$t'))),
+        ];
+        for (final r in toolDropdownRects.skip(1)) {
+          expect(
+            (toolDropdownRects.first.width - r.width).abs(),
+            lessThanOrEqualTo(1.0),
+          );
+          expect(
+            (toolDropdownRects.first.right - r.right).abs(),
+            lessThanOrEqualTo(1.0),
+          );
+        }
         expect(tester.takeException(), isNull);
       });
     },
