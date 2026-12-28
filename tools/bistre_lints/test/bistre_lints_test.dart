@@ -3,11 +3,13 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
 import 'package:bistre_lints/src/forbid_ai_slop_chrome.dart';
+import 'package:bistre_lints/src/forbid_deep_nesting.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
 import 'package:bistre_lints/src/forbid_feature_sync_io.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
 import 'package:bistre_lints/src/forbid_horizontal_extensible_chips.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
+import 'package:bistre_lints/src/forbid_non_critical_red.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
 import 'package:bistre_lints/src/forbid_perf_slop_widgets.dart';
 import 'package:bistre_lints/src/forbid_ui_kits.dart';
@@ -37,6 +39,8 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> hardcodedUiStrings = <AstNode>[];
   final List<AstNode> horizontalExtensibleChips = <AstNode>[];
   final List<AstNode> aiSlopChrome = <AstNode>[];
+  final List<AstNode> nonCriticalReds = <AstNode>[];
+  final List<AstNode> deepNesting = <AstNode>[];
 
   void _checkCall(AstNode node, ArgumentList args) {
     final prefixes = collectImportPrefixes(node);
@@ -116,10 +120,26 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
     )) {
       aiSlopChrome.add(node);
     }
+    if (ForbidNonCriticalRedRule.isCallViolation(
+      node,
+      args,
+      importPrefixes: prefixes,
+      filePath: filePath,
+    )) {
+      nonCriticalReds.add(node);
+    }
   }
 
   void _checkMember(AstNode node) {
-    final member = extractMemberAccess(node, collectImportPrefixes(node));
+    final prefixes = collectImportPrefixes(node);
+    if (ForbidNonCriticalRedRule.isMemberViolation(
+      node,
+      importPrefixes: prefixes,
+      filePath: filePath,
+    )) {
+      nonCriticalReds.add(node);
+    }
+    final member = extractMemberAccess(node, prefixes);
     if (member == null) return;
     if (ForbidNonDirectionalGeometryRule.isForbiddenAlignmentMember(
       member.typeName,
@@ -203,6 +223,7 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
     unguardedNotifierWrites.addAll(
       RequireMountedBeforeNotifierWriteRule.findViolations(node),
     );
+    deepNesting.addAll(ForbidDeepNestingRule.findViolations(node));
     super.visitBlockFunctionBody(node);
   }
 
@@ -777,5 +798,113 @@ final s = BoxShadow(color: Color(0xFF19120D), blurRadius: 28, spreadRadius: 6);
           '/repo/apps/bistre_app/lib/design/theme/bistre_decorations.dart',
     );
     expect(allowedTokenShadow.aiSlopChrome, isEmpty);
+  });
+
+  test('forbids aggressive red Color literals and Colors.red outside critical/destructive semantic tokens', () {
+    final bad = _analyze('''
+Widget buildBadButton() {
+  final primaryBg = const Color(0xFFEF4444);
+  final badgeColor = Color.fromARGB(255, 220, 38, 38);
+  final accent = Color.fromRGBO(255, 59, 48, 1.0);
+  final fromRed = Color.from(alpha: 1.0, red: 0.94, green: 0.27, blue: 0.27);
+  final dot = Colors.red;
+  final chip = Colors.redAccent;
+  return SizedBox(key: ValueKey([primaryBg, badgeColor, accent, fromRed, dot, chip]));
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_red.dart');
+    expect(bad.nonCriticalReds, hasLength(6));
+
+    final good = _analyze('''
+class ThemeTokens {
+  static const statusErr = Color(0xFFDC2626);
+  static const dangerFill = Color(0xFFEF4444);
+  static const destructiveAction = Colors.red;
+  static const criticalBanner = Color(0xFFFF0000);
+  static const accentWax = Color(0xFF8E291A);
+  static const deepWax = Color(0xFF7D2D1B);
+  static const warmAmber = Color(0xFFE5965A);
+  static const warmFrom = Color.from(alpha: 1.0, red: 0.56, green: 0.16, blue: 0.10);
+  static const transparent = Color(0x00000000);
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/good_colors.dart');
+    expect(good.nonCriticalReds, isEmpty);
+
+    final allowedSpectrum = _analyze('''
+class BistreHsv {
+  static List<Color> hueSpectrumColors() => const <Color>[
+    Color(0xFFFF0000),
+    Color(0xFFFFFF00),
+  ];
+}
+''', filePath: '/repo/apps/bistre_app/lib/design/theme/bistre_theme.dart');
+    expect(allowedSpectrum.nonCriticalReds, isEmpty);
+  });
+
+  test('forbids control-flow nesting deeper than 6 while allowing early returns, else-if chains, and nested closures', () {
+    final bad = _analyze('''
+void deeplyNested(bool a, bool b, List<int> items, int mode) {
+  if (a) {
+    for (final x in items) {
+      if (b) {
+        switch (mode) {
+          case 1:
+            while (x > 0) {
+              try {
+                if (x == 1) {
+                  return;
+                }
+              } catch (e) {
+                rethrow;
+              }
+            }
+        }
+      }
+    }
+  }
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/deep.dart');
+    expect(bad.deepNesting, hasLength(1));
+
+    final good = _analyze('''
+int flatWithGuards(bool a, bool b, List<int> items, int mode) {
+  if (!a || !b) return 0;
+  for (final x in items) {
+    if (x == 0) {
+      continue;
+    } else if (x == 1) {
+      return 1;
+    } else if (x == 2) {
+      return 2;
+    } else if (x == 3) {
+      return 3;
+    } else if (x == 4) {
+      return 4;
+    } else if (x == 5) {
+      return 5;
+    } else if (x == 6) {
+      return 6;
+    }
+  }
+  if (a) {
+    if (b) {
+      if (mode == 1) {
+        final cb = () {
+          if (a) {
+            if (b) {
+              if (mode == 1) {
+                return 1;
+              }
+            }
+          }
+          return 0;
+        };
+        return cb();
+      }
+    }
+  }
+  return 0;
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/flat.dart');
+    expect(good.deepNesting, isEmpty);
   });
 }
