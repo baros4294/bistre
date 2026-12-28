@@ -112,7 +112,7 @@ class StudioLtrMetricText extends StatelessWidget {
   }
 }
 
-/// Flush hairline editorial ledger row with a directional `2.5 px` start-edge
+/// Flush hairline ledger row with a directional `2.5 px` start-edge
 /// semantic rubric rail (`PositionedDirectional`), zero nested boxes or shadows.
 class StudioRubricRow extends StatelessWidget {
   const StudioRubricRow({

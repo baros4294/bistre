@@ -22,6 +22,7 @@ pub mod release_prepare;
 pub mod settings_checks;
 pub mod size_check;
 pub mod slop_checks;
+mod slop_parrot;
 pub mod text_checks;
 pub mod verify_apk;
 pub mod version;

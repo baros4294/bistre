@@ -9,12 +9,12 @@ import '../primitives/ink_primitives.dart';
 import '../theme/bistre_theme.dart';
 import 'hover_hint_surface.dart';
 
-/// A quiet editorial hint bubble that names a control after the pointer rests on it on desktop
+/// A quiet hint bubble that names a control after the pointer rests on it on desktop
 /// (500 ms hover), after keyboard focus (500 ms), or after a touch long-press on mobile
 /// (shown above the finger without firing the control's tap handler, staying visible until
 /// dismissed by an outside tap, Escape, or another overlay).
 ///
-/// Renders as a shadow-free `bgElevated` editorial surface with a 1 px `borderHairline`
+/// Renders as a shadow-free `bgElevated` surface with a 1 px `borderHairline`
 /// (`borderControl` in High Contrast), crisp Inter typography, optional tabular `kbd`
 /// [shortcut] badge, GPU-composited VSYNC fade + 2 px directional slide-in/out (0 ms snap
 /// under reduced motion), and smart viewport edge clamping in LTR and Arabic RTL.

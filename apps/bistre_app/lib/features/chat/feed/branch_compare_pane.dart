@@ -198,7 +198,7 @@ class _BranchPanePlateState extends State<BranchPanePlate> {
   }
 }
 
-/// Editorial metadata header (`InkTextRole.sectionEyebrow`) with quiet hover/focus
+/// Metadata header (`InkTextRole.sectionEyebrow`) with quiet hover/focus
 /// Copy and Restore actions above a compared branch pane.
 class BranchPaneHeader extends StatelessWidget {
   const BranchPaneHeader({

@@ -14,7 +14,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/host_bridge.dart';
 import '../../shell/controller/folio_controller.dart';
 
-/// Editorial architectural composer dock used by [FolioComposer].
+/// Compact mobile composer dock used by [FolioComposer].
 /// Anchored by a constant 1 px hairline (`borderHairline` at rest, `borderControl`
 /// in High Contrast, `accentBrass` on focus) with zero width jump, zero nested
 /// box borders, zero drop shadows, and 0 ms instant snap under reduced motion.

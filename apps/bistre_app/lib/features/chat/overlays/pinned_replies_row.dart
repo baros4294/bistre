@@ -273,7 +273,7 @@ class _PinnedLedgerRowState extends State<PinnedLedgerRow> {
   }
 }
 
-/// Editorial desktop reading pane for the selected pinned reply inside
+/// Desktop reading pane for the selected pinned reply inside
 /// [PinnedRepliesModal], using [FolioSwitchTransition] (`0 ms` under reduced motion).
 class PinnedReplyDetailPane extends StatelessWidget {
   const PinnedReplyDetailPane({

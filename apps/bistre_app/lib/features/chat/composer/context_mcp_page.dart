@@ -19,7 +19,7 @@ import '../../../l10n/l10n_keys.g.dart';
 typedef ContextMcpToolToggle = Future<void> Function(String, String, bool);
 
 /// Second page of `ContextBreakdownPanel`: lists each MCP server and its tool schemas with
-/// hairline-separated editorial rows, LTR `tabularFigures` token counts, instant fuzzy
+/// hairline-separated rows, LTR `tabularFigures` token counts, instant fuzzy
 /// search when tools grow, and quick enable/disable switches.
 Widget buildContextMcpPage(
   BuildContext context,
@@ -37,7 +37,7 @@ typedef _IndexedMcpTool = ({
   EngineMcpToolUsage tool,
 });
 
-/// Editorial MCP tools drill-down ledger with built-in fuzzy search for unlimited tools.
+/// MCP tools drill-down ledger with built-in fuzzy search for unlimited tools.
 class ContextMcpPage extends StatefulWidget {
   const ContextMcpPage({
     super.key,

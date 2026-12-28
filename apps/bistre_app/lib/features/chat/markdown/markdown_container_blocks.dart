@@ -12,7 +12,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import 'markdown_streaming_body.dart' show MarkdownBlockBuilder;
 
 /// Builds a Markdown blockquote or localized GFM callout block with a
-/// directional 2.5 px architectural start-edge rule and open editorial rhythm.
+/// directional 2.5 px start-edge rule and open vertical spacing.
 Widget buildMarkdownBlockQuote(
   BuildContext context,
   BistreThemeData theme,

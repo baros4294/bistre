@@ -3,7 +3,7 @@ import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
-import 'package:bistre_app/features/settings/shared/settings_editorial_surface.dart';
+import 'package:bistre_app/features/settings/shared/settings_layout_surface.dart';
 import 'package:bistre_app/features/settings/shell/storage_reset_ledger.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/services.dart';

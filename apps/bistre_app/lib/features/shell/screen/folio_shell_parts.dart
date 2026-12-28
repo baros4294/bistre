@@ -518,7 +518,7 @@ Widget buildShellChatColumn({
   ),
 );
 
-/// Editorial connectivity banner rendering offline and reconnecting states
+/// Connectivity banner rendering offline and reconnecting states
 /// with live VSYNC pulse, hairline activity sweep, tabular countdown, and manual reconnect.
 class FolioConnectivityBanner extends StatefulWidget {
   const FolioConnectivityBanner({

@@ -17,8 +17,8 @@ import '../../shell/chrome/search_vector_glyphs.dart';
 import '../../shell/chrome/shortcut_combo.dart';
 import '../../shell/chrome/shortcuts_overlay_parts.dart';
 import '../../shell/controller/folio_controller.dart';
-import '../shared/settings_editorial_surface.dart';
 import '../shared/settings_helpers.dart' show settingsScrollPage;
+import '../shared/settings_layout_surface.dart';
 
 @immutable
 class _SettingsShortcutItem {

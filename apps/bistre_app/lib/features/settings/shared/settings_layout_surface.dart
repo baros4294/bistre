@@ -6,10 +6,10 @@ import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 
 /// Effective-width breakpoint (dp / textScale) where desktop Settings pages
-/// split into balanced two-column editorial bands.
+/// split into balanced two-column layout bands.
 const double kSettingsTwoColumnBreakpoint = 840.0;
 
-/// Responsive two-column editorial band for wide desktop Settings views.
+/// Responsive two-column layout band for wide desktop Settings views.
 ///
 /// Lays out [start] and [end] side-by-side when effective width
 /// (`maxWidth / textScale`) is at least [breakpoint], and collapses cleanly to
@@ -54,10 +54,10 @@ class SettingsTwoColumnBand extends StatelessWidget {
   }
 }
 
-/// Hairline-separated 2-column editorial grid for hub drill-downs and dense
+/// Hairline-separated 2-column grid for hub drill-downs and dense
 /// paired rows on wide desktop viewports, collapsing to 1 column when narrow.
-class SettingsEditorialGrid extends StatelessWidget {
-  const SettingsEditorialGrid({
+class SettingsTwoColumnGrid extends StatelessWidget {
+  const SettingsTwoColumnGrid({
     super.key,
     required this.children,
     this.title = '',
@@ -131,7 +131,7 @@ class SettingsEditorialGrid extends StatelessWidget {
 /// Semantic tone for [SettingsStatusIndicator], mapped to WCAG 2.2 AA readable inks.
 enum SettingsStatusTone { ok, warn, error, accent, neutral }
 
-/// Quiet, flat editorial hairline panel used across Settings surfaces.
+/// Quiet, flat hairline panel used across Settings surfaces.
 ///
 /// Uses a stepped tonal fill (`bgSurface` or `bgElevated`), a 1 dp translucent
 /// hairline border (`borderControl` in High Contrast / `reducedEffects`), and
@@ -168,7 +168,7 @@ class SettingsEditorialPanel extends StatelessWidget {
   }
 }
 
-/// Refined editorial status indicator pairing a 6 dp status dot with compact
+/// Compact status indicator pairing a 6 dp status dot with
 /// semantic ink typography (never relies on color alone, zero pill chrome).
 class SettingsStatusIndicator extends StatelessWidget {
   const SettingsStatusIndicator({

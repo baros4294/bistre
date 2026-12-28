@@ -34,7 +34,7 @@ typedef _RunTelemetrySnapshot = ({
   int avgToolLatencyMs,
 });
 
-/// Responsive editorial Baseline vs Candidate run comparison ledger.
+/// Responsive Baseline vs Candidate run comparison ledger.
 ///
 /// Uses compact vertical searchable dropdowns (`FuzzySearchIndex`), GPU-rotated swap
 /// control, `2.5 px` directional start-edge semantic rubric rails, and right-aligned

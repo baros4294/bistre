@@ -253,7 +253,7 @@ Widget _composerAccentRailBanner(
   );
 }
 
-/// Editorial draft-recovery banner shown when a thread restores an unsent draft.
+/// Draft-recovery banner shown when a thread restores an unsent draft.
 Widget buildComposerDraftRecoveryBanner(
   BuildContext context, {
   required VoidCallback onDiscard,
@@ -432,7 +432,7 @@ class _SideAnswerCard extends StatelessWidget {
 Widget buildComposerAttachments(BuildContext context, FolioController ctrl) =>
     ComposerAttachmentsTray(controller: ctrl);
 
-/// Editorial removable attachment row shown inside [ComposerAttachmentsTray].
+/// Removable attachment row shown inside [ComposerAttachmentsTray].
 Widget buildComposerAttachmentChip(
   BistreThemeData theme,
   BistreLocalizationController l10n,

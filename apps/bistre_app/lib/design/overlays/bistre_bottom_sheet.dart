@@ -10,7 +10,7 @@ import '../primitives/ink_primitives.dart';
 import '../primitives/tap_target_expander.dart';
 import '../theme/bistre_theme.dart';
 
-/// Architectural editorial bottom sheet with optically centered grab-handle rubric,
+/// Hairline-framed bottom sheet with optically centered grab-handle rubric,
 /// 1 px top hairline, tablet max-width framing, safe-area + keyboard avoidance,
 /// scroll-to-drag handoff, and critically damped 60/120 Hz spring detents.
 class BistreBottomSheet extends StatefulWidget {
@@ -58,7 +58,7 @@ class BistreBottomSheet extends StatefulWidget {
   /// Maximum upward rubber-band overscroll distance (logical px) at the top detent.
   static const double maxUpwardOverscrollPx = 14.0;
 
-  /// Maximum editorial sheet width on tablet viewports (>= 600 dp).
+  /// Maximum sheet width on tablet viewports (>= 600 dp).
   static const double tabletMaxWidth = 560.0;
 
   @override

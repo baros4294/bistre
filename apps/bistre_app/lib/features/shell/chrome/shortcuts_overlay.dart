@@ -108,7 +108,7 @@ class _ShortcutsOverlayHostState extends State<ShortcutsOverlayHost> {
   }
 }
 
-/// Editorial Keyboard Shortcuts Overlay with built-in fuzzy search, vertical
+/// Keyboard Shortcuts Overlay with built-in fuzzy search, vertical
 /// section rail (desktop) / searchable dropdown (mobile), engraved Inter tabular
 /// keycaps with live highlight, and GPU-composited VSYNC choreography.
 class ShortcutsOverlay extends StatefulWidget {

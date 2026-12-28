@@ -17,7 +17,7 @@ import '../../settings/agent/memory_ledger_facets.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'pinned_replies_row.dart';
 
-/// Editorial hairline-separated ledger listing all pinned messages in the
+/// Hairline-separated ledger listing all pinned messages in the
 /// active conversation with fuzzy filtering, unlimited vertical searchable
 /// role/tag filtering, desktop master-detail reading pane, system-aware 24h/ISO
 /// timestamps, instant jump-to-message, and inline copy confirmation motion.

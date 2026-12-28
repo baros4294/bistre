@@ -51,7 +51,7 @@ Widget _subagentLivePulse(
   reduceMotionOverride: reduceMotionOverride,
 );
 
-/// Calm editorial header bar for [SubagentLiveDrawer]: title, Stop/Continue, Close,
+/// Header bar for [SubagentLiveDrawer]: title, Stop/Continue, Close,
 /// live status, parent -> child handoff hierarchy, tabular telemetry, and conflict action.
 Widget buildSubagentDrawerHeader(
   BistreThemeData theme,
@@ -359,7 +359,7 @@ class _SubagentStepRevealState extends State<SubagentStepReveal>
   }
 }
 
-/// Hairline-separated editorial step row for two-stage bounded subagent transcript inspection.
+/// Hairline-separated step row for two-stage bounded subagent transcript inspection.
 class SubagentStepRow extends StatelessWidget {
   const SubagentStepRow({
     super.key,

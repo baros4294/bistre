@@ -6,7 +6,7 @@ import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import 'code_syntax_highlighter.dart';
 
-/// Multi-line editorial specimen exercising all 6 syntax token classes
+/// Multi-line syntax specimen exercising all 6 syntax token classes
 /// (comment, keyword, function, type, string, number).
 const String kEditorialSyntaxSpecimen =
     '// WAL checkpoint budget\n'
@@ -103,7 +103,7 @@ class CodeLineNumberGutter extends StatelessWidget {
   }
 }
 
-/// Single-surface editorial syntax specimen shared by Settings Appearance and gallery sheets.
+/// Single-surface syntax specimen shared by Settings Appearance and gallery sheets.
 class BistreSyntaxSpecimen extends StatelessWidget {
   const BistreSyntaxSpecimen({
     super.key,

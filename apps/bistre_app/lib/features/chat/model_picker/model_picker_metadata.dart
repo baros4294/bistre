@@ -215,9 +215,9 @@ Widget buildMatchCountReadout(
   ),
 );
 
-/// Editorial 2 px start-edge active rail (`accentBrass`, `borderControl` in HC)
+/// 2.5 px start-edge active rail (`accentBrass`, `borderControl` in HC)
 /// + quiet tonal wash for virtualized list rows.
-BoxDecoration editorialActiveRailDecoration(
+BoxDecoration activeRailDecoration(
   BistreThemeData theme, {
   required bool selected,
   bool hovered = false,

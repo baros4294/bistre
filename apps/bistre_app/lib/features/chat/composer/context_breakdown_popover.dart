@@ -21,7 +21,7 @@ import 'context_mcp_page.dart';
 
 export '../../../design/layout/formatters.dart' show contextPercent;
 
-/// Editorial context-window and cost breakdown inspector (`docs/UI_DESIGN.md`).
+/// Context-window and cost breakdown inspector (`docs/UI_DESIGN.md`).
 ///
 /// Renders a flush 3 px borderless segmented hairline meter, hairline-separated typographic
 /// ledger rows with right-aligned `tabularFigures` numerals, optional deferred MCP and

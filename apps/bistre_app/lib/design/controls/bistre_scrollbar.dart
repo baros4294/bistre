@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../theme/bistre_theme.dart';
 
-/// Editorial hairline scrollbar meeting WCAG 2.2 AA non-text UI contrast (`>= 3.0:1`
+/// Hairline scrollbar meeting WCAG 2.2 AA non-text UI contrast (`>= 3.0:1`
 /// across all four Sepia Book presets and `>= 3.5:1` in High Contrast).
 ///
 /// Fades in smoothly at 60/120 Hz on scroll and pointer hover (`BistreMotion.arriving`),
@@ -31,7 +31,7 @@ class BistreScrollbar extends StatelessWidget {
 
   static final Map<int, Color> _thumbCache = <int, Color>{};
 
-  /// Resolves the editorial scrollbar thumb color meeting WCAG 2.2 AA non-text contrast
+  /// Resolves the scrollbar thumb color meeting WCAG 2.2 AA non-text contrast
   /// against both `bgCanvas` and `bgSurface`.
   static Color resolveThumbColor(
     BistreThemeData theme, {

@@ -30,7 +30,7 @@ const Map<ShortcutActivator, Intent> _kThreadEnterShortcut = {
   SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
 };
 
-/// Editorial thread history row with a crisp `2.5 px` start-edge `accentBrass`
+/// Thread history row with a `2.5 px` start-edge `accentBrass`
 /// active rail (RTL-mirrored), flat tonal active/hover hierarchy, subtle tabular
 /// timestamp at rest, VSYNC live streaming indicator, and quiet hover/focus-reveal
 /// row actions.

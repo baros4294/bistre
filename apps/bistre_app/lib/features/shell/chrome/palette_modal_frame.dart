@@ -13,7 +13,7 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import 'search_vector_glyphs.dart';
 
-/// Shared top-aligned editorial command sheet used by `CommandPalette` and
+/// Shared top-aligned command sheet used by `CommandPalette` and
 /// `GlobalSearchModal`.
 class PaletteModalFrame extends StatelessWidget {
   const PaletteModalFrame({

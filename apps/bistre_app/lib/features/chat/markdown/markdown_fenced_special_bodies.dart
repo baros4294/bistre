@@ -228,7 +228,7 @@ List<_ParsedDiffRow> _parseDiffRows(String code) {
   return rows;
 }
 
-/// Editorial fenced `diff`/`patch` body with `2 px` (`3 px` High Contrast)
+/// Fenced `diff`/`patch` body with `2 px` (`3 px` High Contrast)
 /// semantic start-edge stripes, AAA-legible addition/deletion washes, and
 /// LTR-isolated `+`/`-` gutters.
 class FencedDiffBody extends StatelessWidget {
@@ -479,7 +479,7 @@ List<TerminalTranscriptBand>? parseTerminalTranscript(String code) {
   return (hasCommand && hasOutput) ? bands : null;
 }
 
-/// Editorial terminal command + output body with recessed command band, crisp
+/// Terminal command + output body with recessed command band and hairline
 /// `1 px` hairline separation between command and output, and clean horizontal
 /// scroll or line-wrap toggle without nested cards or pill clutter.
 class FencedTerminalBody extends StatelessWidget {

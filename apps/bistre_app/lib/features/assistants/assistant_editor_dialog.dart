@@ -19,7 +19,7 @@ import 'assistant_editor_helpers.dart';
 import 'assistant_model_parameters_section.dart';
 import 'system_prompt_workbench.dart';
 
-/// Architectural editorial inspector for creating or editing an assistant,
+/// Hairline-framed inspector dialog for creating or editing an assistant,
 /// pairing the System Prompt Workbench, Model/Sampling Parameters, and
 /// Unlimited-Item Capability/MCP Assignment surface in a responsive two-pane
 /// desktop layout that collapses cleanly to 320 dp mobile, 200% text scale,

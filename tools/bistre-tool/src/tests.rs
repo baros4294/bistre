@@ -6047,3 +6047,108 @@ struct OkTestSerializeFlatten<P> {
         "#[cfg(test)] Serialize + flatten must not trigger guard: {findings:?}"
     );
 }
+
+#[test]
+fn slop_checks_catches_soul_buzzwords_in_prod_rust_and_dart_comments_and_ui_strings() {
+    use crate::slop_checks::scan_slop_file;
+
+    let rust_src = concat!(
+        "//! Breakthrough engine module.\n",
+        "/// Bespoke parser with craftsmanship.\n",
+        "// Me-too fallback with editorial polish.\n",
+        "/* Soulful world-class framing */\n",
+        "pub fn run() { /* cutting-edge next-gen game-changer */ }\n",
+        "pub fn mood() {} // elevate delight seamless\n",
+    );
+    let mut rust_findings = Vec::new();
+    scan_slop_file(
+        "crates/bistre-protocol/src/sample.rs",
+        rust_src,
+        &mut rust_findings,
+    );
+    let rust_lines: Vec<usize> = rust_findings
+        .iter()
+        .filter(|f| f.rule == "no-buzzword-comment")
+        .map(|f| f.line)
+        .collect();
+    assert_eq!(
+        rust_lines,
+        vec![1, 2, 3, 4, 5, 6],
+        "findings: {rust_findings:?}"
+    );
+    assert!(
+        rust_findings
+            .iter()
+            .filter(|f| f.rule == "no-buzzword-comment")
+            .all(|f| f.fix_hint.contains("SOUL.md")),
+        "expected SOUL.md pointer: {rust_findings:?}"
+    );
+
+    let dart_src = concat!(
+        "/// Editorial header bar.\n",
+        "// Bespoke icon tint.\n",
+        "const labelA = 'World-class editor';\n",
+        "const labelB = \"Seamless polish for users\";\n",
+        "/* Cutting-edge layout */\n",
+    );
+    let mut dart_findings = Vec::new();
+    scan_slop_file(
+        "apps/bistre_app/lib/sample.dart",
+        dart_src,
+        &mut dart_findings,
+    );
+    let dart_lines: Vec<usize> = dart_findings
+        .iter()
+        .filter(|f| f.rule == "no-buzzword-comment")
+        .map(|f| f.line)
+        .collect();
+    assert_eq!(
+        dart_lines,
+        vec![1, 2, 3, 4, 5],
+        "findings: {dart_findings:?}"
+    );
+}
+
+#[test]
+fn slop_checks_allows_binary_terms_tests_and_technical_identifiers_for_buzzword_guard() {
+    use crate::slop_checks::scan_slop_file;
+
+    let rust_ok = concat!(
+        "/// Validates MAGIC header, magic bytes, and even parity bit.\n",
+        "pub const MAGIC: [u8; 4] = *b\"BSTR\";\n",
+        "pub const URL: &str = \"https://example.com/editorial/bespoke\";\n",
+        "pub const QUOTE: char = '\"';\n",
+        "#[cfg(test)]\n",
+        "mod tests {\n",
+        "    // Editorial bespoke breakthrough test comment.\n",
+        "}\n",
+    );
+    let mut rust_clean = Vec::new();
+    scan_slop_file(
+        "crates/bistre-protocol/src/frame.rs",
+        rust_ok,
+        &mut rust_clean,
+    );
+    scan_slop_file(
+        "crates/bistre-protocol/tests/frame_test.rs",
+        "// Editorial bespoke test file.\n",
+        &mut rust_clean,
+    );
+    assert!(
+        !rust_clean.iter().any(|f| f.rule == "no-buzzword-comment"),
+        "legitimate binary comments, URLs, and tests must not trigger: {rust_clean:?}"
+    );
+
+    let dart_ok = concat!(
+        "/// Renders a 1 px hairline border with elevated surface tone.\n",
+        "final tone = FolioTone.elevated;\n",
+        "final density = FolioEmptyStateDensity.editorial;\n",
+        "const label = 'API keys stay encrypted in your OS keystore.';\n",
+    );
+    let mut dart_clean = Vec::new();
+    scan_slop_file("apps/bistre_app/lib/sample.dart", dart_ok, &mut dart_clean);
+    assert!(
+        !dart_clean.iter().any(|f| f.rule == "no-buzzword-comment"),
+        "technical Dart identifiers and clean comments must not trigger: {dart_clean:?}"
+    );
+}

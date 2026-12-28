@@ -134,7 +134,7 @@ class StorageFileManagerRow extends StatelessWidget {
   }
 }
 
-/// Editorial Data, Backup & Import-Export Ledger for Settings > Data > Storage.
+/// Data, Backup & Import-Export Ledger for Settings > Data > Storage.
 class StorageExportImportSection extends StatelessWidget {
   const StorageExportImportSection({required this.controller, super.key});
 

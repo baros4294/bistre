@@ -14,7 +14,7 @@ import '../chat/feed/folio_message_feed.dart'
 import '../chat/timeline/tool_timeline_view.dart' show ToolActivityEntry;
 import 'studio_telemetry_widgets.dart';
 
-/// Editorial hairline row for a sent or generated chat file: icon, name, meta, Open, and Show in chat.
+/// Hairline row for a sent or generated chat file: icon, name, meta, Open, and Show in chat.
 Widget buildChatFileRow(
   BistreThemeData theme,
   BistreLocalizationController l10n,

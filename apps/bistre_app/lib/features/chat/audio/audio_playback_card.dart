@@ -32,7 +32,7 @@ String formatPlaybackSpeed(double speed) =>
     ? '${speed.toStringAsFixed(1)}x'
     : '${speed.toStringAsFixed(2)}x';
 
-/// Editorial hairline audio player, VSYNC waveform scrubber, vertical playback
+/// Hairline-framed audio player, VSYNC waveform scrubber, vertical playback
 /// speed selector, and accessible collapsible transcript with copy kinetics.
 class AudioPlaybackCard extends StatefulWidget {
   const AudioPlaybackCard({

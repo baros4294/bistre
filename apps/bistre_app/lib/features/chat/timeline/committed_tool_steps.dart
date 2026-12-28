@@ -38,7 +38,7 @@ Future<void> approvePlanRun(
   }
 }
 
-Widget _editorialCard(BistreThemeData theme, List<Widget> children) =>
+Widget _stepCard(BistreThemeData theme, List<Widget> children) =>
     BistreSpacing.only(b: 12).pad(
       bistrePanel(
         theme.bgElevated,
@@ -79,7 +79,7 @@ class PlanApprovalCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
-    return _editorialCard(t, [
+    return _stepCard(t, [
       bistreRow(
         [
           BistreUiIcon.document.glyph(14, t.accentBrass),
@@ -125,7 +125,7 @@ class AskUserCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context);
-    return _editorialCard(t, [
+    return _stepCard(t, [
       InkText(question.question, color: t.inkPrimary),
       if (question.options.isNotEmpty)
         bistreWrap([

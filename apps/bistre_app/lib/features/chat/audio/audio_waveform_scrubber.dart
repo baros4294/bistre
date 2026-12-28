@@ -40,7 +40,7 @@ List<double> deriveAudioWaveformBars(String seed, {int count = 44}) {
   }, growable: false);
 }
 
-/// Precision `16 ms` VSYNC editorial waveform timeline scrubber.
+/// Precision `16 ms` VSYNC waveform timeline scrubber.
 ///
 /// Renders played/unplayed acoustic bars, a crisp vertical playhead needle, and
 /// a pointer hover preview hairline inside a [RepaintBoundary] with zero
@@ -364,7 +364,7 @@ class AudioWaveformScrubberPainter extends CustomPainter {
     final midY = size.height * 0.5;
     final playheadX = (progress * size.width).clamp(1.0, size.width - 1.0);
 
-    // 1 px editorial center axis thickening gently to 1.5 px during scrub focus.
+    // 1 px center axis thickening to 1.5 px during scrub focus.
     final axisPaint = Paint()
       ..color = axisColor.withValues(
         alpha: highContrast ? 0.55 : (0.24 + 0.16 * emphasis),

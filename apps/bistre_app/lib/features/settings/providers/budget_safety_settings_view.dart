@@ -19,8 +19,8 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/schema_settings_sheet.dart';
-import '../shared/settings_editorial_surface.dart';
 import '../shared/settings_helpers.dart';
+import '../shared/settings_layout_surface.dart';
 import '../shared/settings_ledger_widgets.dart';
 import '../shared/settings_rows.dart';
 

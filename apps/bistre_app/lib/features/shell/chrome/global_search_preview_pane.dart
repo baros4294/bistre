@@ -14,7 +14,7 @@ import '../../chat/feed/search_highlight_spans.dart';
 import '../controller/folio_controller.dart';
 import 'global_search_hit_card.dart';
 
-/// Editorial live match preview pane rendered alongside the results list in
+/// Live match preview pane rendered alongside the results list in
 /// `GlobalSearchModal` on desktop viewports.
 class GlobalSearchPreviewPane extends StatelessWidget {
   const GlobalSearchPreviewPane({

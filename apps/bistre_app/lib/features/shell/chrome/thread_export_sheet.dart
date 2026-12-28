@@ -14,11 +14,11 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../chat/model_picker/model_picker_metadata.dart'
-    show editorialActiveRailDecoration;
+    show activeRailDecoration;
 import '../controller/folio_controller.dart';
 import 'chat_header_actions.dart' show ChatExportFormat;
 
-/// Editorial modal sheet (centered dialog on desktop, [BistreBottomSheet] on
+/// Export modal sheet (centered dialog on desktop, [BistreBottomSheet] on
 /// mobile) for exporting or copying the active conversation with live metadata
 /// summary, format selection, branch scope, and content switches.
 class ThreadExportSheet extends StatefulWidget {
@@ -269,7 +269,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
       semanticsLabel: '$title, $hint',
       focusBorderRadius: 0,
       builder: (_, hov, focused) => EaseDecoration(
-        decoration: editorialActiveRailDecoration(
+        decoration: activeRailDecoration(
           t,
           selected: sel,
           hovered: hov,
