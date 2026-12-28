@@ -20,6 +20,7 @@ import '../shared/settings_editorial_surface.dart';
 import '../shared/settings_helpers.dart';
 import '../shared/settings_ledger_widgets.dart';
 import '../shared/settings_rows.dart';
+import 'about_specimen_card.dart';
 import 'diagnostic_log_card.dart';
 import 'storage_file_manager_row.dart';
 import 'storage_footprint_ledger.dart';
@@ -277,7 +278,10 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
       items: _kHubItems,
       bottom: 40,
       buildPage: (page) => switch (page) {
-        _DataPage.updates => [_buildUpdatesTab(theme, l10n, ctrl)],
+        _DataPage.updates => [
+          AboutSpecimenCard(controller: ctrl),
+          _buildUpdatesTab(theme, l10n, ctrl),
+        ],
         _DataPage.storage => _buildStorageTab(theme, l10n, ctrl),
       },
     );
