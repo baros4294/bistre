@@ -546,6 +546,7 @@ class DemoCaptionAuditTests(unittest.TestCase):
 
         for outdated in (
             "Switch between Warm Sepia and Warm Dark",
+            "Switch between Warm Paper and Warm Charcoal",
             "Switch between Warm Paper and Night",
             "Read code in Warm Charcoal theme",
             "Inspect runs, tools, prompts, and files",

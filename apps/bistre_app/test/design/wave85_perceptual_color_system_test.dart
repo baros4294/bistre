@@ -2,10 +2,12 @@ import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_color_picker.dart';
+import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_view.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_theme_customizer.dart';
+import 'package:bistre_app/features/settings/shared/settings_rows.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -350,6 +352,127 @@ void main() {
             .dy;
         expect((errSwatchY - errInputY).abs(), lessThanOrEqualTo(1.5));
         expect((errApplyY - errInputY).abs(), lessThanOrEqualTo(1.5));
+      }
+    },
+  );
+
+  testWidgets(
+    'Built-in theme dropdown exposes Light Bistre, Deep Sepia, Dark Bistre, and Pure Black',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(ctrl.dispose);
+      await ctrl.lifecycleController.bootstrap('memory');
+
+      await pumpFresh(
+        tester,
+        AppearanceSettingsView(controller: ctrl),
+        size: const Size(1200, 800),
+        settle: true,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('appearance_theme_dropdown')),
+      );
+      await tester.pumpAndSettle();
+
+      for (final label in const <String>[
+        'System',
+        'Light Bistre',
+        'Deep Sepia',
+        'Dark Bistre',
+        'Pure Black',
+      ]) {
+        expect(find.text(label), findsAtLeastNWidgets(1));
+      }
+    },
+  );
+
+  testWidgets(
+    'Custom Color Studio header and token row sibling controls share vertical centers on Desktop and Mobile',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(ctrl.dispose);
+      await ctrl.lifecycleController.bootstrap('memory');
+
+      for (final size in const <Size>[Size(1200, 800), Size(360, 780)]) {
+        await pumpFresh(
+          tester,
+          AppearanceSettingsView(controller: ctrl),
+          size: size,
+          settle: true,
+        );
+        await tester.tap(
+          find.byKey(
+            const ValueKey<String>('appearance_customize_surfaces_toggle'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final header = find.byType(SettingsSubpageHeader);
+        final backRect = tester.getRect(
+          find.descendant(of: header, matching: find.byType(EngravedButton)),
+        );
+        final titleRect = tester.getRect(
+          find.descendant(of: header, matching: find.text('Customize colors')),
+        );
+        expect(
+          (backRect.center.dy - titleRect.center.dy).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+
+        final contrastLabelRect = tester.getRect(
+          find.text('Keep readable contrast'),
+        );
+        final contrastSwitchRect = tester.getRect(find.byType(BistreSwitch));
+        expect(
+          (contrastLabelRect.center.dy - contrastSwitchRect.center.dy).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+
+        final row = find.byKey(
+          const ValueKey<String>('surface_token_bgCanvas'),
+        );
+        final swatchRect = tester.getRect(
+          find.descendant(
+            of: row,
+            matching: find.byWidgetPredicate(
+              (w) => w is SizedBox && w.width == 22 && w.height == 22,
+            ),
+          ),
+        );
+        final labelRect = tester.getRect(
+          find.descendant(of: row, matching: find.text('Background')),
+        );
+        final ledgerRect = tester.getRect(
+          find.descendant(
+            of: row,
+            matching: find.byType(BistreColorContrastLedger),
+          ),
+        );
+        final chevronRect = tester.getRect(
+          find.byKey(const ValueKey<String>('surface_token_chevron_bgCanvas')),
+        );
+        expect(
+          (swatchRect.center.dy - chevronRect.center.dy).abs(),
+          lessThanOrEqualTo(1.5),
+        );
+        if (size.width >= 600) {
+          expect(
+            (swatchRect.center.dy - labelRect.center.dy).abs(),
+            lessThanOrEqualTo(1.5),
+          );
+          expect(
+            (swatchRect.center.dy - ledgerRect.center.dy).abs(),
+            lessThanOrEqualTo(1.5),
+          );
+        } else {
+          final metaCenterY = (labelRect.top + ledgerRect.bottom) / 2;
+          expect(
+            (swatchRect.center.dy - metaCenterY).abs(),
+            lessThanOrEqualTo(1.5),
+          );
+        }
       }
     },
   );
