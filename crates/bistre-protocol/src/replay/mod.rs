@@ -6,6 +6,7 @@
 
 pub mod canonical;
 pub mod cursor;
+mod de;
 #[cfg(test)]
 mod tests;
 
@@ -75,7 +76,7 @@ pub struct RecordedWireFrame {
 }
 
 /// Explicit terminal boundary marker for a recorded provider wire exchange.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ExchangeTerminal {
     /// Stream reached a normal terminal frame or clean EOF.
@@ -125,7 +126,7 @@ pub struct RecordedProviderExchange {
 }
 
 /// Recorded outcome of one tool invocation, preserving untrusted framing metadata.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RecordedToolOutcome {
     /// Tool returned `Ok(ToolExecutionOutput)` with `ok == true`.
