@@ -16,13 +16,13 @@ use std::time::{Duration, Instant};
 use bistre_protocol::BistreResult;
 use bistre_protocol::{BistreError, lock_or_recover};
 use serde_json::Value;
-#[cfg(feature = "desktop-host")]
-use serde_json::json;
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 
 use crate::mcp::http_transport::text_signals_expired_session;
 #[cfg(feature = "desktop-host")]
 use crate::mcp::mcp_stdio::session_rpc;
+#[cfg(feature = "desktop-host")]
+use crate::mcp::mcp_wire::{EmptyObject, JsonRpcResponse, TaskIdParams};
 #[cfg(feature = "desktop-host")]
 use crate::mcp::stdio_io::StdioTransport;
 #[cfg(feature = "desktop-host")]
@@ -334,7 +334,7 @@ pub(super) async fn verify_idle_liveness(
 ) -> bool {
     !is_transport_idle(transport)
         || transport
-            .rpc("ping", json!({}), STDIO_PING_TIMEOUT, cancel)
+            .rpc("ping", &EmptyObject, STDIO_PING_TIMEOUT, cancel)
             .await
             .map_or_else(|err| is_rpc_answer(&err), |_| true)
 }
@@ -399,14 +399,14 @@ impl crate::mcp_tasks::TaskRpc for StdioTaskRpc<'_> {
     async fn call(
         &mut self,
         method: &'static str,
-        params: Value,
+        params: TaskIdParams<'_>,
         cancel: &CancellationToken,
-    ) -> BistreResult<Value> {
+    ) -> BistreResult<JsonRpcResponse> {
         session_rpc(
             self.server,
             self.resolved_env,
             method,
-            params,
+            &params,
             MCP_CALL_TIMEOUT,
             cancel,
         )

@@ -11,10 +11,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
+use bistre_protocol::finish::{OptStr, OptU64};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, lock_or_recover};
-use serde_json::{Map, Value, json};
+use serde::Deserialize;
+use serde_json::value::RawValue;
+use serde_json::{Map, Value};
 use tokio::sync::Mutex as AsyncMutex;
 
+use crate::mcp::mcp_wire::{JsonRpcResponse, ToolsListParams, hash_len_prefixed};
 use crate::mcp::{MCP_PROTOCOL_2026, McpServerConfig};
 
 /// How long `server/discover` waits before failing fast; on stdio, silence means a legacy server.
@@ -118,48 +122,39 @@ pub(crate) fn stdio_session_fingerprint(
     resolved_env: &BTreeMap<String, String>,
 ) -> String {
     let env_digest = crate::mcp::mcp_vault::env_digest_hex(resolved_env);
-    json!([server.command, server.args, env_digest]).to_string()
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"bistre.mcp.stdio.session.v1\0");
+    hash_len_prefixed(&mut hasher, server.command.as_bytes());
+    hasher.update(
+        &u64::try_from(server.args.len())
+            .unwrap_or(u64::MAX)
+            .to_le_bytes(),
+    );
+    for arg in &server.args {
+        hash_len_prefixed(&mut hasher, arg.as_bytes());
+    }
+    hash_len_prefixed(&mut hasher, env_digest.as_bytes());
+    hasher.finalize().to_hex().to_string()
 }
 
-/// Legacy `initialize` request `params` shared by HTTP and stdio MCP handshakes.
-pub(super) fn init_params() -> Value {
-    json!({
-        "protocolVersion": crate::mcp::MCP_PROTOCOL_2025,
-        "capabilities": {},
-        "clientInfo": { "name": "Bistre", "version": crate::CORE_VERSION }
-    })
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct InitResultWire<'a> {
+    #[serde(rename = "protocolVersion")]
+    protocol_version: OptStr<'a>,
 }
 
 /// Extracts the negotiated `protocolVersion` from an `initialize` JSON-RPC response.
-pub(super) fn parse_init_version(resp: &Value) -> BistreResult<String> {
-    complete_result(resp)?
-        .get("protocolVersion")
-        .and_then(Value::as_str)
+pub(super) fn parse_init_version(resp: &JsonRpcResponse) -> BistreResult<String> {
+    let raw = complete_result(resp)?;
+    let parsed = serde_json::from_str::<InitResultWire<'_>>(raw.get())
+        .map_err(|_| mcp_err("mcp_initialize_no_version"))?;
+    parsed
+        .protocol_version
+        .as_deref()
         .filter(|v| !v.is_empty())
         .map(str::to_owned)
         .ok_or_else(|| mcp_err("mcp_initialize_no_version"))
-}
-
-/// The `_meta` every modern request carries.
-#[must_use]
-pub(crate) fn modern_meta() -> Value {
-    let tasks = crate::mcp_tasks::TASKS_EXTENSION;
-    json!({
-        "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_2026,
-        "io.modelcontextprotocol/clientInfo": { "name": "Bistre", "version": crate::CORE_VERSION },
-        "io.modelcontextprotocol/clientCapabilities": { "extensions": { tasks: {} } },
-    })
-}
-
-/// `params` with the modern `_meta` added; a non-object `params` becomes `{ "_meta": .. }`.
-#[must_use]
-pub(crate) fn with_modern_meta(params: Value) -> Value {
-    let mut map = match params {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    };
-    map.insert("_meta".to_owned(), modern_meta());
-    Value::Object(map)
 }
 
 /// Parsed `2026-07-28` Multi Round-Trip Request (`MRTR`) interim `input_required` payload.
@@ -169,55 +164,35 @@ pub(crate) struct InputRequired {
     pub input_requests: Map<String, Value>,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct InputRequiredWire<'a> {
+    #[serde(rename = "resultType")]
+    result_type: OptStr<'a>,
+    #[serde(rename = "requestState")]
+    request_state: OptStr<'a>,
+    #[serde(rename = "inputRequests")]
+    input_requests: Option<Map<String, Value>>,
+}
+
 /// Extracts a valid `MRTR` `input_required` response when `requestState` and non-empty
 /// `inputRequests` are present (`D2-4`).
-pub(crate) fn parse_input_required(resp: &Value) -> Option<InputRequired> {
-    let result = resp.get("result")?;
-    if result.get("resultType").and_then(Value::as_str) != Some("input_required") {
+pub(crate) fn parse_input_required(resp: &JsonRpcResponse) -> Option<InputRequired> {
+    let raw = resp.result.as_deref()?;
+    let wire = crate::ok_opt(serde_json::from_str::<InputRequiredWire<'_>>(raw.get()))?;
+    if wire.result_type.as_deref() != Some("input_required") {
         return None;
     }
-    let request_state = result
-        .get("requestState")
-        .and_then(Value::as_str)
+    let request_state = wire
+        .request_state
+        .as_deref()
         .filter(|s| !s.is_empty() && s.len() <= MAX_REQUEST_STATE_BYTES)?
         .to_owned();
-    let input_requests = result
-        .get("inputRequests")
-        .and_then(Value::as_object)
-        .filter(|m| !m.is_empty())?
-        .clone();
+    let input_requests = wire.input_requests.filter(|m| !m.is_empty())?;
     Some(InputRequired {
         request_state,
         input_requests,
     })
-}
-
-/// Attaches `io.modelcontextprotocol/requestState` and `io.modelcontextprotocol/inputResponses`
-/// inside `params._meta` for resumed `MRTR` `tools/call` rounds (`D2-4`).
-#[must_use]
-pub(crate) fn with_mrtr_responses(
-    params: Value,
-    request_state: &str,
-    input_responses: Map<String, Value>,
-) -> Value {
-    let mut map = match params {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    };
-    let mut meta = match map.remove("_meta") {
-        Some(Value::Object(m)) => m,
-        _ => Map::new(),
-    };
-    meta.insert(
-        "io.modelcontextprotocol/requestState".to_owned(),
-        Value::String(request_state.to_owned()),
-    );
-    meta.insert(
-        "io.modelcontextprotocol/inputResponses".to_owned(),
-        Value::Object(input_responses),
-    );
-    map.insert("_meta".to_owned(), Value::Object(meta));
-    Value::Object(map)
 }
 
 /// Which handshake a server needs, decided once per server process (stdio) or origin (HTTP).
@@ -237,21 +212,33 @@ fn rpc_error_code(err: &BistreError) -> Option<i64> {
     Some(code)
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct DiscoverResultWire<'a> {
+    #[serde(rename = "supportedVersions")]
+    supported_versions: Option<Vec<OptStr<'a>>>,
+}
+
 /// Classifies the answer to a `server/discover` probe (MCP `2026-07-28` versioning).
-pub(crate) fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVerdict> {
+pub(crate) fn probe_verdict(answer: BistreResult<JsonRpcResponse>) -> BistreResult<ProbeVerdict> {
     let err = match answer {
         Ok(resp) => {
-            let supported = resp
-                .pointer("/result/supportedVersions")
-                .and_then(Value::as_array)
+            let raw = resp
+                .result
+                .as_deref()
+                .ok_or_else(|| mcp_err("mcp_discover_no_versions"))?;
+            let parsed = serde_json::from_str::<DiscoverResultWire<'_>>(raw.get())
+                .map_err(|_| mcp_err("mcp_discover_no_versions"))?;
+            let supported = parsed
+                .supported_versions
                 .ok_or_else(|| mcp_err("mcp_discover_no_versions"))?;
             if supported
                 .iter()
-                .any(|v| v.as_str() == Some(MCP_PROTOCOL_2026))
+                .any(|v| v.as_deref() == Some(MCP_PROTOCOL_2026))
             {
                 return Ok(ProbeVerdict::Modern);
             }
-            let list: Vec<&str> = supported.iter().filter_map(Value::as_str).collect();
+            let list: Vec<&str> = supported.iter().filter_map(OptStr::as_deref).collect();
             return Err(mcp_err(format!(
                 "mcp_protocol_unsupported;reason={}",
                 crate::finish::sanitize_reason(&list.join(","))
@@ -276,11 +263,6 @@ pub(crate) fn probe_verdict(answer: BistreResult<Value>) -> BistreResult<ProbeVe
     Err(err)
 }
 
-/// The `tools/list` params for the page after `cursor` (the first page has none).
-pub(crate) fn tools_list_params(cursor: Option<&str>) -> Value {
-    cursor.map_or_else(|| json!({}), |c| json!({ "cursor": c }))
-}
-
 /// How long a tool list may be cached (`2026-07-28` `CacheableResult`), over every page read.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct ListCache {
@@ -289,40 +271,65 @@ pub(crate) struct ListCache {
 }
 
 impl ListCache {
-    fn merge(&mut self, page: &Value) {
-        if let Some(ttl) = page.get("ttlMs").and_then(Value::as_u64) {
+    fn merge_fields(&mut self, ttl_ms: Option<u64>, cache_scope: Option<&str>) {
+        if let Some(ttl) = ttl_ms {
             self.ttl_ms = Some(self.ttl_ms.map_or(ttl, |t| t.min(ttl)));
         }
-        self.private |= page.get("cacheScope").and_then(Value::as_str) == Some("private");
+        self.private |= cache_scope == Some("private");
     }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct ToolsListPageWire<'a> {
+    tools: Option<Vec<Value>>,
+    #[serde(rename = "ttlMs")]
+    ttl_ms: OptU64,
+    #[serde(rename = "cacheScope")]
+    cache_scope: OptStr<'a>,
+    #[serde(rename = "nextCursor")]
+    next_cursor: OptStr<'a>,
 }
 
 /// Adds one `tools/list` page's tools up to [`MAX_MCP_TOOLS_PER_SERVER`], updates
 /// `cache`, and returns the next non-repeating cursor (or `None` when capped or finished).
 pub(crate) fn take_tools_page(
-    page: &Value,
+    page: &RawValue,
     cursor: Option<&str>,
     tools: &mut Vec<Value>,
     cache: &mut ListCache,
 ) -> Option<String> {
-    if let Some(listed) = page.get("tools").and_then(Value::as_array) {
+    let parsed = crate::ok_opt(serde_json::from_str::<ToolsListPageWire<'_>>(page.get()))?;
+    if let Some(listed) = parsed.tools {
         let room = MAX_MCP_TOOLS_PER_SERVER.saturating_sub(tools.len());
-        tools.extend(listed.iter().take(room).cloned());
+        tools.extend(listed.into_iter().take(room));
     }
-    cache.merge(page);
+    cache.merge_fields(parsed.ttl_ms.0, parsed.cache_scope.as_deref());
     if tools.len() >= MAX_MCP_TOOLS_PER_SERVER {
         return None;
     }
-    page.get("nextCursor")
-        .and_then(Value::as_str)
+    parsed
+        .next_cursor
+        .as_deref()
         .filter(|next| !next.is_empty() && Some(*next) != cursor)
         .map(str::to_owned)
 }
 
+#[derive(Default, Deserialize)]
+#[serde(default, bound(deserialize = "'de: 'a"))]
+struct ResultTypeProbe<'a> {
+    #[serde(rename = "resultType")]
+    result_type: OptStr<'a>,
+}
+
 /// The `result` of a JSON-RPC answer, accepted only when complete (`resultType` absent or `"complete"`).
-pub(crate) fn complete_result(resp: &Value) -> BistreResult<&Value> {
-    let result = resp.get("result").ok_or_else(|| mcp_err("mcp_no_result"))?;
-    match result.get("resultType").and_then(Value::as_str) {
+pub(crate) fn complete_result(resp: &JsonRpcResponse) -> BistreResult<&RawValue> {
+    let result = resp
+        .result
+        .as_deref()
+        .ok_or_else(|| mcp_err("mcp_no_result"))?;
+    let result_type = crate::ok_opt(serde_json::from_str::<ResultTypeProbe<'_>>(result.get()));
+    match result_type.as_ref().and_then(|p| p.result_type.as_deref()) {
         None | Some("complete") => Ok(result),
         Some("input_required") => Err(mcp_err("mcp_input_required")),
         Some(_) => Err(mcp_err("mcp_result_type_unknown")),
@@ -339,16 +346,21 @@ pub(super) struct ToolsPaginator {
 }
 
 impl ToolsPaginator {
-    pub(super) fn next_page(&mut self) -> Option<(u64, Value)> {
+    pub(super) fn next_page(&mut self) -> Option<(u64, ToolsListParams<'_>)> {
         if self.page >= MAX_TOOL_LIST_PAGES || (self.page > 0 && self.cursor.is_none()) {
             return None;
         }
         let page = self.page;
         self.page += 1;
-        Some((page, tools_list_params(self.cursor.as_deref())))
+        Some((
+            page,
+            ToolsListParams {
+                cursor: self.cursor.as_deref(),
+            },
+        ))
     }
 
-    pub(super) fn push(&mut self, resp: &Value) -> BistreResult<()> {
+    pub(super) fn push(&mut self, resp: &JsonRpcResponse) -> BistreResult<()> {
         let result = complete_result(resp)?;
         self.cursor = take_tools_page(
             result,
@@ -431,7 +443,12 @@ pub(crate) fn http_init_lock(key: &str) -> Arc<AsyncMutex<()>> {
 /// Cache key bound to server id, trimmed URL, and current auth epoch.
 #[must_use]
 pub(crate) fn http_era_key(server: &McpServerConfig) -> String {
-    json!([server.id, server.url.trim(), auth_epoch(&server.id)]).to_string()
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"bistre.mcp.http.era.v1\0");
+    hash_len_prefixed(&mut hasher, server.id.as_bytes());
+    hash_len_prefixed(&mut hasher, server.url.trim().as_bytes());
+    hasher.update(&auth_epoch(&server.id).to_le_bytes());
+    hasher.finalize().to_hex().to_string()
 }
 
 #[must_use]
@@ -523,22 +540,30 @@ pub(crate) fn forget_http_eras_except<S: std::hash::BuildHasher>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mcp::mcp_wire::{ToolCallParams, WithModernMeta};
     use crate::tool_spill::err_mcp;
+    use serde_json::json;
 
-    fn rpc_err(code: i64) -> BistreResult<Value> {
+    fn rpc_err(code: i64) -> BistreResult<JsonRpcResponse> {
         Err(err_mcp(format!("mcp_rpc_error_{code};reason=x")))
     }
 
-    fn detail(d: &str) -> BistreResult<Value> {
+    fn detail(d: &str) -> BistreResult<JsonRpcResponse> {
         Err(err_mcp(d))
+    }
+
+    fn resp(raw: &str) -> BistreResult<JsonRpcResponse> {
+        JsonRpcResponse::from_json_str(raw)
     }
 
     #[test]
     fn the_probe_tells_modern_from_legacy_and_never_falls_back_on_a_modern_error()
     -> BistreResult<()> {
-        let modern = json!({"result": {"resultType": "complete", "supportedVersions": ["2025-11-25", "2026-07-28"]}});
+        let modern = resp(
+            r#"{"result": {"resultType": "complete", "supportedVersions": ["2025-11-25", "2026-07-28"]}}"#,
+        )?;
         assert_eq!(probe_verdict(Ok(modern))?, ProbeVerdict::Modern);
-        let other = json!({"result": {"supportedVersions": ["2027-01-01"]}});
+        let other = resp(r#"{"result": {"supportedVersions": ["2027-01-01"]}}"#)?;
         let err = probe_verdict(Ok(other)).err().and_then(|e| e.detail_code);
         assert_eq!(
             err.as_deref(),
@@ -558,10 +583,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_complete_result_is_accepted_and_mrtr_payloads_parse_cleanly() {
-        assert!(complete_result(&json!({"result": {"content": []}})).is_ok());
-        assert!(complete_result(&json!({"result": {"resultType": "complete"}})).is_ok());
-        let interim = json!({"result": {"resultType": "input_required", "inputRequests": {}}});
+    fn only_a_complete_result_is_accepted_and_mrtr_payloads_parse_cleanly() -> BistreResult<()> {
+        assert!(complete_result(&resp(r#"{"result": {"content": []}}"#)?).is_ok());
+        assert!(complete_result(&resp(r#"{"result": {"resultType": "complete"}}"#)?).is_ok());
+        let interim = resp(r#"{"result": {"resultType": "input_required", "inputRequests": {}}}"#)?;
         assert_eq!(
             complete_result(&interim)
                 .err()
@@ -570,18 +595,25 @@ mod tests {
             Some("mcp_input_required")
         );
         assert!(parse_input_required(&interim).is_none());
-        let mrtr = json!({"result": {"resultType": "input_required", "requestState": "tok-1", "inputRequests": {"p": {"method": "ping"}}}});
+        let mrtr = resp(
+            r#"{"result": {"resultType": "input_required", "requestState": "tok-1", "inputRequests": {"p": {"method": "ping"}}}}"#,
+        )?;
         let parsed = parse_input_required(&mrtr);
         assert_eq!(
             parsed.as_ref().map(|m| m.request_state.as_str()),
             Some("tok-1")
         );
-        assert!(complete_result(&json!({"result": {"resultType": "partial"}})).is_err());
+        assert!(complete_result(&resp(r#"{"result": {"resultType": "partial"}}"#)?).is_err());
+        Ok(())
     }
 
     #[test]
-    fn modern_meta_is_added_to_every_params_shape() {
-        let p = with_modern_meta(json!({"name": "t"}));
+    fn modern_meta_is_added_to_every_params_shape() -> Result<(), Box<dyn std::error::Error>> {
+        let args = json!({});
+        let p = serde_json::to_value(WithModernMeta::new(ToolCallParams {
+            name: "t",
+            arguments: &args,
+        }))?;
         assert_eq!(p.get("name").and_then(Value::as_str), Some("t"));
         assert_eq!(
             p.pointer("/_meta/io.modelcontextprotocol~1protocolVersion")
@@ -597,11 +629,9 @@ mod tests {
                 .and_then(Value::as_str),
             Some("Bistre")
         );
-        assert!(
-            with_modern_meta(Value::Null)
-                .get("_meta")
-                .is_some_and(Value::is_object)
-        );
+        let empty = serde_json::to_value(WithModernMeta::empty())?;
+        assert!(empty.get("_meta").is_some_and(Value::is_object));
+        Ok(())
     }
 
     fn legacy_era(sid: &str) -> HttpEra {

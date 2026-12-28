@@ -13,6 +13,7 @@ pub(crate) mod mcp_stdio;
 pub(crate) mod mcp_support;
 pub(crate) mod mcp_tasks;
 pub(crate) mod mcp_vault;
+pub(crate) mod mcp_wire;
 pub(crate) mod sanitize;
 #[cfg(feature = "desktop-host")]
 mod stdio_io;

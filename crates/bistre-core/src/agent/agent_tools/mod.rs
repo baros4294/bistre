@@ -152,9 +152,11 @@ impl ActiveToolCatalog {
             })
             .collect();
         if anthropic_native_defer {
-            out.extend(crate::context::mcp_defer::anthropic_deferred_mcp_tools(
-                &self.deferred_mcp_schemas,
-            ));
+            out.extend(
+                crate::context::mcp_defer::anthropic_deferred_mcp_tools(&self.deferred_mcp_schemas)
+                    .into_iter()
+                    .filter_map(|tool| crate::ok_opt(serde_json::to_value(tool))),
+            );
         }
         out
     }

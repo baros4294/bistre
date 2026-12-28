@@ -78,13 +78,14 @@ pub(crate) enum StreamEnd {
 /// What a listener was started from; a change (including token rotation epoch) starts a
 /// new one.
 fn fingerprint(server: &McpServerConfig, bearer: Option<&str>) -> BistreResult<String> {
-    Ok(serde_json::json!([
-        server.id,
-        server.url,
-        crate::mcp_refresh::auth_context(bearer)?,
-        auth_epoch(&server.id)
-    ])
-    .to_string())
+    let auth_ctx = crate::mcp_refresh::auth_context(bearer)?;
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"bistre.mcp.http.listen.v1\0");
+    crate::mcp::mcp_wire::hash_len_prefixed(&mut hasher, server.id.as_bytes());
+    crate::mcp::mcp_wire::hash_len_prefixed(&mut hasher, server.url.as_bytes());
+    crate::mcp::mcp_wire::hash_len_prefixed(&mut hasher, auth_ctx.as_bytes());
+    hasher.update(&auth_epoch(&server.id).to_le_bytes());
+    Ok(hasher.finalize().to_hex().to_string())
 }
 
 /// Keeps one listener per server in `servers` that is HTTP and was last reached as
