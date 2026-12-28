@@ -7,7 +7,6 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use bistre_protocol::{BistreResult, lock_or_recover};
-use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -18,8 +17,8 @@ use crate::mcp::mcp_support::{
 };
 pub(crate) use crate::mcp::mcp_support::{record_stdio_start, reset_stdio_restart_budget};
 use crate::mcp::mcp_wire::{
-    InitParams, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, ListenParams, SessionParams,
-    ToolCallParams, WithModernMeta,
+    InitParams, JsonRpcNotification, JsonRpcRequest, JsonRpcResponse, ListenParams, McpParams,
+    SessionParams, ToolCallParams, WithModernMeta,
 };
 pub(crate) use crate::mcp::sanitize::McpToolCallOutput;
 #[cfg(test)]
@@ -297,7 +296,7 @@ pub(crate) fn mark_stdio_session_idle_for_test(server_id: &str) {
     }
 }
 
-pub(crate) async fn session_rpc<P: Serialize + ?Sized>(
+pub(crate) async fn session_rpc<P: McpParams + ?Sized>(
     server: &McpServerConfig,
     resolved_env: &BTreeMap<String, String>,
     method: &str,

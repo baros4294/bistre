@@ -11,8 +11,8 @@ use bistre_protocol::{
     ProviderProfile, StoredAttachment, UsageMetrics,
 };
 use bistre_storage::StorageHandle;
-use serde::Serialize;
 use serde::de::IgnoredAny;
+use serde::{Serialize, ser::SerializeMap};
 use serde_json::value::RawValue;
 use tokio::sync::Semaphore;
 
@@ -270,11 +270,20 @@ async fn try_video_fallback(
     (!frames.is_empty() || audio_tr.is_some()).then_some(FallbackJobResult::Video(frames, audio_tr))
 }
 
-#[derive(Serialize)]
 struct NodeMetaWithAttachments<'a> {
     attachments: &'a [StoredAttachment],
-    #[serde(flatten)]
     extra: BTreeMap<String, Box<RawValue>>,
+}
+
+impl Serialize for NodeMetaWithAttachments<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(1 + self.extra.len()))?;
+        map.serialize_entry("attachments", self.attachments)?;
+        for (k, v) in &self.extra {
+            map.serialize_entry(k, v)?;
+        }
+        map.end()
+    }
 }
 
 fn apply_node_fallback_updates(
@@ -468,4 +477,72 @@ pub(crate) async fn transcribe_ephemeral_wav(
         cfg,
     };
     reserve_and_transcribe(storage, client, &stt, catalog_rates, &att, wav_bytes).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_attachment(id: &str, name: &str) -> StoredAttachment {
+        StoredAttachment {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            mime_type: "image/png".to_owned(),
+            blake3_hex: "aa".repeat(32),
+            blob_rel_path: format!("blobs/{id}.png"),
+            size_bytes: 42,
+        }
+    }
+
+    fn sample_user_node(meta: Option<&str>) -> NodeRecord {
+        NodeRecord {
+            id: "n1".to_owned(),
+            thread_id: "t1".to_owned(),
+            parent_id: None,
+            role: NodeRole::User,
+            content: "hello".to_owned(),
+            provider_meta_json: meta.map(str::to_owned),
+            created_at_ms: 1,
+        }
+    }
+
+    #[test]
+    fn apply_node_fallback_updates_preserves_exact_metadata_wire_format()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let kept = sample_attachment("a1", "kept.png");
+        let extra = sample_attachment("a2", "frame1.png");
+        let mut node = sample_user_node(Some(
+            r#"{"z_flag":true,"attachments":[{"old":1}],"a_nested":{"k":"v"}}"#,
+        ));
+        apply_node_fallback_updates(
+            &mut node,
+            vec![kept.clone()],
+            vec![extra.clone()],
+            &["[Audio transcript of clip.mp3]\nhello".to_owned()],
+        );
+        let expected_atts = serde_json::to_string(&[kept, extra])?;
+        assert_eq!(
+            node.provider_meta_json.as_deref(),
+            Some(
+                format!(
+                    r#"{{"attachments":{expected_atts},"a_nested":{{"k":"v"}},"z_flag":true}}"#
+                )
+                .as_str()
+            )
+        );
+        assert_eq!(
+            node.content,
+            "hello\n\n[Audio transcript of clip.mp3]\nhello"
+        );
+
+        let mut non_object = sample_user_node(Some("[1,2,3]"));
+        apply_node_fallback_updates(
+            &mut non_object,
+            Vec::new(),
+            Vec::new(),
+            &["note".to_owned()],
+        );
+        assert_eq!(non_object.provider_meta_json.as_deref(), Some("[1,2,3]"));
+        Ok(())
+    }
 }
