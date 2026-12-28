@@ -100,6 +100,28 @@ fn has_ui_design_spec_mandate(lower: &str) -> bool {
     has_apca_lc && has_rail_720 && has_tabular && has_alignment && has_ui_guards
 }
 
+fn has_smooth_motion_and_scroll_mandate(lower: &str) -> bool {
+    let has_critically_damped = lower.contains("critically damped")
+        && (lower.contains("smooth") || lower.contains("vsync"));
+    let has_smooth_scroll =
+        lower.contains("smooth scroll") || lower.contains("bistrescrollbehavior");
+    has_critically_damped && has_smooth_scroll
+}
+
+fn has_anti_hardcode_four_providers_mandate(lower: &str) -> bool {
+    let has_four_providers = lower.contains("openrouter")
+        && lower.contains("openai")
+        && lower.contains("anthropic")
+        && lower.contains("google");
+    let has_anti_hardcode = (lower.contains("preset") || lower.contains("template"))
+        && (lower.contains("forbid")
+            || lower.contains("ban")
+            || lower.contains("only")
+            || lower.contains("zero")
+            || lower.contains("no extra"));
+    has_four_providers && has_anti_hardcode
+}
+
 fn is_code_architecture_mandate_doc(rel: &str) -> bool {
     matches!(
         rel,
@@ -267,6 +289,24 @@ pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<
                 MANDATE_PARITY_RULE,
                 "Document is missing the UI/UX Design Specification anchors (APCA Lc contrast floors, 720 dp prose rail, tabularFigures, <= 1.5 dp action-bar alignment, and test/ui_guards/).",
                 "Align this document with the UI/UX Design Specification in `docs/UI_DESIGN.md`, `SOUL.md`, and `AGENTS.md` invariant 4.",
+            ));
+        }
+        if !has_smooth_motion_and_scroll_mandate(&lower) {
+            findings.push(Finding::error(
+                rel,
+                1,
+                MANDATE_PARITY_RULE,
+                "Document is missing the smooth critically damped transitions and smooth scrolling mandate.",
+                "Align this document with `docs/UI_DESIGN.md` Section 6 (critically damped vsync transitions across popovers/menus/dialogs/subpages/panels/disclosures and smooth scrolling via `BistreScrollBehavior`).",
+            ));
+        }
+        if !has_anti_hardcode_four_providers_mandate(&lower) {
+            findings.push(Finding::error(
+                rel,
+                1,
+                MANDATE_PARITY_RULE,
+                "Document is missing the KISS anti-hardcode 4-provider mandate (only OpenRouter, OpenAI, Anthropic, and Google built in; forbid extra provider presets and canned prompt templates).",
+                "Align this document with `SOUL.md`, `AGENTS.md`, and `docs/UI_DESIGN.md` on the 4 built-in providers and ban on extra presets and canned prompt templates.",
             ));
         }
     }

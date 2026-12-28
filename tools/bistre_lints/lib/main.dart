@@ -4,11 +4,14 @@ import 'package:bistre_lints/src/forbid_ai_slop_chrome.dart';
 import 'package:bistre_lints/src/forbid_deep_nesting.dart';
 import 'package:bistre_lints/src/forbid_empty_catch.dart';
 import 'package:bistre_lints/src/forbid_feature_sync_io.dart';
+import 'package:bistre_lints/src/forbid_hardcoded_presets_and_templates.dart';
 import 'package:bistre_lints/src/forbid_hardcoded_ui_strings.dart';
 import 'package:bistre_lints/src/forbid_horizontal_extensible_chips.dart';
+import 'package:bistre_lints/src/forbid_instant_transitions.dart';
 import 'package:bistre_lints/src/forbid_layout_animations.dart';
 import 'package:bistre_lints/src/forbid_non_critical_red.dart';
 import 'package:bistre_lints/src/forbid_non_directional_geometry.dart';
+import 'package:bistre_lints/src/forbid_non_smooth_scroll.dart';
 import 'package:bistre_lints/src/forbid_perf_slop_widgets.dart';
 import 'package:bistre_lints/src/forbid_settings_multi_column.dart';
 import 'package:bistre_lints/src/forbid_ui_kits.dart';
@@ -44,5 +47,8 @@ class BistreLintsPlugin extends Plugin {
     registry.registerLintRule(ForbidDeepNestingRule());
     registry.registerLintRule(ForbidSettingsMultiColumnRule());
     registry.registerLintRule(RequireTabularTelemetryRule());
+    registry.registerLintRule(ForbidInstantTransitionsRule());
+    registry.registerLintRule(ForbidNonSmoothScrollRule());
+    registry.registerLintRule(ForbidHardcodedPresetsAndTemplatesRule());
   }
 }
