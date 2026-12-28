@@ -580,6 +580,56 @@ impl InProcessEngine {
         let (stop_signal, done_tx) =
             self.run_registry
                 .register(thread_id, durable_run.id.clone(), Arc::clone(wake));
+        self.finish_register_run_handles(
+            thread_id,
+            title,
+            durable_run,
+            stream_node_id,
+            stop_signal,
+            done_tx,
+        )
+    }
+
+    fn try_register_run_handles_if_vacant(
+        &self,
+        thread_id: &str,
+        title: &str,
+        durable_run: AgentRunRecord,
+        stream_node_id: &str,
+        wake: &Arc<Notify>,
+    ) -> Option<(
+        Arc<tokio::sync::watch::Sender<bool>>,
+        Arc<AtomicStopSignal>,
+        power::PowerRunLease,
+    )> {
+        let (stop_signal, done_tx) = self.run_registry.try_register_if_vacant(
+            thread_id,
+            durable_run.id.clone(),
+            Arc::clone(wake),
+        )?;
+        Some(self.finish_register_run_handles(
+            thread_id,
+            title,
+            durable_run,
+            stream_node_id,
+            stop_signal,
+            done_tx,
+        ))
+    }
+
+    fn finish_register_run_handles(
+        &self,
+        thread_id: &str,
+        title: &str,
+        durable_run: AgentRunRecord,
+        stream_node_id: &str,
+        stop_signal: Arc<AtomicStopSignal>,
+        done_tx: Arc<tokio::sync::watch::Sender<bool>>,
+    ) -> (
+        Arc<tokio::sync::watch::Sender<bool>>,
+        Arc<AtomicStopSignal>,
+        power::PowerRunLease,
+    ) {
         self.active_runs.fetch_add(1, Ordering::SeqCst);
         let power_lease = self.power.acquire_run_lease(format!("Bistre run {title}"));
         let (started_ev, run_ev) = (

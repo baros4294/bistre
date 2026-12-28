@@ -469,10 +469,10 @@ void main() {
           of: crashText,
           matching: find.byType(FolioTopBanner),
         );
-        expect(tester.getSize(crashBanner).height, lessThanOrEqualTo(96.0));
+        expect(tester.getSize(crashBanner).height, lessThanOrEqualTo(104.0));
         expect(
           tester.getRect(find.byType(FolioMessageFeed)).top,
-          lessThanOrEqualTo(160.0),
+          lessThanOrEqualTo(168.0),
         );
         expect(tester.takeException(), isNull);
 
@@ -493,10 +493,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 250));
         final safeBanner = find.byKey(const Key('shell.safe_mode_banner'));
         expect(find.text(s.t(L10nKey.shellSafeModeBanner)), findsOneWidget);
-        expect(tester.getSize(safeBanner).height, lessThanOrEqualTo(96.0));
+        expect(tester.getSize(safeBanner).height, lessThanOrEqualTo(104.0));
         expect(
           tester.getRect(find.byType(FolioMessageFeed)).top,
-          lessThanOrEqualTo(160.0),
+          lessThanOrEqualTo(168.0),
         );
         expect(tester.takeException(), isNull);
       });

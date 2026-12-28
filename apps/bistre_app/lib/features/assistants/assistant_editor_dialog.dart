@@ -79,6 +79,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
   late AssistantToolConfig _toolConfig = _savedToolConfig;
   late bool _samplingExpanded = _hasCustomSampling;
   bool _saving = false;
+  bool _confirmingDiscard = false;
   bool _saveFailed = false;
   bool _showValidation = false;
 
@@ -223,6 +224,30 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
         if (ok) widget.onClose();
       }
     }
+  }
+
+  Future<void> _requestClose() async {
+    if (_saving || _confirmingDiscard) return;
+    if (!_hasUnsavedChanges) {
+      widget.onClose();
+      return;
+    }
+    _confirmingDiscard = true;
+    var confirmed = false;
+    try {
+      final l10n = BistreLocalizations.of(context);
+      confirmed = await showBistreConfirmDialog(
+        context,
+        title: l10n.t(L10nKey.settingsUnsavedChanges),
+        message: l10n.t(L10nKey.settingsAssistantsDiscardMessage),
+        confirmLabel: l10n.t(L10nKey.settingsDiscardChanges),
+        cancelLabel: l10n.t(L10nKey.threadCancel),
+        reduceMotionOverride: widget.controller.reduceMotionOverride,
+      );
+    } finally {
+      _confirmingDiscard = false;
+    }
+    if (mounted && confirmed) widget.onClose();
   }
 
   Future<void> _confirmDelete(BistreLocalizationController l10n) async {
@@ -428,7 +453,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
             key: const Key('assistant_editor_cancel_btn'),
             label: l10n.t(L10nKey.threadCancel),
             compact: true,
-            onPressed: _saving ? null : widget.onClose,
+            onPressed: _saving ? null : () => unawaited(_requestClose()),
           ),
         ),
         AdaptiveTapTarget(
@@ -498,7 +523,7 @@ class _AssistantEditorDialogState extends State<AssistantEditorDialog> {
         icon: BistreUiIcon.assistant,
         headerTrailing: _buildHeaderTrailing(context, theme, l10n),
         closeLabel: l10n.t(L10nKey.shellClose),
-        onClose: _saving ? null : widget.onClose,
+        onClose: _saving ? null : () => unawaited(_requestClose()),
         showDivider: true,
         recessedHeader: true,
         maxWidth: viewport.width >= 600

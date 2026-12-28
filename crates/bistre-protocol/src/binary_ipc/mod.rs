@@ -277,7 +277,11 @@ impl BinaryIpcFrame for DaemonRpcResponse {
                     protocol_version,
                     request_id,
                     payload: Box::default(),
-                    error: Some(BistreError { key, detail_code }),
+                    error: Some(BistreError {
+                        key,
+                        detail_code,
+                        retry_meta: None,
+                    }),
                     binary_payload: None,
                 }
             }

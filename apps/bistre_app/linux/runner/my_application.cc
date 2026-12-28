@@ -293,8 +293,11 @@ static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
   } else if (g_strcmp0(method, "quitWindow") == 0) {
     if (window != nullptr) {
       gtk_window_close(window);
-    } else if (GApplication* app = g_application_get_default(); app != nullptr) {
-      g_application_quit(app);
+    } else {
+      GApplication* app = g_application_get_default();
+      if (app != nullptr) {
+        g_application_quit(app);
+      }
     }
     g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));

@@ -68,7 +68,8 @@ void registerStreamingPanelIdlePerfTests() {
         hasBoundedWidth: true,
       );
     }
-    expect(store.bands.length, 7);
+    expect(store.bands.length, 1);
+    expect(store.completedLineCount, 7);
     expect(debugCodeSpanCacheEntries, 0);
 
     final eighthLine = lines.last;
@@ -89,7 +90,8 @@ void registerStreamingPanelIdlePerfTests() {
       folded: false,
       hasBoundedWidth: true,
     );
-    expect(store.bands.length, 8);
+    expect(store.bands.length, 1);
+    expect(store.completedLineCount, 8);
     expect(store.painterDisposeCount, 0);
     expect(debugCodeSpanCacheEntries, 0);
     expect(debugLastHighlightWorkSteps, lessThan(eighthLine.length * 3));
@@ -274,7 +276,11 @@ void registerStreamingPanelIdlePerfTests() {
     );
     expect(tailStore.painterDisposeCount, 0);
     expect(debugLastHighlightWorkSteps, lessThan(200));
-    expect(tailStore.bands.last.text, '    let final_tail = 99;');
+    expect(tailStore.completedLineCount, 7);
+    expect(
+      tailStore.bands.map((b) => b.text).join('\n'),
+      '${tailLines.join()}    let final_tail = 99;',
+    );
     expect(tailStore.activeLineText, isEmpty);
   });
 

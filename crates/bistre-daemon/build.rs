@@ -8,8 +8,6 @@ mod build_linker;
 use std::io::Write as _;
 use std::path::PathBuf;
 
-const DISCARD_EH_FRAME_LD: &str = "SECTIONS { /DISCARD/ : { *(.eh_frame) *(.eh_frame_hdr) *(.gcc_except_table) *(.gcc_except_table.*) } }\nINSERT AFTER .text;\n";
-
 fn optional_env(key: &str) -> Option<String> {
     match std::env::var(key) {
         Ok(val) => Some(val),
@@ -29,10 +27,11 @@ fn main() {
     let encoded_rustflags = optional_env("CARGO_ENCODED_RUSTFLAGS");
     let rustflags = optional_env("RUSTFLAGS");
     let target_linker = target_linker_var.as_deref().and_then(optional_env);
-    let uses_mold = build_linker::uses_mold_linker(
+    let linker_kind = build_linker::detect_linker_kind(
         encoded_rustflags.as_deref(),
         rustflags.as_deref(),
         target_linker.as_deref(),
+        false,
     );
 
     let is_linux = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux");
@@ -41,12 +40,12 @@ fn main() {
     if is_linux && (is_size_profile || is_release) {
         println!("cargo:rustc-link-arg-bin=bistre-daemon=-Wl,--no-eh-frame-hdr");
         if is_size_profile
-            && !uses_mold
+            && let Some(script_body) = build_linker::discard_eh_frame_script(linker_kind)
             && let Ok(out_dir) = std::env::var("OUT_DIR")
         {
             let script = PathBuf::from(out_dir).join("discard-eh-frame.ld");
             if let Ok(mut file) = std::fs::File::create(&script)
-                && file.write_all(DISCARD_EH_FRAME_LD.as_bytes()).is_ok()
+                && file.write_all(script_body.as_bytes()).is_ok()
             {
                 println!(
                     "cargo:rustc-link-arg-bin=bistre-daemon=-Wl,-T,{}",

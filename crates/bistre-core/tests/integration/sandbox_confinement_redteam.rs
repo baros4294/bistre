@@ -793,3 +793,76 @@ fn direct_shell_allowlist_blocks_js_pkg_manager_and_pytest_bypasses() {
         Some("pytest tests/a.py")
     );
 }
+
+#[test]
+fn direct_shell_allowlist_blocks_rg_cmake_rustc_and_pub_upgrade_bypasses() {
+    for blocked in [
+        "rg --hyperlink-format=default --hostname-bin=id foo src",
+        "rg --hostname-bin id foo src",
+        "rg --unknown-flag foo src",
+        "cmake .",
+        "cmake build",
+        "rustc main.rs",
+        "rustc src/main.rs --test",
+        "flutter pub upgrade",
+        "dart pub upgrade",
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, false),
+            None,
+            "{blocked}"
+        );
+        assert_eq!(
+            parse_direct_invocation_syntax(blocked, true),
+            None,
+            "{blocked}"
+        );
+    }
+    for (cmd, expected_scope) in [
+        ("rg -in foo src/main.rs", "rg"),
+        ("rg -C3 foo src/main.rs", "rg"),
+        ("flutter pub deps", "flutter pub deps"),
+        ("flutter pub outdated", "flutter pub outdated"),
+        ("flutter pub get", "flutter pub get"),
+        ("dart pub deps", "dart pub deps"),
+        ("dart pub outdated", "dart pub outdated"),
+        ("dart pub get", "dart pub get"),
+    ] {
+        assert_eq!(
+            parse_direct_invocation_syntax(cmd, false)
+                .as_ref()
+                .map(|p| p.scope_key.as_str()),
+            Some(expected_scope),
+            "{cmd}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn confined_move_blocks_symlinked_ancestor_escape() -> TestResult {
+    let tmp = tempfile::tempdir()?;
+    setup_canary_workspace(tmp.path())?;
+    let outer = tmp.path().join("outer");
+    let ws = tmp.path().join("ws");
+
+    let linked_dir = ws.join("escape_dir");
+    assert!(create_dir_link_or_junction(&outer, &linked_dir).await?);
+
+    let dir = cap_std::fs::Dir::open_ambient_dir(&ws, cap_std::ambient_authority())?;
+    let move_err =
+        bistre_core::secret_paths::rename_with_rollback(&dir, "safe.txt", "escape_dir/pwned.txt");
+    assert_eq!(
+        move_err.err().map(|e| (e.key, e.detail_code)),
+        Some((
+            DiagnosticKey::ToolTierBlocked,
+            Some("tier3_symlink_or_hardlink_blocked".to_owned()),
+        ))
+    );
+    assert!(std::fs::symlink_metadata(outer.join("pwned.txt")).is_err());
+    assert_eq!(
+        std::fs::read_to_string(outer.join("canary.txt"))?,
+        CANARY_TOKEN
+    );
+    assert!(std::fs::symlink_metadata(ws.join("safe.txt")).is_ok());
+    Ok(())
+}

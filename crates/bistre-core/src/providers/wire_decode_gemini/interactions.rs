@@ -63,15 +63,15 @@ impl StreamState {
             .filter(|s| !s.is_empty());
         if let Some(cid) = id {
             let slot_key = CallSlotKey::Id(cid.to_owned());
-            if self.gemini_calls_by_slot.contains_key(&slot_key) {
-                return slot_key;
-            }
-            if let Some((existing_key, _)) = self
-                .gemini_calls_by_slot
-                .iter()
-                .find(|(_, acc)| acc.call_id == cid)
-            {
-                return existing_key.clone();
+            if let Some(gem) = self.dialect.gemini() {
+                if gem.calls_by_slot.contains_key(&slot_key) {
+                    return slot_key;
+                }
+                if let Some((existing_key, _)) =
+                    gem.calls_by_slot.iter().find(|(_, acc)| acc.call_id == cid)
+                {
+                    return existing_key.clone();
+                }
             }
             return slot_key;
         }
@@ -85,7 +85,7 @@ impl StreamState {
         }
         let sig = acc
             .thought_signature
-            .or_else(|| self.gemini_latest_thought_sig.clone());
+            .or_else(|| self.dialect.gemini_mut().latest_thought_sig.clone());
         self.push_validated_tool_call(&acc.call_id, acc.name, &acc.arguments, sig, false);
     }
 
@@ -97,7 +97,7 @@ impl StreamState {
             .or(frame.content.as_ref())
             .and_then(|s| s.id.as_deref());
         let key = self.resolve_gemini_call_key(frame, inner_id);
-        if let Some(acc) = self.gemini_calls_by_slot.remove(&key) {
+        if let Some(acc) = self.dialect.gemini_mut().calls_by_slot.remove(&key) {
             self.promote_gemini_call_acc(acc);
         }
     }
@@ -122,7 +122,7 @@ impl StreamState {
                 if let Some(summary) = step.summary.as_ref() {
                     let initial = extract_thought_summary(summary);
                     if !initial.is_empty() {
-                        self.gemini_thought_buf.push_str(&initial);
+                        self.dialect.gemini_mut().thought_buf.push_str(&initial);
                         if is_step_start {
                             out.thinking = Some(initial);
                         }
@@ -133,8 +133,9 @@ impl StreamState {
                     step.thought_signature.as_deref(),
                     step.thought_signature_camel.as_deref(),
                 ]) {
-                    self.gemini_thought_sig = Some(sig.to_owned());
-                    self.gemini_latest_thought_sig = Some(sig.to_owned());
+                    let gem = self.dialect.gemini_mut();
+                    gem.thought_sig = Some(sig.to_owned());
+                    gem.latest_thought_sig = Some(sig.to_owned());
                 }
             }
             "model_output" if is_step_start => {
@@ -148,7 +149,8 @@ impl StreamState {
             "function_call" => {
                 self.clear_server_tools();
                 let key = self.resolve_gemini_call_key(frame, step.id.as_deref());
-                let entry = self.gemini_calls_by_slot.entry(key).or_default();
+                let gem = self.dialect.gemini_mut();
+                let entry = gem.calls_by_slot.entry(key).or_default();
                 if let Some(cid) = step.id.as_deref() {
                     cid.clone_into(&mut entry.call_id);
                 }
@@ -165,7 +167,7 @@ impl StreamState {
                 ]) {
                     entry.thought_signature = Some(sig.to_owned());
                 }
-                self.gemini_streamed_calls = true;
+                gem.streamed_calls = true;
             }
             _ => self.capture_gemini_server_tool_step(st, frame, step),
         }
@@ -210,8 +212,9 @@ impl StreamState {
             delta.thought_signature_camel.as_deref(),
             delta.signature.as_deref(),
         ]) {
-            self.gemini_thought_sig = Some(sig.to_owned());
-            self.gemini_latest_thought_sig = Some(sig.to_owned());
+            let gem = self.dialect.gemini_mut();
+            gem.thought_sig = Some(sig.to_owned());
+            gem.latest_thought_sig = Some(sig.to_owned());
         }
         match delta.kind.as_deref().unwrap_or("") {
             "text" => {
@@ -225,7 +228,7 @@ impl StreamState {
                     .or(delta.text.as_deref())
                     .or(delta.thought.as_deref())
                 {
-                    self.gemini_thought_buf.push_str(t);
+                    self.dialect.gemini_mut().thought_buf.push_str(t);
                     out.thinking = Some(t.to_owned());
                 }
             }
@@ -237,7 +240,11 @@ impl StreamState {
 
     fn capture_gemini_args_delta(&mut self, frame: &GeminiFrame<'_>, delta: &GeminiDelta<'_>) {
         let key = self.resolve_gemini_call_key(frame, delta.id.as_deref());
-        if !self.gemini_calls_by_slot.contains_key(&key) && self.has_active_server_tools() {
+        let has_key = self
+            .dialect
+            .gemini()
+            .is_some_and(|g| g.calls_by_slot.contains_key(&key));
+        if !has_key && self.has_active_server_tools() {
             return;
         }
         let Some(raw_arg) = delta.arguments.or(delta.partial_arguments).or(delta.delta) else {
@@ -249,18 +256,20 @@ impl StreamState {
                 && !chunk.is_empty()
             {
                 self.mark_tool_args_token(&chunk);
-                self.gemini_calls_by_slot
+                let gem = self.dialect.gemini_mut();
+                gem.calls_by_slot
                     .entry(key)
                     .or_default()
                     .arguments
                     .push_str(&chunk);
-                self.gemini_streamed_calls = true;
+                gem.streamed_calls = true;
             }
         } else if is_non_empty_json_object(s) {
             let serialized = raw_arg.get().to_owned();
             self.mark_tool_args_token(&serialized);
-            self.gemini_calls_by_slot.entry(key).or_default().arguments = serialized;
-            self.gemini_streamed_calls = true;
+            let gem = self.dialect.gemini_mut();
+            gem.calls_by_slot.entry(key).or_default().arguments = serialized;
+            gem.streamed_calls = true;
         }
     }
 
@@ -272,9 +281,16 @@ impl StreamState {
         self.clear_server_tools();
         let args = raw_arguments_to_string(delta.arguments);
         self.mark_tool_args_token(&args);
-        self.gemini_streamed_calls = true;
         let key = self.resolve_gemini_call_key(frame, delta.id.as_deref());
-        let prior = self.gemini_calls_by_slot.remove(&key);
+        let (prior, thought_sig, latest_thought_sig) = {
+            let gem = self.dialect.gemini_mut();
+            gem.streamed_calls = true;
+            (
+                gem.calls_by_slot.remove(&key),
+                gem.thought_sig.clone(),
+                gem.latest_thought_sig.clone(),
+            )
+        };
         let cid = delta
             .id
             .non_empty()
@@ -304,8 +320,8 @@ impl StreamState {
         ])
         .map(ToOwned::to_owned)
         .or_else(|| prior.as_ref().and_then(|a| a.thought_signature.clone()))
-        .or_else(|| self.gemini_thought_sig.clone())
-        .or_else(|| self.gemini_latest_thought_sig.clone());
+        .or(thought_sig)
+        .or(latest_thought_sig);
         let final_args = if is_empty_args_json(&args)
             && let Some(ref acc) = prior
             && !is_empty_args_json(&acc.arguments)

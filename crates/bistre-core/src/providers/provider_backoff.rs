@@ -16,17 +16,6 @@ const MIN_HINT_MS: u64 = 1_000;
 /// Sane ceiling on server-supplied `Retry-After` hints (120 s) so one huge header never stalls runs.
 pub(crate) const MAX_HINT_MS: u64 = 120_000;
 
-/// Extracts `retry_after_ms=N` from a failure detail code.
-pub(crate) fn retry_after_from_detail(detail: Option<&str>) -> Option<u64> {
-    let raw = detail?
-        .split(';')
-        .find_map(|part| part.strip_prefix("retry_after_ms="))?;
-    let Ok(ms) = raw.parse() else {
-        return None;
-    };
-    Some(ms)
-}
-
 /// Parses the server retry hint in milliseconds, clamped to `1 s..=120 s`.
 pub(crate) fn parse_retry_hint(headers: &HeaderMap, body: &str, now: SystemTime) -> Option<u64> {
     let header = |name: &str| {

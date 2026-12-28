@@ -24,7 +24,8 @@ use super::supervisor::persist_and_emit;
 use super::{
     BackgroundTaskManager, LiveTaskEntry, MAX_ACTIVE_TASKS_PER_THREAD, MAX_SHELL_WAIT_MS,
     STDIN_QUEUE_CAP,
-    lifecycle::{CancelReason, TaskLifecycleEvent, TaskLifecycleMachine},
+    launch_guard::{LaunchDropGuard, SyncTaskKillGuard, persist_initial_and_emit_async},
+    lifecycle::{TaskLifecycleEvent, TaskLifecycleMachine},
     supervisor::{SupervisorContext, persist_and_emit_async, spawn_task_supervisor},
 };
 use crate::{
@@ -46,28 +47,6 @@ struct RegistrationHandles {
     done_tx: watch::Sender<bool>,
     done_rx: watch::Receiver<bool>,
     initial_persist: Option<BackgroundTaskRecord>,
-}
-
-/// Kill-on-drop guard for synchronous shell waits; disarms on normal completion or promotion.
-struct SyncTaskKillGuard<'a> {
-    manager: &'a BackgroundTaskManager,
-    task_id: &'a str,
-    armed: bool,
-}
-
-impl SyncTaskKillGuard<'_> {
-    fn disarm(&mut self) {
-        self.armed = false;
-    }
-}
-
-impl Drop for SyncTaskKillGuard<'_> {
-    fn drop(&mut self) {
-        if self.armed {
-            self.manager
-                .kill_task_with_reason(self.task_id, CancelReason::SyncCancel);
-        }
-    }
 }
 
 #[expect(
@@ -114,15 +93,23 @@ pub(super) async fn run_or_background_shell_impl(
         started_at_ms,
         child_stdin,
     );
+    let aborted = Arc::new(AtomicBool::new(false));
+    let persisted = Arc::new(AtomicBool::new(false));
+    let launch_guard = LaunchDropGuard {
+        manager,
+        task_id: &task_id,
+        child: Some(child),
+        containment: Some(containment),
+        aborted: Arc::clone(&aborted),
+        persisted: Arc::clone(&persisted),
+        armed: true,
+    };
     if let Some(record) = handles.initial_persist {
-        persist_and_emit_async(
-            &manager.storage,
-            &manager.events_tx,
-            "bg_task_upsert",
-            record,
-        )
-        .await;
+        persist_initial_and_emit_async(manager, record, aborted, persisted).await;
     }
+    let Some((child, containment)) = launch_guard.disarm_into_parts() else {
+        return Err(BistreError::new(DiagnosticKey::RunInterrupted));
+    };
 
     let sup_ctx = build_supervisor_context(
         manager,

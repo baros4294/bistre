@@ -180,7 +180,7 @@ void main() {
       final memoryDd = tester.widget<BistreDropdown<String>>(
         find.byKey(memoryKey),
       );
-      final scheduleDd = tester.widget<BistreDropdown<String>>(
+      final scheduleDd = tester.widget<BistreDropdown<ScheduleLedgerFilter>>(
         find.byKey(scheduleKey),
       );
       expect(shortcutsDd.quiet, isFalse);

@@ -312,3 +312,75 @@ fn single_shot_prune_excludes_older_turns_and_returns_handoff_when_over_budget()
     assert!(summary.contains("recent question"));
     Ok(())
 }
+
+#[test]
+fn prune_pass2_avoids_double_subtracting_masked_tools_and_ignores_failed_assistant_exclusions()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open(dir.path().join("prune_pass2_accounting.sqlite"))?;
+    let thread = storage.create_thread(None, "Accounting", ThreadMode::Act, None, None)?;
+    let (tool1, r1) = append_tool_turn(&storage, &thread.id, None, 1, 220)?;
+    let (tool2, r2) = append_tool_turn(&storage, &thread.id, Some(r1.id), 2, 220)?;
+    let (_tool3, r3) = append_tool_turn(&storage, &thread.id, Some(r2.id), 3, 40)?;
+
+    let before = crate::context_breakdown::build_invariant_breakdown(
+        &storage,
+        None,
+        &thread.id,
+        &r3.id,
+        &|_| None,
+    )?;
+    let full_history =
+        crate::turn_context::project_turn_history(&storage, &thread.id, &r3.id, true)?;
+    let eligible_tokens: u64 = full_history
+        .iter()
+        .take(full_history.len().saturating_sub(4))
+        .map(|n| crate::compaction::estimate_node_tokens_for_model(n, None))
+        .sum();
+    // Target equals the remaining overhead + turn 3 plus a small buffer, forcing pass 1 to mask
+    // tool1+tool2 AND pass 2 to exclude both turn 1 and turn 2 without double-subtracting tool1.
+    let target = before
+        .base
+        .total_sent()
+        .saturating_sub(eligible_tokens)
+        .saturating_add(25);
+    assert!(before.base.total_sent() > target);
+
+    let res = prune_thread_context(&storage, None, &thread.id, 1, Some(target), &|_| None)?;
+    assert!(res.pruned);
+    assert!(
+        res.reached_target,
+        "expected tokens_after <= target: {res:?}"
+    );
+    assert!(res.tokens_after <= target);
+    assert_eq!(res.masked_tool_count, 2);
+    assert!(res.excluded_node_count >= 4);
+    let masked = load_masked_tools(&storage, &thread.id)?;
+    assert!(masked.contains(&tool1.id) && masked.contains(&tool2.id));
+
+    // When assistant exclusion fails, paired tool tokens must not be subtracted from estimated.
+    let fail_thread = storage.create_thread(None, "FailExclude", ThreadMode::Act, None, None)?;
+    let (_t, r) = append_tool_turn(&storage, &fail_thread.id, None, 1, 80)?;
+    let mut history =
+        crate::turn_context::project_turn_history(&storage, &fail_thread.id, &r.id, true)?;
+    for node in &mut history {
+        node.id = format!("missing-{}", node.id);
+    }
+    let node_tokens: Vec<u64> = history
+        .iter()
+        .map(|n| crate::compaction::estimate_node_tokens_for_model(n, None))
+        .collect();
+    let initial: u64 = node_tokens.iter().sum();
+    let mut estimated = initial;
+    let excluded = recovery::exclude_older_turns(
+        &storage,
+        &fail_thread.id,
+        &history,
+        &node_tokens,
+        1,
+        &mut estimated,
+    );
+    assert_eq!(excluded, 0);
+    assert_eq!(estimated, initial);
+    Ok(())
+}

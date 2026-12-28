@@ -81,6 +81,32 @@ impl ThreadRunRegistry {
         (stop_signal, done_tx)
     }
 
+    /// Atomically registers a new active run slot for `thread_id` only when no slot is currently
+    /// active, returning `None` without disturbing any existing worker.
+    pub(crate) fn try_register_if_vacant(
+        &self,
+        thread_id: &str,
+        run_id: String,
+        wake: Arc<Notify>,
+    ) -> Option<(Arc<AtomicStopSignal>, Arc<watch::Sender<bool>>)> {
+        let mut slots = lock_or_recover(&self.slots, "run_registry");
+        if slots.contains_key(thread_id) {
+            return None;
+        }
+        let stop_signal = Arc::new(AtomicStopSignal::new());
+        let (done_tx, done_rx) = watch::channel(false);
+        let done_tx = Arc::new(done_tx);
+        let slot = ActiveRunSlot {
+            run_id,
+            stop_signal: Arc::clone(&stop_signal),
+            wake,
+            done_tx: Arc::clone(&done_tx),
+            done_rx,
+        };
+        slots.insert(thread_id.to_owned(), slot);
+        Some((stop_signal, done_tx))
+    }
+
     /// Atomically removes the active slot for `thread_id` if it still belongs to `run_id`,
     /// returning a [`DetachedRunSlot`] that signals `done_tx` once terminal events are emitted.
     pub(crate) fn detach_slot(

@@ -9,12 +9,53 @@ use bistre_protocol::{DiagnosticKey, UsageMetrics};
 use crate::finish::FinishKind;
 use crate::replay_policy::{ContinuationSegment, ReasoningBlock, StoredToolCall, TurnOriginMeta};
 
+/// Terminal lifecycle disposition of a streamed provider response.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum StreamDisposition {
+    #[default]
+    Completed,
+    Cancelled,
+    /// The stream ended without the dialect's terminal event after partial output.
+    Interrupted,
+}
+
+impl StreamDisposition {
+    #[must_use]
+    pub const fn is_completed(self) -> bool {
+        matches!(self, Self::Completed)
+    }
+
+    #[must_use]
+    pub const fn is_cancelled(self) -> bool {
+        matches!(self, Self::Cancelled)
+    }
+
+    #[must_use]
+    pub const fn is_interrupted(self) -> bool {
+        matches!(self, Self::Interrupted)
+    }
+}
+
+/// Wire framing mode observed on a provider response.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ResponseFraming {
+    #[default]
+    StreamingSse,
+    /// Single non-streaming JSON response body (not chunked SSE).
+    PlainJson,
+}
+
+/// Whether the provider delivered a terminal/final usage block (distinguishes Anthropic
+/// `message_start` `output_tokens: 1` stubs from completed `message_delta` totals).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum UsageCompleteness {
+    #[default]
+    Partial,
+    Final,
+}
+
 /// Completed SSE stream payload paired with thinking trace, cryptographic reasoning blocks,
-/// parsed tool calls, cancellation flag, and exact usage.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "Independent stream lifecycle and usage presence flags."
-)]
+/// parsed tool calls, lifecycle disposition, and exact usage.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StreamOutcome {
     pub full_text: String,
@@ -23,9 +64,7 @@ pub struct StreamOutcome {
     pub reasoning_blocks: Vec<ReasoningBlock>,
     pub tool_calls: Vec<StoredToolCall>,
     pub provider_response_id: Option<String>,
-    pub cancelled: bool,
-    /// The stream ended without the dialect's terminal event after partial output.
-    pub interrupted: bool,
+    pub disposition: StreamDisposition,
     pub usage: UsageMetrics,
     /// Non-fatal notices raised while dispatching (heals, key failover), as `(key, detail)`.
     pub notices: Vec<(DiagnosticKey, String)>,
@@ -53,19 +92,16 @@ pub struct StreamOutcome {
     pub first_chunk_tokens: u32,
     /// BPE tokens carried in the very first visible delta.
     pub first_visible_chunk_tokens: u32,
-    /// True when the provider delivered a terminal/final usage block (distinguishes Anthropic
-    /// `message_start` `output_tokens: 1` stubs from completed `message_delta` totals).
-    pub final_usage_seen: bool,
-    /// True when the response arrived as a single non-streaming JSON body (not chunked SSE).
-    pub plain_json_response: bool,
-    /// Opaque Gemini continuation token emitted when a foreground hop hits `CONTINUATION`.
-    pub continuation_token: Option<String>,
+    /// Whether the provider delivered a terminal/final usage block.
+    pub usage_completeness: UsageCompleteness,
+    /// Whether the response arrived as chunked SSE or a single plain JSON body.
+    pub response_framing: ResponseFraming,
     /// Latest Gemini Interactions SSE event id (for `background: true` stream resume).
     pub last_event_id: Option<String>,
     /// Latest `OpenAI` Responses SSE sequence number (for `background: true` stream resume).
     pub last_sequence_number: Option<u64>,
-    /// All applied HTTP 400 heal codes (including silent normalizations) for capability caching.
-    pub applied_heals: Vec<String>,
+    /// All applied HTTP 400 / header / fallback heals for capability caching.
+    pub applied_heals: Vec<crate::error_policy::HealEvent>,
     /// Per-hop raw pre-stitched segments for lossless stateless continuation replay.
     pub continuation_segments: Vec<ContinuationSegment>,
     /// Provenance bound directly to this outcome (populated only when output arrives).
@@ -76,6 +112,28 @@ pub struct StreamOutcome {
     pub dropped_incomplete_tool_calls: bool,
     /// True once HTTP 200 headers arrived (request accepted and billable by the provider).
     pub dispatched: bool,
+}
+
+impl StreamOutcome {
+    #[must_use]
+    pub const fn is_cancelled(&self) -> bool {
+        self.disposition.is_cancelled()
+    }
+
+    #[must_use]
+    pub const fn is_interrupted(&self) -> bool {
+        self.disposition.is_interrupted()
+    }
+
+    #[must_use]
+    pub const fn is_plain_json(&self) -> bool {
+        matches!(self.response_framing, ResponseFraming::PlainJson)
+    }
+
+    #[must_use]
+    pub const fn has_final_usage(&self) -> bool {
+        matches!(self.usage_completeness, UsageCompleteness::Final)
+    }
 }
 
 /// Output of a single-pass dialect frame decode.
@@ -118,7 +176,7 @@ pub(crate) enum CallSlotKey {
 }
 
 #[derive(Debug)]
-pub(in crate::providers) enum AnthropicBlockAcc {
+pub(crate) enum AnthropicBlockAcc {
     Thinking {
         text: String,
         signature: String,

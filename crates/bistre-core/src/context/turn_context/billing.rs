@@ -41,7 +41,7 @@ pub(crate) fn finalize_step_metrics(
     let (reconciled, reconciled_est) = crate::tps_metrics::reconcile_stream_usage(
         provider.dialect,
         &res.usage,
-        res.final_usage_seen,
+        res.has_final_usage(),
         is_local,
         estimated_input_tokens,
         counted_output,
@@ -57,8 +57,8 @@ pub(crate) fn finalize_step_metrics(
         res.usage = billable;
     }
     let now_cap = utc_now_unix_ms();
-    for heal_code in core::mem::take(&mut res.applied_heals) {
-        if let Some(cap) = crate::capability_cache::CachedCapability::from_heal_code(&heal_code) {
+    for heal in core::mem::take(&mut res.applied_heals) {
+        if let Some(cap) = crate::capability_cache::CachedCapability::from_heal_event(heal) {
             crate::capability_cache::record_capability(
                 storage,
                 provider.dialect,

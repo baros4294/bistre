@@ -97,7 +97,7 @@ class _StudioToolInspectorListState extends State<StudioToolInspectorList> {
   ) {
     final expanded = _expandedIds.contains(entry.id);
     final (shape, statusColor) = _statusMark(theme, entry.status);
-    final duration = formatStudioDurationMs(entry.durationMs);
+    final duration = formatStudioDurationMs(l10n, entry.durationMs);
     final isMcp = entry.toolName.startsWith('mcp__');
     final displayName = _displayToolName(entry.toolName);
     final hasPayload =

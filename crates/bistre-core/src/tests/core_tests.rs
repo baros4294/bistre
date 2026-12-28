@@ -931,8 +931,8 @@ async fn active_work_summary_unifies_runs_parked_states_and_bg_tasks() -> TestRe
         RunStatus::Running,
         RunStatus::WaitingApproval,
         RunStatus::WaitingForTasks,
-        RunStatus::BackoffWait,
         RunStatus::SleepPaused,
+        RunStatus::BackoffWait,
     ] {
         engine.storage().update_agent_run(
             run.id.clone(),

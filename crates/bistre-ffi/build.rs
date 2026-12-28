@@ -7,7 +7,6 @@ mod build_linker;
 use std::io::Write as _;
 use std::path::PathBuf;
 
-const DISCARD_EH_FRAME_LD: &str = "SECTIONS { /DISCARD/ : { *(.eh_frame) *(.eh_frame_hdr) *(.gcc_except_table) *(.gcc_except_table.*) } }\nINSERT AFTER .text;\n";
 const FFI_VERSION_SCRIPT: &str = "{\n  global:\n    bistre_*;\n    Java_*;\n  local:\n    *;\n};\n";
 
 fn optional_env(key: &str) -> Option<String> {
@@ -32,11 +31,6 @@ fn main() {
     let encoded_rustflags = optional_env("CARGO_ENCODED_RUSTFLAGS");
     let rustflags = optional_env("RUSTFLAGS");
     let target_linker = target_linker_var.as_deref().and_then(optional_env);
-    let uses_mold = build_linker::uses_mold_linker(
-        encoded_rustflags.as_deref(),
-        rustflags.as_deref(),
-        target_linker.as_deref(),
-    );
 
     let os = std::env::var("CARGO_CFG_TARGET_OS");
     let is_android = os.as_deref() == Ok("android");
@@ -44,6 +38,12 @@ fn main() {
     if !is_elf {
         return;
     }
+    let linker_kind = build_linker::detect_linker_kind(
+        encoded_rustflags.as_deref(),
+        rustflags.as_deref(),
+        target_linker.as_deref(),
+        is_android,
+    );
     println!("cargo:rustc-cdylib-link-arg=-Wl,-Bsymbolic");
     let out_dir = optional_env("OUT_DIR");
     if let Some(ref dir) = out_dir {
@@ -78,10 +78,12 @@ fn main() {
         );
     if is_abort && is_size_or_release {
         println!("cargo:rustc-cdylib-link-arg=-Wl,--no-eh-frame-hdr");
-        if !uses_mold && let Some(ref dir) = out_dir {
+        if let Some(script_body) = build_linker::discard_eh_frame_script(linker_kind)
+            && let Some(ref dir) = out_dir
+        {
             let script = PathBuf::from(dir).join("discard-eh-frame.ld");
             if let Ok(mut file) = std::fs::File::create(&script)
-                && file.write_all(DISCARD_EH_FRAME_LD.as_bytes()).is_ok()
+                && file.write_all(script_body.as_bytes()).is_ok()
             {
                 println!("cargo:rustc-cdylib-link-arg=-Wl,-T,{}", script.display());
             }

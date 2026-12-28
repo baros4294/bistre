@@ -433,13 +433,25 @@ fn auto_retryable_ignores_transient_substring_in_reason() {
     );
     assert!(is_auto_retryable(&transient));
 
-    let exact_transient =
-        BistreError::with_detail(DiagnosticKey::ProviderRequestFailed, "http_400;transient");
+    let exact_transient = BistreError::with_http_retry(
+        DiagnosticKey::ProviderRequestFailed,
+        bistre_protocol::HttpRetryMeta {
+            status: 400,
+            transient: true,
+            retry_after_ms: None,
+            reason: None,
+        },
+    );
     assert!(is_auto_retryable(&exact_transient));
 
-    let reason_substring = BistreError::with_detail(
+    let reason_substring = BistreError::with_http_retry(
         DiagnosticKey::ProviderRequestFailed,
-        "http_400;reason=transient_invalid_argument",
+        bistre_protocol::HttpRetryMeta {
+            status: 400,
+            transient: false,
+            retry_after_ms: None,
+            reason: Some("transient_invalid_argument".to_owned()),
+        },
     );
     assert!(!is_auto_retryable(&reason_substring));
 }

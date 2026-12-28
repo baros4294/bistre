@@ -4,13 +4,13 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
+import '../../../design/layout/formatters.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
-import 'settings_ledger_widgets.dart';
 import 'settings_rows.dart';
 
 /// Slider input row projected from Rust's [EngineSliderControlSpec].
@@ -93,18 +93,27 @@ class _SchemaSliderRowState extends State<SchemaSliderRow> {
     _commitInt(v);
   }
 
-  String _formatSlider(BistreLocalizationController l10n, int shown) =>
-      _c.scaleDivisor != null && _c.scaleDivisor! > 0
-      ? (shown / _c.scaleDivisor!).toStringAsFixed(2)
-      : _c.unitKey == 'settings.default_models.auto_compact_unit'
-      ? l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {
-          'percent': shown,
-        })
-      : _c.unitKey == 'settings.appearance.px_unit'
-      ? l10n.t(L10nKey.settingsAppearancePixels, {'px': shown})
-      : (widget.unitLabel?.isNotEmpty ?? false)
-      ? '$shown ${widget.unitLabel}'
-      : '$shown';
+  String _formatSlider(BistreLocalizationController l10n, int shown) {
+    final rtl = l10n.textDirection == TextDirection.rtl;
+    String iso(String value) => rtl ? l10n.isolateLtr(value) : value;
+    if (_c.scaleDivisor != null && _c.scaleDivisor! > 0) {
+      return iso((shown / _c.scaleDivisor!).toStringAsFixed(2));
+    }
+    if (_c.unitKey == 'settings.default_models.auto_compact_unit') {
+      final raw = l10n.t(L10nKey.settingsDefaultModelsAutoCompactValue, {
+        'percent': shown,
+      });
+      return isolateRtlPercent(l10n, raw, '$shown');
+    }
+    if (_c.unitKey == 'settings.appearance.px_unit') {
+      final raw = l10n.t(L10nKey.settingsAppearancePixels, {'px': shown});
+      return rtl ? raw.replaceFirst('$shown', l10n.isolateLtr('$shown')) : raw;
+    }
+    if (widget.unitLabel?.isNotEmpty ?? false) {
+      return '${iso('$shown')} ${widget.unitLabel}';
+    }
+    return iso('$shown');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -138,9 +147,11 @@ class _SchemaSliderRowState extends State<SchemaSliderRow> {
             if (widget.unitLabel case final unit?)
               InkText.caption(unit, color: theme.inkSecondary),
           ] else
-            SettingsLtrMetricText(
+            InkText.caption(
               _formatSlider(l10n, shown),
               color: theme.inkSecondary,
+              singleLine: true,
+              tabularFigures: true,
             ),
           if (shown != _c.defaultValue)
             EngravedButton(

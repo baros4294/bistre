@@ -7,45 +7,22 @@
 pub use bistre_protocol::run_machine::transitions::{
     RunTransitionError, validate_run_status_transition,
 };
-use bistre_protocol::{
-    AgentRunRecord, BistreError, BistreResult, DiagnosticKey, EngineEvent, RunStatus,
-};
+use bistre_protocol::{AgentRunRecord, BistreResult, EngineEvent};
 use bistre_storage::{AgentRunUpdate, StorageHandle};
 use tokio::sync::broadcast;
 
 use crate::events::{emit, emit_logged};
 
-/// Returns `true` when `status` is a terminal `RunStatus` that admits no further transitions.
-pub(crate) const fn is_terminal_run_status(status: RunStatus) -> bool {
-    matches!(
-        status,
-        RunStatus::Completed | RunStatus::Incomplete | RunStatus::Failed | RunStatus::Cancelled
-    )
-}
-
-/// Validates and persists a status transition (or metadata patch) for `run_id`.
+/// Validates and persists a status transition (or metadata patch) for `run_id` atomically
+/// inside SQLite `write_tx`.
 ///
-/// Fails closed with a typed [`BistreError`] and leaves SQLite unchanged when the
+/// Fails closed with a typed [`bistre_protocol::BistreError`] and leaves SQLite unchanged when the
 /// requested transition violates [`validate_run_status_transition`].
 pub fn transition_agent_run(
     storage: &StorageHandle,
     run_id: &str,
     patch: AgentRunUpdate,
 ) -> BistreResult<AgentRunRecord> {
-    let current = storage
-        .get_agent_run(run_id)?
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    if let Some(target) = patch.status {
-        validate_run_status_transition(run_id, current.status, target).map_err(|err| {
-            tracing::warn!(
-                run_id = %err.run_id,
-                from = err.from.as_str(),
-                to = err.to.as_str(),
-                "rejected illegal agent run status transition"
-            );
-            BistreError::from(err)
-        })?;
-    }
     storage.update_agent_run(run_id.to_owned(), patch)
 }
 
@@ -89,9 +66,9 @@ pub fn transition_agent_run_emitting(
     }
 }
 
-/// Validates and persists `patch` unless `run_id` was concurrently deleted or already
-/// reached a terminal `RunStatus`, in which case it returns `Ok(None)` without emitting
-/// a stale transition diagnostic.
+/// Atomically validates and persists `patch` inside SQLite `write_tx` unless `run_id` was
+/// concurrently deleted or already reached a terminal `RunStatus`, in which case it returns
+/// `Ok(None)` without emitting a stale transition diagnostic.
 pub(crate) fn transition_non_terminal_run_emitting(
     storage: &StorageHandle,
     events_tx: &broadcast::Sender<EngineEvent>,
@@ -100,14 +77,8 @@ pub(crate) fn transition_non_terminal_run_emitting(
     patch: AgentRunUpdate,
     logged: bool,
 ) -> BistreResult<Option<AgentRunRecord>> {
-    let Some(current) = storage.get_agent_run(run_id)? else {
-        return Ok(None);
-    };
-    if is_terminal_run_status(current.status) {
-        return Ok(None);
-    }
-    match transition_agent_run(storage, run_id, patch) {
-        Ok(updated) => {
+    match storage.update_non_terminal_agent_run(run_id.to_owned(), patch) {
+        Ok(Some(updated)) => {
             let ev = EngineEvent::RunStateChanged {
                 run: updated.clone(),
             };
@@ -118,13 +89,8 @@ pub(crate) fn transition_non_terminal_run_emitting(
             }
             Ok(Some(updated))
         }
+        Ok(None) => Ok(None),
         Err(err) => {
-            if storage
-                .get_agent_run(run_id)?
-                .is_none_or(|latest| is_terminal_run_status(latest.status))
-            {
-                return Ok(None);
-            }
             crate::events::emit_diag(events_tx, err.key, err.detail_code.clone());
             Err(err)
         }

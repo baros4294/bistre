@@ -292,7 +292,7 @@ async fn anthropic_stop_reason_usage_thinking_replay() -> TestResult {
     assert_eq!(out.thinking_text, "step one");
     assert_eq!(out.usage.input_tokens, 42);
     assert_eq!(out.usage.output_tokens, 19);
-    assert!(out.final_usage_seen);
+    assert!(out.has_final_usage());
     assert_eq!(out.finish, Some(FinishKind::Stop));
     assert_eq!(out.reasoning_blocks.len(), 1);
     Ok(())
@@ -868,7 +868,7 @@ async fn wire_replay_hosted_tool_stream_drops_mark_interrupted_without_retrying(
         let req = empty_stream_request(dialect, TEST_MODEL);
         let outcome = driver.stream_turn(&req).await?;
         assert!(
-            outcome.interrupted,
+            outcome.is_interrupted(),
             "{dialect:?} hosted tool drop must be interrupted, not retryable error"
         );
     }

@@ -6,7 +6,7 @@ use bistre_protocol::{BistreResult, ProviderDialect};
 
 use crate::agent_tools::WireTool;
 use crate::finish::FinishKind;
-use crate::wire_stream::StreamState;
+use crate::wire_stream::{StreamDisposition, StreamState};
 
 /// Extracts declared tool names from dialect-formatted `tools_wire` definitions.
 #[must_use]
@@ -26,9 +26,11 @@ pub(crate) fn extract_allowed_tool_names(
 
 /// Finalizes stream-end error/EOF state without multi-tier background continuation hops.
 pub(crate) fn finish_stream(dialect: ProviderDialect, state: &mut StreamState) -> BistreResult<()> {
-    if let Some(FinishKind::Error { retryable, code }) = state.out.finish.clone()
-        && !state.out.cancelled
-    {
+    if state.out.is_cancelled() {
+        state.finalize(dialect);
+        return Ok(());
+    }
+    if let Some(FinishKind::Error { retryable, code }) = state.out.finish.clone() {
         if state.can_safely_retry() {
             let mut detail = format!(
                 "stream_error:{}",
@@ -45,13 +47,13 @@ pub(crate) fn finish_stream(dialect: ProviderDialect, state: &mut StreamState) -
             };
             return Err(bistre_protocol::BistreError::with_detail(key, detail));
         }
-        state.out.interrupted = true;
+        state.out.disposition = StreamDisposition::Interrupted;
     }
-    if !state.out.cancelled && !state.terminal.is_seen() {
-        state.out.interrupted = true;
+    if !state.terminal.is_seen() {
+        state.out.disposition = StreamDisposition::Interrupted;
     }
     state.finalize(dialect);
-    if !state.out.cancelled && !state.terminal.is_seen() && state.can_safely_retry() {
+    if !state.terminal.is_seen() && state.can_safely_retry() {
         return Err(crate::tool_spill::err_stream("eof_before_output"));
     }
     Ok(())

@@ -232,7 +232,7 @@ class _EngravedButtonState extends State<EngravedButton> {
     final padding =
         widget.padding ??
         (widget.pill
-            ? BistreSpacing.xy(10, 4.0)
+            ? BistreSpacing.xy(10, 4.0 * textScaleOf(context).clamp(1.0, 2.0))
             : BistreSpacing.xy(
                 widget.compact ? 12 : 14,
                 widget.compact

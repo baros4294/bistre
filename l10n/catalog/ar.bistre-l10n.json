@@ -7551,6 +7551,13 @@
         }
       }
     },
+    "settings.assistants.discard_message": {
+      "message": "تجاهل التعديلات غير المحفوظة لهذا المساعد؟",
+      "context": "Confirmation prompt shown before closing the assistant editor with unsaved changes",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "settings.assistants.duplicate": {
       "message": "تكرار",
       "context": "Assistant editor button: make a copy of this assistant",
@@ -12818,6 +12825,18 @@
         "value": {
           "type": "string",
           "example": "2"
+        }
+      }
+    },
+    "usage.unit.milliseconds": {
+      "message": "{value} م.ث",
+      "context": "Compact milliseconds unit for telemetry durations",
+      "tone": "concise_action",
+      "max_chars": 16,
+      "placeholders": {
+        "value": {
+          "type": "string",
+          "example": "340"
         }
       }
     },
