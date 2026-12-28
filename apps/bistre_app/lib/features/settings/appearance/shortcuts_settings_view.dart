@@ -408,17 +408,6 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     return rows;
   }
 
-  Map<ShortcutSection, int> _sectionCounts(List<_SettingsShortcutItem> items) {
-    final counts = <ShortcutSection, int>{
-      for (final s in ShortcutSection.values) s: 0,
-    };
-    counts[ShortcutSection.all] = items.length;
-    for (final item in items) {
-      counts[item.section] = (counts[item.section] ?? 0) + 1;
-    }
-    return counts;
-  }
-
   Widget _buildEditableRow(
     BuildContext context,
     BistreThemeData theme,
@@ -567,7 +556,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
     final all = _ensureItems(l10n);
-    final counts = _sectionCounts(all);
+    final counts = shortcutSectionCounts(all, (e) => e.section);
     final filtered = _searchIndex!.search(
       _query,
       where: _section == ShortcutSection.all

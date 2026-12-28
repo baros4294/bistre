@@ -69,6 +69,24 @@ String shortcutSectionLabel(
   ShortcutSection.window => l10n.t(L10nKey.shortcutsSectionWindow),
 };
 
+/// Counts items per [ShortcutSection], with [ShortcutSection.all] holding the total.
+Map<ShortcutSection, int> shortcutSectionCounts<T>(
+  Iterable<T> items,
+  ShortcutSection Function(T) sectionOf,
+) {
+  final counts = <ShortcutSection, int>{
+    for (final s in ShortcutSection.values) s: 0,
+  };
+  var total = 0;
+  for (final item in items) {
+    total++;
+    final sec = sectionOf(item);
+    counts[sec] = (counts[sec] ?? 0) + 1;
+  }
+  counts[ShortcutSection.all] = total;
+  return counts;
+}
+
 /// Expands a shortcut chord into searchable alias tokens (e.g. `Esc` -> `escape`, `↑+↓` -> `up down`).
 String shortcutChordSearchAliases(String combo) {
   final buf = StringBuffer(combo.replaceAll('+', ' '));
@@ -277,7 +295,8 @@ List<ShortcutDirectoryEntry> buildShortcutDirectory({
   ];
 }
 
-/// Vertical desktop section rail (`bgSurface`) with tabular counts and 3 px `accentWax` rubric bar.
+/// Vertical desktop section rail (`bgSurface`) with tabular counts and a flush
+/// `2 px` directional start-edge rubric bar (`accentBrass` / `borderControl` in High Contrast).
 class ShortcutsSectionRail extends StatelessWidget {
   const ShortcutsSectionRail({
     super.key,

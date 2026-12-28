@@ -258,6 +258,87 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
     );
   }
 
+  List<Widget> _buildNavGroupChildren(
+    BuildContext context,
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    List<(SettingsTab, L10nKey, BistreUiIcon)> visible,
+    String q,
+    Key Function(SettingsTab) keyFor,
+    bool gliding,
+  ) {
+    final children = <Widget>[];
+    SettingsNavGroup? prevGroup;
+    for (final t in visible) {
+      final group = settingsNavGroupFor(t.$1);
+      if (group != prevGroup) {
+        children.add(
+          buildSettingsNavGroupHeader(
+            theme,
+            settingsNavGroupLabel(l10n, group),
+            showTopDivider: prevGroup != null,
+          ),
+        );
+        prevGroup = group;
+      }
+      children.add(
+        KeyedSubtree(
+          key: keyFor(t.$1),
+          child: _buildNavTile(
+            theme,
+            t.$3,
+            l10n.t(t.$2),
+            widget.summaryFor?.call(t.$1),
+            widget.selected == t.$1,
+            () => widget.onSelected(t.$1),
+            suppressActiveChrome: gliding && widget.selected == t.$1,
+          ),
+        ),
+      );
+      children.add(const SizedBox(height: 2));
+      final matches = settingsMatchingEntries(l10n, widget.projection, t.$1, q);
+      final isExpanded = _expandedTabs.contains(t.$1);
+      final hasOverflow = matches.length > kSettingsSearchCollapsedLimit;
+      final shown = isExpanded || !hasOverflow
+          ? matches
+          : matches.take(kSettingsSearchCollapsedLimit);
+      for (final match in shown) {
+        children.add(
+          _buildSubItem(
+            context,
+            theme,
+            label: match.label,
+            query: q,
+            onPressed: () => widget.onSelected(match.entry.tab, match),
+            active: widget.highlightedAnchorKey == match.entry.anchorKey,
+          ),
+        );
+      }
+      if (hasOverflow) {
+        children.add(
+          _buildSubItem(
+            context,
+            theme,
+            label: settingsSearchOverflowLabel(
+              l10n,
+              matches.length,
+              expanded: isExpanded,
+            ),
+            query: '',
+            accent: true,
+            expanded: isExpanded,
+            onPressed: () => setState(() {
+              if (!_expandedTabs.add(t.$1)) {
+                _expandedTabs.remove(t.$1);
+              }
+            }),
+          ),
+        );
+      }
+    }
+    return children;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = BistreLocalizations.of(context);
@@ -285,154 +366,85 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
         }
         return KeyEventResult.ignored;
       },
-      child: ScrollEdgeFade(
-        fadeColor: theme.bgSurface,
-        child: ListView(
-          primary: false,
-          padding: BistreSpacing.steb(12, 16, 12, 20),
-          children: [
-            buildSettingsSearchField(
-              l10n,
-              controller: _query,
-              focusNode: _focus,
-              placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
-              onSubmitted: () {
-                if (visible.isEmpty) return;
-                final firstTab = visible.first.$1;
-                final matches = settingsMatchingEntries(
-                  l10n,
-                  widget.projection,
-                  firstTab,
-                  q,
-                );
-                widget.onSelected(
-                  firstTab,
-                  matches.isNotEmpty ? matches.first : null,
-                );
-              },
-              onChanged: () => setState(_expandedTabs.clear),
-            ),
-            if (q.isNotEmpty)
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(4, 6, 4, 2),
-                child: bistreRow([
-                  InkText.caption(
-                    '$matchedCount / $totalCount',
-                    key: const ValueKey<String>('settings_nav_search_count'),
-                    color: theme.inkMuted,
-                    tabularFigures: true,
-                    textDirection: TextDirection.ltr,
-                    singleLine: true,
-                  ),
-                ]),
-              ),
-            const SizedBox(height: BistreSpacing.s8),
-            if (visible.isNotEmpty)
-              SlidingRubricSelectionRail<SettingsTab>(
-                selected: visible.any((t) => t.$1 == widget.selected)
-                    ? widget.selected
-                    : null,
-                itemIds: [for (final t in visible) t.$1],
-                reduceMotionOverride: widget.reduceMotionOverride,
-                barStartInset: 0,
-                barWidth: 2.0,
-                barColor: railColor,
-                borderRadius: BistreRadius.control,
-                builder: (_, keyFor, gliding) {
-                  final children = <Widget>[];
-                  SettingsNavGroup? prevGroup;
-                  for (final t in visible) {
-                    final group = settingsNavGroupFor(t.$1);
-                    if (group != prevGroup) {
-                      children.add(
-                        buildSettingsNavGroupHeader(
-                          theme,
-                          settingsNavGroupLabel(l10n, group),
-                          showTopDivider: prevGroup != null,
-                        ),
-                      );
-                      prevGroup = group;
-                    }
-                    children.add(
-                      KeyedSubtree(
-                        key: keyFor(t.$1),
-                        child: _buildNavTile(
-                          theme,
-                          t.$3,
-                          l10n.t(t.$2),
-                          widget.summaryFor?.call(t.$1),
-                          widget.selected == t.$1,
-                          () => widget.onSelected(t.$1),
-                          suppressActiveChrome:
-                              gliding && widget.selected == t.$1,
-                        ),
-                      ),
-                    );
-                    children.add(const SizedBox(height: 2));
-                    final matches = settingsMatchingEntries(
-                      l10n,
-                      widget.projection,
-                      t.$1,
-                      q,
-                    );
-                    final isExpanded = _expandedTabs.contains(t.$1);
-                    final hasOverflow =
-                        matches.length > kSettingsSearchCollapsedLimit;
-                    final shown = isExpanded || !hasOverflow
-                        ? matches
-                        : matches.take(kSettingsSearchCollapsedLimit);
-                    for (final match in shown) {
-                      children.add(
-                        _buildSubItem(
-                          context,
-                          theme,
-                          label: match.label,
-                          query: q,
-                          onPressed: () =>
-                              widget.onSelected(match.entry.tab, match),
-                          active:
-                              widget.highlightedAnchorKey ==
-                              match.entry.anchorKey,
-                        ),
-                      );
-                    }
-                    if (hasOverflow) {
-                      children.add(
-                        _buildSubItem(
-                          context,
-                          theme,
-                          label: settingsSearchOverflowLabel(
-                            l10n,
-                            matches.length,
-                            expanded: isExpanded,
-                          ),
-                          query: '',
-                          accent: true,
-                          expanded: isExpanded,
-                          onPressed: () => setState(() {
-                            if (!_expandedTabs.add(t.$1)) {
-                              _expandedTabs.remove(t.$1);
-                            }
-                          }),
-                        ),
-                      );
-                    }
-                  }
-                  return bistreColumn(children);
+      child: RepaintBoundary(
+        child: ScrollEdgeFade(
+          fadeColor: theme.bgSurface,
+          child: ListView(
+            primary: false,
+            padding: BistreSpacing.steb(12, 16, 12, 20),
+            children: [
+              buildSettingsSearchField(
+                l10n,
+                controller: _query,
+                focusNode: _focus,
+                placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
+                onSubmitted: () {
+                  if (visible.isEmpty) return;
+                  final firstTab = visible.first.$1;
+                  final matches = settingsMatchingEntries(
+                    l10n,
+                    widget.projection,
+                    firstTab,
+                    q,
+                  );
+                  widget.onSelected(
+                    firstTab,
+                    matches.isNotEmpty ? matches.first : null,
+                  );
                 },
+                onChanged: () => setState(_expandedTabs.clear),
               ),
-            if (visible.isEmpty)
-              FolioEmptyState.compact(
-                icon: BistreUiIcon.search,
-                title: l10n.t(L10nKey.settingsSearchEmpty),
-                actionLabel: q.isNotEmpty
-                    ? l10n.t(L10nKey.settingsClearSearch)
-                    : null,
-                onAction: q.isNotEmpty ? _clearQuery : null,
-                padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
-                announce: true,
-              ),
-          ],
+              if (q.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(4, 6, 4, 2),
+                  child: bistreRow([
+                    InkText.caption(
+                      '$matchedCount / $totalCount',
+                      key: const ValueKey<String>('settings_nav_search_count'),
+                      color: theme.inkMuted,
+                      tabularFigures: true,
+                      textDirection: TextDirection.ltr,
+                      singleLine: true,
+                    ),
+                  ]),
+                ),
+              const SizedBox(height: BistreSpacing.s8),
+              if (visible.isNotEmpty)
+                SlidingRubricSelectionRail<SettingsTab>(
+                  selected: visible.any((t) => t.$1 == widget.selected)
+                      ? widget.selected
+                      : null,
+                  itemIds: [for (final t in visible) t.$1],
+                  reduceMotionOverride: widget.reduceMotionOverride,
+                  barStartInset: 0,
+                  barWidth: 2.0,
+                  barColor: railColor,
+                  borderRadius: BistreRadius.control,
+                  builder: (_, keyFor, gliding) => bistreColumn(
+                    _buildNavGroupChildren(
+                      context,
+                      theme,
+                      l10n,
+                      visible,
+                      q,
+                      keyFor,
+                      gliding,
+                    ),
+                  ),
+                ),
+              if (visible.isEmpty)
+                FolioEmptyState.compact(
+                  icon: BistreUiIcon.search,
+                  title: l10n.t(L10nKey.settingsSearchEmpty),
+                  actionLabel: q.isNotEmpty
+                      ? l10n.t(L10nKey.settingsClearSearch)
+                      : null,
+                  onAction: q.isNotEmpty ? _clearQuery : null,
+                  padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
+                  announce: true,
+                ),
+            ],
+          ),
         ),
       ),
     );

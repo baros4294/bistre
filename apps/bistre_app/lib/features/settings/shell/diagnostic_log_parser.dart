@@ -74,17 +74,14 @@ ParsedDiagnosticReport parseDiagnosticLogReport(
 
 bool _tryParseMetadataLine(String line, Map<String, String> out) {
   final tokens = line.split(RegExp(r'\s+'));
-  var found = 0;
+  if (tokens.isEmpty) return false;
+  final parsed = <String, String>{};
   for (final token in tokens) {
     final eq = token.indexOf('=');
     if (eq <= 0 || eq >= token.length - 1) return false;
-    found++;
+    parsed[token.substring(0, eq)] = token.substring(eq + 1);
   }
-  if (found == 0) return false;
-  for (final token in tokens) {
-    final eq = token.indexOf('=');
-    out[token.substring(0, eq)] = token.substring(eq + 1);
-  }
+  out.addAll(parsed);
   return true;
 }
 
@@ -132,16 +129,12 @@ DiagnosticLogEntry _parseEntryLine(
   );
 }
 
-DiagnosticLogSeverity? _severityFromTag(String tag) {
-  if (tag == 'error' || tag == 'err' || tag == 'fatal') {
-    return DiagnosticLogSeverity.error;
-  }
-  if (tag == 'warn' || tag == 'warning') return DiagnosticLogSeverity.warn;
-  if (tag == 'info' || tag == 'debug' || tag == 'trace') {
-    return DiagnosticLogSeverity.info;
-  }
-  return null;
-}
+DiagnosticLogSeverity? _severityFromTag(String tag) => switch (tag) {
+  'error' || 'err' || 'fatal' => DiagnosticLogSeverity.error,
+  'warn' || 'warning' => DiagnosticLogSeverity.warn,
+  'info' || 'debug' || 'trace' => DiagnosticLogSeverity.info,
+  _ => null,
+};
 
 DiagnosticLogSeverity _inferSeverity(String text) {
   final lower = text.toLowerCase();

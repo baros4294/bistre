@@ -11,25 +11,48 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_ledger_widgets.dart';
 
-/// Quiet archival specimen card for About, Version, Runtime, Local Vault,
-/// Corpus/Storage metrics, and Local-Only Telemetry status.
-class AboutSpecimenCard extends StatelessWidget {
-  const AboutSpecimenCard({super.key, required this.controller});
+@immutable
+class _AboutSpecimenData {
+  const _AboutSpecimenData({
+    required this.version,
+    required this.channel,
+    required this.schema,
+    required this.wal,
+    required this.daemon,
+    required this.vault,
+    required this.threads,
+    required this.nodes,
+    required this.dbSizeBytes,
+  });
 
-  final FolioController controller;
-
-  String _buildSpecimenSummary(BistreLocalizationController l10n) {
+  factory _AboutSpecimenData.from(FolioController controller) {
     final health = controller.health;
     final stats = controller.storageStats;
-    final version = health?.coreVersion ?? stats?.coreVersion ?? 'unknown';
-    final channel = controller.settings.otaChannel;
-    final schema = stats?.schemaVersion ?? health?.schemaVersion ?? 0;
-    final wal = stats?.walModeActive ?? health?.walModeActive ?? false;
-    final daemon = controller.powerStatus.daemonConnected;
-    final vault = health?.vaultState ?? 'unlocked';
-    final threads = health?.threadCount ?? stats?.threadCount ?? 0;
-    final nodes = health?.nodeCount ?? stats?.nodeCount ?? 0;
-    final dbSize = stats == null ? '0 B' : l10n.fileSize(stats.dbSizeBytes);
+    return _AboutSpecimenData(
+      version: health?.coreVersion ?? stats?.coreVersion ?? '0.0.0',
+      channel: controller.settings.otaChannel,
+      schema: stats?.schemaVersion ?? health?.schemaVersion ?? 0,
+      wal: stats?.walModeActive ?? health?.walModeActive ?? false,
+      daemon: controller.powerStatus.daemonConnected,
+      vault: health?.vaultState ?? 'unlocked',
+      threads: health?.threadCount ?? stats?.threadCount ?? 0,
+      nodes: health?.nodeCount ?? stats?.nodeCount ?? 0,
+      dbSizeBytes: stats?.dbSizeBytes,
+    );
+  }
+
+  final String version;
+  final String channel;
+  final int schema;
+  final bool wal;
+  final bool daemon;
+  final String vault;
+  final int threads;
+  final int nodes;
+  final int? dbSizeBytes;
+
+  String toClipboardSummary(BistreLocalizationController l10n) {
+    final dbSize = dbSizeBytes == null ? '0 B' : l10n.fileSize(dbSizeBytes!);
     final telemetry = l10n.t(L10nKey.settingsAboutTelemetryLocalOnly);
     return <String>[
       'Bistre v$version ($channel)',
@@ -40,95 +63,53 @@ class AboutSpecimenCard extends StatelessWidget {
       'Telemetry: $telemetry',
     ].join('\n');
   }
+}
 
-  Widget _specimenRow(
-    BuildContext context,
-    BistreThemeData theme, {
-    required String label,
-    required String value,
-    required bool ltrValue,
-    Key? valueKey,
-  }) => BistreSpacing.xy(BistreSpacing.s16, 10).pad(
-    LayoutBuilder(
-      builder: (ctx, box) {
-        final labelWidget = InkText.caption(label, color: theme.inkMuted);
-        final valueWidget = ltrValue
-            ? SettingsLtrMetricText(
-                value,
-                key: valueKey,
-                color: theme.inkPrimary,
-                fontWeight: FontWeight.w500,
-              )
-            : InkText.caption(
-                value,
-                key: valueKey,
-                color: theme.inkPrimary,
-                fontWeight: FontWeight.w500,
-              );
-        final stack = box.maxWidth / textScaleOf(ctx) < 220;
-        if (stack) {
-          return bistreColumn(
-            [labelWidget, valueWidget],
-            spacing: 3,
-            start: true,
-          );
-        }
-        return bistreRow([
-          labelWidget.exp,
-          const SizedBox(width: 12),
-          Flexible(child: valueWidget),
-        ], max: true);
-      },
-    ),
-  );
+/// Quiet archival specimen card for About, Version, Runtime, Local Vault,
+/// Corpus/Storage metrics, and Local-Only Telemetry status.
+class AboutSpecimenCard extends StatelessWidget {
+  const AboutSpecimenCard({super.key, required this.controller});
+
+  final FolioController controller;
 
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    final health = controller.health;
-    final stats = controller.storageStats;
-    final version = health?.coreVersion ?? stats?.coreVersion ?? '0.0.0';
-    final channel = controller.settings.otaChannel;
-    final schema = stats?.schemaVersion ?? health?.schemaVersion ?? 0;
-    final wal = stats?.walModeActive ?? health?.walModeActive ?? false;
-    final daemon = controller.powerStatus.daemonConnected;
-    final vault = health?.vaultState ?? 'unlocked';
-    final threads = health?.threadCount ?? stats?.threadCount ?? 0;
-    final nodes = health?.nodeCount ?? stats?.nodeCount ?? 0;
+    final data = _AboutSpecimenData.from(controller);
     final corpusMetrics = l10n.t(L10nKey.settingsEngineMetrics, {
-      'threads': threads,
-      'nodes': nodes,
+      'threads': data.threads,
+      'nodes': data.nodes,
     });
-    final corpusValue = stats == null
+    final corpusValue = data.dbSizeBytes == null
         ? corpusMetrics
-        : '$corpusMetrics · ${l10n.fileSize(stats.dbSizeBytes)}';
+        : '$corpusMetrics · ${l10n.fileSize(data.dbSizeBytes!)}';
     final border = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
 
-    final rows = <(String, String, bool, Key?)>[
+    final rows = <(String, String, bool, Key)>[
       (
         l10n.t(L10nKey.settingsAboutVersion),
-        'v$version ($channel)',
+        'v${data.version} (${data.channel})',
         true,
         const Key('about_specimen_version'),
       ),
       (
         l10n.t(L10nKey.settingsAboutSchema),
-        'v$schema · WAL ${wal ? 'on' : 'off'}',
+        'v${data.schema} · WAL ${data.wal ? 'on' : 'off'}',
         true,
         const Key('about_specimen_schema'),
       ),
       (
         l10n.t(L10nKey.settingsAboutRuntime),
-        '${Platform.operatingSystem} · daemon ${daemon ? 'on' : 'off'}',
+        '${Platform.operatingSystem} · daemon ${data.daemon ? 'on' : 'off'}',
         true,
         const Key('about_specimen_runtime'),
       ),
       (
         l10n.t(L10nKey.settingsAboutVault),
-        vault,
+        data.vault,
         true,
         const Key('about_specimen_vault'),
       ),
@@ -173,7 +154,7 @@ class AboutSpecimenCard extends StatelessWidget {
                   icon: BistreUiIcon.copy,
                   reduceMotionOverride: controller.reduceMotionOverride,
                   onPressed: () =>
-                      controller.copyText(_buildSpecimenSummary(l10n)),
+                      controller.copyText(data.toClipboardSummary(l10n)),
                 );
                 if (box.maxWidth / textScaleOf(ctx) < 220) {
                   return bistreColumn(
@@ -192,9 +173,7 @@ class AboutSpecimenCard extends StatelessWidget {
           ),
           for (final row in rows) ...[
             const FolioDivider(),
-            _specimenRow(
-              context,
-              theme,
+            _AboutSpecimenRow(
               label: row.$1,
               value: row.$2,
               ltrValue: row.$3,
@@ -202,6 +181,57 @@ class AboutSpecimenCard extends StatelessWidget {
             ),
           ],
         ]),
+      ),
+    );
+  }
+}
+
+class _AboutSpecimenRow extends StatelessWidget {
+  const _AboutSpecimenRow({
+    required this.label,
+    required this.value,
+    required this.ltrValue,
+    required this.valueKey,
+  });
+
+  final String label;
+  final String value;
+  final bool ltrValue;
+  final Key valueKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return BistreSpacing.xy(BistreSpacing.s16, 10).pad(
+      LayoutBuilder(
+        builder: (ctx, box) {
+          final labelWidget = InkText.caption(label, color: theme.inkMuted);
+          final valueWidget = ltrValue
+              ? SettingsLtrMetricText(
+                  value,
+                  key: valueKey,
+                  color: theme.inkPrimary,
+                  fontWeight: FontWeight.w500,
+                )
+              : InkText.caption(
+                  value,
+                  key: valueKey,
+                  color: theme.inkPrimary,
+                  fontWeight: FontWeight.w500,
+                );
+          if (box.maxWidth / textScaleOf(ctx) < 220) {
+            return bistreColumn(
+              [labelWidget, valueWidget],
+              spacing: 3,
+              start: true,
+            );
+          }
+          return bistreRow([
+            labelWidget.exp,
+            const SizedBox(width: 12),
+            Flexible(child: valueWidget),
+          ], max: true);
+        },
       ),
     );
   }

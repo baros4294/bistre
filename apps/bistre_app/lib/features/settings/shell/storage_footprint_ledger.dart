@@ -27,22 +27,15 @@ class StorageFootprintBreakdown {
     var other = 0;
     for (final f in files) {
       if (f.sizeBytes <= 0) continue;
-      final cat = f.category.trim().toLowerCase();
-      if (cat == 'database' || cat == 'db' || cat == 'sqlite') {
-        if (stats == null) db += f.sizeBytes;
-      } else if (cat == 'attachments' ||
-          cat == 'attachment' ||
-          cat == 'media' ||
-          cat == 'blobs') {
-        attachments += f.sizeBytes;
-      } else if (cat == 'cache' ||
-          cat == 'temp' ||
-          cat == 'logs' ||
-          cat == 'log' ||
-          cat == 'ota') {
-        cache += f.sizeBytes;
-      } else {
-        other += f.sizeBytes;
+      switch (f.category.trim().toLowerCase()) {
+        case 'database' || 'db' || 'sqlite':
+          if (stats == null) db += f.sizeBytes;
+        case 'attachments' || 'attachment' || 'media' || 'blobs':
+          attachments += f.sizeBytes;
+        case 'cache' || 'temp' || 'logs' || 'log' || 'ota':
+          cache += f.sizeBytes;
+        default:
+          other += f.sizeBytes;
       }
     }
     return StorageFootprintBreakdown(

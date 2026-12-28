@@ -87,7 +87,11 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
         _expanded) {
       return;
     }
-    fromInit ? _expanded = true : setState(() => _expanded = true);
+    if (fromInit) {
+      _expanded = true;
+    } else {
+      setState(() => _expanded = true);
+    }
     unawaited(_refresh());
   }
 
@@ -318,59 +322,6 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
     );
   }
 
-  Widget _buildLogRow(BistreThemeData theme, DiagnosticLogEntry entry) {
-    final railColor = _severityColor(theme, entry.severity);
-    return Stack(
-      children: [
-        Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: bistreColumn(
-              [
-                bistreWrap(
-                  [
-                    if (entry.timestamp.isNotEmpty)
-                      InkText.caption(
-                        entry.timestamp,
-                        color: theme.inkMuted,
-                        tabularFigures: true,
-                        singleLine: true,
-                      ),
-                    InkText.caption(
-                      entry.subsystem,
-                      color: theme.reducedEffects
-                          ? theme.inkPrimary
-                          : railColor,
-                      fontWeight: FontWeight.w600,
-                      singleLine: true,
-                    ),
-                  ],
-                  spacing: 8,
-                  runSpacing: 2,
-                ),
-                InkText(
-                  entry.message,
-                  role: InkTextRole.codeBlock,
-                  color: theme.inkSecondary,
-                ),
-              ],
-              spacing: 2,
-              start: true,
-            ),
-          ),
-        ),
-        PositionedDirectional(
-          start: 0,
-          top: 4,
-          bottom: 4,
-          width: 2,
-          child: ColoredBox(color: railColor),
-        ),
-      ],
-    );
-  }
-
   Widget _buildLedgerBody(
     BistreThemeData theme,
     BistreLocalizationController l10n,
@@ -391,16 +342,21 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
         ),
       );
     }
-    return SingleChildScrollView(
-      child: BistreSelectableRegion(
-        child: bistreColumn([
-          for (var i = 0; i < entries.length; i++) ...[
-            if (i > 0) const FolioDivider(),
-            _buildLogRow(theme, entries[i]),
-          ],
-        ]),
-      ),
-    ).constrain(maxHeight: 260);
+    return RepaintBoundary(
+      child: SingleChildScrollView(
+        child: BistreSelectableRegion(
+          child: bistreColumn([
+            for (var i = 0; i < entries.length; i++) ...[
+              if (i > 0) const FolioDivider(),
+              _DiagnosticLogEntryRow(
+                entry: entries[i],
+                railColor: _severityColor(theme, entries[i].severity),
+              ),
+            ],
+          ]),
+        ),
+      ).constrain(maxHeight: 260),
+    );
   }
 
   @override
@@ -510,5 +466,66 @@ class _DiagnosticLogCardState extends State<DiagnosticLogCard>
             ),
       ),
     ]);
+  }
+}
+
+class _DiagnosticLogEntryRow extends StatelessWidget {
+  const _DiagnosticLogEntryRow({required this.entry, required this.railColor});
+
+  final DiagnosticLogEntry entry;
+  final Color railColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    return Stack(
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: bistreColumn(
+              [
+                bistreWrap(
+                  [
+                    if (entry.timestamp.isNotEmpty)
+                      InkText.caption(
+                        entry.timestamp,
+                        color: theme.inkMuted,
+                        tabularFigures: true,
+                        singleLine: true,
+                      ),
+                    InkText.caption(
+                      entry.subsystem,
+                      color: theme.reducedEffects
+                          ? theme.inkPrimary
+                          : railColor,
+                      fontWeight: FontWeight.w600,
+                      singleLine: true,
+                    ),
+                  ],
+                  spacing: 8,
+                  runSpacing: 2,
+                ),
+                InkText(
+                  entry.message,
+                  role: InkTextRole.codeBlock,
+                  color: theme.inkSecondary,
+                ),
+              ],
+              spacing: 2,
+              start: true,
+            ),
+          ),
+        ),
+        PositionedDirectional(
+          start: 0,
+          top: 4,
+          bottom: 4,
+          width: 2,
+          child: ColoredBox(color: railColor),
+        ),
+      ],
+    );
   }
 }

@@ -460,6 +460,13 @@ _CachedSettingsIndex _ensureSearchIndex(
   return (index.fuzzy.search(q).length, index.entries.length);
 }
 
+int _settingsMatchRank(String labelLower, String descLower, String queryLower) {
+  if (labelLower.startsWith(queryLower)) return 0;
+  if (labelLower.contains(queryLower)) return 1;
+  if (descLower.contains(queryLower)) return 2;
+  return 3;
+}
+
 /// Returns all visible settings on [tab] matching [query], backed by a cached
 /// [FuzzySearchIndex] and ranked by:
 /// 0 = exact label prefix, 1 = label substring, 2 = description substring, 3 = fuzzy match.
@@ -481,15 +488,11 @@ List<SettingsSearchMatch> settingsMatchingEntries(
   for (final idx in fuzzyHits) {
     final e = index.entries[idx];
     final label = index.labels[idx];
-    final desc = index.descriptions[idx];
-    final low = label.toLowerCase();
-    final rank = low.startsWith(q)
-        ? 0
-        : low.contains(q)
-        ? 1
-        : desc.toLowerCase().contains(q)
-        ? 2
-        : 3;
+    final rank = _settingsMatchRank(
+      label.toLowerCase(),
+      index.descriptions[idx].toLowerCase(),
+      q,
+    );
     scored.add((
       rank,
       idx,
