@@ -6,13 +6,15 @@ use std::sync::{Arc, Mutex};
 use bistre_protocol::replay::{
     ExchangeTerminal, RecordedProviderExchange, RecordedToolExecution, RecordedToolOutcome,
     RecordedWireFrame, ReplayRecorder, RequestFingerprint, digest_canonical_json,
-    digest_canonical_json_slice,
+    digest_canonical_json_bytes,
 };
 use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, NodeRecord, ProviderDialect, ToolRiskTier,
     lock_or_recover,
 };
 use serde_json::Value;
+
+use crate::agent_tools::WireTool;
 
 use crate::diag_log::{redact_secrets, redact_secrets_preserving_layout};
 use crate::engine::run_machine::wire_replay::fingerprint_history_request;
@@ -23,8 +25,16 @@ use crate::tools::{OutputTrustPolicy, ToolExecutionOutput};
 
 /// Computes the canonical BLAKE3 digest for a dialect-formatted `tools_wire` slice.
 #[must_use]
-pub fn hash_tools_wire(tools_wire: Option<&[Value]>) -> String {
-    digest_canonical_json_slice(tools_wire.unwrap_or(&[]))
+pub fn hash_tools_wire(tools_wire: Option<&[WireTool]>) -> String {
+    let tools = tools_wire.unwrap_or(&[]);
+    let canonical = match serde_json::to_vec(tools) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            tracing::warn!(%err, "failed to serialize wire tools for digest");
+            b"[]".to_vec()
+        }
+    };
+    digest_canonical_json_bytes(&canonical)
 }
 
 /// Determines whether an HTTP response `Content-Type` header indicates plain JSON
@@ -133,7 +143,7 @@ pub(crate) struct WireTapInit<'a> {
     pub(crate) model: &'a str,
     pub(crate) system_prompt: &'a str,
     pub(crate) history: &'a [NodeRecord],
-    pub(crate) tools_wire: Option<&'a [Value]>,
+    pub(crate) tools_wire: Option<&'a [WireTool]>,
     pub(crate) previous_server_id: Option<&'a str>,
 }
 

@@ -4742,6 +4742,9 @@ pub fn parse_dom(raw: &str) {
     for path in [
         "crates/bistre-core/src/providers/wire_decode_gemini/partial_args.rs",
         "crates/bistre-core/src/providers/wire_decode_gemini/classic.rs",
+        "crates/bistre-core/src/providers/wire_decode_openai/mod.rs",
+        "crates/bistre-core/src/providers/wire_decode_openai/chat.rs",
+        "crates/bistre-core/src/providers/wire_decode_openai/outputs.rs",
         "crates/bistre-core/src/providers/wire_decode_anthropic.rs",
         "crates/bistre-core/src/mcp/mcp_listen.rs",
         "crates/bistre-core/src/mcp/http_transport.rs",

@@ -124,7 +124,6 @@ TextStyle resolveInkTextStyle(
       isRtl &&
       role != InkTextRole.codeBlock &&
       role != InkTextRole.kbdKey &&
-      style.letterSpacing != null &&
       style.letterSpacing != 0.0;
   if (effectiveWeight == style.fontWeight && !zeroRtlTracking) {
     return style;

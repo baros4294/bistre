@@ -6,7 +6,9 @@ use std::path::Path;
 
 use bistre_protocol::{NodeRole, StoredAttachment};
 use serde::Serialize;
+#[cfg(test)]
 use serde_json::Value;
+use serde_json::value::RawValue;
 
 use super::{format_plain_tool_result, prepare_tool_result_media, prepare_user_turn_attachments};
 use crate::attachments::{
@@ -14,9 +16,9 @@ use crate::attachments::{
     read_attachment_base64,
 };
 use crate::context::parsed_history::{WireHistoryPrep, assistant_text_with_calls};
+use crate::reasoning_details::RawObjectPairs;
 use crate::replay_policy::{
-    ReasoningBlock, ReplayContext, safe_reasoning_blocks_iter, value_has_null_field,
-    without_null_fields_cow,
+    RawJsonValue, ReasoningBlock, ReplayContext, safe_reasoning_blocks_iter,
 };
 
 #[derive(Debug, Serialize)]
@@ -55,8 +57,8 @@ pub(crate) enum OpenAiResponsesPart<'a> {
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub(crate) enum OpenAiReasoningSummary<'a> {
-    Borrowed(&'a [Value]),
-    Cleaned(Vec<Cow<'a, Value>>),
+    Borrowed(&'a [RawJsonValue]),
+    Cleaned(Vec<Cow<'a, RawJsonValue>>),
 }
 
 #[derive(Debug, Serialize)]
@@ -206,9 +208,9 @@ fn push_openai_responses_assistant_items<'a>(
                 encrypted_content,
             } = blk
             {
-                let summary = if summary.iter().any(value_has_null_field) {
+                let summary = if summary.iter().any(raw_has_null_field) {
                     OpenAiReasoningSummary::Cleaned(
-                        summary.iter().map(without_null_fields_cow).collect(),
+                        summary.iter().map(without_null_fields_raw_cow).collect(),
                     )
                 } else {
                     OpenAiReasoningSummary::Borrowed(summary)
@@ -329,6 +331,100 @@ fn encode_openai_user_attachments<'a, S: std::hash::BuildHasher>(
         }
     }
     parts
+}
+
+const MAX_NULL_STRIP_DEPTH: u8 = 32;
+
+fn raw_has_null_field(raw: &RawJsonValue) -> bool {
+    let s = raw.get();
+    s.contains("null") && raw_slice_has_null_field(s, MAX_NULL_STRIP_DEPTH)
+}
+
+fn raw_slice_has_null_field(s: &str, depth: u8) -> bool {
+    if depth == 0 {
+        return false;
+    }
+    let s = s.trim();
+    if s.starts_with('{') {
+        let Ok(RawObjectPairs(pairs)) = serde_json::from_str::<RawObjectPairs<'_>>(s) else {
+            return false;
+        };
+        return pairs.into_iter().any(|(_, v)| {
+            let vs = v.get().trim();
+            vs == "null"
+                || (vs.contains("null") && raw_slice_has_null_field(vs, depth.saturating_sub(1)))
+        });
+    }
+    if s.starts_with('[') {
+        let Ok(items) = serde_json::from_str::<Vec<&RawValue>>(s) else {
+            return false;
+        };
+        return items.into_iter().any(|item| {
+            let is = item.get().trim();
+            is.contains("null") && raw_slice_has_null_field(is, depth.saturating_sub(1))
+        });
+    }
+    false
+}
+
+fn without_null_fields_raw_cow(raw: &RawJsonValue) -> Cow<'_, RawJsonValue> {
+    if !raw_has_null_field(raw) {
+        return Cow::Borrowed(raw);
+    }
+    let mut out = String::with_capacity(raw.get().len());
+    write_without_null_fields(raw.get(), MAX_NULL_STRIP_DEPTH, &mut out);
+    match RawJsonValue::from_raw_str(&out) {
+        Ok(cleaned) => Cow::Owned(cleaned),
+        Err(_) => Cow::Borrowed(raw),
+    }
+}
+
+fn write_without_null_fields(s: &str, depth: u8, out: &mut String) {
+    let s = s.trim();
+    if depth == 0 {
+        out.push_str(s);
+        return;
+    }
+    if s.starts_with('{') {
+        let Ok(RawObjectPairs(pairs)) = serde_json::from_str::<RawObjectPairs<'_>>(s) else {
+            out.push_str(s);
+            return;
+        };
+        out.push('{');
+        let mut first = true;
+        for (k, v) in pairs {
+            if v.get().trim() == "null" {
+                continue;
+            }
+            if !first {
+                out.push(',');
+            }
+            first = false;
+            if let Ok(encoded_key) = serde_json::to_string(k.as_ref()) {
+                out.push_str(&encoded_key);
+            }
+            out.push(':');
+            write_without_null_fields(v.get(), depth.saturating_sub(1), out);
+        }
+        out.push('}');
+        return;
+    }
+    if s.starts_with('[') {
+        let Ok(items) = serde_json::from_str::<Vec<&RawValue>>(s) else {
+            out.push_str(s);
+            return;
+        };
+        out.push('[');
+        for (idx, item) in items.into_iter().enumerate() {
+            if idx > 0 {
+                out.push(',');
+            }
+            write_without_null_fields(item.get(), depth.saturating_sub(1), out);
+        }
+        out.push(']');
+        return;
+    }
+    out.push_str(s);
 }
 
 #[cfg(test)]

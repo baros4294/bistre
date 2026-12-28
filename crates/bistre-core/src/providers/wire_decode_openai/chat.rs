@@ -7,7 +7,6 @@ use bistre_protocol::finish::{
     finish_from_chat_reason,
 };
 use serde::Deserialize;
-use serde_json::Value;
 use serde_json::value::RawValue;
 
 use super::super::wire_parse::{
@@ -124,26 +123,22 @@ impl StreamState {
                 absorb_wire_annotation(&mut self.grounding, ann);
             }
         }
-        let parsed_details: Option<Vec<Value>> = holder.reasoning_details.as_deref().map(|list| {
-            let mut vals = Vec::with_capacity(list.len());
+        let plain_reasoning = holder
+            .reasoning_content
+            .as_deref()
+            .or(holder.reasoning.as_deref());
+        let need_detail_thinking = out.thinking.is_none() && plain_reasoning.is_none();
+        let mut detail_thinking = String::new();
+        if let Some(list) = holder.reasoning_details.as_deref() {
             for raw in list {
-                if let Ok(v) = serde_json::from_str::<Value>(raw.get()) {
-                    self.reasoning_details.push(&v);
-                    vals.push(v);
-                }
+                self.reasoning_details
+                    .push_raw(raw, need_detail_thinking.then_some(&mut detail_thinking));
             }
-            vals
-        });
+        }
         if out.thinking.is_none() {
-            let text = match holder
-                .reasoning_content
-                .as_deref()
-                .or(holder.reasoning.as_deref())
-            {
+            let text = match plain_reasoning {
                 Some(plain) => plain.to_owned(),
-                None => crate::reasoning_details::readable_text(
-                    parsed_details.as_deref().unwrap_or(&[]),
-                ),
+                None => detail_thinking,
             };
             if !text.is_empty() && !crate::reasoning_details::is_placeholder(&text) {
                 out.thinking = Some(text);

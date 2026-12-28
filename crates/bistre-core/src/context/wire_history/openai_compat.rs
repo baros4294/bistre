@@ -70,7 +70,7 @@ pub(crate) enum OpenAiCompatMessage<'a> {
         #[serde(skip_serializing_if = "Vec::is_empty")]
         tool_calls: Vec<OpenAiCompatToolCall<'a>>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
-        reasoning_details: Vec<Value>,
+        reasoning_details: Vec<&'a Value>,
         #[serde(skip_serializing_if = "Option::is_none")]
         reasoning_content: Option<&'a str>,
     },

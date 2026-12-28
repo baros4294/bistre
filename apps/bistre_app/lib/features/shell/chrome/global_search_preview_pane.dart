@@ -51,6 +51,7 @@ class GlobalSearchPreviewPane extends StatelessWidget {
     final base = BistreTypography.bodyProse(
       theme.inkPrimary,
       config: theme.typography,
+      isRtl: dir == TextDirection.rtl,
     ).copyWith(height: 1.56);
     final Widget body;
     if (ranges.isEmpty) {
@@ -119,6 +120,7 @@ class GlobalSearchPreviewPane extends StatelessWidget {
       now: controller.clock(),
       use24Hour: use24Hour,
       includeDateAlways: true,
+      l10n: l10n,
     );
     final paneBg = theme.reducedEffects
         ? theme.bgSurface

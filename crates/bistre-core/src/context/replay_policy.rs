@@ -11,11 +11,9 @@
 //! - When replaying historical function calls to Gemini without a valid Gemini `thoughtSignature`,
 //!   Google's documented sentinel [`GEMINI_THOUGHT_SIGNATURE_BYPASS`] prevents 400 validation errors.
 
-use std::borrow::Cow;
-
 pub use bistre_protocol::replay_types::{
-    ContinuationSegment, GEMINI_THOUGHT_SIGNATURE_BYPASS, ReasoningBlock, ServerStateMeta,
-    StoredToolCall, StoredToolResult, TurnOriginMeta,
+    ContinuationSegment, GEMINI_THOUGHT_SIGNATURE_BYPASS, RawJsonValue, ReasoningBlock,
+    ServerStateMeta, StoredToolCall, StoredToolResult, TurnOriginMeta,
 };
 use bistre_protocol::{
     NodeRecord, NodeRole, ProviderDialect, ResolvedContextItem, StoredAttachment,
@@ -250,12 +248,6 @@ pub fn strip_null_fields(value: &mut Value) {
     strip_in_place(value, MAX_NULL_STRIP_DEPTH);
 }
 
-/// Returns `true` when `value` contains any `null` object member within the depth bound.
-#[must_use]
-pub(crate) fn value_has_null_field(value: &Value) -> bool {
-    has_null_field(value, MAX_NULL_STRIP_DEPTH)
-}
-
 /// Drops `null` members from a stored provider item before it is sent back:
 /// some providers reject `"field": null` they would accept as absent. Depth-bounded.
 #[must_use]
@@ -265,19 +257,6 @@ pub fn without_null_fields(value: &Value) -> Value {
         strip_null_fields(&mut cloned);
     }
     cloned
-}
-
-/// Borrows `value` when it contains no `null` object members within the depth bound,
-/// or returns an owned copy with `null` members stripped.
-#[must_use]
-pub(crate) fn without_null_fields_cow(value: &Value) -> Cow<'_, Value> {
-    if has_null_field(value, MAX_NULL_STRIP_DEPTH) {
-        let mut cloned = value.clone();
-        strip_null_fields(&mut cloned);
-        Cow::Owned(cloned)
-    } else {
-        Cow::Borrowed(value)
-    }
 }
 
 /// Returns `true` when `n` is a projected DAG `BranchFold` summary record.

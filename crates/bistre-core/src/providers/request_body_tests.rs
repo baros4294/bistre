@@ -332,10 +332,11 @@ fn picture_settings_reach_chat_requests_for_models_that_draw() {
 
 fn tool_body(dialect: ProviderDialect, provider_tools: bool) -> Value {
     let history = crate::test_support::user_turn("read https://example.com");
-    let local = vec![
-        json!({"name": "web_fetch", "description": "d", "input_schema": {"type": "object"}}),
-        json!({"name": "web_search", "description": "d", "input_schema": {"type": "object"}}),
-    ];
+    let schema = crate::WireSchema::from_value(&json!({"type": "object"}));
+    let local: Vec<crate::WireTool> = ["web_fetch", "web_search"]
+        .into_iter()
+        .filter_map(|name| crate::WireTool::for_dialect(dialect, name, "d", schema.clone()))
+        .collect();
     let options = StreamRequestOptions {
         tools_wire: Some(&local),
         provider_tools,
