@@ -15,6 +15,13 @@ use crate::io_util::read_string_opt;
 pub(crate) use expr::expr_allows_pull_request;
 
 pub(super) const CI_DOC_REL: &str = "docs/CI_AND_RELEASE.md";
+const PUBLISH_DEMO_WORKFLOW_REL: &str = ".github/workflows/publish-demo-assets.yml";
+const SHOWCASE_FRESHNESS_RULE: &str = "showcase-asset-freshness";
+const SHOWCASE_REQUIRED_DOCS: &[&str] = &[
+    "docs/UI_DESIGN.md",
+    "docs/CI_AND_RELEASE.md",
+    "CONTRIBUTING.md",
+];
 const FALLBACK_NON_PR_CHECKS: &[&str] = &["codeql", "mutation testing", "cargo-mutants"];
 
 #[derive(Default)]
@@ -67,6 +74,90 @@ pub fn check_workflow_doc_sync(repo_root: &Path, findings: &mut Vec<Finding>) {
         }
     }
     doc_scan::scan_ci_doc_pr_sections(&doc_text, &non_pr_ids, &non_pr_names, findings);
+}
+
+/// Verifies `.github/workflows/publish-demo-assets.yml` stays wired to refresh
+/// showcase hero PNGs and 60 fps MP4 walkthroughs on `main` and stays referenced
+/// cleanly in `docs/UI_DESIGN.md`, `docs/CI_AND_RELEASE.md`, and `CONTRIBUTING.md`.
+pub fn check_showcase_asset_freshness(repo_root: &Path, findings: &mut Vec<Finding>) {
+    let Some(wf_text) = read_string_opt(&repo_root.join(PUBLISH_DEMO_WORKFLOW_REL)) else {
+        findings.push(Finding::error(
+            PUBLISH_DEMO_WORKFLOW_REL,
+            1,
+            SHOWCASE_FRESHNESS_RULE,
+            "Missing `.github/workflows/publish-demo-assets.yml` required to keep showcase hero PNGs and 60 fps MP4 walkthroughs fresh on `main`.",
+            "Restore `.github/workflows/publish-demo-assets.yml` (see `docs/UI_DESIGN.md` and `docs/CI_AND_RELEASE.md`).",
+        ));
+        return;
+    };
+
+    let required_workflow_markers: &[(&str, &str)] = &[
+        ("push:", "`push` trigger"),
+        ("main", "`main` branch target"),
+        (
+            "apps/bistre_app/lib/**",
+            "`apps/bistre_app/lib/**` UI path filter",
+        ),
+        (
+            "test/demo_capture.dart",
+            "`test/demo_capture.dart` frame capture step",
+        ),
+        (
+            "tools/assemble_demo_mp4.py --all",
+            "`tools/assemble_demo_mp4.py --all` assembly/audit step",
+        ),
+        (
+            "bistre-demo-desktop.png",
+            "desktop hero PNG (`bistre-demo-desktop.png`)",
+        ),
+        (
+            "bistre-demo-mobile.png",
+            "mobile hero PNG (`bistre-demo-mobile.png`)",
+        ),
+        (
+            "bistre-demo-60fps.mp4",
+            "desktop 60 fps MP4 (`bistre-demo-60fps.mp4`)",
+        ),
+        (
+            "bistre-demo-mobile-60fps.mp4",
+            "mobile 60 fps MP4 (`bistre-demo-mobile-60fps.mp4`)",
+        ),
+        (
+            "refs/heads/assets",
+            "orphan `refs/heads/assets` publish target",
+        ),
+    ];
+
+    for &(needle, label) in required_workflow_markers {
+        if !wf_text.contains(needle) {
+            findings.push(Finding::error(
+                PUBLISH_DEMO_WORKFLOW_REL,
+                1,
+                SHOWCASE_FRESHNESS_RULE,
+                format!("Showcase asset workflow is missing {label}."),
+                "Keep `.github/workflows/publish-demo-assets.yml` wired to refresh desktop/mobile hero PNGs and 60 fps MP4 walkthroughs on `main` pushes (see `docs/CI_AND_RELEASE.md`).",
+            ));
+        }
+    }
+
+    for &doc_rel in SHOWCASE_REQUIRED_DOCS {
+        let Some(doc_text) = read_string_opt(&repo_root.join(doc_rel)) else {
+            continue;
+        };
+        if !doc_scan::contains_phrase_ci(&doc_text, "publish-demo-assets.yml") {
+            findings.push(Finding::error(
+                doc_rel,
+                1,
+                SHOWCASE_FRESHNESS_RULE,
+                format!(
+                    "`{doc_rel}` does not reference `publish-demo-assets.yml` for automatic showcase hero PNG and 60 fps MP4 freshness on `main`."
+                ),
+                format!(
+                    "Document automatic showcase asset refresh via `.github/workflows/publish-demo-assets.yml` in `{doc_rel}` without duplicating ffmpeg flag blocks."
+                ),
+            ));
+        }
+    }
 }
 
 fn collect_workflow_inventory(repo_root: &Path) -> WorkflowInventory {

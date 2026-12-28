@@ -19,6 +19,18 @@ fn is_mandate_parity_doc(rel: &str) -> bool {
         || rel.starts_with(".agents/skills/")
 }
 
+fn is_ui_color_mandate_doc(rel: &str) -> bool {
+    matches!(
+        rel,
+        "SOUL.md"
+            | "AGENTS.md"
+            | "docs/UI_DESIGN.md"
+            | ".agents/skills/fullstack-architect/SKILL.md"
+            | ".agents/skills/plan/SKILL.md"
+            | ".agents/skills/verify-test/SKILL.md"
+    )
+}
+
 fn has_masterpiece_mandate(lower: &str) -> bool {
     let has_masterpiece = lower.contains("masterpiece");
     let rejects_timid = lower.contains("timid");
@@ -39,6 +51,23 @@ fn has_unlimited_scaling_mandate(lower: &str) -> bool {
     let has_fuzzy = lower.contains("fuzzy");
     let has_horizontal_rejection = lower.contains("horizontal") || lower.contains("chip");
     has_unlimited && has_vertical && has_fuzzy && has_horizontal_rejection
+}
+
+fn has_psychology_and_restrained_creativity_mandate(lower: &str) -> bool {
+    let has_psychology = lower.contains("psychology")
+        && (lower.contains("oklch")
+            || lower.contains("apca")
+            || lower.contains("gestalt")
+            || lower.contains("fitts"));
+    let has_restrained = lower.contains("restrained creativity");
+    has_psychology && has_restrained
+}
+
+fn has_bistre_pigment_critical_red_mandate(lower: &str) -> bool {
+    let has_pigment = lower.contains("pigment") || lower.contains("soot");
+    let has_critical_red =
+        lower.contains("red") && lower.contains("critical") && lower.contains("destructive");
+    has_pigment && has_critical_red
 }
 
 /// Checks a single doc or skill body for core mandate alignment.
@@ -73,6 +102,26 @@ pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<
             "Document is missing the unlimited-item UI scaling mandate (vertical lists or fuzzy-searchable vertical dropdowns over horizontal item/chip rows).",
             "Align this document with the Unlimited-Item UI Scaling standard in `SOUL.md`, `AGENTS.md` invariant 4, and `docs/UI_DESIGN.md`.",
         ));
+    }
+    if is_ui_color_mandate_doc(rel) {
+        if !has_psychology_and_restrained_creativity_mandate(&lower) {
+            findings.push(Finding::error(
+                rel,
+                1,
+                MANDATE_PARITY_RULE,
+                "Document is missing the objective human psychology (OKLCH/APCA/Gestalt/Fitts) and restrained creativity mandate.",
+                "Align this document with the objective human psychology and restrained creativity standard in `SOUL.md`, `AGENTS.md` invariant 3, and `docs/UI_DESIGN.md`.",
+            ));
+        }
+        if !has_bistre_pigment_critical_red_mandate(&lower) {
+            findings.push(Finding::error(
+                rel,
+                1,
+                MANDATE_PARITY_RULE,
+                "Document is missing the Bistre archival pigment soul and critical-only red mandate.",
+                "Align this document with the Bistre pigment soul and critical-only red standard in `SOUL.md`, `AGENTS.md` invariant 4, and `docs/UI_DESIGN.md`.",
+            ));
+        }
     }
 }
 

@@ -3797,6 +3797,8 @@ fn doc_mandate_parity_flags_missing_mandates_and_passes_complete_docs() -> Resul
     let complete = concat!(
         "# Complete Doc\n",
         "Masterpiece mandate: reject timid tweaks and replace weak layers from scratch.\n",
+        "Objective human visual psychology (OKLCH, APCA, Gestalt, Fitts) paired with restrained creativity.\n",
+        "Preserve Bistre archival soot-and-wash pigment soul and reserve red strictly for critical or destructive actions.\n",
         "Show-don't-tell UI/UX: communicate visually and strip redundant prose.\n",
         "Unlimited-item scaling: use vertical lists or fuzzy-searchable dropdowns instead of horizontal chip rows.\n",
     );
@@ -5287,4 +5289,218 @@ fn mp4_ffmpeg_spec_duplication_is_blocked_outside_canonical_ui_design_section() 
             "duplicated ffmpeg block in {other} must fail: {findings:?}"
         );
     }
+}
+
+#[test]
+fn doc_mandate_parity_enforces_psychology_and_bistre_pigment_critical_red() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_doc_psych_pigment_parity")?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join(".agents/skills/fullstack-architect"))
+        .map_err(|e| e.to_string())?;
+
+    let base = concat!(
+        "Masterpiece craft from scratch rejecting timid tweaks.\n",
+        "Show-don't-tell UI/UX: communicate visually.\n",
+        "Unlimited-item scaling: vertical fuzzy dropdowns over horizontal chips.\n",
+    );
+    let full = format!(
+        "{base}Objective human psychology (OKLCH, APCA, Gestalt, Fitts) paired with restrained creativity.\nPreserve Bistre archival soot-and-wash pigment soul; reserve red strictly for critical or destructive actions.\n"
+    );
+
+    crate::io_util::write_string(&root.join("SOUL.md"), &full)?;
+    crate::io_util::write_string(
+        &root.join("docs/UI_DESIGN.md"),
+        &format!(
+            "{base}Preserve Bistre archival pigment soul; reserve red strictly for critical or destructive actions.\n"
+        ),
+    )?;
+    crate::io_util::write_string(
+        &root.join(".agents/skills/fullstack-architect/SKILL.md"),
+        &format!(
+            "---\nname: fullstack-architect\n---\n{base}Objective human psychology (OKLCH, APCA) paired with restrained creativity.\n"
+        ),
+    )?;
+
+    let mut findings = Vec::new();
+    crate::doc_checks::check_doc_mandate_parity(&root, &mut findings);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert!(
+        !findings.iter().any(|f| f.file == "SOUL.md"),
+        "complete SOUL.md must pass parity: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| f.file == "docs/UI_DESIGN.md"
+            && f.rule == "doc-mandate-parity"
+            && f.message.contains("psychology")),
+        "missing psychology/restrained creativity in UI_DESIGN.md must fail: {findings:?}"
+    );
+    assert!(
+        findings.iter().any(|f| {
+            f.file == ".agents/skills/fullstack-architect/SKILL.md"
+                && f.rule == "doc-mandate-parity"
+                && f.message.contains("critical-only red")
+        }),
+        "missing pigment/critical-only red in fullstack-architect skill must fail: {findings:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn bistre_palette_critical_red_allows_canonical_palettes_and_rejects_aggressive_red_tokens()
+-> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_palette_critical_red_test")?;
+    std::fs::create_dir_all(root.join("docs/tokens")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("apps/bistre_app/lib/design/theme"))
+        .map_err(|e| e.to_string())?;
+
+    let clean_json = r##"{
+      "schema_version": 1,
+      "presets": {
+        "day": {
+          "bg_canvas": "#FAF8F5",
+          "accent_wax": "#8E291A",
+          "accent_brass": "#75480E",
+          "status_err": "#DC2626"
+        }
+      }
+    }"##;
+    let clean_dart = concat!(
+        "const t = BistreThemeData(\n",
+        "  accentWax: Color(0xFF8E291A),\n",
+        "  accentBrass: Color(0xFF75480E),\n",
+        "  statusErr: Color(0xFFDC2626),\n",
+        ");\n",
+        "final a = BistreAccentOption._p('wax', 'FF8E291A,FF75480E,FFE87F6D,FFECB86E');\n",
+        "final p = _p('deep_sepia', false, 'FFEFE2CA,FFE4D3B5,FFFBF4E7,FF21160F,FF4E3929,FF5C4635,FF7D2D1B,FFFFFDF8,FF6A420E,FF1F5134,FF704108,FFDC2626,30523D2B,FF75604A,3DA87028,1421160F,5221160F,FFCBB795,FFE6D7BC');\n",
+    );
+    crate::io_util::write_string(&root.join("docs/tokens/sepia_palettes.json"), clean_json)?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/lib/design/theme/bistre_theme.dart"),
+        clean_dart,
+    )?;
+
+    let mut clean = Vec::new();
+    crate::color_checks::check_bistre_palette_colors(&root, &mut clean);
+    assert!(
+        clean.is_empty(),
+        "canonical archival wax and exempt statusErr must pass: {clean:?}"
+    );
+
+    let bad_json = r##"{
+      "schema_version": 1,
+      "presets": {
+        "day": {
+          "accent_wax": "#EF4444",
+          "status_err": "#DC2626"
+        }
+      }
+    }"##;
+    let bad_dart = concat!(
+        "const t = BistreThemeData(\n",
+        "  accentWax: Color(0xFFEF4444),\n",
+        "  statusErr: Color(0xFFDC2626),\n",
+        ");\n",
+        "final a = BistreAccentOption._p('crimson', 'FFDC2626,FF75480E,FFE5965A,FFECB86E');\n",
+        "final p = _p('bad_preset', false, 'FFEFE2CA,FFE4D3B5,FFFBF4E7,FF21160F,FF4E3929,FF5C4635,FFFF2D2D,FFFFFDF8,FF6A420E,FF1F5134,FF704108,FFDC2626,30523D2B,FF75604A,3DA87028,1421160F,5221160F,FFCBB795,FFE6D7BC');\n",
+    );
+    crate::io_util::write_string(&root.join("docs/tokens/sepia_palettes.json"), bad_json)?;
+    crate::io_util::write_string(
+        &root.join("apps/bistre_app/lib/design/theme/bistre_theme.dart"),
+        bad_dart,
+    )?;
+
+    let mut bad = Vec::new();
+    crate::color_checks::check_bistre_palette_colors(&root, &mut bad);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert_eq!(
+        bad.len(),
+        4,
+        "expected 4 aggressive-red findings (1 JSON + 3 Dart), got: {bad:?}"
+    );
+    assert!(bad.iter().all(|f| f.rule == "bistre-palette-critical-red"));
+    assert!(bad.iter().any(|f| f.message.contains("day.accent_wax")));
+    assert!(bad.iter().any(|f| f.message.contains("token `accentWax`")));
+    assert!(
+        bad.iter()
+            .any(|f| f.message.contains("Accent preset `crimson`"))
+    );
+    assert!(
+        bad.iter()
+            .any(|f| f.message.contains("Theme preset `bad_preset`"))
+    );
+    Ok(())
+}
+
+#[test]
+fn showcase_asset_freshness_verifies_publish_workflow_and_doc_references() -> Result<(), String> {
+    let root = crate::io_util::create_scratch_dir("bistre_showcase_freshness_test")?;
+    std::fs::create_dir_all(root.join(".github/workflows")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(root.join("docs")).map_err(|e| e.to_string())?;
+
+    let good_wf = concat!(
+        "name: Publish Demo Assets\n",
+        "on:\n",
+        "  push:\n",
+        "    branches: [\"main\"]\n",
+        "    paths:\n",
+        "      - \"apps/bistre_app/lib/**\"\n",
+        "jobs:\n",
+        "  publish:\n",
+        "    steps:\n",
+        "      - run: flutter test test/demo_capture.dart\n",
+        "      - run: python3 tools/assemble_demo_mp4.py --all\n",
+        "      - run: echo bistre-demo-desktop.png bistre-demo-mobile.png bistre-demo-60fps.mp4 bistre-demo-mobile-60fps.mp4 refs/heads/assets\n",
+    );
+    crate::io_util::write_string(
+        &root.join(".github/workflows/publish-demo-assets.yml"),
+        good_wf,
+    )?;
+    crate::io_util::write_string(
+        &root.join("docs/UI_DESIGN.md"),
+        "Refreshed on main by `.github/workflows/publish-demo-assets.yml`.\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("docs/CI_AND_RELEASE.md"),
+        "Automation: `publish-demo-assets.yml` refreshes showcase assets.\n",
+    )?;
+    crate::io_util::write_string(
+        &root.join("CONTRIBUTING.md"),
+        "Showcase assets refresh via `.github/workflows/publish-demo-assets.yml`.\n",
+    )?;
+
+    let mut clean = Vec::new();
+    crate::workflow_checks::check_showcase_asset_freshness(&root, &mut clean);
+    assert!(
+        clean.is_empty(),
+        "expected wired showcase workflow and docs to pass, got: {clean:?}"
+    );
+
+    crate::io_util::write_string(
+        &root.join(".github/workflows/publish-demo-assets.yml"),
+        "name: Publish Demo Assets\non:\n  workflow_dispatch:\n",
+    )?;
+    crate::io_util::write_string(&root.join("docs/UI_DESIGN.md"), "# UI Design\nNo ref.\n")?;
+    let mut bad = Vec::new();
+    crate::workflow_checks::check_showcase_asset_freshness(&root, &mut bad);
+    let _cleanup = std::fs::remove_dir_all(&root);
+
+    assert!(
+        bad.iter().any(|f| {
+            f.rule == "showcase-asset-freshness"
+                && f.file == ".github/workflows/publish-demo-assets.yml"
+                && f.message.contains("`push` trigger")
+        }),
+        "expected missing push trigger finding: {bad:?}"
+    );
+    assert!(
+        bad.iter().any(|f| {
+            f.rule == "showcase-asset-freshness"
+                && f.file == "docs/UI_DESIGN.md"
+                && f.message.contains("publish-demo-assets.yml")
+        }),
+        "expected missing doc reference finding: {bad:?}"
+    );
+    Ok(())
 }

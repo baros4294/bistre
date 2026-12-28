@@ -4,8 +4,8 @@ Bistre is a local-first AI client with a pure-Rust engine and a thin Flutter gla
 
 ## Engineering Craft Mandates
 
-- Masterpiece mandate: go all out for extraordinary, masterpiece-level craft across UI/UX, motion, architecture, and performance. Reject timid, safe, or lazy incremental tweaks; delete unused paths and replace weak layers from scratch instead of patching around them (see `SOUL.md`).
-- Show-don't-tell UI/UX: Rust projections (`settings_ui`, `render_row`, `branch_compare`) communicate state, hierarchy, and actions visually through structured fields rather than explanatory prose; omit redundant copy repeating visible UI and keep only intentional, genuinely helpful text.
+- Masterpiece mandate: go all out for extraordinary, masterpiece-level craft across UI/UX, motion, architecture, and performance, grounded in objective human visual and cognitive psychology (OKLCH, APCA, Gestalt, Fitts's and Hick's laws, Miller's working-memory limits, preattentive hierarchy) paired with restrained creativity. Reject timid, safe, or lazy incremental tweaks; delete unused paths and replace weak layers from scratch instead of patching around them (see `SOUL.md`).
+- Show-don't-tell UI/UX and Bistre pigment soul: Rust projections (`settings_ui`, `render_row`, `branch_compare`) communicate state, hierarchy, and actions visually through structured fields rather than explanatory prose; preserve Bistre's archival soot-and-wash pigment identity and reserve red strictly for critical or destructive states (see `docs/UI_DESIGN.md`).
 - Unlimited-item scaling: design every extensible selector, picker, and collection (threads, providers, models, assistants, tools, skills, settings choices) for unlimited items using Rust-backed fuzzy search (`action_stream`, `hybrid_search`) and clean vertical lists or compact vertical searchable dropdowns (`ChoicePresentation::SearchableDropdown`); reject horizontal item lists or chip rows for growable collections.
 
 ## Workspace Crates
