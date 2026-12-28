@@ -1583,3 +1583,204 @@ fn incremental_tool_call_id_set_handles_parallel_collisions_replay_and_xml_heal(
     assert_ne!(healed_id, "");
     assert!(healed.sanitized_tool_call_ids.contains(healed_id));
 }
+
+#[test]
+fn anthropic_sse_all_block_variants_and_server_tool_use_suppression() {
+    let mut st = StreamState::default();
+    let frames = [
+        r#"{"type":"message_start","message":{"id":"msg_enum_1"}}"#,
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"step 1; "}}"#,
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"step 2"}}"#,
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig_abc"}}"#,
+        r#"{"type":"content_block_stop","index":0}"#,
+        r#"{"type":"content_block_start","index":1,"content_block":{"type":"redacted_thinking","data":"red_blob"}}"#,
+        r#"{"type":"content_block_stop","index":1}"#,
+        r#"{"type":"content_block_start","index":2,"content_block":{"type":"compaction","content":"sum A; "}}"#,
+        r#"{"type":"content_block_delta","index":2,"delta":{"type":"compaction_delta","content":"sum B"}}"#,
+        r#"{"type":"content_block_stop","index":2}"#,
+        r#"{"type":"content_block_start","index":3,"content_block":{"type":"server_tool_use","id":"srv_1","name":"web_search"}}"#,
+        r#"{"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":"{\"q\":\"rust\"}"}}"#,
+        r#"{"type":"content_block_stop","index":3}"#,
+        r#"{"type":"content_block_start","index":4,"content_block":{"type":"mcp_tool_use","id":"mcp_1","name":"docs"}}"#,
+        r#"{"type":"content_block_delta","index":4,"delta":{"type":"input_json_delta","partial_json":"{\"k\":\"v\"}"}}"#,
+        r#"{"type":"content_block_stop","index":4}"#,
+    ];
+    for f in frames {
+        st.handle_payload(ProviderDialect::Anthropic, f, &mut |_| {}, &mut |_| {});
+    }
+    assert_eq!(st.visible_chunks, 0);
+    assert_eq!(st.out.tool_calls, Vec::new());
+
+    let tool_frames = [
+        r#"{"type":"content_block_start","index":5,"content_block":{"type":"tool_use","id":"toolu_9","name":"read"}}"#,
+        r#"{"type":"content_block_delta","index":5,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"lib.rs\"}"}}"#,
+        r#"{"type":"content_block_stop","index":5}"#,
+        r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"}}"#,
+        r#"{"type":"message_stop"}"#,
+    ];
+    for f in tool_frames {
+        st.handle_payload(ProviderDialect::Anthropic, f, &mut |_| {}, &mut |_| {});
+    }
+    st.finalize(ProviderDialect::Anthropic);
+
+    assert_eq!(st.visible_chunks, 1);
+    assert_eq!(
+        st.out.reasoning_blocks,
+        [
+            ReasoningBlock::AnthropicThinking {
+                thinking: "step 1; step 2".to_owned(),
+                signature: "sig_abc".to_owned(),
+            },
+            ReasoningBlock::AnthropicRedactedThinking {
+                data: "red_blob".to_owned(),
+            },
+            ReasoningBlock::AnthropicCompaction {
+                content: "sum A; sum B".to_owned(),
+            },
+        ]
+    );
+    assert_eq!(st.out.tool_calls.len(), 1);
+    assert_eq!(
+        st.out.tool_calls.first().map(|c| (
+            c.call_id.as_str(),
+            c.name.as_str(),
+            c.arguments_json.as_str()
+        )),
+        Some(("toolu_9", "read", r#"{"path":"lib.rs"}"#))
+    );
+}
+
+#[test]
+fn anthropic_sse_deltas_without_block_start_accumulate_cleanly() {
+    let mut st = StreamState::default();
+    st.handle_payload(
+        ProviderDialect::Anthropic,
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"fast thought"}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    st.handle_payload(
+        ProviderDialect::Anthropic,
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig_fast"}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    st.handle_payload(
+        ProviderDialect::Anthropic,
+        r#"{"type":"content_block_stop","index":0}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    st.handle_payload_without_fast_path(
+        ProviderDialect::Anthropic,
+        r#"{"type":"content_block_delta","index":1,"delta":{"type":"thinking_delta","thinking":"slow thought"}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    st.handle_payload(
+        ProviderDialect::Anthropic,
+        r#"{"type":"content_block_delta","index":1,"delta":{"type":"signature_delta","signature":"sig_slow"}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    st.handle_payload(
+        ProviderDialect::Anthropic,
+        r#"{"type":"content_block_stop","index":1}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    st.handle_payload(
+        ProviderDialect::Anthropic,
+        r#"{"type":"content_block_delta","index":2,"delta":{"type":"compaction_delta","content":"compact note"}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    st.handle_payload(
+        ProviderDialect::Anthropic,
+        r#"{"type":"content_block_stop","index":2}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    st.handle_payload(
+        ProviderDialect::Anthropic,
+        r#"{"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":"{\"a\":1}"}}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    st.handle_payload(
+        ProviderDialect::Anthropic,
+        r#"{"type":"content_block_stop","index":3}"#,
+        &mut |_| {},
+        &mut |_| {},
+    );
+    st.finalize(ProviderDialect::Anthropic);
+
+    assert_eq!(st.visible_chunks, 1);
+    assert_eq!(st.out.tool_calls, Vec::new());
+    assert_eq!(
+        st.out.reasoning_blocks,
+        [
+            ReasoningBlock::AnthropicThinking {
+                thinking: "fast thought".to_owned(),
+                signature: "sig_fast".to_owned(),
+            },
+            ReasoningBlock::AnthropicThinking {
+                thinking: "slow thought".to_owned(),
+                signature: "sig_slow".to_owned(),
+            },
+            ReasoningBlock::AnthropicCompaction {
+                content: "compact note".to_owned(),
+            },
+        ]
+    );
+}
+
+#[test]
+fn anthropic_plain_json_all_block_variants_and_server_tool_use() {
+    let mut st = StreamState::default();
+    let plain = r#"{
+        "id": "msg_plain_1",
+        "type": "message",
+        "stop_reason": "tool_use",
+        "content": [
+            {"type": "thinking", "thinking": "plain thought", "signature": "sig_plain"},
+            {"type": "redacted_thinking", "data": "red_plain"},
+            {"type": "compaction", "content": "compacted summary"},
+            {"type": "server_tool_use", "id": "srv_plain", "name": "web_search", "input": {"q": "x"}},
+            {"type": "web_search_tool_result", "tool_use_id": "srv_plain", "content": []},
+            {"type": "tool_use", "id": "toolu_plain", "name": "grep", "input": {"pattern": "enum"}},
+            {"type": "text", "text": "Done."}
+        ]
+    }"#;
+    st.handle_payload(ProviderDialect::Anthropic, plain, &mut |_| {}, &mut |_| {});
+    st.finalize(ProviderDialect::Anthropic);
+
+    assert!(st.out.plain_json_response);
+    assert!(st.server_tool_observed);
+    assert_eq!(st.out.full_text, "Done.");
+    assert_eq!(st.out.thinking_text, "plain thought");
+    assert_eq!(
+        st.out.reasoning_blocks,
+        [
+            ReasoningBlock::AnthropicThinking {
+                thinking: "plain thought".to_owned(),
+                signature: "sig_plain".to_owned(),
+            },
+            ReasoningBlock::AnthropicRedactedThinking {
+                data: "red_plain".to_owned(),
+            },
+            ReasoningBlock::AnthropicCompaction {
+                content: "compacted summary".to_owned(),
+            },
+        ]
+    );
+    assert_eq!(st.out.tool_calls.len(), 1);
+    assert_eq!(
+        st.out.tool_calls.first().map(|c| (
+            c.call_id.as_str(),
+            c.name.as_str(),
+            c.arguments_json.as_str()
+        )),
+        Some(("toolu_plain", "grep", r#"{"pattern": "enum"}"#))
+    );
+}
