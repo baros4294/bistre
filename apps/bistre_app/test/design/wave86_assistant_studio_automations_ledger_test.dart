@@ -50,11 +50,11 @@ Widget _wrapSurface({
 List<EngineAssistant> _seedAssistants() => <EngineAssistant>[
   EngineAssistant(
     id: 'ast_archivist',
-    name: 'Editorial Archivist',
+    name: 'Archive Reviewer',
     roleSubtitle: 'Technical reviewer',
     systemPrompt: 'Audit diffs and verify contracts.',
     defaultMode: 'chat',
-    badgeCode: 'EA',
+    badgeCode: 'AR',
     defaultModelId: 'claude-sonnet-4-5',
     isBuiltin: false,
     createdAtMs: _kRefMs,

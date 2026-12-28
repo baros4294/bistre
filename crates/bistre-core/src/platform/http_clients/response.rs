@@ -5,10 +5,9 @@ use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult};
 use bytes::Bytes;
-use http::StatusCode;
-use http::header::{CONTENT_ENCODING, CONTENT_LENGTH, HeaderMap};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::http_types::{CONTENT_ENCODING, CONTENT_LENGTH, HeaderMap, StatusCode};
 use crate::platform::http_gzip::GzipStreamDecoder;
 
 use super::client::HttpError;

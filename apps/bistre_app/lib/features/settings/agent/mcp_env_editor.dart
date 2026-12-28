@@ -16,6 +16,7 @@ import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/mcp_permission_helpers.dart'
     show updateMcpServerConfig;
 import '../shared/settings_helpers.dart' show SettingsTextFields;
+import '../shared/settings_ledger_widgets.dart' show SettingsRubricRow;
 
 export '../../shell/controller/mcp_permission_helpers.dart'
     show updateMcpServerConfig;
@@ -90,26 +91,37 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
     ),
   );
 
-  Widget _buildKeyRow(BistreLocalizationController l10n, String key) =>
-      BistreSpacing.xy(0, 6).pad(
-        LabelControlLayout(
-          gap: 8,
-          stackGap: 4,
-          label: InkText(key, role: InkTextRole.codeBlock, singleLine: true),
-          control: AdaptiveTapTarget(
-            compact: true,
-            child: BistreTwoPressConfirmButton.icon(
-              key: ValueKey<String>('mcp_env_remove_${widget.server.id}_$key'),
-              dimension: 40,
-              semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
-                'name': key,
-              }),
-              confirmLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemoveConfirm),
-              onConfirmed: () => unawaited(_removeVariable(key)),
-            ),
-          ),
+  Widget _buildKeyRow(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    String key,
+  ) => SettingsRubricRow(
+    rubricColor: theme.reducedEffects
+        ? theme.borderControl
+        : theme.accentBrass.withValues(alpha: 0.55),
+    rubricInset: 4,
+    padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 0, 6),
+    child: LabelControlLayout(
+      gap: 8,
+      stackGap: 4,
+      label: Directionality(
+        textDirection: TextDirection.ltr,
+        child: InkText(key, role: InkTextRole.codeBlock, singleLine: true),
+      ),
+      control: AdaptiveTapTarget(
+        compact: true,
+        child: BistreTwoPressConfirmButton.icon(
+          key: ValueKey<String>('mcp_env_remove_${widget.server.id}_$key'),
+          dimension: 40,
+          semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemove, {
+            'name': key,
+          }),
+          confirmLabel: l10n.t(L10nKey.settingsAgentMcpEnvRemoveConfirm),
+          onConfirmed: () => unawaited(_removeVariable(key)),
         ),
-      );
+      ),
+    ),
+  );
 
   Widget _buildInputs(BistreLocalizationController l10n) => bistreRow(
     [
@@ -156,20 +168,22 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
         l10n = BistreLocalizations.of(context),
         keys = _configuredKeys,
         reduceMotion = widget.controller.reduceMotionOverride;
+    final label = l10n.t(L10nKey.settingsAgentMcpEnvEdit);
     return bistreColumn([
       bistreWrap(
         [
           AdaptiveTapTarget(
             compact: true,
             child: EngravedButton(
-              label: l10n.t(L10nKey.settingsAgentMcpEnvEdit),
+              key: ValueKey<String>('mcp_env_toggle_${widget.server.id}'),
+              label: label,
               compact: true,
               borderless: true,
               quiet: true,
+              padding: BistreSpacing.xy(0, 6),
               expanded: _editing,
-              trailing: VSyncDisclosureChevron(
+              leading: VSyncDisclosureChevron(
                 open: _editing,
-                vertical: true,
                 size: 11,
                 color: _editing ? theme.accentBrass : theme.inkSecondary,
                 reduceMotionOverride: reduceMotion,
@@ -215,7 +229,7 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
                 const FolioDivider(),
                 for (var i = 0; i < keys.length; i++) ...[
                   if (i > 0) const FolioDivider(),
-                  _buildKeyRow(l10n, keys[i]),
+                  _buildKeyRow(theme, l10n, keys[i]),
                 ],
                 const FolioDivider(),
               ],

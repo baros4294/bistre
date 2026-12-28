@@ -9,14 +9,15 @@ use std::time::Duration;
 
 use bistre_protocol::finish::OptStr;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use http::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
-use http::{Method, StatusCode};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::Value;
 use serde_json::value::RawValue;
 
 use crate::http_clients::{HttpClient, HttpResponse};
+use crate::http_types::{
+    ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue, Method, StatusCode,
+};
 use crate::mcp::client::{MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT};
 use crate::mcp::mcp_support::{CancellationToken, mcp_err};
 use crate::ssrf::{PublicBody, PublicWebTransport};

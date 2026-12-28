@@ -11,15 +11,16 @@
 //! - Any bundle version other than `BUNDLE_VERSION` (2) fails closed with
 //!   `import_unsupported_version`.
 
-use bistre_protocol::{
-    AppSettings, AssistantRecord, BistreError, BistreResult, CronJobRecord, DiagnosticKey,
-    MemoryEntryRecord,
-};
+#[cfg(test)]
+use bistre_protocol::CronJobRecord;
+use bistre_protocol::{AppSettings, AssistantRecord, BistreError, BistreResult, DiagnosticKey};
 use bistre_storage::{SettingsBundleTxInput, StorageHandle};
-use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use serde_json::Value;
 
-use crate::assistant_tools::{ASSISTANT_TOOLS_KV_PREFIX, AssistantToolOverrides};
+use crate::assistant_tools::ASSISTANT_TOOLS_KV_PREFIX;
+#[cfg(test)]
+use crate::assistant_tools::AssistantToolOverrides;
 use crate::catalog::settings_import_guard::bundle_requires_confirmation;
 use crate::chat_extras::GREETING_KEY_PREFIX;
 use crate::mcp::McpServerConfig;
@@ -27,104 +28,25 @@ use crate::net::is_windows_unc_path;
 use crate::storage_files::MAX_IMPORT_JSON_BYTES;
 use crate::tool_spill::{err_internal, err_invalid};
 
+#[path = "settings_bundle_wire.rs"]
+mod wire;
+
+pub(crate) use wire::{
+    ExportedAgentSettings, ExportedAssistant, RawJson, SettingsBundleV2, extract_ui_pref_bool,
+    parse_perm_string_map, parse_raw_json, raw_string_maps_differ, scan_ui_prefs_risk,
+};
+
 const BUNDLE_VERSION: u32 = 2;
 const MAX_ASSISTANTS: usize = 200;
 const MAX_MEMORIES: usize = 1_000;
 const MAX_SCHEDULES: usize = 200;
 const MAX_MCP_SERVERS: usize = 100;
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub(crate) struct SettingsBundleV2 {
-    pub(crate) version: u32,
-    pub(crate) settings: AppSettings,
-    pub(crate) ui_prefs: Option<Value>,
-    pub(crate) default_models: Option<Value>,
-    pub(crate) favorite_models: Option<Value>,
-    pub(crate) history_message_limit: Option<String>,
-    pub(crate) media_options: Option<Value>,
-    pub(crate) assistants: Vec<ExportedAssistant>,
-    pub(crate) agent: ExportedAgentSettings,
-    pub(crate) memories: Vec<MemoryEntryRecord>,
-    pub(crate) schedules: Vec<CronJobRecord>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub(crate) struct ExportedAssistant {
-    #[serde(flatten)]
-    pub(crate) record: AssistantRecord,
-    pub(crate) opening_message: String,
-    pub(crate) tool_overrides: Option<AssistantToolOverrides>,
-}
-
-impl<'de> Deserialize<'de> for ExportedAssistant {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Default, Deserialize)]
-        #[serde(default)]
-        struct RawAssistant {
-            id: Option<String>,
-            name: Option<String>,
-            role_subtitle: Option<String>,
-            system_prompt: Option<String>,
-            default_mode: Option<bistre_protocol::ThreadMode>,
-            badge_code: Option<String>,
-            icon_slug: Option<String>,
-            default_provider_id: Option<String>,
-            default_model_id: Option<String>,
-            temperature_milli: Option<u32>,
-            max_output_tokens: Option<u32>,
-            top_p_milli: Option<u32>,
-            is_builtin: Option<bool>,
-            created_at_ms: Option<i64>,
-            opening_message: String,
-            tool_overrides: Option<AssistantToolOverrides>,
-        }
-        let raw = RawAssistant::deserialize(deserializer)?;
-        let req = |opt: Option<String>, field: &'static str| {
-            opt.ok_or_else(|| serde::de::Error::missing_field(field))
-        };
-        Ok(Self {
-            record: AssistantRecord {
-                id: req(raw.id, "id")?,
-                name: req(raw.name, "name")?,
-                role_subtitle: req(raw.role_subtitle, "role_subtitle")?,
-                system_prompt: req(raw.system_prompt, "system_prompt")?,
-                default_mode: raw
-                    .default_mode
-                    .ok_or_else(|| serde::de::Error::missing_field("default_mode"))?,
-                badge_code: req(raw.badge_code, "badge_code")?,
-                icon_slug: req(raw.icon_slug, "icon_slug")?,
-                default_provider_id: req(raw.default_provider_id, "default_provider_id")?,
-                default_model_id: req(raw.default_model_id, "default_model_id")?,
-                temperature_milli: raw.temperature_milli,
-                max_output_tokens: raw.max_output_tokens,
-                top_p_milli: raw.top_p_milli,
-                is_builtin: raw
-                    .is_builtin
-                    .ok_or_else(|| serde::de::Error::missing_field("is_builtin"))?,
-                created_at_ms: raw
-                    .created_at_ms
-                    .ok_or_else(|| serde::de::Error::missing_field("created_at_ms"))?,
-            },
-            opening_message: raw.opening_message,
-            tool_overrides: raw.tool_overrides,
-        })
-    }
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub(crate) struct ExportedAgentSettings {
-    pub(crate) web_search: Option<String>,
-    pub(crate) tool_permissions: Option<Value>,
-    pub(crate) mcp_servers: Vec<McpServerConfig>,
-}
-
-pub(crate) fn read_json_kv(storage: &StorageHandle, key: &str) -> BistreResult<Option<Value>> {
+pub(crate) fn read_json_kv(storage: &StorageHandle, key: &str) -> BistreResult<Option<RawJson>> {
     let Some(raw) = storage.get_kv_meta(key)?.filter(|s| !s.trim().is_empty()) else {
         return Ok(None);
     };
-    match serde_json::from_str::<Value>(&raw) {
+    match parse_raw_json(&raw) {
         Ok(val) => Ok(Some(val)),
         Err(_) => Ok(None),
     }
@@ -264,7 +186,7 @@ fn import_v2_bundle(
         ("settings.favorite_models", bundle.favorite_models.as_ref()),
         ("settings.media_options", bundle.media_options.as_ref()),
     ] {
-        push_optional_json_kv(&mut kv_sets, key, val)?;
+        push_optional_json_kv(&mut kv_sets, key, val);
     }
     if let Some(limit) = bundle.history_message_limit {
         kv_sets.push(("settings.history_message_limit".to_owned(), limit));
@@ -285,17 +207,10 @@ fn import_v2_bundle(
     Ok(saved)
 }
 
-fn push_optional_json_kv(
-    kv_sets: &mut Vec<(String, String)>,
-    key: &str,
-    value: Option<&Value>,
-) -> BistreResult<()> {
-    let Some(val) = value else {
-        return Ok(());
-    };
-    let encoded = serde_json::to_string(val).map_err(|_| err_internal("serialize_kv"))?;
-    kv_sets.push((key.to_owned(), encoded));
-    Ok(())
+fn push_optional_json_kv(kv_sets: &mut Vec<(String, String)>, key: &str, value: Option<&RawJson>) {
+    if let Some(val) = value {
+        kv_sets.push((key.to_owned(), val.get().to_owned()));
+    }
 }
 
 fn collect_agent_kv(
@@ -310,7 +225,7 @@ fn collect_agent_kv(
         kv_sets,
         "agent.tool_permissions",
         agent.tool_permissions.as_ref(),
-    )?;
+    );
     if !agent.mcp_servers.is_empty() {
         let merged = crate::mcp::mcp_engine::merge_imported_mcp_servers(
             read_mcp_servers(storage)?,

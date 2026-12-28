@@ -28,6 +28,7 @@ class EngravedButton extends StatefulWidget {
     this.trailing,
     this.compact = false,
     this.pill = false,
+    this.padding,
     this.semanticsLabel,
     this.tooltip,
     this.shortcut,
@@ -54,6 +55,7 @@ class EngravedButton extends StatefulWidget {
   final Color? iconColor;
   final bool? expanded, selected, inMutuallyExclusiveGroup;
   final FocusNode? focusNode;
+  final EdgeInsetsGeometry? padding;
 
   @override
   State<EngravedButton> createState() => _EngravedButtonState();
@@ -225,12 +227,16 @@ class _EngravedButtonState extends State<EngravedButton> {
         );
     Widget tint(Widget w) =>
         enabled ? w : BistreIconTintScope(color: fg, child: w);
-    final padding = widget.pill
-        ? BistreSpacing.xy(10, 4.0)
-        : BistreSpacing.xy(
-            widget.compact ? 12 : 14,
-            widget.compact ? 6.0 * textScaleOf(context).clamp(1.0, 2.0) : 8.0,
-          );
+    final padding =
+        widget.padding ??
+        (widget.pill
+            ? BistreSpacing.xy(10, 4.0)
+            : BistreSpacing.xy(
+                widget.compact ? 12 : 14,
+                widget.compact
+                    ? 6.0 * textScaleOf(context).clamp(1.0, 2.0)
+                    : 8.0,
+              ));
     return padding.pad(
       Center(
         widthFactor: 1,

@@ -81,11 +81,11 @@ L10nKey? runModeKey(String mode) => switch (mode) {
   ),
 };
 
-/// Flat editorial row representing one agent run inside `RunsDockPanel`.
+/// Flat ledger row representing one agent run inside `RunsDockPanel`.
 ///
 /// Aligns every run's status mark, directional `2.5 px` semantic rubric rail,
 /// LTR tabular telemetry, uniform trailing disclosure chevron, and expandable
-/// `DisclosureReveal` run details on a crisp editorial axis.
+/// `DisclosureReveal` run details on one vertical axis.
 Widget buildStudioRunCard(
   BistreThemeData theme,
   BistreLocalizationController l10n,

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../design/controls/press_feedback.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
@@ -8,6 +9,133 @@ import '../../../l10n/bistre_localizations.dart';
 
 /// Standard width for directional start-edge semantic rubric rails in Settings ledgers.
 const double kSettingsLedgerRubricWidth = 2.5;
+
+/// Closed permission policy states for Agent and MCP tool lists.
+enum AgentPermissionPolicy { allow, off, ask }
+
+/// Parses a persisted permission string into its closed [AgentPermissionPolicy].
+AgentPermissionPolicy parseAgentPermissionPolicy(String raw) => switch (raw) {
+  'allow' => AgentPermissionPolicy.allow,
+  'off' => AgentPermissionPolicy.off,
+  _ => AgentPermissionPolicy.ask,
+};
+
+/// Resolves the raw semantic policy color (before High Contrast promotion).
+Color resolveAgentPermissionBaseColor(
+  BistreThemeData theme,
+  String effectivePermission,
+) => switch (parseAgentPermissionPolicy(effectivePermission)) {
+  AgentPermissionPolicy.allow => theme.statusOk,
+  AgentPermissionPolicy.off => theme.inkMuted,
+  AgentPermissionPolicy.ask => theme.accentBrass,
+};
+
+/// Returns the directional start-edge rail color for an effective tool permission.
+Color resolvePermissionPolicyRailColor(
+  BistreThemeData theme,
+  String effectivePermission,
+) => theme.reducedEffects
+    ? theme.borderControl
+    : resolveAgentPermissionBaseColor(theme, effectivePermission);
+
+/// Recessed hairline search field with a localized [ListenableBuilder] focus
+/// scope, optional clear button, and LTR-pinned tabular matched/total counter.
+class SettingsLedgerSearchField extends StatelessWidget {
+  const SettingsLedgerSearchField({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.query,
+    required this.placeholder,
+    required this.semanticsLabel,
+    required this.clearSemanticsLabel,
+    required this.visibleCount,
+    required this.totalCount,
+    required this.onChanged,
+    required this.onClear,
+    this.inputKey,
+    this.countKey,
+    this.compact = false,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final String query, placeholder, semanticsLabel, clearSemanticsLabel;
+  final int visibleCount, totalCount;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+  final Key? inputKey, countKey;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final countText = query.trim().isEmpty
+        ? '$totalCount'
+        : '$visibleCount / $totalCount';
+    return bistreRow(
+      [
+        ListenableBuilder(
+          listenable: focusNode,
+          builder: (_, child) {
+            final focused = focusNode.hasFocus;
+            final fill = focused || theme.reducedEffects
+                ? theme.bgElevated
+                : theme.recessedSurfaceOn(theme.bgCanvas, lightDepth: 0.04);
+            final border = focused
+                ? theme.accentBrass
+                : (theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.borderHairline);
+            return EaseDecoration(
+              decoration: bistreBox(
+                color: fill,
+                radius: BistreRadius.control,
+                borderColor: border,
+                borderWidth: focused ? 1.5 : 1,
+              ),
+              child: BistreSpacing.xy(compact ? 8 : 10, compact ? 5 : 6).pad(
+                bistreRow([
+                  BistreUiIcon.search.glyph(
+                    compact ? 12 : 13,
+                    focused ? theme.accentBrass : theme.inkSecondary,
+                  ),
+                  SizedBox(width: compact ? 6 : 8),
+                  child!,
+                ], max: true),
+              ),
+            );
+          },
+          child: bistreRow([
+            QuillInput(
+              key: inputKey,
+              controller: controller,
+              focusNode: focusNode,
+              placeholder: placeholder,
+              semanticsLabel: semanticsLabel,
+              maxLines: 1,
+              submitOnEnter: false,
+              frameless: true,
+              showFocusBorder: false,
+              onSubmitted: () {},
+              onChanged: onChanged,
+            ).exp,
+            if (query.isNotEmpty)
+              bistreCloseButton(
+                clearSemanticsLabel,
+                onClear,
+                size: compact ? 11 : 12,
+                dimension: compact ? 22 : 24,
+              ),
+          ], max: true).exp,
+        ).exp,
+        SettingsLtrMetricText(countText, key: countKey, color: theme.inkMuted),
+      ],
+      spacing: compact ? BistreSpacing.s8 : BistreSpacing.s12,
+      max: true,
+    );
+  }
+}
 
 /// Formats [epochMs] as an ISO date + clock time (`YYYY-MM-DD HH:mm`
 /// or `YYYY-MM-DD h:mm AM/PM`), respecting [BistreLocalizationController.use24HourClock].
@@ -50,8 +178,8 @@ class SettingsLtrMetricText extends StatelessWidget {
   }
 }
 
-/// Flush hairline editorial ledger row with a directional 2.5 px start-edge
-/// semantic rubric rail (`PositionedDirectional`), zero nested boxes or drop shadows.
+/// Hairline row with a directional 2.5 px start-edge rail (`PositionedDirectional`)
+/// and zero nested boxes or drop shadows.
 class SettingsRubricRow extends StatelessWidget {
   const SettingsRubricRow({
     super.key,

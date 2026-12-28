@@ -15,7 +15,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import 'schedule_words.dart';
 
-/// Editorial scheduled-task ledger row with a `2.5 px` directional start-edge
+/// Scheduled-task ledger row with a `2.5 px` directional start-edge
 /// semantic status rail (`statusOk` active, `inkMuted` paused, `statusErr`
 /// failed, `borderControl` in High Contrast), LTR-isolated 24-hour / ISO
 /// timestamps, hairline disclosure for full prompt + cron expression, and

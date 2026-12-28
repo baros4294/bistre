@@ -13,6 +13,9 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::{Arc, Mutex};
 
 use bistre_core::credentials::KeyRing;
+use bistre_core::http_types::{
+    ACCEPT, ACCEPT_LANGUAGE, AUTHORIZATION, COOKIE, HeaderMap, HeaderValue, USER_AGENT,
+};
 use bistre_core::privacy_policy::{
     CachedCapability, active_capabilities, apply_next_heal_with_extracted,
     apply_openrouter_media_privacy, clear_raw_exchange, endpoint_hash, enforce_privacy_invariants,
@@ -24,9 +27,6 @@ use bistre_core::remote_cleanup::{INITIAL_RETRY_BACKOFF_MS, drain_pending_remote
 use bistre_crypto::{LocalSecretVault, VaultKey};
 use bistre_protocol::{DiagnosticKey, ProviderDialect, lock_or_recover};
 use bistre_storage::StorageHandle;
-use http::header::{
-    ACCEPT, ACCEPT_LANGUAGE, AUTHORIZATION, COOKIE, HeaderMap, HeaderValue, USER_AGENT,
-};
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed};
 use serde_json::{Map, Value, json};

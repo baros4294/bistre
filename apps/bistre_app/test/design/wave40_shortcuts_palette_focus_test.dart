@@ -34,7 +34,7 @@ void main() {
           counterText.style?.fontFeatures,
           contains(const FontFeature.tabularFigures()),
         );
-        expect(counterText.data, startsWith('1 / '));
+        expect(counterText.data, '16 / 16');
 
         final searchField = find.descendant(
           of: find.byKey(const ValueKey<String>('shortcuts_overlay_search')),
@@ -42,7 +42,7 @@ void main() {
         );
         await tester.enterText(searchField, 'Ctrl+K');
         await pumpFrames(tester, 4);
-        expect(find.text('1 / 1'), findsOneWidget);
+        expect(find.text('1 / 16'), findsOneWidget);
         final hiCaps = tester
             .widgetList<BistreKeycap>(find.byType(BistreKeycap))
             .where((c) => c.highlighted)
@@ -52,7 +52,7 @@ void main() {
 
         await tester.enterText(searchField, 'alt+up');
         await pumpFrames(tester, 4);
-        expect(find.text('1 / 1'), findsOneWidget);
+        expect(find.text('1 / 16'), findsOneWidget);
 
         final ranges = findFuzzyHighlightRanges('Open command menu', 'cóm');
         expect(ranges, isNotEmpty);

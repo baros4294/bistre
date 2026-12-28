@@ -2,10 +2,11 @@
 
 Bistre speaks directly to AI providers and local tools from `crates/bistre-core` without third-party LLM or MCP SDK wrappers.
 
-## Engineering Craft Mandates
+## Engineering Standards
 
-- Masterpiece mandate: pursue bold, from-scratch masterpiece craft across architecture, performance, motion, and UI/UX; reject timid, safe, or lazy incremental patches when a wire protocol, harness pipeline, or tool abstraction needs a clean ground-up replacement (see `SOUL.md`).
-- Show-don't-tell UI/UX: emit structured typed diagnostics (`DiagnosticKey`), activity states, and tool outcomes so the UI communicates state, hierarchy, and actions visually without redundant explanatory prose.
+- Direct architectural replacement: reject timid, safe, or lazy incremental patches when a wire protocol, harness pipeline, or tool abstraction needs a ground-up replacement. Keep changes only if they beat ground-truth baselines or delete net complexity, and never relax stretch targets to match current baselines. Ground UI/UX projections in objective human visual and cognitive psychology and restrained creativity (see `SOUL.md`).
+- Empirical code architecture and Rust discipline: build Ousterhout deep modules (forbid single-use wrapper traits, pass-through indirection, and shallow boilerplate), keep control-flow nesting shallow via early returns and guard clauses, eliminate atoms of confusion, preserve locality of behavior and pure-core (`bistre-protocol`) / effectful-shell (`bistre-core`) separation, parse rather than validate at wire and tool boundaries, encode protocol and approval guarantees in typestate and closed enums, favor cache-friendly data-oriented layouts and zero-copy borrowing, and permit zero silent fallback shims or unjustified `.unwrap()` / `.expect()` in production paths (`rust-prod-unwrap-expect`).
+- Show-don't-tell UI/UX: emit structured typed diagnostics (`DiagnosticKey`), activity states, and tool outcomes so the UI communicates state, hierarchy, and actions visually without redundant explanatory prose while preserving Bistre's dark brown soot-and-sepia pigment palette and reserving red strictly for critical or destructive outcomes.
 - Unlimited-item scaling: model providers, models, tools, MCP servers, skills, and memory catalogs for unlimited items so UI pickers render them as clean vertical lists or compact vertical dropdowns with built-in fuzzy search rather than horizontal item lists or chip rows (see `docs/UI_DESIGN.md`).
 
 ## Provider Wire Dialects

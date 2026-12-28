@@ -5,9 +5,9 @@
 //! (headings, fenced code blocks, lists, resolved links, decoded entities), and caps output with
 //! head + tail truncation.
 
+use crate::http_types::{ACCEPT, HeaderMap, HeaderValue};
 use crate::tools::ToolExecutionOutput;
 use bistre_protocol::{BistreResult, NetworkHostScope, ToolRiskTier};
-use http::header::{ACCEPT, HeaderMap, HeaderValue};
 use std::time::Instant;
 
 /// Maximum bytes read from the network for one `web_fetch` (socket-level stream cap).

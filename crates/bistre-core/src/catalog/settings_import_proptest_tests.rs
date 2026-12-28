@@ -20,7 +20,7 @@ use super::{
     web_search_changed,
 };
 use crate::assistant_tools::{ASSISTANT_TOOLS_KV_PREFIX, AssistantToolOverrides};
-use crate::catalog::settings_bundle::{ExportedAssistant, SettingsBundleV2};
+use crate::catalog::settings_bundle::{ExportedAssistant, SettingsBundleV2, parse_raw_json};
 use crate::chat_extras::GREETING_KEY_PREFIX;
 use crate::mcp::McpServerConfig;
 
@@ -163,23 +163,30 @@ proptest! {
         };
         let mut prefs = Map::new();
         prefs.insert(risk_key, Value::Bool(true));
+        let prefs_raw = parse_raw_json(&Value::Object(prefs).to_string())
+            .map_err(|e| TestCaseError::fail(e.to_string()))?;
 
         let bundle = SettingsBundleV2 {
             version: 2,
             settings: current.clone(),
-            ui_prefs: Some(Value::Object(prefs)),
+            ui_prefs: Some(prefs_raw),
             ..SettingsBundleV2::default()
         };
         prop_assert!(bundle_requires_confirmation(&storage, &current, &bundle));
 
-        let benign_bundle = SettingsBundleV2 {
-            version: 2,
-            settings: current.clone(),
-            ui_prefs: Some(json!({
+        let benign_raw = parse_raw_json(
+            &json!({
                 "fontScale": 1.0,
                 "computerUseEnabled": false,
                 "externalUserDirsEnabled": false,
-            })),
+            })
+            .to_string(),
+        )
+        .map_err(|e| TestCaseError::fail(e.to_string()))?;
+        let benign_bundle = SettingsBundleV2 {
+            version: 2,
+            settings: current.clone(),
+            ui_prefs: Some(benign_raw),
             ..SettingsBundleV2::default()
         };
         prop_assert!(!bundle_requires_confirmation(&storage, &current, &benign_bundle));
@@ -439,15 +446,23 @@ fn tool_permissions_changed_detects_edits() -> Result<(), Box<dyn std::error::Er
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("tool_perms_guard.sqlite"))?;
     let base = json!({ "read": "allow", "write": "ask" });
     let changed = json!({ "read": "allow", "write": "allow" });
+    let base_raw = parse_raw_json(&base.to_string())?;
+    let changed_raw = parse_raw_json(&changed.to_string())?;
 
     assert!(!tool_permissions_changed_or_loosened(&storage, None));
-    assert!(tool_permissions_changed_or_loosened(&storage, Some(&base)));
-
-    storage.set_kv_meta("agent.tool_permissions".to_owned(), base.to_string())?;
-    assert!(!tool_permissions_changed_or_loosened(&storage, Some(&base)));
     assert!(tool_permissions_changed_or_loosened(
         &storage,
-        Some(&changed)
+        Some(&base_raw)
+    ));
+
+    storage.set_kv_meta("agent.tool_permissions".to_owned(), base.to_string())?;
+    assert!(!tool_permissions_changed_or_loosened(
+        &storage,
+        Some(&base_raw)
+    ));
+    assert!(tool_permissions_changed_or_loosened(
+        &storage,
+        Some(&changed_raw)
     ));
     Ok(())
 }

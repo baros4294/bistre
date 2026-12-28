@@ -5,9 +5,10 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{ProviderDialect, StoredAttachment};
-use http::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+
+use crate::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use uuid::Uuid;
 
 use crate::attachments::{GEMINI_POLL_MAX_WAIT, MAX_ATTACHMENT_BYTES, read_attachment_bytes};

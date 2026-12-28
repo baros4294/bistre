@@ -3,27 +3,21 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_settings_section.dart';
-import '../../../design/controls/press_feedback.dart';
 import '../../../design/controls/resize_divider.dart';
 import '../../../design/layout/bistre_safe_area.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
-import '../../../design/motion/scroll_edge_fade.dart';
-import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
+import '../../../design/theme/bistre_decorations.dart' show textScaleOf;
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_error_banner.dart';
-import '../shared/settings_helpers.dart' show buildSettingsHoverTile;
-import '../shared/settings_rows.dart' show buildSettingsSearchField;
-import '../shared/settings_search.dart';
 import 'settings_mobile.dart';
+import 'settings_nav_rail.dart';
 
 /// Settings pages in list order (wide nav and phone list): 7 focused pages.
 const List<(SettingsTab, L10nKey, BistreUiIcon)> kSettingsTabs =
@@ -209,7 +203,7 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                             top: false,
                             end: false,
                             includeKeyboard: true,
-                            child: _SearchableSettingsNav(
+                            child: SearchableSettingsNav(
                               tabs: kSettingsTabs,
                               selected: ctrl.settingsTab,
                               projection: ctrl.settingsProjection,
@@ -343,269 +337,4 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
       ),
     ),
   );
-}
-
-class _SearchableSettingsNav extends StatefulWidget {
-  const _SearchableSettingsNav({
-    required this.tabs,
-    required this.selected,
-    required this.projection,
-    required this.onSelected,
-    this.summaryFor,
-    this.highlightedAnchorKey,
-    this.reduceMotionOverride = false,
-  });
-
-  final List<(SettingsTab, L10nKey, BistreUiIcon)> tabs;
-  final SettingsTab selected;
-  final EngineSettingsProjection projection;
-  final String Function(SettingsTab tab)? summaryFor;
-  final String? highlightedAnchorKey;
-  final bool reduceMotionOverride;
-  final void Function(SettingsTab tab, [SettingsSearchMatch? match]) onSelected;
-
-  @override
-  State<_SearchableSettingsNav> createState() => _SearchableSettingsNavState();
-}
-
-class _SearchableSettingsNavState extends State<_SearchableSettingsNav> {
-  final TextEditingController _query = TextEditingController();
-  final FocusNode _focus = FocusNode();
-  final Set<SettingsTab> _expandedTabs = <SettingsTab>{};
-
-  @override
-  void dispose() {
-    _query.dispose();
-    _focus.dispose();
-    super.dispose();
-  }
-
-  Widget _buildSubItem(
-    BistreThemeData theme, {
-    required String label,
-    required VoidCallback onPressed,
-    bool active = false,
-    bool accent = false,
-    bool? expanded,
-  }) => BistreSpacing.only(s: 30, b: accent ? 4 : 2).pad(
-    PressFeedback(
-      pressScale: kRowPressScale,
-      hoverScale: 1,
-      child: PressableArea(
-        label: label,
-        selected: expanded == null ? active : null,
-        expanded: expanded,
-        onPressed: onPressed,
-        child: bistrePanel(
-          active
-              ? theme.accentBrass.withValues(alpha: theme.isDark ? 0.2 : 0.14)
-              : null,
-          radius: BistreRadius.control,
-          padding: BistreSpacing.xy(8, accent ? 4 : 5),
-          child: InkText(
-            label,
-            role: active ? InkTextRole.labelStrong : InkTextRole.captionMeta,
-            color: accent
-                ? theme.accentBrass
-                : (active ? theme.inkPrimary : theme.inkSecondary),
-            singleLine: true,
-          ),
-        ),
-      ),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = BistreLocalizations.of(context);
-    final theme = BistreTheme.of(context);
-    final q = _query.text.trim().toLowerCase();
-    final visible = widget.tabs
-        .where((t) => settingsTabMatches(l10n, widget.projection, t, q))
-        .toList();
-    return ScrollEdgeFade(
-      fadeColor: theme.bgSurface,
-      child: ListView(
-        primary: false,
-        padding: BistreSpacing.steb(16, 18, 16, 20),
-        children: [
-          buildSettingsSearchField(
-            l10n,
-            controller: _query,
-            focusNode: _focus,
-            placeholder: l10n.t(L10nKey.settingsSearchPlaceholder),
-            onSubmitted: () {
-              if (visible.isEmpty) return;
-              final firstTab = visible.first.$1;
-              final matches = settingsMatchingEntries(
-                l10n,
-                widget.projection,
-                firstTab,
-                q,
-              );
-              widget.onSelected(
-                firstTab,
-                matches.isNotEmpty ? matches.first : null,
-              );
-            },
-            onChanged: () => setState(_expandedTabs.clear),
-          ),
-          const SizedBox(height: BistreSpacing.s12),
-          if (visible.isNotEmpty)
-            SlidingRubricSelectionRail<SettingsTab>(
-              selected: visible.any((t) => t.$1 == widget.selected)
-                  ? widget.selected
-                  : null,
-              itemIds: [for (final t in visible) t.$1],
-              reduceMotionOverride: widget.reduceMotionOverride,
-              barStartInset: 12,
-              builder: (_, keyFor, gliding) => bistreColumn([
-                for (final t in visible) ...[
-                  KeyedSubtree(
-                    key: keyFor(t.$1),
-                    child: _buildNavTile(
-                      theme,
-                      t.$3,
-                      l10n.t(t.$2),
-                      widget.summaryFor?.call(t.$1),
-                      widget.selected == t.$1,
-                      () => widget.onSelected(t.$1),
-                      suppressActiveChrome: gliding && widget.selected == t.$1,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  ...() {
-                    final matches = settingsMatchingEntries(
-                      l10n,
-                      widget.projection,
-                      t.$1,
-                      q,
-                    );
-                    final isExpanded = _expandedTabs.contains(t.$1);
-                    final hasOverflow =
-                        matches.length > kSettingsSearchCollapsedLimit;
-                    final shown = isExpanded || !hasOverflow
-                        ? matches
-                        : matches.take(kSettingsSearchCollapsedLimit);
-                    return <Widget>[
-                      for (final match in shown)
-                        _buildSubItem(
-                          theme,
-                          label: match.label,
-                          onPressed: () =>
-                              widget.onSelected(match.entry.tab, match),
-                          active:
-                              widget.highlightedAnchorKey ==
-                              match.entry.anchorKey,
-                        ),
-                      if (hasOverflow)
-                        _buildSubItem(
-                          theme,
-                          label: settingsSearchOverflowLabel(
-                            l10n,
-                            matches.length,
-                            expanded: isExpanded,
-                          ),
-                          accent: true,
-                          expanded: isExpanded,
-                          onPressed: () => setState(() {
-                            if (!_expandedTabs.add(t.$1)) {
-                              _expandedTabs.remove(t.$1);
-                            }
-                          }),
-                        ),
-                    ];
-                  }(),
-                ],
-              ]),
-            ),
-          if (visible.isEmpty)
-            FolioEmptyState.compact(
-              icon: BistreUiIcon.search,
-              title: l10n.t(L10nKey.settingsSearchEmpty),
-              actionLabel: q.isNotEmpty
-                  ? l10n.t(L10nKey.settingsClearSearch)
-                  : null,
-              onAction: q.isNotEmpty
-                  ? () {
-                      _query.clear();
-                      setState(_expandedTabs.clear);
-                    }
-                  : null,
-              padding: const EdgeInsetsDirectional.all(BistreSpacing.s8),
-              announce: true,
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNavTile(
-    BistreThemeData theme,
-    BistreUiIcon icon,
-    String label,
-    String? summary,
-    bool selected,
-    VoidCallback onTap, {
-    bool suppressActiveChrome = false,
-  }) {
-    final showResting = selected && !suppressActiveChrome;
-    final hasSummary = summary != null && summary.isNotEmpty;
-    final activeFill = theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
-            theme.bgElevated,
-          );
-    return buildSettingsHoverTile(
-      label: label,
-      selected: selected,
-      borderRadius: BistreRadius.card,
-      onTap: onTap,
-      builder: (_, hovered) => bistrePanel(
-        showResting
-            ? activeFill
-            : (!selected && hovered ? theme.hoverTint : null),
-        radius: BistreRadius.card,
-        border: showResting && theme.reducedEffects
-            ? theme.borderControl
-            : null,
-        padding: BistreSpacing.xy(12, hasSummary ? 10 : 9),
-        child: bistreRow([
-          if (showResting) ...[
-            SizedBox(
-              key: const ValueKey<String>('settings_nav_active_rubric'),
-              width: 2.5,
-              height: hasSummary ? 24 : 18,
-              child: bistrePanel(theme.accentBrass, radius: BistreRadius.tiny),
-            ),
-            const SizedBox(width: 9.5),
-          ] else if (selected)
-            const SizedBox(width: 12),
-          icon.glyph(16, selected ? theme.accentBrass : theme.inkSecondary),
-          const SizedBox(width: 11),
-          bistreColumn(
-            [
-              InkText(
-                label,
-                role: selected
-                    ? InkTextRole.labelStrong
-                    : InkTextRole.bodyCompact,
-                color: selected ? theme.inkPrimary : theme.inkSecondary,
-                singleLine: true,
-              ),
-              if (hasSummary)
-                InkText.caption(
-                  summary,
-                  color: selected ? theme.inkSecondary : theme.inkMuted,
-                  singleLine: true,
-                ),
-            ],
-            spacing: 1,
-            start: true,
-          ).exp,
-        ], max: true),
-      ),
-    );
-  }
 }

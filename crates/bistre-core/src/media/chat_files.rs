@@ -50,7 +50,7 @@ pub(crate) fn build_remote_delete_request(
     target: &super::remote_cleanup::RemoteDeleteTarget<'_>,
     auth_mode: crate::providers::AuthMode,
     custom_headers: &[crate::custom_headers::CustomHeader],
-) -> BistreResult<(String, http::header::HeaderMap)> {
+) -> BistreResult<(String, crate::http_types::HeaderMap)> {
     crate::privacy_policy::require_secure_provider_url(
         target.base_url,
         target.allow_insecure_http,
@@ -66,18 +66,22 @@ pub(crate) fn build_remote_delete_request(
             target.file_id
         )
     };
-    let mut headers = http::header::HeaderMap::new();
+    let mut headers = crate::http_types::HeaderMap::new();
     for h in custom_headers {
         headers.insert(h.name().clone(), h.value().clone());
     }
     if target.dialect == bistre_protocol::ProviderDialect::Anthropic {
         headers.insert(
             "anthropic-version",
-            http::header::HeaderValue::from_static(bistre_protocol::dialect::ANTHROPIC_API_VERSION),
+            crate::http_types::HeaderValue::from_static(
+                bistre_protocol::dialect::ANTHROPIC_API_VERSION,
+            ),
         );
         headers.insert(
             "anthropic-beta",
-            http::header::HeaderValue::from_static(bistre_protocol::dialect::ANTHROPIC_BETA_FILES),
+            crate::http_types::HeaderValue::from_static(
+                bistre_protocol::dialect::ANTHROPIC_BETA_FILES,
+            ),
         );
     }
     match auth_mode {
