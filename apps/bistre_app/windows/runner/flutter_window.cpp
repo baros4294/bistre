@@ -675,9 +675,24 @@ void FlutterWindow::HandleDesktopHostCall(
   }
 
   if (method == "trimHostMemory") {
-    _heapmin();
-    HeapCompact(GetProcessHeap(), 0);
-    EmptyWorkingSet(GetCurrentProcess());
+    auto trim_os_heaps = []() {
+      _heapmin();
+      HeapCompact(GetProcessHeap(), 0);
+      EmptyWorkingSet(GetCurrentProcess());
+    };
+    if (flutter_controller_ != nullptr &&
+        flutter_controller_->engine() != nullptr) {
+      auto shared_result =
+          std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>>(
+              std::move(result));
+      flutter_controller_->engine()->PostPlatformThreadTask(
+          [trim_os_heaps, shared_result = std::move(shared_result)]() {
+            trim_os_heaps();
+            shared_result->Success(flutter::EncodableValue(true));
+          });
+      return;
+    }
+    trim_os_heaps();
     result->Success(flutter::EncodableValue(true));
     return;
   }

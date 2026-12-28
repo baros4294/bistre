@@ -348,6 +348,64 @@ void main() {
   );
 
   testWidgets(
+    'Android idle compaction waits for UI and Raster drain after trimHostMemory before final native purge',
+    (tester) async {
+      IdleMemoryManager.instance.resetForTest();
+      addTearDown(IdleMemoryManager.instance.resetForTest);
+
+      final order = <String>[];
+      final drainGate = Completer<void>();
+      IdleMemoryManager.instance
+        ..isAndroidOverride = true
+        ..notifyMemoryPressureOverride = () {
+          order.add('memory_pressure');
+        }
+        ..configureGpuCacheOverride =
+            ({required bool lowMemory, required bool idle}) async {
+              order.add(idle ? 'gpu_idle' : 'gpu_active');
+            }
+        ..trimHostMemoryOverride = () async {
+          order.add('trim_host');
+        }
+        ..waitForEngineDrainOverride = () async {
+          order.add('engine_drain_start');
+          await drainGate.future;
+          order.add('engine_drain_done');
+        };
+
+      final future = IdleMemoryManager.instance.runIdleCompaction(
+        isActive: () => true,
+        clearDartCaches: () => order.add('clear_dart'),
+        reclaimEngineMemory: () async => order.add('reclaim_engine'),
+      );
+      await _drainMicrotasks();
+
+      // Final native allocator purge must wait until engine UI/Raster drain finishes.
+      expect(order, <String>[
+        'clear_dart',
+        'memory_pressure',
+        'gpu_idle',
+        'reclaim_engine',
+        'trim_host',
+        'engine_drain_start',
+      ]);
+
+      drainGate.complete();
+      await future;
+      expect(order, <String>[
+        'clear_dart',
+        'memory_pressure',
+        'gpu_idle',
+        'reclaim_engine',
+        'trim_host',
+        'engine_drain_start',
+        'engine_drain_done',
+        'reclaim_engine',
+      ]);
+    },
+  );
+
+  testWidgets(
     'LazyFontGate defers JetBrainsMono and BistreArabicFallback until code or Arabic renders',
     (tester) async {
       LazyFontGate.mono.resetForTest();

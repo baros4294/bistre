@@ -17,6 +17,8 @@ struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
   GtkWindow* window;
+  // Non-owning pointer to the view's Flutter engine; cleared on window destroy/dispose.
+  FlEngine* engine;
   // `bistre/desktop_host`: the runner tells Dart about dropped files on it and answers its
   // file dialogs and picture copies.
   FlMethodChannel* host_channel;
@@ -202,6 +204,34 @@ static gboolean copy_picture(FlValue* args) {
   return TRUE;
 }
 
+// Notify the Flutter Linux engine of low memory when the runtime embedder exports the wrapper.
+static void notify_engine_low_memory(FlEngine* engine) {
+  if (engine == nullptr) return;
+  using NotifyLowMemoryFn = void (*)(FlEngine*);
+  static NotifyLowMemoryFn notify_fn = reinterpret_cast<NotifyLowMemoryFn>(
+      dlsym(RTLD_DEFAULT, "fl_engine_notify_low_memory_warning"));
+  if (notify_fn != nullptr) {
+    notify_fn(engine);
+  }
+}
+
+// Runs after queued GTK/engine platform work drains so freed pages return to Linux.
+static gboolean complete_trim_host_memory_cb(gpointer user_data) {
+  FlMethodCall* call = FL_METHOD_CALL(user_data);
+#ifdef __GLIBC__
+  malloc_trim(0);
+#endif
+  g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
+  g_autoptr(FlMethodResponse) response =
+      FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
+  g_autoptr(GError) error = nullptr;
+  if (!fl_method_call_respond(call, response, &error)) {
+    g_warning("bistre/desktop_host trim reply failed: %s",
+              error != nullptr ? error->message : "unknown");
+  }
+  return G_SOURCE_REMOVE;
+}
+
 // Calls from Dart on `bistre/desktop_host`; `user_data` is `MyApplication`.
 static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer user_data) {
   (void)channel;
@@ -354,11 +384,10 @@ static void host_method_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(list));
   } else if (g_strcmp0(method, "trimHostMemory") == 0) {
-#ifdef __GLIBC__
-    malloc_trim(0);
-#endif
-    g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
-    response = FL_METHOD_RESPONSE(fl_method_success_response_new(ok));
+    notify_engine_low_memory(self->engine);
+    g_idle_add_full(G_PRIORITY_LOW, complete_trim_host_memory_cb,
+                    g_object_ref(call), g_object_unref);
+    return;
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   }
@@ -441,6 +470,7 @@ static void window_destroy_cb(GtkWidget* widget, gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
   if (self != nullptr) {
     self->window = nullptr;
+    self->engine = nullptr;
     clear_host_channel(self);
   }
 }
@@ -628,8 +658,9 @@ static void create_main_window(MyApplication* self) {
     clear_host_channel(self);
   }
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->engine = fl_view_get_engine(view);
   self->host_channel = fl_method_channel_new(
-      fl_engine_get_binary_messenger(fl_view_get_engine(view)), "bistre/desktop_host",
+      fl_engine_get_binary_messenger(self->engine), "bistre/desktop_host",
       FL_METHOD_CODEC(codec));
   gtk_drag_dest_set(GTK_WIDGET(view), GTK_DEST_DEFAULT_ALL, nullptr, 0, GDK_ACTION_COPY);
   gtk_drag_dest_add_uri_targets(GTK_WIDGET(view));
@@ -678,6 +709,7 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   self->window = nullptr;
+  self->engine = nullptr;
   clear_host_channel(self);
   clear_pending_handoffs(self);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);

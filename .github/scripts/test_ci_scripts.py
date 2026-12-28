@@ -2955,13 +2955,18 @@ Uptime: 123456 Realtime: 123456
         parsed = parser.parse_meminfo_pss(sample_full)
         self.assertEqual(parsed["native_heap_kb"], 15234)
         self.assertEqual(parsed["dalvik_heap_kb"], 4312)
+        self.assertEqual(parsed["dalvik_other_kb"], 1240)
         self.assertEqual(parsed["so_mmap_kb"], 28450)
         self.assertEqual(parsed["dex_oat_mmap_kb"], 5530)
+        self.assertEqual(parsed["apk_mmap_kb"], 1840)
+        self.assertEqual(parsed["ttf_mmap_kb"], 520)
+        self.assertEqual(parsed["art_mmap_kb"], 1650)
+        self.assertEqual(parsed["other_mmap_kb"], 310)
         self.assertEqual(parsed["graphics_egl_gl_kb"], 10100)
         self.assertEqual(parsed["stack_kb"], 620)
         self.assertEqual(parsed["ashmem_kb"], 412)
         self.assertEqual(parsed["unknown_kb"], 4850)
-        self.assertEqual(parsed["other_kb"], 1240 + 12 + 1840 + 520 + 1650 + 310)
+        self.assertEqual(parsed["other_kb"], 12)
         self.assertEqual(parsed["total_pss_kb"], 75080)
 
         # App Summary Graphics fallback when Gfx/EGL/GL mtrack rows are absent
@@ -2997,12 +3002,22 @@ Uptime: 123456 Realtime: 123456
 
         stdout_line = parser.format_meminfo_stdout(med)
         self.assertIn("Native Heap=16234KB (15.9MiB)", stdout_line)
+        self.assertIn("Dalvik Other=1240KB (1.2MiB)", stdout_line)
         self.assertIn(".dex/.oat mmap=5530KB (5.4MiB)", stdout_line)
+        self.assertIn(".apk mmap=1840KB (1.8MiB)", stdout_line)
+        self.assertIn(".ttf mmap=520KB (0.5MiB)", stdout_line)
+        self.assertIn(".art mmap=1650KB (1.6MiB)", stdout_line)
+        self.assertIn("Other mmap=310KB (0.3MiB)", stdout_line)
         self.assertIn("Graphics/EGL/GL=10100KB (9.9MiB)", stdout_line)
         self.assertIn("Total PSS=76080KB (74.3MiB)", stdout_line)
 
         md_table = parser.format_meminfo_markdown(med)
         self.assertIn("| `Native Heap` | `16234` | `15.9` |", md_table)
+        self.assertIn("| `Dalvik Other` | `1240` | `1.2` |", md_table)
+        self.assertIn("| `.apk mmap` | `1840` | `1.8` |", md_table)
+        self.assertIn("| `.ttf mmap` | `520` | `0.5` |", md_table)
+        self.assertIn("| `.art mmap` | `1650` | `1.6` |", md_table)
+        self.assertIn("| `Other mmap` | `310` | `0.3` |", md_table)
         self.assertIn("| `Total PSS` | `76080` | `74.3` |", md_table)
 
     def test_emulator_perf_emits_meminfo_category_breakdown(self) -> None:

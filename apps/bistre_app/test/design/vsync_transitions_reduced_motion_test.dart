@@ -313,7 +313,7 @@ void main() {
                 return InteractiveSidebarHost(
                   controller: ctrl,
                   reduceMotionOverride: reduceOverride,
-                  sidebar: const SizedBox(
+                  sidebarBuilder: (_) => const SizedBox(
                     key: ValueKey('drawer_panel'),
                     child: Text('Nav'),
                   ),

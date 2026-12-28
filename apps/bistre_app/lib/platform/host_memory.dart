@@ -53,14 +53,12 @@ const int kGpuResourceCacheIdleBytes = 2 * 1024 * 1024;
 const Duration kLowMemoryFrameInterval = Duration(milliseconds: 33);
 
 /// Caps Flutter's Skia GPU resource cache (`SystemChannels.skia`,
-/// `Skia.setResourceCacheMaxBytes`) on desktop hosts. Android runs Impeller and
-/// ignores the Skia channel, so it returns immediately without a platform call.
+/// `Skia.setResourceCacheMaxBytes`) across desktop and Android hosts
+/// (no-op under Impeller; bounds Skia/SwiftShader fallback caches).
 Future<void> configureGpuResourceCacheCap({
   required bool lowMemory,
   bool idle = false,
-  bool? isAndroidOverride,
 }) async {
-  if (!kExcludeAndroidHost && (isAndroidOverride ?? kTargetIsAndroid)) return;
   final bytes = idle
       ? kGpuResourceCacheIdleBytes
       : (lowMemory
@@ -101,6 +99,12 @@ class IdleMemoryManager {
 
   @visibleForTesting
   VoidCallback? notifyMemoryPressureOverride;
+
+  @visibleForTesting
+  bool? isAndroidOverride;
+
+  @visibleForTesting
+  Future<void> Function()? waitForEngineDrainOverride;
 
   bool get isGpuIdleTrimmed => _gpuIdleTrimmed;
   bool get isDispatchingMemoryPressure => _dispatchingMemoryPressure;
@@ -209,8 +213,10 @@ class IdleMemoryManager {
     if (!isActive()) return;
 
     // On Android, trimHostMemory invokes notifyLowMemoryWarning + ART GC in-process;
-    // run one final native allocator purge so freed C++ pages return to the OS.
-    if (kTargetIsAndroid && trimFn == null) {
+    // wait for UI and Raster thread drain before running the final native allocator purge.
+    if (isAndroidOverride ?? kTargetIsAndroid) {
+      await _waitForEngineLowMemoryDrain();
+      if (!isActive()) return;
       await reclaimEngineMemory();
     }
     if (awaitAndroidMaintenance) {
@@ -218,6 +224,16 @@ class IdleMemoryManager {
         '[BISTRE_PERF] phase=idle_compaction_done rss_bytes=${ProcessInfo.currentRss}',
       );
     }
+  }
+
+  Future<void> _waitForEngineLowMemoryDrain() async {
+    final override = waitForEngineDrainOverride;
+    if (override != null) {
+      await override();
+      return;
+    }
+    SchedulerBinding.instance.scheduleFrame();
+    await SchedulerBinding.instance.endOfFrame;
   }
 
   void _notifyFlutterMemoryPressure() {
@@ -247,6 +263,8 @@ class IdleMemoryManager {
     trimHostMemoryOverride = null;
     configureGpuCacheOverride = null;
     notifyMemoryPressureOverride = null;
+    isAndroidOverride = null;
+    waitForEngineDrainOverride = null;
   }
 }
 
