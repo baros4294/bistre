@@ -50,6 +50,14 @@ void main() {
         find.byKey(const Key('guard1_btn_action')),
         find.byKey(const Key('guard1_btn_more')),
       ]);
+
+      final harness = await ShellHarness.pump(tester);
+      addTearDown(harness.dispose);
+      expectHorizontalCenterAlignment(tester, <Finder>[
+        find.byKey(const Key('composer_add_button')),
+        find.byKey(const Key('composer_model_switcher')),
+        find.byKey(const ValueKey('composer_send')),
+      ]);
     },
   );
 
