@@ -3,25 +3,52 @@
 //! Connects the agent loop directly to `bistre_protocol::todo` and `bistre_storage::StorageHandle`
 //! so agents and users share one branch/rewind-aware todo ledger with structured proof links.
 
+use std::sync::LazyLock;
+
 use bistre_protocol::{
     BistreError, BistreResult, CreateTodoInput, DiagnosticKey, TodoItemRecord, TodoProofKind,
     TodoProofLink, TodoStatus, ToolRiskTier, UpdateTodoPatch,
 };
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::tools::ToolExecutionOutput;
+
+static TODO_TOOL_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    crate::tools::parse_schema(
+        r#"{"name":"todo","description":"Manage the branch-aware shared todo ledger for this thread. Actions: list, create, update, complete, delete.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","create","update","complete","delete"],"description":"Operation to perform on the shared todo ledger."},"id":{"type":"string","description":"Todo item ID (required for update, complete, delete)."},"title":{"type":"string","description":"Short task title (required for create)."},"details":{"type":"string","description":"Optional task details or acceptance notes."},"status":{"type":"string","enum":["pending","in_progress","completed","cancelled"],"description":"Task lifecycle status."},"priority":{"type":"integer","description":"Priority 0..255 (higher is more urgent)."},"proof_links":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["node","file","command","url","note"]},"target":{"type":"string"},"label":{"type":"string"}},"required":["kind","target"]},"description":"Structured proof-of-done links attached to the todo."}},"required":["action"]}}"#,
+    )
+});
+
+#[derive(Debug, Default, Deserialize)]
+struct TodoToolArgs {
+    action: Option<String>,
+    id: Option<String>,
+    title: Option<String>,
+    details: Option<String>,
+    status: Option<String>,
+    priority: Option<u64>,
+    proof_links: Option<Vec<TodoProofLinkArg>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct TodoProofLinkArg {
+    kind: Option<String>,
+    target: Option<String>,
+    label: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct DeletedTodoPayload<'a> {
+    id: &'a str,
+    deleted: bool,
+}
 
 /// Canonical JSON tool schema for the unified `todo` ledger tool.
 #[must_use]
 pub(crate) fn todo_tool_schema() -> Value {
-    json!({
-        "name": "todo",
-        "description": "Manage the branch-aware shared todo ledger for this thread. Actions: list, create, update, complete, delete.",
-        "parameters": crate::tools::parse_schema(
-            r#"{"type":"object","properties":{"action":{"type":"string","enum":["list","create","update","complete","delete"],"description":"Operation to perform on the shared todo ledger."},"id":{"type":"string","description":"Todo item ID (required for update, complete, delete)."},"title":{"type":"string","description":"Short task title (required for create)."},"details":{"type":"string","description":"Optional task details or acceptance notes."},"status":{"type":"string","enum":["pending","in_progress","completed","cancelled"],"description":"Task lifecycle status."},"priority":{"type":"integer","description":"Priority 0..255 (higher is more urgent)."},"proof_links":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["node","file","command","url","note"]},"target":{"type":"string"},"label":{"type":"string"}},"required":["kind","target"]},"description":"Structured proof-of-done links attached to the todo."}},"required":["action"]}"#
-        )
-    })
+    TODO_TOOL_SCHEMA.clone()
 }
 
 /// Executes a `todo` tool call against the thread's DAG-anchored todo ledger.
@@ -31,10 +58,9 @@ pub(crate) fn execute_todo_tool(
     anchor_node_id: Option<&str>,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let action = args
-        .get("action")
-        .and_then(Value::as_str)
-        .map_or("list", str::trim);
+    let parsed: TodoToolArgs = bistre_protocol::from_json_value(args)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_todo_args"))?;
+    let action = parsed.action.as_deref().map_or("list", str::trim);
 
     match action {
         "list" => {
@@ -43,81 +69,113 @@ pub(crate) fn execute_todo_tool(
             let body = format_todo_list(&items);
             Ok(ToolExecutionOutput::readonly("todo", summary, body))
         }
-        "create" => {
-            let title = required_str(args, "title")?;
-            let details = opt_str(args, "details").unwrap_or_default();
-            let status = opt_str(args, "status")
-                .map(|s| parse_status(&s))
-                .transpose()?
-                .unwrap_or(TodoStatus::Pending);
-            let priority = opt_u8(args, "priority").unwrap_or(0);
-            let proof_links = parse_proof_links(args.get("proof_links"));
-            let created = storage.create_todo(CreateTodoInput {
-                thread_id: thread_id.to_owned(),
-                title,
-                details,
-                status,
-                priority,
-                position: None,
-                created_at_node_id: anchor_node_id.map(str::to_owned),
-                completed_at_node_id: (status == TodoStatus::Completed)
-                    .then(|| anchor_node_id.map(str::to_owned))
-                    .flatten(),
-                proof_links,
-            })?;
-            Ok(mutating_ok(
-                format!("Created todo {}", created.id),
-                serde_json::to_string(&created).unwrap_or_else(|_| created.title.clone()),
-            ))
-        }
-        "update" | "complete" => {
-            let id = required_str(args, "id")?;
-            let status = if action == "complete" {
-                Some(TodoStatus::Completed)
-            } else {
-                opt_str(args, "status")
-                    .map(|s| parse_status(&s))
-                    .transpose()?
-            };
-            let completed_at_node_id = match status {
-                Some(TodoStatus::Completed) => Some(anchor_node_id.map(str::to_owned)),
-                Some(_) => Some(None),
-                None => None,
-            };
-            let proof_links = args.get("proof_links").map(|v| parse_proof_links(Some(v)));
-            let updated = storage.update_todo_for_thread(
-                thread_id,
-                id,
-                UpdateTodoPatch {
-                    title: opt_str(args, "title"),
-                    details: opt_str(args, "details"),
-                    status,
-                    priority: opt_u8(args, "priority"),
-                    position: None,
-                    completed_at_node_id,
-                    proof_links,
-                },
-            )?;
-            Ok(mutating_ok(
-                format!("Updated todo {} ({})", updated.id, updated.status.as_str()),
-                serde_json::to_string(&updated).unwrap_or_else(|_| updated.title.clone()),
-            ))
-        }
-        "delete" => {
-            let id = required_str(args, "id")?;
-            if !storage.delete_todo_for_thread(thread_id, id.clone())? {
-                return Err(BistreError::new(DiagnosticKey::StorageNotFound));
-            }
-            Ok(mutating_ok(
-                format!("Deleted todo {id}"),
-                json!({ "id": id, "deleted": true }).to_string(),
-            ))
-        }
+        "create" => create_todo_from_args(storage, thread_id, anchor_node_id, parsed),
+        "update" | "complete" => update_todo_from_args(
+            storage,
+            thread_id,
+            anchor_node_id,
+            action == "complete",
+            parsed,
+        ),
+        "delete" => delete_todo_from_args(storage, thread_id, parsed),
         _ => Err(BistreError::with_detail(
             DiagnosticKey::InvalidInput,
             "unknown_todo_action",
         )),
     }
+}
+
+fn create_todo_from_args(
+    storage: &StorageHandle,
+    thread_id: &str,
+    anchor_node_id: Option<&str>,
+    parsed: TodoToolArgs,
+) -> BistreResult<ToolExecutionOutput> {
+    let title = required_field(parsed.title, "title")?;
+    let details = trim_opt(parsed.details).unwrap_or_default();
+    let status = trim_opt(parsed.status)
+        .map(|s| parse_status(&s))
+        .transpose()?
+        .unwrap_or(TodoStatus::Pending);
+    let priority = clamp_priority(parsed.priority).unwrap_or(0);
+    let proof_links = convert_proof_links(parsed.proof_links.unwrap_or_default());
+    let created = storage.create_todo(CreateTodoInput {
+        thread_id: thread_id.to_owned(),
+        title,
+        details,
+        status,
+        priority,
+        position: None,
+        created_at_node_id: anchor_node_id.map(str::to_owned),
+        completed_at_node_id: (status == TodoStatus::Completed)
+            .then(|| anchor_node_id.map(str::to_owned))
+            .flatten(),
+        proof_links,
+    })?;
+    let encoded = serde_json::to_string(&created)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "todo_encode"))?;
+    Ok(mutating_ok(format!("Created todo {}", created.id), encoded))
+}
+
+fn update_todo_from_args(
+    storage: &StorageHandle,
+    thread_id: &str,
+    anchor_node_id: Option<&str>,
+    force_complete: bool,
+    parsed: TodoToolArgs,
+) -> BistreResult<ToolExecutionOutput> {
+    let id = required_field(parsed.id, "id")?;
+    let status = if force_complete {
+        Some(TodoStatus::Completed)
+    } else {
+        trim_opt(parsed.status)
+            .map(|s| parse_status(&s))
+            .transpose()?
+    };
+    let completed_at_node_id = match status {
+        Some(TodoStatus::Completed) => Some(anchor_node_id.map(str::to_owned)),
+        Some(_) => Some(None),
+        None => None,
+    };
+    let proof_links = parsed.proof_links.map(convert_proof_links);
+    let updated = storage.update_todo_for_thread(
+        thread_id,
+        id,
+        UpdateTodoPatch {
+            title: trim_opt(parsed.title),
+            details: trim_opt(parsed.details),
+            status,
+            priority: clamp_priority(parsed.priority),
+            position: None,
+            completed_at_node_id,
+            proof_links,
+        },
+    )?;
+    let encoded = serde_json::to_string(&updated)
+        .map_err(|_| BistreError::with_detail(DiagnosticKey::InternalError, "todo_encode"))?;
+    Ok(mutating_ok(
+        format!("Updated todo {} ({})", updated.id, updated.status.as_str()),
+        encoded,
+    ))
+}
+
+fn delete_todo_from_args(
+    storage: &StorageHandle,
+    thread_id: &str,
+    parsed: TodoToolArgs,
+) -> BistreResult<ToolExecutionOutput> {
+    let id = required_field(parsed.id, "id")?;
+    if !storage.delete_todo_for_thread(thread_id, id.clone())? {
+        return Err(BistreError::new(DiagnosticKey::StorageNotFound));
+    }
+    let payload = DeletedTodoPayload {
+        id: &id,
+        deleted: true,
+    };
+    let encoded = serde_json::to_string(&payload).map_err(|_| {
+        BistreError::with_detail(DiagnosticKey::InternalError, "todo_delete_encode")
+    })?;
+    Ok(mutating_ok(format!("Deleted todo {id}"), encoded))
 }
 
 fn mutating_ok(summary: String, output_text: String) -> ToolExecutionOutput {
@@ -140,59 +198,37 @@ fn parse_status(raw: &str) -> BistreResult<TodoStatus> {
     }
 }
 
-fn required_str(args: &Value, key: &str) -> BistreResult<String> {
-    opt_str(args, key).filter(|s| !s.is_empty()).ok_or_else(|| {
+fn trim_opt(raw: Option<String>) -> Option<String> {
+    raw.map(|s| s.trim().to_owned())
+}
+
+fn required_field(raw: Option<String>, key: &str) -> BistreResult<String> {
+    trim_opt(raw).filter(|s| !s.is_empty()).ok_or_else(|| {
         BistreError::with_detail(DiagnosticKey::InvalidInput, format!("missing_{key}"))
     })
 }
 
-fn opt_str(args: &Value, key: &str) -> Option<String> {
-    args.get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .map(str::to_owned)
+fn clamp_priority(raw: Option<u64>) -> Option<u8> {
+    raw.map(|n| u8::try_from(n.min(u64::from(u8::MAX))).unwrap_or(u8::MAX))
 }
 
-fn opt_u8(args: &Value, key: &str) -> Option<u8> {
-    args.get(key)
-        .and_then(Value::as_u64)
-        .map(|n| u8::try_from(n.min(u64::from(u8::MAX))).unwrap_or(u8::MAX))
-}
-
-fn parse_proof_links(raw: Option<&Value>) -> Vec<TodoProofLink> {
-    let Some(items) = raw.and_then(Value::as_array) else {
-        return Vec::new();
-    };
+fn convert_proof_links(items: Vec<TodoProofLinkArg>) -> Vec<TodoProofLink> {
     let mut out = Vec::with_capacity(items.len());
     for entry in items {
-        let Some(target) = entry
-            .get("target")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        else {
+        let Some(target) = trim_opt(entry.target).filter(|s| !s.is_empty()) else {
             continue;
         };
-        let kind = match entry
-            .get("kind")
-            .and_then(Value::as_str)
-            .map_or("note", str::trim)
-        {
+        let kind = match entry.kind.as_deref().map_or("note", str::trim) {
             "node" => TodoProofKind::Node,
             "file" => TodoProofKind::File,
             "command" => TodoProofKind::Command,
             "url" => TodoProofKind::Url,
             _ => TodoProofKind::Note,
         };
-        let label = entry
-            .get("label")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned);
+        let label = trim_opt(entry.label).filter(|s| !s.is_empty());
         out.push(TodoProofLink {
             kind,
-            target: target.to_owned(),
+            target,
             label,
         });
     }
@@ -234,6 +270,7 @@ fn format_todo_list(items: &[TodoItemRecord]) -> String {
 mod tests {
     use super::*;
     use bistre_protocol::{NodeRole, ThreadMode};
+    use serde_json::json;
 
     #[test]
     fn todo_tool_crud_and_branch_resolution() -> Result<(), Box<dyn std::error::Error>> {
@@ -434,6 +471,26 @@ mod tests {
             .get_todo(&item.id)?
             .ok_or("reopened todo must exist")?;
         assert!(stored.completed_at_node_id.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn todo_tool_rejects_malformed_args_and_exposes_schema()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let storage = StorageHandle::open(dir.path().join("todo_malformed.sqlite"))?;
+        let thread = storage.create_thread(None, "Malformed", ThreadMode::Act, None, None)?;
+
+        let bad = execute_todo_tool(
+            &storage,
+            &thread.id,
+            None,
+            &json!({"action": "create", "title": "Oops", "priority": "high"}),
+        );
+        assert_eq!(bad.err().map(|e| e.key), Some(DiagnosticKey::InvalidInput));
+
+        let schema = todo_tool_schema();
+        assert_eq!(schema.get("name").and_then(Value::as_str), Some("todo"));
         Ok(())
     }
 }

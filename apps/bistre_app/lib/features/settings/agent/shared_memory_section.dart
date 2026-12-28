@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/controls/bistre_dropdown.dart';
 import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
@@ -14,6 +15,8 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import 'memory_detail_pane.dart';
+import 'memory_ledger_facets.dart';
 import 'memory_ledger_row.dart';
 
 export 'memory_ledger_row.dart' show MemoryLedgerRow, formatMemoryTimestamp;
@@ -21,8 +24,9 @@ export 'memory_ledger_row.dart' show MemoryLedgerRow, formatMemoryTimestamp;
 /// Shared memory add/edit/pin/delete editorial ledger used by Settings > Agent > Memory.
 ///
 /// Scales cleanly to unlimited memory entries with instant [FuzzySearchIndex] filtering,
-/// directional `PositionedDirectional` start-edge rubric rails, quiet hover/focus row
-/// actions, and system-aware 24-hour / ISO date timestamps.
+/// an unlimited vertical searchable scope/tag/entity [BistreDropdown], directional
+/// `2.5 px` start-edge rubric rails, responsive desktop master-detail inspection,
+/// and system-aware 24-hour / ISO date timestamps.
 class SharedMemoryList extends StatefulWidget {
   const SharedMemoryList({
     super.key,
@@ -53,6 +57,7 @@ class SharedMemoryList extends StatefulWidget {
 class _SharedMemoryListState extends State<SharedMemoryList> {
   static const int _kSearchThreshold = 2;
   static const int _kVirtualizeThreshold = 12;
+  static const double _kMasterDetailBreakpoint = 1040.0;
 
   final TextEditingController _editCtrl = TextEditingController();
   final TextEditingController _searchCtrl = TextEditingController();
@@ -60,9 +65,11 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
   final FocusNode _editFocus = FocusNode();
   final FocusNode _searchFocus = FocusNode(debugLabel: 'memory_search');
   String? _editingId;
+  String? _selectedId;
   String? _recentlySavedId;
   Timer? _savedPulseTimer;
   String _query = '';
+  String _filterValue = kLedgerFilterAll;
   bool _searchFocused = false;
   late List<EngineMemoryEntry> _ordered;
   late FuzzySearchIndex<EngineMemoryEntry> _index;
@@ -108,20 +115,26 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     ];
     _index = FuzzySearchIndex<EngineMemoryEntry>(
       _ordered,
-      fieldsOf: (e) => <String>[e.content, e.key, e.scope],
+      fieldsOf: (e) => <String>[
+        e.content,
+        e.key,
+        e.scope,
+        ...extractLedgerTags(e.content, key: e.key),
+      ],
     );
   }
 
   Future<void> _openAddModal() async {
     await pushBistreModal(
       context,
-      (onClose) => _AddMemoryDialog(
+      (onClose) => AddMemoryDialog(
         controller: widget.controller,
         scope: widget.scope,
         scopeId: widget.scopeId,
         placeholder: widget.placeholder,
         onClose: onClose,
       ),
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
     );
     if (mounted) restoreFocusNextFrame(_addBtnFocus);
   }
@@ -129,6 +142,7 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
   void _beginEdit(EngineMemoryEntry mem) {
     setState(() {
       _editingId = mem.id;
+      _selectedId = mem.id;
       _editCtrl.text = mem.content;
     });
     restoreFocusNextFrame(_editFocus);
@@ -154,12 +168,20 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     setState(() => _query = '');
   }
 
-  Widget _buildHeader(
+  void _clearAllFilters() {
+    _searchCtrl.clear();
+    setState(() {
+      _query = '';
+      _filterValue = kLedgerFilterAll;
+    });
+  }
+
+  Widget _buildSearchField(
     BistreThemeData t,
     BistreLocalizationController l, {
-    required bool showSearch,
     required int visibleCount,
     required int totalCount,
+    required bool isFiltering,
   }) {
     final searchFill = _searchFocused || t.reducedEffects
         ? t.bgElevated
@@ -167,7 +189,72 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
     final searchBorder = _searchFocused
         ? t.accentBrass
         : (t.reducedEffects ? t.borderControl : t.borderHairline);
-    final isFiltering = _query.trim().isNotEmpty;
+    return EaseDecoration(
+      decoration: bistreBox(
+        color: searchFill,
+        radius: BistreRadius.control,
+        borderColor: searchBorder,
+        borderWidth: 1,
+      ),
+      child: BistreSpacing.xy(10, 6).pad(
+        bistreRow([
+          BistreUiIcon.search.glyph(
+            13,
+            _searchFocused ? t.accentBrass : t.inkMuted,
+          ),
+          const SizedBox(width: 8),
+          QuillInput(
+            key: const Key('memory_search_input'),
+            controller: _searchCtrl,
+            focusNode: _searchFocus,
+            placeholder: l.t(L10nKey.memoryTitle),
+            semanticsLabel: l.t(L10nKey.memoryTitle),
+            maxLines: 1,
+            submitOnEnter: false,
+            frameless: true,
+            compact: true,
+            onChanged: (v) => setState(() => _query = v),
+            onSubmitted: () {},
+          ).exp,
+          if (isFiltering) ...[
+            const SizedBox(width: 8),
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: InkText.caption(
+                '$visibleCount / $totalCount',
+                key: const Key('memory_match_count'),
+                color: t.inkMuted,
+                tabularFigures: true,
+                singleLine: true,
+              ),
+            ),
+          ],
+          if (_query.isNotEmpty) ...[
+            const SizedBox(width: 4),
+            bistreCloseButton(
+              l.t(L10nKey.settingsClearSearch),
+              _clearSearch,
+              size: 12,
+              dimension: 24,
+            ),
+          ],
+        ], max: true),
+      ),
+    );
+  }
+
+  Widget _buildHeader(
+    BistreThemeData t,
+    BistreLocalizationController l, {
+    required bool showSearch,
+    required List<BistreDropdownOption<String>> filterOptions,
+    required String activeFilter,
+    required int visibleCount,
+    required int totalCount,
+  }) {
+    final isFiltering =
+        _query.trim().isNotEmpty || activeFilter != kLedgerFilterAll;
+    final showFilter = filterOptions.length > 1;
     return BistreSpacing.xy(BistreSpacing.s4, BistreSpacing.s12).pad(
       bistreColumn([
         bistreWrap(
@@ -183,12 +270,37 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
               onPressed: () => unawaited(_openAddModal()),
             ),
             if (widget.entries.isNotEmpty)
-              InkText.caption(
-                l.t(L10nKey.memorySavedCount, {'count': widget.entries.length}),
-                key: const Key('memory_saved_count'),
-                color: t.inkMuted,
-                fontWeight: FontWeight.w600,
-                tabularFigures: true,
+              bistreWrap(
+                [
+                  if (showFilter)
+                    BistreDropdown<String>(
+                      key: const Key('memory_filter_dropdown'),
+                      options: filterOptions,
+                      selected: activeFilter,
+                      onSelected: (v) => setState(() => _filterValue = v),
+                      semanticsLabel: l.t(L10nKey.memoryTitle),
+                      searchPlaceholder: l.t(L10nKey.settingsSearchPlaceholder),
+                      searchFieldKey: const Key('memory_filter_search_input'),
+                      searchable: true,
+                      quiet: true,
+                      active: activeFilter != kLedgerFilterAll,
+                      minMenuWidth: 196,
+                      reduceMotionOverride:
+                          widget.controller.reduceMotionOverride,
+                    ),
+                  InkText.caption(
+                    l.t(L10nKey.memorySavedCount, {
+                      'count': widget.entries.length,
+                    }),
+                    key: const Key('memory_saved_count'),
+                    color: t.inkMuted,
+                    fontWeight: FontWeight.w600,
+                    tabularFigures: true,
+                  ),
+                ],
+                spacing: BistreSpacing.s12,
+                runSpacing: BistreSpacing.s8,
+                center: true,
               ),
           ],
           spacing: BistreSpacing.s12,
@@ -197,98 +309,48 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
           center: true,
         ),
         if (showSearch)
-          EaseDecoration(
-            decoration: bistreBox(
-              color: searchFill,
-              radius: BistreRadius.control,
-              borderColor: searchBorder,
-              borderWidth: 1,
-            ),
-            child: BistreSpacing.xy(10, 6).pad(
-              bistreRow([
-                BistreUiIcon.search.glyph(
-                  13,
-                  _searchFocused ? t.accentBrass : t.inkMuted,
-                ),
-                const SizedBox(width: 8),
-                QuillInput(
-                  key: const Key('memory_search_input'),
-                  controller: _searchCtrl,
-                  focusNode: _searchFocus,
-                  placeholder: l.t(L10nKey.memoryTitle),
-                  semanticsLabel: l.t(L10nKey.memoryTitle),
-                  maxLines: 1,
-                  submitOnEnter: false,
-                  frameless: true,
-                  compact: true,
-                  onChanged: (v) => setState(() => _query = v),
-                  onSubmitted: () {},
-                ).exp,
-                if (isFiltering) ...[
-                  const SizedBox(width: 8),
-                  Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: InkText.caption(
-                      '$visibleCount / $totalCount',
-                      key: const Key('memory_match_count'),
-                      color: t.inkMuted,
-                      tabularFigures: true,
-                      singleLine: true,
-                    ),
-                  ),
-                ],
-                if (_query.isNotEmpty) ...[
-                  const SizedBox(width: 4),
-                  bistreCloseButton(
-                    l.t(L10nKey.settingsClearSearch),
-                    _clearSearch,
-                    size: 12,
-                    dimension: 24,
-                  ),
-                ],
-              ], max: true),
-            ),
+          _buildSearchField(
+            t,
+            l,
+            visibleCount: visibleCount,
+            totalCount: totalCount,
+            isFiltering: isFiltering,
           ),
       ], spacing: 10),
     );
   }
 
-  Widget _buildEmptyState(BistreThemeData t, BistreLocalizationController l) =>
-      BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24).pad(
-        Center(
-          heightFactor: 1,
-          child: Column(
-            key: const Key('memory_empty_state'),
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const BistreIcon.accent(BistreUiIcon.memory, size: 20),
-              const SizedBox(height: 10),
-              InkText.label(widget.emptyMessage, color: t.inkPrimary),
-              const SizedBox(height: BistreSpacing.s4),
-              InkText.caption(
-                l.t(L10nKey.memoryEmptyHint),
-                color: t.inkMuted,
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      );
+  Widget _buildEmptyState(BistreLocalizationController l) => FolioEmptyState(
+    key: const Key('memory_empty_state'),
+    icon: BistreUiIcon.memory,
+    title: widget.emptyMessage,
+    cue: l.t(L10nKey.memoryEmptyHint),
+    actionLabel: l.t(L10nKey.memoryAddAction),
+    actionKey: const Key('memory_empty_add_action'),
+    onAction: () => unawaited(_openAddModal()),
+    padding: BistreSpacing.xy(BistreSpacing.s16, BistreSpacing.s24),
+  );
 
   Widget _buildRow(
     EngineMemoryEntry entry,
     DateTime now,
-    BistreLocalizationController l,
-  ) => MemoryLedgerRow(
+    BistreLocalizationController l, {
+    required bool selected,
+    required bool masterDetail,
+  }) => MemoryLedgerRow(
     entry: entry,
     rowPadding: widget.rowPadding,
     isEditing: _editingId == entry.id,
+    selected: masterDetail && selected,
     recentlySaved: _recentlySavedId == entry.id,
     reduceMotionOverride: widget.controller.reduceMotionOverride,
     editController: _editCtrl,
     editFocus: _editFocus,
     placeholder: widget.placeholder,
     timestampLabel: formatMemoryTimestamp(entry.updatedAtMs, now: now, l10n: l),
+    onSelect: masterDetail
+        ? () => setState(() => _selectedId = entry.id)
+        : null,
     onCopy: () => unawaited(widget.controller.copyText(entry.content)),
     onTogglePin: () =>
         widget.controller.memoryCronController.toggleMemoryPinned(entry),
@@ -299,153 +361,169 @@ class _SharedMemoryListState extends State<SharedMemoryList> {
         widget.controller.memoryCronController.deleteMemoryEntry(entry.id),
   );
 
+  Widget _buildLedgerList(
+    BistreThemeData t,
+    BistreLocalizationController l,
+    List<EngineMemoryEntry> visible,
+    DateTime now, {
+    required String? selectedId,
+    required bool masterDetail,
+  }) {
+    if (visible.length > _kVirtualizeThreshold) {
+      return SizedBox(
+        height: 440,
+        child: ScrollEdgeFade(
+          fadeColor: t.bgCanvas,
+          child: ListView.separated(
+            key: const Key('memory_virtualized_list'),
+            padding: EdgeInsetsDirectional.zero,
+            itemCount: visible.length,
+            separatorBuilder: (_, _) => widget.withDividers
+                ? const FolioDivider()
+                : const SizedBox.shrink(),
+            itemBuilder: (_, i) => _buildRow(
+              visible[i],
+              now,
+              l,
+              selected: visible[i].id == selectedId,
+              masterDetail: masterDetail,
+            ),
+          ),
+        ),
+      );
+    }
+    return bistreColumn([
+      for (var i = 0; i < visible.length; i++) ...[
+        if (widget.withDividers && i > 0) const FolioDivider(),
+        _buildRow(
+          visible[i],
+          now,
+          l,
+          selected: visible[i].id == selectedId,
+          masterDetail: masterDetail,
+        ),
+      ],
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = BistreTheme.of(context), l = BistreLocalizations.of(context);
     final now = widget.controller.now();
+    final filterOptions = buildMemoryFilterOptions(
+      _ordered,
+      allLabel: l.t(L10nKey.studioFilesAll),
+      pinnedLabel: l.t(L10nKey.memoryPinnedBadge),
+    );
+    final activeFilter = filterOptions.any((o) => o.value == _filterValue)
+        ? _filterValue
+        : kLedgerFilterAll;
     final showSearch =
-        _ordered.length >= _kSearchThreshold || _query.isNotEmpty;
+        _ordered.length >= _kSearchThreshold ||
+        _query.isNotEmpty ||
+        activeFilter != kLedgerFilterAll;
     final trimmed = _query.trim();
-    final visible = trimmed.isEmpty ? _ordered : _index.search(trimmed);
+    final searched = trimmed.isEmpty ? _ordered : _index.search(trimmed);
+    final visible = activeFilter == kLedgerFilterAll
+        ? searched
+        : searched
+              .where((e) => matchesMemoryFilter(e, activeFilter))
+              .toList(growable: false);
+
+    final selectedEntry = visible.isEmpty
+        ? null
+        : visible.firstWhere(
+            (e) => e.id == _selectedId,
+            orElse: () => visible.first,
+          );
 
     return bistreColumn([
       _buildHeader(
         t,
         l,
         showSearch: showSearch,
+        filterOptions: filterOptions,
+        activeFilter: activeFilter,
         visibleCount: visible.length,
         totalCount: _ordered.length,
       ),
       if (widget.divideInput || widget.withDividers) const FolioDivider(),
       if (_ordered.isEmpty)
-        _buildEmptyState(t, l)
+        _buildEmptyState(l)
       else if (visible.isEmpty)
-        BistreSpacing.xy(BistreSpacing.s16, 20).pad(
-          Center(
-            child: InkText.caption(
-              l.t(L10nKey.commonNoMatches),
-              key: const Key('memory_search_empty'),
-              color: t.inkMuted,
-            ),
-          ),
-        )
-      else if (visible.length > _kVirtualizeThreshold)
-        SizedBox(
-          height: 440,
-          child: ScrollEdgeFade(
-            fadeColor: t.bgCanvas,
-            child: ListView.separated(
-              key: const Key('memory_virtualized_list'),
-              padding: EdgeInsetsDirectional.zero,
-              itemCount: visible.length,
-              separatorBuilder: (_, _) => widget.withDividers
-                  ? const FolioDivider()
-                  : const SizedBox.shrink(),
-              itemBuilder: (_, i) => _buildRow(visible[i], now, l),
-            ),
-          ),
+        FolioEmptyState.compact(
+          key: const Key('memory_search_empty'),
+          icon: BistreUiIcon.search,
+          title: l.t(L10nKey.commonNoMatches),
+          actionLabel: l.t(L10nKey.settingsClearSearch),
+          actionKey: const Key('memory_clear_filters_action'),
+          onAction: _clearAllFilters,
+          announce: true,
+          padding: BistreSpacing.xy(BistreSpacing.s16, 20),
         )
       else
-        for (var i = 0; i < visible.length; i++) ...[
-          if (widget.withDividers && i > 0) const FolioDivider(),
-          _buildRow(visible[i], now, l),
-        ],
+        LayoutBuilder(
+          builder: (ctx, constraints) {
+            final textScale = MediaQuery.textScalerOf(ctx).scale(1.0);
+            final effectiveW = constraints.maxWidth / textScale;
+            final masterDetail =
+                effectiveW >= _kMasterDetailBreakpoint &&
+                _ordered.length >= 2 &&
+                selectedEntry != null;
+            final list = _buildLedgerList(
+              t,
+              l,
+              visible,
+              now,
+              selectedId: selectedEntry?.id,
+              masterDetail: masterDetail,
+            );
+            if (!masterDetail) return list;
+            return Row(
+              key: const Key('memory_master_detail_split'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 3, child: list),
+                Expanded(
+                  flex: 2,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: BorderDirectional(
+                        start: BorderSide(
+                          color: t.reducedEffects
+                              ? t.borderControl
+                              : t.borderHairline,
+                        ),
+                      ),
+                    ),
+                    child: BistreSpacing.only(s: 12).pad(
+                      MemoryDetailPane(
+                        entry: selectedEntry,
+                        timestampLabel: formatMemoryTimestamp(
+                          selectedEntry.updatedAtMs,
+                          now: now,
+                          l10n: l,
+                        ),
+                        reduceMotionOverride:
+                            widget.controller.reduceMotionOverride,
+                        onCopy: () => unawaited(
+                          widget.controller.copyText(selectedEntry.content),
+                        ),
+                        onTogglePin: () => widget
+                            .controller
+                            .memoryCronController
+                            .toggleMemoryPinned(selectedEntry),
+                        onBeginEdit: () => _beginEdit(selectedEntry),
+                        onDelete: () => widget.controller.memoryCronController
+                            .deleteMemoryEntry(selectedEntry.id),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
     ]);
-  }
-}
-
-class _AddMemoryDialog extends StatefulWidget {
-  const _AddMemoryDialog({
-    required this.controller,
-    required this.scope,
-    required this.scopeId,
-    required this.placeholder,
-    required this.onClose,
-  });
-
-  final FolioController controller;
-  final String scope, scopeId, placeholder;
-  final VoidCallback onClose;
-
-  @override
-  State<_AddMemoryDialog> createState() => _AddMemoryDialogState();
-}
-
-class _AddMemoryDialogState extends State<_AddMemoryDialog> {
-  final TextEditingController _ctrl = TextEditingController();
-  final FocusNode _focus = FocusNode();
-  bool _emptyError = false;
-
-  @override
-  void initState() {
-    super.initState();
-    restoreFocusNextFrame(_focus);
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    _focus.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    final text = _ctrl.text.trim();
-    if (text.isEmpty) {
-      setState(() => _emptyError = true);
-      _focus.requestFocus();
-      return;
-    }
-    await widget.controller.memoryCronController.addMemoryEntry(
-      content: text,
-      scope: widget.scope,
-      scopeId: widget.scopeId,
-    );
-    if (mounted) widget.onClose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l = BistreLocalizations.of(context);
-    return BistreModalDialog(
-      title: l.t(L10nKey.memoryAddAction),
-      icon: BistreUiIcon.memory,
-      closeLabel: l.t(L10nKey.threadCancel),
-      onClose: widget.onClose,
-      maxWidth: 480,
-      reduceMotionOverride: widget.controller.reduceMotionOverride,
-      debugLabel: 'add_memory',
-      footer: bistreWrap(
-        [
-          EngravedButton(
-            label: l.t(L10nKey.threadCancel),
-            compact: true,
-            onPressed: widget.onClose,
-          ),
-          EngravedButton(
-            key: const Key('memory_add_submit_btn'),
-            label: l.t(L10nKey.memoryAddAction),
-            primary: true,
-            compact: true,
-            onPressed: () => unawaited(_submit()),
-          ),
-        ],
-        spacing: BistreSpacing.s8,
-        alignment: WrapAlignment.end,
-      ),
-      child: QuillInput(
-        key: const Key('memory_modal_input'),
-        controller: _ctrl,
-        focusNode: _focus,
-        placeholder: widget.placeholder,
-        semanticsLabel: l.t(L10nKey.memoryAddAction),
-        errorText: _emptyError ? widget.placeholder : null,
-        minLines: 2,
-        inset: true,
-        onChanged: (_) =>
-            _emptyError ? setState(() => _emptyError = false) : null,
-        onSubmitted: () => unawaited(_submit()),
-      ),
-    );
   }
 }

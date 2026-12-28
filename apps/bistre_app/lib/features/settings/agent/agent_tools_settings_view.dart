@@ -20,7 +20,8 @@ import '../../shell/controller/folio_controller.dart';
 import '../shared/schema_settings_sheet.dart';
 import '../shared/settings_editorial_surface.dart';
 import '../shared/settings_helpers.dart';
-import '../shared/settings_ledger_widgets.dart' show SettingsRubricRow;
+import '../shared/settings_ledger_widgets.dart'
+    show SettingsRubricRow, resolvePermissionPolicyRailColor;
 import '../shared/settings_rows.dart';
 import '../shared/settings_search.dart' show SettingsDisclosureIds;
 import '../shell/android_setup_modals.dart';
@@ -311,28 +312,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       buildPage: (page) => switch (page) {
         _AgentPage.workspace => _buildWorkspaceTab(),
         _AgentPage.mcp => _buildMcpTab(),
-        _AgentPage.background => () {
-          final sleepSec = buildAgentSleepSection(
-            context,
-            ctrl: widget.controller,
-            l10n: _l,
-          );
-          final deviceSecs = buildAgentDeviceSection(
-            context,
-            ctrl: widget.controller,
-            l10n: _l,
-            onTogglePhoneUse: (v) => unawaited(_togglePhoneUse(v)),
-            onToggleTermux: (v) => unawaited(_toggleTermuxBridge(v)),
-            onRequestTermuxGrant: () => unawaited(_requestTermuxGrant()),
-          );
-          if (deviceSecs.isEmpty) return <Widget>[sleepSec];
-          return <Widget>[
-            SettingsTwoColumnBand(
-              start: sleepSec,
-              end: bistreColumn(deviceSecs, spacing: 20),
-            ),
-          ];
-        }(),
+        _AgentPage.background => _buildBackgroundTab(context),
         _AgentPage.memory => [
           MemorySkillsSettingsView(
             controller: widget.controller,
@@ -358,6 +338,71 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
     );
   }
 
+  List<Widget> _buildBackgroundTab(BuildContext context) {
+    final sleepSec = buildAgentSleepSection(
+      context,
+      ctrl: widget.controller,
+      l10n: _l,
+    );
+    final deviceSecs = buildAgentDeviceSection(
+      context,
+      ctrl: widget.controller,
+      l10n: _l,
+      onTogglePhoneUse: (v) => unawaited(_togglePhoneUse(v)),
+      onToggleTermux: (v) => unawaited(_toggleTermuxBridge(v)),
+      onRequestTermuxGrant: () => unawaited(_requestTermuxGrant()),
+    );
+    if (deviceSecs.isEmpty) return <Widget>[sleepSec];
+    return <Widget>[
+      SettingsTwoColumnBand(
+        start: sleepSec,
+        end: bistreColumn(deviceSecs, spacing: 20),
+      ),
+    ];
+  }
+
+  static const _kPermPairs = <(String, L10nKey)>[
+    ('ask', L10nKey.settingsAgentPermAsk),
+    ('allow', L10nKey.settingsAgentPermAllow),
+    ('off', L10nKey.settingsAgentPermOff),
+  ];
+
+  Widget _buildToolPermissionRow(String tool, L10nKey name, bool compact) {
+    final ctrl = widget.controller;
+    final perm = ctrl.threadWorkspaceController.toolPermissionFor(tool);
+    final label = _l.t(name);
+    void onSelected(String value) => unawaited(
+      ctrl.threadWorkspaceController.setToolPermission(tool, value),
+    );
+    return SettingsRubricRow(
+      rubricKey: ValueKey<String>('tool_perm_rail_$tool'),
+      rubricColor: resolvePermissionPolicyRailColor(_t, perm),
+      rubricInset: 6,
+      padding: EdgeInsetsDirectional.zero,
+      child: BistreSettingRow(
+        key: ValueKey('tool_perm_row_$tool'),
+        label: label,
+        forceStacked: compact ? null : false,
+        trailing: compact
+            ? BistreDropdown<String>(
+                key: ValueKey('tool_perm_dropdown_$tool'),
+                semanticsLabel: label,
+                searchable: true,
+                reduceMotionOverride: ctrl.reduceMotionOverride,
+                selected: perm,
+                onSelected: onSelected,
+                options: settingsDropdownOptions(_l, _kPermPairs),
+              )
+            : BistreSegmentedControl<String>(
+                semanticsLabel: label,
+                selected: perm,
+                onSelected: onSelected,
+                options: settingsSegmentedOptions(_l, _kPermPairs),
+              ),
+      ),
+    );
+  }
+
   List<String> _filterFolders(List<String> folders) {
     if (_folderQuery.trim().isEmpty) return folders;
     final sig = Object.hashAll(folders);
@@ -374,52 +419,66 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
   Widget _buildWorkspaceFolderRow(String folder) {
     final ctrl = widget.controller;
     final active = ctrl.workspaceRootPath.trim() == folder.trim();
+    final activeAccent = BistreAccentOption.readableInk(
+      _t.accentBrass,
+      <Color>[_t.bgCanvas],
+      _t.inkPrimary,
+      minRatio: _t.reducedEffects ? 7.0 : 4.5,
+    );
     return SettingsRubricRow(
       rubricColor: active
-          ? _t.accentBrass
+          ? (_t.reducedEffects ? _t.borderControl : _t.accentBrass)
           : _t.accentBrass.withValues(alpha: 0),
       padding: BistreSpacing.steb(12, 8, BistreSpacing.s4, 8),
-      child: bistreRow([
-        AdaptiveTapTarget(
-          compact: true,
-          child: PressableArea(
-            label: folder,
-            selected: active,
-            onPressed: () => unawaited(
-              ctrl.threadWorkspaceController.setActiveWorkspaceFolder(folder),
-            ),
-            child: bistreRow([
-              active
-                  ? const BistreIcon.accent(BistreUiIcon.folder, size: 13)
-                  : BistreUiIcon.folder.glyph(13, _t.inkMuted),
-              const SizedBox(width: 8),
-              OwnDirection(
-                text: folder,
-                child: InkText(
-                  folder,
-                  role: InkTextRole.codeBlock,
-                  color: active ? _t.inkPrimary : _t.inkSecondary,
-                  singleLine: true,
+      child: BistreActionRow(
+        builder: (ctx, hovered, focused) => bistreRow([
+          AdaptiveTapTarget(
+            compact: true,
+            child: PressableArea(
+              label: folder,
+              selected: active,
+              onPressed: () => unawaited(
+                ctrl.threadWorkspaceController.setActiveWorkspaceFolder(folder),
+              ),
+              child: bistreRow([
+                BistreUiIcon.folder.glyph(
+                  13,
+                  active ? activeAccent : _t.inkMuted,
                 ),
-              ).exp,
-              if (active) ...[
-                const SizedBox(width: 6),
-                const BistreIcon.accent(BistreUiIcon.check, size: 12),
-              ],
-            ], max: true),
-          ),
-        ).exp,
-        AdaptiveTapTarget(
-          compact: true,
-          child: bistreCloseButton(
-            _l.t(L10nKey.settingsAgentRemoveFolder, {'folder': folder}),
-            () => unawaited(
-              ctrl.threadWorkspaceController.removeWorkspaceFolder(folder),
+                const SizedBox(width: 8),
+                OwnDirection(
+                  text: folder,
+                  child: InkText(
+                    folder,
+                    role: InkTextRole.codeBlock,
+                    color: active ? _t.inkPrimary : _t.inkSecondary,
+                    singleLine: true,
+                  ),
+                ).exp,
+                if (active) ...[
+                  const SizedBox(width: 6),
+                  BistreUiIcon.check.glyph(12, activeAccent),
+                ],
+              ], max: true),
             ),
-            size: 12,
+          ).exp,
+          RestAccessibleActions(
+            visible: hovered || focused || isTouchViewport(ctx),
+            collapseWhenHidden: false,
+            reduceMotionOverride: ctrl.reduceMotionOverride,
+            child: AdaptiveTapTarget(
+              compact: true,
+              child: bistreCloseButton(
+                _l.t(L10nKey.settingsAgentRemoveFolder, {'folder': folder}),
+                () => unawaited(
+                  ctrl.threadWorkspaceController.removeWorkspaceFolder(folder),
+                ),
+                size: 12,
+              ),
+            ),
           ),
-        ),
-      ], max: true),
+        ], max: true),
+      ),
     );
   }
 
@@ -532,11 +591,6 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       builder: (context, constraints) {
         final dir = Directionality.of(context);
         final scaler = MediaQuery.textScalerOf(context);
-        const permPairs = [
-          ('ask', L10nKey.settingsAgentPermAsk),
-          ('allow', L10nKey.settingsAgentPermAllow),
-          ('off', L10nKey.settingsAgentPermOff),
-        ];
         final mk = Object.hash(
           ctrl.settings.locale,
           dir,
@@ -551,7 +605,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
             textScaler: scaler,
           );
           final tp = _t.typography, ink = _t.inkPrimary;
-          _cachedSegWidth = permPairs.fold(
+          _cachedSegWidth = _kPermPairs.fold(
             72.0,
             (a, p) =>
                 a + mw(p.$2, BistreTypography.captionMeta(ink, config: tp)),
@@ -570,39 +624,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
           title: tr(L10nKey.settingsAgentPermissionsTitle),
           children: [
             for (final (tool, name) in _kPermissionTools)
-              BistreSettingRow(
-                key: ValueKey('tool_perm_row_$tool'),
-                label: tr(name),
-                forceStacked: compact ? null : false,
-                trailing: compact
-                    ? BistreDropdown<String>(
-                        key: ValueKey('tool_perm_dropdown_$tool'),
-                        semanticsLabel: tr(name),
-                        searchable: true,
-                        reduceMotionOverride: ctrl.reduceMotionOverride,
-                        selected: ctrl.threadWorkspaceController
-                            .toolPermissionFor(tool),
-                        onSelected: (v) => unawaited(
-                          ctrl.threadWorkspaceController.setToolPermission(
-                            tool,
-                            v,
-                          ),
-                        ),
-                        options: settingsDropdownOptions(_l, permPairs),
-                      )
-                    : BistreSegmentedControl<String>(
-                        semanticsLabel: tr(name),
-                        selected: ctrl.threadWorkspaceController
-                            .toolPermissionFor(tool),
-                        onSelected: (v) => unawaited(
-                          ctrl.threadWorkspaceController.setToolPermission(
-                            tool,
-                            v,
-                          ),
-                        ),
-                        options: settingsSegmentedOptions(_l, permPairs),
-                      ),
-              ),
+              _buildToolPermissionRow(tool, name, compact),
           ],
         );
       },

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../../design/overlays/bistre_modal_dialog.dart';
+import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
@@ -9,13 +11,12 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../../platform/desktop_host.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../shared/settings_helpers.dart';
-import '../shared/settings_modal.dart';
 
 /// Opens the MCP JSON import dialog supporting both pasted `mcpServers` JSON and local file picking.
 Future<void> showMcpImportDialog(
   BuildContext context, {
   required FolioController controller,
-}) => pushSettingsModal(
+}) => pushBistreModal(
   context,
   (onClose) => _McpImportDialog(controller: controller, onClose: onClose),
 );
@@ -93,47 +94,62 @@ class _McpImportDialogState extends State<_McpImportDialog> {
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
-    return buildSettingsModalDialog(
-      context,
-      controller: widget.controller,
+    return BistreModalDialog(
       title: l10n.t(L10nKey.settingsAgentImportMcpJson),
+      icon: BistreUiIcon.mcpPlug,
+      closeLabel: l10n.t(L10nKey.threadCancel),
       onClose: widget.onClose,
-      maxWidthCap: 520,
-      maxHeightFactor: 0.82,
-      body: [
-        InkText.compact(
-          l10n.t(L10nKey.settingsAgentMcpImportHint),
-          color: theme.inkMuted,
-        ),
-        const SizedBox(height: BistreSpacing.s12),
-        QuillInput(
-          key: const ValueKey('mcp_import_json_input'),
-          controller: _jsonCtrl,
-          focusNode: _jsonFocus,
-          placeholder: l10n.t(L10nKey.settingsAgentMcpImportPlaceholder),
-          semanticsLabel: l10n.t(L10nKey.settingsAgentImportMcpJson),
-          errorText: _error == null ? null : l10n.t(_error!),
-          minLines: 6,
-          maxLines: 12,
-          submitOnEnter: false,
-          textDirection: TextDirection.ltr,
-          onChanged: _clearError,
-          onSubmitted: () => unawaited(_importPasted()),
-        ),
-      ],
-      actions: [
-        EngravedButton(
-          label: l10n.t(L10nKey.settingsAgentMcpImportChooseFile),
-          compact: true,
-          onPressed: _busy ? null : () => unawaited(_importFromFile()),
-        ),
-        EngravedButton(
-          label: l10n.t(L10nKey.settingsAgentMcpImportAction),
-          primary: true,
-          compact: true,
-          onPressed: _busy ? null : () => unawaited(_importPasted()),
-        ),
-      ],
+      recessedHeader: true,
+      maxWidth: 520,
+      maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+      debugLabel: 'import_mcp_json',
+      footer: bistreWrap(
+        [
+          AdaptiveTapTarget(
+            compact: true,
+            child: EngravedButton(
+              label: l10n.t(L10nKey.settingsAgentMcpImportChooseFile),
+              compact: true,
+              onPressed: _busy ? null : () => unawaited(_importFromFile()),
+            ),
+          ),
+          AdaptiveTapTarget(
+            compact: true,
+            child: EngravedButton(
+              label: l10n.t(L10nKey.settingsAgentMcpImportAction),
+              primary: true,
+              compact: true,
+              onPressed: _busy ? null : () => unawaited(_importPasted()),
+            ),
+          ),
+        ],
+        spacing: BistreSpacing.s8,
+        alignment: WrapAlignment.end,
+      ),
+      child: SingleChildScrollView(
+        child: bistreColumn([
+          InkText.compact(
+            l10n.t(L10nKey.settingsAgentMcpImportHint),
+            color: theme.inkMuted,
+          ),
+          const SizedBox(height: BistreSpacing.s12),
+          QuillInput(
+            key: const ValueKey('mcp_import_json_input'),
+            controller: _jsonCtrl,
+            focusNode: _jsonFocus,
+            placeholder: l10n.t(L10nKey.settingsAgentMcpImportPlaceholder),
+            semanticsLabel: l10n.t(L10nKey.settingsAgentImportMcpJson),
+            errorText: _error == null ? null : l10n.t(_error!),
+            minLines: 6,
+            maxLines: 12,
+            submitOnEnter: false,
+            textDirection: TextDirection.ltr,
+            onChanged: _clearError,
+            onSubmitted: () => unawaited(_importPasted()),
+          ),
+        ]),
+      ),
     );
   }
 }
