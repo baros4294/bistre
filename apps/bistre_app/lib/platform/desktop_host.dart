@@ -881,8 +881,7 @@ class BistreDesktopHost {
   /// Whether the host can dictate via native OS dictation or shared mic capture + STT fallback.
   static bool get canDictateOrCaptureMic => canDictate || canCaptureMic;
 
-  static Future<bool> startMicCapture() async =>
-      canCaptureMic && await _invokeBool('startMicCapture');
+  static Future<bool> startMicCapture() => BistreHostBridge.startMicCapture();
 
   static Future<void> stopMicCapture() async =>
       canCaptureMic ? await _invokeBool('stopMicCapture') : null;

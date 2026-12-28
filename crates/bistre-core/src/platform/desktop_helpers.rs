@@ -491,12 +491,51 @@ pub async fn is_system_quiet() -> bool {
 /// Linux short-clip WAV players tried in order (`PipeWire`, `PulseAudio`, ALSA).
 #[must_use]
 pub fn wav_player_commands(path: &Path) -> [(&'static str, Vec<String>); 3] {
+    wav_player_commands_for(path, true)
+}
+
+/// Linux short-clip WAV players ordered for the active audio server.
+/// Prefers `pw-play` when a `PipeWire` socket exists; otherwise tries `paplay` first.
+#[must_use]
+pub fn wav_player_commands_for(
+    path: &Path,
+    has_pipewire_socket: bool,
+) -> [(&'static str, Vec<String>); 3] {
     let p = path.to_string_lossy();
-    [
-        ("pw-play", owned(&[&p])),
-        ("paplay", owned(&[&p])),
-        ("aplay", owned(&["-q", &p])),
-    ]
+    let pw = ("pw-play", owned(&[&p]));
+    let pa = ("paplay", owned(&[&p]));
+    let alsa = ("aplay", owned(&["-q", &p]));
+    if has_pipewire_socket {
+        [pw, pa, alsa]
+    } else {
+        [pa, pw, alsa]
+    }
+}
+
+fn has_pipewire_socket() -> bool {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .is_some_and(|dir| std::fs::metadata(PathBuf::from(dir).join("pipewire-0")).is_ok())
+}
+
+/// Formats a compact, single-line diagnostic for a failed Linux WAV player invocation.
+#[must_use]
+pub fn format_wav_player_failure(program: &str, exit_code: Option<i32>, stderr: &[u8]) -> String {
+    let status = match exit_code {
+        Some(code) => format!("exit {code}"),
+        None => "terminated by signal".to_owned(),
+    };
+    let stderr_text: String = String::from_utf8_lossy(stderr)
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let trimmed = stderr_text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if trimmed.is_empty() {
+        format!("{program} ({status})")
+    } else {
+        let short: String = trimmed.chars().take(120).collect();
+        format!("{program} ({status}): {short}")
+    }
 }
 
 fn private_runtime_dir() -> Option<PathBuf> {
@@ -511,8 +550,8 @@ fn private_runtime_dir() -> Option<PathBuf> {
         .or_else(|| env_dir("HOME").map(|h| h.join(".cache/bistre")))
 }
 
-/// Plays a short RIFF/WAVE clip on Linux through the first installed player (`pw-play`, `paplay`,
-/// or `aplay`), removing its temp file afterward. Returns `Ok(false)` when no player is on `PATH`.
+/// Plays a short RIFF/WAVE clip on Linux, trying each installed player (`pw-play`, `paplay`,
+/// `aplay`) until one succeeds, and removing its temp file afterward.
 pub async fn play_wav_bytes(wav: &[u8]) -> BistreResult<bool> {
     if wav.len() < 44
         || wav.len() > MAX_SOUND_CLIP_BYTES
@@ -522,19 +561,43 @@ pub async fn play_wav_bytes(wav: &[u8]) -> BistreResult<bool> {
         return Err(helper_err(DiagnosticKey::InvalidInput, "invalid_wav_clip"));
     }
     let Some(base_dir) = private_runtime_dir() else {
-        tracing::info!("no private user runtime/cache dir for chime wav");
-        return Ok(false);
+        return Err(internal_err(
+            "linux_wav_no_runtime_dir: XDG_RUNTIME_DIR and HOME are unset",
+        ));
     };
     let nonce = random_hex(16).map_err(|_| internal_err("chime_rng"))?;
     let file_name = format!("bistre_chime_{nonce}.wav");
     let tmp_path = base_dir.join(&file_name);
-    let Some((program, args)) = first_on_path(wav_player_commands(&tmp_path)) else {
-        tracing::info!("no linux wav player (pw-play, paplay, aplay) on PATH");
-        return Ok(false);
-    };
+    let players: Vec<(&'static str, Vec<String>)> =
+        wav_player_commands_for(&tmp_path, has_pipewire_socket())
+            .into_iter()
+            .filter(|(p, _)| find_on_path(p).is_some())
+            .collect();
+    if players.is_empty() {
+        return Err(internal_err(
+            "linux_wav_no_player: no pw-play, paplay, or aplay found on PATH",
+        ));
+    }
     let (dir, name, data) = (base_dir.clone(), file_name.clone(), wav.to_vec());
     crate::off_worker::blocking(move || write_private_chime_wav(&dir, &name, &data)).await?;
-    let run_result = run_helper(program, &args, SOUND_PLAY_TIMEOUT).await;
+    let mut played = false;
+    let mut failures = Vec::new();
+    for (program, args) in players {
+        match run_helper(program, &args, SOUND_PLAY_TIMEOUT).await {
+            Ok(out) if out.status.success() => {
+                played = true;
+                break;
+            }
+            Ok(out) => {
+                failures.push(format_wav_player_failure(
+                    program,
+                    out.status.code(),
+                    &out.stderr,
+                ));
+            }
+            Err(err) => failures.push(format!("{program} ({})", err.key.as_key())),
+        }
+    }
     if let Err(err) = crate::off_worker::blocking(move || {
         unlink_confined_file(&base_dir, Path::new(&file_name))
             .map_err(|_| helper_err(DiagnosticKey::StorageIoError, "chime_cleanup"))
@@ -543,7 +606,13 @@ pub async fn play_wav_bytes(wav: &[u8]) -> BistreResult<bool> {
     {
         crate::events::debug_err(&err, "failed to remove temporary chime wav");
     }
-    Ok(run_result?.status.success())
+    if played {
+        return Ok(true);
+    }
+    Err(internal_err(format!(
+        "linux_wav_play_failed: {}",
+        failures.join("; ")
+    )))
 }
 
 #[cfg(test)]

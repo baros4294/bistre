@@ -188,7 +188,7 @@ class AudioMediaTest {
                     }
                     override fun setOnPreparedListener(listener: () -> Unit) {}
                     override fun setOnCompletionListener(listener: () -> Unit) {}
-                    override fun setOnErrorListener(listener: () -> Unit) {}
+                    override fun setOnErrorListener(listener: (Int, Int) -> Unit) {}
                     override fun prepareAsync() {}
                     override fun start() {}
                     override fun release() {}
@@ -284,6 +284,31 @@ class AudioMediaTest {
         player.destroy()
     }
 
+    @Test
+    fun playWavBytesSurfacesMediaPlayerErrorCodesAndMicBufferHonorsMinBuf() {
+        val created = mutableListOf<FakePlayerHandle>()
+        var failCount = 0
+        val player = AndroidAudioPlayer(
+            cacheDirProvider = { app.cacheDir },
+            ioExecutor = Executor { it.run() },
+            mainHandler = Handler(Looper.getMainLooper()),
+            onPlaybackFailed = { failCount++ },
+            playerFactory = { FakePlayerHandle().also { created.add(it) } },
+        )
+        val res = RecordingResult()
+        player.playWavBytes(byteArrayOf(1, 2, 3, 4), waitForCompletion = true, result = res)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, created.size)
+        created.first().fireError(what = 1, extra = -1004)
+        assertEquals(1, failCount)
+        assertEquals(listOf("android_media_player_error"), res.errorCodes)
+        assertTrue(res.errorMessages.firstOrNull().orEmpty().contains("what=1, extra=-1004"))
+        player.destroy()
+
+        assertEquals(AndroidMicCapture.CHUNK_BYTES * 2, AndroidMicCapture.computeBufferBytes(1024))
+        assertEquals(65_536, AndroidMicCapture.computeBufferBytes(65_536))
+    }
+
     private fun tempAudioFiles(): List<File> =
         app.cacheDir.listFiles()?.filter { it.name.startsWith("bistre_audio_") }.orEmpty()
 
@@ -292,6 +317,7 @@ class AudioMediaTest {
         var releaseCount = 0
         private var onPrepared: (() -> Unit)? = null
         private var onCompletion: (() -> Unit)? = null
+        private var onError: ((Int, Int) -> Unit)? = null
         override fun setDataSource(path: String) {}
         override fun setOnPreparedListener(listener: () -> Unit) {
             onPrepared = listener
@@ -299,7 +325,9 @@ class AudioMediaTest {
         override fun setOnCompletionListener(listener: () -> Unit) {
             onCompletion = listener
         }
-        override fun setOnErrorListener(listener: () -> Unit) {}
+        override fun setOnErrorListener(listener: (Int, Int) -> Unit) {
+            onError = listener
+        }
         override fun prepareAsync() {}
         override fun start() {
             startCount++
@@ -313,14 +341,22 @@ class AudioMediaTest {
         fun fireCompletion() {
             onCompletion?.invoke()
         }
+        fun fireError(what: Int, extra: Int) {
+            onError?.invoke(what, extra)
+        }
     }
 
     private class RecordingResult : MethodChannel.Result {
         val successValues = mutableListOf<Any?>()
+        val errorCodes = mutableListOf<String>()
+        val errorMessages = mutableListOf<String?>()
         override fun success(result: Any?) {
             successValues.add(result)
         }
-        override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {}
+        override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
+            errorCodes.add(errorCode)
+            errorMessages.add(errorMessage)
+        }
         override fun notImplemented() {}
     }
 }

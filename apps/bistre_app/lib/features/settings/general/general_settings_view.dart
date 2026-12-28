@@ -145,6 +145,7 @@ class _GeneralSettingsViewState extends State<GeneralSettingsView>
                       if (!ok && !ctrl.session.disposed) {
                         ctrl.showToast(
                           L10nKey.toastNotificationSoundFailed,
+                          detail: lastHostAudioError?.compactSummary,
                           tone: ToastTone.error,
                         );
                       }

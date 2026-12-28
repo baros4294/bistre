@@ -102,6 +102,7 @@ class VoiceController {
     if (rawPcm == null) {
       _folio.showToast(
         L10nKey.voiceDictateMicUnavailable,
+        detail: lastHostAudioError?.compactSummary,
         tone: ToastTone.error,
       );
       return null;
@@ -246,7 +247,10 @@ class VoiceController {
     if (_ttsEpoch != epoch || _ses.disposed) return;
     final spoke = await BistreHostBridge.speakTextAloud(plain);
     if (!spoke && _ttsEpoch == epoch && _med.speakingNodeId == nodeId) {
-      _folio.showToast(L10nKey.toastReadAloudUnavailable);
+      _folio.showToast(
+        L10nKey.toastReadAloudUnavailable,
+        detail: lastHostAudioError?.compactSummary,
+      );
     }
   }
 
@@ -348,10 +352,18 @@ class VoiceController {
         return;
       }
       if (!micStarted) {
+        final detail = lastHostAudioError?.compactSummary;
         await stopLiveVoice();
         _med
           ..liveVoiceState = 'error'
           ..liveVoiceError = 'diag.voice.mic_unavailable';
+        if (detail != null && detail.isNotEmpty) {
+          _folio.showToast(
+            L10nKey.voiceDictateMicUnavailable,
+            detail: detail,
+            tone: ToastTone.error,
+          );
+        }
       }
     } catch (e) {
       _med

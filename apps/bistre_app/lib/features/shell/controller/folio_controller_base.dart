@@ -364,6 +364,7 @@ abstract class FolioControllerBase extends ChangeNotifier {
   void showToast(
     L10nKey key, {
     Map<String, Object?>? args,
+    String? detail,
     ToastTone tone = ToastTone.info,
     Duration? duration,
     L10nKey? actionKey,

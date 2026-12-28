@@ -1,7 +1,11 @@
 #include "host_audio.h"
+#include "host_audio_pcm.h"
+
+#include <ksmedia.h>
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
@@ -45,7 +49,6 @@ std::vector<uint8_t> BuildPcmWav(uint32_t sample_rate,
   const uint32_t data_bytes = static_cast<uint32_t>(frame_count * block_align);
   std::vector<uint8_t> wav;
   wav.insert(wav.end(), {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E'});
-  // fmt chunk
   const size_t fmt_at = wav.size();
   wav.resize(fmt_at + 24, 0);
   std::memcpy(wav.data() + fmt_at, "fmt ", 4);
@@ -58,7 +61,6 @@ std::vector<uint8_t> BuildPcmWav(uint32_t sample_rate,
   WriteU16Le(wav, fmt_at + 22, bits_per_sample);
 
   if (include_odd_metadata) {
-    // 5-byte LIST payload + 1 pad byte to verify RIFF word-alignment skipping.
     const size_t list_at = wav.size();
     wav.resize(list_at + 14, 0);
     std::memcpy(wav.data() + list_at, "LIST", 4);
@@ -77,10 +79,69 @@ std::vector<uint8_t> BuildPcmWav(uint32_t sample_rate,
   return wav;
 }
 
+std::vector<uint8_t> BuildFloat32Wav(uint32_t sample_rate,
+                                     uint16_t channels,
+                                     size_t frame_count) {
+  const uint16_t block_align = static_cast<uint16_t>(channels * 4);
+  const uint32_t data_bytes = static_cast<uint32_t>(frame_count * block_align);
+  std::vector<uint8_t> wav;
+  wav.insert(wav.end(), {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E'});
+  const size_t fmt_at = wav.size();
+  wav.resize(fmt_at + 24, 0);
+  std::memcpy(wav.data() + fmt_at, "fmt ", 4);
+  WriteU32Le(wav, fmt_at + 4, 16);
+  WriteU16Le(wav, fmt_at + 8, WAVE_FORMAT_IEEE_FLOAT);
+  WriteU16Le(wav, fmt_at + 10, channels);
+  WriteU32Le(wav, fmt_at + 12, sample_rate);
+  WriteU32Le(wav, fmt_at + 16, sample_rate * block_align);
+  WriteU16Le(wav, fmt_at + 20, block_align);
+  WriteU16Le(wav, fmt_at + 22, 32);
+
+  const size_t data_at = wav.size();
+  wav.resize(data_at + 8 + data_bytes, 0);
+  std::memcpy(wav.data() + data_at, "data", 4);
+  WriteU32Le(wav, data_at + 4, data_bytes);
+  for (size_t f = 0; f < frame_count; ++f) {
+    const float sample = 0.5f;
+    for (uint16_t c = 0; c < channels; ++c) {
+      std::memcpy(wav.data() + data_at + 8 + (f * channels + c) * 4, &sample,
+                  sizeof(float));
+    }
+  }
+  WriteU32Le(wav, 4, static_cast<uint32_t>(wav.size() - 8));
+  return wav;
+}
+
+WAVEFORMATEX* AllocExtensibleFloatMixFormat(uint32_t sample_rate,
+                                            uint16_t channels) {
+  auto* ext = static_cast<WAVEFORMATEXTENSIBLE*>(
+      CoTaskMemAlloc(sizeof(WAVEFORMATEXTENSIBLE)));
+  if (ext == nullptr) return nullptr;
+  std::memset(ext, 0, sizeof(WAVEFORMATEXTENSIBLE));
+  ext->Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+  ext->Format.nChannels = channels;
+  ext->Format.nSamplesPerSec = sample_rate;
+  ext->Format.wBitsPerSample = 32;
+  ext->Format.nBlockAlign = static_cast<uint16_t>(channels * 4);
+  ext->Format.nAvgBytesPerSec = sample_rate * ext->Format.nBlockAlign;
+  ext->Format.cbSize = 22;
+  ext->Samples.wValidBitsPerSample = 32;
+  ext->dwChannelMask = (channels == 2) ? (SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT)
+                                       : 0x3F;
+  ext->SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+  return &ext->Format;
+}
+
 // --- Deterministic Mock COM WASAPI Objects for Headless CI ---
 
 struct MockWasapiState {
   HRESULT endpoint_hr = S_OK;
+  bool fallback_enum_has_device = false;
+  bool reject_event_callback = false;
+  uint32_t render_mix_rate = 48000;
+  uint16_t render_mix_channels = 2;
+  uint32_t capture_mix_rate = 48000;
+  uint16_t capture_mix_channels = 4;
   std::atomic<int> open_count{0};
   std::atomic<int> render_invalidate_once{0};
   std::atomic<int> capture_invalidate_once{0};
@@ -88,6 +149,7 @@ struct MockWasapiState {
   std::atomic<uint32_t> last_sample_rate{0};
   std::atomic<uint16_t> last_channels{0};
   std::atomic<size_t> render_frames_written{0};
+  std::atomic<bool> prefilled_before_start{false};
   std::atomic<bool> capture_emit_silent_first{true};
 };
 
@@ -98,11 +160,13 @@ class MockRenderClient : public IAudioRenderClient {
   MockRenderClient(MockWasapiState* state,
                    HANDLE event_handle,
                    UINT32 frame_bytes,
-                   std::atomic<UINT32>* padding)
+                   std::atomic<UINT32>* padding,
+                   std::atomic<bool>* started)
       : state_(state),
         event_handle_(event_handle),
         frame_bytes_(frame_bytes),
-        padding_(padding) {}
+        padding_(padding),
+        started_(started) {}
 
   STDMETHODIMP QueryInterface(REFIID riid, void** out) override {
     if (out == nullptr) return E_POINTER;
@@ -132,6 +196,9 @@ class MockRenderClient : public IAudioRenderClient {
   }
 
   STDMETHODIMP ReleaseBuffer(UINT32 num_frames, DWORD /*flags*/) override {
+    if (!started_->load()) {
+      state_->prefilled_before_start.store(true);
+    }
     state_->render_frames_written.fetch_add(num_frames);
     padding_->store(num_frames);
     if (event_handle_ != nullptr) {
@@ -146,6 +213,7 @@ class MockRenderClient : public IAudioRenderClient {
   HANDLE event_handle_;
   UINT32 frame_bytes_;
   std::atomic<UINT32>* padding_;
+  std::atomic<bool>* started_;
   std::vector<BYTE> scratch_;
   std::atomic<ULONG> refs_{1};
 };
@@ -180,9 +248,16 @@ class MockCaptureClient : public IAudioCaptureClient {
     if (data == nullptr || num_frames == nullptr || flags == nullptr) {
       return E_POINTER;
     }
-    packet_buf_.assign(1600 * 2, 0x2A);
+    // 100 ms @ 48 kHz = 4800 frames, 4 channels float32 = 76800 bytes.
+    const uint16_t ch = state_->capture_mix_channels;
+    const UINT32 frames = state_->capture_mix_rate / 10;
+    packet_buf_.resize(static_cast<size_t>(frames) * ch * sizeof(float));
+    const float val = 0.25f;
+    for (size_t i = 0; i < static_cast<size_t>(frames) * ch; ++i) {
+      std::memcpy(packet_buf_.data() + i * sizeof(float), &val, sizeof(float));
+    }
     *data = packet_buf_.data();
-    *num_frames = 1600;  // 100 ms @ 16 kHz mono = 3200 bytes
+    *num_frames = frames;
     const bool silent = state_->capture_emit_silent_first.exchange(false);
     *flags = silent ? AUDCLNT_BUFFERFLAGS_SILENT : 0;
     return S_OK;
@@ -203,7 +278,8 @@ class MockCaptureClient : public IAudioCaptureClient {
     if (state_->capture_invalidate_once.exchange(0) != 0) {
       return AUDCLNT_E_DEVICE_INVALIDATED;
     }
-    *packet_frames = (packets_remaining_ > 0) ? 1600 : 0;
+    *packet_frames =
+        (packets_remaining_ > 0) ? (state_->capture_mix_rate / 10) : 0;
     return S_OK;
   }
 
@@ -211,14 +287,15 @@ class MockCaptureClient : public IAudioCaptureClient {
   virtual ~MockCaptureClient() = default;
   MockWasapiState* state_;
   HANDLE event_handle_;
-  int packets_remaining_ = 2;
+  int packets_remaining_ = 3;
   std::vector<BYTE> packet_buf_;
   std::atomic<ULONG> refs_{1};
 };
 
 class MockAudioClient : public IAudioClient {
  public:
-  explicit MockAudioClient(MockWasapiState* state) : state_(state) {}
+  MockAudioClient(MockWasapiState* state, EDataFlow flow)
+      : state_(state), flow_(flow) {}
 
   STDMETHODIMP QueryInterface(REFIID riid, void** out) override {
     if (out == nullptr) return E_POINTER;
@@ -244,6 +321,15 @@ class MockAudioClient : public IAudioClient {
                           const WAVEFORMATEX* format,
                           LPCGUID /*session_guid*/) override {
     if (format == nullptr) return E_POINTER;
+    if (state_->reject_event_callback &&
+        (stream_flags & AUDCLNT_STREAMFLAGS_EVENTCALLBACK) != 0) {
+      return AUDCLNT_E_EVENTHANDLE_NOT_EXPECTED;
+    }
+    // Enforce real Windows behavior: reject mono PCM16 if MixFormat is multichannel float.
+    if (format->wFormatTag == WAVE_FORMAT_PCM && format->nChannels == 1 &&
+        (stream_flags & AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM) != 0) {
+      return AUDCLNT_E_UNSUPPORTED_FORMAT;
+    }
     state_->last_init_flags.store(stream_flags);
     state_->last_sample_rate.store(format->nSamplesPerSec);
     state_->last_channels.store(format->nChannels);
@@ -265,7 +351,6 @@ class MockAudioClient : public IAudioClient {
 
   STDMETHODIMP GetCurrentPadding(UINT32* num_padding_frames) override {
     if (num_padding_frames == nullptr) return E_POINTER;
-    // Simulate drain: each padding query reports previous value then decays to 0.
     const UINT32 cur = padding_.exchange(0);
     *num_padding_frames = cur;
     if (cur > 0 && event_handle_ != nullptr) {
@@ -278,11 +363,17 @@ class MockAudioClient : public IAudioClient {
                                  const WAVEFORMATEX* /*format*/,
                                  WAVEFORMATEX** closest_match) override {
     if (closest_match != nullptr) *closest_match = nullptr;
-    return S_OK;
+    return AUDCLNT_E_UNSUPPORTED_FORMAT;
   }
 
-  STDMETHODIMP GetMixFormat(WAVEFORMATEX** /*device_format*/) override {
-    return E_NOTIMPL;
+  STDMETHODIMP GetMixFormat(WAVEFORMATEX** device_format) override {
+    if (device_format == nullptr) return E_POINTER;
+    const uint32_t rate = (flow_ == eRender) ? state_->render_mix_rate
+                                             : state_->capture_mix_rate;
+    const uint16_t ch = (flow_ == eRender) ? state_->render_mix_channels
+                                           : state_->capture_mix_channels;
+    *device_format = AllocExtensibleFloatMixFormat(rate, ch);
+    return (*device_format != nullptr) ? S_OK : E_OUTOFMEMORY;
   }
 
   STDMETHODIMP GetDevicePeriod(REFERENCE_TIME* def_period,
@@ -293,13 +384,17 @@ class MockAudioClient : public IAudioClient {
   }
 
   STDMETHODIMP Start() override {
+    started_.store(true);
     if (event_handle_ != nullptr) {
       SetEvent(event_handle_);
     }
     return S_OK;
   }
 
-  STDMETHODIMP Stop() override { return S_OK; }
+  STDMETHODIMP Stop() override {
+    started_.store(false);
+    return S_OK;
+  }
   STDMETHODIMP Reset() override { return S_OK; }
 
   STDMETHODIMP SetEventHandle(HANDLE event_handle) override {
@@ -310,7 +405,8 @@ class MockAudioClient : public IAudioClient {
   STDMETHODIMP GetService(REFIID riid, void** out) override {
     if (out == nullptr) return E_POINTER;
     if (riid == __uuidof(IAudioRenderClient)) {
-      *out = new MockRenderClient(state_, event_handle_, frame_bytes_, &padding_);
+      *out = new MockRenderClient(state_, event_handle_, frame_bytes_,
+                                  &padding_, &started_);
       return S_OK;
     }
     if (riid == __uuidof(IAudioCaptureClient)) {
@@ -324,15 +420,18 @@ class MockAudioClient : public IAudioClient {
  private:
   virtual ~MockAudioClient() = default;
   MockWasapiState* state_;
+  EDataFlow flow_;
   HANDLE event_handle_ = nullptr;
-  UINT32 frame_bytes_ = 2;
+  UINT32 frame_bytes_ = 8;
   std::atomic<UINT32> padding_{0};
+  std::atomic<bool> started_{false};
   std::atomic<ULONG> refs_{1};
 };
 
 class MockDevice : public IMMDevice {
  public:
-  explicit MockDevice(MockWasapiState* state) : state_(state) {}
+  MockDevice(MockWasapiState* state, EDataFlow flow)
+      : state_(state), flow_(flow) {}
 
   STDMETHODIMP QueryInterface(REFIID riid, void** out) override {
     if (out == nullptr) return E_POINTER;
@@ -358,7 +457,7 @@ class MockDevice : public IMMDevice {
     if (out == nullptr) return E_POINTER;
     if (iid == __uuidof(IAudioClient)) {
       state_->open_count.fetch_add(1);
-      *out = new MockAudioClient(state_);
+      *out = new MockAudioClient(state_, flow_);
       return S_OK;
     }
     *out = nullptr;
@@ -379,6 +478,50 @@ class MockDevice : public IMMDevice {
  private:
   virtual ~MockDevice() = default;
   MockWasapiState* state_;
+  EDataFlow flow_;
+  std::atomic<ULONG> refs_{1};
+};
+
+class MockDeviceCollection : public IMMDeviceCollection {
+ public:
+  MockDeviceCollection(MockWasapiState* state, EDataFlow flow, UINT count)
+      : state_(state), flow_(flow), count_(count) {}
+
+  STDMETHODIMP QueryInterface(REFIID riid, void** out) override {
+    if (out == nullptr) return E_POINTER;
+    if (riid == __uuidof(IUnknown) || riid == __uuidof(IMMDeviceCollection)) {
+      *out = static_cast<IMMDeviceCollection*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *out = nullptr;
+    return E_NOINTERFACE;
+  }
+  STDMETHODIMP_(ULONG) AddRef() override { return ++refs_; }
+  STDMETHODIMP_(ULONG) Release() override {
+    const ULONG left = --refs_;
+    if (left == 0) delete this;
+    return left;
+  }
+
+  STDMETHODIMP GetCount(UINT* pcDevices) override {
+    if (pcDevices == nullptr) return E_POINTER;
+    *pcDevices = count_;
+    return S_OK;
+  }
+
+  STDMETHODIMP Item(UINT nDevice, IMMDevice** ppDevice) override {
+    if (ppDevice == nullptr) return E_POINTER;
+    if (nDevice >= count_) return E_INVALIDARG;
+    *ppDevice = new MockDevice(state_, flow_);
+    return S_OK;
+  }
+
+ private:
+  virtual ~MockDeviceCollection() = default;
+  MockWasapiState* state_;
+  EDataFlow flow_;
+  UINT count_;
   std::atomic<ULONG> refs_{1};
 };
 
@@ -403,13 +546,16 @@ class MockDeviceEnumerator : public IMMDeviceEnumerator {
     return left;
   }
 
-  STDMETHODIMP EnumAudioEndpoints(EDataFlow /*flow*/,
+  STDMETHODIMP EnumAudioEndpoints(EDataFlow flow,
                                   DWORD /*mask*/,
-                                  IMMDeviceCollection** /*devices*/) override {
-    return E_NOTIMPL;
+                                  IMMDeviceCollection** devices) override {
+    if (devices == nullptr) return E_POINTER;
+    *devices = new MockDeviceCollection(
+        state_, flow, state_->fallback_enum_has_device ? 1U : 0U);
+    return S_OK;
   }
 
-  STDMETHODIMP GetDefaultAudioEndpoint(EDataFlow /*flow*/,
+  STDMETHODIMP GetDefaultAudioEndpoint(EDataFlow flow,
                                        ERole /*role*/,
                                        IMMDevice** out_device) override {
     if (out_device == nullptr) return E_POINTER;
@@ -417,7 +563,7 @@ class MockDeviceEnumerator : public IMMDeviceEnumerator {
       *out_device = nullptr;
       return state_->endpoint_hr;
     }
-    *out_device = new MockDevice(state_);
+    *out_device = new MockDevice(state_, flow);
     return S_OK;
   }
 
@@ -445,24 +591,52 @@ HRESULT CreateMockEnumerator(IMMDeviceEnumerator** out) {
   return S_OK;
 }
 
-void TestWavParserAndFormats() {
+void TestWavParserAndPcmConversion() {
   const auto chime_wav = BuildPcmWav(44100, 1, 16, 441);
-  ParsedWav parsed{};
+  ParsedWavBuffer parsed{};
   AudioResult res = ParsePcmWav(chime_wav.data(), chime_wav.size(), &parsed);
   EXPECT(res.ok);
-  EXPECT(parsed.format.nSamplesPerSec == 44100);
-  EXPECT(parsed.format.nChannels == 1);
-  EXPECT(parsed.format.wBitsPerSample == 16);
+  EXPECT(parsed.format.sample_rate == 44100);
+  EXPECT(parsed.format.channels == 1);
+  EXPECT(parsed.format.bits_per_sample == 16);
   EXPECT(parsed.data_size == 441 * 2);
 
-  const auto live_wav = BuildPcmWav(24000, 1, 16, 480, /*include_odd_metadata=*/true);
-  ParsedWav live_parsed{};
+  const auto live_wav =
+      BuildPcmWav(24000, 1, 16, 480, /*include_odd_metadata=*/true);
+  ParsedWavBuffer live_parsed{};
   res = ParsePcmWav(live_wav.data(), live_wav.size(), &live_parsed);
   EXPECT(res.ok);
-  EXPECT(live_parsed.format.nSamplesPerSec == 24000);
+  EXPECT(live_parsed.format.sample_rate == 24000);
   EXPECT(live_parsed.data_size == 480 * 2);
-  EXPECT(!SamePcmWaveFormat(parsed.format, live_parsed.format));
-  EXPECT(SamePcmWaveFormat(parsed.format, parsed.format));
+  EXPECT(!SamePcmFormat(parsed.format, live_parsed.format));
+  EXPECT(SamePcmFormat(parsed.format, parsed.format));
+
+  // IEEE float32 WAV parsing.
+  const auto float_wav = BuildFloat32Wav(48000, 2, 128);
+  ParsedWavBuffer float_parsed{};
+  res = ParsePcmWav(float_wav.data(), float_wav.size(), &float_parsed);
+  EXPECT(res.ok);
+  EXPECT(float_parsed.format.sample_kind == PcmSampleKind::kF32);
+  EXPECT(float_parsed.format.channels == 2);
+
+  // Convert 44.1 kHz mono S16 -> 48 kHz 6-ch F32 (surround MixFormat).
+  PcmFormat surround_fmt{};
+  surround_fmt.sample_kind = PcmSampleKind::kF32;
+  surround_fmt.channels = 6;
+  surround_fmt.sample_rate = 48000;
+  surround_fmt.bits_per_sample = 32;
+  surround_fmt.valid_bits_per_sample = 32;
+  surround_fmt.block_align = 24;
+  std::vector<uint8_t> converted;
+  EXPECT(ConvertPcmToFormat(parsed.format, chime_wav.data() + parsed.data_offset,
+                            parsed.data_size, surround_fmt, &converted));
+  EXPECT(converted.size() == 480 * 24);
+  float fl = 0.0f, fr = 0.0f, c_ch = 0.0f;
+  std::memcpy(&fl, converted.data(), sizeof(float));
+  std::memcpy(&fr, converted.data() + 4, sizeof(float));
+  std::memcpy(&c_ch, converted.data() + 8, sizeof(float));
+  EXPECT(std::fabs(fl - fr) < 1e-6f);
+  EXPECT(std::fabs(c_ch) < 1e-6f);
 
   const WAVEFORMATEX cap_fmt = BuildCaptureWaveFormat();
   EXPECT(cap_fmt.wFormatTag == WAVE_FORMAT_PCM);
@@ -473,14 +647,10 @@ void TestWavParserAndFormats() {
   EXPECT(cap_fmt.nAvgBytesPerSec == 32000);
 
   // Invalid inputs must fail with wav_parse stage.
-  std::vector<uint8_t> bad_magic = {'B', 'A', 'D', '!', 0, 0, 0, 0, 'W', 'A', 'V', 'E'};
+  std::vector<uint8_t> bad_magic = {'B', 'A', 'D', '!', 0,   0,
+                                    0,   0,   'W', 'A', 'V', 'E'};
   EXPECT(!ParsePcmWav(bad_magic.data(), bad_magic.size(), &parsed).ok);
   EXPECT(ParsePcmWav(nullptr, 0, &parsed).stage == "wav_parse");
-
-  constexpr uint16_t kWaveFormatIeeeFloat = 0x0003;
-  auto non_pcm = BuildPcmWav(44100, 1, 16, 100);
-  WriteU16Le(non_pcm, 20, kWaveFormatIeeeFloat);
-  EXPECT(!ParsePcmWav(non_pcm.data(), non_pcm.size(), &parsed).ok);
 
   auto empty_data = BuildPcmWav(44100, 1, 16, 0);
   EXPECT(!ParsePcmWav(empty_data.data(), empty_data.size(), &parsed).ok);
@@ -497,8 +667,6 @@ void TestRealWasapiComActivationAndHeadlessPaths() {
   const AudioResult probe = audio.ProbeWasapiComActivation();
   EXPECT(probe.ok);
 
-  // Exercise real render endpoint open (succeeds on hardware, returns structured
-  // ERROR_NOT_FOUND / AUDCLNT error on headless CI runners without audio hardware).
   std::mutex m;
   std::condition_variable cv;
   bool done = false;
@@ -547,11 +715,12 @@ void TestRealWasapiComActivationAndHeadlessPaths() {
   audio.Shutdown();
 }
 
-void TestDeterministicErrorPathsAndRecovery() {
-  // 1. Deterministic ERROR_NOT_FOUND on both render and capture.
+void TestDeterministicMixFormatAndRecovery() {
+  // 1. Deterministic ERROR_NOT_FOUND with empty EnumAudioEndpoints.
   {
     MockWasapiState state;
     state.endpoint_hr = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+    state.fallback_enum_has_device = false;
     g_mock_state = &state;
     HostAudio audio(&CreateMockEnumerator);
 
@@ -594,10 +763,13 @@ void TestDeterministicErrorPathsAndRecovery() {
     g_mock_state = nullptr;
   }
 
-  // 2. Deterministic AUDCLNT_E_DEVICE_INVALIDATED recovery + 44.1 kHz & 24 kHz render.
+  // 2. Endpoint fallback via EnumAudioEndpoints + timer-driven fallback when
+  //    EVENTCALLBACK is rejected by a driver.
   {
     MockWasapiState state;
-    state.render_invalidate_once.store(1);
+    state.endpoint_hr = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+    state.fallback_enum_has_device = true;
+    state.reject_event_callback = true;
     g_mock_state = &state;
     HostAudio audio(&CreateMockEnumerator);
 
@@ -605,7 +777,7 @@ void TestDeterministicErrorPathsAndRecovery() {
     std::condition_variable cv;
     bool done = false;
     AudioResult res;
-    audio.PlayWavBytes(BuildPcmWav(44100, 1, 16, 512), true,
+    audio.PlayWavBytes(BuildPcmWav(44100, 1, 16, 441), true,
                        [&](const AudioResult& r) {
                          std::lock_guard<std::mutex> lock(m);
                          res = r;
@@ -617,12 +789,46 @@ void TestDeterministicErrorPathsAndRecovery() {
       EXPECT(cv.wait_for(lock, std::chrono::seconds(5), [&]() { return done; }));
     }
     EXPECT(res.ok);
-    EXPECT(state.open_count.load() == 2);  // Initial open + single recovery reopen
-    EXPECT((state.last_init_flags.load() & AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM) != 0);
-    EXPECT((state.last_init_flags.load() & AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY) != 0);
-    EXPECT(state.render_frames_written.load() == 512);
+    EXPECT((state.last_init_flags.load() & AUDCLNT_STREAMFLAGS_EVENTCALLBACK) == 0);
+    EXPECT((state.last_init_flags.load() & AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM) == 0);
+    EXPECT(state.last_sample_rate.load() == 48000);
+    EXPECT(state.last_channels.load() == 2);
+    EXPECT(state.prefilled_before_start.load());
+    audio.Shutdown();
+    g_mock_state = nullptr;
+  }
 
-    // 24 kHz Live Voice clip
+  // 3. MixFormat negotiation (48 kHz 2-ch float32 render, 48 kHz 4-ch float32 capture)
+  //    + AUDCLNT_E_DEVICE_INVALIDATED single-retry recovery.
+  {
+    MockWasapiState state;
+    state.render_invalidate_once.store(1);
+    g_mock_state = &state;
+    HostAudio audio(&CreateMockEnumerator);
+
+    std::mutex m;
+    std::condition_variable cv;
+    bool done = false;
+    AudioResult res;
+    audio.PlayWavBytes(BuildPcmWav(44100, 1, 16, 441), true,
+                       [&](const AudioResult& r) {
+                         std::lock_guard<std::mutex> lock(m);
+                         res = r;
+                         done = true;
+                         cv.notify_one();
+                       });
+    {
+      std::unique_lock<std::mutex> lock(m);
+      EXPECT(cv.wait_for(lock, std::chrono::seconds(5), [&]() { return done; }));
+    }
+    EXPECT(res.ok);
+    EXPECT(state.open_count.load() == 2);
+    EXPECT((state.last_init_flags.load() & AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM) == 0);
+    EXPECT(state.last_sample_rate.load() == 48000);
+    EXPECT(state.last_channels.load() == 2);
+    EXPECT(state.render_frames_written.load() == 480);
+
+    // 24 kHz Live Voice clip resampled to 48 kHz MixFormat (240 -> 480 frames).
     done = false;
     audio.PlayWavBytes(BuildPcmWav(24000, 1, 16, 240), true,
                        [&](const AudioResult& r) {
@@ -636,10 +842,9 @@ void TestDeterministicErrorPathsAndRecovery() {
       EXPECT(cv.wait_for(lock, std::chrono::seconds(5), [&]() { return done; }));
     }
     EXPECT(res.ok);
-    EXPECT(state.last_sample_rate.load() == 24000);
-    EXPECT(state.render_frames_written.load() == 512 + 240);
+    EXPECT(state.render_frames_written.load() == 480 + 480);
 
-    // 3. Deterministic 16 kHz mono capture + AUDCLNT_E_DEVICE_INVALIDATED recovery.
+    // 48 kHz 4-ch float32 capture downmixed + resampled to 16 kHz mono PCM16.
     state.capture_invalidate_once.store(1);
     bool cap_started = false;
     std::vector<std::vector<uint8_t>> chunks;
@@ -662,13 +867,18 @@ void TestDeterministicErrorPathsAndRecovery() {
     }
     audio.StopMicCapture();
     EXPECT(res.ok);
-    EXPECT(state.last_sample_rate.load() == 16000);
-    EXPECT(state.last_channels.load() == 1);
+    EXPECT(state.last_sample_rate.load() == 48000);
+    EXPECT(state.last_channels.load() == 4);
     EXPECT(chunks.size() >= 2);
     EXPECT(chunks[0].size() == HostAudio::kMicChunkBytes);
-    EXPECT(chunks[0][0] == 0x00);  // First packet was AUDCLNT_BUFFERFLAGS_SILENT
+    // First packet was AUDCLNT_BUFFERFLAGS_SILENT -> all zero bytes.
+    EXPECT(chunks[0][0] == 0x00 && chunks[0][1] == 0x00);
     EXPECT(chunks[1].size() == HostAudio::kMicChunkBytes);
-    EXPECT(chunks[1][0] == 0x2A);  // Second packet was real audio payload
+    // Second packet had 0.25f -> ~8192 signed 16-bit LE.
+    const int16_t s1 = static_cast<int16_t>(
+        static_cast<uint16_t>(chunks[1][0]) |
+        (static_cast<uint16_t>(chunks[1][1]) << 8));
+    EXPECT(s1 > 7000 && s1 < 9000);
 
     audio.Shutdown();
     g_mock_state = nullptr;
@@ -689,10 +899,10 @@ void TestIdleConstructionAndShutdown() {
 }  // namespace
 
 int main() {
-  TestWavParserAndFormats();
+  TestWavParserAndPcmConversion();
   TestIdleConstructionAndShutdown();
   TestRealWasapiComActivationAndHeadlessPaths();
-  TestDeterministicErrorPathsAndRecovery();
+  TestDeterministicMixFormatAndRecovery();
   if (g_failures > 0) {
     std::fprintf(stderr, "bistre_host_audio_test: %d failure(s)\n", g_failures);
     return 1;

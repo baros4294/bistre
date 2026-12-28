@@ -11,6 +11,7 @@ import 'package:bistre_app/platform/android_host_contract.dart';
 import 'package:bistre_app/platform/calm_chime.dart';
 import 'package:bistre_app/platform/desktop_host.dart';
 import 'package:bistre_app/platform/desktop_host_helpers.dart';
+import 'package:bistre_app/platform/host_channel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,7 @@ void main() {
   testWidgets(
     'playNotificationSound returns bool and Settings Preview shows error toast on failure',
     (tester) async {
+      registerDesktopHostHooks();
       var allowPlayback = false;
       Completer<void>? playAttempt;
       void markAttempt() {
@@ -148,6 +150,12 @@ void main() {
       expect(BistreDesktopHost.canCaptureMic, isTrue);
       expect(await BistreDesktopHost.startMicCapture(), isFalse);
       expect(recorded, contains('startMicCapture'));
+      expect(lastHostAudioError?.code, 'wasapi_get_default_capture_endpoint');
+      expect(lastHostAudioError?.hresultHex, '0x80070490');
+      expect(
+        lastHostAudioError?.compactSummary,
+        'wasapi_get_default_capture_endpoint (0x80070490)',
+      );
 
       if (Platform.isWindows) {
         expect(
@@ -155,6 +163,25 @@ void main() {
           isFalse,
         );
         expect(recorded, contains('playWavBytes'));
+        expect(lastHostAudioError?.code, 'wasapi_initialize_render');
+        expect(lastHostAudioError?.hresultHex, '0x88890004');
+      }
+      if (Platform.isLinux) {
+        debugLinuxPlayWavOverride = (_) => Future<bool>.error(
+          'linux_wav_play_failed: paplay (exit 1): Connection refused',
+        );
+        addTearDown(() => debugLinuxPlayWavOverride = null);
+        expect(
+          await BistreDesktopHost.playWavBytes(
+            CalmChime.wavBytes(),
+            waitForCompletion: true,
+          ),
+          isFalse,
+        );
+        expect(
+          lastHostAudioError?.compactSummary,
+          contains('linux_wav_play_failed'),
+        );
       }
     },
   );
@@ -190,6 +217,13 @@ void main() {
     ]) {
       expect(audioChannel, contains(method));
     }
+
+    final hostAudio = File('windows/runner/host_audio.cpp').readAsStringSync();
+    final winCmake = File('windows/runner/CMakeLists.txt').readAsStringSync();
+    expect(hostAudio, contains('GetMixFormat'));
+    expect(hostAudio, contains('EnumAudioEndpoints'));
+    expect(hostAudio, contains('GetDevicePeriod'));
+    expect(winCmake, contains('host_audio_pcm.cpp'));
   });
 
   test('Desktop runners defer media/audio/OLE overhead out of startup and cap glibc arenas', () {

@@ -410,10 +410,16 @@ class _FolioToastOverlayHostState extends State<_FolioToastOverlayHost> {
                 visible: !slot.exiting,
                 onExitComplete: () => _handleExitComplete(slot.message.id),
                 clearHeader: clearComposer,
-                message: l10n.t(
-                  slot.message.key,
-                  resolveToastArgs(slot.message.args, l10n),
-                ),
+                message: () {
+                  final base = l10n.t(
+                    slot.message.key,
+                    resolveToastArgs(slot.message.args, l10n),
+                  );
+                  final detail = slot.message.detail?.trim();
+                  return detail != null && detail.isNotEmpty
+                      ? '$base ($detail)'
+                      : base;
+                }(),
                 dotColor: switch (slot.message.tone) {
                   ToastTone.ok => theme.statusOk,
                   ToastTone.warn => theme.statusWarn,

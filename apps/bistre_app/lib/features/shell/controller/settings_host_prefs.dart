@@ -213,6 +213,7 @@ mixin SettingsHostPrefsMixin on SettingsControllerBase {
   void showToast(
     L10nKey key, {
     Map<String, Object?>? args,
+    String? detail,
     ToastTone tone = ToastTone.info,
     L10nKey? actionKey,
     VoidCallback? onAction,
@@ -223,6 +224,7 @@ mixin SettingsHostPrefsMixin on SettingsControllerBase {
       ToastMessage(
         key,
         args: args,
+        detail: detail,
         tone: tone,
         actionKey: actionKey,
         onAction: onAction,

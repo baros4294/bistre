@@ -20,9 +20,12 @@ Future<bool> invokeChannelBool(
   method,
   false,
   args: args,
-  onPlatformError: (e) => debugPrint(
-    '[bistre] $method failed: code=${e.code} message=${e.message} details=${e.details}',
-  ),
+  onPlatformError: (e) {
+    if (isAudioHostMethod(method)) recordHostAudioError(method, e);
+    debugPrint(
+      '[bistre] $method failed: code=${e.code} message=${e.message} details=${e.details}',
+    );
+  },
 );
 
 typedef LinuxPlayWavFn = Future<bool> Function(Uint8List wavBytes);
@@ -40,16 +43,19 @@ Future<bool> playWavBytesImpl(
   MethodChannel channel,
   List<int> wavBytes, {
   bool waitForCompletion = false,
-}) => wavBytes.isEmpty
-    ? Future<bool>.value(false)
-    : kTargetIsLinux
-    ? playLinuxWavBytesImpl(wavBytes, waitForCompletion: waitForCompletion)
-    : (kTargetIsWindows || kTargetIsAndroid)
-    ? invokeChannelBool(channel, 'playWavBytes', <String, Object?>{
-        'bytes': Uint8List.fromList(wavBytes),
-        'waitForCompletion': waitForCompletion,
-      })
-    : Future<bool>.value(false);
+}) {
+  clearLastHostAudioError();
+  return wavBytes.isEmpty
+      ? Future<bool>.value(false)
+      : kTargetIsLinux
+      ? playLinuxWavBytesImpl(wavBytes, waitForCompletion: waitForCompletion)
+      : (kTargetIsWindows || kTargetIsAndroid)
+      ? invokeChannelBool(channel, 'playWavBytes', <String, Object?>{
+          'bytes': Uint8List.fromList(wavBytes),
+          'waitForCompletion': waitForCompletion,
+        })
+      : Future<bool>.value(false);
+}
 
 Future<bool> playLinuxWavBytesImpl(
   List<int> wavBytes, {
@@ -66,6 +72,7 @@ Future<bool> playLinuxWavBytesImpl(
     try {
       return await play(bytes) && _linuxWavGeneration == gen;
     } on Object catch (e) {
+      recordHostAudioError('playWavBytes', e);
       debugPrint('[bistre] linuxPlayWavBytes failed: $e');
       return false;
     }
@@ -79,6 +86,7 @@ Future<bool> playLinuxWavBytesImpl(
     try {
       await play(bytes);
     } on Object catch (e) {
+      recordHostAudioError('playWavBytes', e);
       debugPrint('[bistre] linuxPlayWavBytes failed: $e');
     }
   });
@@ -110,6 +118,7 @@ Future<bool> speakTextAloudImpl(
     'text': bounded,
     if (lang.isNotEmpty) 'locale': lang,
   };
+  clearLastHostAudioError();
   if (kTargetIsLinux) {
     try {
       final raw = await core.linuxHostCall(
@@ -118,6 +127,7 @@ Future<bool> speakTextAloudImpl(
       );
       return jsonDecode(raw) as bool? ?? false;
     } on Object catch (e) {
+      recordHostAudioError('speakTextAloud', e);
       debugPrint('[bistre] linuxSpeakTextAloud failed: $e');
       return false;
     }

@@ -31,7 +31,7 @@ class AndroidAudioPlayer(
         fun setDataSource(path: String)
         fun setOnPreparedListener(listener: () -> Unit)
         fun setOnCompletionListener(listener: () -> Unit)
-        fun setOnErrorListener(listener: () -> Unit)
+        fun setOnErrorListener(listener: (what: Int, extra: Int) -> Unit)
         fun prepareAsync()
         fun start()
         fun release()
@@ -48,9 +48,9 @@ class AndroidAudioPlayer(
         override fun setOnCompletionListener(listener: () -> Unit) {
             inner.setOnCompletionListener { listener() }
         }
-        override fun setOnErrorListener(listener: () -> Unit) {
-            inner.setOnErrorListener { _, _, _ ->
-                listener()
+        override fun setOnErrorListener(listener: (what: Int, extra: Int) -> Unit) {
+            inner.setOnErrorListener { _, what, extra ->
+                listener(what, extra)
                 true
             }
         }
@@ -144,7 +144,7 @@ class AndroidAudioPlayer(
                 releasePlayerInternal(completePendingWith = null)
                 currentTempWav = tmp
                 val player = playerFactory()
-                val ok = runCatching {
+                runCatching {
                     activePlayer = player
                     player.setDataSource(tmp.absolutePath)
                     player.setOnPreparedListener {
@@ -162,22 +162,29 @@ class AndroidAudioPlayer(
                             drainNextQueuedWav(myGen)
                         }
                     }
-                    player.setOnErrorListener {
+                    player.setOnErrorListener { what, extra ->
+                        Log.w("Bistre", "MediaPlayer wav error: what=$what extra=$extra")
                         releaseSpecificPlayer(player, tmp)
                         if (!destroyed.get() && generation.get() == myGen) {
                             wavPipelineBusy = false
                             onPlaybackFailed()
-                            completePendingWav(false)
+                            completePendingWavError(
+                                "android_media_player_error",
+                                "MediaPlayer failed (what=$what, extra=$extra)",
+                            )
                             drainNextQueuedWav(myGen)
                         }
                     }
                     player.prepareAsync()
-                }.isSuccess
-                if (!ok) {
+                }.onFailure { err ->
+                    Log.w("Bistre", "MediaPlayer wav prepare failed: ${err.message}")
                     releaseSpecificPlayer(player, tmp)
                     if (generation.get() == myGen) {
                         wavPipelineBusy = false
-                        completePendingWav(false)
+                        completePendingWavError(
+                            "android_media_player_prepare_failed",
+                            "MediaPlayer prepare failed: ${err.message}",
+                        )
                         drainNextQueuedWav(myGen)
                     }
                 }
@@ -211,7 +218,8 @@ class AndroidAudioPlayer(
             player.setOnCompletionListener {
                 releaseSpecificPlayer(player, null)
             }
-            player.setOnErrorListener {
+            player.setOnErrorListener { what, extra ->
+                Log.w("Bistre", "MediaPlayer sound error: what=$what extra=$extra")
                 releaseSpecificPlayer(player, null)
                 if (!destroyed.get() && generation.get() == myGen) {
                     onPlaybackFailed()
@@ -264,6 +272,12 @@ class AndroidAudioPlayer(
         val cb = pendingWavResult ?: return
         pendingWavResult = null
         cb.success(ok)
+    }
+
+    private fun completePendingWavError(code: String, message: String) {
+        val cb = pendingWavResult ?: return
+        pendingWavResult = null
+        cb.error(code, message, null)
     }
 
     companion object {
