@@ -42,7 +42,11 @@ fn has_direct_replacement_mandate(lower: &str) -> bool {
     let has_baseline = lower.contains("baseline")
         || lower.contains("ground-truth")
         || lower.contains("ground truth");
-    rejects_incremental && has_replacement && has_baseline
+    let forbids_relaxed_targets = lower.contains("stretch target")
+        && (lower.contains("never relax")
+            || lower.contains("forbid relaxing")
+            || lower.contains("not relax"));
+    rejects_incremental && has_replacement && has_baseline && forbids_relaxed_targets
 }
 
 fn has_anti_me_too_competitor_mandate(lower: &str) -> bool {
@@ -133,6 +137,46 @@ fn has_rust_and_flutter_philosophy_mandate(lower: &str) -> bool {
     has_rust_parse && has_rust_types && has_rust_data && has_flutter
 }
 
+fn is_ui_verification_mandate_doc(rel: &str) -> bool {
+    matches!(
+        rel,
+        "SOUL.md"
+            | "AGENTS.md"
+            | "docs/UI_DESIGN.md"
+            | "docs/CI_AND_RELEASE.md"
+            | ".agents/skills/fullstack-architect/SKILL.md"
+            | ".agents/skills/plan/SKILL.md"
+            | ".agents/skills/verify-test/SKILL.md"
+    )
+}
+
+fn has_ui_verification_mandate(lower: &str) -> bool {
+    let has_mp4_60fps = lower.contains("60 fps") && lower.contains("mp4");
+    let has_vsync_16ms = lower.contains("16 ms") && lower.contains("vsync");
+    let has_screenshots = lower.contains("png") || lower.contains("screenshot");
+    let has_goldens = lower.contains("golden");
+    has_mp4_60fps && has_vsync_16ms && has_screenshots && has_goldens
+}
+
+fn is_technical_writing_mandate_doc(rel: &str) -> bool {
+    matches!(
+        rel,
+        "SOUL.md"
+            | "AGENTS.md"
+            | "docs/CI_AND_RELEASE.md"
+            | ".agents/skills/fullstack-architect/SKILL.md"
+            | ".agents/skills/verify-test/SKILL.md"
+    )
+}
+
+fn has_technical_writing_mandate(lower: &str) -> bool {
+    let has_tech_writing = lower.contains("technical writing");
+    let has_minimal_md = lower.contains("minimal markdown");
+    let has_em_dash = lower.contains("u+2014") || lower.contains("em dash");
+    let has_buzzword = lower.contains("buzzword") || lower.contains("doc-technical-writing");
+    has_tech_writing && has_minimal_md && has_em_dash && has_buzzword
+}
+
 /// Checks a single doc or skill body for core mandate alignment.
 pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<Finding>) {
     if !is_mandate_parity_doc(rel) {
@@ -144,7 +188,7 @@ pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<
             rel,
             1,
             MANDATE_PARITY_RULE,
-            "Document is missing the direct architectural replacement mandate (rejecting timid incremental patches in favor of from-scratch replacement verified against ground-truth baselines).",
+            "Document is missing the direct architectural replacement mandate (rejecting timid incremental patches in favor of from-scratch replacement verified against ground-truth baselines and forbidding relaxing stretch targets).",
             "Align this document with the direct architectural replacement mandate in `SOUL.md` and `AGENTS.md` invariant 3.",
         ));
     }
@@ -211,6 +255,24 @@ pub(crate) fn scan_doc_mandate_parity(rel: &str, text: &str, findings: &mut Vec<
             MANDATE_PARITY_RULE,
             "Document is missing the Rust (parse-don't-validate, typestate/closed enums, cache-friendly zero-copy) and Flutter/Dart (`const`, sealed `switch`, `RepaintBoundary`) engineering philosophy mandate.",
             "Align this document with the Rust and Flutter/Dart engineering philosophy in `SOUL.md`, `AGENTS.md` invariants 3-4, and `docs/ARCHITECTURE.md`.",
+        ));
+    }
+    if is_ui_verification_mandate_doc(rel) && !has_ui_verification_mandate(&lower) {
+        findings.push(Finding::error(
+            rel,
+            1,
+            MANDATE_PARITY_RULE,
+            "Document is missing the UI verification mandate (60 fps MP4 walkthroughs at 16 ms VSYNC steps alongside static PNG screenshots and Linux gallery goldens).",
+            "Align this document with the UI and motion verification standard in `SOUL.md`, `AGENTS.md` invariant 6, and `docs/UI_DESIGN.md`.",
+        ));
+    }
+    if is_technical_writing_mandate_doc(rel) && !has_technical_writing_mandate(&lower) {
+        findings.push(Finding::error(
+            rel,
+            1,
+            MANDATE_PARITY_RULE,
+            "Document is missing the strict technical writing mandate (minimal markdown, zero U+2014 em dashes, and zero buzzwords).",
+            "Align this document with the strict technical writing standard in `SOUL.md`, `AGENTS.md`, and `CONTRIBUTING.md`.",
         ));
     }
 }

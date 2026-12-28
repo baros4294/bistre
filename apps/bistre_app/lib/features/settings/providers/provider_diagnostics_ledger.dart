@@ -56,6 +56,7 @@ class _ProviderDiagnosticsLedgerState extends State<ProviderDiagnosticsLedger> {
   }
 
   Color _rubricColor(BistreThemeData theme, ProviderConnectionProbe? probe) {
+    if (theme.reducedEffects) return theme.borderControl;
     if (probe?.probing == true) return theme.accentBrass;
     if (probe?.ok == true) return theme.statusOk;
     if (probe?.ok == false) return theme.statusErr;
@@ -201,18 +202,20 @@ class _ProviderDiagnosticsLedgerState extends State<ProviderDiagnosticsLedger> {
                     _buildDiagnosticReport(context, l10n, probe),
                   ),
                 ),
-                PressableArea(
-                  key: const Key('provider_diagnostics_toggle'),
-                  label: l10n.t(L10nKey.settingsProviderDiagTitle),
-                  expanded: _expanded,
-                  onPressed: () => setState(() => _expanded = !_expanded),
-                  child: Padding(
-                    padding: const EdgeInsetsDirectional.all(6),
-                    child: VSyncDisclosureChevron(
-                      open: _expanded,
-                      vertical: true,
-                      color: theme.inkMuted,
-                      reduceMotionOverride: ctrl.reduceMotionOverride,
+                AdaptiveTapTarget(
+                  child: PressableArea(
+                    key: const Key('provider_diagnostics_toggle'),
+                    label: l10n.t(L10nKey.settingsProviderDiagTitle),
+                    expanded: _expanded,
+                    onPressed: () => setState(() => _expanded = !_expanded),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.all(6),
+                      child: VSyncDisclosureChevron(
+                        open: _expanded,
+                        vertical: true,
+                        color: theme.inkMuted,
+                        reduceMotionOverride: ctrl.reduceMotionOverride,
+                      ),
                     ),
                   ),
                 ),

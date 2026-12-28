@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use bistre_protocol::{BistreResult, ProviderDialect};
 use bistre_storage::StorageHandle;
-use http::header::HeaderMap;
 use serde_json::{Map, Value};
 
+use crate::http_types::{HeaderMap, Method};
 use crate::replay_policy::ReplayContext;
 
 pub use crate::capability_cache::{CachedCapability, active_capabilities, endpoint_hash};
@@ -102,7 +102,7 @@ impl WireBody {
 #[derive(Debug, Clone)]
 pub(crate) struct WireRequest {
     pub dialect: ProviderDialect,
-    pub method: http::Method,
+    pub method: Method,
     pub url: String,
     pub headers: HeaderMap,
     pub body: Option<WireBody>,

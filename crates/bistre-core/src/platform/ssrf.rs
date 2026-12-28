@@ -15,13 +15,13 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, OnceLock};
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NetworkHostScope};
-use http::header::{
-    ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE, HeaderMap, HeaderValue, LOCATION, USER_AGENT,
-};
-use http::{Method, StatusCode};
 
 use crate::http_clients::{
     DnsAddrs, DnsResolver, DnsResolving, HttpClient, HttpError, HttpResponse,
+};
+use crate::http_types::{
+    ACCEPT, ACCEPT_LANGUAGE, CONTENT_TYPE, HeaderMap, HeaderValue, LOCATION, Method, StatusCode,
+    USER_AGENT,
 };
 use crate::url_parse::Url;
 

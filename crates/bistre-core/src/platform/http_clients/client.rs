@@ -6,15 +6,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use http::header::{
-    ACCEPT_ENCODING, CONTENT_ENCODING, HeaderMap, HeaderName, HeaderValue, LOCATION, RANGE,
-    USER_AGENT as HEADER_USER_AGENT,
-};
-use http::{Method, StatusCode};
 use tokio::sync::mpsc;
 #[cfg(target_os = "linux")]
 use tokio::sync::oneshot;
 
+use crate::http_types::{
+    ACCEPT_ENCODING, CONTENT_ENCODING, HeaderMap, HeaderName, HeaderValue, LOCATION, Method, RANGE,
+    StatusCode, USER_AGENT as HEADER_USER_AGENT,
+};
 use crate::platform::http_proxy::{ProxyTarget, resolve_env_proxy};
 use crate::url_parse::{Url, UrlParseError};
 
@@ -207,9 +206,7 @@ pub struct HttpRequestBuilder {
 impl HttpRequestBuilder {
     pub fn headers(mut self, headers: HeaderMap) -> Self {
         for (name, value) in headers {
-            if let Some(n) = name {
-                self.headers.insert(n, value);
-            }
+            self.headers.insert(name, value);
         }
         self
     }
@@ -310,33 +307,6 @@ async fn execute_request(
     }
 }
 
-/// Converts an `http`/`https` URL into a credential-free, fragment-free `http::Uri`.
-fn url_to_uri(url: &Url) -> Result<http::Uri, &'static str> {
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err("unsupported_uri_scheme");
-    }
-    let host = url.host_str().ok_or("missing_host")?;
-    let authority = match url.port() {
-        Some(p) => format!("{host}:{p}"),
-        None => host.to_owned(),
-    };
-    let path = if url.path().is_empty() {
-        "/"
-    } else {
-        url.path()
-    };
-    let path_and_query = match url.query() {
-        Some(q) => format!("{path}?{q}"),
-        None => path.to_owned(),
-    };
-    http::Uri::builder()
-        .scheme(url.scheme())
-        .authority(authority.as_str())
-        .path_and_query(path_and_query.as_str())
-        .build()
-        .map_err(|_| "invalid_http_uri")
-}
-
 async fn send_once(
     client: &HttpClient,
     method: &Method,
@@ -344,7 +314,12 @@ async fn send_once(
     headers: &HeaderMap,
     body: Bytes,
 ) -> Result<HttpResponse, HttpError> {
-    let uri = url_to_uri(url).map_err(HttpError::msg)?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(HttpError::msg("unsupported_uri_scheme"));
+    }
+    if url.host_str().is_none() {
+        return Err(HttpError::msg("missing_host"));
+    }
     let mut out_headers = headers.clone();
     if let Some(ua) = client.policy.user_agent
         && !out_headers.contains_key(HEADER_USER_AGENT)
@@ -355,14 +330,14 @@ async fn send_once(
         out_headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("gzip"));
     }
     let proxy = if client.policy.use_env_proxy {
-        resolve_env_proxy(&uri)
+        resolve_env_proxy(url)
     } else {
         None
     };
     let resolved_addrs =
         super::dns::resolve_pinned_addrs(client.resolver.as_ref(), url, proxy.is_some()).await?;
     let req = TransportRequest {
-        method: method.clone(),
+        method: *method,
         url: url.clone(),
         headers: out_headers,
         body,

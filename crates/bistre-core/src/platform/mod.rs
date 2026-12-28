@@ -11,6 +11,7 @@ pub(crate) mod forensic_cleanup;
 pub(crate) mod http_clients;
 pub(crate) mod http_gzip;
 pub(crate) mod http_proxy;
+pub mod http_types;
 pub mod mini_zip;
 pub mod net;
 pub(crate) mod path_policy;
