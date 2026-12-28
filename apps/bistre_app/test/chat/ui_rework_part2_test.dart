@@ -1,8 +1,8 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
@@ -114,7 +114,9 @@ void main() {
         );
         await t.pumpAndSettle();
 
-        await t.tap(find.byType(ComposerToolsControl));
+        await t.tap(find.byType(ComposerAddControl));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('composer_add_tools')));
         await t.pumpAndSettle();
 
         BistreDropdown<String> dropdown() => t.widget<BistreDropdown<String>>(

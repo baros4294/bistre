@@ -4,10 +4,9 @@ import 'package:bistre_app/design/controls/bistre_dropdown.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/composer/composer_folder_button.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
@@ -82,9 +81,8 @@ void main() {
       expect(desktopComposerRect.bottom, greaterThanOrEqualTo(720.0 - 24.0));
       expect(desktopComposerRect.bottom, lessThanOrEqualTo(720.5));
       _expectAlignedCenterY([
-        tester.getRect(find.byType(ComposerFolderButton).first),
+        tester.getRect(find.byType(ComposerAddControl).first),
         tester.getRect(find.byType(ComposerModelPill).first),
-        tester.getRect(find.byType(ComposerToolsControl).first),
         tester.getRect(find.byType(ContextGaugeRing).first),
         tester.getRect(find.byType(ComposerCircleAction).first),
       ]);
@@ -212,13 +210,13 @@ void main() {
       final mobileComposerRect = tester.getRect(find.byType(FolioComposer));
       expect(mobileComposerRect.bottom, greaterThanOrEqualTo(780.0 - 24.0));
       expect(mobileComposerRect.bottom, lessThanOrEqualTo(780.5));
+      final addRect = tester.getRect(find.byType(ComposerAddControl).first);
       final modelRect = tester.getRect(find.byType(ComposerModelPill).first);
       final gaugeRect = tester.getRect(find.byType(ContextGaugeRing).first);
-      _expectAlignedCenterY([modelRect, gaugeRect]);
-
-      final toolsRect = tester.getRect(find.byType(ComposerToolsControl).first);
       final sendRect = tester.getRect(find.byType(ComposerCircleAction).first);
-      _expectAlignedCenterY([toolsRect, sendRect]);
+      final inputRect = tester.getRect(find.byKey(const Key('composer_input')));
+      expect(modelRect.top, greaterThanOrEqualTo(inputRect.bottom - 1.0));
+      _expectAlignedCenterY([addRect, modelRect, gaugeRect, sendRect]);
 
       // Arabic RTL + 320 dp @ 200% text scale: zero overflow and mirrored trailing chevron.
       l10n.setLocale('ar');

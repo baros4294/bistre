@@ -9,9 +9,9 @@ import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_decorations.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
 import 'package:bistre_app/features/chat/composer/composer_phone_controls.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/composer/media_options_control.dart';
 import 'package:bistre_app/features/chat/markdown/code_block_surface.dart';
@@ -257,7 +257,10 @@ void main() {
                     ),
                     limitTokens: 10000,
                   ),
-                  ComposerToolsControl(controller: shell.controller),
+                  ComposerAddControl(
+                    controller: shell.controller,
+                    onInsertTrigger: (_) {},
+                  ),
                   ComposerTrayToggle(
                     open: trayOpen,
                     marked: false,
@@ -305,12 +308,9 @@ void main() {
             Tristate.isFalse,
           );
 
-          final toolsChip = find.descendant(
-            of: find.byType(ComposerToolsControl),
-            matching: find.byType(ComposerGhostChip),
-          );
+          final addBtn = find.byKey(const Key('composer_add_button'));
           expect(
-            _buttonDataOf(tester, toolsChip).flagsCollection.isExpanded,
+            _buttonDataOf(tester, addBtn).flagsCollection.isExpanded,
             Tristate.isFalse,
           );
 

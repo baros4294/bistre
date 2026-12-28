@@ -16,7 +16,7 @@ import 'dart:io';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/feed/sent_picture_thumb.dart';
@@ -214,14 +214,18 @@ Future<void> _shootPopovers(GalleryShooter g) async {
   await g.shoot(
     'popover-composer-tools-desktop-600h',
     size: GallerySize.desktop600,
-    prepare: (s) => s.tap(find.byType(ComposerToolsControl)),
+    prepare: (s) async {
+      await s.tap(find.byType(ComposerAddControl));
+      await s.tap(find.byKey(const Key('composer_add_tools')));
+    },
   );
   await g.shoot(
     'popover-composer-tools-phone',
     size: GallerySize.phone,
     prepare: (s) async {
       await s.openComposerTray();
-      await s.tap(find.byType(ComposerToolsControl));
+      await s.tap(find.byType(ComposerAddControl));
+      await s.tap(find.byKey(const Key('composer_add_tools')));
     },
   );
   await g.shoot(

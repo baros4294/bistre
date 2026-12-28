@@ -1,6 +1,6 @@
 import 'package:bistre_app/design/motion/bistre_motion_widgets.dart';
+import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
-import 'package:bistre_app/features/chat/composer/composer_tools_control.dart';
 import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
@@ -17,14 +17,14 @@ void main() {
     (t) async {
       await withShell(t, (s) async {
         final toolsLabel = s.t(L10nKey.chatToolsButton);
+        expect(find.byKey(const Key('composer_add_button')), findsOneWidget);
         expect(
           find.descendant(
-            of: find.byType(ComposerToolsControl),
+            of: find.byType(ComposerAddControl),
             matching: find.text(toolsLabel),
           ),
           findsNothing,
         );
-        expect(find.bySemanticsLabel(toolsLabel), findsOneWidget);
 
         final switcher = find.byKey(const Key('composer_model_switcher'));
         expect(
@@ -39,7 +39,16 @@ void main() {
           findsNothing,
         );
 
-        await t.tap(find.byType(ComposerToolsControl));
+        await t.tap(find.byType(ComposerAddControl));
+        await t.pumpAndSettle();
+        expect(
+          find.byKey(const Key('composer_add_attach_file')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('composer_add_folder')), findsOneWidget);
+        expect(find.byKey(const Key('composer_add_slash')), findsOneWidget);
+        expect(find.byKey(const Key('composer_add_mention')), findsOneWidget);
+        await t.tap(find.byKey(const Key('composer_add_tools')));
         await t.pumpAndSettle();
         expect(find.text(s.t(L10nKey.chatToolsTitle)), findsOneWidget);
         expect(find.text(s.t(L10nKey.chatModeHeading)), findsOneWidget);
@@ -215,19 +224,14 @@ void main() {
       ]) {
         await withShell(t, layout: layout, (s) async {
           final modelBox = chipDecoration(find.byType(ComposerModelPill));
-          final toolsBox = chipDecoration(find.byType(ComposerToolsControl));
           expect(modelBox.color, isNull);
           expect(modelBox.border, isNull);
-          expect(toolsBox.color, isNull);
-          expect(toolsBox.border, isNull);
 
-          await t.tap(find.byType(ComposerToolsControl));
+          await t.tap(find.byType(ComposerAddControl));
           await t.pumpAndSettle();
-          final openToolsBox = chipDecoration(
-            find.byType(ComposerToolsControl),
-          );
-          expect(openToolsBox.color, isNotNull);
-          expect(openToolsBox.border, isNotNull);
+          final openAddBox = chipDecoration(find.byType(ComposerAddControl));
+          expect(openAddBox.color, isNotNull);
+          expect(openAddBox.border, isNotNull);
         });
       }
     },

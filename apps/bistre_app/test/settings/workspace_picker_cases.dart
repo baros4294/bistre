@@ -2,12 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/primitives/bistre_icons.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
-import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/settings/agent/memory_skills_settings_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/ota_fixtures.dart';
@@ -218,13 +217,9 @@ void registerWorkspacePickerCases() {
         ctrl.closeSettings();
         await t.pumpAndSettle();
         nextPick = dirB.path;
-        final composerBtn = find.descendant(
-          of: find.byType(FolioComposer),
-          matching: find.byWidgetPredicate(
-            (w) => w is BistreIconButton && w.icon == BistreUiIcon.folder,
-          ),
-        );
-        await t.tap(composerBtn);
+        await t.tap(find.byKey(const Key('composer_add_button')));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('composer_add_folder')));
         await _drainBranch(t, ctrl, 'beta');
         expect(ctrl.threadWorkspaceController.workspaceFolders, <String>[
           dirA.path,
