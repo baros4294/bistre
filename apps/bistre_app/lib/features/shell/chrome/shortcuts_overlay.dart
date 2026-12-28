@@ -299,14 +299,11 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
   Widget _buildSearchBand(
     BistreThemeData theme,
     BistreLocalizationController l10n, {
-    required int activeIndex,
     required int matchedCount,
     required int totalCount,
   }) {
     final placeholder = l10n.t(L10nKey.shortcutsSearchPlaceholder);
-    final counter = matchedCount == 0
-        ? '0 / $totalCount'
-        : '${activeIndex + 1} / $matchedCount';
+    final counter = '$matchedCount / $totalCount';
     return BistreSpacing.xy(16, 10).pad(
       ListenableBuilder(
         listenable: queryFocus,
@@ -522,7 +519,6 @@ class _ShortcutsOverlayState extends State<ShortcutsOverlay>
         _buildSearchBand(
           theme,
           l10n,
-          activeIndex: clampedIndex,
           matchedCount: entries.length,
           totalCount: all.length,
         ),

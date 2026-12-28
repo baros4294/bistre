@@ -17,8 +17,8 @@ import 'global_search_hit_card.dart';
 export '../../../design/layout/fuzzy_search.dart'
     show buildFuzzyHighlightedLabel;
 
-/// Section groups for the Keyboard Shortcuts Overlay vertical rail and filter.
-enum ShortcutSection { all, navigation, chat, search, focus }
+/// Surface groups for the Keyboard Shortcuts Ledger rail and filter.
+enum ShortcutSection { all, navigation, composer, conversation, window }
 
 /// One searchable entry in the Keyboard Shortcuts Overlay directory.
 @immutable
@@ -40,19 +40,21 @@ class ShortcutDirectoryEntry {
   final VoidCallback? onRun;
 }
 
-/// Returns the functional [ShortcutSection] group for a canonical shortcut [actionId].
+/// Returns the surface [ShortcutSection] group for a canonical shortcut [actionId].
 ShortcutSection shortcutSectionForAction(String actionId) => switch (actionId) {
   'palette' ||
   'sidebar' ||
-  'settings' ||
-  'theme' ||
-  'shortcuts' => ShortcutSection.navigation,
-  'new_chat' ||
+  'find_in_chat' ||
+  'search' ||
+  'focus_next' ||
+  'focus_prev' ||
+  'list_navigate' ||
+  'activate' => ShortcutSection.navigation,
   'toggle_plan_mode' ||
   'jump_prompt' ||
-  'stop_reply' => ShortcutSection.chat,
-  'find_in_chat' || 'search' => ShortcutSection.search,
-  _ => ShortcutSection.focus,
+  'stop_reply' => ShortcutSection.composer,
+  'new_chat' => ShortcutSection.conversation,
+  _ => ShortcutSection.window,
 };
 
 /// Returns the localized label for [section].
@@ -62,9 +64,9 @@ String shortcutSectionLabel(
 ) => switch (section) {
   ShortcutSection.all => l10n.t(L10nKey.shortcutsSectionAll),
   ShortcutSection.navigation => l10n.t(L10nKey.shortcutsSectionNavigation),
-  ShortcutSection.chat => l10n.t(L10nKey.shortcutsSectionChat),
-  ShortcutSection.search => l10n.t(L10nKey.shortcutsSectionSearch),
-  ShortcutSection.focus => l10n.t(L10nKey.shortcutsSectionFocus),
+  ShortcutSection.composer => l10n.t(L10nKey.shortcutsSectionComposer),
+  ShortcutSection.conversation => l10n.t(L10nKey.shortcutsSectionConversation),
+  ShortcutSection.window => l10n.t(L10nKey.shortcutsSectionWindow),
 };
 
 /// Expands a shortcut chord into searchable alias tokens (e.g. `Esc` -> `escape`, `↑+↓` -> `up down`).
@@ -159,40 +161,52 @@ List<ShortcutDirectoryEntry> buildShortcutDirectory({
       onRun: onToggleSidebar,
     ),
     item(
-      'settings',
+      'find_in_chat',
       ShortcutSection.navigation,
-      BistreUiIcon.settings,
-      L10nKey.shortcutSettings,
-      ctrl.shortcutFor('settings'),
-      onRun: ctrl.openSettings,
+      BistreUiIcon.search,
+      L10nKey.shortcutFindInChat,
+      ctrl.shortcutFor('find_in_chat'),
+      onRun: onTriggerFindInChat,
     ),
     item(
-      'theme',
+      'search',
       ShortcutSection.navigation,
-      BistreUiIcon.sun,
-      L10nKey.shortcutTheme,
-      ctrl.shortcutFor('theme'),
-      onRun: ctrl.toggleTheme,
+      BistreUiIcon.chat,
+      L10nKey.shortcutSearch,
+      ctrl.shortcutFor('search'),
+      onRun: onTriggerSearch,
     ),
     item(
-      'shortcuts',
+      'focus_next',
       ShortcutSection.navigation,
-      BistreUiIcon.keyboard,
-      L10nKey.shortcutShortcuts,
-      ctrl.shortcutFor('shortcuts'),
-      onRun: ctrl.closeShortcutsOverlay,
+      BistreUiIcon.chevronEnd,
+      L10nKey.shortcutFocusNext,
+      'Tab',
     ),
     item(
-      'new_chat',
-      ShortcutSection.chat,
-      BistreUiIcon.newChat,
-      L10nKey.shortcutNewFolio,
-      ctrl.shortcutFor('new_chat'),
-      onRun: () => unawaited(ctrl.createNewFolio()),
+      'focus_prev',
+      ShortcutSection.navigation,
+      BistreUiIcon.chevronStart,
+      L10nKey.shortcutFocusPrev,
+      'Shift+Tab',
+    ),
+    item(
+      'list_navigate',
+      ShortcutSection.navigation,
+      BistreUiIcon.chevronDown,
+      L10nKey.shortcutListNavigate,
+      '↑+↓',
+    ),
+    item(
+      'activate',
+      ShortcutSection.navigation,
+      BistreUiIcon.check,
+      L10nKey.shortcutActivate,
+      'Enter',
     ),
     item(
       'toggle_plan_mode',
-      ShortcutSection.chat,
+      ShortcutSection.composer,
       BistreUiIcon.think,
       L10nKey.shortcutTogglePlanMode,
       ctrl.shortcutFor('toggle_plan_mode'),
@@ -204,7 +218,7 @@ List<ShortcutDirectoryEntry> buildShortcutDirectory({
     ),
     item(
       'jump_prompt',
-      ShortcutSection.chat,
+      ShortcutSection.composer,
       BistreUiIcon.arrowBack,
       L10nKey.shortcutJumpPrompt,
       ctrl.shortcutFor('jump_prompt'),
@@ -212,7 +226,7 @@ List<ShortcutDirectoryEntry> buildShortcutDirectory({
     ),
     item(
       'stop_reply',
-      ShortcutSection.chat,
+      ShortcutSection.composer,
       BistreUiIcon.stop,
       L10nKey.shortcutStopReply,
       ctrl.shortcutFor('stop_reply'),
@@ -221,56 +235,44 @@ List<ShortcutDirectoryEntry> buildShortcutDirectory({
           : null,
     ),
     item(
-      'find_in_chat',
-      ShortcutSection.search,
-      BistreUiIcon.search,
-      L10nKey.shortcutFindInChat,
-      ctrl.shortcutFor('find_in_chat'),
-      onRun: onTriggerFindInChat,
+      'new_chat',
+      ShortcutSection.conversation,
+      BistreUiIcon.newChat,
+      L10nKey.shortcutNewFolio,
+      ctrl.shortcutFor('new_chat'),
+      onRun: () => unawaited(ctrl.createNewFolio()),
     ),
     item(
-      'search',
-      ShortcutSection.search,
-      BistreUiIcon.chat,
-      L10nKey.shortcutSearch,
-      ctrl.shortcutFor('search'),
-      onRun: onTriggerSearch,
+      'settings',
+      ShortcutSection.window,
+      BistreUiIcon.settings,
+      L10nKey.shortcutSettings,
+      ctrl.shortcutFor('settings'),
+      onRun: ctrl.openSettings,
+    ),
+    item(
+      'theme',
+      ShortcutSection.window,
+      BistreUiIcon.sun,
+      L10nKey.shortcutTheme,
+      ctrl.shortcutFor('theme'),
+      onRun: ctrl.toggleTheme,
+    ),
+    item(
+      'shortcuts',
+      ShortcutSection.window,
+      BistreUiIcon.keyboard,
+      L10nKey.shortcutShortcuts,
+      ctrl.shortcutFor('shortcuts'),
+      onRun: ctrl.closeShortcutsOverlay,
     ),
     item(
       'escape',
-      ShortcutSection.focus,
+      ShortcutSection.window,
       BistreUiIcon.close,
       L10nKey.shortcutEscape,
       'Esc',
       onRun: ctrl.closeShortcutsOverlay,
-    ),
-    item(
-      'focus_next',
-      ShortcutSection.focus,
-      BistreUiIcon.chevronEnd,
-      L10nKey.shortcutFocusNext,
-      'Tab',
-    ),
-    item(
-      'focus_prev',
-      ShortcutSection.focus,
-      BistreUiIcon.chevronStart,
-      L10nKey.shortcutFocusPrev,
-      'Shift+Tab',
-    ),
-    item(
-      'list_navigate',
-      ShortcutSection.focus,
-      BistreUiIcon.chevronDown,
-      L10nKey.shortcutListNavigate,
-      '↑+↓',
-    ),
-    item(
-      'activate',
-      ShortcutSection.focus,
-      BistreUiIcon.check,
-      L10nKey.shortcutActivate,
-      'Enter',
     ),
   ];
 }
@@ -378,13 +380,14 @@ class ShortcutsSectionRail extends StatelessWidget {
 
 /// Compact vertical searchable dropdown section filter for narrow/mobile viewports.
 Widget buildCompactSectionFilter({
+  Key key = const ValueKey<String>('shortcuts_compact_section_filter'),
   required BistreLocalizationController l10n,
   required ShortcutSection selected,
   required Map<ShortcutSection, int> counts,
   required bool reduceMotionOverride,
   required ValueChanged<ShortcutSection> onSelected,
 }) => BistreDropdown<ShortcutSection>(
-  key: const ValueKey<String>('shortcuts_compact_section_filter'),
+  key: key,
   selected: selected,
   searchable: true,
   expand: true,
@@ -421,7 +424,10 @@ Widget buildShortcutDirectoryRow({
   required VoidCallback onTap,
 }) {
   final phone = isPhoneWidth(context);
-  final compactWrap = phone && textScaleOf(context) >= 1.35;
+  final compactWrap =
+      phone ||
+      MediaQuery.sizeOf(context).width <= 380 ||
+      textScaleOf(context) >= 1.25;
   final keycaps = BistreKeycapGroup(
     combo: entry.combo,
     highlighted: isSelected,

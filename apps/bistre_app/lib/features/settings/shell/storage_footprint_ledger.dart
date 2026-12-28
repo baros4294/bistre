@@ -160,7 +160,9 @@ class StorageFootprintLedger extends StatelessWidget {
           if (i > 0) const FolioDivider(),
           SettingsRubricRow(
             rubricKey: ValueKey('storage_rubric_${segments[i].$1}'),
-            rubricColor: segments[i].$4,
+            rubricColor: theme.reducedEffects
+                ? theme.borderControl
+                : segments[i].$4,
             padding: const EdgeInsetsDirectional.fromSTEB(10, 5, 0, 5),
             rubricInset: 4,
             child: LayoutBuilder(

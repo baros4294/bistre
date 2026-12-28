@@ -63,6 +63,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
   final FocusNode _captureFocus = FocusNode();
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
+  ShortcutSection _section = ShortcutSection.all;
   String _query = '';
   String _indexSignature = '';
   List<_SettingsShortcutItem> _allItems = const [];
@@ -136,7 +137,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
         ),
       _SettingsShortcutItem(
         id: 'escape',
-        section: ShortcutSection.focus,
+        section: ShortcutSection.window,
         label: l10n.t(L10nKey.shortcutEscape),
         combo: _kEscCombo,
         fixed: true,
@@ -145,9 +146,9 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     final ordered = <_SettingsShortcutItem>[
       for (final sec in const [
         ShortcutSection.navigation,
-        ShortcutSection.chat,
-        ShortcutSection.search,
-        ShortcutSection.focus,
+        ShortcutSection.composer,
+        ShortcutSection.conversation,
+        ShortcutSection.window,
       ])
         ...raw.where((e) => e.section == sec),
     ];
@@ -407,6 +408,17 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     return rows;
   }
 
+  Map<ShortcutSection, int> _sectionCounts(List<_SettingsShortcutItem> items) {
+    final counts = <ShortcutSection, int>{
+      for (final s in ShortcutSection.values) s: 0,
+    };
+    counts[ShortcutSection.all] = items.length;
+    for (final item in items) {
+      counts[item.section] = (counts[item.section] ?? 0) + 1;
+    }
+    return counts;
+  }
+
   Widget _buildEditableRow(
     BuildContext context,
     BistreThemeData theme,
@@ -419,6 +431,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     final railColor = theme.reducedEffects
         ? theme.borderControl
         : theme.accentBrass;
+    final phone = isPhoneWidth(context);
     return BistreInteractive(
       key: ValueKey<String>('shortcut_row_${item.id}'),
       semanticsLabel: item.label,
@@ -448,7 +461,7 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
                 combo: item.combo,
                 highlighted: hovered || focused,
                 query: _query,
-                compact: false,
+                compact: phone,
                 wrap: stacked,
                 reduceMotionOverride: widget.controller.reduceMotionOverride,
               );
@@ -456,21 +469,27 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
           children: [
             ColoredBox(
               color: active ? theme.hoverTint : theme.bgElevated,
-              child: BistreSpacing.xy(BistreSpacing.s16, 13).pad(
-                _pairLayout(
-                  stacked: stacked,
-                  leading: ExcludeSemantics(
-                    child: buildFuzzyHighlightedLabel(
-                      context: ctx,
-                      theme: theme,
-                      text: item.label,
-                      query: _query,
-                      isSelected: active,
-                      singleLine: !stacked,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: phone ? 48 : 0),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: BistreSpacing.xy(BistreSpacing.s16, 13).pad(
+                    _pairLayout(
+                      stacked: stacked,
+                      leading: ExcludeSemantics(
+                        child: buildFuzzyHighlightedLabel(
+                          context: ctx,
+                          theme: theme,
+                          text: item.label,
+                          query: _query,
+                          isSelected: active,
+                          singleLine: !stacked,
+                        ),
+                      ),
+                      trailing: trailing,
+                      flexTrailing: recording,
                     ),
                   ),
-                  trailing: trailing,
-                  flexTrailing: recording,
                 ),
               ),
             ),
@@ -548,7 +567,13 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
     final l10n = BistreLocalizations.of(context);
     final ctrl = widget.controller;
     final all = _ensureItems(l10n);
-    final filtered = _searchIndex!.search(_query);
+    final counts = _sectionCounts(all);
+    final filtered = _searchIndex!.search(
+      _query,
+      where: _section == ShortcutSection.all
+          ? null
+          : (e) => e.section == _section,
+    );
 
     final body = LayoutBuilder(
       builder: (context, constraints) {
@@ -581,15 +606,33 @@ class _ShortcutsSettingsViewState extends State<ShortcutsSettingsView> {
         final rowInnerWidth =
             constraints.maxWidth - (BistreSpacing.s16 * 2) - 2;
         final stackAll =
-            rowInnerWidth - _cachedWidestKeycap - 12 < 110.0 * textScale;
+            rowInnerWidth - _cachedWidestKeycap - 12 < 110.0 * textScale ||
+            textScale >= 1.35;
+        final stackControls = constraints.maxWidth < 520 || textScale >= 1.3;
+        final searchBar = _buildSearchBar(
+          theme,
+          l10n,
+          matchedCount: filtered.length,
+          totalCount: all.length,
+        );
+        final sectionFilter = buildCompactSectionFilter(
+          key: const ValueKey<String>('shortcuts_settings_section_filter'),
+          l10n: l10n,
+          selected: _section,
+          counts: counts,
+          reduceMotionOverride: ctrl.reduceMotionOverride,
+          onSelected: (sec) => setState(() => _section = sec),
+        );
 
         return bistreColumn([
-          _buildSearchBar(
-            theme,
-            l10n,
-            matchedCount: filtered.length,
-            totalCount: all.length,
-          ),
+          if (stackControls)
+            bistreColumn([searchBar, sectionFilter], spacing: BistreSpacing.s8)
+          else
+            bistreRow(
+              [searchBar.exp, SizedBox(width: 210, child: sectionFilter)],
+              spacing: BistreSpacing.s12,
+              max: true,
+            ),
           BistreSettingsSection(
             anchorKey: 'appearance.shortcuts',
             title: l10n.t(L10nKey.settingsTabShortcuts),

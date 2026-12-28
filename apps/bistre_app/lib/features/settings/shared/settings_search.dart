@@ -380,7 +380,88 @@ String _entryDescription(
     ? l10n.t(entry.descriptionL10nKey!)
     : (entry.descriptionKey != null ? _trKey(l10n, entry.descriptionKey!) : '');
 
-/// Returns all visible settings on [tab] matching [query], ranked by:
+class _CachedSettingsIndex {
+  _CachedSettingsIndex({
+    required this.locale,
+    required this.projection,
+    required this.envKey,
+    required this.entries,
+    required this.labels,
+    required this.descriptions,
+    required this.fuzzy,
+  });
+
+  final String locale;
+  final EngineSettingsProjection projection;
+  final String envKey;
+  final List<SettingsSearchEntry> entries;
+  final List<String> labels;
+  final List<String> descriptions;
+  final FuzzySearchIndex<int> fuzzy;
+}
+
+_CachedSettingsIndex? _cachedSearchIndex;
+
+String _envSignature(SettingsPlatformEnv env) =>
+    '${env.isWindows}|${env.isLinux}|${env.isMacOS}|${env.isAndroid}|${env.isWayland}';
+
+_CachedSettingsIndex _ensureSearchIndex(
+  BistreLocalizationController l10n,
+  EngineSettingsProjection projection, {
+  SettingsPlatformEnv? env,
+}) {
+  final effectiveEnv = env ?? SettingsPlatformEnv.current();
+  final envKey = _envSignature(effectiveEnv);
+  final existing = _cachedSearchIndex;
+  if (existing != null &&
+      existing.locale == l10n.activeLocale &&
+      identical(existing.projection, projection) &&
+      existing.envKey == envKey) {
+    return existing;
+  }
+  final visible = <SettingsSearchEntry>[
+    for (final e in settingsSearchEntries(projection))
+      if (settingsPlatformMatches(e.platform, env: effectiveEnv)) e,
+  ];
+  final labels = <String>[
+    for (final e in visible) settingsSearchEntryLabel(l10n, e),
+  ];
+  final descriptions = <String>[
+    for (final e in visible) _entryDescription(l10n, e),
+  ];
+  final fuzzy = FuzzySearchIndex<int>(
+    List<int>.generate(visible.length, (i) => i, growable: false),
+    fieldsOf: (i) => <String>[
+      labels[i],
+      if (descriptions[i].isNotEmpty) descriptions[i],
+    ],
+  );
+  return _cachedSearchIndex = _CachedSettingsIndex(
+    locale: l10n.activeLocale,
+    projection: projection,
+    envKey: envKey,
+    entries: visible,
+    labels: labels,
+    descriptions: descriptions,
+    fuzzy: fuzzy,
+  );
+}
+
+/// Returns `(matchedCount, totalCount)` across all platform-visible settings for [query].
+(int, int) settingsSearchMatchCounts(
+  BistreLocalizationController l10n,
+  EngineSettingsProjection projection,
+  String query, {
+  SettingsPlatformEnv? env,
+}) {
+  final index = _ensureSearchIndex(l10n, projection, env: env);
+  final q = query.trim();
+  if (q.isEmpty) return (index.entries.length, index.entries.length);
+  return (index.fuzzy.search(q).length, index.entries.length);
+}
+
+/// Returns all visible settings on [tab] matching [query], backed by a cached
+/// [FuzzySearchIndex] and ranked by:
 /// 0 = exact label prefix, 1 = label substring, 2 = description substring, 3 = fuzzy match.
 List<SettingsSearchMatch> settingsMatchingEntries(
   BistreLocalizationController l10n,
@@ -391,15 +472,16 @@ List<SettingsSearchMatch> settingsMatchingEntries(
 }) {
   final q = query.trim().toLowerCase();
   if (q.isEmpty) return const [];
-  final entries = settingsSearchEntries(projection);
+  final index = _ensureSearchIndex(l10n, projection, env: env);
+  final fuzzyHits = index.fuzzy.search(
+    query,
+    where: (i) => index.entries[i].tab == tab,
+  );
   final scored = <(int, int, SettingsSearchMatch)>[];
-  for (var i = 0; i < entries.length; i++) {
-    final e = entries[i];
-    if (e.tab != tab || !settingsPlatformMatches(e.platform, env: env)) {
-      continue;
-    }
-    final label = settingsSearchEntryLabel(l10n, e);
-    final desc = _entryDescription(l10n, e);
+  for (final idx in fuzzyHits) {
+    final e = index.entries[idx];
+    final label = index.labels[idx];
+    final desc = index.descriptions[idx];
     final low = label.toLowerCase();
     final rank = low.startsWith(q)
         ? 0
@@ -407,20 +489,12 @@ List<SettingsSearchMatch> settingsMatchingEntries(
         ? 1
         : desc.toLowerCase().contains(q)
         ? 2
-        : fuzzyFilter<SettingsSearchEntry>(
-            [e],
-            query,
-            (_) => [label, if (desc.isNotEmpty) desc],
-          ).isNotEmpty
-        ? 3
-        : null;
-    if (rank != null) {
-      scored.add((
-        rank,
-        i,
-        SettingsSearchMatch(entry: e, label: label, rank: rank),
-      ));
-    }
+        : 3;
+    scored.add((
+      rank,
+      idx,
+      SettingsSearchMatch(entry: e, label: label, rank: rank),
+    ));
   }
   scored.sort(
     (a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2),
