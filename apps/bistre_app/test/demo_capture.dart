@@ -856,7 +856,15 @@ Future<void> _recordDesktopShowcase(
   } else {
     await _switchThemeCleanly(tester, ctrl, 'night');
   }
-  await rec.hold(_kSimpleDwellFrames);
+  await rec.hold(60);
+
+  final colorStudioRow = find.byKey(
+    const ValueKey<String>('appearance_customize_surfaces_toggle'),
+  );
+  if (colorStudioRow.evaluate().isNotEmpty) {
+    await _glideAndTap(tester, rec, ptr, colorStudioRow);
+    await rec.hold(_kSimpleDwellFrames);
+  }
 
   // Return to live chat in Dark mode.
   final backToChat = find.text(l10n.t(L10nKey.settingsBackToChat));
@@ -1169,7 +1177,22 @@ Future<void> _recordMobileShowcase(
   } else {
     await _switchThemeCleanly(tester, ctrl, 'night');
   }
-  await rec.hold(_kSimpleDwellFrames);
+  await rec.hold(60);
+
+  final colorStudioRow = find.byKey(
+    const ValueKey<String>('appearance_customize_surfaces_toggle'),
+  );
+  if (colorStudioRow.evaluate().isNotEmpty) {
+    await _touchTap(tester, rec, ptr, colorStudioRow);
+    await tester.pumpAndSettle();
+    await rec.hold(_kSimpleDwellFrames);
+    final backFromColorStudio = find.text(l10n.t(L10nKey.settingsBack));
+    if (backFromColorStudio.evaluate().isNotEmpty) {
+      await _touchTap(tester, rec, ptr, backFromColorStudio);
+      await tester.pumpAndSettle();
+      await rec.hold(24);
+    }
+  }
 
   // Step back from Appearance -> Settings root -> live chat in Dark mode.
   final backToSettings = find.text(l10n.t(L10nKey.settingsTitle));

@@ -443,6 +443,7 @@ class _FolioShellScreenState extends State<FolioShellScreen> {
             hideComposer: state.$2,
             feed: feedLeaf,
             composer: composerLeaf,
+            textScale: textScaleOf(context),
             controller: ctrl,
           ),
         );

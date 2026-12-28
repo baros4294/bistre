@@ -28,6 +28,7 @@ class EngravedButton extends StatefulWidget {
     this.trailing,
     this.compact = false,
     this.pill = false,
+    this.expand = false,
     this.padding,
     this.semanticsLabel,
     this.tooltip,
@@ -49,7 +50,8 @@ class EngravedButton extends StatefulWidget {
       borderless,
       quiet,
       compact,
-      pill;
+      pill,
+      expand;
   final BistreUiIcon? icon;
   final double? iconSize;
   final Color? iconColor;
@@ -237,37 +239,50 @@ class _EngravedButtonState extends State<EngravedButton> {
                     ? 6.0 * textScaleOf(context).clamp(1.0, 2.0)
                     : 8.0,
               ));
+    final row = bistreRow([
+      if (leadingWidget != null) ...[
+        tint(leadingWidget),
+        if (widget.label.isNotEmpty) const SizedBox(width: 7),
+      ],
+      if (widget.label.isNotEmpty)
+        widget.expand
+            ? (widget.pill
+                      ? InkText.caption(
+                          widget.label,
+                          color: fg,
+                          fontWeight: FontWeight.w600,
+                          singleLine: true,
+                          softWrap: false,
+                        )
+                      : InkText.label(
+                          widget.label,
+                          color: fg,
+                          singleLine: true,
+                          softWrap: false,
+                        ))
+                  .exp
+            : (widget.pill
+                      ? InkText.caption(
+                          widget.label,
+                          color: fg,
+                          fontWeight: FontWeight.w600,
+                          singleLine: true,
+                          softWrap: false,
+                        )
+                      : InkText.label(
+                          widget.label,
+                          color: fg,
+                          singleLine: true,
+                          softWrap: false,
+                        ))
+                  .flexible,
+      if (widget.trailing != null) ...[
+        const SizedBox(width: 6),
+        tint(widget.trailing!),
+      ],
+    ], max: widget.expand);
     return padding.pad(
-      Center(
-        widthFactor: 1,
-        heightFactor: 1,
-        child: bistreRow([
-          if (leadingWidget != null) ...[
-            tint(leadingWidget),
-            if (widget.label.isNotEmpty) const SizedBox(width: 7),
-          ],
-          if (widget.label.isNotEmpty)
-            (widget.pill
-                    ? InkText.caption(
-                        widget.label,
-                        color: fg,
-                        fontWeight: FontWeight.w600,
-                        singleLine: true,
-                        softWrap: false,
-                      )
-                    : InkText.label(
-                        widget.label,
-                        color: fg,
-                        singleLine: true,
-                        softWrap: false,
-                      ))
-                .flexible,
-          if (widget.trailing != null) ...[
-            const SizedBox(width: 6),
-            tint(widget.trailing!),
-          ],
-        ]),
-      ),
+      widget.expand ? row : Center(widthFactor: 1, heightFactor: 1, child: row),
     );
   }
 
