@@ -555,17 +555,21 @@ class _SidebarDockState extends State<SidebarDock>
         ? null
         : _SidebarDockSlotWidget(
             slot: _SidebarDockSlot.panel,
-            child: _overlayTrap.wrapPanel(
-              active: _overlayActive && widget.open,
-              onDismiss: widget.onDismissOverlay,
-              child: animatedPanel,
+            child: FocusTraversalGroup(
+              child: _overlayTrap.wrapPanel(
+                active: _overlayActive && widget.open,
+                onDismiss: widget.onDismissOverlay,
+                child: animatedPanel,
+              ),
             ),
           );
     final contentSlot = _SidebarDockSlotWidget(
       slot: _SidebarDockSlot.content,
-      child: excludeInertSubtree(
-        excluding: _overlayActive && widget.open,
-        child: boundedChild,
+      child: FocusTraversalGroup(
+        child: excludeInertSubtree(
+          excluding: _overlayActive && widget.open,
+          child: boundedChild,
+        ),
       ),
     );
     final dismissOverlay = widget.onDismissOverlay;

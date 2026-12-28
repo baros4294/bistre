@@ -310,23 +310,27 @@ class _DiffReviewWorkbenchState extends State<DiffReviewWorkbench> {
         bistreRow(
           [
             if (showRail) ...[
-              SizedBox(
-                width: 272,
-                child: ColoredBox(
-                  color: t.bgSurface,
-                  child: _buildRailContent(selected),
+              FocusTraversalGroup(
+                child: SizedBox(
+                  width: 272,
+                  child: ColoredBox(
+                    color: t.bgSurface,
+                    child: _buildRailContent(selected),
+                  ),
                 ),
               ),
               const FolioDivider(vertical: true),
             ],
-            _buildStage(
-              t,
-              l,
-              selected,
-              effectiveSplit,
-              wide: true,
-              hunkCount: hunkCount,
-              focusedHunk: safeHunk,
+            FocusTraversalGroup(
+              child: _buildStage(
+                t,
+                l,
+                selected,
+                effectiveSplit,
+                wide: true,
+                hunkCount: hunkCount,
+                focusedHunk: safeHunk,
+              ),
             ).exp,
           ],
           max: true,

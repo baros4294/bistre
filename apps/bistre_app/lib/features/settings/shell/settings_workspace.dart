@@ -193,61 +193,70 @@ class _SettingsWorkspaceState extends State<SettingsWorkspace>
                 children: [
                   bistreRow(
                     [
-                      SizedBox(
-                        width: navWidth,
-                        child: ColoredBox(
-                          color: theme.bgSurface.withValues(
-                            alpha: theme.isDark ? 0.55 : 0.65,
-                          ),
-                          child: BistreSafeArea(
-                            top: false,
-                            end: false,
-                            includeKeyboard: true,
-                            child: SearchableSettingsNav(
-                              tabs: kSettingsTabs,
-                              selected: ctrl.settingsTab,
-                              projection: ctrl.settingsProjection,
-                              highlightedAnchorKey: ctrl.highlightedSettingKey,
-                              reduceMotionOverride: ctrl.reduceMotionOverride,
-                              summaryFor: showSummaries
-                                  ? (tab) => settingsTabSummary(l10n, ctrl, tab)
-                                  : null,
-                              onSelected: (tab, [match]) {
-                                ctrl.openSettingsAt(
-                                  match?.entry.tab ?? tab,
-                                  sectionKey: match?.entry.sectionKey,
-                                  settingKey: match?.entry.anchorKey,
-                                  anchorKey: match?.entry.anchorKey,
-                                  disclosureId: match?.entry.disclosureId,
-                                );
-                                restoreFocusNextFrame(_activePaneFocus);
-                              },
+                      FocusTraversalGroup(
+                        child: SizedBox(
+                          width: navWidth,
+                          child: ColoredBox(
+                            color: theme.bgSurface.withValues(
+                              alpha: theme.isDark ? 0.55 : 0.65,
+                            ),
+                            child: BistreSafeArea(
+                              top: false,
+                              end: false,
+                              includeKeyboard: true,
+                              child: SearchableSettingsNav(
+                                tabs: kSettingsTabs,
+                                selected: ctrl.settingsTab,
+                                projection: ctrl.settingsProjection,
+                                highlightedAnchorKey:
+                                    ctrl.highlightedSettingKey,
+                                reduceMotionOverride: ctrl.reduceMotionOverride,
+                                summaryFor: showSummaries
+                                    ? (tab) =>
+                                          settingsTabSummary(l10n, ctrl, tab)
+                                    : null,
+                                onSelected: (tab, [match]) {
+                                  ctrl.openSettingsAt(
+                                    match?.entry.tab ?? tab,
+                                    sectionKey: match?.entry.sectionKey,
+                                    settingKey: match?.entry.anchorKey,
+                                    anchorKey: match?.entry.anchorKey,
+                                    disclosureId: match?.entry.disclosureId,
+                                  );
+                                  restoreFocusNextFrame(_activePaneFocus);
+                                },
+                              ),
                             ),
                           ),
                         ),
                       ),
                       const SizedBox(width: 1),
-                      BistreSafeArea(
-                        top: false,
-                        start: false,
-                        includeKeyboard: true,
-                        child: SettingsErrorBanner.wrapPane(
-                          ctrl,
-                          child: buildAnchorScope(
-                            l10n,
+                      FocusTraversalGroup(
+                        child: BistreSafeArea(
+                          top: false,
+                          start: false,
+                          includeKeyboard: true,
+                          child: SettingsErrorBanner.wrapPane(
                             ctrl,
-                            child: Focus(
-                              focusNode: _activePaneFocus,
-                              skipTraversal: true,
-                              child: RepaintBoundary(
-                                child: FolioFadeSlide(
-                                  key: ValueKey<SettingsTab>(activeTab),
-                                  beginOffset: Offset(0, 0.018 * _tabDirection),
-                                  fade: true,
-                                  duration: BistreMotion.travelling,
-                                  reduceMotionOverride:
-                                      ctrl.reduceMotionOverride,
-                                  child: buildActivePage(ctrl, activeTab),
+                            child: buildAnchorScope(
+                              l10n,
+                              ctrl,
+                              child: Focus(
+                                focusNode: _activePaneFocus,
+                                skipTraversal: true,
+                                child: RepaintBoundary(
+                                  child: FolioFadeSlide(
+                                    key: ValueKey<SettingsTab>(activeTab),
+                                    beginOffset: Offset(
+                                      0,
+                                      0.018 * _tabDirection,
+                                    ),
+                                    fade: true,
+                                    duration: BistreMotion.travelling,
+                                    reduceMotionOverride:
+                                        ctrl.reduceMotionOverride,
+                                    child: buildActivePage(ctrl, activeTab),
+                                  ),
                                 ),
                               ),
                             ),

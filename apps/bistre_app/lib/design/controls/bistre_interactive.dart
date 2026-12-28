@@ -75,8 +75,17 @@ class _BistreInteractiveState extends State<BistreInteractive> {
   @override
   void initState() {
     super.initState();
+    _focused = widget.focusNode?.hasFocus ?? false;
     BistreFocusModality.ensureInitialized();
     BistreFocusModality.pointerSuppressed.addListener(_onModalityChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant BistreInteractive oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      _focused = widget.focusNode?.hasFocus ?? false;
+    }
   }
 
   @override
@@ -148,7 +157,7 @@ class _BistreInteractiveState extends State<BistreInteractive> {
       focusNode: widget.focusNode,
       mouseCursor: active ? widget.cursor : SystemMouseCursors.basic,
       onShowHoverHighlight: _onHover,
-      onShowFocusHighlight: _onFocus,
+      onFocusChange: _onFocus,
       shortcuts: widget.shortcuts ?? BistreInteractive.defaultShortcuts,
       actions: _actions,
       child: Semantics(

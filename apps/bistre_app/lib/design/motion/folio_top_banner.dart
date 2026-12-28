@@ -105,7 +105,7 @@ class FolioTopBanner extends StatelessWidget {
       open: visible,
       reduceMotionOverride: reduceMotionOverride,
       child: Semantics(
-        liveRegion: true,
+        liveRegion: visible,
         child:
             BistreSpacing.steb(
               isCompact ? 10 : 16,

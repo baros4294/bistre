@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../layout/label_control_layout.dart';
@@ -63,6 +64,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
     with SingleTickerProviderStateMixin {
   final GlobalKey _rowKey = GlobalKey();
   final List<GlobalKey> _tileKeys = <GlobalKey>[];
+  final List<FocusNode> _tileFocus = <FocusNode>[];
   AnimationController? _pillAnim;
   Rect? _fromRect, _toRect;
   bool _gliding = false;
@@ -70,10 +72,50 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
   void _syncTileKeys() {
     while (_tileKeys.length < widget.options.length) {
       _tileKeys.add(GlobalKey());
+      _tileFocus.add(FocusNode(debugLabel: 'segment_${_tileFocus.length}'));
     }
-    if (_tileKeys.length > widget.options.length) {
-      _tileKeys.removeRange(widget.options.length, _tileKeys.length);
+    while (_tileKeys.length > widget.options.length) {
+      _tileKeys.removeLast();
+      _tileFocus.removeLast().dispose();
     }
+  }
+
+  KeyEventResult _handleSegmentKey(BuildContext context, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final cur = _tileFocus.indexWhere((n) => n.hasFocus);
+    if (cur < 0) return KeyEventResult.ignored;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final key = event.logicalKey;
+    int? target;
+    if (key == LogicalKeyboardKey.home) {
+      target = widget.options.indexWhere((o) => o.enabled);
+    } else if (key == LogicalKeyboardKey.end) {
+      target = widget.options.lastIndexWhere((o) => o.enabled);
+    } else if (key == LogicalKeyboardKey.arrowRight ||
+        key == LogicalKeyboardKey.arrowLeft) {
+      final delta = (key == LogicalKeyboardKey.arrowRight) != rtl ? 1 : -1;
+      for (var step = 1; step <= widget.options.length; step++) {
+        final idx =
+            (cur + delta * step + widget.options.length) %
+            widget.options.length;
+        if (widget.options[idx].enabled) {
+          target = idx;
+          break;
+        }
+      }
+    }
+    if (target == null || target < 0 || target >= _tileFocus.length) {
+      return KeyEventResult.ignored;
+    }
+    _tileFocus[target].requestFocus();
+    final opt = widget.options[target];
+    if (opt.value != widget.selected) {
+      BistreHaptics.selection();
+      widget.onSelected(opt.value);
+    }
+    return KeyEventResult.handled;
   }
 
   Rect? _measureRect(int index) {
@@ -168,6 +210,9 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
 
   @override
   void dispose() {
+    for (final node in _tileFocus) {
+      node.dispose();
+    }
     _pillAnim?.dispose();
     super.dispose();
   }
@@ -220,20 +265,37 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
   ) {
     final row = KeyedSubtree(
       key: _rowKey,
-      child: bistreRow(
-        [
-          for (var i = 0; i < widget.options.length; i++)
-            useExpand
-                ? Expanded(
-                    flex: (contentW[i] + padH * 2 + (fitsFull ? 4.0 : 0.0))
-                        .ceil()
-                        .clamp(1, 10000),
-                    child: _tile(theme, widget.options[i], padH, _tileKeys[i]),
-                  )
-                : _tile(theme, widget.options[i], padH, _tileKeys[i]),
-        ],
-        spacing: BistreSegmentedControl._tileGap,
-        max: useExpand,
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: (_, e) => _handleSegmentKey(context, e),
+        child: bistreRow(
+          [
+            for (var i = 0; i < widget.options.length; i++)
+              useExpand
+                  ? Expanded(
+                      flex: (contentW[i] + padH * 2 + (fitsFull ? 4.0 : 0.0))
+                          .ceil()
+                          .clamp(1, 10000),
+                      child: _tile(
+                        theme,
+                        widget.options[i],
+                        padH,
+                        _tileKeys[i],
+                        _tileFocus[i],
+                      ),
+                    )
+                  : _tile(
+                      theme,
+                      widget.options[i],
+                      padH,
+                      _tileKeys[i],
+                      _tileFocus[i],
+                    ),
+          ],
+          spacing: BistreSegmentedControl._tileGap,
+          max: useExpand,
+        ),
       ),
     );
     final anim = _pillAnim;
@@ -389,6 +451,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
     BistreSegmentedOption<T> option,
     double padH,
     Key tileKey,
+    FocusNode focusNode,
   ) {
     final isSelected = option.value == widget.selected;
     final showRestingPill = isSelected && !_gliding;
@@ -401,6 +464,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
         minSize: math.max(minTapTarget, 44.0),
         child: BistreInteractive(
           key: option.key,
+          focusNode: focusNode,
           enabled: option.enabled,
           onTap: option.enabled
               ? () {

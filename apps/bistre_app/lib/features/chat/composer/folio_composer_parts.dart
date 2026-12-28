@@ -127,11 +127,13 @@ class _ComposerToolbarState extends State<ComposerToolbar> {
       // on a phone.
       _cachedTrailing = wrap(widget.trailing(compact), WrapAlignment.end);
     }
-    return ComposerToolbarLayout(
-      onMeasured: _onMeasured,
-      leading: _cachedLeading!,
-      gauge: widget.gauge(form >= 1),
-      trailing: _cachedTrailing!,
+    return FocusTraversalGroup(
+      child: ComposerToolbarLayout(
+        onMeasured: _onMeasured,
+        leading: _cachedLeading!,
+        gauge: widget.gauge(form >= 1),
+        trailing: _cachedTrailing!,
+      ),
     );
   }
 }

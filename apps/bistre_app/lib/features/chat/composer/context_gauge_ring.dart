@@ -335,7 +335,8 @@ class _ContextGaugeRingState extends State<ContextGaugeRing>
                         emphasized: hovered || isOpen,
                       ),
                       tabularFigures: true,
-                    ),
+                      singleLine: true,
+                    ).flexible,
                 ], spacing: 6),
               );
             },

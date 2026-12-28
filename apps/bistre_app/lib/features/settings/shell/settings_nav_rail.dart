@@ -6,6 +6,7 @@ import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/fuzzy_search.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
+import '../../../design/overlays/overlay_focus_trap.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -95,13 +96,59 @@ class SearchableSettingsNav extends StatefulWidget {
 class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
   final TextEditingController _query = TextEditingController();
   final FocusNode _focus = FocusNode();
+  final KeyedFocusNodes _tabFocus = KeyedFocusNodes('settings_nav_tab');
   final Set<SettingsTab> _expandedTabs = <SettingsTab>{};
 
   @override
   void dispose() {
     _query.dispose();
     _focus.dispose();
+    _tabFocus.dispose();
     super.dispose();
+  }
+
+  KeyEventResult _handleNavKey(
+    KeyEvent event,
+    List<(SettingsTab, L10nKey, BistreUiIcon)> visible,
+  ) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (event is KeyDownEvent &&
+        key == LogicalKeyboardKey.escape &&
+        _query.text.isNotEmpty) {
+      _clearQuery();
+      return KeyEventResult.handled;
+    }
+    if (visible.isEmpty) return KeyEventResult.ignored;
+    final nodes = [for (final t in visible) _tabFocus.nodeFor(t.$1.name)];
+    if (_focus.hasFocus) {
+      if (key == LogicalKeyboardKey.arrowDown) {
+        nodes.first.requestFocus();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    final cur = nodes.indexWhere((n) => n.hasFocus);
+    if (cur < 0) return KeyEventResult.ignored;
+    final int? target = switch (key) {
+      LogicalKeyboardKey.arrowDown => (cur + 1) % nodes.length,
+      LogicalKeyboardKey.arrowUp => (cur - 1 + nodes.length) % nodes.length,
+      LogicalKeyboardKey.home => 0,
+      LogicalKeyboardKey.end => nodes.length - 1,
+      _ => null,
+    };
+    if (target == null) return KeyEventResult.ignored;
+    final node = nodes[target];
+    node.requestFocus();
+    if (node.context case final ctx? when ctx.mounted) {
+      Scrollable.ensureVisible(
+        ctx,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ).ignore();
+    }
+    return KeyEventResult.handled;
   }
 
   void _clearQuery() {
@@ -184,6 +231,7 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
     String? summary,
     bool selected,
     VoidCallback onTap, {
+    FocusNode? focusNode,
     bool suppressActiveChrome = false,
   }) {
     final showResting = selected && !suppressActiveChrome;
@@ -198,6 +246,7 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
             theme.bgElevated,
           );
     return buildSettingsHoverTile(
+      focusNode: focusNode,
       label: label,
       selected: selected,
       onTap: onTap,
@@ -291,6 +340,7 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
             widget.summaryFor?.call(t.$1),
             widget.selected == t.$1,
             () => widget.onSelected(t.$1),
+            focusNode: _tabFocus.nodeFor(t.$1.name),
             suppressActiveChrome: gliding && widget.selected == t.$1,
           ),
         ),
@@ -357,15 +407,7 @@ class _SearchableSettingsNavState extends State<SearchableSettingsNav> {
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
-      onKeyEvent: (_, event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.escape &&
-            _query.text.isNotEmpty) {
-          _clearQuery();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
+      onKeyEvent: (_, event) => _handleNavKey(event, visible),
       child: RepaintBoundary(
         child: ScrollEdgeFade(
           fadeColor: theme.bgSurface,
