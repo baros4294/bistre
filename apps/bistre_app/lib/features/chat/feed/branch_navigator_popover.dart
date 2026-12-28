@@ -17,7 +17,7 @@ import '../../../l10n/l10n_keys.g.dart';
 import 'branch_compare_pane.dart' show formatBranchMeta;
 import 'content_direction.dart';
 
-/// Anchored editorial popover hosting [BranchNavigatorLedger] for fork navigation.
+/// Anchored popover hosting [BranchNavigatorLedger] for fork navigation.
 class BranchNavigatorPopover extends StatelessWidget {
   const BranchNavigatorPopover({
     super.key,
@@ -51,9 +51,11 @@ class BranchNavigatorPopover extends StatelessWidget {
     preferBelow: true,
     onDismiss: onDismiss,
     reduceMotionOverride: reduceMotionOverride,
+    padding: EdgeInsetsDirectional.zero,
     child: BranchNavigatorLedger(
       siblings: siblings,
       activeIndex: activeIndex,
+      framed: false,
       onSelectBranch: (idx) {
         onDismiss();
         onSelectBranch(idx);
@@ -80,6 +82,7 @@ class BranchNavigatorLedger extends StatefulWidget {
     this.onCompareWith,
     this.onClose,
     this.reduceMotionOverride = false,
+    this.framed = true,
   });
 
   final List<BranchSiblingSummary> siblings;
@@ -88,6 +91,7 @@ class BranchNavigatorLedger extends StatefulWidget {
   final ValueChanged<int>? onCompareWith;
   final VoidCallback? onClose;
   final bool reduceMotionOverride;
+  final bool framed;
 
   @override
   State<BranchNavigatorLedger> createState() => _BranchNavigatorLedgerState();
@@ -220,7 +224,7 @@ class _BranchNavigatorLedgerState extends State<BranchNavigatorLedger> {
         key: const ValueKey<String>('branch_navigator_ledger'),
         decoration: BoxDecoration(
           color: theme.bgElevated,
-          border: Border.all(color: ruleColor),
+          border: widget.framed ? Border.all(color: ruleColor) : null,
           borderRadius: BistreRadius.surface,
         ),
         child: ClipRRect(
@@ -440,7 +444,7 @@ class _BranchTreeRowState extends State<_BranchTreeRow> {
                         : BorderSide(color: ruleColor),
                   ),
                 ),
-                child: BistreSpacing.steb(16, 9, 10, 9).pad(
+                child: BistreSpacing.xy(12, 9).pad(
                   Row(
                     spacing: 8,
                     children: [
@@ -494,7 +498,6 @@ class _BranchTreeRowState extends State<_BranchTreeRow> {
                       if (widget.onCompare != null)
                         RestAccessibleActions(
                           visible: showActions,
-                          collapseWhenHidden: false,
                           reduceMotionOverride: widget.reduceMotionOverride,
                           onFocusWithinChanged: (v) {
                             if (_actionFocus != v) {

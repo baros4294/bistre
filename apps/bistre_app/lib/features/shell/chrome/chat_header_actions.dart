@@ -282,19 +282,17 @@ class ChatHeaderActions extends StatelessWidget {
           recessedHeader: true,
           showDivider: true,
           padding: EdgeInsetsDirectional.zero,
-          header: BistreSpacing.steb(16, 2, 10, 10).pad(
-            BistrePanelHeader(
-              title: l10n.t(L10nKey.shellHeaderChatActions),
-              role: InkTextRole.titleMedium,
-              singleLine: true,
-              trailing: bistreCloseButton(
-                l10n.t(L10nKey.shellDismiss),
-                onClose,
-                size: 13,
-                dimension: 34,
-              ),
-              trailingGap: BistreSpacing.s8,
+          header: BistrePanelHeader(
+            title: l10n.t(L10nKey.shellHeaderChatActions),
+            role: InkTextRole.titleMedium,
+            singleLine: true,
+            trailing: bistreCloseButton(
+              l10n.t(L10nKey.shellDismiss),
+              onClose,
+              size: 13,
+              dimension: 34,
             ),
+            trailingGap: BistreSpacing.s8,
           ),
           child: ListenableBuilder(
             listenable: ctrl,
