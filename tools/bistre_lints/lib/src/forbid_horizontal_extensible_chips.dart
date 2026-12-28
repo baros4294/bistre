@@ -32,6 +32,12 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
 
   static const int _maxFixedHorizontalChoices = 3;
 
+  static const Set<String> _forbiddenMaterialChips = <String>{
+    'Chip',
+    'ActionChip',
+    'ChoiceChip',
+  };
+
   static const Set<String> _horizontalChipContainers = <String>{
     'Wrap',
     'bistreWrap',
@@ -94,6 +100,10 @@ class ForbidHorizontalExtensibleChipsRule extends AnalysisRule {
     final target = extractCallTarget(node, prefixes);
     if (target == null) return false;
     final relPath = filePath == null ? null : repoRelativePath(filePath);
+
+    if (_forbiddenMaterialChips.contains(target.typeName)) {
+      return true;
+    }
 
     if (_scrollableContainers.contains(target.typeName) &&
         _hasHorizontalScrollDirection(args, prefixes) &&

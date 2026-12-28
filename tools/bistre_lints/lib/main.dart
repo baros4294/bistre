@@ -15,6 +15,7 @@ import 'package:bistre_lints/src/forbid_ui_kits.dart';
 import 'package:bistre_lints/src/forbid_undisposed_resources.dart';
 import 'package:bistre_lints/src/require_finite_custom_painter.dart';
 import 'package:bistre_lints/src/require_mounted_notifier_write.dart';
+import 'package:bistre_lints/src/require_tabular_telemetry.dart';
 import 'package:bistre_lints/src/require_technical_input_ltr.dart';
 
 /// Required top-level plugin entrypoint discovered by Dart Analysis Server.
@@ -42,5 +43,6 @@ class BistreLintsPlugin extends Plugin {
     registry.registerLintRule(ForbidNonCriticalRedRule());
     registry.registerLintRule(ForbidDeepNestingRule());
     registry.registerLintRule(ForbidSettingsMultiColumnRule());
+    registry.registerLintRule(RequireTabularTelemetryRule());
   }
 }

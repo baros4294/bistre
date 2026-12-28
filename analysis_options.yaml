@@ -55,6 +55,7 @@ plugins:
       bistre_forbid_non_critical_red: true
       bistre_forbid_deep_nesting: true
       bistre_forbid_settings_multi_column: true
+      bistre_require_tabular_telemetry: true
 
 linter:
   rules:

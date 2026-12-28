@@ -1,0 +1,273 @@
+import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
+import 'package:bistre_app/design/primitives/bistre_icons.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
+import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
+import 'package:bistre_app/features/shell/controller/folio_controller.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_thread_tile.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/shell_harness.dart';
+import '../support/test_helpers.dart';
+import 'ui_guard_helpers.dart';
+
+void main() {
+  testWidgets(
+    'Guard 1: action bar siblings share horizontal center alignment within 1.5 dp',
+    (tester) async {
+      await pumpFresh(
+        tester,
+        Center(
+          child: bistreRow([
+            BistreIconButton(
+              key: const Key('guard1_btn_copy'),
+              icon: BistreUiIcon.copy,
+              semanticsLabel: 'Copy',
+              onPressed: () {},
+            ),
+            EngravedButton(
+              key: const Key('guard1_btn_action'),
+              label: 'Inspect',
+              onPressed: () {},
+            ),
+            BistreIconButton(
+              key: const Key('guard1_btn_more'),
+              icon: BistreUiIcon.search,
+              semanticsLabel: 'Search',
+              onPressed: () {},
+            ),
+          ], spacing: BistreSpacing.s8),
+        ),
+        size: const Size(800, 200),
+        settle: true,
+      );
+
+      expectHorizontalCenterAlignment(tester, <Finder>[
+        find.byKey(const Key('guard1_btn_copy')),
+        find.byKey(const Key('guard1_btn_action')),
+        find.byKey(const Key('guard1_btn_more')),
+      ]);
+    },
+  );
+
+  testWidgets(
+    'Guard 2: stacked column dropdown controls share <= 0.5 dp width/right-edge delta and trailing chevrons',
+    (tester) async {
+      const options = <BistreDropdownOption<String>>[
+        BistreDropdownOption<String>(value: 'a', label: 'Alpha'),
+        BistreDropdownOption<String>(value: 'b', label: 'Beta'),
+      ];
+      await pumpFresh(
+        tester,
+        Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 320,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: BistreSpacing.s8,
+              children: <Widget>[
+                BistreDropdown<String>(
+                  key: const Key('guard2_dd_1'),
+                  selected: 'a',
+                  options: options,
+                  expand: true,
+                  semanticsLabel: 'First selector',
+                  onSelected: (_) {},
+                ),
+                BistreDropdown<String>(
+                  key: const Key('guard2_dd_2'),
+                  selected: 'b',
+                  options: options,
+                  expand: true,
+                  semanticsLabel: 'Second selector',
+                  onSelected: (_) {},
+                ),
+              ],
+            ),
+          ),
+        ),
+        size: const Size(800, 320),
+        settle: true,
+      );
+
+      final dd1 = find.byKey(const Key('guard2_dd_1'));
+      final dd2 = find.byKey(const Key('guard2_dd_2'));
+      expectUniformColumnControls(
+        tester,
+        <Finder>[dd1, dd2],
+        chevrons: <Finder>[
+          find.descendant(
+            of: dd1,
+            matching: find.byType(VSyncDisclosureChevron),
+          ),
+          find.descendant(
+            of: dd2,
+            matching: find.byType(VSyncDisclosureChevron),
+          ),
+        ],
+      );
+    },
+  );
+
+  testWidgets(
+    'Guard 3: idle sidebar row has zero invisible hover-only trailing gap for 80-char titles',
+    (tester) async {
+      const longTitle =
+          'Refactor SQLite WAL actor checkpointing for deterministic zero-blocking reads 01';
+      const thread = EngineThread(
+        id: 't-guard-3',
+        workspaceId: 'ws-guard',
+        title: longTitle,
+        mode: 'chat',
+        createdAtMs: 1700000000000,
+        updatedAtMs: 1700000000000,
+      );
+
+      await pumpFresh(
+        tester,
+        Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 260,
+            child: ThreadListTile(
+              key: const Key('guard3_idle_tile'),
+              thread: thread,
+              runState: ThreadRunState.idle,
+              isSelected: false,
+              isConfirmingDelete: false,
+              isGeneratingTitle: false,
+              subtitle: null,
+              onTap: () {},
+              onTogglePin: () {},
+              onRename: () {},
+              onRegenerateTitle: () {},
+              onRequestDelete: () {},
+            ),
+          ),
+        ),
+        size: const Size(1280, 720),
+        settle: true,
+      );
+
+      final tileRect = tester.getRect(
+        find.byKey(const Key('guard3_idle_tile')),
+      );
+      final titleRect = tester.getRect(find.text(longTitle));
+      final trailingGap = tileRect.right - titleRect.right;
+      expect(trailingGap, lessThanOrEqualTo(12.0));
+      expect(trailingGap, greaterThanOrEqualTo(4.0));
+    },
+  );
+
+  testWidgets(
+    'Guard 4: prose_column <= 720 dp at 1440x900 and interactive touch targets >= 44x44 at 390x844',
+    (tester) async {
+      await pumpFresh(
+        tester,
+        const ReadingColumn(
+          child: SizedBox(
+            key: Key('guard4_prose_column'),
+            width: double.infinity,
+            height: 48,
+          ),
+        ),
+        size: const Size(1440, 900),
+        settle: true,
+      );
+      final proseWidth = tester
+          .getSize(find.byKey(const Key('guard4_prose_column')))
+          .width;
+      expect(proseWidth, lessThanOrEqualTo(720.0));
+
+      final harness = await ShellHarness.pump(
+        tester,
+        layout: ShellLayout.phone,
+      );
+      addTearDown(harness.dispose);
+      final buttons = find.byType(BistreIconButton);
+      expect(buttons, findsWidgets);
+      var minVisualDim = double.infinity;
+      var minHitDim = double.infinity;
+      for (final elem in buttons.evaluate()) {
+        final box = elem.renderObject as RenderBox?;
+        if (box == null || !box.hasSize || box.size.isEmpty) continue;
+        final d = box.size.shortestSide;
+        if (d < minVisualDim) minVisualDim = d;
+        final expander = find.descendant(
+          of: find.byElementPredicate((e) => identical(e, elem)),
+          matching: find.byType(TapTargetExpander),
+        );
+        if (expander.evaluate().isNotEmpty) {
+          final hitBox = expander.evaluate().first.renderObject as RenderBox?;
+          if (hitBox != null && hitBox.hasSize) {
+            final hd = hitBox.semanticBounds.shortestSide;
+            if (hd < minHitDim) minHitDim = hd;
+          }
+        }
+      }
+      expect(minVisualDim, greaterThanOrEqualTo(24.0));
+      expect(minHitDim, greaterThanOrEqualTo(44.0));
+    },
+  );
+
+  test('Guard 5: static APCA Lc floors and critical-red hue/chroma ban hold across Light, Sepia, and Dark presets', () {
+    var minPrimaryLc = 108.0;
+    var minSecondaryLc = 108.0;
+    var minBorderControlLc = 108.0;
+    var minHairlineRatio = 21.0;
+    var nonCriticalRedCount = 0;
+
+    for (final preset in BistreThemePreset.presets) {
+      final t = preset.theme;
+      final bg = t.bgCanvas.toARGB32();
+      final primaryLc = BistreContrast.apcaAbsLc(t.inkPrimary.toARGB32(), bg);
+      final secondaryLc = BistreContrast.apcaAbsLc(
+        t.inkSecondary.toARGB32(),
+        bg,
+      );
+      final borderControlLc = BistreContrast.apcaAbsLc(
+        t.borderControl.toARGB32(),
+        bg,
+      );
+      final compositedBorder = BistreHsv.blendOver(
+        t.borderHairline,
+        t.bgCanvas,
+      ).toARGB32();
+      final hairlineRatio = BistreContrast.contrastRatio(compositedBorder, bg);
+      if (primaryLc < minPrimaryLc) minPrimaryLc = primaryLc;
+      if (secondaryLc < minSecondaryLc) minSecondaryLc = secondaryLc;
+      if (borderControlLc < minBorderControlLc) {
+        minBorderControlLc = borderControlLc;
+      }
+      if (hairlineRatio < minHairlineRatio) minHairlineRatio = hairlineRatio;
+
+      for (final color in <Color>[
+        t.accentWax,
+        t.accentBrass,
+        t.bgCanvas,
+        t.bgSurface,
+        t.bgElevated,
+        t.inkPrimary,
+        t.inkSecondary,
+        t.statusOk,
+        t.statusWarn,
+      ]) {
+        final oklch = BistreOklch.fromArgb(color.toARGB32());
+        if (oklch.h >= 10.0 && oklch.h <= 35.0 && oklch.c > 0.08) {
+          nonCriticalRedCount++;
+        }
+      }
+    }
+
+    expect(minPrimaryLc, greaterThanOrEqualTo(75.0));
+    expect(minSecondaryLc, greaterThanOrEqualTo(60.0));
+    expect(minBorderControlLc, greaterThanOrEqualTo(15.0));
+    expect(minHairlineRatio, greaterThan(1.15));
+    expect(nonCriticalRedCount, 0);
+  });
+}

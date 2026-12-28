@@ -19,6 +19,16 @@ class ForbidPerfSlopWidgetsRule extends AnalysisRule {
     severity: DiagnosticSeverity.ERROR,
   );
 
+  static const Set<String> _intrinsicWidgets = <String>{
+    'IntrinsicWidth',
+    'IntrinsicHeight',
+  };
+
+  static const Set<String> _lazyListAncestors = <String>{
+    'ListView',
+    'SliverList',
+  };
+
   static const Set<String> _scrollableListWidgets = <String>{
     'ListView',
     'GridView',
@@ -75,9 +85,14 @@ class ForbidPerfSlopWidgetsRule extends AnalysisRule {
     final target = extractCallTarget(node, prefixes);
     if (target == null) return false;
 
-    if (target.typeName == 'IntrinsicWidth' && target.ctorName == null) {
-      if (_hasAncestorCall(node, 'IntrinsicWidth', prefixes) ||
-          _isRecursiveWidgetIntrinsic(node, args, prefixes)) {
+    if (_intrinsicWidgets.contains(target.typeName) &&
+        target.ctorName == null) {
+      if (_hasAnyAncestorCall(node, _lazyListAncestors, prefixes)) {
+        return true;
+      }
+      if (target.typeName == 'IntrinsicWidth' &&
+          (_hasAncestorCall(node, 'IntrinsicWidth', prefixes) ||
+              _isRecursiveWidgetIntrinsic(node, args, prefixes))) {
         return true;
       }
     }
@@ -92,6 +107,22 @@ class ForbidPerfSlopWidgetsRule extends AnalysisRule {
       return true;
     }
 
+    return false;
+  }
+
+  static bool _hasAnyAncestorCall(
+    AstNode node,
+    Set<String> typeNames,
+    Set<String> prefixes,
+  ) {
+    AstNode? cur = node.parent;
+    while (cur != null) {
+      if (cur is InstanceCreationExpression || cur is MethodInvocation) {
+        final t = extractCallTarget(cur, prefixes);
+        if (t != null && typeNames.contains(t.typeName)) return true;
+      }
+      cur = cur.parent;
+    }
     return false;
   }
 

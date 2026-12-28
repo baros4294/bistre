@@ -17,6 +17,7 @@ import 'package:bistre_lints/src/forbid_ui_kits.dart';
 import 'package:bistre_lints/src/forbid_undisposed_resources.dart';
 import 'package:bistre_lints/src/require_finite_custom_painter.dart';
 import 'package:bistre_lints/src/require_mounted_notifier_write.dart';
+import 'package:bistre_lints/src/require_tabular_telemetry.dart';
 import 'package:bistre_lints/src/require_technical_input_ltr.dart';
 import 'package:test/test.dart';
 
@@ -43,6 +44,7 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
   final List<AstNode> nonCriticalReds = <AstNode>[];
   final List<AstNode> deepNesting = <AstNode>[];
   final List<AstNode> settingsMultiColumn = <AstNode>[];
+  final List<AstNode> tabularTelemetry = <AstNode>[];
 
   void _checkCall(AstNode node, ArgumentList args) {
     final prefixes = collectImportPrefixes(node);
@@ -121,6 +123,13 @@ class _TestAstCollector extends RecursiveAstVisitor<void> {
       filePath: filePath,
     )) {
       aiSlopChrome.add(node);
+    }
+    if (RequireTabularTelemetryRule.isViolation(
+      node,
+      args,
+      importPrefixes: prefixes,
+    )) {
+      tabularTelemetry.add(node);
     }
     if (ForbidNonCriticalRedRule.isCallViolation(
       node,
@@ -1006,5 +1015,40 @@ Widget buildGood(dynamic theme) {
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/good_quote.dart');
     expect(good.aiSlopChrome, isEmpty);
+  });
+
+  test('Guard 6: bans Chip/ActionChip/ChoiceChip, IntrinsicHeight/Width in ListView/SliverList, and non-tabular numeric telemetry Text', () {
+    final badChips = _analyze('''
+Widget buildChips() {
+  return Column(children: [
+    Chip(label: Text('A')),
+    ActionChip(label: Text('B'), onPressed: () {}),
+    ChoiceChip(label: Text('C'), selected: true),
+  ]);
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/settings/bad_chips.dart');
+    expect(badChips.horizontalExtensibleChips, hasLength(3));
+
+    final badListIntrinsic = _analyze('''
+Widget buildLists() {
+  return Column(children: [
+    ListView(children: [IntrinsicHeight(child: Row())]),
+    SliverList(delegate: SliverChildBuilderDelegate((_, __) => IntrinsicWidth(child: Row()))),
+  ]);
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_list.dart');
+    expect(badListIntrinsic.perfSlopWidgets, hasLength(2));
+
+    final badTelemetry = _analyze('''
+Widget buildTelemetry(int tokens, int latencyMs, double pct) {
+  return Column(children: [
+    Text('\$tokens tok'),
+    Text('\$latencyMs ms', style: TextStyle(fontSize: 12)),
+    Text('\$pct%', style: TextStyle(fontFeatures: [FontFeature.tabularFigures()])),
+    Text('Plain prose label'),
+  ]);
+}
+''', filePath: '/repo/apps/bistre_app/lib/features/chat/telemetry.dart');
+    expect(badTelemetry.tabularTelemetry, hasLength(2));
   });
 }
