@@ -353,4 +353,35 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'Built-in theme dropdown exposes Light Bistre, Deep Sepia, Dark Bistre, and Pure Black',
+    (tester) async {
+      final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(ctrl.dispose);
+      await ctrl.lifecycleController.bootstrap('memory');
+
+      await pumpFresh(
+        tester,
+        AppearanceSettingsView(controller: ctrl),
+        size: const Size(1200, 800),
+        settle: true,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('appearance_theme_dropdown')),
+      );
+      await tester.pumpAndSettle();
+
+      for (final label in const <String>[
+        'System',
+        'Light Bistre',
+        'Deep Sepia',
+        'Dark Bistre',
+        'Pure Black',
+      ]) {
+        expect(find.text(label), findsAtLeastNWidgets(1));
+      }
+    },
+  );
 }

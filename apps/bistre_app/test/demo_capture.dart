@@ -120,9 +120,9 @@ const List<DemoCaptionCue> kDesktopDemoCaptions = <DemoCaptionCue>[
   ),
   DemoCaptionCue(
     'settings_appearance',
-    'Switch between Light and Dark color modes',
+    'Switch between Light Bistre and Dark Bistre',
   ),
-  DemoCaptionCue('dark_chat', 'Read code and conversations in Dark mode'),
+  DemoCaptionCue('dark_chat', 'Read code and conversations in Dark Bistre'),
 ];
 
 const List<DemoCaptionCue> kMobileDemoCaptions = <DemoCaptionCue>[
@@ -148,9 +148,9 @@ const List<DemoCaptionCue> kMobileDemoCaptions = <DemoCaptionCue>[
   DemoCaptionCue('settings_general', 'Adjust general preferences and switches'),
   DemoCaptionCue(
     'settings_appearance',
-    'Switch between Light and Dark color modes',
+    'Switch between Light Bistre and Dark Bistre',
   ),
-  DemoCaptionCue('dark_chat', 'Read code and conversations in Dark mode'),
+  DemoCaptionCue('dark_chat', 'Read code and conversations in Dark Bistre'),
 ];
 
 const Set<String> _kFastDigraphs = <String>{
