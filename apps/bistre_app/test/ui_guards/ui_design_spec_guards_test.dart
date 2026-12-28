@@ -278,4 +278,114 @@ void main() {
     expect(minHairlineRatio, greaterThan(1.15));
     expect(nonCriticalRedCount, 0);
   });
+
+  testWidgets(
+    'Guard 6: allows colorized left-border blockquotes paired with rounded-rectangle corners while rejecting standalone colorized left-border bars',
+    (tester) async {
+      final theme = BistreThemePreset.presets.first.theme;
+      await pumpFresh(
+        tester,
+        Column(
+          key: const Key('guard6_bad_tree'),
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ClipRRect(
+              borderRadius: BistreRadius.card,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border(
+                        left: BorderSide(color: theme.accentBrass, width: 3),
+                      ),
+                    ),
+                    child: const SizedBox(width: 120, height: 24),
+                  ),
+                ],
+              ),
+            ),
+            ClipRRect(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: BorderDirectional(
+                    start: BorderSide(color: theme.statusWarn, width: 2.5),
+                  ),
+                ),
+                child: const SizedBox(width: 120, height: 24),
+              ),
+            ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: BorderDirectional(
+                  start: BorderSide(color: theme.accentWax, width: 1.5),
+                ),
+              ),
+              child: const SizedBox(width: 120, height: 24),
+            ),
+          ],
+        ),
+        size: const Size(400, 300),
+        settle: true,
+      );
+
+      final badViolations = findStandaloneColorizedBlockquoteViolations(
+        tester,
+        find.byKey(const Key('guard6_bad_tree')),
+      );
+      expect(badViolations, hasLength(3));
+
+      await pumpFresh(
+        tester,
+        Column(
+          key: const Key('guard6_good_tree'),
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ClipRRect(
+              borderRadius: BistreRadius.card,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: theme.bgSurface,
+                  border: Border(
+                    left: BorderSide(color: theme.accentBrass, width: 3),
+                  ),
+                ),
+                child: const SizedBox(width: 120, height: 24),
+              ),
+            ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: theme.bgSurface,
+                borderRadius: BistreRadius.card,
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: BorderDirectional(
+                    start: BorderSide(color: theme.statusWarn, width: 2.5),
+                  ),
+                ),
+                child: const SizedBox(width: 120, height: 24),
+              ),
+            ),
+            const FolioSurface.callout(child: SizedBox(width: 120, height: 24)),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: BorderDirectional(
+                  start: BorderSide(color: theme.borderHairline, width: 1.5),
+                ),
+              ),
+              child: const SizedBox(width: 120, height: 24),
+            ),
+          ],
+        ),
+        size: const Size(400, 300),
+        settle: true,
+      );
+
+      expectNoStandaloneColorizedBlockquoteBars(
+        tester,
+        find.byKey(const Key('guard6_good_tree')),
+      );
+    },
+  );
 }

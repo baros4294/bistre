@@ -6290,27 +6290,34 @@ fn doc_mandate_parity_enforces_ui_design_spec_anchors() -> Result<(), String> {
 fn slop_check_bans_colorized_left_border_blockquote_styles() {
     let bad_src = r"
 Widget badQuote(dynamic theme, bool hc) {
-  return Column(children: [
-    DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(left: BorderSide(color: theme.borderHairline, width: 3)),
-      ),
-    ),
-    DecoratedBox(
-      decoration: BoxDecoration(
-        border: BorderDirectional(
-          start: BorderSide(color: theme.accentBrass.withValues(alpha: 0.7)),
+  return ClipRRect(
+    borderRadius: BistreRadius.card,
+    child: Column(children: [
+      DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(left: BorderSide(color: theme.borderHairline, width: 3)),
         ),
       ),
-    ),
-    DecoratedBox(
-      decoration: BoxDecoration(
-        border: BorderDirectional(
-          start: BorderSide(color: theme.statusWarn, width: hc ? 3 : 1.5),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.zero,
+          border: BorderDirectional(
+            start: BorderSide(color: theme.accentBrass.withValues(alpha: 0.7)),
+          ),
         ),
       ),
-    ),
-  ]);
+      ClipRRect(
+        borderRadius: BorderRadius.zero,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: BorderDirectional(
+              start: BorderSide(color: theme.statusWarn, width: hc ? 3 : 1.5),
+            ),
+          ),
+        ),
+      ),
+    ]),
+  );
 }
 ";
     let mut bad_findings = Vec::new();
@@ -6323,7 +6330,11 @@ Widget badQuote(dynamic theme, bool hc) {
         .iter()
         .filter(|f| f.rule == "no-colorized-blockquote-border")
         .collect();
-    assert_eq!(hits.len(), 3, "expected 3 blockquote border hits: {hits:?}");
+    assert_eq!(
+        hits.len(),
+        3,
+        "expected 3 standalone blockquote border hits: {hits:?}"
+    );
 
     let good_src = r"
 Widget goodCallout(dynamic theme) {
@@ -6332,6 +6343,33 @@ Widget goodCallout(dynamic theme) {
       decoration: BoxDecoration(
         borderRadius: BistreRadius.card,
         border: Border.all(color: theme.borderHairline),
+      ),
+    ),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BistreRadius.card,
+        border: Border(left: BorderSide(color: theme.accentBrass, width: 3)),
+      ),
+    ),
+    ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: BorderDirectional(
+            start: BorderSide(color: theme.statusWarn, width: 3),
+          ),
+        ),
+      ),
+    ),
+    Container(
+      decoration: BoxDecoration(
+        borderRadius: BistreRadius.card,
+        color: theme.bgSurface,
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(left: BorderSide(color: theme.accentWax, width: 2.5)),
+        ),
       ),
     ),
     DecoratedBox(
@@ -6352,6 +6390,6 @@ Widget goodCallout(dynamic theme) {
         good_findings
             .iter()
             .all(|f| f.rule != "no-colorized-blockquote-border"),
-        "clean rounded-rectangle and neutral hairline containers must pass: {good_findings:?}"
+        "rounded-rectangle paired colorized blockquotes and neutral hairlines must pass: {good_findings:?}"
     );
 }

@@ -5,6 +5,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:bistre_lints/src/ast_helpers.dart';
+import 'package:bistre_lints/src/blockquote_border_guard.dart';
 import 'package:bistre_lints/src/target_path.dart';
 
 /// Static anti-AI-slop UI chrome AST rule for `apps/bistre_app/lib/**`:
@@ -19,35 +20,30 @@ import 'package:bistre_lints/src/target_path.dart';
 ///    `DecoratedBox`, `Container`, or `FolioSurface` directly wraps another
 ///    bordered `DecoratedBox`, `Container`, or `FolioSurface`.
 /// 4. Forbids decorative emoji characters in UI string literals.
-/// 5. Forbids colorized left-border blockquote or callout styles:
-///    - Any `Border(left: BorderSide(width: > 1.5))` or
+/// 5. Forbids standalone colorized left-border blockquote or callout bars
+///    without a rounded-rectangle container:
+///    - Any standalone `Border(left: BorderSide(width: > 1.5))` or
 ///      `BorderDirectional(start: BorderSide(width: > 1.5))` (including ternary
 ///      widths), and
-///    - Any left-only `Border(left: ...)` or start-only
+///    - Any standalone left-only `Border(left: ...)` or start-only
 ///      `BorderDirectional(start: ...)` using colorized accent/status tokens
 ///      (`accentBrass`, `accentWax`, `statusOk`, `statusWarn`, `statusErr`) or
 ///      raw `Color`/`Colors.*` values.
-///    Use clean rounded-rectangle containers (`FolioSurface.callout`,
-///    `BistreRadius.card`/`chip`) with uniform `1 px` hairline borders instead.
+///    Pairing a colorized left-border accent with a rounded-rectangle container
+///    (`BorderRadius` on the same `BoxDecoration` or a wrapping `ClipRRect` /
+///    rounded-rectangle container) or using clean rounded-rectangle containers
+///    (`FolioSurface.callout`, `BistreRadius.card`/`chip`) with uniform `1 px`
+///    hairline borders is allowed.
 class ForbidAiSlopChromeRule extends AnalysisRule {
   static const LintCode code = LintCode(
     'bistre_forbid_ai_slop_chrome',
-    'AI-slop UI chrome detected (gratuitous gradient, heavy/raw BoxShadow glow, nested bordered box-in-box, decorative emoji in UI copy, or colorized left-border blockquote/callout bar).',
-    correctionMessage: 'Use stepped Sepia Book tonal surfaces, rounded-rectangle FolioSurface.callout containers with uniform 1px borderHairline borders, pre-compiled .vec icons, and approved theme shadow tokens (see docs/UI_DESIGN.md).',
+    'AI-slop UI chrome detected (gratuitous gradient, heavy/raw BoxShadow glow, nested bordered box-in-box, decorative emoji in UI copy, or standalone colorized left-border blockquote/callout bar without rounded-rectangle corners).',
+    correctionMessage: 'Use stepped Sepia Book tonal surfaces, pair colorized left-border accents with rounded-rectangle corners (or use rounded-rectangle FolioSurface.callout containers with uniform 1px borderHairline borders), pre-compiled .vec icons, and approved theme shadow tokens (see docs/UI_DESIGN.md).',
     severity: DiagnosticSeverity.ERROR,
   );
 
   static const double _maxInlineShadowBlur = 16.0;
   static const double _maxInlineShadowSpread = 4.0;
-  static const double _maxStartBorderWidth = 1.5;
-
-  static const Set<String> _colorizedBorderTokens = <String>{
-    'accentBrass',
-    'accentWax',
-    'statusOk',
-    'statusWarn',
-    'statusErr',
-  };
 
   static const Set<String> _gradientTypes = <String>{
     'LinearGradient',
@@ -151,109 +147,24 @@ class ForbidAiSlopChromeRule extends AnalysisRule {
     }
 
     if ((target.typeName == 'Border' &&
-            _isColorizedBlockquoteBorder(args, 'left', 'right', prefixes)) ||
+            BlockquoteBorderGuard.isStandaloneViolation(
+              node,
+              args,
+              'left',
+              'right',
+              prefixes,
+            )) ||
         (target.typeName == 'BorderDirectional' &&
-            _isColorizedBlockquoteBorder(args, 'start', 'end', prefixes))) {
+            BlockquoteBorderGuard.isStandaloneViolation(
+              node,
+              args,
+              'start',
+              'end',
+              prefixes,
+            ))) {
       return true;
     }
 
-    return false;
-  }
-
-  static bool _isColorizedBlockquoteBorder(
-    ArgumentList args,
-    String sideName,
-    String oppositeSideName,
-    Set<String> prefixes,
-  ) {
-    final sideExpr = _findNamedArg(args, sideName);
-    if (sideExpr == null) return false;
-    final hasOpposite = _hasNonNullNamedArg(args, oppositeSideName);
-    return _sideExprViolatesBlockquoteBan(
-      sideExpr,
-      prefixes,
-      leftOnly: !hasOpposite,
-    );
-  }
-
-  static bool _sideExprViolatesBlockquoteBan(
-    Expression sideExpr,
-    Set<String> prefixes, {
-    required bool leftOnly,
-  }) {
-    if (sideExpr is ConditionalExpression) {
-      return _sideExprViolatesBlockquoteBan(
-            sideExpr.thenExpression,
-            prefixes,
-            leftOnly: leftOnly,
-          ) ||
-          _sideExprViolatesBlockquoteBan(
-            sideExpr.elseExpression,
-            prefixes,
-            leftOnly: leftOnly,
-          );
-    }
-    ArgumentList? sideArgs;
-    if (sideExpr is InstanceCreationExpression) {
-      final t = extractCallTarget(sideExpr, prefixes);
-      if (t != null && t.typeName == 'BorderSide') {
-        sideArgs = sideExpr.argumentList;
-      }
-    } else if (sideExpr is MethodInvocation) {
-      final t = extractCallTarget(sideExpr, prefixes);
-      if (t != null && t.typeName == 'BorderSide') {
-        sideArgs = sideExpr.argumentList;
-      }
-    }
-    if (sideArgs == null) return false;
-    final widthExpr = _findNamedArg(sideArgs, 'width');
-    if (widthExpr != null && _exceedsStartBorderWidth(widthExpr)) {
-      return true;
-    }
-    if (leftOnly) {
-      final colorExpr = _findNamedArg(sideArgs, 'color');
-      if (colorExpr != null &&
-          _isColorizedAccentExpression(colorExpr, prefixes)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  static bool _exceedsStartBorderWidth(Expression expr) {
-    if (expr is ConditionalExpression) {
-      return _exceedsStartBorderWidth(expr.thenExpression) ||
-          _exceedsStartBorderWidth(expr.elseExpression);
-    }
-    final width = _extractNumericLiteral(expr);
-    return width != null && width > _maxStartBorderWidth;
-  }
-
-  static bool _isColorizedAccentExpression(
-    Expression expr,
-    Set<String> prefixes,
-  ) {
-    if (expr is ConditionalExpression) {
-      return _isColorizedAccentExpression(expr.thenExpression, prefixes) ||
-          _isColorizedAccentExpression(expr.elseExpression, prefixes);
-    }
-    if (_isRawColorExpression(expr, prefixes)) return true;
-    if (expr is PrefixedIdentifier) {
-      if (expr.prefix.name == 'Colors') return true;
-      return _colorizedBorderTokens.contains(expr.identifier.name);
-    }
-    if (expr is PropertyAccess) {
-      if (_colorizedBorderTokens.contains(expr.propertyName.name)) return true;
-      if (expr.target != null) {
-        return _isColorizedAccentExpression(expr.target!, prefixes);
-      }
-    }
-    if (expr is SimpleIdentifier) {
-      return _colorizedBorderTokens.contains(expr.name);
-    }
-    if (expr is MethodInvocation && expr.target != null) {
-      return _isColorizedAccentExpression(expr.target!, prefixes);
-    }
     return false;
   }
 
@@ -263,34 +174,14 @@ class ForbidAiSlopChromeRule extends AnalysisRule {
       final name = arg.name.lexeme;
       final expr = arg.argumentExpression;
       if (name == 'blurRadius') {
-        final v = _extractNumericLiteral(expr);
+        final v = BlockquoteBorderGuard.extractNumericLiteral(expr);
         if (v != null && v > _maxInlineShadowBlur) return true;
       } else if (name == 'spreadRadius') {
-        final v = _extractNumericLiteral(expr);
+        final v = BlockquoteBorderGuard.extractNumericLiteral(expr);
         if (v != null && v > _maxInlineShadowSpread) return true;
-      } else if (name == 'color' && _isRawColorExpression(expr, prefixes)) {
+      } else if (name == 'color' &&
+          BlockquoteBorderGuard.isRawColorExpression(expr, prefixes)) {
         return true;
-      }
-    }
-    return false;
-  }
-
-  static double? _extractNumericLiteral(Expression expr) {
-    if (expr is DoubleLiteral) return expr.value;
-    if (expr is IntegerLiteral) return expr.value?.toDouble();
-    if (expr is PrefixExpression && expr.operator.lexeme == '-') {
-      final inner = _extractNumericLiteral(expr.operand);
-      return inner == null ? null : -inner;
-    }
-    return null;
-  }
-
-  static bool _isRawColorExpression(Expression expr, Set<String> prefixes) {
-    if (expr is InstanceCreationExpression || expr is MethodInvocation) {
-      final t = extractCallTarget(expr, prefixes);
-      if (t != null && t.typeName == 'Color') return true;
-      if (expr is MethodInvocation && expr.target != null) {
-        return _isRawColorExpression(expr.target!, prefixes);
       }
     }
     return false;

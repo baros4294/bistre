@@ -963,37 +963,44 @@ Widget buildGood() {
     expect(good.settingsMultiColumn, isEmpty);
   });
 
-  test('bistre_forbid_ai_slop_chrome flags >1.5dp left/start borders and left-only colorized blockquote stripes while allowing neutral <=1.5dp hairlines and rounded Border.all containers', () {
+  test('bistre_forbid_ai_slop_chrome rejects standalone >1.5dp or colorized left/start blockquote borders while allowing rounded-rectangle paired colorized blockquotes and neutral hairlines', () {
     final bad = _analyze('''
 Widget buildBad(dynamic theme, bool hc) {
-  return Column(children: [
-    DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(left: BorderSide(color: c, width: 2.5)),
+  return ClipRRect(
+    borderRadius: BorderRadius.circular(10),
+    child: Column(children: [
+      DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(left: BorderSide(color: c, width: 2.5)),
+        ),
+        child: Text('standalone quote inside outer column'),
       ),
-      child: Text('quote'),
-    ),
-    DecoratedBox(
-      decoration: BoxDecoration(
-        border: BorderDirectional(start: BorderSide(color: c, width: hc ? 3 : 2)),
+      DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.zero,
+          border: BorderDirectional(start: BorderSide(color: c, width: hc ? 3 : 2)),
+        ),
+        child: Text('zero-radius callout'),
       ),
-      child: Text('callout'),
-    ),
-    DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(left: BorderSide(color: theme.accentBrass)),
-      ),
-      child: Text('left-only accent quote'),
-    ),
-    DecoratedBox(
-      decoration: BoxDecoration(
-        border: BorderDirectional(
-          start: BorderSide(color: theme.statusWarn.withValues(alpha: 0.65), width: 1.5),
+      ClipRRect(
+        borderRadius: BorderRadius.zero,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(left: BorderSide(color: theme.accentBrass)),
+          ),
+          child: Text('zero-radius clip accent quote'),
         ),
       ),
-      child: Text('start-only status callout'),
-    ),
-  ]);
+      DecoratedBox(
+        decoration: BoxDecoration(
+          border: BorderDirectional(
+            start: BorderSide(color: theme.statusWarn.withValues(alpha: 0.65), width: 1.5),
+          ),
+        ),
+        child: Text('start-only status callout'),
+      ),
+    ]),
+  );
 }
 ''', filePath: '/repo/apps/bistre_app/lib/features/chat/bad_quote.dart');
     expect(bad.aiSlopChrome, hasLength(4));
@@ -1007,6 +1014,36 @@ Widget buildGood(dynamic theme) {
         border: Border.all(color: theme.borderHairline),
       ),
       child: Text('rounded callout'),
+    ),
+    DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BistreRadius.card,
+        border: Border(left: BorderSide(color: theme.accentBrass, width: 3)),
+      ),
+      child: Text('colorized blockquote with same-box rounded corners'),
+    ),
+    ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: BorderDirectional(
+            start: BorderSide(color: theme.statusWarn, width: 3),
+          ),
+        ),
+        child: Text('colorized blockquote wrapped in ClipRRect'),
+      ),
+    ),
+    Container(
+      decoration: BoxDecoration(
+        borderRadius: BistreRadius.card,
+        color: theme.bgSurface,
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(left: BorderSide(color: theme.accentWax, width: 2.5)),
+        ),
+        child: Text('colorized blockquote wrapped in rounded Container'),
+      ),
     ),
     DecoratedBox(
       decoration: BoxDecoration(
