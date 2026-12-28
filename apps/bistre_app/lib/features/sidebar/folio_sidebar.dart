@@ -591,52 +591,46 @@ class _FolioSidebarState extends State<FolioSidebar> {
           ),
           const SizedBox(width: 9),
           InkText.title(l10n.t(L10nKey.appTitle)).exp,
-          TapTargetExpander(
-            minSize: widget.onCloseSidebar != null ? minTapTarget : 30,
-            child: bistrePanel(
-              theme.reducedEffects
-                  ? theme.bgElevated
-                  : BistreHsv.blendOver(
-                      theme.accentWax.withValues(
-                        alpha: theme.isDark ? 0.16 : 0.09,
-                      ),
-                      theme.bgSurface,
+          bistrePanel(
+            theme.reducedEffects
+                ? theme.bgElevated
+                : BistreHsv.blendOver(
+                    theme.accentWax.withValues(
+                      alpha: theme.isDark ? 0.16 : 0.09,
                     ),
-              radius: const BorderRadius.all(Radius.circular(8)),
-              border: theme.reducedEffects ? theme.borderControl : null,
-              child: BistreIconButton(
-                icon: BistreUiIcon.newChat,
-                size: 15,
-                dimension: 30,
-                color: theme.inkPrimary,
-                semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
-                tooltip: widget.onCloseSidebar == null
-                    ? l10n.t(L10nKey.shellTooltipWithShortcut, {
-                        'label': l10n.t(L10nKey.sidebarNewFolio),
-                        'shortcut': 'Ctrl+N',
-                      })
-                    : l10n.t(L10nKey.sidebarNewFolio),
-                onPressed: () {
-                  ctrl.setSidebarTab(SidebarTab.chat);
-                  unawaited(ctrl.createNewFolio());
-                  widget.onSelectThreadComplete();
-                },
-              ),
+                    theme.bgSurface,
+                  ),
+            radius: const BorderRadius.all(Radius.circular(8)),
+            border: theme.reducedEffects ? theme.borderControl : null,
+            child: BistreIconButton(
+              icon: BistreUiIcon.newChat,
+              size: 15,
+              dimension: 30,
+              color: theme.inkPrimary,
+              semanticsLabel: l10n.t(L10nKey.sidebarNewFolio),
+              tooltip: widget.onCloseSidebar == null
+                  ? l10n.t(L10nKey.shellTooltipWithShortcut, {
+                      'label': l10n.t(L10nKey.sidebarNewFolio),
+                      'shortcut': 'Ctrl+N',
+                    })
+                  : l10n.t(L10nKey.sidebarNewFolio),
+              onPressed: () {
+                ctrl.setSidebarTab(SidebarTab.chat);
+                unawaited(ctrl.createNewFolio());
+                widget.onSelectThreadComplete();
+              },
             ),
           ),
           // The phone drawer has no header behind it, so it keeps its own close button; the
           // docked sidebar is toggled only from the chat header.
           if (widget.onCloseSidebar case final close?) ...[
             const SizedBox(width: 4),
-            TapTargetExpander(
-              minSize: minTapTarget,
-              child: BistreIconButton(
-                icon: BistreUiIcon.sidebar,
-                size: 15,
-                dimension: 30,
-                semanticsLabel: l10n.t(L10nKey.sidebarToggle),
-                onPressed: close,
-              ),
+            BistreIconButton(
+              icon: BistreUiIcon.sidebar,
+              size: 15,
+              dimension: 30,
+              semanticsLabel: l10n.t(L10nKey.sidebarToggle),
+              onPressed: close,
             ),
           ],
         ], max: true),
@@ -769,47 +763,40 @@ class _FolioSidebarState extends State<FolioSidebar> {
                       autofocusFirst: true,
                     ),
                   ),
-                  builder: (_, isOpen) => TapTargetExpander(
-                    minSize: widget.onCloseSidebar != null ? minTapTarget : 24,
-                    child: BistreIconButton(
-                      key: const ValueKey<String>('sidebar_scope_filter_btn'),
-                      icon: BistreUiIcon.sliders,
-                      size: 13,
-                      dimension: 24,
-                      active:
-                          isOpen ||
-                          ctrl.sidebarThreadScope != SidebarThreadScope.active,
-                      color:
-                          isOpen ||
-                              ctrl.sidebarThreadScope !=
-                                  SidebarThreadScope.active
-                          ? theme.accentBrass
-                          : theme.inkSecondary,
-                      semanticsLabel: l10n.t(L10nKey.sidebarScopeLabel),
-                      onPressed: _scopeMenu.toggle,
-                    ),
-                  ),
-                ),
-                TapTargetExpander(
-                  minSize: widget.onCloseSidebar != null ? minTapTarget : 24,
-                  child: BistreIconButton(
-                    key: const ValueKey<String>('sidebar_bulk_toggle_btn'),
-                    icon: BistreUiIcon.check,
+                  builder: (_, isOpen) => BistreIconButton(
+                    key: const ValueKey<String>('sidebar_scope_filter_btn'),
+                    icon: BistreUiIcon.sliders,
                     size: 13,
                     dimension: 24,
-                    active: _selectionMode,
-                    color: _selectionMode
-                        ? (theme.reducedEffects
-                              ? theme.inkPrimary
-                              : theme.accentWax)
+                    active:
+                        isOpen ||
+                        ctrl.sidebarThreadScope != SidebarThreadScope.active,
+                    color:
+                        isOpen ||
+                            ctrl.sidebarThreadScope != SidebarThreadScope.active
+                        ? theme.accentBrass
                         : theme.inkSecondary,
-                    semanticsLabel: l10n.t(
-                      _selectionMode
-                          ? L10nKey.sidebarBulkExit
-                          : L10nKey.sidebarBulkToggle,
-                    ),
-                    onPressed: _toggleSelectionMode,
+                    semanticsLabel: l10n.t(L10nKey.sidebarScopeLabel),
+                    onPressed: _scopeMenu.toggle,
                   ),
+                ),
+                BistreIconButton(
+                  key: const ValueKey<String>('sidebar_bulk_toggle_btn'),
+                  icon: BistreUiIcon.check,
+                  size: 13,
+                  dimension: 24,
+                  active: _selectionMode,
+                  color: _selectionMode
+                      ? (theme.reducedEffects
+                            ? theme.inkPrimary
+                            : theme.accentWax)
+                      : theme.inkSecondary,
+                  semanticsLabel: l10n.t(
+                    _selectionMode
+                        ? L10nKey.sidebarBulkExit
+                        : L10nKey.sidebarBulkToggle,
+                  ),
+                  onPressed: _toggleSelectionMode,
                 ),
               ],
             ], max: true),

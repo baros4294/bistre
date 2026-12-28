@@ -22,6 +22,7 @@ import '../platform/windows_audio_contract_test.dart' as s18;
 import '../settings/settings_display_prefs_test.dart' as s04;
 import '../settings/settings_shortcuts_models_test.dart' as s10;
 import '../shell/lazy_boot_idle_eviction_test.dart' as s22;
+import '../shell/sheets_drawers_responsive_alignment_test.dart' as s39;
 import '../shell/shell_sidebar_tabs_test.dart' as s07;
 import '../shell/shell_state_reducer_test.dart' as s20;
 import '../shell/shell_store_mutations_test.dart' as s12;
@@ -80,6 +81,7 @@ const List<ShardSuite> shard4Suites = <ShardSuite>[
     'shell/wave70_assistant_memory_schedules_bookmarks_test.dart',
     s38.main,
   ),
+  ShardSuite('shell/sheets_drawers_responsive_alignment_test.dart', s39.main),
 ];
 
 void main() => runShard(shard4Suites);
