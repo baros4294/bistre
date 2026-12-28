@@ -5908,3 +5908,74 @@ fn doc_technical_writing_blocks_me_too_parity_editorial_polish_and_allows_code_i
         "inline code identifiers and technical elevation terms must not false-positive: {clean:?}"
     );
 }
+
+#[test]
+fn catches_serde_content_buffering_deserialize_derives() {
+    let bad = r#"
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum BadUntagged {
+    A(u64),
+    B(String),
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+enum BadTagged {
+    Alpha { x: u8 },
+}
+
+#[derive(Serialize, Deserialize)]
+struct BadFlatten {
+    #[serde(flatten)]
+    extra: std::collections::BTreeMap<String, String>,
+}
+"#;
+    for path in [
+        "crates/bistre-core/src/sample.rs",
+        "crates/bistre-daemon/src/sample.rs",
+        "crates/bistre-ffi/src/sample.rs",
+    ] {
+        let findings = lint_one(path, bad);
+        let buffering: Vec<&Finding> = findings
+            .iter()
+            .filter(|f| f.rule == "rust-serde-content-buffering")
+            .collect();
+        assert_eq!(
+            buffering.len(),
+            3,
+            "expected 3 serde content-buffering findings for {path}, got: {findings:?}"
+        );
+    }
+}
+
+#[test]
+fn allows_serialize_only_and_cfg_test_serde_tagged_or_untagged() {
+    let ok = r#"
+#[derive(Serialize)]
+#[serde(untagged)]
+enum OkSerializeUntagged {
+    A(u64),
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type")]
+enum OkSerializeTagged {
+    A { x: u8 },
+}
+
+#[cfg(test)]
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum OkTestOnly {
+    A(u64),
+}
+"#;
+    let findings = lint_one("crates/bistre-core/src/sample.rs", ok);
+    assert!(
+        !findings
+            .iter()
+            .any(|f| f.rule == "rust-serde-content-buffering"),
+        "Serialize-only and #[cfg(test)] types must not trigger rust-serde-content-buffering: {findings:?}"
+    );
+}
