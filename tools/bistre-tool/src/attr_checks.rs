@@ -246,7 +246,7 @@ fn check_lint_meta_list(
     }
 }
 
-fn derives_deserialize(attrs: &[Attribute]) -> bool {
+fn derives_trait(attrs: &[Attribute], target: &str) -> bool {
     for attr in attrs {
         if !attr.path().is_ident("derive") {
             continue;
@@ -254,7 +254,7 @@ fn derives_deserialize(attrs: &[Attribute]) -> bool {
         let mut found = false;
         let _parsed = attr.parse_nested_meta(|meta| {
             let last = meta.path.segments.last().map(|seg| seg.ident.to_string());
-            if matches!(last.as_deref(), Some("Deserialize")) {
+            if last.as_deref() == Some(target) {
                 found = true;
             }
             Ok(())
@@ -343,22 +343,13 @@ fn check_serde_content_buffering<'a>(
     fields: impl Iterator<Item = &'a syn::Field>,
     findings: &mut Vec<Finding>,
 ) {
-    if !derives_deserialize(item_attrs) {
+    let has_deserialize = derives_trait(item_attrs, "Deserialize");
+    let has_serialize = derives_trait(item_attrs, "Serialize");
+    if !has_deserialize && !has_serialize {
         return;
     }
-    for (line, kind) in find_serde_attr_kinds(item_attrs, &["untagged", "tag"]) {
-        findings.push(Finding::error(
-            rel,
-            line,
-            "rust-serde-content-buffering",
-            format!(
-                "`#[derive(Deserialize)]` with `#[serde({kind})]` pulls in `serde::__private::de::Content` buffering."
-            ),
-            "Implement `serde::Deserialize` directly with a `serde::de::Visitor` or `bistre_protocol::impl_tagged_deserialize!`.",
-        ));
-    }
-    for field in fields {
-        for (line, kind) in find_serde_attr_kinds(&field.attrs, &["flatten"]) {
+    if has_deserialize {
+        for (line, kind) in find_serde_attr_kinds(item_attrs, &["untagged", "tag"]) {
             findings.push(Finding::error(
                 rel,
                 line,
@@ -366,7 +357,33 @@ fn check_serde_content_buffering<'a>(
                 format!(
                     "`#[derive(Deserialize)]` with `#[serde({kind})]` pulls in `serde::__private::de::Content` buffering."
                 ),
-                "Deserialize fields explicitly without `#[serde(flatten)]`.",
+                "Implement `serde::Deserialize` directly with a `serde::de::Visitor` or `bistre_protocol::impl_tagged_deserialize!`.",
+            ));
+        }
+    }
+    for field in fields {
+        for (line, _kind) in find_serde_attr_kinds(&field.attrs, &["flatten"]) {
+            let (msg, hint) = match (has_serialize, has_deserialize) {
+                (true, true) => (
+                    "`#[derive(Serialize, Deserialize)]` with `#[serde(flatten)]` pulls in `serde::__private::de::Content` and `FlatMapSerializer`.",
+                    "Serialize and deserialize fields explicitly without `#[serde(flatten)]`.",
+                ),
+                (false, true) => (
+                    "`#[derive(Deserialize)]` with `#[serde(flatten)]` pulls in `serde::__private::de::Content` buffering.",
+                    "Deserialize fields explicitly without `#[serde(flatten)]`.",
+                ),
+                (true, false) => (
+                    "`#[derive(Serialize)]` with `#[serde(flatten)]` pulls in `serde::__private::ser::FlatMapSerializer`.",
+                    "Implement `serde::Serialize` with `SerializeMap` directly without `#[serde(flatten)]`.",
+                ),
+                (false, false) => continue,
+            };
+            findings.push(Finding::error(
+                rel,
+                line,
+                "rust-serde-content-buffering",
+                msg,
+                hint,
             ));
         }
     }
