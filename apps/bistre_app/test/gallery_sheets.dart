@@ -26,7 +26,7 @@ import 'support/gallery_gateway.dart';
 
 const List<String> _kFourPresets = <String>[
   'day',
-  'deep_sepia',
+  'sepia',
   'night',
   'pure_black',
 ];

@@ -26,10 +26,10 @@
     },
     "sepia": {
       "is_dark": false,
-      "bg_canvas": "#EFE1CE",
-      "bg_surface": "#E1D2BC",
-      "bg_elevated": "#F8F0E3",
-      "code_bg": "#E6D7BC",
+      "bg_canvas": "#F3E8DA",
+      "bg_surface": "#ECDFD1",
+      "bg_elevated": "#F9EFE4",
+      "code_bg": "#E8DCCF",
       "ink_primary": "#201712",
       "ink_secondary": "#493B31",
       "ink_muted": "#5D5046",
@@ -44,7 +44,7 @@
       "selection_fill": "#3DA87028",
       "hover_tint": "#14201712",
       "scrim": "#52201712",
-      "window_border": "#CBB89A"
+      "window_border": "#CFC0B0"
     },
     "night": {
       "is_dark": true,

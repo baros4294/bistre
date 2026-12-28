@@ -176,7 +176,7 @@ void main() {
   );
 
   testWidgets(
-    'Theme dropdown selects deep_sepia and pure_black without falling back to System',
+    'Theme dropdown selects sepia and pure_black without falling back to System',
     (tester) async {
       final gw = RecordingStubGateway();
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -189,7 +189,7 @@ void main() {
       );
 
       for (final (id, key) in const [
-        ('deep_sepia', L10nKey.settingsAppearancePresetDeepSepia),
+        ('sepia', L10nKey.settingsAppearancePresetSepia),
         ('pure_black', L10nKey.settingsAppearancePresetPureBlack),
       ]) {
         await ctrl.applySettingMutation(
@@ -243,9 +243,9 @@ void main() {
             .value;
 
     await ctrl.applySettingMutation(
-      const EngineSettingMutation.textValue('theme', 'deep_sepia'),
+      const EngineSettingMutation.textValue('theme', 'sepia'),
     );
-    expect(themeVal(), 'deep_sepia');
+    expect(themeVal(), 'sepia');
 
     gw.on<EngineSettings>(
       'importSettingsJson',
@@ -503,7 +503,7 @@ void main() {
     }
 
     await ctrl.applySettingMutation(
-      const EngineSettingMutation.textValue('theme', 'deep_sepia'),
+      const EngineSettingMutation.textValue('theme', 'sepia'),
     );
     await ctrl.applySettingMutation(
       const EngineSettingMutation.intValue(
@@ -513,7 +513,7 @@ void main() {
     );
     expect(
       (findRow('theme')?.control as EngineChoiceControlSpec?)?.value,
-      'deep_sepia',
+      'sepia',
     );
     expect(
       (findRow('wallet_unlimited')?.control as EngineToggleControlSpec?)?.value,
@@ -552,7 +552,7 @@ void main() {
   });
 
   testWidgets(
-    'Appearance theme dropdown exposes all 5 themes including deep_sepia and pure_black',
+    'Appearance theme dropdown exposes all 5 themes including sepia and pure_black',
     (tester) async {
       final gw = RecordingStubGateway();
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -562,7 +562,7 @@ void main() {
       });
       await ctrl.lifecycleController.bootstrap('/tmp/bistre_theme_choices');
       await ctrl.applySettingMutation(
-        const EngineSettingMutation.textValue('theme', 'deep_sepia'),
+        const EngineSettingMutation.textValue('theme', 'sepia'),
       );
 
       final themeRow = ctrl.settingsProjection
@@ -573,7 +573,7 @@ void main() {
         (themeRow.control as EngineChoiceControlSpec).choices
             .map((c) => c.value)
             .toList(),
-        const ['system', 'day', 'deep_sepia', 'night', 'pure_black'],
+        const ['system', 'day', 'sepia', 'night', 'pure_black'],
       );
 
       final l10n = await pumpFresh(
@@ -588,7 +588,7 @@ void main() {
         settle: true,
       );
       expect(
-        find.text(l10n.t(L10nKey.settingsAppearancePresetDeepSepia)),
+        find.text(l10n.t(L10nKey.settingsAppearancePresetSepia)),
         findsOneWidget,
       );
 

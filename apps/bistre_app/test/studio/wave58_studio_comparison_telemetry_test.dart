@@ -312,7 +312,7 @@ void main() {
 
       final matrix = <(String, bool, String, double, double)>[
         ('day', false, 'en', 320, 1.0),
-        ('deep_sepia', false, 'vi', 320, 1.0),
+        ('sepia', false, 'vi', 320, 1.0),
         ('slate', true, 'ar', 320, 2.0),
         ('night', true, 'ar', 360, 2.0),
       ];

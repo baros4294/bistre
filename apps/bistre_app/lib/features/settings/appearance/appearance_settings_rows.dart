@@ -489,7 +489,7 @@ Widget appearanceThemeSwatch(
   );
 }
 
-/// Architectural theme swatch for any persisted theme ID (`system`, `day`, `deep_sepia`, `night`, `pure_black`).
+/// Architectural theme swatch for any persisted theme ID (`system`, `day`, `sepia`, `night`, `pure_black`).
 Widget appearanceThemeSwatchForId(
   String themeId, {
   bool? highContrastOverride,

@@ -179,7 +179,7 @@ void main() {
           const Size(320, 640),
           2.0,
           'ar',
-          'deep_sepia',
+          'sepia',
           false,
           'مراجعة بنية التخزين المؤقت للرسائل',
         ),
@@ -251,7 +251,7 @@ void main() {
 
       for (final (themeId, isDark) in const [
         ('warm_sepia', false),
-        ('deep_sepia', false),
+        ('sepia', false),
         ('night', true),
         ('pure_black', true),
       ]) {

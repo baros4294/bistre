@@ -180,17 +180,14 @@ void main() {
   );
 
   testWidgets(
-    'deep_sepia folio cards separate cleanly from parchment and HC preserves explicit control borders',
+    'sepia folio cards separate cleanly from parchment and HC preserves explicit control borders',
     (tester) async {
-      final deepSepia = BistreThemeData.resolve(
-        isDark: false,
-        themeId: 'deep_sepia',
-      );
+      final sepia = BistreThemeData.resolve(isDark: false, themeId: 'sepia');
       expect(
-        deepSepia.bgElevated.computeLuminance(),
-        greaterThan(deepSepia.bgCanvas.computeLuminance() + 0.08),
+        sepia.bgElevated.computeLuminance(),
+        greaterThan(sepia.bgCanvas.computeLuminance() + 0.05),
       );
-      expect(deepSepia.cardShadow, hasLength(1));
+      expect(sepia.cardShadow, hasLength(1));
 
       final hcNight = BistreThemeData.resolve(
         isDark: true,

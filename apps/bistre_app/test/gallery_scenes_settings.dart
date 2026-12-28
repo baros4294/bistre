@@ -31,7 +31,7 @@ Future<void> shootSettingsGalleryScenes(GalleryShooter g) async {
   );
   await g.shoot(
     'settings-appearance-profile',
-    theme: 'deep_sepia',
+    theme: 'sepia',
     prepare: (s) => _openTab(s, SettingsTab.general),
   );
   await g.shoot(

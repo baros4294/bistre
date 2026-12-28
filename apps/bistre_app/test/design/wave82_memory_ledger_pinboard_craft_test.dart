@@ -275,12 +275,7 @@ void main() {
       await ctrl.lifecycleController.bootstrap('memory');
       final entries = _seedMemories();
 
-      for (final preset in <String>[
-        'day',
-        'deep_sepia',
-        'night',
-        'pure_black',
-      ]) {
+      for (final preset in <String>['day', 'sepia', 'night', 'pure_black']) {
         for (final hc in <bool>[false, true]) {
           final theme = _presetTheme(preset, highContrast: hc);
           expect(

@@ -445,11 +445,7 @@ fn appearance_theme_section(s: &AppSettings) -> SettingSection {
                     choices: vec![
                         choice("system", "shell.theme.system", Some("system_theme")),
                         choice("day", "shell.theme.day", Some("sun")),
-                        choice(
-                            "deep_sepia",
-                            "settings.appearance.preset_deep_sepia",
-                            Some("moon"),
-                        ),
+                        choice("sepia", "settings.appearance.preset_sepia", Some("sun")),
                         choice("night", "shell.theme.night", Some("moon")),
                         choice(
                             "pure_black",

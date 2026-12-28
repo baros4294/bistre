@@ -127,7 +127,7 @@ void main() {
 
       for (final (preset, hc) in <(String, bool)>[
         ('day', false),
-        ('deep_sepia', false),
+        ('sepia', false),
         ('night', false),
         ('pure_black', false),
         ('day', true),

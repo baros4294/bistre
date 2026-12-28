@@ -165,11 +165,11 @@ void main() {
       expect((defaults.accentPreset, defaults.theme), ('brass', 'system'));
       expect(
         BistreThemePreset.presets.map((p) => p.id).toList(),
-        const <String>['day', 'deep_sepia', 'night', 'pure_black'],
+        const <String>['day', 'sepia', 'night', 'pure_black'],
       );
       for (final (raw, expected, dark) in const [
         ('day', 'day', false),
-        ('deep_sepia', 'deep_sepia', false),
+        ('sepia', 'sepia', false),
         ('night', 'night', true),
         ('pure_black', 'pure_black', true),
         ('unknown_theme', 'day', false),

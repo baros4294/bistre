@@ -22,7 +22,7 @@ import 'studio_fixtures.dart';
 const kAllAppearancePresetKeys = <L10nKey>[
   L10nKey.shellThemeSystem,
   L10nKey.shellThemeDay,
-  L10nKey.settingsAppearancePresetDeepSepia,
+  L10nKey.settingsAppearancePresetSepia,
   L10nKey.shellThemeNight,
   L10nKey.settingsAppearancePresetPureBlack,
 ];

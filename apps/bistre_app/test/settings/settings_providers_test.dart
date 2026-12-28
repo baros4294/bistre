@@ -749,6 +749,36 @@ void main() {
       expect(panel, findsNothing);
     },
   );
+
+  testWidgets(
+    'provider detail subpage renders a single consolidated header without repeating icon and title',
+    (t) async {
+      final (c, l) = await _pumpProviders(t);
+      final active = c.activeProvider!;
+      await _openProviderDetail(t, active.name);
+      expect(
+        find.descendant(
+          of: find.byType(ProviderListRow),
+          matching: find.text(active.name),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(SettingsPageHeader),
+          matching: find.text(active.name),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.widgetWithText(
+          EngravedButton,
+          l.t(L10nKey.settingsProviderTestAction),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 Future<void> _openProviderDetail(WidgetTester t, String name) async {

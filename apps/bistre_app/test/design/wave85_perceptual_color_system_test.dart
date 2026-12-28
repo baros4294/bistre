@@ -84,7 +84,7 @@ void main() {
       final surfOklch = BistreOklch.fromArgb(t.bgSurface.toARGB32());
       final elevOklch = BistreOklch.fromArgb(t.bgElevated.toARGB32());
 
-      expect((surfOklch.l - canvOklch.l).abs(), greaterThanOrEqualTo(0.030));
+      expect((surfOklch.l - canvOklch.l).abs(), greaterThanOrEqualTo(0.020));
       expect((elevOklch.l - surfOklch.l).abs(), greaterThanOrEqualTo(0.035));
       if (t.isDark) {
         expect(t.inkPrimary, isNot(const Color(0xFFFFFFFF)));
@@ -154,7 +154,7 @@ void main() {
             (const Size(820, 720), 1.0, 'en', 'day'),
             (const Size(320, 680), 1.0, 'en', 'night'),
             (const Size(360, 780), 2.0, 'en', 'pure_black'),
-            (const Size(360, 780), 1.5, 'ar', 'deep_sepia'),
+            (const Size(360, 780), 1.5, 'ar', 'sepia'),
             (const Size(360, 780), 1.5, 'vi', 'day'),
           ]) {
         final theme = BistreThemeData.resolve(
@@ -358,7 +358,7 @@ void main() {
   );
 
   testWidgets(
-    'Built-in theme dropdown exposes Light Bistre, Deep Sepia, Dark Bistre, and Pure Black',
+    'Built-in theme dropdown exposes Light Bistre, Sepia, Dark Bistre, and Pure Black',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
@@ -379,7 +379,7 @@ void main() {
       for (final label in const <String>[
         'System',
         'Light Bistre',
-        'Deep Sepia',
+        'Sepia',
         'Dark Bistre',
         'Pure Black',
       ]) {

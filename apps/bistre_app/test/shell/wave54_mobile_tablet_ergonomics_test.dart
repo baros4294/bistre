@@ -383,7 +383,7 @@ void main() {
       for (final (themeId, isDark, hc) in const [
         ('warm_sepia', false, false),
         ('warm_sepia', true, false),
-        ('deep_sepia', true, false),
+        ('sepia', true, false),
         ('pure_black', true, true),
       ]) {
         final t = BistreThemeData.resolve(

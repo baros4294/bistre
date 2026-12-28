@@ -403,7 +403,7 @@ impl UiPrefsRecord {
 pub fn normalize_theme_id(raw: &str) -> &'static str {
     match raw.trim() {
         "system" => "system",
-        "deep_sepia" => "deep_sepia",
+        "sepia" => "sepia",
         "night" => "night",
         "pure_black" => "pure_black",
         _ => "day",

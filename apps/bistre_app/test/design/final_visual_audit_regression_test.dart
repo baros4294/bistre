@@ -80,7 +80,7 @@ void main() {
 
         final configs = <(String, bool)>[
           ('day', false),
-          ('deep_sepia', false),
+          ('sepia', false),
           ('night', false),
           ('pure_black', false),
           ('day', true),

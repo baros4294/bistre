@@ -332,7 +332,7 @@ void main() {
       final cases = <(BistreThemeData, String, Size, double)>[
         (BistreThemeData.warmSepia, 'en', const Size(1280, 800), 1.0),
         (
-          BistreThemeData.resolve(isDark: false, themeId: 'deep_sepia'),
+          BistreThemeData.resolve(isDark: false, themeId: 'sepia'),
           'vi',
           const Size(1280, 800),
           1.0,
