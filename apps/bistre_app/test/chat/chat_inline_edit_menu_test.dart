@@ -704,7 +704,7 @@ void main() {
       c.catalog.storageFiles = const <EngineStorageFileEntry>[
         EngineStorageFileEntry(
           relPath: 'cache/model.bin',
-          category: 'cache',
+          category: EngineStorageFileCategory.cache,
           sizeBytes: 2048,
           modifiedMs: 1000,
           deletable: true,

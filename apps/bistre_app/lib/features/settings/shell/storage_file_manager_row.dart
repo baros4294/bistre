@@ -22,26 +22,17 @@ class StorageFileManagerRow extends StatelessWidget {
 
   final FolioController controller;
 
-  Color _categoryRubric(BistreThemeData theme, String category) {
-    final cat = category.trim().toLowerCase();
-    if (cat == 'database' || cat == 'db' || cat == 'sqlite') {
-      return theme.accentWax;
-    }
-    if (cat == 'attachments' ||
-        cat == 'attachment' ||
-        cat == 'media' ||
-        cat == 'blobs') {
-      return theme.accentBrass;
-    }
-    if (cat == 'cache' ||
-        cat == 'temp' ||
-        cat == 'logs' ||
-        cat == 'log' ||
-        cat == 'ota') {
-      return theme.statusWarn;
-    }
-    return theme.borderHairline;
-  }
+  static Color categoryRubric(
+    BistreThemeData theme,
+    EngineStorageFileCategory category,
+  ) => switch (category) {
+    EngineStorageFileCategory.database => theme.accentWax,
+    EngineStorageFileCategory.attachments ||
+    EngineStorageFileCategory.media => theme.accentBrass,
+    EngineStorageFileCategory.updates ||
+    EngineStorageFileCategory.cache => theme.statusWarn,
+    EngineStorageFileCategory.other => theme.borderHairline,
+  };
 
   Widget _buildFileItem(
     BuildContext context,
@@ -49,7 +40,7 @@ class StorageFileManagerRow extends StatelessWidget {
     BistreLocalizationController l10n,
     EngineStorageFileEntry f,
   ) => SettingsRubricRow(
-    rubricColor: _categoryRubric(theme, f.category),
+    rubricColor: categoryRubric(theme, f.category),
     padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 0, 6),
     rubricInset: 4,
     child: bistreRow([

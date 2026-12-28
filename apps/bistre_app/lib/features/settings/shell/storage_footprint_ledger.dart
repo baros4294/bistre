@@ -27,14 +27,16 @@ class StorageFootprintBreakdown {
     var other = 0;
     for (final f in files) {
       if (f.sizeBytes <= 0) continue;
-      switch (f.category.trim().toLowerCase()) {
-        case 'database' || 'db' || 'sqlite':
+      switch (f.category) {
+        case EngineStorageFileCategory.database:
           if (stats == null) db += f.sizeBytes;
-        case 'attachments' || 'attachment' || 'media' || 'blobs':
+        case EngineStorageFileCategory.attachments ||
+            EngineStorageFileCategory.media:
           attachments += f.sizeBytes;
-        case 'cache' || 'temp' || 'logs' || 'log' || 'ota':
+        case EngineStorageFileCategory.updates ||
+            EngineStorageFileCategory.cache:
           cache += f.sizeBytes;
-        default:
+        case EngineStorageFileCategory.other:
           other += f.sizeBytes;
       }
     }

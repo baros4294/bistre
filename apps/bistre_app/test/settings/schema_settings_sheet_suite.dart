@@ -800,7 +800,7 @@ void main() {
           relPath: 'restored.sqlite3',
           sizeBytes: 4096,
           modifiedMs: 1000,
-          category: 'database',
+          category: EngineStorageFileCategory.database,
           deletable: false,
         ),
       ],

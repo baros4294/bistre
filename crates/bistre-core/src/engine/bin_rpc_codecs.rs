@@ -93,7 +93,7 @@ pub(super) fn write_storage_files(
     w.write_len(items.len())?;
     for f in items {
         w.write_str(&f.rel_path)?;
-        w.write_str(&f.category)?;
+        w.write_str(f.category.as_str())?;
         w.write_u64(f.size_bytes);
         w.write_i64(f.modified_ms);
         w.write_bool(f.deletable);

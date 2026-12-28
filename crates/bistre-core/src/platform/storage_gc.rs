@@ -6,7 +6,7 @@ use std::io::Read as _;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use bistre_protocol::BistreResult;
+use bistre_protocol::{BistreResult, StorageFileCategory};
 use bistre_storage::StorageHandle;
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -147,7 +147,8 @@ fn collect_gc_candidates_paginated(
         let is_temp = rel_str.contains("/.tmp-")
             || has_ext_ci(&rel_str, "tmp")
             || has_ext_ci(&rel_str, "partial");
-        let needs_grace = categorize_rel_path(&rel_str) == "attachments" || is_temp;
+        let needs_grace =
+            categorize_rel_path(&rel_str) == StorageFileCategory::Attachments || is_temp;
         let eligible = if needs_grace {
             is_older_than_grace(meta, now, min_age)
         } else {

@@ -9,7 +9,7 @@
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use bistre_protocol::{BistreResult, StorageFileEntry};
+use bistre_protocol::{BistreResult, StorageFileCategory, StorageFileEntry};
 
 #[cfg(test)]
 pub(crate) use super::chat_archive::export_all_threads_json;
@@ -48,20 +48,20 @@ pub(super) fn is_protected_file(rel_path: &str) -> bool {
     is_vault_or_db_file(&lower) || has_ext_ci(&lower, "lock")
 }
 
-pub(super) fn categorize_rel_path(rel_path: &str) -> &'static str {
+pub(super) fn categorize_rel_path(rel_path: &str) -> StorageFileCategory {
     let lower = rel_path.to_ascii_lowercase();
     if is_vault_or_db_file(&lower) {
-        "database"
+        StorageFileCategory::Database
     } else if lower.starts_with("attachments/") {
-        "attachments"
+        StorageFileCategory::Attachments
     } else if lower.starts_with("media/") {
-        "media"
+        StorageFileCategory::Media
     } else if lower.starts_with("updates/") || lower.starts_with("ota") {
-        "updates"
+        StorageFileCategory::Updates
     } else if lower.contains("cache") || lower.starts_with("tmp") || has_ext_ci(&lower, "tmp") {
-        "cache"
+        StorageFileCategory::Cache
     } else {
-        "other"
+        StorageFileCategory::Other
     }
 }
 
@@ -116,7 +116,7 @@ pub(crate) fn list_storage_files(data_dir: &Path) -> Vec<StorageFileEntry> {
             .and_then(|t| t.duration_since(UNIX_EPOCH).map_err(std::io::Error::other))
             .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
         entries.push(StorageFileEntry {
-            category: categorize_rel_path(&rel_str).to_owned(),
+            category: categorize_rel_path(&rel_str),
             deletable: !is_protected_file(&rel_str),
             rel_path: rel_str,
             size_bytes: meta.len(),

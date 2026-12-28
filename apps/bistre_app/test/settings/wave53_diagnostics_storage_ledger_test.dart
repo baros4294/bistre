@@ -1,6 +1,7 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/providers/provider_diagnostics_ledger.dart';
 import 'package:bistre_app/features/settings/shared/settings_layout_surface.dart';
 import 'package:bistre_app/features/settings/shared/settings_ledger_widgets.dart';
@@ -19,21 +20,21 @@ import '../support/test_helpers.dart';
 const List<EngineStorageFileEntry> _kSampleFiles = <EngineStorageFileEntry>[
   EngineStorageFileEntry(
     relPath: 'attachments/spec-sheet.pdf',
-    category: 'attachments',
+    category: EngineStorageFileCategory.attachments,
     sizeBytes: 184320,
     modifiedMs: 1735296000000,
     deletable: true,
   ),
   EngineStorageFileEntry(
     relPath: 'cache/model-index.json',
-    category: 'cache',
+    category: EngineStorageFileCategory.cache,
     sizeBytes: 65536,
     modifiedMs: 1735299600000,
     deletable: true,
   ),
   EngineStorageFileEntry(
     relPath: 'notes/export-manifest.txt',
-    category: 'other',
+    category: EngineStorageFileCategory.other,
     sizeBytes: 12288,
     modifiedMs: 1735303200000,
     deletable: true,
@@ -231,4 +232,133 @@ void main() {
       expect(t12.contains('\u2014'), isFalse);
     },
   );
+
+  test(
+    'StorageFootprintBreakdown.compute classifies all storage categories',
+    () {
+      const files = <EngineStorageFileEntry>[
+        EngineStorageFileEntry(
+          relPath: 'bistre.sqlite',
+          category: EngineStorageFileCategory.database,
+          sizeBytes: 1000,
+          modifiedMs: 1,
+          deletable: false,
+        ),
+        EngineStorageFileEntry(
+          relPath: 'attachments/doc.pdf',
+          category: EngineStorageFileCategory.attachments,
+          sizeBytes: 200,
+          modifiedMs: 1,
+          deletable: true,
+        ),
+        EngineStorageFileEntry(
+          relPath: 'media/img.png',
+          category: EngineStorageFileCategory.media,
+          sizeBytes: 300,
+          modifiedMs: 1,
+          deletable: true,
+        ),
+        EngineStorageFileEntry(
+          relPath: 'updates/bistre.pkg',
+          category: EngineStorageFileCategory.updates,
+          sizeBytes: 400,
+          modifiedMs: 1,
+          deletable: true,
+        ),
+        EngineStorageFileEntry(
+          relPath: 'cache/index.json',
+          category: EngineStorageFileCategory.cache,
+          sizeBytes: 500,
+          modifiedMs: 1,
+          deletable: true,
+        ),
+        EngineStorageFileEntry(
+          relPath: 'notes/readme.txt',
+          category: EngineStorageFileCategory.other,
+          sizeBytes: 600,
+          modifiedMs: 1,
+          deletable: true,
+        ),
+      ];
+
+      final withoutStats = StorageFootprintBreakdown.compute(null, files);
+      expect(
+        (
+          withoutStats.databaseBytes,
+          withoutStats.attachmentsBytes,
+          withoutStats.cacheBytes,
+          withoutStats.otherBytes,
+          withoutStats.totalBytes,
+        ),
+        (1000, 500, 900, 600, 3000),
+      );
+
+      const stats = EngineStorageStats(
+        dataDir: '/tmp/bistre',
+        dbSizeBytes: 4096,
+        coreVersion: '3.0.0',
+        schemaVersion: 1,
+        walModeActive: true,
+        threadCount: 1,
+        nodeCount: 2,
+        activeRuns: 0,
+      );
+      final withStats = StorageFootprintBreakdown.compute(stats, files);
+      expect(
+        (
+          withStats.databaseBytes,
+          withStats.attachmentsBytes,
+          withStats.cacheBytes,
+          withStats.otherBytes,
+        ),
+        (4096, 500, 900, 600),
+      );
+    },
+  );
+
+  test('StorageFileManagerRow.categoryRubric maps all storage categories', () {
+    const theme = BistreThemeData.warmSepia;
+    expect(
+      StorageFileManagerRow.categoryRubric(
+        theme,
+        EngineStorageFileCategory.database,
+      ),
+      theme.accentWax,
+    );
+    expect(
+      StorageFileManagerRow.categoryRubric(
+        theme,
+        EngineStorageFileCategory.attachments,
+      ),
+      theme.accentBrass,
+    );
+    expect(
+      StorageFileManagerRow.categoryRubric(
+        theme,
+        EngineStorageFileCategory.media,
+      ),
+      theme.accentBrass,
+    );
+    expect(
+      StorageFileManagerRow.categoryRubric(
+        theme,
+        EngineStorageFileCategory.updates,
+      ),
+      theme.statusWarn,
+    );
+    expect(
+      StorageFileManagerRow.categoryRubric(
+        theme,
+        EngineStorageFileCategory.cache,
+      ),
+      theme.statusWarn,
+    );
+    expect(
+      StorageFileManagerRow.categoryRubric(
+        theme,
+        EngineStorageFileCategory.other,
+      ),
+      theme.borderHairline,
+    );
+  });
 }
