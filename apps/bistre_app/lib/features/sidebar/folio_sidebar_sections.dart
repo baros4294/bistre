@@ -296,7 +296,7 @@ class SidebarPinnedList extends StatelessWidget {
       if (pinnedNodes.isNotEmpty) ...[
         if (pinnedThreads.isNotEmpty)
           BistreSpacing.steb(2, 8, 2, 6).pad(const FolioDivider()),
-        BistreSpacing.steb(10, pinnedThreads.isEmpty ? 6 : 0, 10, 5).pad(
+        BistreSpacing.steb(11, pinnedThreads.isEmpty ? 6 : 0, 10, 5).pad(
           bistreRow(
             [
               InkText(
@@ -487,7 +487,7 @@ Widget sidebarQuietFooter(
   listenable: ctrl.prefs.panelRevision,
   builder: (context, _) => bistreColumn([
     BistreSpacing.xy(14, 0).pad(const FolioDivider()),
-    BistreSpacing.steb(8, 6, 8, 8).pad(
+    BistreSpacing.steb(8, 6, 12, 8).pad(
       bistreRow(
         [
           if (ctrl.profileAvatarPath.isNotEmpty)

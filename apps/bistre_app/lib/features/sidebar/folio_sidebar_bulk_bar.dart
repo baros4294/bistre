@@ -6,6 +6,7 @@ import '../../design/controls/bistre_interactive.dart';
 import '../../design/motion/disclosure_reveal.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_decorations.dart' show iconScaleOf;
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -117,8 +118,8 @@ class _SidebarBulkCheckboxState extends State<SidebarBulkCheckbox>
           semanticsLabel: widget.semanticsLabel,
           showDefaultFocusRing: false,
           onTap: widget.onTap,
-          builder: (_, hovered, focused) => SizedBox.square(
-            dimension: 16,
+          builder: (context, hovered, focused) => SizedBox.square(
+            dimension: 16 * iconScaleOf(context),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 color: fill ?? (hovered ? theme.hoverTint : null),

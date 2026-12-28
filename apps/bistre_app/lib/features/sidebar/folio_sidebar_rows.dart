@@ -10,6 +10,7 @@ import '../../design/controls/press_feedback.dart';
 import '../../design/overlays/context_menu.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_decorations.dart' show iconScaleOf;
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -227,7 +228,7 @@ class _AssistantListTileState extends State<AssistantListTile> {
       final emoji = slug.substring('emoji:'.length).trim();
       if (emoji.isNotEmpty) {
         return SizedBox(
-          width: 18,
+          width: 18 * iconScaleOf(context),
           child: InkText.compact(emoji, singleLine: true).centered,
         );
       }

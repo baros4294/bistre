@@ -14,7 +14,10 @@ use crate::attachments::{
     read_attachment_base64,
 };
 use crate::context::parsed_history::{WireHistoryPrep, assistant_text_with_calls};
-use crate::replay_policy::{ReasoningBlock, ReplayContext, safe_reasoning_blocks_for_target};
+use crate::replay_policy::{
+    ReasoningBlock, ReplayContext, safe_reasoning_blocks_iter, value_has_null_field,
+    without_null_fields_cow,
+};
 
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
@@ -43,7 +46,17 @@ pub(crate) enum OpenAiResponsesPart<'a> {
     #[serde(rename = "input_file")]
     FileId { file_id: &'a str },
     #[serde(rename = "input_file")]
-    FileData { filename: String, file_data: String },
+    FileData {
+        filename: &'a str,
+        file_data: String,
+    },
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum OpenAiReasoningSummary<'a> {
+    Borrowed(&'a [Value]),
+    Cleaned(Vec<Cow<'a, Value>>),
 }
 
 #[derive(Debug, Serialize)]
@@ -57,9 +70,9 @@ pub(crate) enum OpenAiResponsesItem<'a> {
         #[serde(rename = "type")]
         kind: &'static str,
         #[serde(skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        summary: Vec<Value>,
-        encrypted_content: String,
+        id: Option<&'a str>,
+        summary: OpenAiReasoningSummary<'a>,
+        encrypted_content: &'a str,
     },
     FunctionCall {
         #[serde(rename = "type")]
@@ -186,21 +199,25 @@ fn push_openai_responses_assistant_items<'a>(
     };
     let stale = prep.is_stale(idx, node);
     if let Some(ctx) = replay_ctx {
-        for blk in safe_reasoning_blocks_for_target(meta, ctx, stale) {
+        for blk in safe_reasoning_blocks_iter(meta, ctx, stale) {
             if let ReasoningBlock::OpenAiReasoning {
                 id,
-                mut summary,
+                summary,
                 encrypted_content,
             } = blk
             {
-                for entry in &mut summary {
-                    crate::replay_policy::strip_null_fields(entry);
-                }
+                let summary = if summary.iter().any(value_has_null_field) {
+                    OpenAiReasoningSummary::Cleaned(
+                        summary.iter().map(without_null_fields_cow).collect(),
+                    )
+                } else {
+                    OpenAiReasoningSummary::Borrowed(summary)
+                };
                 out.push(OpenAiResponsesItem::Reasoning {
                     kind: "reasoning",
-                    id: (!id.is_empty()).then_some(id),
+                    id: (!id.is_empty()).then_some(id.as_str()),
                     summary,
-                    encrypted_content,
+                    encrypted_content: encrypted_content.as_str(),
                 });
             }
         }
@@ -258,10 +275,10 @@ pub(crate) fn append_openai_responses_transient_images(
 fn encode_openai_user_attachments<'a, S: std::hash::BuildHasher>(
     dir: &Path,
     remote_refs: Option<&'a HashMap<String, String, S>>,
-    atts: &[StoredAttachment],
+    atts: &[&'a StoredAttachment],
 ) -> Vec<OpenAiResponsesPart<'a>> {
     let mut parts = Vec::with_capacity(atts.len());
-    for att in atts {
+    for &att in atts {
         let before = parts.len();
         let file_id = remote_refs.and_then(|refs| refs.get(&att.blake3_hex).map(String::as_str));
         if att.mime_type.starts_with("image/") {
@@ -292,7 +309,7 @@ fn encode_openai_user_attachments<'a, S: std::hash::BuildHasher>(
         {
             if let Some(b64) = read_attachment_base64(dir, att) {
                 parts.push(OpenAiResponsesPart::FileData {
-                    filename: att.name.clone(),
+                    filename: &att.name,
                     file_data: format!("data:{};base64,{b64}", att.mime_type),
                 });
             } else if let Some(block) = read_attachment_as_text_block(dir, att) {

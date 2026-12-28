@@ -154,36 +154,39 @@ class _AssistantDirectoryPaneState extends State<AssistantDirectoryPane> {
           borderColor: border,
           borderWidth: 1,
         ),
-        child: BistreSpacing.xy(10, 6).pad(
-          bistreRow([
-            BistreUiIcon.search.glyph(
-              13,
-              _searchFocused ? theme.accentBrass : theme.inkSecondary,
-            ),
-            const SizedBox(width: 8),
-            QuillInput(
-              key: const Key('sidebar_assistant_search'),
-              controller: _searchCtrl,
-              focusNode: _searchFocus,
-              placeholder: l10n.t(L10nKey.sidebarAssistantsSearchPlaceholder),
-              semanticsLabel: l10n.t(
-                L10nKey.sidebarAssistantsSearchPlaceholder,
+        child: BistreSpacing.xy(10, 5).pad(
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 24),
+            child: bistreRow([
+              BistreUiIcon.search.glyph(
+                14,
+                _searchFocused ? theme.accentBrass : theme.inkSecondary,
               ),
-              maxLines: 1,
-              submitOnEnter: false,
-              frameless: true,
-              showFocusBorder: false,
-              onSubmitted: () {},
-              onChanged: (v) => setState(() => _query = v),
-            ).exp,
-            if (_query.isNotEmpty)
-              bistreCloseButton(
-                l10n.t(L10nKey.settingsClearSearch),
-                _clearSearch,
-                size: 12,
-                dimension: 24,
-              ),
-          ], max: true),
+              const SizedBox(width: 8),
+              QuillInput(
+                key: const Key('sidebar_assistant_search'),
+                controller: _searchCtrl,
+                focusNode: _searchFocus,
+                placeholder: l10n.t(L10nKey.sidebarAssistantsSearchPlaceholder),
+                semanticsLabel: l10n.t(
+                  L10nKey.sidebarAssistantsSearchPlaceholder,
+                ),
+                maxLines: 1,
+                submitOnEnter: false,
+                frameless: true,
+                showFocusBorder: false,
+                onSubmitted: () {},
+                onChanged: (v) => setState(() => _query = v),
+              ).exp,
+              if (_query.isNotEmpty)
+                bistreCloseButton(
+                  l10n.t(L10nKey.settingsClearSearch),
+                  _clearSearch,
+                  size: 12,
+                  dimension: 24,
+                ),
+            ], max: true),
+          ),
         ),
       ),
     );
@@ -388,11 +391,13 @@ class _QuietAddAssistantAction extends StatelessWidget {
           child: BistreSpacing.xy(8, 5).pad(
             bistreRow([
               BistreUiIcon.plus.glyph(12, theme.accentBrass),
-              InkText.caption(
-                label,
-                color: theme.inkPrimary,
-                fontWeight: FontWeight.w500,
-                singleLine: true,
+              Flexible(
+                child: InkText.caption(
+                  label,
+                  color: theme.inkPrimary,
+                  fontWeight: FontWeight.w500,
+                  singleLine: true,
+                ),
               ),
             ], spacing: 5),
           ),
