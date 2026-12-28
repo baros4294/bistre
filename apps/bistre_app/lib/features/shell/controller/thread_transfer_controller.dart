@@ -259,26 +259,18 @@ class ThreadTransferController {
     return tid == null
         ? null
         : _folio.guardNullable(
-            () async => sanitizePortableExport(
-              await _gw.exportThread(
-                threadId: tid,
-                format: format,
-                branchScope: branchScope,
-                includeThinking: includeThinking,
-                includeTools: includeTools,
-              ),
-              format,
+            () => _gw.exportThread(
+              threadId: tid,
+              format: format,
+              branchScope: branchScope,
+              includeThinking: includeThinking,
+              includeTools: includeTools,
             ),
           );
   }
 
-  Future<void> copyExportedThreadToClipboard(
-    String content,
-    String format,
-  ) async {
-    await Clipboard.setData(
-      ClipboardData(text: sanitizePortableExport(content, format)),
-    );
+  Future<void> copyExportedThreadToClipboard(String content) async {
+    await Clipboard.setData(ClipboardData(text: content));
     _folio.showToast(L10nKey.toastExported);
   }
 
@@ -299,7 +291,7 @@ class ThreadTransferController {
     if (content == null) return;
     final ext = exportFileExtension(format);
     if (!BistreHostBridge.canSaveFiles) {
-      return copyExportedThreadToClipboard(content, format);
+      return copyExportedThreadToClipboard(content);
     }
     await saveFileWithOutcome(
       title: saveTitle,

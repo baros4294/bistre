@@ -150,7 +150,7 @@ class _ThreadExportSheetState extends State<ThreadExportSheet> {
     );
     if (!mounted) return;
     if (content != null) {
-      await transfer.copyExportedThreadToClipboard(content, _format.name);
+      await transfer.copyExportedThreadToClipboard(content);
       if (!mounted) return;
       _copiedResetTimer?.cancel();
       setState(() {

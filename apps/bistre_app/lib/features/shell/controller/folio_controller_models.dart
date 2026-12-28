@@ -268,22 +268,6 @@ AndroidServicePlan androidServicePlan({
   );
 }
 
-/// Volatile provider-opaque metadata keys stripped on portable export (mirrors Rust
-/// `bistre_storage::sanitize_portable_meta`).
-final Set<String> kVolatilePortableMetaKeys =
-    'server_state reasoning_blocks signature encrypted_content '
-            'thought_signature redacted_thinking response_id interaction_id'
-        .split(' ')
-        .toSet();
-
-/// Strips volatile/provider-opaque keys from a serialized `provider_meta_json` string while
-/// keeping portable thinking text, attachments, and usage.
-String? sanitizePortableMetaJson(String? raw) {
-  final decoded = tryDecodeJson(raw);
-  final scrubbed = decoded == null ? null : _scrubPortableMetaValue(decoded);
-  return scrubbed == null ? null : jsonEncode(scrubbed);
-}
-
 Object? tryDecodeJson(String? raw, [void Function(Object error)? onError]) {
   if (raw == null || raw.trim().isEmpty) return null;
   try {
@@ -301,64 +285,6 @@ Map<String, Object?>? tryDecodeJsonMap(
   final Map<String, Object?> m => m,
   _ => null,
 };
-
-Object? _scrubPortableMetaValue(Object? value) {
-  if (value is! Map<String, dynamic>) return value;
-  final copy = Map<String, Object?>.of(value)
-    ..removeWhere((k, _) => kVolatilePortableMetaKeys.contains(k));
-  final calls = copy['tool_calls'];
-  if (calls is List<dynamic>) {
-    copy['tool_calls'] = <Object?>[
-      for (final item in calls)
-        if (item is Map<String, dynamic>)
-          (Map<String, Object?>.of(item)..remove('thought_signature'))
-        else
-          item,
-    ];
-  }
-  return copy.isEmpty ? null : copy;
-}
-
-/// Scrubs volatile `provider_meta_json` fields from exported thread JSON payloads before mobile
-/// clipboard copy. Non-JSON exports (Markdown) pass through unchanged.
-String sanitizePortableExport(String content, String format) {
-  if (format.toLowerCase() != 'json') return content;
-  final decoded = tryDecodeJson(content);
-  if (decoded is! Map<String, dynamic>) return content;
-  final copy = _scrubNodeListInMap(Map<String, Object?>.of(decoded));
-  final threads = copy['threads'];
-  if (threads is List<dynamic>) {
-    copy['threads'] = <Object?>[
-      for (final t in threads)
-        if (t is Map<String, dynamic>)
-          _scrubNodeListInMap(Map<String, Object?>.of(t))
-        else
-          t,
-    ];
-  }
-  return const JsonEncoder.withIndent('  ').convert(copy);
-}
-
-Map<String, Object?> _scrubNodeListInMap(Map<String, Object?> container) {
-  final nodes = container['nodes'];
-  if (nodes is! List<dynamic>) return container;
-  container['nodes'] = <Object?>[
-    for (final node in nodes)
-      if (node is Map<String, dynamic>) _scrubExportedNode(node) else node,
-  ];
-  return container;
-}
-
-Map<String, Object?> _scrubExportedNode(Map<String, dynamic> node) {
-  final copy = Map<String, Object?>.of(node);
-  final rawMeta = copy['provider_meta_json'];
-  if (rawMeta is String) {
-    copy['provider_meta_json'] = sanitizePortableMetaJson(rawMeta);
-  } else if (rawMeta is Map<String, dynamic>) {
-    copy['provider_meta_json'] = _scrubPortableMetaValue(rawMeta);
-  }
-  return copy;
-}
 
 /// File extension for a thread export [format] (`markdown`, `html`, or `json`).
 String exportFileExtension(String format) => switch (format.toLowerCase()) {
