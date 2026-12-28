@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
+import '../../../design/motion/folio_loading_shimmer.dart';
 import '../../../design/primitives/bistre_live_status.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/primitives/tap_target_expander.dart';
@@ -95,6 +96,14 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
       const SizedBox(height: BistreSpacing.s4),
       InkText.caption(l10n.t(L10nKey.settingsAgentMcpRegistryHint)),
       const SizedBox(height: BistreSpacing.s8),
+      if (_loading && _entries.isEmpty) ...[
+        FolioLoadingShimmer(
+          key: const Key('mcp_registry_loading_shimmer'),
+          variant: FolioSkeletonVariant.listRows,
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+        ),
+        const SizedBox(height: BistreSpacing.s8),
+      ],
       if (_entries.isNotEmpty)
         ListenableBuilder(
           listenable: widget.controller.prefs,
@@ -120,9 +129,23 @@ class _McpRegistryBrowserState extends State<McpRegistryBrowser> {
             : !_loading && _entries.isEmpty
             ? l10n.t(L10nKey.settingsAgentMcpRegistryEmpty)
             : '',
-        color: _failed ? theme.statusWarn : theme.inkSecondary,
+        color: _failed ? theme.statusErr : theme.inkSecondary,
         debounce: _failed ? Duration.zero : BistreLiveStatus.defaultDebounce,
       ),
+      if (_failed) ...[
+        const SizedBox(height: BistreSpacing.s8),
+        AdaptiveTapTarget(
+          compact: true,
+          child: EngravedButton(
+            key: const Key('mcp_registry_retry_btn'),
+            label: l10n.t(L10nKey.commonRetry),
+            compact: true,
+            onPressed: _loading
+                ? null
+                : () => unawaited(_load(more: _entries.isNotEmpty)),
+          ),
+        ).align(AlignmentDirectional.centerStart),
+      ],
       if (_cursor != null && !_failed && _entries.isNotEmpty)
         AdaptiveTapTarget(
           compact: true,

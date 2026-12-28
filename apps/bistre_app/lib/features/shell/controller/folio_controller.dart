@@ -446,7 +446,7 @@ class FolioController extends FolioControllerBase
       threadWorkspaceController.setWorkspaceRootPath(path);
   Future<void> setWebSearchEndpoint(String endpoint) =>
       assistantCatalogController.setWebSearchEndpoint(endpoint);
-  Future<void> addMcpServer(EngineMcpServerConfig server) =>
+  Future<bool> addMcpServer(EngineMcpServerConfig server) =>
       mcpController.addMcpServer(server);
   Future<bool> setMcpToken(String serverId, String token) =>
       mcpController.setMcpToken(serverId, token);

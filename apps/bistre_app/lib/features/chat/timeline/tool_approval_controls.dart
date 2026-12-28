@@ -469,8 +469,24 @@ Widget toolMonoScrollBox(
 }) {
   final div = theme.reducedEffects ? theme.borderControl : theme.borderHairline;
   final bg = frameless
-      ? theme.bgCanvas.withValues(alpha: theme.isDark ? 0.65 : 0.55)
-      : theme.bgSurface.withValues(alpha: theme.isDark ? 0.50 : 0.45);
+      ? theme.surfaceWash(theme.bgCanvas, darkAlpha: 0.65, lightAlpha: 0.55)
+      : theme.surfaceWash(theme.bgSurface, darkAlpha: 0.50, lightAlpha: 0.45);
+  final resolvedInk = theme.reducedEffects
+      ? BistreAccentOption.readableInk(
+          color ?? theme.inkPrimary,
+          <Color>[bg],
+          theme.inkPrimary,
+          minRatio: 7.0,
+        )
+      : (color ?? theme.inkSecondary);
+  final resolvedHeader = theme.reducedEffects
+      ? BistreAccentOption.readableInk(
+          headerColor ?? theme.inkPrimary,
+          <Color>[bg],
+          theme.inkPrimary,
+          minRatio: 7.0,
+        )
+      : headerColor;
   final mono = Directionality(
     textDirection: TextDirection.ltr,
     child: FocusableHorizontalScroller(
@@ -478,7 +494,7 @@ Widget toolMonoScrollBox(
       child: InkText(
         text,
         role: InkTextRole.codeBlock,
-        color: color ?? theme.inkSecondary,
+        color: resolvedInk,
         textDirection: TextDirection.ltr,
       ),
     ),
@@ -495,7 +511,7 @@ Widget toolMonoScrollBox(
     body: body,
     trailing: trailing,
     headerLabel: headerLabel,
-    headerColor: headerColor,
+    headerColor: resolvedHeader,
     copySemanticsLabel: copySemanticsLabel,
     copiedSemanticsLabel: copiedSemanticsLabel,
     onCopy: onCopy,

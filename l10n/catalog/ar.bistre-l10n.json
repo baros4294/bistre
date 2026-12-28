@@ -3939,7 +3939,7 @@
       "placeholders": {}
     },
     "composer.mention.memory_desc": {
-      "message": "تضمين ذاكرة مساحة العمل وملاحظات SOUL.md",
+      "message": "تضمين ذاكرة مساحة العمل المحفوظة",
       "context": "Description for @memory mention in composer autocomplete",
       "tone": "calm_editorial",
       "max_chars": 80,
@@ -4744,13 +4744,6 @@
     "memory.empty": {
       "message": "لا توجد ذكريات محفوظة بعد. أضف معلومات تريد تذكرها عبر المحادثات.",
       "context": "Empty state for cross-chat memory",
-      "tone": "calm_editorial",
-      "max_chars": 110,
-      "placeholders": {}
-    },
-    "memory.empty_hint": {
-      "message": "احفظ التفضيلات أو القواعد أو حقائق المشروع لاستخدامها عبر المحادثات.",
-      "context": "Secondary guidance line in the crafted saved-memory empty state",
       "tone": "calm_editorial",
       "max_chars": 110,
       "placeholders": {}
@@ -5938,7 +5931,7 @@
       "placeholders": {}
     },
     "settings.about.telemetry": {
-      "message": "القياس عن بُعد",
+      "message": "بيانات الاستخدام",
       "context": "Key-value row label for local-first privacy and telemetry posture",
       "tone": "calm_editorial",
       "max_chars": 24,
@@ -7558,6 +7551,13 @@
         }
       }
     },
+    "settings.assistants.discard_message": {
+      "message": "تجاهل التعديلات غير المحفوظة لهذا المساعد؟",
+      "context": "Confirmation prompt shown before closing the assistant editor with unsaved changes",
+      "tone": "calm_editorial",
+      "max_chars": 64,
+      "placeholders": {}
+    },
     "settings.assistants.duplicate": {
       "message": "تكرار",
       "context": "Assistant editor button: make a copy of this assistant",
@@ -8988,6 +8988,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "settings.profile.show_avatar": {
+      "message": "إظهار صورة المستخدم",
+      "context": "Toggle in Settings > General > Profile to show or hide the user avatar on chat messages",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "settings.profile_name": {
       "message": "اسمك",
       "context": "Label and placeholder of the user name field",
@@ -9164,7 +9171,7 @@
       }
     },
     "settings.provider.diag_probing": {
-      "message": "جارٍ فحص نقطة النهاية...",
+      "message": "جارٍ اختبار الاتصال...",
       "context": "Live status label while testing provider connection",
       "tone": "calm_editorial",
       "max_chars": 32,
@@ -10378,7 +10385,7 @@
       "placeholders": {}
     },
     "shell.resize_drawer": {
-      "message": "تغيير عرض درج الوكيل الفرعي",
+      "message": "تغيير عرض درج المساعد",
       "context": "Accessible label for the resizable split-pane divider on the docked subagent drawer",
       "tone": "calm_editorial",
       "max_chars": 40,
@@ -11222,7 +11229,7 @@
       "placeholders": {}
     },
     "studio.compare.copied": {
-      "message": "تم نسخ القياسات",
+      "message": "تم نسخ المقاييس",
       "context": "Live status confirmation after copying Studio run comparison telemetry",
       "tone": "concise_action",
       "max_chars": 32,
@@ -11484,7 +11491,7 @@
       "placeholders": {}
     },
     "studio.telemetry.payload": {
-      "message": "الحمولة",
+      "message": "الطلب",
       "context": "Telemetry row label for prompt request payload size in Studio",
       "tone": "concise_action",
       "max_chars": 24,
@@ -11659,7 +11666,7 @@
       "placeholders": {}
     },
     "subagent.conflict.resolve_prompt": {
-      "message": "حل تعارض الدمج في شجرة العمل المحفوظة.",
+      "message": "حل تعارض الدمج في مجلد الفرع المحفوظ.",
       "context": "Prompt sent when continuing a subagent to resolve a merge conflict in its preserved worktree",
       "tone": "concise_action",
       "max_chars": 96,

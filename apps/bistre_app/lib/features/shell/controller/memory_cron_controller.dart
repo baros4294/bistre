@@ -127,8 +127,8 @@ class MemoryCronController {
     _folio.notify(StoreMask.catalog);
   });
 
-  Future<void> _upsertCron(EngineCronJob job, {L10nKey? toast}) =>
-      _folio.guardVoid(() async {
+  Future<bool> _upsertCron(EngineCronJob job, {L10nKey? toast}) =>
+      _folio.guardBool(() async {
         await _gw.upsertCronJob(job);
         _cat.cronJobs = await _gw.listCronJobs();
         if (toast != null) _folio.showToast(toast);
@@ -136,7 +136,7 @@ class MemoryCronController {
         _folio.notify(StoreMask.catalog);
       });
 
-  Future<void> createCronJob({
+  Future<bool> createCronJob({
     required String name,
     required String scheduleExpr,
     required String prompt,
@@ -154,7 +154,7 @@ class MemoryCronController {
     toast: L10nKey.toastSettingsSaved,
   );
 
-  Future<void> toggleCronJobEnabled(EngineCronJob job, bool enabled) =>
+  Future<bool> toggleCronJobEnabled(EngineCronJob job, bool enabled) =>
       _upsertCron(
         EngineCronJob(
           id: job.id,
@@ -173,7 +173,7 @@ class MemoryCronController {
         ),
       );
 
-  Future<void> updateCronJob(
+  Future<bool> updateCronJob(
     EngineCronJob existing, {
     required String name,
     required String scheduleExpr,
@@ -197,7 +197,7 @@ class MemoryCronController {
     toast: L10nKey.toastSettingsSaved,
   );
 
-  Future<void> runCronJobNow(EngineCronJob job) => _folio.guardVoid(() async {
+  Future<bool> runCronJobNow(EngineCronJob job) => _folio.guardBool(() async {
     await _gw.startScheduledRun(job);
     _cat.cronJobs = await _gw.listCronJobs();
     _folio.notify(StoreMask.catalog);

@@ -46,15 +46,17 @@ class McpController {
     savedToastKey: toast,
   );
 
-  Future<void> addMcpServer(EngineMcpServerConfig server) async {
+  Future<bool> addMcpServer(EngineMcpServerConfig server) async {
     final list = _cat.mcpServers;
-    if (await _persistMcpList([
+    final ok = await _persistMcpList([
       ...list,
       server,
-    ], toast: L10nKey.toastSettingsSaved)) {
+    ], toast: L10nKey.toastSettingsSaved);
+    if (ok) {
       _cat.mcpServers = [...list, server.withoutPlaintextEnv()];
       _folio.notify(StoreMask.catalog);
     }
+    return ok;
   }
 
   Future<void> removeMcpServer(String serverId) async {
@@ -109,17 +111,19 @@ class McpController {
           fallbackName: _folio.tKey(L10nKey.settingsAgentMcpImportedDefault),
         );
         if (entries.isEmpty) return 0;
+        var imported = 0;
         for (final entry in entries) {
-          await addMcpServer(entry.server);
+          if (!await addMcpServer(entry.server)) continue;
+          imported++;
           final token = entry.bearerToken;
-          if (token != null &&
-              token.isNotEmpty &&
-              _cat.mcpServers.any((s) => s.id == entry.server.id)) {
+          if (token != null && token.isNotEmpty) {
             await setMcpToken(entry.server.id, token);
           }
         }
-        _folio.showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
-        return entries.length;
+        if (imported > 0) {
+          _folio.showToast(L10nKey.toastSettingsSaved, tone: ToastTone.ok);
+        }
+        return imported;
       }, 0);
 
   Future<int> importMcpJsonFile(String filePath) => _folio.runNonFatal(

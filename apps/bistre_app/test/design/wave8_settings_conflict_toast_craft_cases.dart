@@ -135,7 +135,7 @@ void registerWave8SettingsConflictToastCraftCases() {
         settle: true,
       );
       expect(find.byKey(const Key('memory_empty_state')), findsOneWidget);
-      expect(find.text(shell.t(L10nKey.memoryEmptyHint)), findsOneWidget);
+      expect(find.text(shell.t(L10nKey.memoryEmpty)), findsOneWidget);
 
       await pumpThemed(
         tester,
