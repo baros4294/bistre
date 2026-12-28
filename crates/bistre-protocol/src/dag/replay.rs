@@ -7,8 +7,8 @@ use super::graph::{MAX_DAG_TRAVERSAL_NODES, NO_PARENT_IDX};
 use super::{DagNode, InMemoryDag, NodeId, NodeIdRefSet, NodePayload};
 
 const MAX_PREALLOC_PROJECTION: usize = 32;
-const INLINE_PROJECTED_CAP: usize = 32;
-pub(super) const INLINE_ACTIVE_CAP: usize = 96;
+const INLINE_PROJECTED_CAP: usize = 16;
+pub(super) const INLINE_ACTIVE_CAP: usize = 80;
 
 /// Chronological (root-to-head) slot indices representing a projected active DAG context window.
 ///
@@ -151,24 +151,23 @@ impl ProjectedSlots {
     }
 }
 
-pub(super) struct ActiveWindow<'a> {
-    inline_nodes: [&'a DagNode; INLINE_ACTIVE_CAP],
+pub(super) struct ActiveSlots {
     inline_slots: [u32; INLINE_ACTIVE_CAP],
     inline_start: usize,
-    overflow_nodes: Vec<&'a DagNode>,
     overflow_slots: Vec<u32>,
     total_folded_weight: u32,
+    total_default_tokens: Option<u64>,
 }
 
-impl<'a> ActiveWindow<'a> {
+impl ActiveSlots {
     #[inline]
-    pub(super) fn as_nodes(&self) -> &[&'a DagNode] {
-        if self.overflow_nodes.is_empty() {
-            self.inline_nodes
-                .get(self.inline_start..)
-                .unwrap_or_default()
-        } else {
-            self.overflow_nodes.as_slice()
+    pub(super) fn new() -> Self {
+        Self {
+            inline_slots: [0_u32; INLINE_ACTIVE_CAP],
+            inline_start: INLINE_ACTIVE_CAP,
+            overflow_slots: Vec::new(),
+            total_folded_weight: 0,
+            total_default_tokens: Some(0),
         }
     }
 
@@ -187,93 +186,95 @@ impl<'a> ActiveWindow<'a> {
     pub(super) const fn total_folded_weight(&self) -> u32 {
         self.total_folded_weight
     }
+
+    #[inline]
+    pub(super) const fn total_default_tokens(&self) -> Option<u64> {
+        self.total_default_tokens
+    }
+
+    pub(super) fn resolve_nodes<'a>(&self, dag: &'a InMemoryDag) -> Vec<&'a DagNode> {
+        let slots = self.as_slots();
+        let nodes_slice = dag.nodes_slice();
+        let mut out = Vec::with_capacity(slots.len());
+        for &slot in slots {
+            if let Some(node) = nodes_slice.get(slot as usize) {
+                out.push(node);
+            }
+        }
+        out
+    }
 }
 
 #[inline]
-pub(super) fn project_folded_active_window<'a>(
-    dag: &'a InMemoryDag,
+pub(super) fn project_folded_active_slots_into(
+    dag: &InMemoryDag,
     head: &NodeId,
-) -> BistreResult<ActiveWindow<'a>> {
-    let nodes_slice = dag.nodes_slice();
+    out: &mut ActiveSlots,
+) -> BistreResult<()> {
     let meta_slice = dag.meta_slice();
-    let max_nodes = nodes_slice.len().min(MAX_DAG_TRAVERSAL_NODES);
+    let max_nodes = meta_slice.len().min(MAX_DAG_TRAVERSAL_NODES);
     let head_slot = dag
         .get_slot_index(head)
         .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    let head_node = nodes_slice
-        .get(head_slot as usize)
-        .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-    let mut nodes_buf = [head_node; INLINE_ACTIVE_CAP];
-    let mut slots_buf = [0_u32; INLINE_ACTIVE_CAP];
     let mut pos = INLINE_ACTIVE_CAP;
     let mut cursor = head_slot;
     let mut total_folded_weight = 0_u32;
+    let mut total_tokens = 0_u64;
+    let mut tokens_overflowed = false;
 
     while cursor != NO_PARENT_IDX {
         if pos == 0 {
-            let (overflow_nodes, overflow_slots, total_weight) = project_folded_active_spill(
-                nodes_slice,
-                meta_slice,
-                &nodes_buf,
-                &slots_buf,
-                cursor,
-                max_nodes,
-                total_folded_weight,
-            )?;
-            return Ok(ActiveWindow {
-                inline_nodes: nodes_buf,
-                inline_slots: slots_buf,
-                inline_start: INLINE_ACTIVE_CAP,
-                overflow_nodes,
-                overflow_slots,
-                total_folded_weight: total_weight,
-            });
+            let total_default_tokens = (!tokens_overflowed).then_some(total_tokens);
+            let (overflow_slots, total_weight, total_tokens_opt) =
+                project_folded_active_slots_spill(
+                    meta_slice,
+                    &out.inline_slots,
+                    cursor,
+                    max_nodes,
+                    total_folded_weight,
+                    total_default_tokens,
+                )?;
+            out.inline_start = INLINE_ACTIVE_CAP;
+            out.overflow_slots = overflow_slots;
+            out.total_folded_weight = total_weight;
+            out.total_default_tokens = total_tokens_opt;
+            return Ok(());
         }
-        let idx = cursor as usize;
         let meta = meta_slice
-            .get(idx)
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let node = nodes_slice
-            .get(idx)
+            .get(cursor as usize)
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
         pos -= 1;
-        if let Some(slot_ref) = nodes_buf.get_mut(pos) {
-            *slot_ref = node;
-        }
-        if let Some(idx_ref) = slots_buf.get_mut(pos) {
+        if let Some(idx_ref) = out.inline_slots.get_mut(pos) {
             *idx_ref = cursor;
         }
         total_folded_weight = total_folded_weight.saturating_add(meta.folded_weight);
+        let raw_tok = meta.raw_packed_tokens();
+        total_tokens = total_tokens.saturating_add(u64::from(raw_tok));
+        tokens_overflowed |= raw_tok == super::graph::SLOT_TOKENS_MASK;
         cursor = meta.projected_parent_idx;
     }
 
-    Ok(ActiveWindow {
-        inline_nodes: nodes_buf,
-        inline_slots: slots_buf,
-        inline_start: pos,
-        overflow_nodes: Vec::new(),
-        overflow_slots: Vec::new(),
-        total_folded_weight,
-    })
+    out.inline_start = pos;
+    out.overflow_slots.clear();
+    out.total_folded_weight = total_folded_weight;
+    out.total_default_tokens = (!tokens_overflowed).then_some(total_tokens);
+    Ok(())
 }
 
-fn project_folded_active_spill<'a>(
-    nodes_slice: &'a [DagNode],
+fn project_folded_active_slots_spill(
     meta_slice: &[super::graph::SlotMeta],
-    inline_nodes: &[&'a DagNode; INLINE_ACTIVE_CAP],
     inline_slots: &[u32; INLINE_ACTIVE_CAP],
     mut cursor: u32,
     max_nodes: usize,
     mut total_folded_weight: u32,
-) -> BistreResult<(Vec<&'a DagNode>, Vec<u32>, u32)> {
-    let mut nodes = Vec::with_capacity(INLINE_ACTIVE_CAP.saturating_mul(2));
+    mut total_default_tokens: Option<u64>,
+) -> BistreResult<(Vec<u32>, u32, Option<u64>)> {
     let mut slots = Vec::with_capacity(INLINE_ACTIVE_CAP.saturating_mul(2));
-    nodes.extend(inline_nodes.iter().rev().copied());
     slots.extend(inline_slots.iter().rev().copied());
 
     while cursor != NO_PARENT_IDX {
-        if nodes.len() >= max_nodes {
-            let detail = if nodes.len() >= MAX_DAG_TRAVERSAL_NODES {
+        if slots.len() >= max_nodes {
+            let detail = if slots.len() >= MAX_DAG_TRAVERSAL_NODES {
                 "dag_traversal_limit"
             } else {
                 "dag_cycle_detected"
@@ -283,21 +284,18 @@ fn project_folded_active_spill<'a>(
                 detail,
             ));
         }
-        let idx = cursor as usize;
         let meta = meta_slice
-            .get(idx)
+            .get(cursor as usize)
             .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        let node = nodes_slice
-            .get(idx)
-            .ok_or_else(|| BistreError::new(DiagnosticKey::StorageNotFound))?;
-        nodes.push(node);
         slots.push(cursor);
         total_folded_weight = total_folded_weight.saturating_add(meta.folded_weight);
+        if let Some(acc) = total_default_tokens {
+            total_default_tokens = meta.default_tokens_exact().map(|t| acc.saturating_add(t));
+        }
         cursor = meta.projected_parent_idx;
     }
-    nodes.reverse();
     slots.reverse();
-    Ok((nodes, slots, total_folded_weight))
+    Ok((slots, total_folded_weight, total_default_tokens))
 }
 
 /// Projects the active context window ending at `head` in chronological (root-to-head) order

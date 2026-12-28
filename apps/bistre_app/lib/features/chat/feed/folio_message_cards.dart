@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
+import '../../../design/motion/sliding_rubric_rail.dart'
+    show VSyncDisclosureChevron;
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_theme.dart';
@@ -26,6 +28,7 @@ import 'content_direction.dart';
 export 'earlier_messages_button.dart'
     show
         PickerAnchorSlot,
+        buildPassageBranchNavigatorPager,
         buildPassageBranchPager,
         buildPassageMenuEntries,
         buildPassageSpeakButton,
@@ -441,8 +444,9 @@ class BranchFoldBannerCard extends StatelessWidget {
         : null;
     final countMeta = countLabel == null
         ? null
-        : InkText.caption(
+        : InkText(
             countLabel,
+            role: InkTextRole.sectionEyebrow,
             color: theme.inkMuted,
             tabularFigures: true,
           );
@@ -450,25 +454,25 @@ class BranchFoldBannerCard extends StatelessWidget {
         ? null
         : EngravedButton(
             label: l10n.t(L10nKey.chatBranchFoldUnfold),
-            leading: RepaintBoundary(
-              child: AnimatedRotation(
-                turns: unfolding ? 0.5 : 0.0,
-                curve: BistreMotion.easeOut,
-                duration: BistreMotion.overlayDuration(context),
-                child: BistreUiIcon.chevronDown.glyph(12, theme.inkSecondary),
-              ),
+            leading: VSyncDisclosureChevron(
+              open: unfolding,
+              size: 12,
+              color: theme.inkSecondary,
             ),
             compact: true,
             onPressed: unfolding ? null : onUnfold,
           );
+    final railColor = theme.reducedEffects
+        ? theme.borderControl
+        : theme.accentBrass;
     final headerStart = bistreWrap(
       [
         bistreRow([
-          const BistreIcon.accent(BistreUiIcon.branchTree, size: 13),
+          BistreUiIcon.branchTree.glyph(13, railColor),
           Flexible(
             child: InkText.label(
               l10n.t(L10nKey.chatCompactedTitle),
-              color: theme.accentBrass,
+              color: railColor,
               isHeader: true,
             ),
           ),
@@ -491,7 +495,7 @@ class BranchFoldBannerCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: fill,
           border: BorderDirectional(
-            start: BorderSide(color: theme.accentBrass, width: 2.5),
+            start: BorderSide(color: railColor, width: 2.5),
             top: BorderSide(color: ruleColor),
             bottom: BorderSide(color: ruleColor),
           ),

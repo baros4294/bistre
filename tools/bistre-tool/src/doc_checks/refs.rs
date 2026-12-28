@@ -10,7 +10,7 @@ use super::cli_flags::{
     DEMO_MP4_SCRIPT_REL, parse_argparse_long_flags, parse_justfile_recipes,
     scan_demo_mp4_cli_flags_in_line, scan_just_invocations,
 };
-use super::{collect_doc_files, collect_workflow_files};
+use super::{collect_doc_files, collect_workflow_files, scan_bistre_tool_subcommands};
 use crate::Finding;
 use crate::io_util::read_string_opt;
 
@@ -401,6 +401,7 @@ pub fn check_doc_refs(repo_root: &Path, findings: &mut Vec<Finding>) {
                     if let Some(ref set) = recipes {
                         scan_just_invocations(&rel, line_no, trimmed, set, findings);
                     }
+                    scan_bistre_tool_subcommands(&rel, line_no, trimmed, findings);
                     if let Some(ref flags) = demo_mp4_flags {
                         scan_demo_mp4_cli_flags_in_line(
                             &rel, line_no, trimmed, true, flags, findings,
@@ -416,6 +417,7 @@ pub fn check_doc_refs(repo_root: &Path, findings: &mut Vec<Finding>) {
                 if let Some(ref set) = recipes {
                     scan_just_invocations(&rel, line_no, span, set, findings);
                 }
+                scan_bistre_tool_subcommands(&rel, line_no, span, findings);
                 scan_repo_paths(&rel, line_no, repo_root, span, findings);
             }
         }

@@ -811,11 +811,14 @@ fn speculative_edit_prompts_on_ask_interpreter_verify_and_delete_ops()
         &direct_args,
     );
     assert_eq!(ask_perm, Some(ToolPermission::Ask));
+    let direct_json = direct_args.to_string();
+    let piped_json = piped_args.to_string();
+    let delete_json = delete_args.to_string();
     let ask_ctx = crate::agent::shell_prefix_allowlist::resolve_shell_approval_context(
         &storage,
         "speculative_edit",
         t2,
-        &direct_args,
+        &direct_json,
         Some(&ws),
         TrustPreset::GuidedCraft,
         ask_perm,
@@ -829,7 +832,7 @@ fn speculative_edit_prompts_on_ask_interpreter_verify_and_delete_ops()
         &storage,
         "speculative_edit",
         t2,
-        &piped_args,
+        &piped_json,
         Some(&ws),
         TrustPreset::GuidedCraft,
         Some(ToolPermission::Allow),
@@ -846,7 +849,7 @@ fn speculative_edit_prompts_on_ask_interpreter_verify_and_delete_ops()
         &storage,
         "speculative_edit",
         t2,
-        &delete_args,
+        &delete_json,
         Some(&ws),
         TrustPreset::GuidedCraft,
         Some(ToolPermission::Allow),
@@ -858,7 +861,7 @@ fn speculative_edit_prompts_on_ask_interpreter_verify_and_delete_ops()
         &storage,
         "speculative_edit",
         t2,
-        &delete_args,
+        &delete_json,
         Some(&ws),
         TrustPreset::UnchainedSandbox,
         Some(ToolPermission::Allow),
@@ -1188,7 +1191,8 @@ fn dispatch_with_progress_and_android_shell_offload_sqlite_io()
     };
     assert_eq!(goal_err.detail_code.as_deref(), Some("no_open_goal"));
 
-    let shell_args = json!({"command": "echo hi"});
+    let shell_args =
+        crate::agent::shell_launch::ShellToolArgs::parse_json(r#"{"command":"echo hi"}"#)?;
     let token = catalog
         .capability_token
         .as_ref()
@@ -1446,7 +1450,7 @@ async fn dispatch_android_shell_uses_verified_narrowed_root_and_fails_closed_whe
             }
         }
     });
-    let args = json!({"command": "pwd"});
+    let args = crate::agent::shell_launch::ShellToolArgs::parse_json(r#"{"command":"pwd"}"#)?;
     let out = crate::agent::shell_launch::dispatch_android_shell(
         &engine.storage,
         &services,

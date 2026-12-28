@@ -136,8 +136,7 @@ async fn dispatch_progress_local(
         }
         "shell" => {
             crate::agent::shell_launch::dispatch_shell_tool(
-                storage, services, catalog, helper, events_tx, thread_id, run_id, node_id, call,
-                risk, args, verified,
+                storage, services, helper, events_tx, thread_id, run_id, call, risk, verified,
             )
             .await
         }

@@ -3,20 +3,28 @@
 //! Ensures imported chat archives cannot smuggle `..` traversal, absolute/UNC/drive paths,
 //! or symlink escapes through `provider_meta_json.attachments[].blob_rel_path`.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use bistre_crypto::fs_confinement::{is_path_reparse_or_symlink, rename_noreplace};
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
+use serde_json::value::RawValue;
 
 use crate::net::is_windows_unc_path;
 use crate::platform::mini_zip::MiniZipArchive;
 use crate::tools::secret_paths::is_windows_reserved_device_name;
 
 #[derive(serde::Deserialize)]
-struct MetaAttachmentsOnly {
-    #[serde(default)]
-    attachments: Option<serde_json::Value>,
+struct MetaAttachmentsOnly<'a> {
+    #[serde(default, borrow)]
+    attachments: Option<&'a RawValue>,
+}
+
+#[derive(serde::Deserialize)]
+struct AttachmentMetaRef<'a> {
+    #[serde(borrow)]
+    blob_rel_path: Cow<'a, str>,
 }
 
 /// Validates that every attachment metadata entry in `raw_meta` stays strictly inside
@@ -30,25 +38,24 @@ pub(crate) fn validate_and_collect_attachments_meta(
     let Some(text) = raw_meta else {
         return Ok(());
     };
-    let Ok(parsed) = serde_json::from_str::<MetaAttachmentsOnly>(text) else {
+    let Ok(parsed) = serde_json::from_str::<MetaAttachmentsOnly<'_>>(text) else {
         return Ok(());
     };
-    let Some(atts) = parsed
-        .attachments
-        .as_ref()
-        .and_then(serde_json::Value::as_array)
-    else {
+    let Some(raw_atts) = parsed.attachments else {
         return Ok(());
     };
-    for att in atts {
-        let Some(rel) = att.get("blob_rel_path").and_then(serde_json::Value::as_str) else {
+    let Ok(atts) = serde_json::from_str::<Vec<&RawValue>>(raw_atts.get()) else {
+        return Ok(());
+    };
+    for raw_att in atts {
+        let Ok(att) = serde_json::from_str::<AttachmentMetaRef<'_>>(raw_att.get()) else {
             return Err(BistreError::with_detail(
                 DiagnosticKey::ToolPathDenied,
                 "import_attachment_path_denied",
             ));
         };
-        validate_single_attachment_rel_path(data_dir, rel)?;
-        referenced.insert(rel.replace('\\', "/"));
+        validate_single_attachment_rel_path(data_dir, &att.blob_rel_path)?;
+        referenced.insert(att.blob_rel_path.replace('\\', "/"));
     }
     Ok(())
 }

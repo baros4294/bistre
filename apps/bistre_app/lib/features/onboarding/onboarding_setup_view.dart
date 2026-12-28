@@ -446,24 +446,34 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         : BistreUiIcon.server.glyph(18, theme.inkSecondary);
     final hasCreds = _hasEnteredCredentials(selected);
     final hasErr = _errorMessage != null || _fieldError != null;
+    final minRatio = theme.reducedEffects ? 7.0 : 4.5;
+    Color readable(Color c) => BistreAccentOption.readableInk(
+      c,
+      <Color>[theme.bgElevated],
+      theme.inkPrimary,
+      minRatio: minRatio,
+    );
+    final hostTag = selected == null && _ctrls[1].text.trim().isNotEmpty
+        ? displayServerHost(_ctrls[1].text.trim())
+        : null;
 
     Widget? indicator;
     if (_saving) {
       indicator = StreamingPulseDot(
-        color: theme.accentBrass,
+        color: readable(theme.accentBrass),
         reduceMotionOverride: reduce,
       );
     } else if (hasErr) {
       indicator = BistreStatusMark(
         shape: BistreStatusShape.cross,
-        color: theme.statusErr,
+        color: readable(theme.statusErr),
         innerColor: theme.onAccentWax,
         size: 12,
       );
     } else if (hasCreds) {
       indicator = BistreStatusMark(
         shape: BistreStatusShape.filledCheck,
-        color: theme.statusOk,
+        color: readable(theme.statusOk),
         innerColor: theme.onAccentWax,
         size: 12,
       );
@@ -478,6 +488,18 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
           color: theme.inkPrimary,
           singleLine: true,
         ).exp,
+        if (hostTag != null && hostTag.isNotEmpty)
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: InkText(
+              hostTag,
+              key: const Key('onboarding_active_host_tag'),
+              role: InkTextRole.sectionEyebrow,
+              color: theme.inkMuted,
+              tabularFigures: true,
+              singleLine: true,
+            ),
+          ),
         ?indicator,
       ],
       spacing: 10,
@@ -554,21 +576,34 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
               decoration: BoxDecoration(
                 border: Border(bottom: BorderSide(color: border, width: 1)),
               ),
-              child: BistreSpacing.steb(28, 22, 28, 18).pad(
-                FolioSwitchTransition(
-                  transitionKey: selected?.id ?? _kCustomId,
-                  beginOffset: const Offset(0, 0.03),
-                  beginOpacity: 0.2,
-                  duration: BistreMotion.micro,
-                  reduceMotionOverride: reduce,
-                  child: _buildActiveProviderHeading(
-                    theme,
-                    l10n,
-                    selected,
-                    reduce,
+              child: bistreColumn([
+                BistreSpacing.steb(28, 22, 28, 18).pad(
+                  FolioSwitchTransition(
+                    transitionKey: selected?.id ?? _kCustomId,
+                    beginOffset: const Offset(0, 0.03),
+                    beginOpacity: 0.2,
+                    duration: BistreMotion.micro,
+                    reduceMotionOverride: reduce,
+                    child: _buildActiveProviderHeading(
+                      theme,
+                      l10n,
+                      selected,
+                      reduce,
+                    ),
                   ),
                 ),
-              ),
+                if (_saving)
+                  FolioProgressBar(
+                    key: const Key('onboarding_verify_activity_rule'),
+                    progress: null,
+                    color: theme.reducedEffects
+                        ? theme.borderControl
+                        : theme.accentBrass,
+                    height: 2,
+                    borderless: true,
+                    reduceMotionOverride: reduce,
+                  ),
+              ]),
             ),
             BistreSpacing.steb(28, 22, 28, 24).pad(fieldsBody),
           ],
@@ -690,8 +725,10 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     final l10n = BistreLocalizations.of(context);
     final starters = _starterProviders();
     final selected = _resolveSelected(starters);
-    final reduce =
-        widget.controller.reduceMotionOverride || theme.reducedEffects;
+    final reduce = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: widget.controller.reduceMotionOverride,
+    );
     final hasCreds = _hasEnteredCredentials(selected);
     final hasErr = _errorMessage != null || _fieldError != null;
     final border = theme.reducedEffects

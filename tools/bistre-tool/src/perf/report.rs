@@ -1,4 +1,4 @@
-//! Spec 11 desktop performance metric evaluation, marker parsing, and report rendering.
+//! Desktop performance metric evaluation, marker parsing, and report rendering.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -12,7 +12,7 @@ use crate::size_check::TargetPlatform;
 use super::process::{LinuxRssBreakdown, ProcessMemory};
 use super::vm_service::IsolateMemory;
 
-/// Committed Spec 11 desktop performance and memory budgets (30 ms release AOT boot ratchet).
+/// Committed desktop performance and memory budgets (30 ms release AOT boot ratchet).
 pub const DESKTOP_FIRST_FRAME_BUDGET_MS: u64 = 30;
 pub const DESKTOP_FIRST_FRAME_HARD_FAIL_MS: u64 = 30;
 pub const DESKTOP_CHAT_READY_BUDGET_MS: u64 = 30;
