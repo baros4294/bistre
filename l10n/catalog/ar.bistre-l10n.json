@@ -6903,56 +6903,56 @@
     },
     "settings.appearance.accent_brass": {
       "message": "نحاس مصقول",
-      "context": "Warm burnished brass archival accent preset",
+      "context": "Burnished brass accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_cobalt": {
       "message": "نيلي حبري",
-      "context": "Archival iron gall indigo accent preset",
+      "context": "Dark indigo accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_ochre": {
       "message": "مغرة دافئة",
-      "context": "Warm mineral ochre accent preset",
+      "context": "Ochre accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_pine": {
       "message": "أخضر زنجاري",
-      "context": "Muted verdigris sage archival accent preset",
+      "context": "Muted green accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_plum": {
       "message": "حبر توتي",
-      "context": "Muted mulberry ink accent preset",
+      "context": "Muted plum accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_slate": {
       "message": "حبر أردوازي",
-      "context": "Calm mineral slate ink accent preset",
+      "context": "Slate gray accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_umber": {
       "message": "بني ترابي",
-      "context": "Warm raw umber earth pigment accent preset",
+      "context": "Raw umber brown accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_wax": {
       "message": "بيستر عتيق",
-      "context": "Deep archival soot-brown bistre accent preset",
+      "context": "Dark brown bistre accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}

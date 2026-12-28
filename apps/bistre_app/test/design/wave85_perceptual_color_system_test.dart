@@ -128,8 +128,7 @@ void main() {
         expect(
           BistreOklch.fromArgb(c.toARGB32()).isAggressiveRed,
           isFalse,
-          reason:
-              '${opt.id} must remain calm archival pigment, never alarm red',
+          reason: '${opt.id} must not use high-chroma red',
         );
       }
     }
@@ -172,7 +171,7 @@ void main() {
         expect(tester.takeException(), isNull);
       }
 
-      // Verify primary CTA uses calm Bistre accentWax (non-red) while destructive uses statusErr.
+      // Primary buttons use non-red accentWax; destructive buttons use statusErr.
       await pumpFresh(
         tester,
         Row(

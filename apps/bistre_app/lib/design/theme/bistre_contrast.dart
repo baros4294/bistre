@@ -117,8 +117,8 @@ abstract final class BistreContrast {
     return (0xFF << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0);
   }
 
-  /// Picks high-contrast archival ink on filled accent pills (`>= minRatio`), preferring
-  /// anti-halation warm ivory or deep soot ink and falling back to pure white/black only if needed.
+  /// Picks high-contrast ink for filled accent controls (`>= minRatio`).
+  /// Prefers warm off-white or dark brown ink and falls back to pure white or black only if needed.
   static int bestOnFill(int bgArgb, {double minRatio = 4.5}) {
     const warmIvory = 0xFFFCFAF7;
     const crispWhite = 0xFFFFFFFF;
@@ -362,7 +362,7 @@ abstract final class BistreContrast {
     );
   }
 
-  /// Derives a perceptually harmonized code-card surface in OKLCH (`delta L ~ -0.025`).
+  /// Derives a darker code-block surface in OKLCH (`delta L ~ -0.025`).
   static int deriveCodeSurface(
     int bgCanvas,
     int bgSurface, {

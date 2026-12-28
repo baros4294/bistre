@@ -13,7 +13,7 @@ import 'bistre_color_picker_painters.dart';
 import 'bistre_focus_ring.dart';
 import 'press_feedback.dart';
 
-/// Borderless archival-editorial WCAG + APCA Lc contrast readout (`tabular-nums`, LTR-pinned).
+/// Inline WCAG and APCA Lc contrast readout (`tabular-nums`, LTR-pinned).
 class BistreColorContrastLedger extends StatelessWidget {
   const BistreColorContrastLedger({
     super.key,
