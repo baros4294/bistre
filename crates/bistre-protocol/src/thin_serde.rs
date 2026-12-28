@@ -255,4 +255,174 @@ mod tests {
         assert_eq!(parsed.value, 9);
         Ok(())
     }
+
+    fn collect_rs_files(
+        dir: &std::path::Path,
+        out: &mut Vec<std::path::PathBuf>,
+    ) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if entry.file_type()?.is_dir() {
+                collect_rs_files(&path, out)?;
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                out.push(path);
+            }
+        }
+        Ok(())
+    }
+
+    fn derive_contains_deserialize(attrs: &[String]) -> bool {
+        attrs.iter().any(|attr| {
+            attr.starts_with("#[derive(")
+                && attr
+                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                    .any(|tok| tok == "Deserialize")
+        })
+    }
+
+    fn serde_attr_uses_content_buffering(attr: &str) -> Option<&'static str> {
+        if !attr.starts_with("#[serde(") {
+            return None;
+        }
+        if attr
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .any(|tok| tok == "untagged")
+        {
+            return Some("untagged");
+        }
+        let compact: String = attr.chars().filter(|c| !c.is_whitespace()).collect();
+        if compact.contains("tag=") {
+            return Some("tag");
+        }
+        None
+    }
+
+    fn find_content_buffering_violations(source: &str, label: &str) -> Vec<String> {
+        let mut violations = Vec::new();
+        let prod = source.split("#[cfg(test)]").next().unwrap_or(source);
+        let lines: Vec<&str> = prod.lines().collect();
+        let mut i = 0;
+        while i < lines.len() {
+            let trimmed = lines.get(i).copied().unwrap_or("").trim();
+            let is_type_decl = trimmed.contains("struct ") || trimmed.contains("enum ");
+            let starts_decl = trimmed.starts_with("pub ")
+                || trimmed.starts_with("struct ")
+                || trimmed.starts_with("enum ");
+            if !is_type_decl || !starts_decl {
+                i += 1;
+                continue;
+            }
+            let mut attrs = Vec::new();
+            let mut back = i;
+            let mut current = String::new();
+            while back > 0 {
+                back -= 1;
+                let prev = lines.get(back).copied().unwrap_or("").trim();
+                if prev.is_empty() || prev.starts_with("//") {
+                    continue;
+                }
+                if prev.starts_with("#[") {
+                    if current.is_empty() {
+                        attrs.push(prev.to_owned());
+                    } else {
+                        attrs.push(format!("{prev} {current}"));
+                        current.clear();
+                    }
+                } else if prev.ends_with(")]") || !current.is_empty() {
+                    current = if current.is_empty() {
+                        prev.to_owned()
+                    } else {
+                        format!("{prev} {current}")
+                    };
+                } else {
+                    break;
+                }
+            }
+            if derive_contains_deserialize(&attrs) {
+                for attr in &attrs {
+                    if let Some(kind) = serde_attr_uses_content_buffering(attr) {
+                        violations.push(format!(
+                            "{label}:{}: derived Deserialize with #[serde({kind})]",
+                            i + 1
+                        ));
+                    }
+                }
+                let mut depth = 0_i32;
+                let mut body_idx = i;
+                while body_idx < lines.len() {
+                    let body_line = lines.get(body_idx).copied().unwrap_or("");
+                    let code = body_line.split("//").next().unwrap_or("");
+                    if depth > 0 && code.contains("#[serde(") && code.contains("flatten") {
+                        violations.push(format!(
+                            "{label}:{}: derived Deserialize with #[serde(flatten)]",
+                            body_idx + 1
+                        ));
+                    }
+                    for ch in code.chars() {
+                        if ch == '{' {
+                            depth += 1;
+                        } else if ch == '}' {
+                            depth -= 1;
+                        }
+                    }
+                    if depth <= 0 && (code.contains('}') || code.contains(';')) {
+                        break;
+                    }
+                    body_idx += 1;
+                }
+            }
+            i += 1;
+        }
+        violations
+    }
+
+    #[test]
+    fn protocol_src_has_no_content_buffering_deserialize_derives()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        collect_rs_files(&src_dir, &mut files)?;
+        files.sort();
+        let mut violations = Vec::new();
+        for path in files {
+            let text = std::fs::read_to_string(&path)?;
+            let rel = path.strip_prefix(&src_dir).unwrap_or(&path);
+            violations.extend(find_content_buffering_violations(
+                &text,
+                &rel.display().to_string(),
+            ));
+        }
+        assert_eq!(
+            violations,
+            Vec::<String>::new(),
+            "production bistre-protocol types must not derive Deserialize with serde tag/untagged/flatten"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn content_buffering_scanner_catches_tag_untagged_and_flatten() {
+        let bad = r#"
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind")]
+enum BadTagged { A { x: u8 } }
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum BadUntagged { B(bool) }
+
+#[derive(Deserialize)]
+struct BadFlatten {
+    #[serde(flatten)]
+    extra: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind")]
+enum OkSerializeOnly { A { x: u8 } }
+"#;
+        let found = find_content_buffering_violations(bad, "sample.rs");
+        assert_eq!(found.len(), 3);
+    }
 }
