@@ -255,7 +255,7 @@ void registerLabeledSemanticsTests() {
           parentRunId: 'run-1',
           subRunId: 'sub-1',
           mode: 'worker',
-          status: 'completed',
+          status: EngineRunStatus.completed,
           stepIndex: 1,
           maxSteps: 10,
           unattendedPolicy: 'ask',

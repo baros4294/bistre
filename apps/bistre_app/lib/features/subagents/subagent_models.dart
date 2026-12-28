@@ -30,8 +30,7 @@ List<ToolActivityEntry> pendingSubagentApprovalsFor(
 
 bool _needsAttention(FolioController ctrl, EngineAgentRun run) =>
     run.hasPendingWorktreeReview ||
-    run.status == 'waiting_approval' ||
-    run.status == 'awaiting_approval' ||
+    run.status == EngineRunStatus.waitingApproval ||
     pendingSubagentApprovalsFor(ctrl, run).isNotEmpty;
 
 /// Whether [run] is active, awaiting approval, or holding a preserved conflict.
@@ -151,54 +150,65 @@ L10nKey subagentProfileKey(EngineAgentRun run) {
       : L10nKey.subagentProfileExplore;
 }
 
-L10nKey? _tryStatusKey(String lower) => switch (lower) {
-  'running' ||
-  'waiting_for_tasks' ||
-  'backoff_wait' ||
-  'sleep_paused' => L10nKey.subagentStatusRunning,
-  'waiting_approval' ||
-  'awaiting_approval' => L10nKey.subagentStatusAwaitingApproval,
-  'stopped' => L10nKey.subagentStatusStopped,
-  'interrupted' ||
-  'cancelled' ||
-  'indeterminate_halt' => L10nKey.subagentStatusInterrupted,
-  'completed' => L10nKey.subagentStatusCompleted,
-  'review_pending' => L10nKey.subagentStatusReviewPending,
-  'conflict_preserved' => L10nKey.subagentStatusConflictPreserved,
-  'failed' => L10nKey.subagentStatusFailed,
-  _ => null,
+/// Maps all [EngineRunStatus] lifecycle states to localized labels.
+L10nKey subagentStatusKey(EngineRunStatus status) => switch (status) {
+  EngineRunStatus.running ||
+  EngineRunStatus.waitingForTasks ||
+  EngineRunStatus.backoffWait ||
+  EngineRunStatus.sleepPaused => L10nKey.subagentStatusRunning,
+  EngineRunStatus.waitingApproval => L10nKey.subagentStatusAwaitingApproval,
+  EngineRunStatus.stopped => L10nKey.subagentStatusStopped,
+  EngineRunStatus.interrupted ||
+  EngineRunStatus.cancelled ||
+  EngineRunStatus.incomplete ||
+  EngineRunStatus.indeterminateHalt => L10nKey.subagentStatusInterrupted,
+  EngineRunStatus.completed => L10nKey.subagentStatusCompleted,
+  EngineRunStatus.reviewPending => L10nKey.subagentStatusReviewPending,
+  EngineRunStatus.conflictPreserved => L10nKey.subagentStatusConflictPreserved,
+  EngineRunStatus.failed => L10nKey.subagentStatusFailed,
 };
 
-/// Maps all 7 subagent lifecycle states to localized labels.
-L10nKey subagentStatusKey(String status) =>
-    _tryStatusKey(status.toLowerCase()) ?? L10nKey.subagentStatusFailed;
-
-Color _statusColorForKey(BistreThemeData theme, L10nKey key) => switch (key) {
-  L10nKey.subagentStatusRunning ||
-  L10nKey.subagentStatusReviewPending => theme.accentBrass,
-  L10nKey.subagentStatusAwaitingApproval ||
-  L10nKey.subagentStatusConflictPreserved => theme.statusWarn,
-  L10nKey.subagentStatusCompleted => theme.statusOk,
-  L10nKey.subagentStatusStopped ||
-  L10nKey.subagentStatusInterrupted => theme.inkSecondary,
-  _ => theme.statusErr,
-};
-
-Color subagentStatusColor(BistreThemeData theme, String status) =>
-    _statusColorForKey(theme, subagentStatusKey(status));
+Color subagentStatusColor(BistreThemeData theme, EngineRunStatus status) =>
+    switch (status) {
+      EngineRunStatus.running ||
+      EngineRunStatus.waitingForTasks ||
+      EngineRunStatus.backoffWait ||
+      EngineRunStatus.sleepPaused ||
+      EngineRunStatus.reviewPending => theme.accentBrass,
+      EngineRunStatus.waitingApproval ||
+      EngineRunStatus.conflictPreserved => theme.statusWarn,
+      EngineRunStatus.completed => theme.statusOk,
+      EngineRunStatus.stopped ||
+      EngineRunStatus.interrupted ||
+      EngineRunStatus.cancelled ||
+      EngineRunStatus.incomplete => theme.inkSecondary,
+      EngineRunStatus.indeterminateHalt ||
+      EngineRunStatus.failed => theme.statusErr,
+    };
 
 /// Maps a transcript step row's error flag and status to a localized label.
 L10nKey subagentStepStatusKey(bool errorFlag, String status) => errorFlag
     ? L10nKey.subagentStatusFailed
-    : switch (status.toLowerCase()) {
+    : switch (status.trim().toLowerCase()) {
         'ok' => L10nKey.subagentStatusCompleted,
         'tool_use' => L10nKey.subagentStatusRunning,
-        _ => subagentStatusKey(status),
+        final raw => switch (EngineRunStatus.tryParse(raw)) {
+          final parsed? => subagentStatusKey(parsed),
+          null => L10nKey.subagentStatusFailed,
+        },
       };
 
 /// Maps a transcript step row's error flag and status to a semantic color.
-Color subagentStepStatusColor(BistreThemeData t, bool err, String status) =>
-    _statusColorForKey(t, subagentStepStatusKey(err, status));
+Color subagentStepStatusColor(BistreThemeData t, bool err, String status) => err
+    ? t.statusErr
+    : switch (status.trim().toLowerCase()) {
+        'ok' => t.statusOk,
+        'tool_use' => t.accentBrass,
+        final raw => switch (EngineRunStatus.tryParse(raw)) {
+          final parsed? => subagentStatusColor(t, parsed),
+          null => t.statusErr,
+        },
+      };
 
 L10nKey? subagentHeldByKey(String? heldBy) =>
     switch (heldBy?.trim().toLowerCase()) {
@@ -239,7 +249,12 @@ L10nKey? _tryStopReasonKey(String? raw) => switch (raw?.trim().toLowerCase()) {
   null || '' => null,
   'daemon_restart' => L10nKey.subagentStopReasonDaemonRestart,
   'worktree_discarded' => L10nKey.subagentStopReasonWorktreeDiscarded,
-  final n => _tryControlKey(n) ?? _tryStatusKey(n),
+  final n =>
+    _tryControlKey(n) ??
+        switch (EngineRunStatus.tryParse(n)) {
+          final parsed? => subagentStatusKey(parsed),
+          null => null,
+        },
 };
 
 /// Maps a subagent stop reason or status to a localized [L10nKey].

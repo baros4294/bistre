@@ -499,7 +499,7 @@ void main() {
             children: [
               _focusBtn(beforeFocus, 'Before', () {}),
               SubagentDirectComposer(
-                run: makeAgentRun('t-1', 'running'),
+                run: makeAgentRun('t-1', EngineRunStatus.running),
                 controller: subCtrl,
                 focusNode: subFocus,
                 sendingControl: false,

@@ -45,7 +45,7 @@ Future<(RecordingStubGateway, String, String)> _cutOffChat() async {
   final chat = gw.seedThread(title: 'Cut off', updatedAtMs: 1000);
   final u = gw.seedNode(threadId: chat.id, role: 'user', content: 'Notes');
   wireAgentRuns(gw, [
-    makeAgentRun(chat.id, 'failed', err: 'diag.run.interrupted'),
+    makeAgentRun(chat.id, EngineRunStatus.failed, err: 'diag.run.interrupted'),
   ]);
   return (gw, chat.id, u.id);
 }
@@ -141,7 +141,7 @@ void main() {
       expect(c.isThreadStreaming(a), isTrue);
       runs
         ..clear()
-        ..add(makeAgentRun(a, 'completed'));
+        ..add(makeAgentRun(a, EngineRunStatus.completed));
       gw.emit(const EventsLaggedEvent());
       await _pump(t);
       expect(c.isThreadStreaming(a), isFalse);
@@ -152,7 +152,7 @@ void main() {
       await _pump(t);
       runs
         ..clear()
-        ..add(makeAgentRun(a, 'waiting_approval'));
+        ..add(makeAgentRun(a, EngineRunStatus.waitingApproval));
       expect(
         c.agentRunController.threadRunState(a),
         isNot(ThreadRunState.awaitingApproval),
@@ -197,7 +197,7 @@ void main() {
       await _pump(t);
       runs
         ..clear()
-        ..add(makeAgentRun(a, 'failed'));
+        ..add(makeAgentRun(a, EngineRunStatus.failed));
       const seq = [
         AppLifecycleState.inactive,
         AppLifecycleState.hidden,
@@ -573,7 +573,7 @@ void main() {
           ],
         );
         // Simulate IPC stream error: backoff reconnect must reconcile live runs & approvals.
-        runs.add(makeAgentRun(chat.id, 'completed'));
+        runs.add(makeAgentRun(chat.id, EngineRunStatus.completed));
         sc1.addError(StateError('ipc_dropped'));
         await t.pump(const Duration(milliseconds: 300));
         await _pump(t);

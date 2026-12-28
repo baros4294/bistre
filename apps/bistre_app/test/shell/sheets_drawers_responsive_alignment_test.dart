@@ -40,7 +40,7 @@ EngineAgentRun _sampleRunningSubagent() => const EngineAgentRun(
   parentRunId: 'run_parent_1',
   threadId: 'thread_1',
   mode: 'worker',
-  status: 'running',
+  status: EngineRunStatus.running,
   stepIndex: 2,
   maxSteps: 6,
   unattendedPolicy: 'ask',

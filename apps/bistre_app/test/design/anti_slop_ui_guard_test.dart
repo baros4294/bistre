@@ -236,7 +236,7 @@ EngineAgentRun _sampleSubagentRun(String threadId) => EngineAgentRun(
   parentRunId: 'run-parent-1',
   subRunId: 'sub-1',
   mode: 'act',
-  status: 'running',
+  status: EngineRunStatus.running,
   stepIndex: 2,
   maxSteps: 8,
   unattendedPolicy: 'ask',

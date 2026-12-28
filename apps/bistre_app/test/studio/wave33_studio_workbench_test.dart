@@ -1,4 +1,5 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_status_mark.dart';
 import 'package:bistre_app/design/motion/disclosure_reveal.dart';
 import 'package:bistre_app/design/motion/sliding_rubric_rail.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
@@ -8,6 +9,7 @@ import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/studio/chat_files_tab.dart';
 import 'package:bistre_app/features/studio/runs_dock_panel.dart';
 import 'package:bistre_app/features/studio/studio_prompt_inspector.dart';
+import 'package:bistre_app/features/studio/studio_run_card.dart';
 import 'package:bistre_app/features/studio/studio_tool_inspector.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
@@ -26,7 +28,7 @@ Future<FolioController> _bootWave33Controller(RecordingStubGateway gw) async {
         threadId: t1.id,
         rootNodeId: 'root-a',
         mode: 'act',
-        status: 'running',
+        status: EngineRunStatus.running,
         stepIndex: 2,
         maxSteps: 10,
         unattendedPolicy: 'ask',
@@ -40,7 +42,7 @@ Future<FolioController> _bootWave33Controller(RecordingStubGateway gw) async {
         threadId: t2.id,
         rootNodeId: 'root-b',
         mode: 'plan',
-        status: 'completed',
+        status: EngineRunStatus.completed,
         stepIndex: 4,
         maxSteps: 8,
         unattendedPolicy: 'ask',
@@ -225,4 +227,43 @@ void main() {
       }
     },
   );
+
+  test('runStatusPresentation reserves statusErr for failed and indeterminateHalt across all 14 EngineRunStatus values', () {
+    const theme = BistreThemeData.warmSepia;
+    const errStatuses = <EngineRunStatus>{
+      EngineRunStatus.failed,
+      EngineRunStatus.indeterminateHalt,
+    };
+    const nonErrNonFailed = <EngineRunStatus>[
+      EngineRunStatus.stopped,
+      EngineRunStatus.interrupted,
+      EngineRunStatus.incomplete,
+      EngineRunStatus.cancelled,
+      EngineRunStatus.reviewPending,
+      EngineRunStatus.conflictPreserved,
+    ];
+    for (final status in EngineRunStatus.values) {
+      final (_, _, color) = runStatusPresentation(theme, status);
+      expect(
+        color == theme.statusErr,
+        errStatuses.contains(status),
+        reason: 'Unexpected statusErr color for $status',
+      );
+    }
+    for (final status in nonErrNonFailed) {
+      final (key, _, color) = runStatusPresentation(theme, status);
+      expect(key, isNot(L10nKey.studioRunStatusFailed));
+      expect(color, isNot(theme.statusErr));
+    }
+    expect(runStatusPresentation(theme, EngineRunStatus.reviewPending), (
+      L10nKey.subagentStatusReviewPending,
+      BistreStatusShape.dot,
+      theme.accentBrass,
+    ));
+    expect(runStatusPresentation(theme, EngineRunStatus.conflictPreserved), (
+      L10nKey.subagentStatusConflictPreserved,
+      BistreStatusShape.triangle,
+      theme.statusWarn,
+    ));
+  });
 }

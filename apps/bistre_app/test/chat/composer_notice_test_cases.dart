@@ -181,7 +181,11 @@ void registerComposerNoticeTests() {
         content: 'Continue draft',
       );
       wireAgentRuns(gw, <EngineAgentRun>[
-        makeAgentRun(chat.id, 'failed', err: 'diag.run.interrupted'),
+        makeAgentRun(
+          chat.id,
+          EngineRunStatus.failed,
+          err: 'diag.run.interrupted',
+        ),
       ]);
 
       await withShell(tester, gw: gw, (s) async {

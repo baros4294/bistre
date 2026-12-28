@@ -415,7 +415,7 @@ const _kRuns = [
     id: 'run-1',
     threadId: 't-code',
     mode: 'code',
-    status: 'running',
+    status: EngineRunStatus.running,
     stepIndex: 3,
     maxSteps: 24,
     unattendedPolicy: 'pause_and_notify',

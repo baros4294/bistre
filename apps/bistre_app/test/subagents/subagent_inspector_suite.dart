@@ -1,4 +1,5 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/timeline/tool_timeline_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/subagents/chat_inline_helper_strip.dart';
@@ -18,7 +19,7 @@ EngineAgentRun _subRun({
   required String id,
   String threadId = 'thread-1',
   String parentRunId = 'parent-run',
-  String status = 'running',
+  EngineRunStatus status = EngineRunStatus.running,
   String mode = 'worker',
   String? heldBy,
   String? worktreePath,
@@ -93,12 +94,12 @@ void main() {
         parentRunId: 'sub-a',
         createdAtMs: 2000,
         mode: 'verifier',
-        status: 'completed',
+        status: EngineRunStatus.completed,
       );
       final conflict = _subRun(
         id: 'sub-b',
         createdAtMs: 1500,
-        status: 'conflict_preserved',
+        status: EngineRunStatus.conflictPreserved,
         worktreePath: '/tmp/wt-b',
       );
 
@@ -106,22 +107,34 @@ void main() {
       expect(subagentProfileKey(verifier), L10nKey.subagentProfileVerifier);
       expect(subagentProfileKey(conflict), L10nKey.subagentProfileWorker);
 
-      expect(subagentStatusKey('running'), L10nKey.subagentStatusRunning);
       expect(
-        subagentStatusKey('awaiting_approval'),
+        subagentStatusKey(EngineRunStatus.running),
+        L10nKey.subagentStatusRunning,
+      );
+      expect(
+        subagentStatusKey(EngineRunStatus.waitingApproval),
         L10nKey.subagentStatusAwaitingApproval,
       );
-      expect(subagentStatusKey('stopped'), L10nKey.subagentStatusStopped);
       expect(
-        subagentStatusKey('interrupted'),
+        subagentStatusKey(EngineRunStatus.stopped),
+        L10nKey.subagentStatusStopped,
+      );
+      expect(
+        subagentStatusKey(EngineRunStatus.interrupted),
         L10nKey.subagentStatusInterrupted,
       );
-      expect(subagentStatusKey('completed'), L10nKey.subagentStatusCompleted);
       expect(
-        subagentStatusKey('conflict_preserved'),
+        subagentStatusKey(EngineRunStatus.completed),
+        L10nKey.subagentStatusCompleted,
+      );
+      expect(
+        subagentStatusKey(EngineRunStatus.conflictPreserved),
         L10nKey.subagentStatusConflictPreserved,
       );
-      expect(subagentStatusKey('failed'), L10nKey.subagentStatusFailed);
+      expect(
+        subagentStatusKey(EngineRunStatus.failed),
+        L10nKey.subagentStatusFailed,
+      );
       expect(subagentHeldByKey('user'), L10nKey.subagentHeldByUser);
       expect(
         subagentHeldByKey('orchestrator'),
@@ -145,13 +158,13 @@ void main() {
         _subRun(
           id: 'sub-run-1',
           threadId: thread.id,
-          status: 'awaiting_approval',
+          status: EngineRunStatus.waitingApproval,
           heldBy: 'user',
         ),
         _subRun(
           id: 'sub-run-2',
           threadId: thread.id,
-          status: 'conflict_preserved',
+          status: EngineRunStatus.conflictPreserved,
           worktreePath: '/tmp/wt-2',
           heldBy: 'orchestrator',
         ),
@@ -353,7 +366,7 @@ void main() {
       final run = _subRun(
         id: 'sub-rtl',
         threadId: thread.id,
-        status: 'conflict_preserved',
+        status: EngineRunStatus.conflictPreserved,
         heldBy: 'user',
         worktreePath: '/tmp/wt-rtl',
       );
@@ -385,7 +398,7 @@ void main() {
       final run = _subRun(
         id: 'sub-conflict-ar',
         threadId: thread.id,
-        status: 'conflict_preserved',
+        status: EngineRunStatus.conflictPreserved,
         worktreePath: '/tmp/wt-ar',
       );
       final ctrl = await _bootController(gw, runs: [run]);
@@ -435,7 +448,7 @@ void main() {
       final run = _subRun(
         id: 'sub-review-1',
         threadId: thread.id,
-        status: 'review_pending',
+        status: EngineRunStatus.reviewPending,
         worktreePath: '/tmp/wt-review-1',
       );
       gw.on<EngineWorktreePreviewResult>(
@@ -488,6 +501,50 @@ void main() {
       expect(find.byType(SubagentConflictSheet), findsNothing);
     },
   );
+
+  test('subagentStatusKey and subagentStatusColor reserve statusErr for failed and indeterminateHalt across all 14 EngineRunStatus values', () {
+    const theme = BistreThemeData.warmSepia;
+    const errStatuses = <EngineRunStatus>{
+      EngineRunStatus.failed,
+      EngineRunStatus.indeterminateHalt,
+    };
+    const nonErrStatuses = <EngineRunStatus>[
+      EngineRunStatus.stopped,
+      EngineRunStatus.interrupted,
+      EngineRunStatus.incomplete,
+      EngineRunStatus.cancelled,
+      EngineRunStatus.reviewPending,
+      EngineRunStatus.conflictPreserved,
+    ];
+    for (final status in EngineRunStatus.values) {
+      final color = subagentStatusColor(theme, status);
+      expect(
+        color == theme.statusErr,
+        errStatuses.contains(status),
+        reason: 'Unexpected statusErr color for $status',
+      );
+    }
+    for (final status in nonErrStatuses) {
+      expect(
+        subagentStatusKey(status),
+        isNot(L10nKey.subagentStatusFailed),
+        reason: '$status must not fall back to Failed',
+      );
+      expect(subagentStatusColor(theme, status), isNot(theme.statusErr));
+    }
+    expect(
+      subagentStatusKey(EngineRunStatus.incomplete),
+      L10nKey.subagentStatusInterrupted,
+    );
+    expect(
+      subagentStatusColor(theme, EngineRunStatus.reviewPending),
+      theme.accentBrass,
+    );
+    expect(
+      subagentStatusColor(theme, EngineRunStatus.conflictPreserved),
+      theme.statusWarn,
+    );
+  });
 
   registerSubagentLiveDrawerTests();
   registerSubagentOverlayTests();

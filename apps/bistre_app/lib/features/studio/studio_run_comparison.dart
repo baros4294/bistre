@@ -407,7 +407,7 @@ class _StudioRunComparisonLedgerState extends State<StudioRunComparisonLedger>
             value: ts,
             valueColor: theme.inkSecondary,
           ),
-        if (snap.run.status == 'running')
+        if (snap.run.status == EngineRunStatus.running)
           Padding(
             padding: const EdgeInsetsDirectional.only(top: 2),
             child: StudioLiveHairlineRule(

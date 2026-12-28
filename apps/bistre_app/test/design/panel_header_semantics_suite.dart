@@ -182,7 +182,7 @@ void registerPanelHeaderSemanticsTests() {
                         id: 'r1',
                         threadId: 't1',
                         mode: 'act',
-                        status: 'running',
+                        status: EngineRunStatus.running,
                         stepIndex: 0,
                         maxSteps: 4,
                         unattendedPolicy: 'ask',

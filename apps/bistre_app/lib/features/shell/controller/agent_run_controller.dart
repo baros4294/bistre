@@ -121,14 +121,14 @@ class AgentRunController {
                 (e) => e.status == 'awaiting_approval',
               ) ??
               false) ||
-          activeRun.status == 'waiting_approval';
+          activeRun.status == EngineRunStatus.waitingApproval;
       return waiting ? ThreadRunState.awaitingApproval : ThreadRunState.running;
     }
     if (_ses.hasPendingRunStart(threadId, _folio.now())) {
       return ThreadRunState.running;
     }
     if (_ses.unreadDone.contains(threadId)) {
-      return _latestRunOf(threadId)?.status == 'failed'
+      return _latestRunOf(threadId)?.status == EngineRunStatus.failed
           ? ThreadRunState.failed
           : ThreadRunState.doneUnread;
     }

@@ -20,24 +20,37 @@ import 'subagent_models.dart';
 String localizeSubagentErrorKey(BistreLocalizationController l, String? key) =>
     key != null && key.isNotEmpty ? l.tRawKey(key) : '';
 
-BistreStatusShape _subagentStatusShape(
+BistreStatusShape _subagentRunStatusShape(EngineRunStatus status) =>
+    switch (status) {
+      EngineRunStatus.completed => BistreStatusShape.filledCheck,
+      EngineRunStatus.failed ||
+      EngineRunStatus.indeterminateHalt ||
+      EngineRunStatus.conflictPreserved => BistreStatusShape.triangle,
+      EngineRunStatus.waitingApproval ||
+      EngineRunStatus.waitingForTasks ||
+      EngineRunStatus.reviewPending ||
+      EngineRunStatus.backoffWait => BistreStatusShape.dot,
+      EngineRunStatus.stopped ||
+      EngineRunStatus.interrupted ||
+      EngineRunStatus.cancelled ||
+      EngineRunStatus.incomplete ||
+      EngineRunStatus.sleepPaused => BistreStatusShape.dash,
+      EngineRunStatus.running => BistreStatusShape.ring,
+    };
+
+BistreStatusShape _subagentStepStatusShape(
   String status, {
   bool errorFlag = false,
 }) {
   if (errorFlag) return BistreStatusShape.triangle;
-  return switch (status.toLowerCase()) {
-    'completed' || 'ok' => BistreStatusShape.filledCheck,
-    'failed' ||
-    'error' ||
-    'timed_out' ||
-    'indeterminate_halt' ||
-    'conflict_preserved' => BistreStatusShape.triangle,
-    'waiting_approval' ||
-    'awaiting_approval' ||
-    'review_pending' ||
-    'backoff_wait' => BistreStatusShape.dot,
-    'stopped' || 'interrupted' || 'cancelled' => BistreStatusShape.dash,
-    _ => BistreStatusShape.ring,
+  final normalized = status.trim().toLowerCase();
+  if (normalized == 'ok') return BistreStatusShape.filledCheck;
+  if (normalized == 'error' || normalized == 'timed_out') {
+    return BistreStatusShape.triangle;
+  }
+  return switch (EngineRunStatus.tryParse(normalized)) {
+    final parsed? => _subagentRunStatusShape(parsed),
+    null => BistreStatusShape.ring,
   };
 }
 
@@ -124,7 +137,7 @@ Widget buildSubagentDrawerHeader(
                 )
               else
                 BistreStatusMark(
-                  shape: _subagentStatusShape(run.status),
+                  shape: _subagentRunStatusShape(run.status),
                   color: statusColor,
                   size: 9,
                 ),
@@ -393,7 +406,10 @@ class SubagentStepRow extends StatelessWidget {
         : null;
     final sLabel = l.t(subagentStepStatusKey(row.errorFlag, row.status));
     final sColor = subagentStepStatusColor(t, row.errorFlag, row.status);
-    final sShape = _subagentStatusShape(row.status, errorFlag: row.errorFlag);
+    final sShape = _subagentStepStatusShape(
+      row.status,
+      errorFlag: row.errorFlag,
+    );
     final isRunning = !row.errorFlag && row.status.toLowerCase() == 'running';
     final microDur = BistreMotion.microDuration(
       context,

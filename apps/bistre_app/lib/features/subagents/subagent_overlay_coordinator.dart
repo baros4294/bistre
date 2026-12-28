@@ -414,7 +414,7 @@ class _SubagentOverlayHostState extends State<SubagentOverlayHost> {
     final l10n = BistreLocalizations.of(context);
     final rawStatus = (run.stopReason?.trim().isNotEmpty ?? false)
         ? run.stopReason!
-        : run.status;
+        : run.status.wireValue;
     setState(
       () => _conflictState = (
         run: run,
