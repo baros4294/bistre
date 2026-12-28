@@ -41,7 +41,7 @@ impl PlatformTransport {
             Ok(()) => {
                 let (status, headers) = read_status_and_headers(&async_req)?;
                 let (body_tx, body_rx) = mpsc::channel(BODY_CHANNEL_CAP);
-                if !is_bodiless_response(&method, status) {
+                if !is_bodiless_response(method, status) {
                     let expected_len = expected_body_len(&headers);
                     crate::task_spawn::spawn_erased(stream_winhttp_body(
                         async_req,
@@ -121,7 +121,7 @@ fn read_status_and_headers(
     Ok((status, headers))
 }
 
-fn is_bodiless_response(method: &Method, status: StatusCode) -> bool {
+fn is_bodiless_response(method: Method, status: StatusCode) -> bool {
     method == Method::HEAD
         || status == StatusCode::NO_CONTENT
         || status == StatusCode::NOT_MODIFIED
