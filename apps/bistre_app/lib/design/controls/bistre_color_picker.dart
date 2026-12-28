@@ -14,50 +14,61 @@ import 'bistre_focus_ring.dart';
 import 'press_feedback.dart';
 
 /// Borderless archival-editorial WCAG + APCA Lc contrast readout (`tabular-nums`, LTR-pinned).
-Widget buildColorContrastLedger(
-  BistreThemeData theme,
-  double ratio, {
-  double? apcaLc,
-  bool compact = false,
-}) {
-  final (String grade, Color tone) = ratio >= 7.0
-      ? ('AAA', theme.statusOk)
-      : ratio >= 4.5
-      ? ('AA', theme.statusOk)
-      : ratio >= 3.0
-      ? ('AA+', theme.statusWarn)
-      : ('<3:1', theme.statusErr);
-  return Directionality(
-    textDirection: TextDirection.ltr,
-    child: bistreWrap(
-      [
-        bistreDot(tone, compact ? 5 : 6),
-        InkText.caption(
-          '${ratio.toStringAsFixed(1)}:1',
-          color: theme.inkSecondary,
-          tabularFigures: true,
-          singleLine: true,
-        ),
-        InkText.caption(
-          grade,
-          color: tone,
-          fontWeight: FontWeight.w600,
-          tabularFigures: true,
-          singleLine: true,
-        ),
-        if (apcaLc != null)
+class BistreColorContrastLedger extends StatelessWidget {
+  const BistreColorContrastLedger({
+    super.key,
+    required this.ratio,
+    this.apcaLc,
+    this.compact = false,
+  });
+
+  final double ratio;
+  final double? apcaLc;
+  final bool compact;
+
+  (String, Color) _gradeAndTone(BistreThemeData theme) {
+    if (ratio >= 7.0) return ('AAA', theme.statusOk);
+    if (ratio >= 4.5) return ('AA', theme.statusOk);
+    if (ratio >= 3.0) return ('AA+', theme.statusWarn);
+    return ('<3:1', theme.statusErr);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
+    final (grade, tone) = _gradeAndTone(theme);
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: bistreWrap(
+        [
+          bistreDot(tone, compact ? 5 : 6),
           InkText.caption(
-            'Lc ${apcaLc.abs().round()}',
-            color: theme.inkMuted,
+            '${ratio.toStringAsFixed(1)}:1',
+            color: theme.inkSecondary,
             tabularFigures: true,
             singleLine: true,
           ),
-      ],
-      spacing: compact ? 4 : 5,
-      runSpacing: 2,
-      center: true,
-    ),
-  );
+          InkText.caption(
+            grade,
+            color: tone,
+            fontWeight: FontWeight.w600,
+            tabularFigures: true,
+            singleLine: true,
+          ),
+          if (apcaLc != null)
+            InkText.caption(
+              'Lc ${apcaLc!.abs().round()}',
+              color: theme.inkMuted,
+              tabularFigures: true,
+              singleLine: true,
+            ),
+        ],
+        spacing: compact ? 4 : 5,
+        runSpacing: 2,
+        center: true,
+      ),
+    );
+  }
 }
 
 /// Anchored compact color picker popover button (`268 px` wide, zero layout shift).
@@ -97,6 +108,23 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
   final FolioOverlayController _popover = FolioOverlayController();
   final LayerLink _link = LayerLink();
 
+  Color _swatchBorderColor(BistreThemeData theme, bool open) {
+    if (theme.reducedEffects) return theme.borderControl;
+    if (open) return theme.accentBrass;
+    final visibleOnElevated =
+        BistreAccentOption.contrastRatio(
+          theme.borderControl,
+          theme.bgElevated,
+        ) >=
+        3.0;
+    final visibleOnSwatch =
+        BistreAccentOption.contrastRatio(theme.borderControl, widget.color) >=
+        3.0;
+    return visibleOnElevated && visibleOnSwatch
+        ? theme.borderControl
+        : theme.inkSecondary;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = BistreTheme.of(context);
@@ -121,24 +149,7 @@ class _BistreColorPickerButtonState extends State<BistreColorPickerButton> {
                       child: bistrePanel(
                         widget.color,
                         radius: BistreRadius.chip,
-                        border: open
-                            ? (theme.reducedEffects
-                                  ? theme.borderControl
-                                  : theme.accentBrass)
-                            : theme.reducedEffects
-                            ? theme.borderControl
-                            : (BistreAccentOption.contrastRatio(
-                                            theme.borderControl,
-                                            theme.bgElevated,
-                                          ) >=
-                                          3.0 &&
-                                      BistreAccentOption.contrastRatio(
-                                            theme.borderControl,
-                                            widget.color,
-                                          ) >=
-                                          3.0
-                                  ? theme.borderControl
-                                  : theme.inkSecondary),
+                        border: _swatchBorderColor(theme, open),
                         borderWidth: open ? 2 : 1,
                       ),
                     ),
@@ -632,7 +643,7 @@ class _BistreColorPickerState extends State<BistreColorPicker> {
                 label: l10n.t(L10nKey.settingsAppearanceContrastRatio, {
                   'ratio': ratio.toStringAsFixed(1),
                 }),
-                child: buildColorContrastLedger(theme, ratio, apcaLc: apcaLc),
+                child: BistreColorContrastLedger(ratio: ratio, apcaLc: apcaLc),
               ),
             ),
         ],

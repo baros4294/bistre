@@ -1,23 +1,15 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show immutable;
-
 import 'bistre_oklch.dart';
 
-/// Pure integer-ARGB perceptual OKLCH, APCA Lc, and WCAG 2.2 contrast engine (zero Flutter UI dependency).
+/// Pure Dart (`dart:math` only, zero Flutter dependency) integer-ARGB perceptual
+/// OKLCH, APCA-W3 Lc, and WCAG 2.2 contrast and token-solving engine.
 abstract final class BistreContrast {
-  static double _linearize(int channel) {
-    final s = channel / 255.0;
-    return s <= 0.04045
-        ? s / 12.92
-        : math.pow((s + 0.055) / 1.055, 2.4).toDouble();
-  }
-
   /// WCAG 2.1 relative luminance in `0.0..1.0`.
   static double relativeLuminance(int argb) {
-    final r = _linearize((argb >> 16) & 0xFF);
-    final g = _linearize((argb >> 8) & 0xFF);
-    final b = _linearize(argb & 0xFF);
+    final r = BistreOklch.srgbChannelToLinear((argb >> 16) & 0xFF);
+    final g = BistreOklch.srgbChannelToLinear((argb >> 8) & 0xFF);
+    final b = BistreOklch.srgbChannelToLinear(argb & 0xFF);
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   }
 
@@ -30,13 +22,48 @@ abstract final class BistreContrast {
     return (hi + 0.05) / (lo + 0.05);
   }
 
-  /// Polarity-aware APCA-W3 `Lc` (`+` dark text on light bg, `-` light text on dark bg).
-  static double apcaContrast(int textArgb, int bgArgb) =>
-      BistrePerceptual.apcaContrast(textArgb, bgArgb);
+  static double _apcaLuminance(int argb) {
+    final r = ((argb >> 16) & 0xFF) / 255.0;
+    final g = ((argb >> 8) & 0xFF) / 255.0;
+    final b = (argb & 0xFF) / 255.0;
+    final y =
+        0.2126729 * math.pow(r, 2.4).toDouble() +
+        0.7151522 * math.pow(g, 2.4).toDouble() +
+        0.0721750 * math.pow(b, 2.4).toDouble();
+    if (y <= 0.0) return 0.0;
+    return y >= 0.022 ? y : y + math.pow(0.022 - y, 1.414).toDouble();
+  }
+
+  /// Polarity-aware APCA-W3 (0.0.98G-4g) `Lc` (`+` dark text on light bg,
+  /// `-` light text on dark bg; range `-108..+106`).
+  static double apcaContrast(int textArgb, int bgArgb) {
+    final yt = _apcaLuminance(textArgb);
+    final yb = _apcaLuminance(bgArgb);
+    if ((yb - yt).abs() < 0.0005) return 0.0;
+    if (yb > yt) {
+      final sapc =
+          (math.pow(yb, 0.56).toDouble() - math.pow(yt, 0.57).toDouble()) *
+          1.14;
+      return sapc < 0.1 ? 0.0 : (sapc - 0.027) * 100.0;
+    }
+    final sapc =
+        (math.pow(yb, 0.65).toDouble() - math.pow(yt, 0.62).toDouble()) * 1.14;
+    return sapc > -0.1 ? 0.0 : (sapc + 0.027) * 100.0;
+  }
 
   /// Absolute APCA `|Lc|` magnitude (`0..108`) for body readability verification.
   static double apcaAbsLc(int textArgb, int bgArgb) =>
-      BistrePerceptual.apcaAbsLc(textArgb, bgArgb);
+      apcaContrast(textArgb, bgArgb).abs();
+
+  /// Minimum absolute APCA `|Lc|` of [textArgb] across all [surfaces].
+  static double minApcaAcross(int textArgb, List<int> surfaces) {
+    var worst = 108.0;
+    for (final bg in surfaces) {
+      final lc = apcaAbsLc(textArgb, bg);
+      if (lc < worst) worst = lc;
+    }
+    return worst;
+  }
 
   /// True when [bgArgb] is dark enough that light ink provides higher WCAG contrast.
   /// Midpoint `0.179` equals `sqrt(1.05 * 0.05) - 0.05` (exact black/white contrast tie).
@@ -127,8 +154,7 @@ abstract final class BistreContrast {
   }) {
     bool passes(int cand) =>
         minContrastAcross(cand, surfaces) >= minRatio &&
-        (minApcaLc <= 0.0 ||
-            BistrePerceptual.minApcaAcross(cand, surfaces) >= minApcaLc);
+        (minApcaLc <= 0.0 || minApcaAcross(cand, surfaces) >= minApcaLc);
     if (surfaces.isEmpty || passes(fgArgb)) {
       return fgArgb;
     }
@@ -248,6 +274,7 @@ abstract final class BistreContrast {
       baseSurfaces,
       towardArgb: toward,
       minRatio: highContrast ? 7.5 : 7.0,
+      minApcaLc: highContrast ? 75.0 : 60.0,
     );
     final hover = highContrast
         ? (((isDark ? 0x24 : 0x1C) << 24) | (pri & 0x00FFFFFF))
@@ -291,17 +318,20 @@ abstract final class BistreContrast {
   }
 
   /// Derives a distinct secondary accent (`accentBrass`) from a custom user hex accent
-  /// in OKLCH space and guarantees WCAG 2.2 AA + APCA readability across [surfaces].
+  /// in OKLCH space and guarantees WCAG 2.2 AA readability across [surfaces].
   static int deriveSecondaryAccent(
     int primaryArgb,
     List<int> surfaces, {
     required bool isDark,
     double minRatio = 4.5,
   }) {
-    final shifted = BistrePerceptual.deriveSecondaryOklch(
-      primaryArgb,
-      isDark: isDark,
-    );
+    final base = BistreOklch.fromArgb(primaryArgb);
+    final nextHue = (base.h + 22.0) % 360.0;
+    final nextChroma = math.min(base.c * 0.92, isDark ? 0.095 : 0.098);
+    final nextLight = isDark
+        ? (base.l + 0.055).clamp(0.74, 0.86)
+        : (base.l + 0.050).clamp(0.36, 0.48);
+    final shifted = BistreOklch(nextLight, nextChroma, nextHue).toArgb();
     return ensureContrast(
       shifted,
       surfaces,
@@ -332,16 +362,20 @@ abstract final class BistreContrast {
     );
   }
 
-  /// Derives a perceptually harmonized code-card surface in OKLCH from [bgCanvas] and [bgSurface].
+  /// Derives a perceptually harmonized code-card surface in OKLCH (`delta L ~ -0.025`).
   static int deriveCodeSurface(
     int bgCanvas,
     int bgSurface, {
     required bool isDark,
-  }) => BistrePerceptual.deriveCodeSurfaceOklch(
-    bgCanvas,
-    bgSurface,
-    isDark: isDark,
-  );
+  }) {
+    final canvas = BistreOklch.fromArgb(bgCanvas);
+    final surface = BistreOklch.fromArgb(bgSurface);
+    final mid = BistreOklch.lerp(canvas, surface, 0.45);
+    final targetL = isDark
+        ? math.max(0.14, canvas.l - 0.026)
+        : math.max(0.80, math.min(canvas.l, surface.l) - 0.024);
+    return BistreOklch(targetL, math.min(mid.c, 0.036), mid.h).toArgb();
+  }
 
   /// Parses `#RRGGBB` / `RRGGBB` into an opaque ARGB int, or `null` if invalid.
   static int? tryParseHexArgb(String raw) {
@@ -353,7 +387,6 @@ abstract final class BistreContrast {
 }
 
 /// Optional per-surface custom `#RRGGBB` theme token overrides persisted in `settings.ui_prefs`.
-@immutable
 class BistreCustomThemeOverrides {
   const BistreCustomThemeOverrides({
     this.bgCanvas,

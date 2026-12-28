@@ -150,10 +150,6 @@ class BistreAccentOption {
   static double contrastRatio(Color a, Color b) =>
       BistreContrast.contrastRatio(a.toARGB32(), b.toARGB32());
 
-  /// Polarity-aware APCA-W3 `Lc` (`+` dark-on-light, `-` light-on-dark).
-  static double apcaContrast(Color text, Color background) =>
-      BistreContrast.apcaContrast(text.toARGB32(), background.toARGB32());
-
   /// Absolute APCA `|Lc|` magnitude (`0..108`).
   static double apcaAbsLc(Color text, Color background) =>
       BistreContrast.apcaAbsLc(text.toARGB32(), background.toARGB32());

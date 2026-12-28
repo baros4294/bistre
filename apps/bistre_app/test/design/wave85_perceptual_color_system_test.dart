@@ -50,6 +50,22 @@ void main() {
       final wob = BistreContrast.apcaContrast(0xFFE6E1DB, 0xFF1A1816);
       expect(bow, greaterThan(85.0));
       expect(wob, lessThan(-80.0));
+
+      // ensureContrast jointly satisfies WCAG 2.2 and APCA |Lc| constraints.
+      final solved = BistreContrast.ensureContrast(
+        0xFF999085,
+        const <int>[0xFFF6F4F0],
+        towardArgb: 0xFF000000,
+        minApcaLc: 60.0,
+      );
+      expect(
+        BistreContrast.contrastRatio(solved, 0xFFF6F4F0),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        BistreContrast.apcaAbsLc(solved, 0xFFF6F4F0),
+        greaterThanOrEqualTo(60.0),
+      );
     },
   );
 
@@ -150,6 +166,7 @@ void main() {
           locale: locale,
           settle: true,
         );
+        expect(find.byType(BistreColorContrastLedger), findsWidgets);
         expect(find.textContaining('Lc '), findsWidgets);
         expect(find.textContaining(':1'), findsWidgets);
         expect(tester.takeException(), isNull);
