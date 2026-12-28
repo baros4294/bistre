@@ -299,8 +299,7 @@ pub struct SettingMutationResult {
     clippy::struct_excessive_bools,
     reason = "Flat persisted UI preference record mirroring settings.ui_prefs JSON."
 )]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiPrefsRecord {
     pub chat_density: String,
     pub message_nav_visibility: String,
@@ -326,7 +325,6 @@ pub struct UiPrefsRecord {
     pub new_chat_after_delete: bool,
     pub follow_while_streaming: bool,
     /// Preserves auxiliary UI keys (`customTheme`, `quickEntryShortcut`, etc.) losslessly.
-    #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
 

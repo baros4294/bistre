@@ -2,8 +2,9 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::fmt;
 
-use serde::Deserialize;
+use serde::de::{self, Deserialize, Deserializer, MapAccess, Visitor};
 use serde_json::{Map, Value};
 
 use super::schema::{SettingId, SettingMutation, SettingValue, UiPrefsRecord};
@@ -58,15 +59,97 @@ fn normalize_hex_color(raw: &str) -> BistreResult<String> {
     Ok(format!("#{}", stripped.to_ascii_uppercase()))
 }
 
-#[derive(Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(transparent)]
-struct BorrowedKey<'a>(#[serde(borrow)] Cow<'a, str>);
-
-#[derive(Deserialize)]
-#[serde(untagged)]
 enum CustomThemeEntry<'a> {
     Bool(bool),
-    Str(#[serde(borrow)] Cow<'a, str>),
+    Str(Cow<'a, str>),
+}
+
+impl<'de> Deserialize<'de> for CustomThemeEntry<'de> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct EntryVisitor;
+
+        impl<'de> Visitor<'de> for EntryVisitor {
+            type Value = CustomThemeEntry<'de>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a boolean or hex color string")
+            }
+
+            fn visit_bool<E: de::Error>(self, v: bool) -> Result<Self::Value, E> {
+                Ok(CustomThemeEntry::Bool(v))
+            }
+
+            fn visit_borrowed_str<E: de::Error>(self, v: &'de str) -> Result<Self::Value, E> {
+                Ok(CustomThemeEntry::Str(Cow::Borrowed(v)))
+            }
+
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(CustomThemeEntry::Str(Cow::Owned(v.to_owned())))
+            }
+
+            fn visit_string<E: de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(CustomThemeEntry::Str(Cow::Owned(v)))
+            }
+        }
+
+        deserializer.deserialize_any(EntryVisitor)
+    }
+}
+
+struct ParsedCustomTheme {
+    auto_contrast: bool,
+    tokens: BTreeMap<String, String>,
+}
+
+impl<'de> Deserialize<'de> for ParsedCustomTheme {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ThemeVisitor;
+
+        impl<'de> Visitor<'de> for ThemeVisitor {
+            type Value = ParsedCustomTheme;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a customTheme JSON object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut auto_contrast = true;
+                let mut tokens = BTreeMap::new();
+                while let Some(key) = map.next_key::<Cow<'de, str>>()? {
+                    let entry = map.next_value::<Option<CustomThemeEntry<'de>>>()?;
+                    if key.as_ref() == "autoContrast" {
+                        let Some(CustomThemeEntry::Bool(b)) = entry else {
+                            return Err(de::Error::custom("autoContrast must be bool"));
+                        };
+                        auto_contrast = b;
+                        continue;
+                    }
+                    if !CUSTOM_THEME_TOKEN_KEYS.contains(&key.as_ref()) {
+                        return Err(de::Error::custom("unknown customTheme key"));
+                    }
+                    let Some(val) = entry else {
+                        tokens.remove(key.as_ref());
+                        continue;
+                    };
+                    let CustomThemeEntry::Str(hex_str) = val else {
+                        return Err(de::Error::custom("customTheme token must be string"));
+                    };
+                    let clean = hex_str.trim();
+                    if clean.is_empty() {
+                        tokens.remove(key.as_ref());
+                    } else {
+                        tokens.insert(key.into_owned(), clean.to_owned());
+                    }
+                }
+                Ok(ParsedCustomTheme {
+                    auto_contrast,
+                    tokens,
+                })
+            }
+        }
+
+        deserializer.deserialize_map(ThemeVisitor)
+    }
 }
 
 fn apply_custom_theme_json(u: &mut UiPrefsRecord, raw: &str) -> BistreResult<()> {
@@ -75,40 +158,16 @@ fn apply_custom_theme_json(u: &mut UiPrefsRecord, raw: &str) -> BistreResult<()>
         u.extra.remove("customTheme");
         return Ok(());
     }
-    let obj: BTreeMap<BorrowedKey<'_>, Option<CustomThemeEntry<'_>>> =
+    let parsed: ParsedCustomTheme =
         serde_json::from_str(trimmed).map_err(|_| invalid("setting_invalid_custom_theme"))?;
     let mut normalized = Map::new();
-    let mut auto_contrast = true;
-    let mut token_count = 0usize;
-    for (k, v) in obj {
-        let key = k.0.as_ref();
-        if key == "autoContrast" {
-            let Some(CustomThemeEntry::Bool(b)) = v else {
-                return Err(invalid("setting_invalid_custom_theme"));
-            };
-            auto_contrast = b;
-            continue;
-        }
-        if !CUSTOM_THEME_TOKEN_KEYS.contains(&key) {
-            return Err(invalid("setting_invalid_custom_theme"));
-        }
-        let Some(entry) = v else {
-            continue;
-        };
-        let CustomThemeEntry::Str(hex_str) = entry else {
-            return Err(invalid("setting_invalid_custom_theme"));
-        };
-        let clean = hex_str.trim();
-        if clean.is_empty() {
-            continue;
-        }
-        normalized.insert(k.0.into_owned(), Value::String(normalize_hex_color(clean)?));
-        token_count += 1;
+    for (k, clean) in parsed.tokens {
+        normalized.insert(k, Value::String(normalize_hex_color(&clean)?));
     }
-    if token_count == 0 && auto_contrast {
+    if normalized.is_empty() && parsed.auto_contrast {
         u.extra.remove("customTheme");
     } else {
-        normalized.insert("autoContrast".to_owned(), Value::Bool(auto_contrast));
+        normalized.insert("autoContrast".to_owned(), Value::Bool(parsed.auto_contrast));
         u.extra
             .insert("customTheme".to_owned(), Value::Object(normalized));
     }
@@ -168,19 +227,16 @@ fn parse_disabled_thinking_levels(raw: &str) -> BistreResult<Vec<String>> {
 struct JsonObjectOnly;
 
 impl<'de> Deserialize<'de> for JsonObjectOnly {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct ObjectOnlyVisitor;
-        impl<'de> serde::de::Visitor<'de> for ObjectOnlyVisitor {
+        impl<'de> Visitor<'de> for ObjectOnlyVisitor {
             type Value = JsonObjectOnly;
-            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.write_str("a JSON object")
             }
-            fn visit_map<A: serde::de::MapAccess<'de>>(
-                self,
-                mut map: A,
-            ) -> Result<Self::Value, A::Error> {
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
                 while map
-                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                    .next_entry::<de::IgnoredAny, de::IgnoredAny>()?
                     .is_some()
                 {}
                 Ok(JsonObjectOnly)
