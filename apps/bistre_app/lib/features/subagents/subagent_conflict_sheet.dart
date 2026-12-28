@@ -283,7 +283,9 @@ class _SubagentConflictSheetState extends State<SubagentConflictSheet> {
           btn(L10nKey.subagentConflictApply, () => _act(_applyOnce), pri: true),
         ],
         spacing: 8,
+        runSpacing: 8,
         alignment: WrapAlignment.end,
+        center: true,
       ),
     );
   }

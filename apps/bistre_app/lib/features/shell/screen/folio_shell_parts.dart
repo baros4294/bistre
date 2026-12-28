@@ -277,37 +277,32 @@ class HeaderTitleRow extends StatelessWidget {
               );
             }
           },
-          displayBuilder: (context, startEditing, focusNode) =>
-              AdaptiveTapTarget(
-                child: HeaderPressable(
-                  focusNode: focusNode,
-                  semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
-                  cursor: SystemMouseCursors.text,
-                  onPressed: thread != null ? startEditing : null,
-                  child: FolioSwitchTransition(
-                    transitionKey: thread?.id ?? '__empty__',
-                    beginOffset: const Offset(0, 0.08),
-                    beginOpacity: 0.25,
-                    duration: BistreMotion.micro,
-                    reduceMotionOverride: controller.reduceMotionOverride,
-                    child: OwnDirection(
-                      text: title,
-                      child: InkText(
-                        thread?.title ??
-                            l10n.t(L10nKey.shellThreadDefaultTitle),
-                        role: InkTextRole.titleMedium,
-                        singleLine: true,
-                        softWrap: false,
-                        textAlign:
-                            titleDir != null &&
-                                titleDir != Directionality.of(context)
-                            ? TextAlign.end
-                            : TextAlign.start,
-                      ),
-                    ),
-                  ),
+          displayBuilder: (context, startEditing, focusNode) => HeaderPressable(
+            focusNode: focusNode,
+            semanticsLabel: l10n.t(L10nKey.threadRenamePlaceholder),
+            cursor: SystemMouseCursors.text,
+            onPressed: thread != null ? startEditing : null,
+            child: FolioSwitchTransition(
+              transitionKey: thread?.id ?? '__empty__',
+              beginOffset: const Offset(0, 0.08),
+              beginOpacity: 0.25,
+              duration: BistreMotion.micro,
+              reduceMotionOverride: controller.reduceMotionOverride,
+              child: OwnDirection(
+                text: title,
+                child: InkText(
+                  thread?.title ?? l10n.t(L10nKey.shellThreadDefaultTitle),
+                  role: InkTextRole.titleMedium,
+                  singleLine: true,
+                  softWrap: false,
+                  textAlign:
+                      titleDir != null && titleDir != Directionality.of(context)
+                      ? TextAlign.end
+                      : TextAlign.start,
                 ),
-              ).flexible,
+              ),
+            ),
+          ).flexible,
         ),
         if (!compact && thread != null && hasMessages)
           BistreIconButton(
