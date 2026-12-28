@@ -193,17 +193,7 @@ fn commit_confirmed_tool_node(
         arguments_json: String::new(),
         thought_signature: None,
     };
-    let meta = build_tool_result_meta(
-        &run.id,
-        &call,
-        risk_tier,
-        false,
-        Vec::new(),
-        None,
-        None,
-        0,
-        now_ms,
-    );
+    let meta = build_tool_result_meta(&run.id, &call, risk_tier, false, &[], None, None, 0, now_ms);
     let content = format!(
         "User confirmed tool `{tool_name}` already completed before interruption; do not re-run this side effect."
     );

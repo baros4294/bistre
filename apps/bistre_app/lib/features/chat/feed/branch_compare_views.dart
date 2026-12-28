@@ -85,7 +85,6 @@ class _BranchDiffHighlightViewState extends State<BranchDiffHighlightView> {
       ),
       child: BistreSpacing.xy(10, 5).pad(
         Row(
-          spacing: 6,
           children: [
             Expanded(
               child: Wrap(
@@ -118,38 +117,39 @@ class _BranchDiffHighlightViewState extends State<BranchDiffHighlightView> {
                 (!widget.compareIsActive && widget.onRestoreCompare != null))
               RestAccessibleActions(
                 visible: showActions,
-                collapseWhenHidden: false,
                 reduceMotionOverride: widget.reduceMotionOverride,
                 onFocusWithinChanged: (v) {
                   if (_focusWithin != v) setState(() => _focusWithin = v);
                 },
-                child: bistreRow([
-                  if (widget.onCopyCompare != null)
-                    BistreCopyIconButton(
-                      key: const ValueKey<String>('branch_diff_copy'),
-                      size: 12,
-                      dimension: 26,
-                      copiedColor: theme.statusOk,
-                      semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-                      copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                      onCopy: widget.onCopyCompare!,
-                    ),
-                  if (!widget.compareIsActive &&
-                      widget.onRestoreCompare != null)
-                    BistreIconButton(
-                      key: const ValueKey<String>('branch_diff_restore'),
-                      icon: BistreUiIcon.check,
-                      size: 12,
-                      dimension: 26,
-                      color: activeInk,
-                      semanticsLabel: l10n.t(L10nKey.chatBranchCompareSwitch),
-                      tooltip: l10n.t(L10nKey.chatBranchCompareSwitch),
-                      onPressed: widget.onRestoreCompare,
-                    ),
-                ], spacing: 2),
+                child: BistreSpacing.only(s: 6).pad(
+                  bistreRow([
+                    if (widget.onCopyCompare != null)
+                      BistreCopyIconButton(
+                        key: const ValueKey<String>('branch_diff_copy'),
+                        size: 12,
+                        dimension: 26,
+                        copiedColor: theme.statusOk,
+                        semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+                        copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                        onCopy: widget.onCopyCompare!,
+                      ),
+                    if (!widget.compareIsActive &&
+                        widget.onRestoreCompare != null)
+                      BistreIconButton(
+                        key: const ValueKey<String>('branch_diff_restore'),
+                        icon: BistreUiIcon.check,
+                        size: 12,
+                        dimension: 26,
+                        color: activeInk,
+                        semanticsLabel: l10n.t(L10nKey.chatBranchCompareSwitch),
+                        tooltip: l10n.t(L10nKey.chatBranchCompareSwitch),
+                        onPressed: widget.onRestoreCompare,
+                      ),
+                  ], spacing: 2),
+                ),
               ),
           ],
-        ),
+        ).constrain(minHeight: 26),
       ),
     );
   }

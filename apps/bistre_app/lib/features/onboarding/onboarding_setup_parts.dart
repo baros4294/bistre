@@ -8,6 +8,7 @@ import '../../design/controls/press_feedback.dart';
 import '../../design/motion/bistre_motion_widgets.dart';
 import '../../design/primitives/bistre_icons.dart';
 import '../../design/primitives/ink_primitives.dart';
+import '../../design/theme/bistre_decorations.dart';
 import '../../design/theme/bistre_theme.dart';
 import '../../l10n/bistre_localizations.dart';
 import '../../l10n/l10n_keys.g.dart';
@@ -144,17 +145,31 @@ Widget buildQuickSetupErrorBanner(BistreThemeData theme, String? message) {
           ),
         ),
         BistreSpacing.steb(12, 8, 10, 8).pad(
-          bistreRow(
-            [
-              BistreSpacing.only(t: 2).pad(BistreUiIcon.info.glyph(14, errInk)),
-              Semantics(
-                liveRegion: true,
-                child: QuillInlineError(message: message),
-              ).exp,
-            ],
-            spacing: BistreSpacing.s8,
-            max: true,
-            crossAxisAlignment: CrossAxisAlignment.start,
+          Builder(
+            builder: (context) {
+              final scaledIcon = 14.0 * iconScaleOf(context);
+              final firstLineH =
+                  (theme.typography.baseFontSizePx - 1.0).clamp(12.0, 24.0) *
+                  1.44 *
+                  textScaleOf(context);
+              final iconTop = ((firstLineH - scaledIcon) / 2).clamp(
+                0.0,
+                double.infinity,
+              );
+              return bistreRow(
+                [
+                  BistreSpacing.only(t: iconTop)
+                      .pad(BistreUiIcon.info.glyph(14, errInk)),
+                  Semantics(
+                    liveRegion: true,
+                    child: QuillInlineError(message: message),
+                  ).exp,
+                ],
+                spacing: BistreSpacing.s8,
+                max: true,
+                crossAxisAlignment: CrossAxisAlignment.start,
+              );
+            },
           ),
         ),
       ],
@@ -170,6 +185,7 @@ Widget buildQuickSetupFooterLink(
   VoidCallback? onTap, {
   bool showChevron = false,
   bool flushStart = false,
+  bool flushEnd = false,
 }) => AdaptiveTapTarget(
   compact: true,
   child: BistreInteractive(
@@ -191,9 +207,13 @@ Widget buildQuickSetupFooterLink(
       final fg = active
           ? (hovered ? theme.inkPrimary : theme.inkSecondary)
           : theme.inkMuted;
-      final pad = flushStart && !hovered && !focused && !theme.reducedEffects
-          ? BistreSpacing.steb(0, 7, BistreSpacing.s12, 7)
-          : BistreSpacing.xy(BistreSpacing.s12, 7);
+      final flush = !hovered && !focused && !theme.reducedEffects;
+      final pad = BistreSpacing.steb(
+        flush && flushStart ? 0 : BistreSpacing.s12,
+        7,
+        flush && flushEnd ? 0 : BistreSpacing.s12,
+        7,
+      );
       return EaseDecoration(
         decoration: bistreBox(
           color: fill,
@@ -371,6 +391,6 @@ class OnboardingProgressRail extends StatelessWidget {
       label,
       color: active ? theme.inkPrimary : theme.inkMuted,
       fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-    ),
+    ).flexible,
   ], spacing: 6);
 }

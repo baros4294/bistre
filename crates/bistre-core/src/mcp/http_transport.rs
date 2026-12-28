@@ -9,9 +9,8 @@ use std::time::Duration;
 
 use bistre_protocol::finish::OptStr;
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey};
-use serde::Deserialize;
 use serde::de::IgnoredAny;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 use crate::http_clients::{HttpClient, HttpResponse};
@@ -20,6 +19,7 @@ use crate::http_types::{
 };
 use crate::mcp::client::{MAX_MCP_HTTP_RESPONSE_BYTES, MCP_CALL_TIMEOUT};
 use crate::mcp::mcp_support::{CancellationToken, mcp_err};
+use crate::mcp::mcp_wire::JsonRpcResponse;
 use crate::ssrf::{PublicBody, PublicWebTransport};
 use crate::tool_spill::{err_blocked, err_internal, err_invalid};
 use crate::url_parse::Url;
@@ -62,13 +62,13 @@ impl McpHttpTransport {
             .map_err(Clone::clone)
     }
 
-    /// Sends a JSON `POST` (when `body` is `Some`) or SSE resume `GET` (when `body` is `None`),
-    /// returning the raw streaming [`HttpResponse`] limited to `max_open`.
-    pub(super) async fn open_json_response(
+    /// Sends a pre-encoded JSON `POST` (when `body` is `Some`) or SSE resume `GET` (when `body`
+    /// is `None`), returning the raw streaming [`HttpResponse`] limited to `max_open`.
+    pub(super) async fn open_json_bytes(
         &self,
         url: &str,
         mut headers: HeaderMap,
-        body: Option<&Value>,
+        body: Option<Vec<u8>>,
         max_open: Duration,
     ) -> BistreResult<HttpResponse> {
         let parsed = validate_remote_mcp_url(url, true)?;
@@ -80,9 +80,7 @@ impl McpHttpTransport {
         }
         let client = self.local_client()?;
         let req = match body {
-            Some(payload) => {
-                let bytes =
-                    serde_json::to_vec(payload).map_err(|_| err_invalid("mcp_json_encode"))?;
+            Some(bytes) => {
                 if !headers.contains_key(CONTENT_TYPE) {
                     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
                 }
@@ -103,12 +101,27 @@ impl McpHttpTransport {
             })
     }
 
-    /// Sends `body` and returns the response before its body is read (a listen stream).
-    pub(super) async fn open_stream(
+    /// Sends a typed JSON `POST` (when `body` is `Some`) or SSE resume `GET` (when `body` is
+    /// `None`), returning the raw streaming [`HttpResponse`] limited to `max_open`.
+    pub(super) async fn open_json_response<T: Serialize + ?Sized>(
         &self,
         url: &str,
         headers: HeaderMap,
-        body: &Value,
+        body: Option<&T>,
+        max_open: Duration,
+    ) -> BistreResult<HttpResponse> {
+        let bytes = body
+            .map(|payload| serde_json::to_vec(payload).map_err(|_| err_invalid("mcp_json_encode")))
+            .transpose()?;
+        self.open_json_bytes(url, headers, bytes, max_open).await
+    }
+
+    /// Sends `body` and returns the response before its body is read (a listen stream).
+    pub(super) async fn open_stream<T: Serialize + ?Sized>(
+        &self,
+        url: &str,
+        headers: HeaderMap,
+        body: &T,
     ) -> BistreResult<HttpResponse> {
         self.open_json_response(
             url,
@@ -248,7 +261,7 @@ pub(super) fn handle_http_error(
     status: StatusCode,
     _headers: &HeaderMap,
     bytes: &[u8],
-) -> BistreResult<Value> {
+) -> BistreResult<JsonRpcResponse> {
     if let Ok(text) = std::str::from_utf8(bytes)
         && let Ok(env) = serde_json::from_str::<HttpJsonRpcErrorEnvelope<'_>>(text)
     {
@@ -314,11 +327,6 @@ pub(super) async fn read_http_body_bounded(
     }
 }
 
-/// Returns `true` only when `val` carries a JSON-RPC integer `id` matching `expected_id`.
-pub(super) fn matches_expected_id(val: &Value, expected_id: u64) -> bool {
-    val.get("id").and_then(Value::as_u64) == Some(expected_id)
-}
-
 /// Streams a Streamable HTTP `text/event-stream` response incrementally (`D2-4`),
 /// returning as soon as `expected_id` arrives under the shared `SseResumeState` deadline,
 /// per-chunk idle timeout, cancellation, and cumulative byte cap. Captures any SSE `id:`
@@ -329,7 +337,7 @@ pub(super) async fn stream_mcp_sse_response(
     server_id: &str,
     cancel: &CancellationToken,
     state: &mut super::http_sse::SseResumeState,
-) -> BistreResult<Value> {
+) -> BistreResult<JsonRpcResponse> {
     let mut framer = crate::sse::SseFramer::new();
     let check_batch = |framer: &crate::sse::SseFramer,
                        payloads: &[String],
@@ -383,10 +391,11 @@ struct McpSseEnvelope<'a> {
     id: Option<&'a RawValue>,
 }
 
-#[derive(Deserialize)]
-struct MatchedSseResponse(Value);
-
-fn inspect_sse_event(payload: &str, expected_id: Option<u64>, server_id: &str) -> Option<Value> {
+fn inspect_sse_event(
+    payload: &str,
+    expected_id: Option<u64>,
+    server_id: &str,
+) -> Option<JsonRpcResponse> {
     let Ok(env) = serde_json::from_str::<McpSseEnvelope<'_>>(payload) else {
         return None;
     };
@@ -404,7 +413,7 @@ fn inspect_sse_event(payload: &str, expected_id: Option<u64>, server_id: &str) -
     if expected_id != Some(id) {
         return None;
     }
-    crate::ok_opt(serde_json::from_str::<MatchedSseResponse>(payload)).map(|r| r.0)
+    crate::ok_opt(serde_json::from_str::<JsonRpcResponse>(payload))
 }
 
 /// Validates an MCP HTTP URL: rejects embedded credentials, scoped zones, and private

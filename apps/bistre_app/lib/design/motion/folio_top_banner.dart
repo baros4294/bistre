@@ -143,7 +143,7 @@ class FolioTopBanner extends StatelessWidget {
                             BistreSpacing.steb(
                               12,
                               isCompact ? 2 : 3,
-                              6,
+                              onDismiss != null ? 6 : 12,
                               isCompact ? 2 : 3,
                             ).pad(
                               bistreRow([

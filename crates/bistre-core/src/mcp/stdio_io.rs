@@ -12,14 +12,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bistre_protocol::{BistreResult, lock_or_recover};
-use serde::Deserialize;
 use serde::de::IgnoredAny;
+use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::mcp::mcp_cancel::CancellationToken;
+use crate::mcp::mcp_wire::{JsonRpcNotification, JsonRpcRequest, JsonRpcResponse};
 use crate::mcp::{MAX_MCP_HTTP_RESPONSE_BYTES, McpServerConfig};
 use crate::process_util::{
     ChildContainment, ContainedChild, ContainedStderr, ContainedStdin, ContainedStdioConfig,
@@ -36,7 +36,7 @@ pub(crate) const STDIO_SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 /// Hard deadline for writing and flushing one JSON-RPC line to child stdin.
 pub(crate) const STDIO_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
-type PendingMap = Mutex<HashMap<u64, oneshot::Sender<BistreResult<Value>>>>;
+type PendingMap = Mutex<HashMap<u64, oneshot::Sender<BistreResult<JsonRpcResponse>>>>;
 
 struct ChildState {
     child: ContainedChild,
@@ -231,12 +231,16 @@ impl StdioTransport {
         ))
     }
 
-    pub(crate) async fn send_line(&self, msg: &Value) -> BistreResult<()> {
+    pub(crate) async fn send_line<T: Serialize + ?Sized>(&self, msg: &T) -> BistreResult<()> {
+        let mut line = serde_json::to_string(msg).map_err(|_| stdio_err("mcp_json"))?;
+        line.push('\n');
+        self.send_raw_line(line).await
+    }
+
+    async fn send_raw_line(&self, line: String) -> BistreResult<()> {
         if !self.shared.alive.load(Ordering::SeqCst) {
             return Err(stdio_err("mcp_stdio_eof"));
         }
-        let mut line = msg.to_string();
-        line.push('\n');
         match tokio::time::timeout(
             STDIO_WRITE_TIMEOUT,
             self.writer_tx.send(WriterCmd::Line(line)),
@@ -265,13 +269,13 @@ impl StdioTransport {
         self.last_activity_ms.store(ms, Ordering::Relaxed);
     }
 
-    pub(crate) async fn rpc(
+    pub(crate) async fn rpc<P: Serialize + ?Sized>(
         &self,
         method: &str,
-        params: Value,
+        params: &P,
         timeout: Duration,
         cancel: &CancellationToken,
-    ) -> BistreResult<Value> {
+    ) -> BistreResult<JsonRpcResponse> {
         if cancel.is_cancelled() {
             return Err(stdio_err("mcp_cancelled"));
         }
@@ -279,6 +283,19 @@ impl StdioTransport {
             return Err(stdio_err("mcp_stdio_eof"));
         }
         let id = self.next_request_id();
+        let mut line = serde_json::to_string(&JsonRpcRequest::new(id, method, params))
+            .map_err(|_| stdio_err("mcp_json"))?;
+        line.push('\n');
+        self.rpc_encoded(id, line, timeout, cancel).await
+    }
+
+    async fn rpc_encoded(
+        &self,
+        id: u64,
+        line: String,
+        timeout: Duration,
+        cancel: &CancellationToken,
+    ) -> BistreResult<JsonRpcResponse> {
         let (tx, rx) = oneshot::channel();
         {
             let mut map = lock_or_recover(&self.shared.pending, "mcp_stdio_pending");
@@ -293,8 +310,7 @@ impl StdioTransport {
             request_id: id,
             armed: true,
         };
-        let req = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-        if let Err(err) = self.send_line(&req).await {
+        if let Err(err) = self.send_raw_line(line).await {
             cancel_guard.armed = false;
             lock_or_recover(&self.shared.pending, "mcp_stdio_pending").remove(&id);
             return Err(err);
@@ -392,9 +408,6 @@ struct StdioEnvelope<'a> {
     id: Option<&'a RawValue>,
 }
 
-#[derive(Deserialize)]
-struct MatchedStdioResponse(Value);
-
 async fn handle_stdout_line(
     trimmed: &str,
     writer_tx: &mpsc::Sender<WriterCmd>,
@@ -440,9 +453,9 @@ async fn handle_stdout_line(
                 .id
                 .and_then(|raw| crate::ok_opt(raw.get().trim().parse::<u64>()))
                 && let Some(tx) = lock_or_recover(&shared.pending, "mcp_stdio_pending").remove(&id)
-                && let Ok(resp) = serde_json::from_str::<MatchedStdioResponse>(trimmed)
+                && let Ok(resp) = serde_json::from_str::<JsonRpcResponse>(trimmed)
             {
-                drop(tx.send(crate::mcp::json_rpc_result(resp.0)));
+                drop(tx.send(resp.into_result()));
             }
             true
         }
@@ -493,18 +506,33 @@ struct CancelOnDrop {
     armed: bool,
 }
 
+#[derive(Serialize)]
+struct CancelNotificationParams {
+    #[serde(rename = "requestId")]
+    request_id: u64,
+    reason: &'static str,
+}
+
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         if !self.armed {
             return;
         }
         lock_or_recover(&self.shared.pending, "mcp_stdio_pending").remove(&self.request_id);
-        let mut line = json!({
-            "jsonrpc": "2.0",
-            "method": "notifications/cancelled",
-            "params": { "requestId": self.request_id, "reason": "The caller stopped waiting." },
-        })
-        .to_string();
+        let notice = JsonRpcNotification::with_params(
+            "notifications/cancelled",
+            CancelNotificationParams {
+                request_id: self.request_id,
+                reason: "The caller stopped waiting.",
+            },
+        );
+        let mut line = match serde_json::to_string(&notice) {
+            Ok(encoded) => encoded,
+            Err(err) => {
+                tracing::debug!(%err, "mcp stdio cancel notice encode skipped");
+                return;
+            }
+        };
         line.push('\n');
         if let Err(err) = self.writer_tx.try_send(WriterCmd::Line(line)) {
             tracing::debug!(%err, "mcp stdio cancel notice skipped");

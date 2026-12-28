@@ -22,7 +22,7 @@ use bistre_protocol::{
     ProviderProfile, RunStepKind, SpendPurpose, StoredAttachment, ToolRiskTier,
 };
 use bistre_storage::StorageHandle;
-use serde_json::json;
+use serde::Serialize;
 use tokio::sync::broadcast;
 
 use super::media_gen_dispatch::{build_request, generate};
@@ -38,7 +38,7 @@ use crate::registry::{Modality, ModelRates};
 pub(super) const MEDIA_REQUEST_TIMEOUT: Duration = Duration::from_mins(5);
 
 /// Which media API answers a model that writes no text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub(crate) enum MediaRoute {
     Image,
     Video,
@@ -108,6 +108,27 @@ pub(super) struct Request {
     pub(super) images: Vec<GeneratedMedia>,
 }
 
+#[derive(Serialize)]
+struct MediaStepInput<'a> {
+    model: &'a str,
+    provider: &'a str,
+    route: MediaRoute,
+}
+
+#[derive(Serialize)]
+struct MediaReplyMeta<'a> {
+    provider_id: &'a str,
+    provider_name: &'a str,
+    icon_slug: &'a str,
+    model_id: &'a str,
+    cost_micros: i64,
+    cost_known: bool,
+    request_id: &'a str,
+    run_id: &'a str,
+    origin: &'a crate::replay_policy::TurnOriginMeta,
+    attachments: &'a [StoredAttachment],
+}
+
 /// Runs one media turn to its end and returns whether it was stopped.
 pub(crate) async fn run(
     turn: &MediaTurn<'_>,
@@ -116,9 +137,17 @@ pub(crate) async fn run(
     let run_id = turn.run_id.to_owned();
     let model = turn.model.to_owned();
     let req_id = format!("{}:media:0", turn.run_id);
-    let step_input =
-        json!({ "model": turn.model, "provider": turn.provider.id, "route": format!("{route:?}") })
-            .to_string();
+    let step_input = match serde_json::to_string(&MediaStepInput {
+        model: turn.model,
+        provider: &turn.provider.id,
+        route,
+    }) {
+        Ok(json) => json,
+        Err(err) => {
+            tracing::warn!(%err, "media step input serialization failed");
+            "{}".to_owned()
+        }
+    };
     let step = note_write(
         "run_step_record",
         crate::off_worker::off_worker(turn.storage, move |store| {
@@ -405,10 +434,21 @@ async fn commit_reply(
         tools_hash: String::new(),
     };
     let req_id = format!("{}:media:0", turn.run_id);
-    let meta = json!({ "provider_id": turn.provider.id, "provider_name": turn.provider.name, "icon_slug": turn.provider.icon_slug, "model_id": turn.model, "cost_micros": cost.as_micros(), "cost_known": cost_known, "request_id": req_id, "run_id": turn.run_id, "origin": origin, "attachments": attachments });
+    let meta_json = serde_json::to_string(&MediaReplyMeta {
+        provider_id: &turn.provider.id,
+        provider_name: &turn.provider.name,
+        icon_slug: &turn.provider.icon_slug,
+        model_id: turn.model,
+        cost_micros: cost.as_micros(),
+        cost_known,
+        request_id: &req_id,
+        run_id: turn.run_id,
+        origin: &origin,
+        attachments,
+    })
+    .map_err(|_| crate::tool_spill::err_internal("media_reply_meta_encode"))?;
     let thread_id = turn.thread_id.to_owned();
     let parent_id = turn.parent_id.to_owned();
-    let meta_json = meta.to_string();
     let events_tx = turn.events_tx.clone();
     crate::off_worker::off_worker(turn.storage, move |store| {
         let node = store.append_node(

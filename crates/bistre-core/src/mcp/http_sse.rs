@@ -5,9 +5,9 @@
 use std::time::Duration;
 
 use bistre_protocol::BistreResult;
-use serde_json::Value;
 
 use crate::http_types::StatusCode;
+use crate::mcp::mcp_wire::JsonRpcResponse;
 
 use super::client::MAX_MCP_HTTP_RESPONSE_BYTES;
 use super::http_session::{HttpRpcBudget, McpSession};
@@ -78,7 +78,7 @@ impl McpSession<'_> {
         let res = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err(mcp_err("mcp_cancelled")),
-            res = self.transport.open_json_response(self.url, headers, None, open_timeout) => res,
+            res = self.transport.open_json_bytes(self.url, headers, None, open_timeout) => res,
         };
         match res {
             Ok(resp) => Ok(resp),
@@ -97,7 +97,7 @@ impl McpSession<'_> {
         tool_name: Option<&str>,
         budget: HttpRpcBudget,
         cancel: &CancellationToken,
-    ) -> BistreResult<Value> {
+    ) -> BistreResult<JsonRpcResponse> {
         let mut state = SseResumeState::new(tokio::time::Instant::now());
         loop {
             match stream_mcp_sse_response(resp, req_id, self.server_id, cancel, &mut state).await {

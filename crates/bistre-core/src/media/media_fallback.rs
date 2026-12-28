@@ -2,7 +2,7 @@
 
 mod video_extract;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -11,7 +11,9 @@ use bistre_protocol::{
     ProviderProfile, StoredAttachment, UsageMetrics,
 };
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde::de::IgnoredAny;
+use serde_json::value::RawValue;
 use tokio::sync::Semaphore;
 
 use super::attachment_multipart::read_attachment_bytes_capped;
@@ -268,6 +270,13 @@ async fn try_video_fallback(
     (!frames.is_empty() || audio_tr.is_some()).then_some(FallbackJobResult::Video(frames, audio_tr))
 }
 
+#[derive(Serialize)]
+struct NodeMetaWithAttachments<'a> {
+    attachments: &'a [StoredAttachment],
+    #[serde(flatten)]
+    extra: BTreeMap<String, Box<RawValue>>,
+}
+
 fn apply_node_fallback_updates(
     node: &mut NodeRecord,
     mut kept_atts: Vec<StoredAttachment>,
@@ -284,13 +293,22 @@ fn apply_node_fallback_updates(
         }
         node.content.push_str(&appended_notes.join("\n\n"));
     }
-    let mut meta: Value = match node.provider_meta_json.as_deref().map(serde_json::from_str) {
-        Some(Ok(v)) => v,
-        Some(Err(_)) | None => json!({}),
+    let mut extra = match node.provider_meta_json.as_deref() {
+        None => BTreeMap::new(),
+        Some(raw) => match serde_json::from_str::<BTreeMap<String, Box<RawValue>>>(raw) {
+            Ok(map) => map,
+            Err(_) if serde_json::from_str::<IgnoredAny>(raw).is_ok() => return,
+            Err(_) => BTreeMap::new(),
+        },
     };
-    if let Some(obj) = meta.as_object_mut() {
-        obj.insert("attachments".to_owned(), json!(kept_atts));
-        node.provider_meta_json = Some(meta.to_string());
+    extra.remove("attachments");
+    let updated = NodeMetaWithAttachments {
+        attachments: &kept_atts,
+        extra,
+    };
+    match serde_json::to_string(&updated) {
+        Ok(encoded) => node.provider_meta_json = Some(encoded),
+        Err(err) => tracing::warn!(%err, "media fallback metadata encode skipped"),
     }
 }
 

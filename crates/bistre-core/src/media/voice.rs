@@ -8,6 +8,7 @@
 //!   Google Gemini Live (`BidiGenerateContent` via `x-goog-api-key` header or ephemeral token via
 //!   `BidiGenerateContentConstrained`) and `OpenAI` Realtime GA (`/v1/realtime`).
 
+use std::borrow::Cow;
 use std::time::Duration;
 
 use crate::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
@@ -16,8 +17,7 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, MoneyMicros, ProviderDialect, ProviderProfile,
     UsageMetrics,
 };
-use serde::Serialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 
 pub(crate) use super::live_voice_wire::live_ws_target_with_auth;
 pub use super::live_voice_wire::{LiveTarget, live_ws_target};
@@ -282,6 +282,81 @@ pub(crate) async fn synthesize_speech_with_privacy(
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiTtsBody<'a> {
+    contents: [GeminiTtsContent<'a>; 1],
+    generation_config: GeminiTtsGenerationConfig<'a>,
+}
+
+#[derive(Serialize)]
+struct GeminiTtsContent<'a> {
+    role: &'static str,
+    parts: [GeminiTtsTextPart<'a>; 1],
+}
+
+#[derive(Serialize)]
+struct GeminiTtsTextPart<'a> {
+    text: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiTtsGenerationConfig<'a> {
+    response_modalities: [&'static str; 1],
+    speech_config: GeminiTtsSpeechConfig<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiTtsSpeechConfig<'a> {
+    voice_config: GeminiTtsVoiceConfig<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiTtsVoiceConfig<'a> {
+    prebuilt_voice_config: GeminiTtsPrebuiltVoiceConfig<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiTtsPrebuiltVoiceConfig<'a> {
+    voice_name: &'a str,
+}
+
+#[derive(Deserialize)]
+struct GeminiTtsResponse<'a> {
+    #[serde(borrow)]
+    candidates: Option<Vec<GeminiTtsCandidate<'a>>>,
+}
+
+#[derive(Deserialize)]
+struct GeminiTtsCandidate<'a> {
+    #[serde(borrow)]
+    content: Option<GeminiTtsResponseContent<'a>>,
+}
+
+#[derive(Deserialize)]
+struct GeminiTtsResponseContent<'a> {
+    #[serde(borrow)]
+    parts: Option<Vec<GeminiTtsResponsePart<'a>>>,
+}
+
+#[derive(Deserialize)]
+struct GeminiTtsResponsePart<'a> {
+    #[serde(rename = "inlineData", alias = "inline_data", borrow)]
+    inline_data: Option<GeminiTtsInlineData<'a>>,
+}
+
+#[derive(Deserialize)]
+struct GeminiTtsInlineData<'a> {
+    #[serde(borrow)]
+    data: Option<Cow<'a, str>>,
+    #[serde(rename = "mimeType", alias = "mime_type", borrow)]
+    mime_type: Option<Cow<'a, str>>,
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "Explicit immutable parameters keep Gemini TTS serialization pure and testable."
@@ -299,7 +374,20 @@ async fn synthesize_gemini_tts(
     let model_slug = clean_model.strip_prefix("models/").unwrap_or(clean_model);
     let root = ProviderDialect::GoogleGemini.api_root(base);
     let url = format!("{root}/v1beta/models/{model_slug}:generateContent");
-    let body = json!({ "contents": [{ "role": "user", "parts": [{ "text": clean_text }] }], "generationConfig": { "responseModalities": ["AUDIO"], "speechConfig": { "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": voice_name } } } } });
+    let body = GeminiTtsBody {
+        contents: [GeminiTtsContent {
+            role: "user",
+            parts: [GeminiTtsTextPart { text: clean_text }],
+        }],
+        generation_config: GeminiTtsGenerationConfig {
+            response_modalities: ["AUDIO"],
+            speech_config: GeminiTtsSpeechConfig {
+                voice_config: GeminiTtsVoiceConfig {
+                    prebuilt_voice_config: GeminiTtsPrebuiltVoiceConfig { voice_name },
+                },
+            },
+        },
+    };
     let payload =
         serde_json::to_vec(&body).map_err(|_| crate::tool_spill::err_invalid("tts_json_encode"))?;
     let raw_json = post_tts_with_rotation(
@@ -314,20 +402,24 @@ async fn synthesize_gemini_tts(
     .await?;
     let raw_text =
         std::str::from_utf8(&raw_json).map_err(|_| crate::tool_spill::err_stream("tts_json"))?;
-    let payload: Value =
+    let payload: GeminiTtsResponse<'_> =
         serde_json::from_str(raw_text).map_err(|_| crate::tool_spill::err_stream("tts_json"))?;
     let inline = payload
-        .pointer("/candidates/0/content/parts/0/inlineData")
-        .or_else(|| payload.pointer("/candidates/0/content/parts/0/inline_data"))
+        .candidates
+        .as_deref()
+        .and_then(|c| c.first())
+        .and_then(|c| c.content.as_ref())
+        .and_then(|c| c.parts.as_deref())
+        .and_then(|p| p.first())
+        .and_then(|p| p.inline_data.as_ref())
         .ok_or_else(|| crate::tool_spill::err_provider("tts_no_audio"))?;
     let b64 = inline
-        .get("data")
-        .and_then(Value::as_str)
+        .data
+        .as_deref()
         .ok_or_else(|| crate::tool_spill::err_provider("tts_no_data"))?;
     let mime = inline
-        .get("mimeType")
-        .or_else(|| inline.get("mime_type"))
-        .and_then(Value::as_str)
+        .mime_type
+        .as_deref()
         .unwrap_or("audio/L16;rate=24000");
     let raw = base64::engine::general_purpose::STANDARD
         .decode(b64)

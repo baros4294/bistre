@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../layout/bistre_safe_area.dart';
 import '../primitives/bistre_icons.dart';
 import '../primitives/ink_primitives.dart';
+import '../theme/bistre_decorations.dart';
 import '../theme/bistre_theme.dart';
 
 /// Architectural editorial toast bar with a `2.5 px` directional start-edge semantic rail
@@ -296,7 +297,12 @@ class _FolioToastBannerState extends State<FolioToastBanner>
     snap.forward(from: 0.0).ignore();
   }
 
-  Widget _buildStatusMark(BistreThemeData theme, Color rawAccent, Color ink) {
+  Widget _buildStatusMark(
+    BuildContext context,
+    BistreThemeData theme,
+    Color rawAccent,
+    Color ink,
+  ) {
     final Widget glyph;
     if (rawAccent == theme.statusOk) {
       glyph = BistreUiIcon.check.glyph(14, ink);
@@ -305,18 +311,23 @@ class _FolioToastBannerState extends State<FolioToastBanner>
     } else {
       glyph = bistreDot(ink, 6);
     }
+    final dim = 14.0 * iconScaleOf(context);
     return ExcludeSemantics(
-      child: SizedBox.square(dimension: 14, child: Center(child: glyph)),
+      child: SizedBox.square(
+        dimension: dim,
+        child: Center(child: glyph),
+      ),
     );
   }
 
   Widget _buildBody(
+    BuildContext context,
     BistreThemeData theme,
     Color rawAccent,
     Color ink, {
     required bool hasExtend,
   }) {
-    final mark = _buildStatusMark(theme, rawAccent, ink);
+    final mark = _buildStatusMark(context, theme, rawAccent, ink);
     final text = InkText.compact(
       widget.message,
       color: theme.inkPrimary,
@@ -347,7 +358,12 @@ class _FolioToastBannerState extends State<FolioToastBanner>
             widget.onDismiss,
           )
         : null;
-    if (!hasExtend) {
+    final wrapActions =
+        hasExtend ||
+        (action != null &&
+            isPhoneWidth(context) &&
+            textScaleOf(context) >= 1.5);
+    if (!wrapActions) {
       return bistreRow([
         mark,
         const SizedBox(width: 9),
@@ -356,7 +372,7 @@ class _FolioToastBannerState extends State<FolioToastBanner>
           const SizedBox(width: BistreSpacing.s8),
           action,
         ],
-        if (dismiss != null) ...[const SizedBox(width: 2), dismiss],
+        if (dismiss != null) ...[const SizedBox(width: 4), dismiss],
       ]);
     }
     return bistreWrap(
@@ -378,6 +394,7 @@ class _FolioToastBannerState extends State<FolioToastBanner>
   }
 
   Widget _buildToastSurface(
+    BuildContext context,
     BistreThemeData theme,
     Color rawAccent, {
     required bool hasExtend,
@@ -403,7 +420,13 @@ class _FolioToastBannerState extends State<FolioToastBanner>
             backgroundColor: theme.bgElevated,
             borderColor: borderColor,
             padding: BistreSpacing.steb(14, 8, 8, hasCountdown ? 9 : 8),
-            child: _buildBody(theme, rawAccent, accent, hasExtend: hasExtend),
+            child: _buildBody(
+              context,
+              theme,
+              rawAccent,
+              accent,
+              hasExtend: hasExtend,
+            ),
           ),
           PositionedDirectional(
             start: 0,
@@ -439,7 +462,7 @@ class _FolioToastBannerState extends State<FolioToastBanner>
             ),
         ],
       ),
-    ).constrain(minWidth: 224, maxWidth: 560);
+    ).constrain(maxWidth: 560);
   }
 
   @override
@@ -481,6 +504,7 @@ class _FolioToastBannerState extends State<FolioToastBanner>
             child: AnimatedBuilder(
               animation: _dragOffset,
               child: _buildToastSurface(
+                context,
                 theme,
                 accent,
                 hasExtend: hasExtend,

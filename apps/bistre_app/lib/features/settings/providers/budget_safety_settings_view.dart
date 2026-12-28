@@ -235,6 +235,7 @@ class _BudgetSafetySettingsViewState extends State<BudgetSafetySettingsView> {
                       semanticsLabel: l10n.t(
                         L10nKey.settingsBudgetCustomAmount,
                       ),
+                      minTriggerWidth: kSettingsTrailingDropdownWidth,
                       searchable: true,
                       reduceMotionOverride: ctrl.reduceMotionOverride,
                       selected: showCustom ? null : capMicros,

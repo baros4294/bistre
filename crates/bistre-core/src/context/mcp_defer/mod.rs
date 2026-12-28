@@ -7,8 +7,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use bistre_protocol::BistreResult;
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
+use crate::mcp::mcp_wire::EmptyObject;
 use crate::{agent_tools::ActiveToolCatalog, tools::ToolExecutionOutput};
 
 /// Anthropic native BM25 tool search server tool version (`4B-3`).
@@ -27,16 +29,59 @@ pub(crate) fn mcp_search_schema() -> Value {
     MCP_SEARCH_SCHEMA.clone()
 }
 
+/// Borrowed schema reference that avoids cloning `Value` or allocating default `json!({})` trees.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(untagged)]
+pub(crate) enum SchemaRef<'a> {
+    Borrowed(&'a Value),
+    DefaultObject {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        properties: EmptyObject,
+    },
+    Empty(EmptyObject),
+}
+
+/// Typed Anthropic wire entry for deferred MCP tools (`4B-3`).
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(untagged)]
+pub(crate) enum AnthropicDeferredTool<'a> {
+    Search {
+        #[serde(rename = "type")]
+        kind: &'static str,
+        name: &'static str,
+    },
+    Deferred {
+        name: &'a str,
+        description: &'a str,
+        input_schema: SchemaRef<'a>,
+        defer_loading: bool,
+    },
+}
+
+#[derive(Serialize)]
+struct McpSearchHit<'a> {
+    tool_name: &'a str,
+    score: String,
+    description: &'a str,
+    parameters: SchemaRef<'a>,
+}
+
 /// Builds Anthropic `tools` entries for deferred MCP schemas: emits `tool_search_tool_bm25_20251119`
 /// plus each deferred schema tagged with `"defer_loading": true`.
-pub(crate) fn anthropic_deferred_mcp_tools(deferred: &HashMap<String, Value>) -> Vec<Value> {
+pub(crate) fn anthropic_deferred_mcp_tools(
+    deferred: &HashMap<String, Value>,
+) -> Vec<AnthropicDeferredTool<'_>> {
     if deferred.is_empty() {
         return Vec::new();
     }
     let mut keys: Vec<&String> = deferred.keys().collect();
     keys.sort_unstable();
     let mut out = Vec::with_capacity(keys.len().saturating_add(1));
-    out.push(json!({ "type": ANTHROPIC_TOOL_SEARCH_BM25, "name": "tool_search" }));
+    out.push(AnthropicDeferredTool::Search {
+        kind: ANTHROPIC_TOOL_SEARCH_BM25,
+        name: "tool_search",
+    });
     for key in keys {
         if let Some(schema) = deferred.get(key) {
             let name = schema.get("name").and_then(Value::as_str).unwrap_or(key);
@@ -44,11 +89,19 @@ pub(crate) fn anthropic_deferred_mcp_tools(deferred: &HashMap<String, Value>) ->
                 .get("description")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            let input_schema = schema
-                .get("parameters")
-                .cloned()
-                .unwrap_or_else(|| json!({ "type": "object", "properties": {} }));
-            out.push(json!({ "name": name, "description": description, "input_schema": input_schema, "defer_loading": true }));
+            let input_schema = schema.get("parameters").map_or(
+                SchemaRef::DefaultObject {
+                    kind: "object",
+                    properties: EmptyObject,
+                },
+                SchemaRef::Borrowed,
+            );
+            out.push(AnthropicDeferredTool::Deferred {
+                name,
+                description,
+                input_schema,
+                defer_loading: true,
+            });
         }
     }
     out
@@ -77,18 +130,29 @@ pub(crate) fn dispatch_mcp_search(
         query,
         server_filter.as_deref(),
     );
-    let payload: Vec<Value> = hits
+    let payload: Vec<McpSearchHit<'_>> = hits
         .iter()
         .take(MAX_SEARCH_RESULTS)
         .filter_map(|(name, score)| {
             let schema = catalog.deferred_mcp_schemas.get(name.as_str())?;
-            let desc = schema.get("description").and_then(Value::as_str).unwrap_or("");
-            let params = schema.get("parameters").cloned().unwrap_or_else(|| json!({}));
-            Some(json!({ "tool_name": name, "score": format!("{score:.2}"), "description": desc, "parameters": params }))
+            let desc = schema
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let params = schema
+                .get("parameters")
+                .map_or(SchemaRef::Empty(EmptyObject), SchemaRef::Borrowed);
+            Some(McpSearchHit {
+                tool_name: name.as_str(),
+                score: format!("{score:.2}"),
+                description: desc,
+                parameters: params,
+            })
         })
         .collect();
 
-    let body = serde_json::to_string(&payload).unwrap_or_else(|_| "[]".to_owned());
+    let body = serde_json::to_string(&payload)
+        .map_err(|_| crate::tool_spill::err_internal("mcp_search_encode"))?;
     Ok(ToolExecutionOutput::readonly(
         "mcp_search",
         format!("{} deferred MCP matches", payload.len()),
@@ -179,6 +243,7 @@ fn bm25_rank_deferred(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn bm25_mcp_search_ranks_best_match_first_and_filters_server() {
@@ -206,13 +271,17 @@ mod tests {
     }
 
     #[test]
-    fn anthropic_deferred_tools_emits_tool_search_and_defer_loading_flag() {
+    fn anthropic_deferred_tools_emits_tool_search_and_defer_loading_flag()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut deferred = HashMap::new();
         deferred.insert(
             "mcp__db__query".to_owned(),
             json!({"name": "mcp__db__query", "description": "Run SQL query", "parameters": {"type": "object"}}),
         );
-        let wire = anthropic_deferred_mcp_tools(&deferred);
+        let wire: Vec<Value> = anthropic_deferred_mcp_tools(&deferred)
+            .into_iter()
+            .map(serde_json::to_value)
+            .collect::<Result<_, _>>()?;
         assert_eq!(wire.len(), 2);
         assert_eq!(
             wire.first()
@@ -226,6 +295,7 @@ mod tests {
                 .and_then(Value::as_bool),
             Some(true)
         );
+        Ok(())
     }
 
     #[test]

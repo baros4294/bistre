@@ -9,15 +9,18 @@ use std::time::Duration;
 use bistre_crypto::LocalSecretVault;
 use bistre_protocol::BistreResult;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
-use super::http_session::{McpAuth, McpSession, request};
+use super::http_session::{McpAuth, McpSession};
 pub use super::http_transport::McpHttpTransport;
 use super::http_transport::{McpHeaderSpec, mcp_headers, validate_remote_mcp_url};
 use super::mcp_support::{CancellationToken, mcp_err};
+use super::mcp_wire::{
+    JsonRpcRequest, JsonRpcResponse, ListenParams, MrtrToolCallParams, TaskIdParams,
+    ToolCallParams, WithModernMeta, format_rpc_error,
+};
 use crate::mcp_era::{
-    HttpEra, MAX_MRTR_ROUNDS, ToolsPaginator, http_era_key, parse_input_required, with_modern_meta,
-    with_mrtr_responses,
+    HttpEra, MAX_MRTR_ROUNDS, ToolsPaginator, http_era_key, parse_input_required,
 };
 
 /// Hard cap on per-tool MCP output payloads (`256 KiB`, ADR-0006).
@@ -206,8 +209,9 @@ async fn discover_http_mcp_server_inner(
     }
     let mut pager = ToolsPaginator::default();
     while let Some((page, params)) = pager.next_page() {
-        let list_body = request(2 + page, "tools/list", &session.params(params));
-        let listed = session.rpc("tools/list", None, &list_body).await;
+        let listed = session
+            .rpc(2 + page, "tools/list", None, &session.params(params))
+            .await;
         pager.push(&session.settle(listed).await?)?;
     }
     Ok(McpDiscoveryReport {
@@ -234,10 +238,10 @@ pub(crate) async fn open_listen_stream(
         last_event_id,
     };
     let headers = mcp_headers(url, bearer_token, &spec)?;
-    let body = request(
+    let body = JsonRpcRequest::new(
         crate::mcp_listen::LISTEN_REQUEST_ID,
         "subscriptions/listen",
-        &with_modern_meta(json!({ "notifications": { "toolsListChanged": true } })),
+        WithModernMeta::new(ListenParams::tools_list_changed()),
     );
     transport.open_stream(url, headers, &body).await
 }
@@ -248,17 +252,8 @@ pub fn json_rpc_result(val: Value) -> BistreResult<Value> {
         return Ok(val);
     };
     let code = err.get("code").and_then(Value::as_i64).unwrap_or(-32000);
-    let mut detail = format!("mcp_rpc_error_{code}");
-    if let Some(msg) = err
-        .get("message")
-        .and_then(Value::as_str)
-        .map(crate::finish::sanitize_reason)
-        .filter(|m| !m.is_empty())
-    {
-        detail.push_str(";reason=");
-        detail.push_str(&msg);
-    }
-    Err(mcp_err(detail))
+    let msg = err.get("message").and_then(Value::as_str);
+    Err(format_rpc_error(code, msg))
 }
 
 /// Parameters for one MCP `tools/call` invocation.
@@ -351,7 +346,9 @@ fn default_mrtr_responder(requests: &Map<String, Value>) -> Option<Map<String, V
         if req_obj.get("method").and_then(Value::as_str) != Some("ping") {
             return None;
         }
-        responses.insert(req_key.clone(), json!({ "result": {} }));
+        let mut ping_resp = Map::with_capacity(1);
+        ping_resp.insert("result".to_owned(), Value::Object(Map::new()));
+        responses.insert(req_key.clone(), Value::Object(ping_resp));
     }
     Some(responses)
 }
@@ -394,13 +391,15 @@ where
     let mut session = McpSession::new(transport, &server.id, key, url, auth, req.cancel.clone());
     session.ensure_ready().await?;
     let mut req_id = 3_u64;
-    let mut next_params =
-        session.params(json!({ "name": req.tool_name, "arguments": req.arguments }));
-    let mut resp = Value::Null;
+    let initial = session.params(ToolCallParams {
+        name: req.tool_name,
+        arguments: req.arguments,
+    });
+    let called = session
+        .rpc(req_id, "tools/call", Some(req.tool_name), &initial)
+        .await;
+    let mut resp = session.settle(called).await?;
     for round in 0..=MAX_MRTR_ROUNDS {
-        let body = request(req_id, "tools/call", &next_params);
-        let called = session.rpc("tools/call", Some(req.tool_name), &body).await;
-        resp = session.settle(called).await?;
         let Some(mrtr) = parse_input_required(&resp) else {
             break;
         };
@@ -411,11 +410,17 @@ where
             break;
         };
         req_id = req_id.saturating_add(1);
-        next_params = with_mrtr_responses(
-            session.params(json!({ "name": req.tool_name, "arguments": req.arguments })),
+        let resumed = MrtrToolCallParams::new(
+            session.modern,
+            req.tool_name,
+            req.arguments,
             &mrtr.request_state,
-            answers,
+            &answers,
         );
+        let called = session
+            .rpc(req_id, "tools/call", Some(req.tool_name), &resumed)
+            .await;
+        resp = session.settle(called).await?;
     }
     let mut rpc = HttpTaskRpc(&mut session, req_id);
     crate::mcp_tasks::resolve_call_output(&resp, &mut rpc, req.data_dir, &req.cancel).await
@@ -428,12 +433,14 @@ impl crate::mcp_tasks::TaskRpc for HttpTaskRpc<'_, '_> {
     async fn call(
         &mut self,
         method: &'static str,
-        params: Value,
+        params: TaskIdParams<'_>,
         cancel: &CancellationToken,
-    ) -> BistreResult<Value> {
+    ) -> BistreResult<JsonRpcResponse> {
         self.1 += 1;
-        let body = request(self.1, method, &self.0.params(params));
-        self.0.rpc_with_cancel(method, None, &body, cancel).await
+        let wrapped = self.0.params(params);
+        self.0
+            .rpc_with_cancel(self.1, method, None, &wrapped, cancel)
+            .await
     }
 }
 
