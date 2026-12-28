@@ -10,10 +10,10 @@ use bistre_protocol::{
     AppSettings, CronJobRecord, MemoryEntryRecord, TrustPreset, UnattendedPolicy,
 };
 use bistre_storage::StorageHandle;
-use serde_json::Value;
 
 use crate::catalog::settings_bundle::{
-    ExportedAssistant, SettingsBundleV2, read_json_kv, read_mcp_servers,
+    ExportedAssistant, RawJson, SettingsBundleV2, extract_ui_pref_bool, parse_perm_string_map,
+    read_json_kv, read_mcp_servers, scan_ui_prefs_risk,
 };
 use crate::chat_extras::GREETING_KEY_PREFIX;
 use crate::mcp::McpServerConfig;
@@ -44,17 +44,14 @@ fn perm_looseness(raw: &str) -> u8 {
     }
 }
 
-fn parse_perm_map(val: Option<&Value>) -> HashMap<String, u8> {
-    let mut out = HashMap::new();
-    let Some(Value::Object(map)) = val else {
-        return out;
+fn parse_perm_map(val: Option<&RawJson>) -> HashMap<String, u8> {
+    let Some(raw) = val else {
+        return HashMap::new();
     };
-    for (k, v) in map {
-        if let Some(s) = v.as_str() {
-            out.insert(k.clone(), perm_looseness(s));
-        }
-    }
-    out
+    parse_perm_string_map(raw.get())
+        .into_iter()
+        .map(|(k, v)| (k, perm_looseness(&v)))
+        .collect()
 }
 
 /// Returns `true` when `incoming` loosens trust preset, relaxes the daily wallet cap, disables
@@ -95,28 +92,23 @@ pub(crate) fn bundle_requires_confirmation(
         || schedules_changed(storage, &bundle.schedules)
 }
 
-fn contains_high_risk_json_key(val: &Value) -> bool {
-    let Some(obj) = val.as_object() else {
-        return false;
-    };
-    obj.keys().any(|k| {
-        k.starts_with("provider.overrides:")
-            || k.starts_with("provider.adv:")
-            || k.starts_with("mcp.")
-            || matches!(
-                k.as_str(),
-                "ota_feed_url"
-                    | "agent.web_search"
-                    | "agent.trust_preset"
-                    | "trust_preset"
-                    | "agent.tool_permissions"
-                    | "tool_approvals"
-                    | "shell_allowlist"
-                    | "mcp_servers"
-                    | "unattended_policy"
-                    | "termux_bridge_enabled"
-            )
-    })
+pub(crate) fn is_high_risk_json_key(k: &str) -> bool {
+    k.starts_with("provider.overrides:")
+        || k.starts_with("provider.adv:")
+        || k.starts_with("mcp.")
+        || matches!(
+            k,
+            "ota_feed_url"
+                | "agent.web_search"
+                | "agent.trust_preset"
+                | "trust_preset"
+                | "agent.tool_permissions"
+                | "tool_approvals"
+                | "shell_allowlist"
+                | "mcp_servers"
+                | "unattended_policy"
+                | "termux_bridge_enabled"
+        )
 }
 
 /// `ui_prefs` boolean flag key enabling desktop/phone computer-use automation.
@@ -146,8 +138,8 @@ pub(crate) fn read_ui_pref_bool(storage: &StorageHandle, flag_key: &str) -> bool
             return false;
         }
     };
-    match serde_json::from_str::<Value>(&raw) {
-        Ok(v) => v.get(flag_key).and_then(Value::as_bool).unwrap_or(false),
+    match extract_ui_pref_bool(&raw, flag_key) {
+        Ok(flag) => flag,
         Err(err) => {
             tracing::warn!(%err, pref = flag_key, "ui_prefs json unreadable");
             false
@@ -155,41 +147,49 @@ pub(crate) fn read_ui_pref_bool(storage: &StorageHandle, flag_key: &str) -> bool
     }
 }
 
-fn ui_prefs_enables_high_risk(storage: &StorageHandle, ui_prefs: Option<&Value>) -> bool {
+fn ui_prefs_enables_high_risk(storage: &StorageHandle, ui_prefs: Option<&RawJson>) -> bool {
     let Some(prefs) = ui_prefs else {
         return false;
     };
-    if contains_high_risk_json_key(prefs) {
+    let incoming = scan_ui_prefs_risk(prefs.get(), is_high_risk_json_key);
+    if incoming.has_high_risk_key {
         return true;
     }
-    if !HIGH_RISK_UI_PREF_FLAGS
-        .iter()
-        .any(|key| prefs.get(*key).and_then(Value::as_bool).unwrap_or(false))
-    {
+    if incoming.enabled_flags.is_empty() {
         return false;
     }
     match read_json_kv(storage, "settings.ui_prefs") {
-        Ok(val) => HIGH_RISK_UI_PREF_FLAGS.iter().any(|key| {
-            let incoming = prefs.get(*key).and_then(Value::as_bool).unwrap_or(false);
-            let current = val
+        Ok(current_raw) => {
+            let current = current_raw
                 .as_ref()
-                .and_then(|v| v.get(*key).and_then(Value::as_bool))
-                .unwrap_or(false);
-            incoming && !current
-        }),
+                .map(|r| scan_ui_prefs_risk(r.get(), |_| false));
+            incoming.enabled_flags.iter().any(|flag| {
+                !current
+                    .as_ref()
+                    .is_some_and(|c| c.enabled_flags.contains(flag))
+            })
+        }
         Err(_) => true,
     }
 }
 
 fn tool_permissions_changed_or_loosened(
     storage: &StorageHandle,
-    incoming_val: Option<&Value>,
+    incoming_val: Option<&RawJson>,
 ) -> bool {
     let Some(val) = incoming_val else {
         return false;
     };
-    read_json_kv(storage, "agent.tool_permissions")
-        .map_or(true, |current_val| current_val.as_ref() != Some(val))
+    let Ok(current_val) = read_json_kv(storage, "agent.tool_permissions") else {
+        return true;
+    };
+    let Some(cur) = current_val else {
+        return true;
+    };
+    if cur.get().trim() == val.get().trim() {
+        return false;
+    }
+    crate::catalog::settings_bundle::raw_string_maps_differ(cur.get(), val.get())
 }
 
 fn web_search_changed(storage: &StorageHandle, incoming_search: Option<&str>) -> bool {

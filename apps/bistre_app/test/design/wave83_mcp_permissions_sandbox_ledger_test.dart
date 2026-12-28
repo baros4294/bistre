@@ -1,8 +1,6 @@
 import 'dart:convert';
-import 'dart:ui' show PointerDeviceKind;
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
-import 'package:bistre_app/design/controls/bistre_action_row.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/primitives/tap_target_expander.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
@@ -176,7 +174,42 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('14:35'), findsOneWidget);
-        expect(find.byType(RestAccessibleActions), findsWidgets);
+
+        // Header trailing icons are visible at rest, vertically aligned, tightly grouped,
+        // and flush with the Default permission dropdown right edge (zero ghost spacer).
+        final copyRect = tester.getRect(
+          find.byKey(const ValueKey('mcp_copy_endpoint_srv_fs')),
+        );
+        final removeRect = tester.getRect(
+          find.byKey(const ValueKey('mcp_remove_srv_fs')),
+        );
+        final permRect = tester.getRect(
+          find.byKey(const ValueKey('mcp_server_perm_srv_fs')),
+        );
+        expect(
+          (copyRect.center.dy - removeRect.center.dy).abs(),
+          lessThanOrEqualTo(1.0),
+        );
+        expect(
+          (removeRect.left - copyRect.right).abs(),
+          lessThanOrEqualTo(4.0),
+        );
+        expect(
+          (removeRect.right - permRect.right).abs(),
+          lessThanOrEqualTo(4.0),
+        );
+
+        // Tools and Environment disclosure toggles share the exact flush-left start axis.
+        final toolsToggleRect = tester.getRect(
+          find.byKey(const ValueKey('mcp_tools_toggle_srv_fs')),
+        );
+        final envToggleRect = tester.getRect(
+          find.byKey(const ValueKey('mcp_env_toggle_srv_fs')),
+        );
+        expect(
+          (toolsToggleRect.left - envToggleRect.left).abs(),
+          lessThanOrEqualTo(1.0),
+        );
 
         await tester.tap(find.byKey(const ValueKey('mcp_tools_toggle_srv_fs')));
         await tester.pumpAndSettle();
@@ -187,19 +220,6 @@ void main() {
         expect(find.text('read_file'), findsOneWidget);
         expect(find.text('write_file'), findsOneWidget);
         expect(find.text('delete_file'), findsOneWidget);
-
-        // Hover reveals copy endpoint & remove without layout shift.
-        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-        addTearDown(mouse.removePointer);
-        await mouse.addPointer(location: Offset.zero);
-        await mouse.moveTo(
-          tester.getCenter(find.text('Filesystem Local').last),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('mcp_copy_endpoint_srv_fs')),
-          findsOneWidget,
-        );
         expect(tester.takeException(), isNull);
       });
     },

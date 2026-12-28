@@ -10,7 +10,7 @@ import '../../../l10n/bistre_localizations.dart';
 /// Standard width for directional start-edge semantic rubric rails in Settings ledgers.
 const double kSettingsLedgerRubricWidth = 2.5;
 
-/// Closed permission policy states rendered across Agent and MCP tool ledgers.
+/// Closed permission policy states for Agent and MCP tool lists.
 enum AgentPermissionPolicy { allow, off, ask }
 
 /// Parses a persisted permission string into its closed [AgentPermissionPolicy].
@@ -30,7 +30,7 @@ Color resolveAgentPermissionBaseColor(
   AgentPermissionPolicy.ask => theme.accentBrass,
 };
 
-/// Resolves the directional rubric rail color for an effective tool permission.
+/// Returns the directional start-edge rail color for an effective tool permission.
 Color resolvePermissionPolicyRailColor(
   BistreThemeData theme,
   String effectivePermission,
@@ -178,8 +178,8 @@ class SettingsLtrMetricText extends StatelessWidget {
   }
 }
 
-/// Flush hairline editorial ledger row with a directional 2.5 px start-edge
-/// semantic rubric rail (`PositionedDirectional`), zero nested boxes or drop shadows.
+/// Hairline row with a directional 2.5 px start-edge rail (`PositionedDirectional`)
+/// and zero nested boxes or drop shadows.
 class SettingsRubricRow extends StatelessWidget {
   const SettingsRubricRow({
     super.key,

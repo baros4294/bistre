@@ -467,5 +467,165 @@ class EndToEndFfmpegTests(unittest.TestCase):
                 self.assertTrue((keyframes / f"keyframe_{label}.png").is_file())
 
 
+class DemoCaptionAuditTests(unittest.TestCase):
+    def test_repo_demo_capture_captions_and_safe_bar_pass_audit(self) -> None:
+        repo_root = TOOLS_DIR.parent
+        capture_dart = (
+            repo_root / "apps" / "bistre_app" / "test" / "demo_capture.dart"
+        ).read_text(encoding="utf-8")
+        overlay_dart = (
+            repo_root
+            / "apps"
+            / "bistre_app"
+            / "test"
+            / "support"
+            / "demo_caption_overlay.dart"
+        ).read_text(encoding="utf-8")
+
+        violations = mod.validate_demo_captions(capture_dart, overlay_dart)
+        self.assertEqual(violations, [], "\n".join(violations))
+
+        declared, _ = mod.extract_demo_captions(capture_dart)
+        self.assertGreaterEqual(len(declared["kDesktopDemoCaptions"]), 10)
+        self.assertGreaterEqual(len(declared["kMobileDemoCaptions"]), 10)
+
+    def test_validate_caption_text_rejects_em_dash_buzzwords_and_outdated_ui(
+        self,
+    ) -> None:
+        em = chr(0x2014)
+        self.assertTrue(
+            any(
+                "U+2014" in v
+                for v in mod.validate_caption_text(f"Inspect runs {em} fast")
+            )
+        )
+        self.assertTrue(
+            any(
+                "U+2014" in v
+                for v in mod.validate_caption_text("Inspect runs \\" + "u2014 fast")
+            )
+        )
+
+        for buzzword in mod.BANNED_CAPTION_BUZZWORDS:
+            violations = mod.validate_caption_text(
+                f"Start {buzzword} chats now", label=buzzword
+            )
+            self.assertTrue(
+                any("banned buzzword" in v for v in violations),
+                f"expected buzzword violation for {buzzword!r}, got {violations}",
+            )
+
+        for outdated in (
+            "Switch between Warm Sepia and Warm Dark",
+            "Inspect runs, tools, prompts, and files",
+        ):
+            violations = mod.validate_caption_text(outdated)
+            self.assertTrue(
+                any("outdated UI term" in v for v in violations),
+                f"expected outdated UI violation for {outdated!r}, got {violations}",
+            )
+
+        self.assertTrue(
+            any(
+                "active verb" in v
+                for v in mod.validate_caption_text("Calm local-first workspace")
+            )
+        )
+        self.assertTrue(
+            any(
+                "exceeds" in v
+                for v in mod.validate_caption_text(
+                    "Start local-first chats with an excessively verbose caption line"
+                )
+            )
+        )
+
+    def test_validate_demo_captions_rejects_scene_order_mismatch_and_bar_height(
+        self,
+    ) -> None:
+        synthetic_dart = """
+const List<DemoCaptionCue> kDesktopDemoCaptions = <DemoCaptionCue>[
+  DemoCaptionCue('welcome', 'Start local-first chats from starter prompts'),
+  DemoCaptionCue('studio', 'Inspect runs and files in Studio'),
+];
+const List<DemoCaptionCue> kMobileDemoCaptions = <DemoCaptionCue>[
+  DemoCaptionCue('welcome', 'Start local-first chats from starter prompts'),
+];
+Future<void> _recordDesktopShowcase() async {
+  await _showCaptionCue(rec, cap, kDesktopDemoCaptions, 'studio');
+  await _showCaptionCue(rec, cap, kDesktopDemoCaptions, 'welcome');
+}
+Future<void> _recordMobileShowcase() async {
+  await _showCaptionCue(rec, cap, kMobileDemoCaptions, 'welcome');
+}
+"""
+        bad_overlay = "const double kDemoCaptionBarHeight = 48.0;\n"
+        violations = mod.validate_demo_captions(synthetic_dart, bad_overlay)
+        self.assertTrue(any("invoked scene order" in v for v in violations))
+        self.assertTrue(any("kDemoCaptionBarHeight" in v for v in violations))
+
+    def test_validate_caption_manifest_enforces_monotonic_timestamps_and_loop_bounds(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = Path(tmp) / "captions.json"
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "total_frames": 300,
+                        "captions": [
+                            {
+                                "scene_id": "welcome",
+                                "text": "Start local-first chats from starter prompts",
+                                "start_frame": 48,
+                                "end_frame": 160,
+                            },
+                            {
+                                "scene_id": "studio",
+                                "text": "Inspect tasks, runs, prompts, and files in Studio",
+                                "start_frame": 160,
+                                "end_frame": 240,
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                mod.validate_caption_manifest(manifest, expected_frame_count=300),
+                [],
+            )
+
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "total_frames": 300,
+                        "captions": [
+                            {
+                                "scene_id": "welcome",
+                                "text": "Start local-first chats from starter prompts",
+                                "start_frame": 0,
+                                "end_frame": 20,
+                            },
+                            {
+                                "scene_id": "studio",
+                                "text": "Inspect tasks, runs, prompts, and files in Studio",
+                                "start_frame": 15,
+                                "end_frame": 300,
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            violations = mod.validate_caption_manifest(
+                manifest, expected_frame_count=300
+            )
+            self.assertTrue(any("start_frame=0" in v for v in violations))
+            self.assertTrue(any("dwell" in v for v in violations))
+            self.assertTrue(any("overlapping span" in v for v in violations))
+            self.assertTrue(any("end_frame=300" in v for v in violations))
+
+
 if __name__ == "__main__":
     unittest.main()
