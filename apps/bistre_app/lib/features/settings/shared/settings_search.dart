@@ -42,15 +42,18 @@ class SettingsPlatformEnv {
 }
 
 /// Canonical platform visibility matcher shared by [SchemaSettingsSheet] and search.
-bool settingsPlatformMatches(String platform, {SettingsPlatformEnv? env}) {
+bool settingsPlatformMatches(
+  EngineSettingPlatform platform, {
+  SettingsPlatformEnv? env,
+}) {
   final e = env ?? SettingsPlatformEnv.current();
   return switch (platform) {
-    'desktop' => e.isDesktop,
-    'windows' => e.isWindows,
-    'android' => e.isAndroid,
-    'desktop_or_android' => e.isDesktop || e.isAndroid,
-    'desktop_non_wayland' => e.isDesktop && !e.isWayland,
-    _ => true,
+    EngineSettingPlatform.all => true,
+    EngineSettingPlatform.desktop => e.isDesktop,
+    EngineSettingPlatform.windows => e.isWindows,
+    EngineSettingPlatform.android => e.isAndroid,
+    EngineSettingPlatform.desktopOrAndroid => e.isDesktop || e.isAndroid,
+    EngineSettingPlatform.desktopNonWayland => e.isDesktop && !e.isWayland,
   };
 }
 
@@ -65,11 +68,12 @@ class SettingsSearchEntry {
     this.descriptionKey,
     this.descriptionL10nKey,
     this.disclosureId,
-    this.platform = 'all',
+    this.platform = EngineSettingPlatform.all,
   });
 
   final SettingsTab tab;
-  final String sectionKey, anchorKey, labelKey, platform;
+  final String sectionKey, anchorKey, labelKey;
+  final EngineSettingPlatform platform;
   final L10nKey? labelL10nKey, descriptionL10nKey;
   final String? descriptionKey, disclosureId;
 }
@@ -104,7 +108,7 @@ SettingsSearchEntry _ui(
   L10nKey label, {
   L10nKey? desc,
   String? disc,
-  String platform = 'all',
+  EngineSettingPlatform platform = EngineSettingPlatform.all,
 }) => SettingsSearchEntry(
   tab: tab,
   sectionKey: sec,
@@ -232,14 +236,14 @@ final List<SettingsSearchEntry> _kUiOnlyEntries = List.unmodifiable([
     'agent.phone_use',
     L10nKey.settingsAgentPhoneUse,
     desc: L10nKey.settingsAgentPhoneUseHint,
-    platform: 'android',
+    platform: EngineSettingPlatform.android,
   ),
   _ui(
     _agt,
     'sleep',
     'agent.android_battery',
     L10nKey.settingsSleepAndroidBattery,
-    platform: 'android',
+    platform: EngineSettingPlatform.android,
   ),
   _ui(_agt, 'memory', 'agent.memory', L10nKey.memoryTitle),
   _ui(_agt, 'schedules', 'agent.automations', L10nKey.automationsTitle),

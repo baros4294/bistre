@@ -13,63 +13,56 @@ import '../../shell/controller/folio_controller.dart';
 import 'settings_ledger_widgets.dart';
 import 'settings_rows.dart';
 
-/// Slider or text/secret input row projected from Rust's [EngineSettingControlSpec].
-class SchemaEditableRow extends StatefulWidget {
-  const SchemaEditableRow({
+/// Slider input row projected from Rust's [EngineSliderControlSpec].
+class SchemaSliderRow extends StatefulWidget {
+  const SchemaSliderRow({
     super.key,
     required this.controller,
     required this.row,
+    required this.control,
     required this.label,
     this.description,
-    this.auxLabel,
+    this.unitLabel,
   });
 
   final FolioController controller;
   final EngineSettingRowSpec row;
+  final EngineSliderControlSpec control;
   final String label;
-  final String? description, auxLabel;
+  final String? description, unitLabel;
 
   @override
-  State<SchemaEditableRow> createState() => _SchemaEditableRowState();
+  State<SchemaSliderRow> createState() => _SchemaSliderRowState();
 }
 
-class _SchemaEditableRowState extends State<SchemaEditableRow> {
-  EngineSettingControlSpec get _c => widget.row.control;
-  bool get _isSlider => _c.kind == 'slider';
-  String get _initial => _isSlider ? '${_c.intValue}' : _c.textValue;
+class _SchemaSliderRowState extends State<SchemaSliderRow> {
+  EngineSliderControlSpec get _c => widget.control;
 
   late final TextEditingController _edit = TextEditingController(
-    text: _initial,
+    text: '${_c.value}',
   );
   final FocusNode _focus = FocusNode();
-  late String _synced = _initial;
-  String? _pendingText;
+  late String _synced = '${_c.value}';
   int? _dragging;
 
   @override
   void initState() {
     super.initState();
     _focus.addListener(() {
-      if (mounted && !_focus.hasFocus) unawaited(_commitEdit());
+      if (mounted && !_focus.hasFocus) _commitEdit();
     });
   }
 
   @override
-  void didUpdateWidget(covariant SchemaEditableRow oldWidget) {
+  void didUpdateWidget(covariant SchemaSliderRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final next = _initial;
+    final next = '${_c.value}';
     if (_dragging == null &&
         next != _synced &&
         !_focus.hasFocus &&
         !isImeComposing(_edit.value)) {
       _edit.text = _synced = next;
     }
-  }
-
-  @override
-  void deactivate() {
-    if (!_isSlider) unawaited(_commitEdit());
-    super.deactivate();
   }
 
   @override
@@ -83,7 +76,7 @@ class _SchemaEditableRowState extends State<SchemaEditableRow> {
     final v = raw.clamp(_c.min, _c.max);
     if (mounted) setState(() => _dragging = null);
     if (!_focus.hasFocus) _edit.text = _synced = '$v';
-    if (v != _c.intValue) {
+    if (v != _c.value) {
       unawaited(
         widget.controller.applySettingMutation(
           EngineSettingMutation.intValue(widget.row.id, v),
@@ -93,28 +86,11 @@ class _SchemaEditableRowState extends State<SchemaEditableRow> {
     }
   }
 
-  Future<void> _commitEdit() async {
-    if (_isSlider) {
-      final v =
-          (int.tryParse(_edit.text.trim().replaceAll('%', '')) ?? _c.intValue)
-              .clamp(_c.min, _c.max);
-      _edit.text = _synced = '$v';
-      _commitInt(v);
-      return;
-    }
-    final next = _edit.text.trim();
-    if (next == _synced || next == _pendingText) return;
-    _pendingText = next;
-    final ok = await widget.controller.applySettingMutation(
-      EngineSettingMutation.textValue(widget.row.id, next),
-    );
-    if (_pendingText == next) _pendingText = null;
-    if (!mounted) return;
-    if (ok) {
-      _synced = next;
-    } else if (_edit.text.trim() == next) {
-      _edit.text = _synced;
-    }
+  void _commitEdit() {
+    final v = (int.tryParse(_edit.text.trim().replaceAll('%', '')) ?? _c.value)
+        .clamp(_c.min, _c.max);
+    _edit.text = _synced = '$v';
+    _commitInt(v);
   }
 
   String _formatSlider(BistreLocalizationController l10n, int shown) =>
@@ -126,28 +102,15 @@ class _SchemaEditableRowState extends State<SchemaEditableRow> {
         })
       : _c.unitKey == 'settings.appearance.px_unit'
       ? l10n.t(L10nKey.settingsAppearancePixels, {'px': shown})
-      : (widget.auxLabel?.isNotEmpty ?? false)
-      ? '$shown ${widget.auxLabel}'
+      : (widget.unitLabel?.isNotEmpty ?? false)
+      ? '$shown ${widget.unitLabel}'
       : '$shown';
 
   @override
   Widget build(BuildContext context) {
-    if (!_isSlider) {
-      return SettingsInputRow(
-        anchorKey: widget.row.anchorKey,
-        label: widget.label,
-        description: widget.description,
-        controller: _edit,
-        focusNode: _focus,
-        placeholder: widget.auxLabel ?? widget.label,
-        obscureText: _c.secret,
-        textDirection: _c.technicalLtr ? TextDirection.ltr : null,
-        onSubmitted: () => unawaited(_commitEdit()),
-      );
-    }
     final theme = BistreTheme.of(context),
         l10n = BistreLocalizations.of(context);
-    final shown = _dragging ?? _c.intValue, hasBox = _c.scaleDivisor == null;
+    final shown = _dragging ?? _c.value, hasBox = _c.scaleDivisor == null;
     return BistreSettingRow(
       anchorKey: widget.row.anchorKey,
       label: widget.label,
@@ -169,10 +132,10 @@ class _SchemaEditableRowState extends State<SchemaEditableRow> {
                 inset: true,
                 submitOnEnter: false,
                 semanticsLabel: widget.label,
-                onSubmitted: () => unawaited(_commitEdit()),
+                onSubmitted: _commitEdit,
               ),
             ),
-            if (widget.auxLabel case final unit?)
+            if (widget.unitLabel case final unit?)
               InkText.caption(unit, color: theme.inkSecondary),
           ] else
             SettingsLtrMetricText(
@@ -206,4 +169,96 @@ class _SchemaEditableRowState extends State<SchemaEditableRow> {
       ),
     );
   }
+}
+
+/// Text or secret input row projected from Rust's [EngineTextControlSpec].
+class SchemaTextRow extends StatefulWidget {
+  const SchemaTextRow({
+    super.key,
+    required this.controller,
+    required this.row,
+    required this.control,
+    required this.label,
+    this.description,
+    this.placeholder,
+  });
+
+  final FolioController controller;
+  final EngineSettingRowSpec row;
+  final EngineTextControlSpec control;
+  final String label;
+  final String? description, placeholder;
+
+  @override
+  State<SchemaTextRow> createState() => _SchemaTextRowState();
+}
+
+class _SchemaTextRowState extends State<SchemaTextRow> {
+  EngineTextControlSpec get _c => widget.control;
+
+  late final TextEditingController _edit = TextEditingController(
+    text: _c.value,
+  );
+  final FocusNode _focus = FocusNode();
+  late String _synced = _c.value;
+  String? _pendingText;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() {
+      if (mounted && !_focus.hasFocus) unawaited(_commitEdit());
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant SchemaTextRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = _c.value;
+    if (next != _synced && !_focus.hasFocus && !isImeComposing(_edit.value)) {
+      _edit.text = _synced = next;
+    }
+  }
+
+  @override
+  void deactivate() {
+    unawaited(_commitEdit());
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    _edit.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _commitEdit() async {
+    final next = _edit.text.trim();
+    if (next == _synced || next == _pendingText) return;
+    _pendingText = next;
+    final ok = await widget.controller.applySettingMutation(
+      EngineSettingMutation.textValue(widget.row.id, next),
+    );
+    if (_pendingText == next) _pendingText = null;
+    if (!mounted) return;
+    if (ok) {
+      _synced = next;
+    } else if (_edit.text.trim() == next) {
+      _edit.text = _synced;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SettingsInputRow(
+    anchorKey: widget.row.anchorKey,
+    label: widget.label,
+    description: widget.description,
+    controller: _edit,
+    focusNode: _focus,
+    placeholder: widget.placeholder ?? widget.label,
+    obscureText: _c.secret,
+    textDirection: _c.technicalLtr ? TextDirection.ltr : null,
+    onSubmitted: () => unawaited(_commitEdit()),
+  );
 }

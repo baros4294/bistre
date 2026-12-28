@@ -57,7 +57,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
               searchTerms: ['Arabic', 'العربية', 'ar'],
             ),
           ],
-          presentation: 'searchable_dropdown',
+          presentation: EngineChoicePresentation.searchableDropdown,
           slashVerb: '/locale',
         ),
         _choiceRow(
@@ -81,7 +81,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
               labelKey: 'settings.clock_format.system',
             ),
           ],
-          presentation: 'segmented',
+          presentation: EngineChoicePresentation.segmented,
           slashVerb: '/clock-format',
         ),
       ]),
@@ -217,7 +217,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'general.desktop',
           'settings.desktop.notify',
           ui.desktopNotifyOnComplete,
-          platform: 'desktop_or_android',
+          platform: EngineSettingPlatform.desktopOrAndroid,
         ),
         _toggleRow(
           'desktop_notify_on_approval',
@@ -226,7 +226,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'general.desktop',
           'settings.desktop.notify_approval',
           ui.desktopNotifyOnApproval,
-          platform: 'desktop_or_android',
+          platform: EngineSettingPlatform.desktopOrAndroid,
         ),
         _toggleRow(
           'desktop_notify_on_failure',
@@ -235,7 +235,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'general.desktop',
           'settings.desktop.notify_failure',
           ui.desktopNotifyOnFailure,
-          platform: 'desktop_or_android',
+          platform: EngineSettingPlatform.desktopOrAndroid,
         ),
         _toggleRow(
           'desktop_notify_sound',
@@ -244,7 +244,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'general.desktop',
           'settings.desktop.notify_sound',
           ui.desktopNotifySound,
-          platform: 'desktop_or_android',
+          platform: EngineSettingPlatform.desktopOrAndroid,
         ),
         _toggleRow(
           'run_on_startup',
@@ -253,7 +253,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'general.desktop',
           'settings.desktop.run_startup',
           ui.runOnStartup,
-          platform: 'desktop',
+          platform: EngineSettingPlatform.desktop,
         ),
         _toggleRow(
           'system_tray_enabled',
@@ -262,7 +262,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'general.desktop',
           'settings.desktop.system_tray',
           ui.systemTrayEnabled,
-          platform: 'desktop',
+          platform: EngineSettingPlatform.desktop,
         ),
       ]),
       _sec(
@@ -304,7 +304,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
                 icon: 'moon',
               ),
             ],
-            presentation: 'searchable_dropdown',
+            presentation: EngineChoicePresentation.searchableDropdown,
             slashVerb: '/theme',
           ),
           _choiceRow(
@@ -352,7 +352,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
                 labelKey: 'settings.appearance.custom_accent_hex',
               ),
             ],
-            presentation: 'searchable_dropdown',
+            presentation: EngineChoicePresentation.searchableDropdown,
           ),
           _textRow(
             'custom_accent_hex',
@@ -561,7 +561,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
                 literalLabel: 'Max',
               ),
             ],
-            presentation: 'searchable_dropdown',
+            presentation: EngineChoicePresentation.searchableDropdown,
             slashVerb: '/thinking',
           ),
         ],
@@ -682,7 +682,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'settings.sleep.daemon_active',
           s.daemonKeepAliveWhenActive,
           desc: 'settings.sleep.daemon_active_desc',
-          platform: 'desktop',
+          platform: EngineSettingPlatform.desktop,
         ),
         _toggleRow(
           'windows_keep_awake_on_battery',
@@ -692,7 +692,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'settings.sleep.windows_battery',
           s.windowsKeepAwakeOnBattery,
           desc: 'settings.sleep.windows_battery_desc',
-          platform: 'windows',
+          platform: EngineSettingPlatform.windows,
         ),
         _choiceRow(
           'unattended_policy',
@@ -724,7 +724,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'settings.sleep.android_keep_ready',
           s.androidKeepReady,
           desc: 'settings.sleep.android_keep_ready_desc',
-          platform: 'android',
+          platform: EngineSettingPlatform.android,
         ),
       ]),
       _sec('agent.device', 'agent', 'settings.subtab.agent.device', [
@@ -736,7 +736,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'settings.agent.computer_use',
           ui.computerUseEnabled,
           desc: 'settings.agent.computer_use_hint',
-          platform: 'desktop_non_wayland',
+          platform: EngineSettingPlatform.desktopNonWayland,
         ),
         _toggleRow(
           'termux_bridge_enabled',
@@ -745,7 +745,7 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           'agent.device',
           'settings.agent.termux_title',
           s.termuxBridgeEnabled,
-          platform: 'android',
+          platform: EngineSettingPlatform.android,
         ),
       ]),
       _sec('data.updates', 'data', 'settings.ota.section_title', [
@@ -793,9 +793,8 @@ EngineSettingsProjection buildStubSettingsProjection(RecordingStubGateway gw) {
           sectionId: 'data.storage',
           labelKey: 'settings.storage.reset_settings',
           descriptionKey: 'settings.storage.reset_settings_hint',
-          platform: 'all',
-          control: EngineSettingControlSpec(
-            kind: 'action',
+          platform: EngineSettingPlatform.all,
+          control: EngineActionControlSpec(
             actionId: 'reset_user_settings',
             labelKey: 'settings.storage.reset_settings_action',
             destructive: true,
@@ -1086,7 +1085,7 @@ EngineSettingRowSpec _toggleRow(
   String label,
   bool value, {
   String? desc,
-  String platform = 'all',
+  EngineSettingPlatform platform = EngineSettingPlatform.all,
   String? slashVerb,
 }) => EngineSettingRowSpec(
   id: id,
@@ -1096,7 +1095,7 @@ EngineSettingRowSpec _toggleRow(
   labelKey: label,
   descriptionKey: desc,
   platform: platform,
-  control: EngineSettingControlSpec(kind: 'toggle', boolValue: value),
+  control: EngineToggleControlSpec(value: value),
   slashVerb: slashVerb,
 );
 
@@ -1108,7 +1107,7 @@ EngineSettingRowSpec _choiceRow(
   String label,
   String value,
   List<EngineSettingChoice> choices, {
-  String presentation = 'dropdown',
+  EngineChoicePresentation presentation = EngineChoicePresentation.dropdown,
   String? desc,
   String? slashVerb,
 }) => EngineSettingRowSpec(
@@ -1118,10 +1117,9 @@ EngineSettingRowSpec _choiceRow(
   sectionId: sec,
   labelKey: label,
   descriptionKey: desc,
-  platform: 'all',
-  control: EngineSettingControlSpec(
-    kind: 'segmented_choice',
-    textValue: value,
+  platform: EngineSettingPlatform.all,
+  control: EngineChoiceControlSpec(
+    value: value,
     choices: choices,
     presentation: presentation,
   ),
@@ -1148,10 +1146,9 @@ EngineSettingRowSpec _sliderRow(
   tab: tab,
   sectionId: sec,
   labelKey: label,
-  platform: 'all',
-  control: EngineSettingControlSpec(
-    kind: 'slider',
-    intValue: value,
+  platform: EngineSettingPlatform.all,
+  control: EngineSliderControlSpec(
+    value: value,
     min: min,
     max: max,
     step: step,
@@ -1186,10 +1183,6 @@ EngineSettingRowSpec _textRow(
   sectionId: sec,
   labelKey: label,
   descriptionKey: desc,
-  platform: 'all',
-  control: EngineSettingControlSpec(
-    kind: 'text',
-    textValue: value,
-    placeholderKey: placeholder,
-  ),
+  platform: EngineSettingPlatform.all,
+  control: EngineTextControlSpec(value: value, placeholderKey: placeholder),
 );

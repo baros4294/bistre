@@ -35,10 +35,9 @@ const EngineSettingSectionSpec _kSyntheticSection = EngineSettingSectionSpec(
       tab: 'general',
       sectionId: 'test.synthetic',
       labelKey: 'settings.appearance.code_wrap',
-      platform: 'all',
-      control: EngineSettingControlSpec(
-        kind: 'segmented_choice',
-        textValue: 'auto',
+      platform: EngineSettingPlatform.all,
+      control: EngineChoiceControlSpec(
+        value: 'auto',
         choices: [
           EngineSettingChoice(
             value: 'auto',
@@ -49,7 +48,7 @@ const EngineSettingSectionSpec _kSyntheticSection = EngineSettingSectionSpec(
             labelKey: 'settings.appearance.code_wrap_on',
           ),
         ],
-        presentation: 'segmented',
+        presentation: EngineChoicePresentation.segmented,
       ),
     ),
     EngineSettingRowSpec(
@@ -58,10 +57,9 @@ const EngineSettingSectionSpec _kSyntheticSection = EngineSettingSectionSpec(
       tab: 'general',
       sectionId: 'test.synthetic',
       labelKey: 'settings.profile_name',
-      platform: 'all',
-      control: EngineSettingControlSpec(
-        kind: 'text',
-        textValue: 'Ada',
+      platform: EngineSettingPlatform.all,
+      control: EngineTextControlSpec(
+        value: 'Ada',
         placeholderKey: 'settings.profile_name',
         secret: true,
         technicalLtr: true,
@@ -73,9 +71,8 @@ const EngineSettingSectionSpec _kSyntheticSection = EngineSettingSectionSpec(
       tab: 'general',
       sectionId: 'test.synthetic',
       labelKey: 'settings.profile_section',
-      platform: 'all',
-      control: EngineSettingControlSpec(
-        kind: 'action',
+      platform: EngineSettingPlatform.all,
+      control: EngineActionControlSpec(
         actionId: 'reset_all',
         labelKey: 'settings.storage.reset_settings_action',
         destructive: true,
@@ -236,12 +233,14 @@ void main() {
     await ctrl.lifecycleController.bootstrap('/tmp/bistre_projection_sync');
     await ctrl.refreshSettingsProjection();
 
-    String themeVal() => ctrl.settingsProjection
-        .sectionById('appearance.theme')!
-        .rows
-        .firstWhere((r) => r.id == 'theme')
-        .control
-        .textValue;
+    String themeVal() =>
+        (ctrl.settingsProjection
+                    .sectionById('appearance.theme')!
+                    .rows
+                    .firstWhere((r) => r.id == 'theme')
+                    .control
+                as EngineChoiceControlSpec)
+            .value;
 
     await ctrl.applySettingMutation(
       const EngineSettingMutation.textValue('theme', 'deep_sepia'),
@@ -464,12 +463,20 @@ void main() {
       for (final row in sec.rows) {
         check(row.labelKey);
         check(row.descriptionKey);
-        for (final c in row.control.choices) {
-          if (c.literalLabel == null) check(c.labelKey);
+        switch (row.control) {
+          case EngineToggleControlSpec():
+            break;
+          case final EngineChoiceControlSpec c:
+            for (final opt in c.choices) {
+              if (opt.literalLabel == null) check(opt.labelKey);
+            }
+          case final EngineSliderControlSpec c:
+            check(c.unitKey);
+          case final EngineTextControlSpec c:
+            check(c.placeholderKey);
+          case final EngineActionControlSpec c:
+            check(c.labelKey);
         }
-        check(row.control.unitKey);
-        check(row.control.placeholderKey);
-        check(row.control.labelKey);
       }
     }
 
@@ -504,8 +511,14 @@ void main() {
         5000000,
       ),
     );
-    expect(findRow('theme')?.control.textValue, 'deep_sepia');
-    expect(findRow('wallet_unlimited')?.control.boolValue, isFalse);
+    expect(
+      (findRow('theme')?.control as EngineChoiceControlSpec?)?.value,
+      'deep_sepia',
+    );
+    expect(
+      (findRow('wallet_unlimited')?.control as EngineToggleControlSpec?)?.value,
+      isFalse,
+    );
 
     gw.on<EngineSettings>(
       'importSettingsJson',
@@ -518,13 +531,22 @@ void main() {
       '{"theme":"pure_black","font_size_px":20}',
     );
     expect(ok, isTrue);
-    expect(findRow('theme')?.control.textValue, 'pure_black');
-    expect(findRow('font_size_px')?.control.intValue, 20);
+    expect(
+      (findRow('theme')?.control as EngineChoiceControlSpec?)?.value,
+      'pure_black',
+    );
+    expect(
+      (findRow('font_size_px')?.control as EngineSliderControlSpec?)?.value,
+      20,
+    );
 
     await ctrl.resetUserSettings();
-    expect(findRow('theme')?.control.textValue, ctrl.settings.theme);
     expect(
-      findRow('wallet_unlimited')?.control.boolValue,
+      (findRow('theme')?.control as EngineChoiceControlSpec?)?.value,
+      ctrl.settings.theme,
+    );
+    expect(
+      (findRow('wallet_unlimited')?.control as EngineToggleControlSpec?)?.value,
       ctrl.settings.isWalletUnlimited,
     );
   });
@@ -547,13 +569,12 @@ void main() {
           .sectionById('appearance.theme')!
           .rows
           .firstWhere((r) => r.id == 'theme');
-      expect(themeRow.control.choices.map((c) => c.value).toList(), const [
-        'system',
-        'day',
-        'deep_sepia',
-        'night',
-        'pure_black',
-      ]);
+      expect(
+        (themeRow.control as EngineChoiceControlSpec).choices
+            .map((c) => c.value)
+            .toList(),
+        const ['system', 'day', 'deep_sepia', 'night', 'pure_black'],
+      );
 
       final l10n = await pumpFresh(
         tester,
@@ -811,12 +832,13 @@ void main() {
     await ctrl.rehydrateAfterDatabaseRestore();
     expect(ctrl.settings.theme, 'pure_black');
     expect(
-      ctrl.settingsProjection
-          .sectionById('appearance.theme')
-          ?.rows
-          .firstWhere((r) => r.id == 'theme')
-          .control
-          .textValue,
+      (ctrl.settingsProjection
+                  .sectionById('appearance.theme')
+                  ?.rows
+                  .firstWhere((r) => r.id == 'theme')
+                  .control
+              as EngineChoiceControlSpec?)
+          ?.value,
       'pure_black',
     );
     expect(ctrl.uiPrefs.chatDensity, ChatDensity.compact);
@@ -1105,12 +1127,14 @@ void main() {
         l10n.setLocale(locale);
         for (final sec in ctrl.settingsProjection.sections) {
           for (final row in sec.rows) {
-            final unitKey = row.control.unitKey;
-            if (row.control.kind != 'slider' || unitKey == null) continue;
-            final key = L10nKey.tryFromKey(unitKey);
-            expect(key, isNotNull);
-            final resolved = l10n.t(key!);
-            expect(resolved.contains('{') || resolved.contains('}'), isFalse);
+            if (row.control case EngineSliderControlSpec(
+              unitKey: final unitKey?,
+            )) {
+              final key = L10nKey.tryFromKey(unitKey);
+              expect(key, isNotNull);
+              final resolved = l10n.t(key!);
+              expect(resolved.contains('{') || resolved.contains('}'), isFalse);
+            }
           }
         }
       }
@@ -1245,6 +1269,93 @@ void main() {
         expect(s.gateway.callsTo('upsertMemoryEntry'), hasLength(1));
         expect(tester.widget<EngravedButton>(memBtn).focusNode?.hasFocus, true);
       });
+    },
+  );
+
+  testWidgets(
+    'SchemaSettingsSheet renders all 4 EngineChoicePresentation modes exhaustively',
+    (tester) async {
+      final gw = RecordingStubGateway();
+      final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+      addTearDown(() async {
+        ctrl.dispose();
+        await gw.shutdown();
+      });
+      await ctrl.lifecycleController.bootstrap('/tmp/bistre_choice_pres');
+      await tester.pumpAndSettle();
+
+      EngineSettingRowSpec choiceRow(
+        String id,
+        EngineChoicePresentation pres,
+      ) => EngineSettingRowSpec(
+        id: id,
+        anchorKey: 'test.$id',
+        tab: 'general',
+        sectionId: 'test.presentations',
+        labelKey: 'settings.appearance.code_wrap',
+        platform: EngineSettingPlatform.all,
+        control: EngineChoiceControlSpec(
+          value: 'a',
+          presentation: pres,
+          choices: const [
+            EngineSettingChoice(value: 'a', labelKey: '', literalLabel: 'A'),
+            EngineSettingChoice(value: 'b', labelKey: '', literalLabel: 'B'),
+          ],
+        ),
+      );
+
+      ctrl.prefs.settingsProjection = EngineSettingsProjection(
+        sections: [
+          EngineSettingSectionSpec(
+            id: 'test.presentations',
+            tab: 'general',
+            titleKey: 'settings.profile_section',
+            rows: [
+              choiceRow('p_opt', EngineChoicePresentation.optionList),
+              choiceRow('p_seg', EngineChoicePresentation.segmented),
+              choiceRow('p_drop', EngineChoicePresentation.dropdown),
+              choiceRow(
+                'p_search',
+                EngineChoicePresentation.searchableDropdown,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      await pumpFresh(
+        tester,
+        SingleChildScrollView(
+          child: SchemaSettingsSheet(
+            controller: ctrl,
+            sectionIds: const ['test.presentations'],
+          ),
+        ),
+        size: const Size(1280, 960),
+        settle: true,
+      );
+
+      expect(
+        find.byKey(const ValueKey<String>('setting_row_p_opt')),
+        findsOneWidget,
+      );
+      expect(find.byType(BistreSegmentedControl<String>), findsOneWidget);
+      expect(
+        tester
+            .widget<BistreDropdown<String>>(
+              find.byKey(const ValueKey('setting_dropdown_p_drop')),
+            )
+            .searchable,
+        isFalse,
+      );
+      expect(
+        tester
+            .widget<BistreDropdown<String>>(
+              find.byKey(const ValueKey('setting_dropdown_p_search')),
+            )
+            .searchable,
+        isTrue,
+      );
     },
   );
 }

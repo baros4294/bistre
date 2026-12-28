@@ -17,20 +17,38 @@ String _readTab(BinReader r) => switch (r.readU8()) {
   _ => 'unknown',
 };
 
-String _readPlatform(BinReader r) => switch (r.readU8()) {
-  0 => 'desktop',
-  1 => 'desktop_non_wayland',
-  2 => 'windows',
-  3 => 'android',
-  4 => 'desktop_or_android',
-  _ => 'all',
+/// Target platform visibility for a projected setting row.
+enum EngineSettingPlatform {
+  all,
+  desktop,
+  desktopNonWayland,
+  windows,
+  android,
+  desktopOrAndroid,
+}
+
+/// Visual presentation mode for a projected choice setting control.
+enum EngineChoicePresentation {
+  dropdown,
+  segmented,
+  optionList,
+  searchableDropdown,
+}
+
+EngineSettingPlatform _readPlatform(BinReader r) => switch (r.readU8()) {
+  0 => EngineSettingPlatform.desktop,
+  1 => EngineSettingPlatform.desktopNonWayland,
+  2 => EngineSettingPlatform.windows,
+  3 => EngineSettingPlatform.android,
+  4 => EngineSettingPlatform.desktopOrAndroid,
+  _ => EngineSettingPlatform.all,
 };
 
-String _readPresentation(BinReader r) => switch (r.readU8()) {
-  0 => 'segmented',
-  1 => 'option_list',
-  3 => 'searchable_dropdown',
-  _ => 'dropdown',
+EngineChoicePresentation _readPresentation(BinReader r) => switch (r.readU8()) {
+  0 => EngineChoicePresentation.segmented,
+  1 => EngineChoicePresentation.optionList,
+  3 => EngineChoicePresentation.searchableDropdown,
+  _ => EngineChoicePresentation.dropdown,
 };
 
 /// Selectable option projected by Rust for a choice setting control.
@@ -49,34 +67,71 @@ class EngineSettingChoice {
 }
 
 /// Typed UI control specification projected by Rust for one setting row.
-class EngineSettingControlSpec {
-  const EngineSettingControlSpec({
-    required this.kind,
-    this.boolValue = false,
-    this.textValue = '',
-    this.intValue = 0,
-    this.min = 0,
-    this.max = 100,
-    this.step = 1,
-    this.defaultValue = 0,
-    this.choices = const [],
-    this.presentation = 'dropdown',
+sealed class EngineSettingControlSpec {
+  const EngineSettingControlSpec();
+}
+
+/// Boolean toggle control projected by Rust.
+final class EngineToggleControlSpec extends EngineSettingControlSpec {
+  const EngineToggleControlSpec({required this.value});
+
+  final bool value;
+}
+
+/// Single-select choice control projected by Rust.
+final class EngineChoiceControlSpec extends EngineSettingControlSpec {
+  const EngineChoiceControlSpec({
+    required this.value,
+    required this.choices,
+    this.presentation = EngineChoicePresentation.dropdown,
+  });
+
+  final String value;
+  final List<EngineSettingChoice> choices;
+  final EngineChoicePresentation presentation;
+}
+
+/// Bounded integer slider control projected by Rust.
+final class EngineSliderControlSpec extends EngineSettingControlSpec {
+  const EngineSliderControlSpec({
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.step,
+    required this.defaultValue,
     this.unitKey,
     this.scaleDivisor,
+  });
+
+  final int value, min, max, step, defaultValue;
+  final String? unitKey;
+  final int? scaleDivisor;
+}
+
+/// Text or secret input control projected by Rust.
+final class EngineTextControlSpec extends EngineSettingControlSpec {
+  const EngineTextControlSpec({
+    required this.value,
     this.placeholderKey,
     this.secret = false,
     this.technicalLtr = false,
-    this.actionId = '',
-    this.labelKey = '',
+  });
+
+  final String value;
+  final String? placeholderKey;
+  final bool secret, technicalLtr;
+}
+
+/// Action button control projected by Rust.
+final class EngineActionControlSpec extends EngineSettingControlSpec {
+  const EngineActionControlSpec({
+    required this.actionId,
+    required this.labelKey,
     this.destructive = false,
   });
 
-  final String kind, textValue, presentation, actionId, labelKey;
-  final bool boolValue, secret, technicalLtr, destructive;
-  final int intValue, min, max, step, defaultValue;
-  final List<EngineSettingChoice> choices;
-  final String? unitKey, placeholderKey;
-  final int? scaleDivisor;
+  final String actionId, labelKey;
+  final bool destructive;
 }
 
 /// One projected setting row owned by Rust.
@@ -93,7 +148,8 @@ class EngineSettingRowSpec {
     this.slashVerb,
   });
 
-  final String id, anchorKey, tab, sectionId, labelKey, platform;
+  final String id, anchorKey, tab, sectionId, labelKey;
+  final EngineSettingPlatform platform;
   final String? descriptionKey, slashVerb;
   final EngineSettingControlSpec control;
 }
@@ -209,7 +265,7 @@ abstract interface class EngineSettingsProjectionGateway {
 }
 
 EngineSettingControlSpec _readControl(BinReader r) => switch (r.readU8()) {
-  0 => EngineSettingControlSpec(kind: 'toggle', boolValue: r.readBool()),
+  0 => EngineToggleControlSpec(value: r.readBool()),
   1 => () {
     final value = r.readString();
     final presentation = _readPresentation(r);
@@ -229,16 +285,14 @@ EngineSettingControlSpec _readControl(BinReader r) => switch (r.readU8()) {
       ),
       growable: false,
     );
-    return EngineSettingControlSpec(
-      kind: 'segmented_choice',
-      textValue: value,
+    return EngineChoiceControlSpec(
+      value: value,
       presentation: presentation,
       choices: choices,
     );
   }(),
-  2 => EngineSettingControlSpec(
-    kind: 'slider',
-    intValue: r.readI64(),
+  2 => EngineSliderControlSpec(
+    value: r.readI64(),
     min: r.readI64(),
     max: r.readI64(),
     step: r.readI64(),
@@ -246,15 +300,13 @@ EngineSettingControlSpec _readControl(BinReader r) => switch (r.readU8()) {
     unitKey: r.readOptString(),
     scaleDivisor: r.readOptI64(),
   ),
-  3 => EngineSettingControlSpec(
-    kind: 'text',
-    textValue: r.readString(),
+  3 => EngineTextControlSpec(
+    value: r.readString(),
     placeholderKey: r.readOptString(),
     secret: r.readBool(),
     technicalLtr: r.readBool(),
   ),
-  4 => EngineSettingControlSpec(
-    kind: 'action',
+  4 => EngineActionControlSpec(
     actionId: r.readString(),
     labelKey: r.readString(),
     destructive: r.readBool(),

@@ -122,49 +122,68 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
         : _tr(l10n, row.descriptionKey!);
     final bottom = widget.rowBottomBuilders[row.id]?.call(context);
     final rowKey = ValueKey<String>('setting_row_${row.id}');
-    final ctrl = widget.controller, c = row.control;
-    return switch (c.kind) {
-      'toggle' => settingsToggleRow(
+    final ctrl = widget.controller;
+    return switch (row.control) {
+      final EngineToggleControlSpec c => settingsToggleRow(
         key: rowKey,
         anchorKey: row.anchorKey,
         label: label,
         description: desc,
-        value: c.boolValue,
+        value: c.value,
         reduceMotionOverride: ctrl.reduceMotionOverride,
         bottom: bottom,
         onChanged: (v) => _mutate(EngineSettingMutation.boolValue(row.id, v)),
       ),
-      'segmented_choice' => _buildChoiceRow(
+      final EngineChoiceControlSpec c => _buildChoiceRow(
         context,
         l10n,
         row,
+        c,
         label,
         desc,
         bottom: bottom,
       ),
-      'slider' || 'text' => SchemaEditableRow(
+      final EngineSliderControlSpec c => SchemaSliderRow(
         key: rowKey,
         controller: ctrl,
         row: row,
+        control: c,
         label: label,
         description: desc,
-        auxLabel: (c.kind == 'slider' ? c.unitKey : c.placeholderKey) == null
-            ? null
-            : _tr(l10n, (c.kind == 'slider' ? c.unitKey : c.placeholderKey)!),
+        unitLabel: c.unitKey == null ? null : _tr(l10n, c.unitKey!),
       ),
-      _ => _buildActionRow(l10n, row, rowKey, label, desc, bottom: bottom),
+      final EngineTextControlSpec c => SchemaTextRow(
+        key: rowKey,
+        controller: ctrl,
+        row: row,
+        control: c,
+        label: label,
+        description: desc,
+        placeholder: c.placeholderKey == null
+            ? null
+            : _tr(l10n, c.placeholderKey!),
+      ),
+      final EngineActionControlSpec c => _buildActionRow(
+        l10n,
+        row,
+        c,
+        rowKey,
+        label,
+        desc,
+        bottom: bottom,
+      ),
     };
   }
 
   Widget _buildActionRow(
     BistreLocalizationController l10n,
     EngineSettingRowSpec row,
+    EngineActionControlSpec c,
     ValueKey<String> rowKey,
     String label,
     String? desc, {
     Widget? bottom,
   }) {
-    final c = row.control;
     void runAction() => widget.onAction != null
         ? widget.onAction!(c.actionId)
         : _mutate(EngineSettingMutation.action(row.id), quiet: false);
@@ -195,15 +214,16 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
     BuildContext context,
     BistreLocalizationController l10n,
     EngineSettingRowSpec row,
+    EngineChoiceControlSpec c,
     String label,
     String? desc, {
     Widget? bottom,
   }) {
-    final c = row.control, rowKey = ValueKey<String>('setting_row_${row.id}');
+    final rowKey = ValueKey<String>('setting_row_${row.id}');
     void onSelect(String v) =>
         _mutate(EngineSettingMutation.textValue(row.id, v));
-    if (c.presentation == 'option_list' || c.presentation == 'radio_list') {
-      return KeyedSubtree(
+    return switch (c.presentation) {
+      EngineChoicePresentation.optionList => KeyedSubtree(
         key: rowKey,
         child: BistreSettingAnchor(
           anchorKey: row.anchorKey,
@@ -213,17 +233,15 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
               buildSettingsOptionTile(
                 context,
                 label: _choiceLabel(l10n, c.choices[i]),
-                selected: c.choices[i].value == c.textValue,
+                selected: c.choices[i].value == c.value,
                 cardRow: true,
                 onTap: () => onSelect(c.choices[i].value),
               ),
             ],
           ]),
         ),
-      );
-    }
-    if (c.presentation == 'segmented') {
-      return BistreSettingRow(
+      ),
+      EngineChoicePresentation.segmented => BistreSettingRow(
         key: rowKey,
         anchorKey: row.anchorKey,
         label: label,
@@ -231,7 +249,7 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
         bottom: bottom,
         trailing: BistreSegmentedControl<String>(
           semanticsLabel: label,
-          selected: c.textValue,
+          selected: c.value,
           onSelected: onSelect,
           options: [
             for (final opt in c.choices)
@@ -241,10 +259,47 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
               ),
           ],
         ),
-      );
-    }
+      ),
+      EngineChoicePresentation.dropdown => _buildDropdownChoiceRow(
+        context,
+        l10n,
+        row,
+        c,
+        rowKey,
+        label,
+        desc,
+        searchable: false,
+        onSelect: onSelect,
+        bottom: bottom,
+      ),
+      EngineChoicePresentation.searchableDropdown => _buildDropdownChoiceRow(
+        context,
+        l10n,
+        row,
+        c,
+        rowKey,
+        label,
+        desc,
+        searchable: true,
+        onSelect: onSelect,
+        bottom: bottom,
+      ),
+    };
+  }
+
+  Widget _buildDropdownChoiceRow(
+    BuildContext context,
+    BistreLocalizationController l10n,
+    EngineSettingRowSpec row,
+    EngineChoiceControlSpec c,
+    ValueKey<String> rowKey,
+    String label,
+    String? desc, {
+    required bool searchable,
+    required void Function(String) onSelect,
+    Widget? bottom,
+  }) {
     final theme = BistreTheme.of(context);
-    final isSearchable = c.presentation == 'searchable_dropdown';
     final searchPlaceholder = row.id == 'locale'
         ? l10n.t(L10nKey.settingsLanguageSearch)
         : l10n.t(L10nKey.settingsSearchPlaceholder);
@@ -256,11 +311,11 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
       ),
       label: label,
       description: desc,
-      selected: c.textValue,
+      selected: c.value,
       bottom: bottom,
       onSelected: onSelect,
-      searchable: isSearchable,
-      searchPlaceholder: isSearchable ? searchPlaceholder : null,
+      searchable: searchable,
+      searchPlaceholder: searchable ? searchPlaceholder : null,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
       controlWidth: widget.dropdownWidth,
       options: [
@@ -271,7 +326,7 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
             leading: row.id == 'theme'
                 ? appearanceThemeSwatchForId(opt.value)
                 : _kIcons[opt.icon]?.glyph(14, theme.inkSecondary),
-            badge: isSearchable && row.id == 'locale'
+            badge: searchable && row.id == 'locale'
                 ? opt.value.toUpperCase()
                 : null,
             searchTerms: opt.searchTerms,
@@ -307,14 +362,17 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
           ];
           if (items.isEmpty) continue;
           if (widget.wrapInSection) {
-            final firstPres = sec.rows.isNotEmpty
-                ? sec.rows.first.control.presentation
-                : '';
-            final omitHeading =
-                sec.rows.isNotEmpty &&
-                sec.rows.first.labelKey == sec.titleKey &&
-                (firstPres == 'segmented' ||
-                    firstPres == 'searchable_dropdown');
+            final omitHeading = switch (sec.rows.firstOrNull) {
+              EngineSettingRowSpec(
+                labelKey: final lk,
+                control: EngineChoiceControlSpec(
+                  presentation: EngineChoicePresentation.segmented ||
+                      EngineChoicePresentation.searchableDropdown,
+                ),
+              ) =>
+                lk == sec.titleKey,
+              _ => false,
+            };
             widgets.add(
               BistreSettingsSection(
                 anchorKey: sec.id == 'trust.prices' ? 'trust.prices' : null,
