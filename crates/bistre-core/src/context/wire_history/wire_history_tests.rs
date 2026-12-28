@@ -878,7 +878,7 @@ fn tool_media_node(
     call_id: &str,
     tool_name: &str,
     content: &str,
-    media: Vec<StoredAttachment>,
+    media: &[StoredAttachment],
     at_ms: i64,
 ) -> NodeRecord {
     let call = StoredToolCall {
@@ -993,7 +993,7 @@ fn build_tool_result_meta_stores_media_only_under_tool_result()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let att = store_test_png(dir.path(), "capture.png")?;
-    let node = tool_media_node("t1", "call_1", "screenshot", "captured", vec![att], 10);
+    let node = tool_media_node("t1", "call_1", "screenshot", "captured", &[att], 10);
     let raw = node
         .provider_meta_json
         .as_deref()
@@ -1024,7 +1024,7 @@ fn tool_media_text_only_model_switch_omits_binary_payloads_across_all_five_diale
             })),
             2,
         ),
-        tool_media_node("t1", "c1", "screenshot", "captured ok", vec![att], 3),
+        tool_media_node("t1", "c1", "screenshot", "captured ok", &[att], 3),
     ];
     let text_only = Some(ModalitySet::of(&[Modality::Text]));
     let expected_note = "[Attachment omitted: target model does not read images (shot.png)]";
@@ -1082,7 +1082,7 @@ fn mixed_user_and_tool_image_cap_evicts_older_media_across_all_five_dialects()
                 &cid,
                 "screenshot",
                 &format!("tool out {i}"),
-                vec![att],
+                &[att],
                 ts,
             ));
             ts += 1;
@@ -1141,8 +1141,8 @@ fn openai_compat_tool_media_emits_omission_note_and_preserves_plain_fallback()
             })),
             2,
         ),
-        tool_media_node("t1", "c1", "screenshot", "ok-media", vec![att], 3),
-        tool_media_node("t2", "c2", "read", "ok-plain", Vec::new(), 4),
+        tool_media_node("t1", "c1", "screenshot", "ok-media", &[att], 3),
+        tool_media_node("t2", "c2", "read", "ok-plain", &[], 4),
     ];
     let vision = Some(ModalitySet::of(&[Modality::Text, Modality::Image]));
     let with_tools = build_openai_compat_messages_with_opts(

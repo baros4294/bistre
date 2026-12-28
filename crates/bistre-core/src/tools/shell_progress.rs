@@ -96,9 +96,7 @@ pub(crate) async fn tool_shell_with_progress_and_env(
     extra_env: &[(&str, &std::ffi::OsStr)],
     cancel: Option<&crate::mcp::mcp_cancel::CancellationToken>,
 ) -> bistre_protocol::BistreResult<crate::tools::ToolExecutionOutput> {
-    if crate::tools::classify_tool_risk("shell", &serde_json::json!({ "command": command_str }))
-        == ToolRiskTier::Tier3Blocked
-    {
+    if crate::tools::secret_paths::shell_command_targets_secret_path(command_str) {
         return Err(crate::tool_spill::err_tier("tier3_shell_blocked"));
     }
 

@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use bistre_protocol::ToolRiskTier;
 use bistre_storage::ToolStepSettlement;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 #[cfg(feature = "desktop-host")]
 use crate::agent::tool_prefetch::PrefetchedToolCall;
@@ -130,13 +130,7 @@ impl BatchAdapter for ParentBatchAdapter<'_, '_> {
             } else {
                 "Cancelled by user before tool execution."
             };
-            self.settle_prefetched_or_reject(
-                call,
-                risk,
-                "cancelled",
-                &json!({ "error": msg }),
-                msg,
-            );
+            self.settle_prefetched_or_reject(call, risk, "cancelled", msg);
             return AuthorizePrep::Skip;
         }
         #[cfg(feature = "desktop-host")]
@@ -221,13 +215,7 @@ impl BatchAdapter for ParentBatchAdapter<'_, '_> {
                 cancelled,
             } => {
                 self.outcome.cancelled |= cancelled;
-                self.settle_prefetched_or_reject(
-                    call,
-                    risk,
-                    "failed",
-                    &json!({ "error": message }),
-                    &message,
-                );
+                self.settle_prefetched_or_reject(call, risk, "failed", &message);
             }
             #[cfg(feature = "desktop-host")]
             CallOutcome::HookBlocked {
