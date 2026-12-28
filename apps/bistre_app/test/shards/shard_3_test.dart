@@ -23,6 +23,7 @@ import '../design/keyboard_focus_semantics_audit_test.dart' as s58;
 import '../design/perceptual_color_audit_regression_test.dart' as s57;
 import '../design/rtl_primitives_telemetry_formatters_test.dart' as s64;
 import '../design/typography_text_scale_rtl_l10n_test.dart' as s59;
+import '../design/utilitarian_motion_conformance_test.dart' as s65;
 import '../design/wave36_architectural_switch_test.dart' as s26;
 import '../design/wave37_toasts_dialogs_feedback_test.dart' as s33;
 import '../design/wave51_errors_offline_empty_skeleton_test.dart' as s34;
@@ -158,6 +159,7 @@ const List<ShardSuite> shard3Suites = <ShardSuite>[
   ShardSuite('design/contrast_copy_avatar_regression_test.dart', s62.main),
   ShardSuite('settings/agent_dialog_rpc_ledger_hardening_test.dart', s63.main),
   ShardSuite('design/rtl_primitives_telemetry_formatters_test.dart', s64.main),
+  ShardSuite('design/utilitarian_motion_conformance_test.dart', s65.main),
 ];
 
 void main() => runShard(shard3Suites);

@@ -64,8 +64,8 @@ class _BistreSwitchState extends State<BistreSwitch>
     _glideCtrl = AnimationController(vsync: this, value: _target);
     _pressCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 90),
-      reverseDuration: const Duration(milliseconds: 110),
+      duration: BistreMotion.press,
+      reverseDuration: BistreMotion.press,
     );
     _paintListenable = Listenable.merge(<Listenable>[_glideCtrl, _pressCtrl]);
   }

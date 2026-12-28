@@ -266,6 +266,7 @@ class _BistreAppShellHostState extends State<BistreAppShellHost>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.folioController.liveTurn.coalescePerVsync = true;
     _detachL10nIdleClear = IdleMemoryManager.instance.registerCacheClearHook(
       widget.l10nController.clearDecodeCaches,
     );
