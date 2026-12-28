@@ -11,11 +11,11 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, NodeRecord, ProviderDialect, ToolRiskTier,
     lock_or_recover,
 };
-use http::header::{CONTENT_TYPE, HeaderMap};
 use serde_json::Value;
 
 use crate::diag_log::{redact_secrets, redact_secrets_preserving_layout};
 use crate::engine::run_machine::wire_replay::fingerprint_history_request;
+use crate::http_types::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use crate::replay_policy::StoredToolCall;
 use crate::sse::SseFrame;
 use crate::tools::{OutputTrustPolicy, ToolExecutionOutput};
@@ -31,7 +31,7 @@ pub fn hash_tools_wire(tools_wire: Option<&[Value]>) -> String {
 /// (`application/json` or `*+json`) rather than `text/event-stream`.
 #[must_use]
 pub(crate) fn content_type_is_plain_json(headers: &HeaderMap) -> bool {
-    let Some(Ok(ct)) = headers.get(CONTENT_TYPE).map(http::HeaderValue::to_str) else {
+    let Some(Ok(ct)) = headers.get(CONTENT_TYPE).map(HeaderValue::to_str) else {
         return false;
     };
     let mime = ct.split(';').next().unwrap_or("").trim();

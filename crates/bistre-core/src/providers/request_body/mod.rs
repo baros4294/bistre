@@ -8,11 +8,11 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use bistre_protocol::{GenerationParams, NodeRecord, ProviderDialect};
-use http::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::capability_cache::CachedCapability;
+use crate::http_types::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderValue, Method};
 use crate::privacy_policy::WireBody;
 use crate::providers::{StreamRequestOptions, WireRequest};
 
@@ -181,7 +181,7 @@ pub(crate) fn wire(
     let headers = stream_headers(dialect, &url, options);
     WireRequest {
         dialect,
-        method: http::Method::POST,
+        method: Method::POST,
         url,
         headers,
         body: Some(body),

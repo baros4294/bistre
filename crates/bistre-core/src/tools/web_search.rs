@@ -10,12 +10,12 @@ use std::fmt;
 use std::time::Duration;
 
 use bistre_protocol::{BistreError, BistreResult, DiagnosticKey, NetworkHostScope, ToolRiskTier};
-use http::header::HeaderMap;
 use serde::Deserialize;
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 
 use crate::http_clients::loopback_client;
+use crate::http_types::HeaderMap;
 use crate::net::is_loopback_url;
 use crate::ssrf::PublicWebTransport;
 use crate::tools::ToolExecutionOutput;

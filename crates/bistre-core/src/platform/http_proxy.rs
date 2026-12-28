@@ -5,7 +5,6 @@
 
 #[cfg(any(windows, test))]
 use base64::Engine as _;
-use http::Uri;
 
 use crate::url_parse::Url;
 
@@ -28,17 +27,17 @@ impl ProxyTarget {
     }
 }
 
-/// Resolves the proxy for `uri` from `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` env vars.
-pub(crate) fn resolve_env_proxy(uri: &Uri) -> Option<ProxyTarget> {
-    let scheme = uri.scheme_str()?;
-    let target_host = uri.host()?;
-    let target_port = uri
-        .port_u16()
-        .unwrap_or(if scheme.eq_ignore_ascii_case("https") {
-            443
-        } else {
-            80
-        });
+/// Resolves the proxy for `url` from `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` env vars.
+pub(crate) fn resolve_env_proxy(url: &Url) -> Option<ProxyTarget> {
+    let scheme = url.scheme();
+    let target_host = url.host_str()?;
+    let target_port =
+        url.port_or_known_default()
+            .unwrap_or(if scheme.eq_ignore_ascii_case("https") {
+                443
+            } else {
+                80
+            });
     if is_no_proxy_match(target_host, target_port) {
         return None;
     }

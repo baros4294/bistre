@@ -4,9 +4,12 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use http::header::{CONTENT_LENGTH, HOST, HeaderMap, HeaderName, HeaderValue, PROXY_AUTHORIZATION};
-use http::{Method, StatusCode};
 use tokio::sync::mpsc;
+
+use crate::http_types::{
+    CONTENT_LENGTH, HOST, HeaderMap, HeaderName, HeaderValue, Method, PROXY_AUTHORIZATION,
+    StatusCode,
+};
 
 use super::client::{HttpError, TransportConfig, TransportRequest, TransportResponse};
 use super::winhttp_async::AsyncWinHttpRequest;
@@ -31,14 +34,14 @@ impl PlatformTransport {
     }
 
     pub(super) async fn send(&self, req: TransportRequest) -> Result<TransportResponse, HttpError> {
-        let method = req.method.clone();
+        let method = req.method;
         let async_req = prepare_async_request(Arc::clone(&self.session), &self.cfg, req)?;
         async_req.send_request().await?;
         match async_req.receive_response().await {
             Ok(()) => {
                 let (status, headers) = read_status_and_headers(&async_req)?;
                 let (body_tx, body_rx) = mpsc::channel(BODY_CHANNEL_CAP);
-                if !is_bodiless_response(&method, status) {
+                if !is_bodiless_response(method, status) {
                     let expected_len = expected_body_len(&headers);
                     crate::task_spawn::spawn_erased(stream_winhttp_body(
                         async_req,
@@ -118,7 +121,7 @@ fn read_status_and_headers(
     Ok((status, headers))
 }
 
-fn is_bodiless_response(method: &Method, status: StatusCode) -> bool {
+fn is_bodiless_response(method: Method, status: StatusCode) -> bool {
     method == Method::HEAD
         || status == StatusCode::NO_CONTENT
         || status == StatusCode::NOT_MODIFIED
