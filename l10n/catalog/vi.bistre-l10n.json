@@ -3939,7 +3939,7 @@
       "placeholders": {}
     },
     "composer.mention.memory_desc": {
-      "message": "Đính kèm bộ nhớ không gian làm việc và ghi chú SOUL.md",
+      "message": "Đính kèm bộ nhớ không gian làm việc đã lưu",
       "context": "Description for @memory mention in composer autocomplete",
       "tone": "calm_editorial",
       "max_chars": 80,
@@ -4744,13 +4744,6 @@
     "memory.empty": {
       "message": "Chưa có mục ghi nhớ nào. Hãy thêm thông tin bạn muốn trợ lý nhớ qua các cuộc trò chuyện.",
       "context": "Empty state for cross-chat memory",
-      "tone": "calm_editorial",
-      "max_chars": 110,
-      "placeholders": {}
-    },
-    "memory.empty_hint": {
-      "message": "Lưu tùy chọn, quy ước hoặc thông tin dự án để dùng xuyên suốt các cuộc trò chuyện.",
-      "context": "Secondary guidance line in the crafted saved-memory empty state",
       "tone": "calm_editorial",
       "max_chars": 110,
       "placeholders": {}
@@ -5938,7 +5931,7 @@
       "placeholders": {}
     },
     "settings.about.telemetry": {
-      "message": "Đo từ xa",
+      "message": "Dữ liệu sử dụng",
       "context": "Key-value row label for local-first privacy and telemetry posture",
       "tone": "calm_editorial",
       "max_chars": 24,
@@ -8988,6 +8981,13 @@
       "max_chars": 16,
       "placeholders": {}
     },
+    "settings.profile.show_avatar": {
+      "message": "Hiển thị ảnh đại diện",
+      "context": "Toggle in Settings > General > Profile to show or hide the user avatar on chat messages",
+      "tone": "concise_action",
+      "max_chars": 32,
+      "placeholders": {}
+    },
     "settings.profile_name": {
       "message": "Tên của bạn",
       "context": "Label and placeholder of the user name field",
@@ -10378,7 +10378,7 @@
       "placeholders": {}
     },
     "shell.resize_drawer": {
-      "message": "Chỉnh chiều rộng ngăn tác tử phụ",
+      "message": "Chỉnh chiều rộng ngăn trợ lý phụ",
       "context": "Accessible label for the resizable split-pane divider on the docked subagent drawer",
       "tone": "calm_editorial",
       "max_chars": 40,
@@ -11484,7 +11484,7 @@
       "placeholders": {}
     },
     "studio.telemetry.payload": {
-      "message": "Tải trọng",
+      "message": "Yêu cầu",
       "context": "Telemetry row label for prompt request payload size in Studio",
       "tone": "concise_action",
       "max_chars": 24,
@@ -11659,7 +11659,7 @@
       "placeholders": {}
     },
     "subagent.conflict.resolve_prompt": {
-      "message": "Giải quyết xung đột hợp nhất trong thư mục làm việc đã giữ lại.",
+      "message": "Giải quyết xung đột hợp nhất trong thư mục nhánh đã lưu.",
       "context": "Prompt sent when continuing a subagent to resolve a merge conflict in its preserved worktree",
       "tone": "concise_action",
       "max_chars": 96,

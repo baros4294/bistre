@@ -16,7 +16,6 @@ impl SettingId {
         Self::CustomShortcutsJson,
         Self::UserAvatarPath,
         Self::DisabledThinkingLevels,
-        Self::ShowUserAvatar,
         Self::CodeSyntaxThemeLight,
         Self::CodeSyntaxThemeDark,
         Self::CustomThemeJson,

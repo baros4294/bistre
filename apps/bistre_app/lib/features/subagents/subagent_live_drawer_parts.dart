@@ -598,7 +598,12 @@ class SubagentStepRow extends StatelessWidget {
         if (isTool)
           DecoratedBox(
             decoration: BoxDecoration(
-              color: t.codeCardSurface.withValues(alpha: t.isDark ? 0.45 : 0.6),
+              color: t.surfaceWash(
+                t.codeCardSurface,
+                darkAlpha: 0.45,
+                lightAlpha: 0.6,
+                highContrastSurface: t.bgSurface,
+              ),
               border: Border(
                 top: BorderSide(
                   color: t.reducedEffects ? t.borderControl : t.borderHairline,

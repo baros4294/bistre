@@ -14,6 +14,7 @@ import '../chat/wave47_composer_dock_attachments_popover_test.dart' as s32;
 import '../chat/wave63_streaming_timeline_scroll_test.dart' as s37;
 import '../chat/wave64_attachments_lightbox_context_ring_test.dart' as s38;
 import '../chat/wave66_branch_compare_export_test.dart' as s39;
+import '../design/alignment_primitives_vertical_rows_test.dart' as s48;
 import '../design/bidi_primitives_overlays_test.dart' as s13;
 import '../design/demo_pointer_overlay_test.dart' as s26;
 import '../design/design_invariants_test.dart' as s02;
@@ -111,6 +112,7 @@ const List<ShardSuite> shard2Suites = <ShardSuite>[
   ShardSuite('design/onboarding_empty_error_toast_layout_test.dart', s45.main),
   ShardSuite('design/sidebar_assistant_search_alignment_test.dart', s46.main),
   ShardSuite('design/final_visual_audit_regression_test.dart', s47.main),
+  ShardSuite('design/alignment_primitives_vertical_rows_test.dart', s48.main),
 ];
 
 void main() => runShard(shard2Suites);

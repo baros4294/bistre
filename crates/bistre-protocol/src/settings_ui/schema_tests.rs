@@ -30,6 +30,44 @@ fn projection_covers_every_setting_id_uniquely() {
 }
 
 #[test]
+fn general_profile_projects_and_toggles_show_user_avatar() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut settings = AppSettings::default();
+    let mut prefs = UiPrefsRecord::default();
+    let proj = project_settings(&settings, &prefs);
+    let profile = proj
+        .sections
+        .iter()
+        .find(|s| s.id == "general.profile")
+        .ok_or("missing general.profile section")?;
+    let row = profile
+        .rows
+        .iter()
+        .find(|r| r.id == SettingId::ShowUserAvatar)
+        .ok_or("missing ShowUserAvatar row in general.profile")?;
+    assert_eq!(row.label_key, "settings.profile.show_avatar");
+    assert_eq!(row.control, ControlSpec::Toggle { value: true });
+
+    apply_setting_mutation_in_memory(
+        &mut settings,
+        &mut prefs,
+        &SettingMutation {
+            id: SettingId::ShowUserAvatar,
+            value: SettingValue::Bool(false),
+        },
+    )?;
+    let updated_proj = project_settings(&settings, &prefs);
+    let updated_row = updated_proj
+        .sections
+        .iter()
+        .flat_map(|s| s.rows.iter())
+        .find(|r| r.id == SettingId::ShowUserAvatar)
+        .ok_or("missing updated ShowUserAvatar row")?;
+    assert_eq!(updated_row.control, ControlSpec::Toggle { value: false });
+    Ok(())
+}
+
+#[test]
 fn setting_id_as_str_and_from_str_key_match_serde_json() -> Result<(), Box<dyn std::error::Error>> {
     let mut seen_keys = HashSet::new();
     for &id in SettingId::ALL

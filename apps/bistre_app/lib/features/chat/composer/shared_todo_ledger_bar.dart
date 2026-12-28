@@ -213,30 +213,28 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
                 maxLines: 2,
               ),
             if (todo.proofLinks.isNotEmpty)
-              BistreSpacing.only(t: 2).pad(
-                bistreWrap(
-                  [
-                    for (final link in todo.proofLinks)
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: theme.bgSurface,
-                          borderRadius: BistreRadius.tiny,
-                        ),
-                        child: BistreSpacing.xy(6, 2).pad(
-                          bistreRow([
-                            BistreUiIcon.document.glyph(10, theme.inkMuted),
-                            InkText.caption(
-                              '${link.kind}: ${link.displayLabel}',
-                              color: theme.inkSecondary,
-                              singleLine: true,
-                            ).flexible,
-                          ], spacing: 4),
-                        ),
+              bistreVerticalList(
+                [
+                  for (final link in todo.proofLinks)
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: theme.bgSurface,
+                        borderRadius: BistreRadius.tiny,
                       ),
-                  ],
-                  spacing: BistreSpacing.s8,
-                  runSpacing: BistreSpacing.s4,
-                ),
+                      child: BistreSpacing.xy(6, 2).pad(
+                        bistreRow([
+                          BistreUiIcon.document.glyph(10, theme.inkMuted),
+                          InkText.caption(
+                            '${link.kind}: ${link.displayLabel}',
+                            color: theme.inkSecondary,
+                            singleLine: true,
+                          ).flexible,
+                        ], spacing: 4),
+                      ),
+                    ),
+                ],
+                key: ValueKey<String>('todo_proof_links_${todo.id}'),
+                padding: BistreSpacing.only(t: 2),
               ),
           ],
           spacing: 3,

@@ -15,6 +15,7 @@ import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
+import '../shared/settings_rows.dart' show buildSettingsLedgerFilter;
 import 'schedule_create_dialog.dart';
 import 'schedule_ledger_row.dart';
 
@@ -249,38 +250,39 @@ class _SharedScheduleListState extends State<SharedScheduleList> {
                 ),
               ),
               if (totalCount > 0)
-                bistreRow([
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 168),
-                    child: BistreDropdown<String>(
+                bistreWrap(
+                  [
+                    buildSettingsLedgerFilter<String>(
                       key: const Key('schedule_filter_dropdown'),
                       options: _filterOptions(l),
                       selected: _filter,
                       onSelected: (v) => setState(() => _filter = v),
                       semanticsLabel: l.t(L10nKey.automationsPresetLabel),
-                      searchable: true,
                       searchPlaceholder: l.t(
                         L10nKey.automationsPresetSearchPlaceholder,
                       ),
-                      minMenuWidth: 196,
+                      active: _filter != ScheduleLedgerFilter.all,
                       reduceMotionOverride:
                           widget.controller.reduceMotionOverride,
                     ),
-                  ),
-                  Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: InkText.caption(
-                      isFiltering
-                          ? '$visibleCount / $totalCount'
-                          : '$totalCount',
-                      key: const Key('schedule_match_count'),
-                      color: t.inkMuted,
-                      fontWeight: FontWeight.w600,
-                      tabularFigures: true,
-                      singleLine: true,
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: InkText.caption(
+                        isFiltering
+                            ? '$visibleCount / $totalCount'
+                            : '$totalCount',
+                        key: const Key('schedule_match_count'),
+                        color: t.inkMuted,
+                        fontWeight: FontWeight.w600,
+                        tabularFigures: true,
+                        singleLine: true,
+                      ),
                     ),
-                  ),
-                ], spacing: BistreSpacing.s8),
+                  ],
+                  spacing: BistreSpacing.s8,
+                  runSpacing: BistreSpacing.s4,
+                  center: true,
+                ),
             ],
             spacing: BistreSpacing.s12,
             runSpacing: BistreSpacing.s8,

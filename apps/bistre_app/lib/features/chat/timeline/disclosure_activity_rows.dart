@@ -161,14 +161,14 @@ Widget _disclosureActivityRow(
       child: BistreSpacing.symV(3).pad(
         bistreRow(
           [
-            leadingIcon?.glyph(12, theme.inkMuted) ?? chevron,
+            if (leadingIcon != null) leadingIcon.glyph(12, theme.inkMuted),
             InkText.caption(
               label,
               color: color,
               singleLine: true,
               tabularFigures: true,
             ).exp,
-            if (leadingIcon != null) chevron,
+            chevron,
           ],
           spacing: 6,
           max: true,
