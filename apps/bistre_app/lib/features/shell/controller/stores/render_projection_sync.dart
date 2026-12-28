@@ -21,6 +21,20 @@ String renderProjectionKeyFor(FolioControllerBase ctrl, String threadId) {
       '${Object.hashAllUnordered(ctrl.session.chatState.excluded)}';
 }
 
+/// Returns true when the streaming and card-visibility flags used to request a
+/// projection still match the controller's live state.
+bool isRenderProjectionFresh(
+  FolioControllerBase ctrl, {
+  required bool requestedIsStreaming,
+  bool? requestedShowThinkingCards,
+  bool? requestedShowToolCards,
+}) =>
+    requestedIsStreaming == ctrl.isStreaming &&
+    (requestedShowThinkingCards == null ||
+        requestedShowThinkingCards == ctrl.prefs.uiPrefs.showThinkingCards) &&
+    (requestedShowToolCards == null ||
+        requestedShowToolCards == ctrl.prefs.uiPrefs.showToolCards);
+
 int _activeProjectionWindowLimit(ThreadStore store) =>
     math.max(store.activeWindowLimit, ThreadStore.kFeedPage);
 
@@ -175,6 +189,16 @@ Future<bool> loadEarlierRenderProjectionPage(
         updated.threadId != threadId) {
       return false;
     }
+    if (!isRenderProjectionFresh(
+      ctrl,
+      requestedIsStreaming: req.isStreaming,
+      requestedShowThinkingCards: req.showThinkingCards,
+      requestedShowToolCards: req.showToolCards,
+    )) {
+      store.renderProjectionKey = null;
+      syncThreadRenderProjection(ctrl, StoreMask.thread);
+      return false;
+    }
     store
       ..renderProjection = _applyUnfoldedBranches(
         updated,
@@ -245,13 +269,25 @@ EngineRenderProjection _reconcileProjectionRows(
 
 /// Seeds [FolioControllerBase.threadStore.renderProjection] from a transactional
 /// boot or thread snapshot so [syncThreadRenderProjection] skips a redundant RPC.
+/// Rejects snapshots whose request flags no longer match live controller state.
 void seedThreadRenderProjection(
   FolioControllerBase ctrl,
   String threadId,
-  EngineRenderProjection projection,
-) {
+  EngineRenderProjection projection, {
+  required bool requestedIsStreaming,
+  bool? requestedShowThinkingCards,
+  bool? requestedShowToolCards,
+}) {
   final store = ctrl.threadStore;
   if (projection.threadId != threadId || store.activeThread?.id != threadId) {
+    return;
+  }
+  if (!isRenderProjectionFresh(
+    ctrl,
+    requestedIsStreaming: requestedIsStreaming,
+    requestedShowThinkingCards: requestedShowThinkingCards,
+    requestedShowToolCards: requestedShowToolCards,
+  )) {
     return;
   }
   ++store.renderProjectionSeq;
@@ -320,6 +356,16 @@ void syncThreadRenderProjection(
                 ctrl.session.disposed ||
                 store.activeThread?.id != threadId ||
                 proj.threadId != threadId) {
+              return;
+            }
+            if (!isRenderProjectionFresh(
+              ctrl,
+              requestedIsStreaming: req.isStreaming,
+              requestedShowThinkingCards: req.showThinkingCards,
+              requestedShowToolCards: req.showToolCards,
+            )) {
+              store.renderProjectionKey = null;
+              syncThreadRenderProjection(ctrl, StoreMask.thread);
               return;
             }
             store.lastProjectedBranchVersion = branchVersion;

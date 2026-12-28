@@ -439,6 +439,7 @@ class ThreadStore extends ChangeNotifier {
     EngineThread thread,
     EngineThreadSnapshot snap, {
     bool preserveBranchSelection = false,
+    bool applyRenderProjection = true,
   }) {
     final spend = _snapshotSpendMicros(
       snap.threadSpendMicros,
@@ -447,7 +448,8 @@ class ThreadStore extends ChangeNotifier {
     );
     if (preserveBranchSelection) {
       activeThread = thread;
-      if (snap.renderProjection.threadId == thread.id) {
+      if (applyRenderProjection &&
+          snap.renderProjection.threadId == thread.id) {
         renderProjection = snap.renderProjection;
       }
       partialThreadSpendMicros = spend;
@@ -460,7 +462,7 @@ class ThreadStore extends ChangeNotifier {
         pinnedContextNodeId: snap.contextStartPin,
         checkpoints: snap.checkpoints,
         draft: snap.draft,
-        renderProjection: snap.renderProjection,
+        renderProjection: applyRenderProjection ? snap.renderProjection : null,
       );
     }
     _applyThreadExtras(

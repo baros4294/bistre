@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/features/chat/markdown/markdown_folio_view.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -6,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/fake_context.dart';
 import '../support/recording_stub_gateway.dart';
 import '../support/render_projection_stub.dart';
+import '../support/stub_defaults.dart';
 
 Future<void> _drainMicrotasks() async {
   for (var i = 0; i < 8; i++) {
@@ -240,5 +243,107 @@ void main() {
       isFalse,
     );
     expect(ctrl.threadStore.computeLoadedNodesSpendMicros(), 1250);
+  });
+
+  test('stale streaming refreshAfterRun resolving after RunFinishedEvent does not leave streaming_turn row', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final t1 = gw.seedThread(title: 'Chat', updatedAtMs: 60);
+    final u1 = gw.seedNode(threadId: t1.id, role: 'user', content: 'hiiii');
+    final a1 = gw.seedNode(
+      threadId: t1.id,
+      parentId: u1.id,
+      role: 'assistant',
+      content: "heyyy Baros, what's up?",
+    );
+
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(ctrl.dispose);
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
+    await _drainMicrotasks();
+
+    ctrl.session.upsertStartedRun(t1.id, a1.id, 100);
+    expect(ctrl.isStreaming, isTrue);
+
+    final staleGate = Completer<EngineThreadSnapshot>();
+    var snapCalls = 0;
+    gw.on<EngineThreadSnapshot>('loadThreadSnapshot', (call) async {
+      final req = call.arg(0)! as EngineThreadSnapshotRequest;
+      snapCalls++;
+      if (snapCalls == 1) {
+        expect(req.isStreaming, isTrue);
+        return staleGate.future;
+      }
+      return buildStubThreadSnapshot(gw, req);
+    });
+
+    final staleRefresh = ctrl.threadActivationController.refreshAfterRun(t1.id);
+    await _drainMicrotasks();
+
+    gw.emit(RunFinishedEvent(threadId: t1.id, nodeId: a1.id, cancelled: false));
+    await _drainMicrotasks();
+    expect(ctrl.isStreaming, isFalse);
+
+    staleGate.complete(
+      buildStubThreadSnapshot(
+        gw,
+        EngineThreadSnapshotRequest(threadId: t1.id, isStreaming: true),
+      ),
+    );
+    await staleRefresh;
+    await _drainMicrotasks();
+
+    expect(ctrl.isStreaming, isFalse);
+    expect(
+      ctrl.renderProjection.rows.any((r) => r.kind == 'streaming_turn'),
+      isFalse,
+    );
+    expect(ctrl.renderProjection.rows, hasLength(2));
+    expect(ctrl.renderProjection.rows.last.style.showBottomDivider, isFalse);
+  });
+
+  test('streaming refreshAfterRun whose runs snapshot clears active run re-projects without streaming_turn', () async {
+    final gw = RecordingStubGateway(seedConnectedOpenAi: true);
+    final t1 = gw.seedThread(title: 'Chat', updatedAtMs: 70);
+    final u1 = gw.seedNode(threadId: t1.id, role: 'user', content: 'hiiii');
+    final a1 = gw.seedNode(
+      threadId: t1.id,
+      parentId: u1.id,
+      role: 'assistant',
+      content: "heyyy Baros, what's up?",
+    );
+
+    final ctrl = FolioController(gateway: gw, defaultThreadTitle: 'New chat');
+    addTearDown(ctrl.dispose);
+    await ctrl.lifecycleController.bootstrap('/tmp/test');
+    await _drainMicrotasks();
+
+    ctrl.session.agentRuns = <EngineAgentRun>[
+      EngineAgentRun(
+        id: 'run-1',
+        threadId: t1.id,
+        rootNodeId: a1.id,
+        status: EngineRunStatus.running,
+        mode: 'act',
+        stepIndex: 0,
+        maxSteps: 8,
+        unattendedPolicy: 'ask',
+        lastHeartbeatMs: 100,
+        costMicros: 0,
+        createdAtMs: 100,
+        updatedAtMs: 100,
+      ),
+    ];
+    expect(ctrl.isStreaming, isTrue);
+
+    await ctrl.threadActivationController.refreshAfterRun(t1.id);
+    await _drainMicrotasks();
+
+    expect(ctrl.isStreaming, isFalse);
+    expect(
+      ctrl.renderProjection.rows.any((r) => r.kind == 'streaming_turn'),
+      isFalse,
+    );
+    expect(ctrl.renderProjection.rows, hasLength(2));
+    expect(ctrl.renderProjection.rows.last.style.showBottomDivider, isFalse);
   });
 }
