@@ -262,6 +262,20 @@
       "max_chars": 24,
       "placeholders": {}
     },
+    "automations.edit_title": {
+      "message": "Edit schedule",
+      "context": "Dialog title for editing an existing scheduled task",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "automations.run_now": {
+      "message": "Run now",
+      "context": "Action button to trigger a scheduled task immediately",
+      "tone": "concise_action",
+      "max_chars": 20,
+      "placeholders": {}
+    },
     "automations.daily_at": {
       "message": "Every day at {time}",
       "context": "Settings > Memory > Scheduled tasks: how often a task runs",
@@ -6902,36 +6916,57 @@
       "placeholders": {}
     },
     "settings.appearance.accent_brass": {
-      "message": "Amber",
-      "context": "Warm amber accent preset",
+      "message": "Burnished Brass",
+      "context": "Burnished brass accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_cobalt": {
-      "message": "Cobalt",
-      "context": "Deep cobalt blue accent preset",
+      "message": "Iron Gall Indigo",
+      "context": "Dark indigo accent preset",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.appearance.accent_ochre": {
+      "message": "Warm Ochre",
+      "context": "Ochre accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_pine": {
-      "message": "Forest",
-      "context": "Deep forest green accent preset",
+      "message": "Verdigris Sage",
+      "context": "Muted green accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_plum": {
-      "message": "Plum",
-      "context": "Warm plum accent preset",
+      "message": "Mulberry Ink",
+      "context": "Muted plum accent preset",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.appearance.accent_slate": {
+      "message": "Slate Ink",
+      "context": "Slate gray accent preset",
+      "tone": "concise_action",
+      "max_chars": 24,
+      "placeholders": {}
+    },
+    "settings.appearance.accent_umber": {
+      "message": "Raw Umber",
+      "context": "Raw umber brown accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}
     },
     "settings.appearance.accent_wax": {
-      "message": "Vermilion",
-      "context": "Warm vermilion accent preset",
+      "message": "Aged Bistre",
+      "context": "Dark brown bistre accent preset",
       "tone": "concise_action",
       "max_chars": 24,
       "placeholders": {}

@@ -379,3 +379,37 @@ fn history_recall_typed_args_preserve_error_codes() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn history_open_rejects_non_integer_offset_variants_with_bad_offset() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let storage = StorageHandle::open_test_ephemeral(dir.path().join("raw_offset_types.db"))?;
+    let thread = storage.create_thread(None, "Offsets", ThreadMode::Act, None, None)?;
+    let node = storage.append_node(
+        thread.id.clone(),
+        None,
+        NodeRole::Assistant,
+        "hello world".to_owned(),
+        None,
+    )?;
+
+    for bad in [
+        json!(1.5),
+        json!(true),
+        json!([1, 2]),
+        json!({ "nested": 3 }),
+    ] {
+        let err = dispatch(
+            &storage,
+            &thread.id,
+            OPEN,
+            &json!({ "id": node.id, "offset": bad }),
+        )
+        .err();
+        assert_eq!(
+            err.as_ref().map(|e| (e.key, e.detail_code.as_deref())),
+            Some((DiagnosticKey::InvalidInput, Some("bad_offset")))
+        );
+    }
+    Ok(())
+}

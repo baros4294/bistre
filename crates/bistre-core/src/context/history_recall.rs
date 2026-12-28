@@ -181,11 +181,94 @@ struct HistorySearchArgs<'a> {
     include_memories: Option<bool>,
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
 enum RawOffset {
     Valid(u64),
-    Invalid(serde::de::IgnoredAny),
+    Invalid,
+}
+
+impl<'de> Deserialize<'de> for RawOffset {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct RawOffsetVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for RawOffsetVisitor {
+            type Value = RawOffset;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a JSON offset value")
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(RawOffset::Valid(v))
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                Ok(u64::try_from(v).map_or(RawOffset::Invalid, RawOffset::Valid))
+            }
+
+            fn visit_u128<E: serde::de::Error>(self, v: u128) -> Result<Self::Value, E> {
+                Ok(u64::try_from(v).map_or(RawOffset::Invalid, RawOffset::Valid))
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(RawOffset::Invalid)
+            }
+
+            fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(RawOffset::Invalid)
+            }
+
+            fn visit_str<E: serde::de::Error>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(RawOffset::Invalid)
+            }
+
+            fn visit_bytes<E: serde::de::Error>(self, _: &[u8]) -> Result<Self::Value, E> {
+                Ok(RawOffset::Invalid)
+            }
+
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(RawOffset::Invalid)
+            }
+
+            fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(RawOffset::Invalid)
+            }
+
+            fn visit_some<D: serde::Deserializer<'de>>(
+                self,
+                deserializer: D,
+            ) -> Result<Self::Value, D::Error> {
+                deserializer.deserialize_any(self)
+            }
+
+            fn visit_newtype_struct<D: serde::Deserializer<'de>>(
+                self,
+                deserializer: D,
+            ) -> Result<Self::Value, D::Error> {
+                deserializer.deserialize_any(self)
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(RawOffset::Invalid)
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                while map
+                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                    .is_some()
+                {}
+                Ok(RawOffset::Invalid)
+            }
+        }
+
+        deserializer.deserialize_any(RawOffsetVisitor)
+    }
 }
 
 #[derive(Deserialize)]
@@ -494,7 +577,7 @@ fn open(branch: &[NodeRecord], pin: Option<&str>, args: &Value) -> BistreResult<
     let offset = match parsed.offset {
         None => 0,
         Some(RawOffset::Valid(v)) => usize::try_from(v).map_err(|_| bad_offset())?,
-        Some(RawOffset::Invalid(_)) => return Err(bad_offset()),
+        Some(RawOffset::Invalid) => return Err(bad_offset()),
     };
     let (tool_source, plain) = unwrap_tool_content(node);
     let total = plain.chars().count();

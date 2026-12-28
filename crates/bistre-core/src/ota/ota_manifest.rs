@@ -246,11 +246,50 @@ struct FormatProbe<'a> {
     format: Option<&'a RawValue>,
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
 enum ExpiryValue<'a> {
     Int(i64),
-    Str(#[serde(borrow)] Cow<'a, str>),
+    Str(Cow<'a, str>),
+}
+
+impl<'de: 'a, 'a> Deserialize<'de> for ExpiryValue<'a> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ExpiryValueVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for ExpiryValueVisitor {
+            type Value = ExpiryValue<'de>;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a Unix millisecond integer or RFC 3339 timestamp string")
+            }
+
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                Ok(ExpiryValue::Int(v))
+            }
+
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                i64::try_from(v)
+                    .map(ExpiryValue::Int)
+                    .map_err(|_| E::invalid_value(serde::de::Unexpected::Unsigned(v), &self))
+            }
+
+            fn visit_borrowed_str<E: serde::de::Error>(
+                self,
+                v: &'de str,
+            ) -> Result<Self::Value, E> {
+                Ok(ExpiryValue::Str(Cow::Borrowed(v)))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(ExpiryValue::Str(Cow::Owned(v.to_owned())))
+            }
+
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(ExpiryValue::Str(Cow::Owned(v)))
+            }
+        }
+
+        deserializer.deserialize_any(ExpiryValueVisitor)
+    }
 }
 
 #[derive(Deserialize)]

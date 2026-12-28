@@ -36,6 +36,7 @@ class SchemaSettingsSheet extends StatefulWidget {
     this.onAction,
     this.wrapInSection = true,
     this.platformEnv,
+    this.dropdownWidth,
   });
 
   final FolioController controller;
@@ -46,6 +47,7 @@ class SchemaSettingsSheet extends StatefulWidget {
   final void Function(String actionId)? onAction;
   final bool wrapInSection;
   final SettingsPlatformEnv? platformEnv;
+  final double? dropdownWidth;
 
   @override
   State<SchemaSettingsSheet> createState() => _SchemaSettingsSheetState();
@@ -260,6 +262,7 @@ class _SchemaSettingsSheetState extends State<SchemaSettingsSheet> {
       searchable: isSearchable,
       searchPlaceholder: isSearchable ? searchPlaceholder : null,
       reduceMotionOverride: widget.controller.reduceMotionOverride,
+      controlWidth: widget.dropdownWidth,
       options: [
         for (final opt in c.choices)
           BistreDropdownOption(

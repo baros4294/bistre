@@ -235,6 +235,10 @@ fn flush_pending_dangling(
     out_metas: &mut Vec<ParsedTurnWireMeta>,
     pending: &mut Vec<PendingToolCall>,
 ) {
+    #[derive(serde::Serialize)]
+    struct DanglingToolResultMeta<'a> {
+        tool_result: &'a StoredToolResult,
+    }
     for item in pending.drain(..) {
         let tool_result = StoredToolResult {
             call_id: item.call.call_id,
@@ -242,7 +246,15 @@ fn flush_pending_dangling(
             is_error: true,
             media_attachments: Vec::new(),
         };
-        let meta_json = serde_json::json!({ "tool_result": &tool_result }).to_string();
+        let meta_json = match serde_json::to_string(&DanglingToolResultMeta {
+            tool_result: &tool_result,
+        }) {
+            Ok(json) => json,
+            Err(err) => {
+                tracing::warn!(%err, "failed to serialize synthetic tool_result metadata");
+                "{}".to_owned()
+            }
+        };
         out_nodes.push(crate::events::make_node(
             (
                 format!("{}:did-not-run:{}", item.turn_id, tool_result.call_id),
