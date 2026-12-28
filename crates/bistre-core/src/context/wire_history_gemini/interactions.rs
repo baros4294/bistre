@@ -7,7 +7,7 @@ use std::path::Path;
 
 use bistre_protocol::{NodeRole, StoredAttachment};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value};
 
 use crate::attachments::{
     attachment_not_sent_note, is_office_document, is_text_like, read_attachment_as_text_block,
@@ -386,13 +386,18 @@ pub(crate) fn convert_gemini_turn_list_to_step_list(input: &mut Vec<Value>) -> b
         } else {
             ("user_input", |k| k == "function_result")
         };
+        let make_step = |wrapper: &str, content: Vec<Value>| {
+            let mut obj = Map::with_capacity(2);
+            obj.insert("type".to_owned(), Value::String(wrapper.to_owned()));
+            obj.insert("content".to_owned(), Value::Array(content));
+            Value::Object(obj)
+        };
         let mut pending: Vec<Value> = Vec::new();
         for part in parts {
             let kind = part.get("type").and_then(Value::as_str).unwrap_or("");
             if is_standalone(kind) {
                 if !pending.is_empty() {
-                    steps
-                        .push(json!({ "type": wrapper, "content": core::mem::take(&mut pending) }));
+                    steps.push(make_step(wrapper, core::mem::take(&mut pending)));
                 }
                 steps.push(part);
             } else {
@@ -400,7 +405,7 @@ pub(crate) fn convert_gemini_turn_list_to_step_list(input: &mut Vec<Value>) -> b
             }
         }
         if !pending.is_empty() {
-            steps.push(json!({ "type": wrapper, "content": pending }));
+            steps.push(make_step(wrapper, pending));
         }
     }
     *input = steps;
@@ -426,7 +431,13 @@ pub(crate) fn convert_gemini_step_list_to_turn_list(input: &mut Vec<Value>) -> b
         if let Some(role) = cur_role.take()
             && !cur_parts.is_empty()
         {
-            turns.push(json!({ "role": role, "content": core::mem::take(cur_parts) }));
+            let mut turn = Map::with_capacity(2);
+            turn.insert("role".to_owned(), Value::String(role.to_owned()));
+            turn.insert(
+                "content".to_owned(),
+                Value::Array(core::mem::take(cur_parts)),
+            );
+            turns.push(Value::Object(turn));
         }
     };
     for item in input.drain(..) {
@@ -449,7 +460,10 @@ pub(crate) fn convert_gemini_step_list_to_turn_list(input: &mut Vec<Value>) -> b
                 if let Some(parts) = item.get("content").and_then(Value::as_array) {
                     cur_parts.extend(parts.iter().cloned());
                 } else if let Some(text) = item.get("text").and_then(Value::as_str) {
-                    cur_parts.push(json!({ "type": "text", "text": text }));
+                    let mut text_part = Map::with_capacity(2);
+                    text_part.insert("type".to_owned(), Value::String("text".to_owned()));
+                    text_part.insert("text".to_owned(), Value::String(text.to_owned()));
+                    cur_parts.push(Value::Object(text_part));
                 }
             }
             _ => cur_parts.push(item),

@@ -23,7 +23,10 @@ use crate::checks::{
     is_without_rowid_large_table, path_to_string, tokens_contain_ffi_path,
 };
 use crate::fs_read_checks::{check_unbounded_fs_read_call, check_unbounded_fs_read_use};
-use crate::json_dom_checks::{check_hot_path_json_dom_call, check_hot_path_json_dom_local};
+use crate::json_dom_checks::{
+    check_hot_path_json_dom_call, check_hot_path_json_dom_local, check_prod_serde_json_json_macro,
+    check_prod_serde_json_value_path, check_prod_serde_json_value_use,
+};
 
 const HINT_FILE_NAME: u8 = 1 << 0;
 const HINT_STORE: u8 = 1 << 1;
@@ -97,6 +100,13 @@ impl AstLinter<'_> {
             .push(Finding::error(self.rel, line, rule, message, fix_hint));
     }
 
+    fn check_macro_common(&mut self, mac: &syn::Macro) {
+        self.check_debug_assert_ffi(mac);
+        if self.is_prod() {
+            check_prod_serde_json_json_macro(self.rel, mac, self.findings);
+        }
+    }
+
     fn check_debug_assert_ffi(&mut self, mac: &syn::Macro) {
         if is_debug_assert_macro(&mac.path) && tokens_contain_ffi_path(mac.tokens.clone()) {
             let mac_name = path_to_string(&mac.path);
@@ -122,6 +132,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
         if self.is_prod() && !has_cfg_test(&node.attrs) {
             check_async_blocking_use(self.rel, &node.tree, "", self.findings);
             check_unbounded_fs_read_use(self.rel, &node.tree, "", self.findings);
+            check_prod_serde_json_value_use(self.rel, &node.tree, "", self.findings);
         }
         visit::visit_item_use(self, node);
     }
@@ -290,6 +301,13 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
         visit::visit_expr_assign(self, node);
     }
 
+    fn visit_expr_path(&mut self, node: &'ast syn::ExprPath) {
+        if self.is_prod() {
+            check_prod_serde_json_value_path(self.rel, node, self.findings);
+        }
+        visit::visit_expr_path(self, node);
+    }
+
     fn visit_expr_call(&mut self, node: &'ast ExprCall) {
         if let Expr::Path(ep) = &*node.func {
             let callee = path_to_string(&ep.path);
@@ -301,13 +319,9 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
                 return;
             }
             if self.is_prod() {
-                check_async_blocking_call(self.rel, &callee, ep.span().start().line, self.findings);
-                check_unbounded_fs_read_call(
-                    self.rel,
-                    &callee,
-                    ep.span().start().line,
-                    self.findings,
-                );
+                let line = ep.span().start().line;
+                check_async_blocking_call(self.rel, &callee, line, self.findings);
+                check_unbounded_fs_read_call(self.rel, &callee, line, self.findings);
                 check_hot_path_json_dom_call(self.rel, ep, &callee, self.findings);
             }
             if self.is_prod()
@@ -407,7 +421,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
     }
 
     fn visit_expr_macro(&mut self, node: &'ast ExprMacro) {
-        self.check_debug_assert_ffi(&node.mac);
+        self.check_macro_common(&node.mac);
         if self.is_prod() && (self.file_hints & HINT_STORE) != 0 {
             let tokens = node.mac.tokens.to_string();
             if has_literal_store_true(&tokens) {
@@ -423,7 +437,7 @@ impl<'ast> Visit<'ast> for AstLinter<'_> {
     }
 
     fn visit_stmt_macro(&mut self, node: &'ast syn::StmtMacro) {
-        self.check_debug_assert_ffi(&node.mac);
+        self.check_macro_common(&node.mac);
         visit::visit_stmt_macro(self, node);
     }
 
