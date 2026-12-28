@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/controls/press_feedback.dart';
 import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
@@ -170,64 +169,48 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
         keys = _configuredKeys,
         reduceMotion = widget.controller.reduceMotionOverride;
     return bistreColumn([
-      AdaptiveTapTarget(
-        compact: true,
-        child: BistreInteractive(
-          key: ValueKey<String>('mcp_env_toggle_${widget.server.id}'),
-          expanded: _editing,
-          semanticsLabel: l10n.t(L10nKey.settingsAgentMcpEnvEdit),
-          onTap: () {
-            final opening = !_editing;
-            if (!opening) _fields.clear();
-            setState(() {
-              _editing = opening;
-              if (!opening) _keyInvalid = _valInvalid = false;
-            });
-            if (opening) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) _fields.focus[0].requestFocus();
-              });
-            }
-          },
-          builder: (_, hovered, focused) => EaseDecoration(
-            decoration: bistreBox(
-              color: hovered ? theme.hoverTint : null,
-              radius: BistreRadius.chip,
-              borderColor: focused
-                  ? theme.accentBrass
-                  : (theme.reducedEffects ? theme.borderControl : null),
-              borderWidth: focused ? 1.5 : 1,
-            ),
-            child: BistreSpacing.xy(4, 6).pad(
-              bistreRow(
-                [
-                  VSyncDisclosureChevron(
-                    open: _editing,
-                    size: 11,
-                    color: _editing ? theme.accentBrass : theme.inkSecondary,
-                    reduceMotionOverride: reduceMotion,
-                  ),
-                  InkText.label(
-                    l10n.t(L10nKey.settingsAgentMcpEnvEdit),
-                    color: theme.inkPrimary,
-                    singleLine: true,
-                  ),
-                  if (keys.isNotEmpty)
-                    InkText.caption(
-                      l10n.t(L10nKey.settingsAgentMcpEnvCount, {
-                        'count': keys.length,
-                      }),
-                      color: theme.inkMuted,
-                      tabularFigures: true,
-                      singleLine: true,
-                    ).flexible,
-                ],
-                spacing: 6,
-                max: true,
+      bistreWrap(
+        [
+          AdaptiveTapTarget(
+            compact: true,
+            child: EngravedButton(
+              label: l10n.t(L10nKey.settingsAgentMcpEnvEdit),
+              compact: true,
+              borderless: true,
+              quiet: true,
+              expanded: _editing,
+              trailing: VSyncDisclosureChevron(
+                open: _editing,
+                vertical: true,
+                size: 11,
+                color: _editing ? theme.accentBrass : theme.inkSecondary,
+                reduceMotionOverride: reduceMotion,
               ),
+              onPressed: () {
+                final opening = !_editing;
+                if (!opening) _fields.clear();
+                setState(() {
+                  _editing = opening;
+                  if (!opening) _keyInvalid = _valInvalid = false;
+                });
+                if (opening) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _fields.focus[0].requestFocus();
+                  });
+                }
+              },
             ),
           ),
-        ),
+          if (keys.isNotEmpty)
+            InkText.caption(
+              l10n.t(L10nKey.settingsAgentMcpEnvCount, {'count': keys.length}),
+              color: theme.inkMuted,
+              tabularFigures: true,
+            ),
+        ],
+        spacing: 8,
+        runSpacing: 6,
+        center: true,
       ),
       if (_editing)
         FolioFadeSlide(

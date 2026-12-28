@@ -223,7 +223,12 @@ void main() {
           ),
         );
 
-        await t.tap(find.text(s.t(L10nKey.settingsAgentMcpEnvEdit)));
+        await t.tap(
+          find.widgetWithText(
+            EngravedButton,
+            s.t(L10nKey.settingsAgentMcpEnvEdit),
+          ),
+        );
         await t.pumpAndSettle();
         final keyInput = _quillWithLabel(
           s.t(L10nKey.settingsAgentMcpEnvKeyLabel),

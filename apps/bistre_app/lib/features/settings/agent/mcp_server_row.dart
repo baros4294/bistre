@@ -27,6 +27,7 @@ import '../shared/settings_ledger_widgets.dart'
         SettingsLedgerSearchField,
         SettingsLtrMetricText,
         SettingsRubricRow,
+        resolveAgentPermissionBaseColor,
         resolvePermissionPolicyRailColor;
 import '../shared/settings_rows.dart' show SettingsNoticeBox;
 import 'mcp_env_editor.dart';
@@ -216,20 +217,36 @@ class _McpServerRowState extends State<McpServerRow> {
   }) {
     final override = mcpPermissionOverrideFor(widget.controller, permKey);
     final effective = override == 'inherit' ? inherited : override;
+    final rawPolicyColor = resolveAgentPermissionBaseColor(theme, effective);
     final policyRailColor = resolvePermissionPolicyRailColor(theme, effective);
+    final policyInk = BistreAccentOption.readableInk(
+      rawPolicyColor,
+      <Color>[theme.bgCanvas],
+      theme.inkPrimary,
+      minRatio: theme.reducedEffects ? 7.0 : 4.5,
+    );
     final row = LabelControlLayout(
       gap: 8,
       stackGap: 4,
       label: isTool
-          ? Directionality(
-              textDirection: TextDirection.ltr,
-              child: InkText(
-                label,
-                role: InkTextRole.codeBlock,
-                color: effective == 'off' ? theme.inkMuted : theme.inkPrimary,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
+          ? bistreRow(
+              [
+                bistreDot(policyInk, 5),
+                Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: InkText(
+                    label,
+                    role: InkTextRole.codeBlock,
+                    color: effective == 'off'
+                        ? theme.inkMuted
+                        : theme.inkPrimary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ).exp,
+              ],
+              spacing: 8,
+              max: true,
             )
           : InkText(label, role: InkTextRole.bodyCompact),
       control: SizedBox(
@@ -354,24 +371,16 @@ class _McpServerRowState extends State<McpServerRow> {
           ),
           control: bistreWrap(
             [
-              SizedBox(
-                height: 28,
-                child: Center(
-                  widthFactor: 1,
-                  child: BistreSwitch(
-                    key: ValueKey('mcp_enabled_${s.id}'),
-                    value: s.enabled,
-                    semanticsLabel: s.name,
-                    reduceMotionOverride:
-                        widget.controller.reduceMotionOverride,
-                    onChanged: (v) => _updateServer(s.copyWith(enabled: v)),
-                  ),
-                ),
+              BistreSwitch(
+                key: ValueKey('mcp_enabled_${s.id}'),
+                value: s.enabled,
+                semanticsLabel: s.name,
+                reduceMotionOverride: widget.controller.reduceMotionOverride,
+                onChanged: (v) => _updateServer(s.copyWith(enabled: v)),
               ),
               AdaptiveTapTarget(
                 compact: true,
                 child: EngravedButton(
-                  key: ValueKey<String>('mcp_discover_${s.id}'),
                   label: l10n.t(L10nKey.settingsAgentMcpDiscover),
                   compact: true,
                   borderless: true,
@@ -379,49 +388,41 @@ class _McpServerRowState extends State<McpServerRow> {
                   onPressed: widget.onDiscover,
                 ),
               ),
-              bistreRow([
-                if (endpoint.isNotEmpty)
-                  RestAccessibleActions(
-                    visible: hovered || focused || isTouchViewport(context),
-                    reduceMotionOverride:
-                        widget.controller.reduceMotionOverride,
-                    child: BistreSpacing.only(e: 4).pad(
-                      AdaptiveTapTarget(
-                        compact: true,
-                        child: BistreCopyIconButton(
-                          key: ValueKey<String>('mcp_copy_endpoint_${s.id}'),
-                          size: 14,
-                          dimension: 28,
-                          semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-                          copiedSemanticsLabel: l10n.t(
-                            L10nKey.chatActionCopied,
-                          ),
-                          onCopy: () {
-                            BistreHaptics.confirm();
-                            unawaited(
-                              Clipboard.setData(ClipboardData(text: endpoint)),
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                  ),
-                AdaptiveTapTarget(
-                  compact: true,
-                  child: BistreTwoPressConfirmButton.icon(
-                    key: ValueKey<String>('mcp_remove_${s.id}'),
-                    iconSize: 14,
-                    dimension: 28,
-                    semanticsLabel: l10n.t(L10nKey.settingsAgentMcpRemove, {
-                      'name': s.name,
-                    }),
-                    confirmLabel: l10n.t(L10nKey.settingsAgentMcpRemoveConfirm),
-                    onConfirmed: () => unawaited(
-                      widget.controller.mcpController.removeMcpServer(s.id),
+              if (endpoint.isNotEmpty)
+                RestAccessibleActions(
+                  visible: hovered || focused || isTouchViewport(context),
+                  collapseWhenHidden: false,
+                  reduceMotionOverride: widget.controller.reduceMotionOverride,
+                  child: AdaptiveTapTarget(
+                    compact: true,
+                    child: BistreCopyIconButton(
+                      key: ValueKey<String>('mcp_copy_endpoint_${s.id}'),
+                      size: 13,
+                      dimension: 28,
+                      semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+                      copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                      onCopy: () {
+                        BistreHaptics.confirm();
+                        unawaited(
+                          Clipboard.setData(ClipboardData(text: endpoint)),
+                        );
+                      },
                     ),
                   ),
                 ),
-              ]),
+              AdaptiveTapTarget(
+                compact: true,
+                child: BistreTwoPressConfirmButton.icon(
+                  key: ValueKey<String>('mcp_remove_${s.id}'),
+                  semanticsLabel: l10n.t(L10nKey.settingsAgentMcpRemove, {
+                    'name': s.name,
+                  }),
+                  confirmLabel: l10n.t(L10nKey.settingsAgentMcpRemoveConfirm),
+                  onConfirmed: () => unawaited(
+                    widget.controller.mcpController.removeMcpServer(s.id),
+                  ),
+                ),
+              ),
             ],
             spacing: 8,
             runSpacing: 6,
@@ -433,7 +434,6 @@ class _McpServerRowState extends State<McpServerRow> {
   }
 
   Widget _buildToolsSection(
-    BuildContext context,
     BistreLocalizationController l10n,
     BistreThemeData theme,
     List<String> tools,
@@ -505,53 +505,67 @@ class _McpServerRowState extends State<McpServerRow> {
       DisclosureReveal(
         open: _toolsExpanded,
         reduceMotionOverride: widget.controller.reduceMotionOverride,
-        childBuilder: (_) => BistreSpacing.steb(12, 8, 0, 0).pad(
-          bistreColumn([
-            if (tools.length > 3)
-              SettingsLedgerSearchField(
-                controller: _toolSearchCtrl,
-                focusNode: _toolSearchFocus,
-                query: _toolQuery,
-                inputKey: ValueKey<String>('mcp_tool_search_$sid'),
-                countKey: ValueKey<String>('mcp_tool_count_$sid'),
-                placeholder: l10n.t(L10nKey.settingsAgentMcpSearchTools),
-                semanticsLabel: l10n.t(L10nKey.settingsAgentMcpSearchTools),
-                clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
-                visibleCount: filtered.length,
-                totalCount: tools.length,
-                compact: true,
-                onChanged: (v) => setState(() => _toolQuery = v),
-                onClear: () {
-                  _toolSearchCtrl.clear();
-                  setState(() => _toolQuery = '');
-                },
-              ),
-            if (filtered.isEmpty)
-              BistreLiveStatus.text(
-                l10n.t(L10nKey.commonNoMatches),
-                color: theme.inkMuted,
-                padding: BistreSpacing.xy(4, 8),
-                debounce: BistreLiveStatus.defaultDebounce,
-              )
-            else if (filtered.length > 8)
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 320),
-                child: ListView.separated(
-                  key: ValueKey<String>('mcp_tool_list_$sid'),
-                  padding: EdgeInsets.zero,
-                  itemCount: filtered.length,
-                  separatorBuilder: (_, _) => const FolioDivider(),
-                  itemBuilder: (_, index) => buildToolRow(filtered[index]),
+        childBuilder: (_) => BistreSpacing.steb(8, 8, 0, 0).pad(
+          DecoratedBox(
+            decoration: BoxDecoration(
+              border: BorderDirectional(
+                start: BorderSide(
+                  color: theme.reducedEffects
+                      ? theme.borderControl
+                      : theme.borderHairline,
+                  width: 1,
                 ),
-              )
-            else
+              ),
+            ),
+            child: BistreSpacing.only(s: 10).pad(
               bistreColumn([
-                for (var i = 0; i < filtered.length; i++) ...[
-                  if (i > 0) const FolioDivider(),
-                  buildToolRow(filtered[i]),
-                ],
-              ]),
-          ], spacing: BistreSpacing.s8),
+                if (tools.length > 3)
+                  SettingsLedgerSearchField(
+                    controller: _toolSearchCtrl,
+                    focusNode: _toolSearchFocus,
+                    query: _toolQuery,
+                    inputKey: ValueKey<String>('mcp_tool_search_$sid'),
+                    countKey: ValueKey<String>('mcp_tool_count_$sid'),
+                    placeholder: l10n.t(L10nKey.settingsAgentMcpSearchTools),
+                    semanticsLabel: l10n.t(L10nKey.settingsAgentMcpSearchTools),
+                    clearSemanticsLabel: l10n.t(L10nKey.settingsClearSearch),
+                    visibleCount: filtered.length,
+                    totalCount: tools.length,
+                    compact: true,
+                    onChanged: (v) => setState(() => _toolQuery = v),
+                    onClear: () {
+                      _toolSearchCtrl.clear();
+                      setState(() => _toolQuery = '');
+                    },
+                  ),
+                if (filtered.isEmpty)
+                  BistreLiveStatus.text(
+                    l10n.t(L10nKey.commonNoMatches),
+                    color: theme.inkMuted,
+                    padding: BistreSpacing.xy(4, 8),
+                    debounce: BistreLiveStatus.defaultDebounce,
+                  )
+                else if (filtered.length > 8)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 320),
+                    child: ListView.separated(
+                      key: ValueKey<String>('mcp_tool_list_$sid'),
+                      padding: EdgeInsets.zero,
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) => const FolioDivider(),
+                      itemBuilder: (_, index) => buildToolRow(filtered[index]),
+                    ),
+                  )
+                else
+                  bistreColumn([
+                    for (var i = 0; i < filtered.length; i++) ...[
+                      if (i > 0) const FolioDivider(),
+                      buildToolRow(filtered[i]),
+                    ],
+                  ]),
+              ], spacing: BistreSpacing.s8),
+            ),
+          ),
         ),
       ),
     ]);
@@ -602,7 +616,7 @@ class _McpServerRowState extends State<McpServerRow> {
       ),
       if (tools.isNotEmpty) ...[
         const FolioDivider(),
-        _buildToolsSection(context, l10n, theme, tools, dropdownWidth),
+        _buildToolsSection(l10n, theme, tools, dropdownWidth),
       ],
       const FolioDivider(),
       if (s.transport == 'stdio')
