@@ -133,7 +133,14 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
     required Widget sourceToggle,
     required bool phone,
   }) {
-    final showActions = phone || _hovered || _hasFocusWithin || _sourceCopied;
+    final prominent = phone || _hovered || _hasFocusWithin || _sourceCopied;
+    final copyInk = BistreAccentOption.readableInk(
+      prominent
+          ? (theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary)
+          : theme.inkMuted,
+      <Color>[sheetBg],
+      theme.inkPrimary,
+    );
     return buildMarkdownCardFrame(
       theme,
       surfaceColor: sheetBg,
@@ -144,29 +151,24 @@ class _MermaidCanvasViewState extends State<MermaidCanvasView> {
           icon: BistreUiIcon.diagram,
           label: headerLabel,
           actions: [
-            RestAccessibleActions(
-              visible: showActions,
-              collapseWhenHidden: false,
-              reduceMotionOverride: widget.reduceMotionOverride,
-              child: bistreRow([
-                sourceToggle,
-                BistreCopyIconButton(
-                  key: const Key('mermaid_copy_source'),
-                  dimension: phone ? 30 : 26,
-                  color: theme.inkSecondary,
-                  copiedColor: theme.statusOk,
-                  deferChrome: true,
-                  semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
-                  copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
-                  onCopiedChanged: (v) {
-                    if (_sourceCopied != v && mounted) {
-                      setState(() => _sourceCopied = v);
-                    }
-                  },
-                  onCopy: () => widget.onCopySource(widget.source),
-                ),
-              ], spacing: 2),
-            ),
+            bistreRow([
+              sourceToggle,
+              BistreCopyIconButton(
+                key: const Key('mermaid_copy_source'),
+                dimension: phone ? 30 : 26,
+                color: copyInk,
+                copiedColor: theme.statusOk,
+                deferChrome: true,
+                semanticsLabel: l10n.t(L10nKey.chatMermaidCopySource),
+                copiedSemanticsLabel: l10n.t(L10nKey.chatActionCopied),
+                onCopiedChanged: (v) {
+                  if (_sourceCopied != v && mounted) {
+                    setState(() => _sourceCopied = v);
+                  }
+                },
+                onCopy: () => widget.onCopySource(widget.source),
+              ),
+            ], spacing: 2),
           ],
         ),
         const FolioDivider(),

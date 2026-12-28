@@ -97,6 +97,9 @@ Widget settingsToggleRow({
   ),
 );
 
+/// Uniform width for trailing [BistreDropdown] controls down vertical Settings columns.
+const double kSettingsTrailingDropdownWidth = 168.0;
+
 /// Standard Settings row pairing a label/description with a [BistreDropdown].
 Widget settingsDropdownRow<T>({
   Key? key,
@@ -117,6 +120,7 @@ Widget settingsDropdownRow<T>({
   final dropdown = BistreDropdown<T>(
     key: dropdownKey,
     semanticsLabel: label,
+    minTriggerWidth: kSettingsTrailingDropdownWidth,
     selected: selected,
     onSelected: onSelected,
     options: options,

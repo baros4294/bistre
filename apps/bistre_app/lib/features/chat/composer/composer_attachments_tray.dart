@@ -304,41 +304,43 @@ class _ComposerAttachmentsTrayState extends State<ComposerAttachmentsTray> {
           child: BistreSpacing.steb(14, 6, 10, 6).pad(
             bistreRow(
               [
-                BistreUiIcon.paperclip.glyph(12, theme.accentBrass),
-                InkText(
-                  l10n.t(L10nKey.settingsStorageFootprintAttachments),
-                  role: InkTextRole.sectionEyebrow,
-                  color: theme.inkMuted,
-                  isHeader: true,
-                  singleLine: true,
-                ).flexible,
-                Directionality(
-                  textDirection: TextDirection.ltr,
-                  child: bistreRow([
-                    InkText.caption(
-                      '$count',
-                      key: const Key('composer_att_count'),
-                      color: theme.inkPrimary,
-                      fontWeight: FontWeight.w600,
-                      singleLine: true,
-                      tabularFigures: true,
-                    ),
-                    if (totalSize.isNotEmpty) ...[
+                bistreRow([
+                  BistreUiIcon.paperclip.glyph(12, theme.accentBrass),
+                  InkText(
+                    l10n.t(L10nKey.settingsStorageFootprintAttachments),
+                    role: InkTextRole.sectionEyebrow,
+                    color: theme.inkMuted,
+                    isHeader: true,
+                    singleLine: true,
+                  ).flexible,
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: bistreRow([
                       InkText.caption(
-                        '\u00b7',
-                        color: theme.inkMuted,
-                        singleLine: true,
-                      ),
-                      InkText.caption(
-                        totalSize,
-                        key: const Key('composer_att_total_size'),
-                        color: theme.inkMuted,
+                        '$count',
+                        key: const Key('composer_att_count'),
+                        color: theme.inkPrimary,
+                        fontWeight: FontWeight.w600,
                         singleLine: true,
                         tabularFigures: true,
-                      ).flexible,
-                    ],
-                  ], spacing: 5),
-                ).exp,
+                      ),
+                      if (totalSize.isNotEmpty) ...[
+                        InkText.caption(
+                          '\u00b7',
+                          color: theme.inkMuted,
+                          singleLine: true,
+                        ),
+                        InkText.caption(
+                          totalSize,
+                          key: const Key('composer_att_total_size'),
+                          color: theme.inkMuted,
+                          singleLine: true,
+                          tabularFigures: true,
+                        ),
+                      ],
+                    ], spacing: 5),
+                  ),
+                ], spacing: 8).exp,
                 VSyncDisclosureChevron(
                   open: _expanded,
                   vertical: true,
@@ -453,6 +455,13 @@ Widget buildComposerAttachmentRow(
           ],
         ], spacing: 6),
       );
+      final actionInk = BistreAccentOption.readableInk(
+        showActions
+            ? (theme.reducedEffects ? theme.inkPrimary : theme.inkSecondary)
+            : theme.inkMuted,
+        <Color>[theme.bgElevated],
+        theme.inkPrimary,
+      );
       final actions = bistreRow([
         if (!compact)
           BistreIconButton(
@@ -460,6 +469,7 @@ Widget buildComposerAttachmentRow(
             icon: BistreUiIcon.eye,
             size: 12,
             dimension: 24,
+            color: actionInk,
             deferChrome: true,
             semanticsLabel: l10n.t(L10nKey.subagentActionInspect),
             onPressed: openPreview,
@@ -513,14 +523,7 @@ Widget buildComposerAttachmentRow(
                 ).constrain(minHeight: compact ? 48.0 : 30.0).exp,
                 Padding(
                   padding: BistreSpacing.only(e: compact ? 4 : 8),
-                  child: compact
-                      ? actions
-                      : RestAccessibleActions(
-                          visible: showActions,
-                          collapseWhenHidden: false,
-                          reduceMotionOverride: ctrl.reduceMotionOverride,
-                          child: actions,
-                        ),
+                  child: actions,
                 ),
               ],
               spacing: 2,

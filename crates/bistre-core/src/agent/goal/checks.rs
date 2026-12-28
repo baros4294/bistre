@@ -2,18 +2,21 @@
 
 use bistre_protocol::{BistreResult, NodeRecord, NodeRole, ThreadMode, TrustPreset};
 use bistre_storage::StorageHandle;
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 use super::{
     GOAL_CHECK_MARK, GOAL_COMPLETE, GOAL_REMINDER_MARK, MAX_CONFIGURABLE_GOAL_CHECKS,
-    MAX_GOAL_CHECKS, ORIGIN_HUMAN, TURN_ORIGIN_KEY, load_settings_or_warn, open_goal,
+    MAX_GOAL_CHECKS, load_settings_or_warn, open_goal,
 };
+
+const HUMAN_TURN_META_JSON: &str = r#"{"origin":"human"}"#;
 
 /// Positive metadata JSON stamped on human-authored user turns so synthetic follow-ups never
 /// reset per-turn goal check budgets.
 #[must_use]
 pub fn human_turn_meta() -> String {
-    json!({ TURN_ORIGIN_KEY: ORIGIN_HUMAN }).to_string()
+    HUMAN_TURN_META_JSON.to_owned()
 }
 
 fn has_bool_meta_flag(node: &NodeRecord, flag: &str) -> bool {
@@ -244,14 +247,27 @@ pub(crate) fn check_due_with_policy(
     }
 }
 
+#[derive(Serialize)]
+struct GoalCheckMeta<'a> {
+    goal_check: bool,
+    origin: &'static str,
+    run_id: &'a str,
+}
+
 /// The metadata a work check's user turn carries.
 pub(crate) fn check_meta(run_id: &str) -> String {
-    json!({
-        GOAL_CHECK_MARK: true,
-        TURN_ORIGIN_KEY: GOAL_CHECK_MARK,
-        "run_id": run_id,
-    })
-    .to_string()
+    let payload = GoalCheckMeta {
+        goal_check: true,
+        origin: GOAL_CHECK_MARK,
+        run_id,
+    };
+    match serde_json::to_string(&payload) {
+        Ok(encoded) => encoded,
+        Err(err) => {
+            tracing::warn!(%err, "failed to serialize goal check metadata");
+            "{}".to_owned()
+        }
+    }
 }
 
 #[cfg(test)]

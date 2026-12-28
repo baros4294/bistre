@@ -13,8 +13,8 @@ use std::sync::LazyLock;
 use bistre_protocol::{BistreResult, NodeRecord, NodeRole, ThreadMode, ToolRiskTier, TrustPreset};
 use bistre_storage::StorageHandle;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use serde_json::value::RawValue;
-use serde_json::{Value, json};
 
 use crate::agent_tools::{ActiveToolCatalog, ToolPermission};
 use crate::tools::ToolExecutionOutput;
@@ -160,30 +160,50 @@ pub(crate) fn offer(
 }
 
 static CONTEXT_PRUNE_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    json!({
-        "name": CONTEXT_PRUNE,
-        "description": "Reversibly shrink working context: `mask` drops stale tool outputs or turns by node_id while preserving full history for recall.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "action": {
-                    "type": "string",
-                    "enum": ["mask"]
-                },
-                "node_ids": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                }
-            },
-            "required": ["action"]
-        }
-    })
+    crate::tools::parse_schema(
+        r#"{"name":"context_prune","description":"Reversibly shrink working context: `mask` drops stale tool outputs or turns by node_id while preserving full history for recall.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["mask"]},"node_ids":{"type":"array","items":{"type":"string"}}},"required":["action"]}}"#,
+    )
 });
 
 fn schema() -> Value {
     CONTEXT_PRUNE_SCHEMA.clone()
+}
+
+#[derive(Deserialize)]
+struct ContextPruneActionArgs {
+    action: String,
+}
+
+#[derive(Deserialize)]
+struct ContextPruneMaskArgs {
+    node_ids: Vec<Value>,
+}
+
+enum RejectedNodeId<'a> {
+    Raw(&'a Value),
+    Trimmed(&'a str),
+}
+
+impl Serialize for RejectedNodeId<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Raw(val) => val.serialize(serializer),
+            Self::Trimmed(id) => serializer.serialize_str(id),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct RejectedMaskNode<'a> {
+    id: RejectedNodeId<'a>,
+    reason: Cow<'static, str>,
+}
+
+#[derive(Serialize)]
+struct ContextPruneMaskOutput<'a> {
+    masked_ids: &'a [String],
+    rejected: &'a [RejectedMaskNode<'a>],
+    reversible: bool,
 }
 
 /// Dispatches `context_prune` (`mask`) against `thread_id`.
@@ -192,11 +212,9 @@ pub(crate) fn dispatch(
     thread_id: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let action = args
-        .get("action")
-        .and_then(Value::as_str)
-        .map_or("", str::trim);
-    match action {
+    let parsed: ContextPruneActionArgs = bistre_protocol::from_json_value(args)
+        .map_err(|_| crate::tool_spill::err_invalid("invalid_prune_action"))?;
+    match parsed.action.trim() {
         "mask" => dispatch_mask(storage, thread_id, args),
         _ => Err(crate::tool_spill::err_invalid("invalid_prune_action")),
     }
@@ -209,14 +227,14 @@ fn mask_single_node(
     role: Option<NodeRole>,
     masked_tools: &mut Vec<String>,
     masked_tools_dirty: &mut bool,
-) -> Result<(), String> {
+) -> Result<(), Cow<'static, str>> {
     match role {
-        None => Err("not_found".to_owned()),
+        None => Err(Cow::Borrowed("not_found")),
         Some(NodeRole::Tool) => {
             if masked_tools.iter().any(|existing| existing == id) {
                 Ok(())
             } else if masked_tools.len() >= MAX_MASKED_TOOLS {
-                Err("masked_limit".to_owned())
+                Err(Cow::Borrowed("masked_limit"))
             } else {
                 masked_tools.push(id.to_owned());
                 *masked_tools_dirty = true;
@@ -228,10 +246,10 @@ fn mask_single_node(
                 .map(|_| ())
                 .map_err(|err| {
                     err.detail_code
-                        .unwrap_or_else(|| err.key.as_key().to_owned())
+                        .map_or_else(|| Cow::Borrowed(err.key.as_key()), Cow::Owned)
                 })
         }
-        Some(_) => Err("unsupported_role".to_owned()),
+        Some(_) => Err(Cow::Borrowed("unsupported_role")),
     }
 }
 
@@ -240,12 +258,13 @@ fn dispatch_mask(
     thread_id: &str,
     args: &Value,
 ) -> BistreResult<ToolExecutionOutput> {
-    let raw_ids = args
-        .get("node_ids")
-        .and_then(Value::as_array)
-        .filter(|arr| !arr.is_empty() && arr.len() <= MAX_MASK_IDS)
-        .ok_or_else(|| crate::tool_spill::err_invalid("node_ids"))?;
-    let lookup_ids: Vec<&str> = raw_ids
+    let parsed: ContextPruneMaskArgs = bistre_protocol::from_json_value(args)
+        .map_err(|_| crate::tool_spill::err_invalid("node_ids"))?;
+    if parsed.node_ids.is_empty() || parsed.node_ids.len() > MAX_MASK_IDS {
+        return Err(crate::tool_spill::err_invalid("node_ids"));
+    }
+    let lookup_ids: Vec<&str> = parsed
+        .node_ids
         .iter()
         .filter_map(|raw| raw.as_str().map(str::trim).filter(|s| !s.is_empty()))
         .collect();
@@ -253,12 +272,15 @@ fn dispatch_mask(
     let mut masked_tools = load_masked_tools(storage, thread_id)?;
     let mut masked_tools_dirty = false;
     let mut masked_ids: Vec<String> = Vec::new();
-    let mut rejected: Vec<Value> = Vec::new();
+    let mut rejected: Vec<RejectedMaskNode<'_>> = Vec::new();
     let mut seen_req: HashSet<&str> = HashSet::new();
 
-    for raw in raw_ids {
+    for raw in &parsed.node_ids {
         let Some(id) = raw.as_str().map(str::trim).filter(|s| !s.is_empty()) else {
-            rejected.push(json!({ "id": raw, "reason": "invalid_node_id" }));
+            rejected.push(RejectedMaskNode {
+                id: RejectedNodeId::Raw(raw),
+                reason: Cow::Borrowed("invalid_node_id"),
+            });
             continue;
         };
         if !seen_req.insert(id) {
@@ -273,7 +295,10 @@ fn dispatch_mask(
             &mut masked_tools_dirty,
         ) {
             Ok(()) => masked_ids.push(id.to_owned()),
-            Err(reason) => rejected.push(json!({ "id": id, "reason": reason })),
+            Err(reason) => rejected.push(RejectedMaskNode {
+                id: RejectedNodeId::Trimmed(id),
+                reason,
+            }),
         }
     }
     if masked_tools_dirty {
@@ -285,12 +310,12 @@ fn dispatch_mask(
         masked_ids.len(),
         rejected.len()
     );
-    let output_text = json!({
-        "masked_ids": masked_ids,
-        "rejected": rejected,
-        "reversible": true,
+    let output_text = serde_json::to_string(&ContextPruneMaskOutput {
+        masked_ids: &masked_ids,
+        rejected: &rejected,
+        reversible: true,
     })
-    .to_string();
+    .map_err(|_| crate::tool_spill::err_internal("context_prune_encode"))?;
     Ok(prune_output(ok, summary, output_text))
 }
 

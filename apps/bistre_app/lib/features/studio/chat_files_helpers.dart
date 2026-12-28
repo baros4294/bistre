@@ -68,29 +68,34 @@ Widget buildChatFileRow(
             spacing: 2,
             start: true,
           ).exp,
-          RestAccessibleActions(
-            visible: showActions,
-            collapseWhenHidden: false,
-            reduceMotionOverride: reduceMotionOverride,
-            child: bistreRow([
-              BistreIconButton(
-                icon: BistreUiIcon.eye,
-                size: 13,
-                dimension: isDesktop ? 28 : 36,
-                semanticsLabel: l10n.t(L10nKey.studioFilesOpen, {
-                  'name': file.name,
-                }),
-                onPressed: onOpen,
-              ),
-              BistreIconButton(
-                icon: BistreUiIcon.chat,
-                size: 13,
-                dimension: isDesktop ? 28 : 36,
-                semanticsLabel: l10n.t(L10nKey.studioFilesShowInChat),
-                onPressed: onShowInChat,
-              ),
-            ]),
-          ),
+          bistreRow([
+            BistreIconButton(
+              icon: BistreUiIcon.eye,
+              size: 13,
+              dimension: isDesktop ? 28 : 36,
+              color: showActions
+                  ? (theme.reducedEffects
+                        ? theme.inkPrimary
+                        : theme.inkSecondary)
+                  : theme.inkMuted,
+              semanticsLabel: l10n.t(L10nKey.studioFilesOpen, {
+                'name': file.name,
+              }),
+              onPressed: onOpen,
+            ),
+            BistreIconButton(
+              icon: BistreUiIcon.chat,
+              size: 13,
+              dimension: isDesktop ? 28 : 36,
+              color: showActions
+                  ? (theme.reducedEffects
+                        ? theme.inkPrimary
+                        : theme.inkSecondary)
+                  : theme.inkMuted,
+              semanticsLabel: l10n.t(L10nKey.studioFilesShowInChat),
+              onPressed: onShowInChat,
+            ),
+          ]),
         ],
         spacing: 8,
         max: true,
