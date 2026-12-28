@@ -96,8 +96,7 @@ void main() {
         final rubric = find.byKey(
           const ValueKey<String>('settings_nav_active_rubric'),
         );
-        expect(rubric, findsOneWidget);
-        expect(tester.getSize(rubric).width, closeTo(2.0, 0.01));
+        expect(rubric, findsNothing);
 
         final searchField = find.descendant(
           of: find.byType(SearchableSettingsNav),

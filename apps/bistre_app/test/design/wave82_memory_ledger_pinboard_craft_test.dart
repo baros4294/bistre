@@ -108,10 +108,10 @@ void main() {
       expect(find.byType(FolioSurface), findsNothing);
       expect(find.byType(AdaptiveTapTarget), findsWidgets);
 
-      final railRect = tester.getRect(
+      expect(
         find.byKey(const ValueKey<String>('memory_rail_m1')),
+        findsNothing,
       );
-      expect(railRect.width, closeTo(2.5, 0.1));
 
       // Unlimited vertical searchable dropdown filters by scope/tag cleanly.
       final options = buildMemoryFilterOptions(
@@ -331,13 +331,14 @@ void main() {
         );
         expect(find.byType(BistreDropdown<String>), findsOneWidget);
         if (locale == 'ar') {
-          final rowRect = tester.getRect(
+          expect(
             find.byKey(const ValueKey<String>('memory_pinned_row_m1')),
+            findsOneWidget,
           );
-          final railRect = tester.getRect(
+          expect(
             find.byKey(const ValueKey<String>('memory_rail_m1')),
+            findsNothing,
           );
-          expect(railRect.right, closeTo(rowRect.right, 1.0));
         }
         expect(tester.takeException(), isNull);
       }

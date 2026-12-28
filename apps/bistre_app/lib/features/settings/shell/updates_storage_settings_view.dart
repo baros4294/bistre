@@ -210,36 +210,45 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
     return bistreColumn(
       [
         if (dataDir.isNotEmpty)
-          SettingsRubricRow(
+          bistrePanel(
+            theme.reducedEffects
+                ? theme.bgSurface
+                : theme.recessedSurfaceOn(theme.bgCanvas, lightDepth: 0.04),
             key: const Key('storage_data_dir_pill'),
-            rubricKey: const Key('storage_data_dir_rubric'),
-            rubricColor: ctrl.isDevEnvironment
-                ? theme.statusWarn
+            radius: BistreRadius.control,
+            border: theme.reducedEffects
+                ? theme.borderControl
                 : theme.borderHairline,
-            padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 0, 4),
-            rubricInset: 4,
-            child: bistreRow([
-              OwnDirection(
-                text: dataDir,
-                child: InkText(
-                  dataDir,
-                  role: InkTextRole.codeBlock,
-                  color: theme.inkPrimary,
-                  singleLine: true,
-                  overflow: TextOverflow.ellipsis,
+            padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 6, 4),
+            child: SettingsRubricRow(
+              rubricKey: const Key('storage_data_dir_rubric'),
+              rubricColor: ctrl.isDevEnvironment
+                  ? theme.statusWarn
+                  : theme.borderHairline,
+              padding: EdgeInsets.zero,
+              child: bistreRow([
+                OwnDirection(
+                  text: dataDir,
+                  child: InkText(
+                    dataDir,
+                    role: InkTextRole.codeBlock,
+                    color: theme.inkPrimary,
+                    singleLine: true,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ).exp,
+                const SizedBox(width: 6),
+                BistreIconButton(
+                  key: const Key('storage_data_dir_copy'),
+                  icon: BistreUiIcon.copy,
+                  size: 13,
+                  dimension: 28,
+                  color: theme.inkSecondary,
+                  semanticsLabel: l10n.t(L10nKey.chatActionCopy),
+                  onPressed: () => unawaited(ctrl.copyText(dataDir)),
                 ),
-              ).exp,
-              const SizedBox(width: 6),
-              BistreIconButton(
-                key: const Key('storage_data_dir_copy'),
-                icon: BistreUiIcon.copy,
-                size: 13,
-                dimension: 28,
-                color: theme.inkSecondary,
-                semanticsLabel: l10n.t(L10nKey.chatActionCopy),
-                onPressed: () => unawaited(ctrl.copyText(dataDir)),
-              ),
-            ], max: true),
+              ], max: true),
+            ),
           ),
         if (ctrl.isDevEnvironment)
           SettingsStatusIndicator(
@@ -370,15 +379,21 @@ class _UpdatesStorageSettingsViewState extends State<UpdatesStorageSettingsView>
         if (check != null &&
             check.updateAvailable &&
             ctrl.pendingUpdateVersion != check.latestVersion)
-          ColoredBox(
-            color: theme.reducedEffects
-                ? theme.bgSurface
-                : Color.alphaBlend(
-                    theme.accentBrass.withValues(alpha: 0.08),
-                    theme.bgElevated,
-                  ),
-            child: BistreSpacing.xy(BistreSpacing.s16, 14).pad(
-              bistreColumn([
+          Padding(
+            padding: const EdgeInsetsDirectional.symmetric(vertical: 12),
+            child: bistrePanel(
+              theme.reducedEffects
+                  ? theme.bgSurface
+                  : Color.alphaBlend(
+                      theme.accentBrass.withValues(alpha: 0.07),
+                      theme.bgElevated,
+                    ),
+              radius: BistreRadius.card,
+              border: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline,
+              padding: BistreSpacing.xy(BistreSpacing.s16, 14),
+              child: bistreColumn([
                 bistreWrap(
                   [
                     BistrePanelHeader(

@@ -32,8 +32,7 @@ void main() {
         final navRubric = find.byKey(
           const ValueKey('settings_nav_active_rubric'),
         );
-        expect(navRubric, findsOneWidget);
-        expect(tester.getSize(navRubric).width, closeTo(2.0, 0.01));
+        expect(navRubric, findsNothing);
 
         expect(
           find.ancestor(
@@ -103,8 +102,7 @@ void main() {
         final headerRubric = find.byKey(
           const ValueKey('settings_mobile_header_rubric'),
         );
-        expect(headerRubric, findsOneWidget);
-        expect(tester.getSize(headerRubric).width, closeTo(2.5, 0.01));
+        expect(headerRubric, findsNothing);
         expect(
           find.byKey(const ValueKey('appearance_theme_dropdown')),
           findsOneWidget,

@@ -327,11 +327,15 @@ void main() {
         expect(find.byType(ProviderQuickSetupCard), findsOneWidget);
         expect(
           find.byKey(const Key('onboarding_provider_roster')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(const Key('quick_setup_provider_dropdown')),
-          findsNothing,
+          findsOneWidget,
+        );
+        await tapVisible(
+          t,
+          find.byKey(const Key('quick_setup_provider_dropdown')),
         );
         for (final label in const [
           'OpenAI',
@@ -341,10 +345,7 @@ void main() {
         ]) {
           expect(find.text(label), findsAtLeastNWidgets(1));
         }
-        await tapVisible(
-          t,
-          find.byKey(const ValueKey<String>('onboarding_roster_anthropic')),
-        );
+        await tapVisible(t, find.text('Anthropic').last);
         expect(find.text('Paste your Anthropic API key'), findsOneWidget);
         final editable = editableIn('quick_setup_api_key_input');
         expect(t.widget<EditableText>(editable).obscureText, isTrue);
@@ -379,10 +380,9 @@ void main() {
         expect(find.text('Paste an API key to continue.'), findsOneWidget);
         await tapVisible(
           t,
-          find.byKey(
-            const ValueKey<String>('onboarding_roster___custom_local__'),
-          ),
+          find.byKey(const Key('quick_setup_provider_dropdown')),
         );
+        await tapVisible(t, find.text('Local or custom server').last);
         await tapVisible(
           t,
           find.byKey(const Key('quick_setup_preset_dropdown')),

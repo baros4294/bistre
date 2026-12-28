@@ -41,9 +41,6 @@ class ScheduleLedgerRow extends StatefulWidget {
 }
 
 class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
-  static const double _kRailWidth = 2.5;
-  static const double _kRailStartInset = 12.0;
-
   bool _hovered = false;
   bool _hasFocus = false;
   bool _expanded = false;
@@ -55,12 +52,6 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
   void dispose() {
     _pulseTimer?.cancel();
     super.dispose();
-  }
-
-  Color _railColor(BistreThemeData t, ScheduleRunStatus runStatus) {
-    if (t.reducedEffects) return t.borderControl;
-    if (runStatus.isFailure) return t.statusErr;
-    return widget.job.enabled ? t.statusOk : t.inkMuted;
   }
 
   void _triggerSavedPulse() {
@@ -291,7 +282,6 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
     final showPrompt =
         promptPreview.isNotEmpty && promptPreview != job.name.trim();
     final active = _hovered || _hasFocus;
-    final railColor = _railColor(t, runStatus);
     final viewportW = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final inlineSeparators = textScale < 1.5 && viewportW >= 560;
@@ -335,27 +325,17 @@ class _ScheduleLedgerRowState extends State<ScheduleLedgerRow> {
                 borderRadius: BistreRadius.chip,
               ),
               child: widget.rowPadding.pad(
-                BistreSpacing.only(s: _kRailStartInset).pad(
-                  bistreColumn([
-                    LabelControlLayout(
-                      label: infoColumn,
-                      control: actionBar,
-                      gap: BistreSpacing.s8,
-                      minLabelWidth: 160,
-                      alignStackedControlEnd: true,
-                    ),
-                    _buildDisclosureBody(t, l, promptPreview),
-                  ]),
-                ),
+                bistreColumn([
+                  LabelControlLayout(
+                    label: infoColumn,
+                    control: actionBar,
+                    gap: BistreSpacing.s8,
+                    minLabelWidth: 160,
+                    alignStackedControlEnd: true,
+                  ),
+                  _buildDisclosureBody(t, l, promptPreview),
+                ]),
               ),
-            ),
-            PositionedDirectional(
-              key: ValueKey<String>('schedule_rail_${job.id}'),
-              start: 0,
-              top: 6,
-              bottom: 6,
-              width: _kRailWidth,
-              child: ColoredBox(color: railColor),
             ),
           ],
         ),

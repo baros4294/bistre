@@ -380,12 +380,6 @@ mixin MobileSettingsMixin on State<SettingsWorkspace> {
     (SettingsTab, L10nKey, BistreUiIcon) entry,
   ) => bistreRow(
     [
-      SizedBox(
-        key: const ValueKey<String>('settings_mobile_header_rubric'),
-        width: 2.5,
-        height: 18,
-        child: bistrePanel(theme.accentBrass, radius: BistreRadius.tiny),
-      ),
       BistreIcon(entry.$3, size: 17, color: theme.accentBrass),
       SettingsPageHeader(
         title: l10n.t(entry.$2),

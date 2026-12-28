@@ -345,9 +345,6 @@ class _DiffReviewFileRailState extends State<DiffReviewFileRail>
     List<DiffReviewFileItem> filtered,
     int safeIdx,
   ) {
-    final showRubric =
-        _toTop != null &&
-        filtered.any((item) => item.path == widget.selectedFilePath);
     return Stack(
       key: _listStackKey,
       children: [
@@ -373,39 +370,6 @@ class _DiffReviewFileRailState extends State<DiffReviewFileRail>
             },
           ),
         ),
-        if (showRubric)
-          PositionedDirectional(
-            start: 0,
-            top: 0,
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: AnimatedBuilder(
-                  animation: _rubricCurve,
-                  builder: (_, _) {
-                    final top = _currentRubricTop() ?? 0.0;
-                    final h = (_currentRubricHeight() ?? 34.0) - 10.0;
-                    return Transform.translate(
-                      offset: Offset(0, top + 5.0),
-                      child: DecoratedBox(
-                        key: const ValueKey<String>('workbench_rail_rubric'),
-                        decoration: BoxDecoration(
-                          color: t.accentWax,
-                          borderRadius: const BorderRadiusDirectional.only(
-                            topEnd: Radius.circular(2),
-                            bottomEnd: Radius.circular(2),
-                          ),
-                        ),
-                        child: SizedBox(
-                          width: 2.5,
-                          height: h < 12.0 ? 12.0 : h,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
       ],
     );
   }

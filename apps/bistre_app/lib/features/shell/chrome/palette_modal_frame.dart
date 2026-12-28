@@ -410,25 +410,7 @@ class _PaletteSelectionGlideState extends State<PaletteSelectionGlide>
                         child: SizedBox(
                           width: double.infinity,
                           height: h,
-                          child: Stack(
-                            children: [
-                              Positioned.fill(
-                                child: DecoratedBox(decoration: boxDecoration),
-                              ),
-                              PositionedDirectional(
-                                start: flush ? 0 : 3,
-                                top: flush ? 0 : 7,
-                                bottom: flush ? 0 : 7,
-                                width: widget.railWidth,
-                                child: flush
-                                    ? ColoredBox(color: rail)
-                                    : bistrePanel(
-                                        rail,
-                                        radius: BistreRadius.full,
-                                      ),
-                              ),
-                            ],
-                          ),
+                          child: DecoratedBox(decoration: boxDecoration),
                         ),
                       ),
                     );
@@ -517,16 +499,6 @@ Widget buildPaletteTile({
                 ),
           child: padding.pad(child),
         ),
-        if (isSelected)
-          PositionedDirectional(
-            start: flush ? 0 : 3,
-            top: flush ? 0 : 7,
-            bottom: flush ? 0 : 7,
-            width: kRubricMarkWidth,
-            child: flush
-                ? ColoredBox(color: rail)
-                : bistrePanel(rail, radius: BistreRadius.full),
-          ),
       ],
     );
   },

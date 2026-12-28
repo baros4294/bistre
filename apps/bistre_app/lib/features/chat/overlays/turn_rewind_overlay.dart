@@ -9,7 +9,6 @@ import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/scroll_edge_fade.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
-import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -451,17 +450,6 @@ class _TurnRewindOverlayState extends State<TurnRewindOverlay> {
                 child: BistreSpacing.xy(10, 7).pad(
                   bistreRow(
                     [
-                      if (selected)
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: _t.accentWax,
-                            borderRadius: BistreRadius.full,
-                          ),
-                          child: const SizedBox(
-                            width: kRubricMarkWidth,
-                            height: 14,
-                          ),
-                        ),
                       InkText.compact(
                         e.summary,
                         color: selected ? _t.inkPrimary : _t.inkSecondary,

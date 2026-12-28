@@ -239,10 +239,8 @@ class _MathDisplayPlateState extends State<_MathDisplayPlate>
           key: const Key('math_display_plate'),
           decoration: BoxDecoration(
             color: widget.plateBg,
-            border: Border(
-              top: BorderSide(color: ruleColor),
-              bottom: BorderSide(color: ruleColor),
-            ),
+            borderRadius: BistreRadius.card,
+            border: Border.all(color: ruleColor),
           ),
           child: Stack(
             children: [

@@ -26,11 +26,11 @@ void main() {
 
         expect(
           find.byKey(const Key('onboarding_provider_roster')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.byKey(const Key('quick_setup_provider_dropdown')),
-          findsNothing,
+          findsOneWidget,
         );
         expect(find.byType(InkChip), findsNothing);
 
@@ -251,7 +251,7 @@ void main() {
         size: const Size(360, 780),
         withOverlay: false,
       );
-      expect(find.byKey(const Key('quick_setup_error_rail')), findsOneWidget);
+      expect(find.byKey(const Key('quick_setup_error_banner')), findsOneWidget);
       final expander = tester.widget<TapTargetExpander>(
         find.ancestor(
           of: find.byKey(const Key('wave68_footer_link')),

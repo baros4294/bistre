@@ -53,7 +53,7 @@ void main() {
         expect(find.byType(ProviderDiagnosticsLedger), findsOneWidget);
         final rubric = find.byKey(const Key('provider_diagnostics_rubric'));
         expect(rubric, findsOneWidget);
-        expect(tester.getSize(rubric).width, closeTo(2.5, 0.01));
+        expect(tester.getSize(rubric).width, greaterThan(100));
 
         // Simulate active probing state -> StreamingPulseDot + LiveHairlineActivityRule.
         ctrl.catalog.providerProbes[p.id] = const ProviderConnectionProbe(
@@ -132,10 +132,10 @@ void main() {
           findsOneWidget,
         );
 
-        // Editorial Data/Backup ledger rubric rails and ISO snapshot timestamp.
+        // Editorial Data/Backup ledger rows and ISO snapshot timestamp.
         final chatsRubric = find.byKey(const Key('data_ledger_chats_rubric'));
         expect(chatsRubric, findsOneWidget);
-        expect(tester.getSize(chatsRubric).width, closeTo(2.5, 0.01));
+        expect(tester.getSize(chatsRubric).width, greaterThan(100));
         expect(
           find.byKey(const Key('data_ledger_snapshot_ts')),
           findsOneWidget,

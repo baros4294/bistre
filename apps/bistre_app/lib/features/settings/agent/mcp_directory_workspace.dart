@@ -130,7 +130,6 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
       title: l10n.t(L10nKey.settingsAgentMcpEmptyTitle),
       emphasizeRail: true,
     ),
-    const FolioDivider(),
   ]);
 
   @override

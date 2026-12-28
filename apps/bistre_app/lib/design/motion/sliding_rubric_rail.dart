@@ -212,11 +212,6 @@ class _SlidingRubricSelectionRailState<T>
     final border =
         widget.borderColor ??
         (theme.reducedEffects ? theme.borderControl : null);
-    final barH = widget.fullHeightBar ? rect.height : widget.barHeight;
-    final barTop = widget.fullHeightBar
-        ? 0.0
-        : ((rect.height - barH) * 0.5).clamp(0.0, rect.height);
-    final barTone = widget.barColor ?? theme.accentWax;
     return SizedBox(
       width: rect.width,
       height: rect.height,
@@ -225,19 +220,6 @@ class _SlidingRubricSelectionRailState<T>
           color: fill,
           borderRadius: widget.borderRadius,
           border: border != null ? Border.all(color: border) : null,
-        ),
-        child: Stack(
-          children: [
-            PositionedDirectional(
-              start: widget.barStartInset,
-              top: barTop,
-              width: widget.barWidth,
-              height: barH,
-              child: widget.barRadius == BorderRadius.zero
-                  ? ColoredBox(color: barTone)
-                  : bistrePanel(barTone, radius: widget.barRadius),
-            ),
-          ],
         ),
       ),
     );

@@ -202,25 +202,19 @@ class SettingsEntityTile extends StatelessWidget {
     return BoxDecoration(
       color: fill,
       borderRadius: cardRow ? BorderRadius.zero : BistreRadius.card,
-      border: showCardChrome && theme.reducedEffects
-          ? Border.all(color: theme.borderControl)
+      border: showCardChrome
+          ? Border.all(
+              color: theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline,
+            )
           : null,
     );
   }
 
   Widget _buildRow(BistreThemeData theme) {
     final strong = selected || cardRow;
-    final showRubric = !cardRow && selected && !suppressActiveChrome;
     return bistreRow([
-      if (showRubric) ...[
-        SizedBox(
-          width: 2.5,
-          height: 18,
-          child: bistrePanel(theme.accentBrass, radius: BistreRadius.tiny),
-        ),
-        const SizedBox(width: 8.5),
-      ] else if (!cardRow && selected)
-        const SizedBox(width: 11),
       leading,
       const SizedBox(width: 10),
       bistreColumn([
@@ -299,67 +293,56 @@ class SettingsExpandableSection extends StatelessWidget {
       label: label,
       selected: expanded,
       excludeSemantics: false,
-      borderRadius: BorderRadius.zero,
       onTap: onToggle,
-      builder: (_, hovered) => Stack(
-        children: [
-          bistrePanel(
-            hovered
-                ? theme.hoverTint
-                : (expanded
-                      ? theme.accentBrass.withValues(
-                          alpha: theme.isDark ? 0.08 : 0.05,
-                        )
-                      : null),
-            padding: BistreSpacing.xy(
-              icon == null ? BistreSpacing.s4 : BistreSpacing.s16,
-              13,
-            ),
-            child: bistreRow(
+      builder: (_, hovered) => bistrePanel(
+        hovered
+            ? theme.hoverTint
+            : (expanded
+                  ? theme.accentBrass.withValues(
+                      alpha: theme.isDark ? 0.08 : 0.05,
+                    )
+                  : null),
+        radius: BistreRadius.control,
+        border: expanded && theme.reducedEffects ? theme.borderControl : null,
+        padding: BistreSpacing.xy(
+          icon == null ? BistreSpacing.s4 : BistreSpacing.s12,
+          13,
+        ),
+        child: bistreRow(
+          [
+            if (icon case final lead?)
+              SizedBox.square(
+                dimension: 20,
+                child: lead
+                    .glyph(16, expanded ? railColor : theme.inkSecondary)
+                    .centered,
+              ),
+            bistreColumn(
               [
-                if (icon case final lead?)
-                  SizedBox.square(
-                    dimension: 20,
-                    child: lead
-                        .glyph(16, expanded ? railColor : theme.inkSecondary)
-                        .centered,
-                  ),
-                bistreColumn(
-                  [
-                    InkText.compact(
-                      label,
-                      color: theme.inkPrimary,
-                      fontWeight: FontWeight.w600,
-                      isHeader: true,
-                    ),
-                    if (description != null && description!.isNotEmpty)
-                      InkText.caption(description!, color: theme.inkMuted),
-                  ],
-                  spacing: 2,
-                  start: true,
-                ).exp,
-                VSyncDisclosureChevron(
-                  open: expanded,
-                  vertical: true,
-                  size: 14,
-                  color: expanded ? railColor : theme.inkMuted,
-                  reduceMotionOverride: reduceMotionOverride,
+                InkText.compact(
+                  label,
+                  color: theme.inkPrimary,
+                  fontWeight: FontWeight.w600,
+                  isHeader: true,
                 ),
+                if (description != null && description!.isNotEmpty)
+                  InkText.caption(description!, color: theme.inkMuted),
               ],
-              spacing: BistreSpacing.s12,
-              max: true,
+              spacing: 2,
+              start: true,
+            ).exp,
+            VSyncDisclosureChevron(
+              open: expanded,
+              vertical: true,
+              size: 14,
+              color: expanded ? railColor : theme.inkMuted,
+              reduceMotionOverride: reduceMotionOverride,
             ),
-          ).constrain(minHeight: minTapTarget),
-          if (expanded)
-            PositionedDirectional(
-              start: 0,
-              top: 6,
-              bottom: 6,
-              width: 2.5,
-              child: ColoredBox(color: railColor),
-            ),
-        ],
-      ),
+          ],
+          spacing: BistreSpacing.s12,
+          max: true,
+        ),
+      ).constrain(minHeight: minTapTarget),
     );
     final section = bistreColumn([
       header,

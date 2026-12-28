@@ -721,7 +721,7 @@ void main() {
             of: updateTitle,
             matching: find.byWidgetPredicate(hasCardBorder),
           ),
-          findsNothing,
+          findsOneWidget,
         );
 
         await openSettingsTab(

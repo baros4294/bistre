@@ -133,12 +133,6 @@ Widget _sidebarRowFrame(
             theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08),
             theme.bgSurface,
           );
-    final showRail = showSelectedChrome || hovered || hasFocusWithin;
-    final railColor = theme.reducedEffects
-        ? theme.borderControl
-        : (showSelectedChrome || hasFocusWithin
-              ? theme.accentBrass
-              : theme.accentBrass.withValues(alpha: 0.72));
     return BistreFocusWithinRing(
       hasFocusWithin: hasFocusWithin,
       borderRadius: BistreRadius.chip,
@@ -177,15 +171,6 @@ Widget _sidebarRowFrame(
               ], max: true),
             ),
           ),
-          if (showRail)
-            PositionedDirectional(
-              key: railKey,
-              start: 0,
-              top: 6,
-              bottom: 6,
-              width: 2.5,
-              child: ColoredBox(color: railColor),
-            ),
         ],
       ),
     );

@@ -97,7 +97,6 @@ class MemoryLedgerRow extends StatelessWidget {
   final VoidCallback? onCopy;
   final VoidCallback? onSelect;
 
-  static const double _kRailWidth = 2.5;
   static const double _kRailStartInset = 12.0;
 
   @override
@@ -128,36 +127,13 @@ class MemoryLedgerRow extends StatelessWidget {
             : hasFocusWithin
             ? t.hoverTint.withValues(alpha: 0.72)
             : pinnedTint;
-        final Color? railColor = hasFocusWithin || entry.pinned || selected
-            ? (t.reducedEffects ? t.borderControl : t.accentBrass)
-            : hovered
-            ? (t.reducedEffects
-                  ? t.borderControl
-                  : t.accentBrass.withValues(alpha: 0.72))
-            : null;
         final body = _buildRestingBody(
           t,
           l,
           compactPhone: compactPhone,
           showActions: showActions,
         );
-        final framed = Stack(
-          children: [
-            body,
-            if (railColor != null)
-              PositionedDirectional(
-                key: ValueKey<String>('memory_rail_${entry.id}'),
-                start: 0,
-                top: 6,
-                bottom: 6,
-                width: _kRailWidth,
-                child: ColoredBox(color: railColor),
-              ),
-          ],
-        );
-        final surface = bg == null
-            ? framed
-            : ColoredBox(color: bg, child: framed);
+        final surface = bg == null ? body : ColoredBox(color: bg, child: body);
         return entry.pinned
             ? KeyedSubtree(
                 key: ValueKey<String>('memory_pinned_row_${entry.id}'),
@@ -364,16 +340,6 @@ class MemoryLedgerRow extends StatelessWidget {
                   ),
                 ], spacing: BistreSpacing.s8),
               ),
-            ),
-          ),
-          PositionedDirectional(
-            key: ValueKey<String>('memory_rail_${entry.id}'),
-            start: 0,
-            top: 6,
-            bottom: 6,
-            width: _kRailWidth,
-            child: ColoredBox(
-              color: t.reducedEffects ? t.borderControl : t.accentWax,
             ),
           ),
         ],

@@ -7,6 +7,7 @@ import 'package:bistre_app/features/shell/controller/folio_controller_models.dar
 import 'package:bistre_app/features/sidebar/folio_sidebar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_bulk_bar.dart';
 import 'package:bistre_app/features/sidebar/folio_sidebar_sections.dart';
+import 'package:bistre_app/features/sidebar/folio_sidebar_thread_tile.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -67,29 +68,31 @@ void main() {
         expect(countText.tabularFigures, isTrue);
         expect(countText.data, contains('3'));
 
-        // Verify directional 2.5 px wax rail is mounted on bulk-selected rows.
-        expect(
-          find.byKey(const ValueKey<String>('bulk_selected_thread_rail')),
-          findsNWidgets(3),
-        );
+        int bulkSelectedCount() => tester
+            .widgetList<ThreadListTile>(find.byType(ThreadListTile))
+            .where((tile) => tile.isBulkSelected)
+            .length;
 
-        // Escape clears selection and exits bulk selection mode.
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pumpAndSettle();
+        // Verify zero vertical wax rails and 3 bulk-selected tiles.
         expect(
           find.byKey(const ValueKey<String>('bulk_selected_thread_rail')),
           findsNothing,
         );
+        expect(bulkSelectedCount(), 3);
+
+        // Escape clears selection and exits bulk selection mode.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(bulkSelectedCount(), 0);
+        expect(bar, findsNothing);
 
         // Ctrl+click enters selection mode directly without hitting toggle button.
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await tester.tap(_sidebarText('Design System Audit'));
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
         await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey<String>('bulk_selected_thread_rail')),
-          findsOneWidget,
-        );
+        expect(bulkSelectedCount(), 1);
+        expect(bar, findsOneWidget);
       });
     },
   );

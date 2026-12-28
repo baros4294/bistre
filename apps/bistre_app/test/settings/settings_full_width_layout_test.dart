@@ -186,8 +186,13 @@ void main() {
             .where((d) {
               final dec = d.decoration;
               return dec is BoxDecoration && dec.border != null;
-            });
-        expect(borderedBoxes, isEmpty);
+            })
+            .toList();
+        expect(borderedBoxes, hasLength(1));
+        expect(
+          borderedBoxes.single.key,
+          const Key('appearance_preview_surface'),
+        );
         expect(tester.takeException(), isNull);
       });
     },

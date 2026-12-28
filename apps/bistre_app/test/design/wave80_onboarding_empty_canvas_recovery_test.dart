@@ -31,6 +31,10 @@ void main() {
         expect(Directionality.of(tester.element(counter)), TextDirection.ltr);
         expect(
           find.byKey(const Key('onboarding_provider_roster')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('quick_setup_provider_dropdown')),
           findsOneWidget,
         );
         expect(find.byType(InkChip), findsNothing);

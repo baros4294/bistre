@@ -12,19 +12,20 @@ import '../support/test_helpers.dart';
 
 void main() {
   testWidgets(
-    'Wave 21 desktop onboarding uses asymmetric split layout with live vertical roster synced to dropdown',
+    'Wave 21 desktop onboarding uses single-column setup card with provider dropdown synced to fields',
     (tester) async {
       final gw = RecordingStubGateway();
       await withShell(tester, gw: gw, (s) async {
         configureTestView(tester, const Size(1280, 820));
         await tester.pumpAndSettle();
 
-        expect(
-          find.byKey(const Key('onboarding_split_layout')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const Key('onboarding_split_layout')), findsNothing);
         expect(
           find.byKey(const Key('onboarding_provider_roster')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('quick_setup_provider_dropdown')),
           findsOneWidget,
         );
         expect(
@@ -33,10 +34,10 @@ void main() {
         );
 
         await tester.tap(
-          find.byKey(
-            const ValueKey<String>('onboarding_roster___custom_local__'),
-          ),
+          find.byKey(const Key('quick_setup_provider_dropdown')),
         );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Local or custom server').last);
         await tester.pumpAndSettle();
 
         expect(
@@ -49,8 +50,10 @@ void main() {
         );
 
         await tester.tap(
-          find.byKey(const ValueKey<String>('onboarding_roster_openai')),
+          find.byKey(const Key('quick_setup_provider_dropdown')),
         );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('OpenAI').last);
         await tester.pumpAndSettle();
 
         expect(
@@ -126,10 +129,13 @@ void main() {
             );
             await tester.pumpAndSettle();
 
-            final expectSplit = size.width >= 760 && scale < 1.5;
             expect(
               find.byKey(const Key('onboarding_split_layout')),
-              expectSplit ? findsOneWidget : findsNothing,
+              findsNothing,
+            );
+            expect(
+              find.byKey(const Key('quick_setup_provider_dropdown')),
+              findsOneWidget,
             );
             expect(find.byType(OnboardingProgressRail), findsOneWidget);
             expect(tester.takeException(), isNull);

@@ -165,21 +165,13 @@ void main() {
         settle: true,
       );
 
-      final rubricFinder = find.byKey(
-        const ValueKey<String>('workbench_rail_rubric'),
+      expect(
+        find.byKey(const ValueKey<String>('workbench_rail_rubric')),
+        findsNothing,
       );
-      expect(rubricFinder, findsOneWidget);
-      final startY = tester.getTopLeft(rubricFinder).dy;
 
       await tester.tap(find.text('mod_2.rs'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 48));
-      final midY = tester.getTopLeft(rubricFinder).dy;
       await tester.pumpAndSettle();
-      final endY = tester.getTopLeft(rubricFinder).dy;
-      expect(endY, greaterThan(startY + 20));
-      expect(midY, greaterThan(startY));
-      expect(midY, lessThan(endY));
 
       await tester.enterText(
         find.byKey(const ValueKey<String>('workbench_file_search')),
@@ -190,7 +182,7 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
 
-      // Reduced motion snaps immediately without mid-flight travel.
+      // Reduced motion switches cleanly without animation errors.
       await tester.pumpWidget(const SizedBox.shrink());
       await pumpThemed(
         tester,
@@ -202,14 +194,9 @@ void main() {
         size: const Size(1280, 800),
         settle: true,
       );
-      final rmStartY = tester.getTopLeft(rubricFinder).dy;
       await tester.tap(find.text('engine_runs.rs'));
-      await tester.pump();
-      final rmImmediateY = tester.getTopLeft(rubricFinder).dy;
       await tester.pumpAndSettle();
-      final rmEndY = tester.getTopLeft(rubricFinder).dy;
-      expect(rmEndY, greaterThan(rmStartY + 20));
-      expect(rmImmediateY, closeTo(rmEndY, 0.5));
+      expect(tester.takeException(), isNull);
       expect(tester.takeException(), isNull);
     },
   );

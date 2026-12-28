@@ -289,12 +289,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final railRect = tester.getRect(
+      final cardRect = tester.getRect(
         find.byKey(const ValueKey<String>('global_search_preview_rail')),
       );
       final textRect = tester.getRect(find.textContaining('checkpoints fast?'));
-      expect(railRect.width, closeTo(2.5, 0.1));
-      expect(textRect.left - railRect.left, closeTo(14.0, 0.5));
+      expect(cardRect.width, greaterThan(200));
+      expect(textRect.left - cardRect.left, closeTo(15.0, 1.5));
     },
   );
 

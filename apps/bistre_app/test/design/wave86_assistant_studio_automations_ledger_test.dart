@@ -268,13 +268,10 @@ void main() {
           lessThanOrEqualTo(1.5),
         );
 
-        final railBox = t.widget<ColoredBox>(
-          find.descendant(
-            of: find.byKey(const ValueKey<String>('schedule_rail_cron_failed')),
-            matching: find.byType(ColoredBox),
-          ),
+        expect(
+          find.byKey(const ValueKey<String>('schedule_rail_cron_failed')),
+          findsNothing,
         );
-        expect(railBox.color, BistreThemeData.warmSepia.statusErr);
 
         await t.tap(
           find.byKey(const ValueKey<String>('schedule_run_now_cron_active')),
