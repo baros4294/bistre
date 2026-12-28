@@ -79,7 +79,7 @@ pub fn active_goal_reminder(
     }
     let goal = open_goal(storage, thread_id, mode)?;
     Some(format!(
-        "[Goal for this chat]\n{}\nWork toward this goal across steps using verified evidence. Call `goal_complete` once every part is done and checked; stop without extra polish, and never call it while any part is unfinished or unchecked.",
+        "[Goal for this chat]\n{}\nWork toward this goal across steps using verified evidence. Call `goal_complete` once every part is done and checked; stop without extra edits, and never call it while any part is unfinished or unchecked.",
         goal.objective
     ))
 }
