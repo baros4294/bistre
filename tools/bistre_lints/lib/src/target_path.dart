@@ -48,6 +48,13 @@ bool isBistreFeaturesLib(RuleContext context) {
   return normalizedRulePath(context).contains('/apps/bistre_app/lib/features/');
 }
 
+/// True for hand-written Dart files under `apps/bistre_app/lib/features/settings/`.
+bool isBistreSettingsLib(RuleContext context) {
+  if (!isBistreAppLib(context)) return false;
+  return normalizedRulePath(context)
+      .contains('/apps/bistre_app/lib/features/settings/');
+}
+
 /// True for non-generated Dart files under `apps/bistre_app/` or `tools/`
 /// (excluding guard test fixtures that embed intentional bad snippets).
 bool isCatchEnforcedFile(RuleContext context) {

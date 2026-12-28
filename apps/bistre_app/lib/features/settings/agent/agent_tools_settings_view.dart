@@ -353,12 +353,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
       onRequestTermuxGrant: () => unawaited(_requestTermuxGrant()),
     );
     if (deviceSecs.isEmpty) return <Widget>[sleepSec];
-    return <Widget>[
-      SettingsTwoColumnBand(
-        start: sleepSec,
-        end: bistreColumn(deviceSecs, spacing: 20),
-      ),
-    ];
+    return <Widget>[sleepSec, ...deviceSecs];
   }
 
   static const _kPermPairs = <(String, L10nKey)>[
@@ -635,13 +630,7 @@ class _AgentToolsSettingsViewState extends State<AgentToolsSettingsView>
         );
       },
     );
-    return [
-      SettingsTwoColumnBand(
-        start: leftCol,
-        end: permissions,
-        breakpoint: 1080.0,
-      ),
-    ];
+    return [leftCol, permissions];
   }
 
   List<Widget> _buildMcpTab() => [

@@ -1,9 +1,9 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
+import 'package:bistre_app/design/controls/bistre_settings_section.dart';
 import 'package:bistre_app/design/primitives/ink_primitives.dart';
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/settings/appearance/appearance_settings_rows.dart';
 import 'package:bistre_app/features/settings/providers/budget_safety_settings_view.dart';
-import 'package:bistre_app/features/settings/shared/settings_layout_surface.dart';
 import 'package:bistre_app/features/settings/shell/storage_reset_ledger.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:flutter/services.dart';
@@ -163,7 +163,7 @@ void main() {
 
         expect(find.byType(FolioSurface), findsNothing);
         expect(find.byType(WaxSealBadge), findsNothing);
-        expect(find.byType(SettingsTwoColumnBand), findsOneWidget);
+        expect(find.byType(BistreSettingsSection), findsWidgets);
         expect(find.byType(StorageResetLedger), findsOneWidget);
 
         final rubric = find.byKey(const Key('storage_reset_settings_rubric'));

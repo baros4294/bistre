@@ -10306,10 +10306,10 @@
       "placeholders": {}
     },
     "shell.composer.message_bistre": {
-      "message": "Nhắn cho Bistre...",
+      "message": "Hỏi bất cứ điều gì, / cho lệnh, @ cho ngữ cảnh...",
       "context": "Composer placeholder when using the built-in default assistant",
       "tone": "calm_editorial",
-      "max_chars": 48,
+      "max_chars": 72,
       "placeholders": {}
     },
     "shell.composer.placeholder": {
