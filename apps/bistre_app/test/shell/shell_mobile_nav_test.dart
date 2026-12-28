@@ -15,6 +15,7 @@ import 'package:bistre_app/features/chat/composer/folio_composer_parts.dart';
 import 'package:bistre_app/features/chat/feed/folio_message_feed.dart';
 import 'package:bistre_app/features/chat/overlays/chat_overlays.dart';
 import 'package:bistre_app/features/settings/providers/provider_subpages.dart';
+import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/shared/settings_error_banner.dart';
 import 'package:bistre_app/features/shell/chrome/command_palette.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
@@ -146,6 +147,7 @@ void main() {
         final c = s.controller;
         await pumpAct(t, c.openSettings);
         await tapSettled(t, f(L10nKey.settingsTabProviders));
+        await tapSettled(t, find.byType(ProviderListRow).first);
         final adv = f(L10nKey.settingsProviderAdvancedTitle);
         await t.scrollUntilVisible(
           adv,
@@ -158,6 +160,11 @@ void main() {
         await popRoute(t);
         expect(find.byType(ProviderAdvancedSubpage), findsNothing);
         expect(_txt(c.providers.first.name), findsWidgets);
+        expect((c.settingsOpen, exits), (true, 0));
+
+        await popRoute(t);
+        expect(find.byType(ProviderListRow), findsWidgets);
+        expect(find.byKey(const Key('provider_api_key_input')), findsNothing);
         expect((c.settingsOpen, exits), (true, 0));
 
         await popRoute(t);
@@ -312,6 +319,7 @@ void main() {
 
       final (ctrl, gw, providersTab) = await pumpMobileSettingsWorkspace(t);
       await tapSettled(t, _txt(providersTab));
+      await tapSettled(t, find.byType(ProviderListRow).first);
 
       _scrollPos(t).jumpTo(260);
       await t.pumpAndSettle();
@@ -382,6 +390,8 @@ void main() {
         await openSettingsOn(s, SettingsTab.providers);
         expect(f(L10nKey.settingsTabProviders), findsAtLeastNWidgets(1));
         expect(f(L10nKey.settingsSubAppearance), findsNothing);
+        expect(keyIn, findsNothing);
+        await tapSettled(t, find.byType(ProviderListRow).first);
         expect(keyIn, findsOne);
         await popRoute(t);
         expect(keyIn, findsNothing);

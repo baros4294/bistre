@@ -177,6 +177,7 @@ void main() {
         expect(find.text('Back to chat'), findsOne);
         for (final n in 'OpenAI,Google Gemini,Anthropic,OpenRouter'.split(','))
           expect(find.text(n), findsWidgets);
+        await tapVisible(t, find.text('OpenAI').first);
         await t.enterText(
           edIn('provider_api_key_input'),
           'sk-test-demo-key-9988',
@@ -190,6 +191,7 @@ void main() {
           ),
         );
         await pumpAct(t, c.dismissToast);
+        await tapVisible(t, find.text('Back'));
         await tapVisible(t, find.text('Anthropic').first);
         await tapAll(const ['Delete provider', 'Click again to delete']);
         expect(find.text('Anthropic'), findsNothing);

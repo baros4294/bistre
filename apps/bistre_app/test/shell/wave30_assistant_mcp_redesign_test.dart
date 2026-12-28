@@ -167,7 +167,7 @@ void main() {
   );
 
   testWidgets(
-    'McpDirectoryWorkspace splits master-detail on desktop, fuzzy-searches 40 servers and 60 tools, and uses zero nested card boxes',
+    'McpDirectoryWorkspace uses single-column drill-down subpages, fuzzy-searches 40 servers and 60 tools, and uses zero nested card boxes',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final servers = _manyServers(40);
