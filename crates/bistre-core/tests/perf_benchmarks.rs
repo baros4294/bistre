@@ -22,8 +22,8 @@ use bistre_protocol::dag::{
 };
 use bistre_protocol::{
     DaemonRpcRequest, DagNode, FoldBranchRequest, FoldBudget, FoldOutcome, FoldProjection,
-    IPC_PROTOCOL_VERSION, InMemoryDag, NodeId, NodeKind, NodePayload, NodeRecord, NodeRole,
-    ProviderDialect, ThreadMode,
+    IPC_PROTOCOL_VERSION, InMemoryDag, MemoryScopeKind, NodeId, NodeKind, NodePayload, NodeRecord,
+    NodeRole, ProviderDialect, ThreadMode,
 };
 use bistre_storage::{ImportedNodeInput, ImportedThreadInput, StorageHandle};
 use tokio::sync::watch;
@@ -1210,7 +1210,11 @@ fn bench_hybrid_search_dag_memory() -> TestResult {
     for i in 0..24_usize {
         storage.upsert_memory_entry(
             None,
-            if i % 2 == 0 { "thread" } else { "global" }.to_owned(),
+            if i % 2 == 0 {
+                MemoryScopeKind::Thread
+            } else {
+                MemoryScopeKind::Global
+            },
             if i % 2 == 0 {
                 active_tid.clone()
             } else {
