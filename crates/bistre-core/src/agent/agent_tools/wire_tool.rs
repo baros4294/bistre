@@ -275,7 +275,7 @@ impl WireTool {
     pub fn to_values(tools: &[Self]) -> Vec<Value> {
         tools
             .iter()
-            .filter_map(|tool| crate::ok_opt(serde_json::to_value(tool)))
+            .filter_map(|tool| crate::ok_opt(bistre_protocol::to_json_value(tool)))
             .collect()
     }
 }
@@ -393,6 +393,12 @@ mod tests {
 
         let typed_slice: Vec<WireTool> = cases.iter().map(|(t, _)| t.clone()).collect();
         let value_slice: Vec<Value> = cases.iter().map(|(_, v)| v.clone()).collect();
+        let converted = WireTool::to_values(&typed_slice);
+        assert_eq!(converted, value_slice);
+        assert_eq!(
+            serde_json::to_string(&converted)?,
+            serde_json::to_string(&value_slice)?
+        );
         assert_eq!(
             crate::engine::run_machine::hash_tools_wire(Some(&typed_slice)),
             digest_canonical_json_slice(&value_slice)

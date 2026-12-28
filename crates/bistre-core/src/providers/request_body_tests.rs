@@ -1147,3 +1147,65 @@ fn cached_caps_gemini_interactions_and_gc_stay_zero_dom_json_bytes() {
     assert!(gc.pointer("/generationConfig/temperature").is_none());
     assert!(gc.get("serviceTier").is_none());
 }
+
+#[test]
+fn extra_body_fields_merge_promotes_json_bytes_across_all_dialects() {
+    let history = crate::test_support::user_turn("hi");
+    let params = GenerationParams::default();
+    let mut extra = serde_json::Map::new();
+    extra.insert("custom_nested".to_owned(), json!({"flag": true, "n": 3}));
+    let opts = StreamRequestOptions {
+        extra_body_fields: Some(extra),
+        ..StreamRequestOptions::default()
+    };
+
+    let primary_cases = [
+        (ProviderDialect::Anthropic, "https://api.anthropic.com/v1"),
+        (ProviderDialect::OpenAi, "https://api.openai.com/v1"),
+        (
+            ProviderDialect::GoogleGemini,
+            "https://generativelanguage.googleapis.com",
+        ),
+        (
+            ProviderDialect::CustomOpenAi,
+            "https://openrouter.ai/api/v1",
+        ),
+    ];
+    for (dialect, base) in primary_cases {
+        let req = build_stream_request_full(
+            dialect,
+            base,
+            "test-chat-model",
+            "",
+            &history,
+            params.clone(),
+            false,
+            None,
+            &HashMap::new(),
+            &opts,
+        );
+        assert!(matches!(req.body, Some(WireBody::JsonValue(_))));
+        let body = req.body_value();
+        assert_eq!(at(&body, "/custom_nested/flag"), &Value::Bool(true));
+        assert_eq!(at(&body, "/custom_nested/n"), &json!(3));
+    }
+
+    let gc_req = build_stream_fallback_request_full(&StreamFallbackInput {
+        dialect: ProviderDialect::GoogleGemini,
+        base: "https://generativelanguage.googleapis.com",
+        model: "test-chat-model",
+        system_prompt: "",
+        history: &history,
+        gen_params: &params,
+        data_dir: None,
+        gemini_uris: &HashMap::new(),
+        options: &opts,
+    });
+    assert!(matches!(
+        gc_req.as_ref().and_then(|r| r.body.as_ref()),
+        Some(WireBody::JsonValue(_))
+    ));
+    let gc = gc_req.map_or(Value::Null, |r| r.body_value());
+    assert_eq!(at(&gc, "/custom_nested/flag"), &Value::Bool(true));
+    assert_eq!(at(&gc, "/custom_nested/n"), &json!(3));
+}
