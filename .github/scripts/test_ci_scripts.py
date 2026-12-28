@@ -4652,13 +4652,14 @@ class InstallRustScriptTests(unittest.TestCase):
         daemon_build_rs = (REPO_ROOT / "crates/bistre-daemon/build.rs").read_text(encoding="utf-8")
         ffi_build_rs = (REPO_ROOT / "crates/bistre-ffi/build.rs").read_text(encoding="utf-8")
 
+        self.assertIn("LinkerKind::LldLegacy", linker_rs)
         self.assertIn("LinkerKind::Lld", linker_rs)
         self.assertIn("pub(crate) const fn discard_eh_frame_script", linker_rs)
-        self.assertIn("LinkerKind::Lld => Some(DISCARD_EH_FRAME_LLD_LD),", linker_rs)
-        lld_const = linker_rs.split("const DISCARD_EH_FRAME_LLD_LD: &str =", 1)[1].split(";", 1)[0]
-        self.assertIn("/DISCARD/", lld_const)
-        self.assertNotIn("INSERT AFTER", lld_const)
-        self.assertNotIn("INSERT BEFORE", lld_const)
+        self.assertIn("LinkerKind::Mold | LinkerKind::LldLegacy => None,", linker_rs)
+        self.assertIn("LinkerKind::Lld | LinkerKind::Other => Some(DISCARD_EH_FRAME_LD),", linker_rs)
+        script_const = linker_rs.split("const DISCARD_EH_FRAME_LD: &str =", 1)[1].split("\n", 1)[0]
+        self.assertIn("/DISCARD/", script_const)
+        self.assertIn("INSERT AFTER .text;", script_const)
 
         for name, src in (
             ("crates/bistre-daemon/build.rs", daemon_build_rs),
