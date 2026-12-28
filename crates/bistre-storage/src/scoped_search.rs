@@ -3,7 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
-use bistre_protocol::{BistreResult, MemoryEntryRecord, SearchHit};
+use bistre_protocol::{BistreResult, MemoryEntryRecord, MemoryScopeKind, SearchHit};
 use rusqlite::{Connection, types::Value};
 
 use crate::StorageHandle;
@@ -43,20 +43,19 @@ impl<'a> MemoryAccessScope<'a> {
     }
 
     #[must_use]
-    pub fn allows(&self, scope: &str, scope_id: &str) -> bool {
+    pub fn allows(&self, scope: MemoryScopeKind, scope_id: &str) -> bool {
         match scope {
-            "global" => true,
-            "thread" => scope_id == self.thread_id,
-            "workspace" => self.workspace_id.is_some_and(|w| w == scope_id),
-            _ => false,
+            MemoryScopeKind::Global => true,
+            MemoryScopeKind::Thread => scope_id == self.thread_id,
+            MemoryScopeKind::Workspace => self.workspace_id.is_some_and(|w| w == scope_id),
         }
     }
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum MemoryScopeFilter<'a> {
-    Unscoped(Option<&'a str>, Option<&'a str>),
-    Scoped(Option<&'a str>, &'a MemoryAccessScope<'a>),
+    Unscoped(Option<MemoryScopeKind>, Option<&'a str>),
+    Scoped(Option<MemoryScopeKind>, &'a MemoryAccessScope<'a>),
 }
 
 impl StorageHandle {
@@ -108,7 +107,7 @@ impl StorageHandle {
     pub fn search_memory_entries(
         &self,
         query: &str,
-        scope: Option<&str>,
+        scope: Option<MemoryScopeKind>,
         scope_id: Option<&str>,
         limit: u32,
     ) -> BistreResult<Vec<MemoryEntryRecord>> {
@@ -120,7 +119,7 @@ impl StorageHandle {
     pub fn search_memory_entries_scoped(
         &self,
         query: &str,
-        scope: Option<&str>,
+        scope: Option<MemoryScopeKind>,
         access: &MemoryAccessScope<'_>,
         limit: u32,
     ) -> BistreResult<Vec<MemoryEntryRecord>> {
@@ -236,12 +235,12 @@ fn run_scoped_fts_query(
 pub(crate) fn append_memory_access(
     q: &mut SqlQuery,
     p: &str,
-    scope: Option<&str>,
+    scope: Option<MemoryScopeKind>,
     access: &MemoryAccessScope<'_>,
 ) {
     q.opt(
         &format!(" AND {p}scope = ?"),
-        scope.map(|s| Value::Text(s.into())),
+        scope.map(|s| Value::Text(s.as_str().into())),
     );
     if let Some(ws) = access.workspace_id.map(str::trim).filter(|s| !s.is_empty()) {
         q.bind(
@@ -271,12 +270,14 @@ pub(crate) fn append_memory_access(
 pub(crate) fn append_memory_filter(q: &mut SqlQuery, p: &str, filter: MemoryScopeFilter<'_>) {
     match filter {
         MemoryScopeFilter::Unscoped(scope, id) => {
-            for (col, val) in [("scope", scope), ("scope_id", id)] {
-                q.opt(
-                    &format!(" AND {p}{col} = ?"),
-                    val.map(|s| Value::Text(s.into())),
-                );
-            }
+            q.opt(
+                &format!(" AND {p}scope = ?"),
+                scope.map(|s| Value::Text(s.as_str().into())),
+            );
+            q.opt(
+                &format!(" AND {p}scope_id = ?"),
+                id.map(|s| Value::Text(s.into())),
+            );
         }
         MemoryScopeFilter::Scoped(scope, access) => append_memory_access(q, p, scope, access),
     }

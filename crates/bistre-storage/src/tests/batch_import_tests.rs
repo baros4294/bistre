@@ -162,7 +162,7 @@ fn import_bundle_memories_preserve_source_thread() -> TestResult {
 
     storage.upsert_memory_entry(
         Some("mem-existing".to_owned()),
-        "global".to_owned(),
+        bistre_protocol::MemoryScopeKind::Global,
         String::new(),
         "theme".to_owned(),
         "before".to_owned(),
@@ -174,7 +174,7 @@ fn import_bundle_memories_preserve_source_thread() -> TestResult {
     bundle.memories = vec![
         MemoryEntryRecord {
             id: "  mem-existing  ".to_owned(),
-            scope: "  global  ".to_owned(),
+            scope: bistre_protocol::MemoryScopeKind::Global,
             scope_id: "   ".to_owned(),
             key: "  theme  ".to_owned(),
             content: "imported".to_owned(),
@@ -184,7 +184,7 @@ fn import_bundle_memories_preserve_source_thread() -> TestResult {
         },
         MemoryEntryRecord {
             id: "  mem-new  ".to_owned(),
-            scope: "  global  ".to_owned(),
+            scope: bistre_protocol::MemoryScopeKind::Global,
             scope_id: "  ws-1  ".to_owned(),
             key: "  lang  ".to_owned(),
             content: "rust".to_owned(),
@@ -194,7 +194,7 @@ fn import_bundle_memories_preserve_source_thread() -> TestResult {
         },
         MemoryEntryRecord {
             id: "mem-skip".to_owned(),
-            scope: "global".to_owned(),
+            scope: bistre_protocol::MemoryScopeKind::Global,
             scope_id: String::new(),
             key: "   ".to_owned(),
             content: "ignored".to_owned(),
@@ -224,14 +224,14 @@ fn import_bundle_memories_preserve_source_thread() -> TestResult {
         .iter()
         .find(|m| m.id == "mem-new")
         .ok_or("mem-new missing")?;
-    assert_eq!(inserted.scope, "global");
+    assert_eq!(inserted.scope, bistre_protocol::MemoryScopeKind::Global);
     assert_eq!(inserted.scope_id, "ws-1");
     assert_eq!(inserted.key, "lang");
     assert_eq!(inserted.source_thread_id, None);
 
     let updated = storage.upsert_memory_entry(
         Some("mem-existing".to_owned()),
-        "global".to_owned(),
+        bistre_protocol::MemoryScopeKind::Global,
         String::new(),
         "theme".to_owned(),
         "direct-overwrite".to_owned(),

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bistre_protocol::{BistreError, DiagnosticKey};
+use bistre_protocol::{BistreError, DiagnosticKey, MemoryScopeKind};
 use rusqlite::{params_from_iter, types::Value};
 
 use crate::scoped_search::{
@@ -38,7 +38,7 @@ pub(crate) fn upsert_memory_entry_on(
         "INSERT INTO memory_entries (id, scope, scope_id, key, content, source_thread_id, pinned, updated_at_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(id) DO UPDATE SET scope = excluded.scope, scope_id = excluded.scope_id, key = excluded.key, content = excluded.content, source_thread_id = CASE WHEN ?9 != 0 THEN excluded.source_thread_id ELSE memory_entries.source_thread_id END, pinned = excluded.pinned, updated_at_ms = excluded.updated_at_ms RETURNING rowid",
         params![
             entry.id,
-            entry.scope,
+            entry.scope.as_str(),
             entry.scope_id,
             entry.key,
             entry.content,
@@ -154,7 +154,7 @@ impl StorageHandle {
     pub fn upsert_memory_entry(
         &self,
         id: Option<String>,
-        scope: String,
+        scope: MemoryScopeKind,
         scope_id: String,
         key: String,
         content: String,
@@ -192,7 +192,7 @@ impl StorageHandle {
     ) -> BistreResult<MemoryEntryRecord> {
         let denied =
             || BistreError::with_detail(DiagnosticKey::ToolPathDenied, "memory_scope_denied");
-        if access.is_some_and(|g| !g.allows(&entry.scope, &entry.scope_id)) {
+        if access.is_some_and(|g| !g.allows(entry.scope, &entry.scope_id)) {
             return Err(denied());
         }
         let caller_id = (!entry.id.trim().is_empty()).then(|| entry.id.trim().to_owned());
@@ -212,7 +212,9 @@ impl StorageHandle {
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )?;
                 let guard = MemoryAccessScope::new(tid, wid.as_deref());
-                if existing.is_some_and(|(s, id)| !guard.allows(&s, &id)) {
+                if existing.is_some_and(|(s, id)| {
+                    MemoryScopeKind::try_parse(&s).is_none_or(|scope| !guard.allows(scope, &id))
+                }) {
                     return Err(denied());
                 }
             }
@@ -227,14 +229,17 @@ impl StorageHandle {
     }
 
     /// Lists persistent memory entries (optionally filtered by scope).
-    pub fn list_memory_entries(&self, scope: Option<&str>) -> BistreResult<Vec<MemoryEntryRecord>> {
+    pub fn list_memory_entries(
+        &self,
+        scope: Option<MemoryScopeKind>,
+    ) -> BistreResult<Vec<MemoryEntryRecord>> {
         self.list_memory_entries_inner(MemoryScopeFilter::Unscoped(scope, None))
     }
 
     /// Lists persistent memory entries visible within `access` (optionally narrowed to `scope`).
     pub fn list_memory_entries_scoped(
         &self,
-        scope: Option<&str>,
+        scope: Option<MemoryScopeKind>,
         access: &MemoryAccessScope<'_>,
     ) -> BistreResult<Vec<MemoryEntryRecord>> {
         self.list_memory_entries_inner(MemoryScopeFilter::Scoped(scope, access))

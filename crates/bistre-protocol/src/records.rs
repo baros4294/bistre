@@ -1,6 +1,8 @@
 //! Stored records the crates share: providers, assistants, threads, nodes, runs, memory, schedules, and power state.
 
-use super::{MoneyMicros, NodeRole, ProviderDialect, ThreadMode, UnattendedPolicy};
+use super::{
+    MemoryScopeKind, MoneyMicros, NodeRole, ProviderDialect, ThreadMode, UnattendedPolicy,
+};
 use serde::{Deserialize, Serialize};
 
 /// Exact integer token usage and estimated micro-USD spend captured from provider SSE streams.
@@ -492,7 +494,7 @@ pub struct WorkspaceCheckpointRecord {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryEntryRecord {
     pub id: String,
-    pub scope: String,
+    pub scope: MemoryScopeKind,
     pub scope_id: String,
     pub key: String,
     pub content: String,

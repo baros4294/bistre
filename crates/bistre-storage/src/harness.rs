@@ -3,8 +3,9 @@
 
 use bistre_protocol::{
     AgentRunRecord, BistreError, BistreResult, CronJobRecord, CursorEventRecord, DiagnosticKey,
-    EngineEvent, EventStreamCursor, MemoryEntryRecord, MoneyMicros, RunStatus, RunStepKind,
-    RunStepRecord, ThreadMode, ToolRiskTier, UnattendedPolicy, WorkspaceCheckpointRecord,
+    EngineEvent, EventStreamCursor, MemoryEntryRecord, MemoryScopeKind, MoneyMicros, RunStatus,
+    RunStepKind, RunStepRecord, ThreadMode, ToolRiskTier, UnattendedPolicy,
+    WorkspaceCheckpointRecord,
 };
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -421,7 +422,7 @@ fn map_checkpoint_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceChec
 pub(crate) fn map_memory_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoryEntryRecord> {
     Ok(MemoryEntryRecord {
         id: row.get(0)?,
-        scope: row.get(1)?,
+        scope: MemoryScopeKind::parse(&row.get::<_, String>(1)?),
         scope_id: row.get(2)?,
         key: row.get(3)?,
         content: row.get(4)?,

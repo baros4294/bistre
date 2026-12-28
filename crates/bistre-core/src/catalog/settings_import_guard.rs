@@ -281,7 +281,7 @@ fn memories_changed(storage: &StorageHandle, incoming: &[MemoryEntryRecord]) -> 
         |c, inc| {
             c.key.trim() != inc.key.trim()
                 || c.content != inc.content
-                || c.scope.trim() != inc.scope.trim()
+                || c.scope != inc.scope
                 || c.scope_id.trim() != inc.scope_id.trim()
                 || c.pinned != inc.pinned
         },

@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 
 use bistre_protocol::{
     AppSettings, BistreError, BistreResult, DiagnosticKey, HybridSourceKind, MemoryEntryRecord,
-    ThreadMode,
+    MemoryScopeKind, ThreadMode,
 };
 use rusqlite::{Connection, params_from_iter};
 use tempfile::tempdir;
@@ -63,7 +63,7 @@ fn memory_cjk_query_plans_use_index_without_table_scan() -> BistreResult<()> {
     let t = store.create_thread(Some("ws-plan".into()), "Plan", ThreadMode::Act, None, None)?;
     store.upsert_memory_entry(
         None,
-        "thread".to_owned(),
+        MemoryScopeKind::Thread,
         t.id.clone(),
         "設計方針".to_owned(),
         "API設計メモ".to_owned(),
@@ -78,7 +78,7 @@ fn memory_cjk_query_plans_use_index_without_table_scan() -> BistreResult<()> {
         MemoryFtsIndex::Cjk,
         "\"設計\"",
         &[],
-        MemoryScopeFilter::Unscoped(Some("thread"), Some(&t.id)),
+        MemoryScopeFilter::Unscoped(Some(MemoryScopeKind::Thread), Some(&t.id)),
         10,
         false,
     );
@@ -141,7 +141,7 @@ fn memory_cjk_latin_only_entries_do_not_populate_cjk_index() -> BistreResult<()>
     let t = store.create_thread(None, "Latin", ThreadMode::Act, None, None)?;
     let latin = store.upsert_memory_entry(
         None,
-        "global".to_owned(),
+        MemoryScopeKind::Global,
         String::new(),
         "architecture_rule".to_owned(),
         "pure latin memory content 12345".to_owned(),
@@ -160,7 +160,7 @@ fn memory_cjk_latin_only_entries_do_not_populate_cjk_index() -> BistreResult<()>
     // Updating a Latin entry to CJK populates exactly one row; updating back to Latin clears it.
     store.upsert_memory_entry(
         Some(latin.id.clone()),
-        "global".to_owned(),
+        MemoryScopeKind::Global,
         String::new(),
         "設計ルール".to_owned(),
         "latin body".to_owned(),
@@ -176,7 +176,7 @@ fn memory_cjk_latin_only_entries_do_not_populate_cjk_index() -> BistreResult<()>
 
     store.upsert_memory_entry(
         Some(latin.id),
-        "global".to_owned(),
+        MemoryScopeKind::Global,
         String::new(),
         "architecture_rule".to_owned(),
         "back to latin only".to_owned(),
@@ -205,7 +205,7 @@ fn memory_cjk_write_paths_keep_index_synchronized() -> BistreResult<()> {
     // 1. Insert + update replaces old CJK tokens cleanly.
     let m1 = store.upsert_memory_entry(
         None,
-        "global".to_owned(),
+        MemoryScopeKind::Global,
         String::new(),
         "初期設計".to_owned(),
         "旧プロトコル仕様".to_owned(),
@@ -220,7 +220,7 @@ fn memory_cjk_write_paths_keep_index_synchronized() -> BistreResult<()> {
     );
     store.upsert_memory_entry(
         Some(m1.id.clone()),
-        "global".to_owned(),
+        MemoryScopeKind::Global,
         String::new(),
         "改訂仕様".to_owned(),
         "新アーキテクチャ記録".to_owned(),
@@ -252,7 +252,7 @@ fn memory_cjk_write_paths_keep_index_synchronized() -> BistreResult<()> {
     // 3. Thread-scoped bulk delete removes thread memories from CJK index.
     store.upsert_memory_entry(
         None,
-        "thread".to_owned(),
+        MemoryScopeKind::Thread,
         t1.id.clone(),
         "スレッド記憶".to_owned(),
         "削除対象の日本語ノート".to_owned(),
@@ -261,7 +261,7 @@ fn memory_cjk_write_paths_keep_index_synchronized() -> BistreResult<()> {
     )?;
     store.upsert_memory_entry(
         None,
-        "global".to_owned(),
+        MemoryScopeKind::Global,
         String::new(),
         "永続記憶".to_owned(),
         "リセット対象の日本語ノート".to_owned(),
@@ -334,10 +334,15 @@ fn corrupt_memory_cjk_index(store: &StorageHandle) -> BistreResult<()> {
     })
 }
 
-fn mk_memory(scope: &str, scope_id: &str, key: &str, content: &str) -> MemoryEntryRecord {
+fn mk_memory(
+    scope: MemoryScopeKind,
+    scope_id: &str,
+    key: &str,
+    content: &str,
+) -> MemoryEntryRecord {
     MemoryEntryRecord {
         id: String::new(),
-        scope: scope.to_owned(),
+        scope,
         scope_id: scope_id.to_owned(),
         key: key.to_owned(),
         content: content.to_owned(),
@@ -355,7 +360,7 @@ fn memory_cjk_corrupt_index_falls_back_rebuilds_and_keeps_secure_delete() -> Bis
     let t = store.create_thread(Some("ws-r".into()), "Rebuild", ThreadMode::Act, None, None)?;
     store.upsert_memory_entry(
         None,
-        "thread".to_owned(),
+        MemoryScopeKind::Thread,
         t.id.clone(),
         "設計メモ".to_owned(),
         "破損復旧テストの日本語記録".to_owned(),
@@ -364,7 +369,7 @@ fn memory_cjk_corrupt_index_falls_back_rebuilds_and_keeps_secure_delete() -> Bis
     )?;
     store.upsert_memory_entry(
         None,
-        "global".to_owned(),
+        MemoryScopeKind::Global,
         String::new(),
         "latin_only".to_owned(),
         "english note".to_owned(),
@@ -425,7 +430,7 @@ fn memory_cjk_corrupt_index_falls_back_rebuilds_and_keeps_secure_delete() -> Bis
 
 fn upsert_mem(
     store: &StorageHandle,
-    scope: &str,
+    scope: MemoryScopeKind,
     scope_id: &str,
     key: &str,
     content: &str,
@@ -433,7 +438,7 @@ fn upsert_mem(
 ) -> BistreResult<MemoryEntryRecord> {
     store.upsert_memory_entry(
         None,
-        scope.to_owned(),
+        scope,
         scope_id.to_owned(),
         key.to_owned(),
         content.to_owned(),
@@ -451,7 +456,7 @@ fn memory_cjk_corrupt_read_allows_mutations_and_rebuilds() -> BistreResult<()> {
     let t2 = store.create_thread(None, "drop", ThreadMode::Act, None, None)?;
     upsert_mem(
         &store,
-        "global",
+        MemoryScopeKind::Global,
         "",
         "破損検知",
         "初期メモリ破損検知",
@@ -459,7 +464,7 @@ fn memory_cjk_corrupt_read_allows_mutations_and_rebuilds() -> BistreResult<()> {
     )?;
     upsert_mem(
         &store,
-        "thread",
+        MemoryScopeKind::Thread,
         &t2.id,
         "削除スレッド",
         "スレッド削除対象メモリ",
@@ -480,7 +485,7 @@ fn memory_cjk_corrupt_read_allows_mutations_and_rebuilds() -> BistreResult<()> {
 
     let latin = upsert_mem(
         &store,
-        "global",
+        MemoryScopeKind::Global,
         "",
         "latin_stale",
         "latin survives",
@@ -488,7 +493,7 @@ fn memory_cjk_corrupt_read_allows_mutations_and_rebuilds() -> BistreResult<()> {
     )?;
     let cjk = upsert_mem(
         &store,
-        "global",
+        MemoryScopeKind::Global,
         "",
         "新規漢字",
         "破損後書込テスト",
@@ -497,11 +502,21 @@ fn memory_cjk_corrupt_read_allows_mutations_and_rebuilds() -> BistreResult<()> {
     let scope = MemoryAccessScope::new(&t1.id, None);
     let scoped_latin = store.upsert_memory_entry_scoped(
         &scope,
-        mk_memory("thread", &t1.id, "scoped_latin", "scoped english note"),
+        mk_memory(
+            MemoryScopeKind::Thread,
+            &t1.id,
+            "scoped_latin",
+            "scoped english note",
+        ),
     )?;
     let scoped_cjk = store.upsert_memory_entry_scoped(
         &scope,
-        mk_memory("thread", &t1.id, "範囲漢字", "範囲限定メモリ"),
+        mk_memory(
+            MemoryScopeKind::Thread,
+            &t1.id,
+            "範囲漢字",
+            "範囲限定メモリ",
+        ),
     )?;
     store.delete_memory_entry(latin.id)?;
     store.delete_memory_entry_scoped(scoped_cjk.id, &scope)?;
@@ -511,8 +526,18 @@ fn memory_cjk_corrupt_read_allows_mutations_and_rebuilds() -> BistreResult<()> {
         kv_deletes: Vec::new(),
         assistants: Vec::new(),
         memories: vec![
-            mk_memory("global", "", "bundle_latin", "imported latin entry"),
-            mk_memory("global", "", "設定取込", "インポート漢字メモリ"),
+            mk_memory(
+                MemoryScopeKind::Global,
+                "",
+                "bundle_latin",
+                "imported latin entry",
+            ),
+            mk_memory(
+                MemoryScopeKind::Global,
+                "",
+                "設定取込",
+                "インポート漢字メモリ",
+            ),
         ],
         cron_jobs: Vec::new(),
     })?;
@@ -543,7 +568,7 @@ fn memory_cjk_corrupt_read_allows_factory_reset_and_rebuilds() -> BistreResult<(
     let store = StorageHandle::open(&db_path)?;
     store.upsert_memory_entry(
         None,
-        "global".to_owned(),
+        MemoryScopeKind::Global,
         String::new(),
         "初期化対象".to_owned(),
         "リセット前メモリ".to_owned(),
@@ -585,7 +610,7 @@ fn memory_cjk_enforces_strict_workspace_and_scope_isolation() -> BistreResult<()
 
     let m_a_ws = store.upsert_memory_entry(
         None,
-        "workspace".to_owned(),
+        MemoryScopeKind::Workspace,
         "ws-a".to_owned(),
         "機密設計".to_owned(),
         "ワークスペースAの機密設計メモ".to_owned(),
@@ -594,7 +619,7 @@ fn memory_cjk_enforces_strict_workspace_and_scope_isolation() -> BistreResult<()
     )?;
     store.upsert_memory_entry(
         None,
-        "workspace".to_owned(),
+        MemoryScopeKind::Workspace,
         "ws-b".to_owned(),
         "機密設計".to_owned(),
         "ワークスペースBの機密設計メモ".to_owned(),
@@ -603,7 +628,7 @@ fn memory_cjk_enforces_strict_workspace_and_scope_isolation() -> BistreResult<()
     )?;
     store.upsert_memory_entry(
         None,
-        "global".to_owned(),
+        MemoryScopeKind::Global,
         String::new(),
         "機密設計".to_owned(),
         "ワークスペースB由来のグローバル機密設計".to_owned(),
@@ -612,7 +637,7 @@ fn memory_cjk_enforces_strict_workspace_and_scope_isolation() -> BistreResult<()
     )?;
     store.upsert_memory_entry(
         None,
-        "thread".to_owned(),
+        MemoryScopeKind::Thread,
         b1.id.clone(),
         "機密設計".to_owned(),
         "別スレッドの機密設計".to_owned(),

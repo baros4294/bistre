@@ -42,7 +42,16 @@ impl InProcessEngine {
         self.pending_tool_approvals() -> Vec<EngineEvent> => Ok(crate::agent_approvals::pending_approval_requests(&self.pending_approvals));
         self.get_context_start_pin(thread_id: String) -> Option<String> => self.storage.get_kv_meta(&format!("thread_context_start:{thread_id}"));
         self.get_kv_meta(key: String) -> Option<String> => self.storage.get_kv_meta(&key);
-        self.list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord> => off_worker(&self.storage, move |s| s.list_memory_entries(scope.as_deref())).await;
+        self.list_memory_entries(scope: Option<String>) -> Vec<MemoryEntryRecord> => {
+            let scope = match scope {
+                Some(raw) => Some(
+                    bistre_protocol::MemoryScopeKind::try_parse(&raw)
+                        .ok_or_else(|| crate::tool_spill::err_invalid("invalid_memory_scope"))?,
+                ),
+                None => None,
+            };
+            off_worker(&self.storage, move |s| s.list_memory_entries(scope)).await
+        };
         self.delete_memory_entry(entry_id: String) -> () => self.storage.delete_memory_entry(entry_id);
         self.discover_skills(thread_id: Option<String>) -> Vec<skills::SkillIndexEntry> => { let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| Ok(skills::discover_skills_for_thread(s, &dir, thread_id.as_deref()))).await };
         self.load_skill_body(thread_id: Option<String>, skill_path: String) -> String => { let dir = self.data_dir.clone(); off_worker(&self.storage, move |s| skills::load_skill_body_for_thread(s, &dir, thread_id.as_deref(), Path::new(&skill_path))).await };
@@ -80,7 +89,11 @@ impl InProcessEngine {
         self.respond_host_action(request_id: String, ok: bool, output_text: String, image_base64: Option<String>) -> bool => Ok(self.host_actions().deliver(&request_id, crate::computer_use::HostActionResponse { ok, output_text, image_base64 }));
         self.list_checkpoints(thread_id: String, limit: u32) -> Vec<CheckpointMetadata> => self.list_checkpoints_metadata(thread_id, limit).await;
         self.set_context_start_pin(thread_id: String, node_id: Option<String>) -> Option<String> => { let key = format!("thread_context_start:{thread_id}"); if let Some(id) = node_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) { self.storage.set_kv_meta(key, id.clone())?; Ok(Some(id)) } else { self.storage.delete_kv_meta(key)?; Ok(None) } };
-        self.upsert_memory_entry(id: Option<String>, scope: String, scope_id: String, key: String, content: String, pinned: bool) -> MemoryEntryRecord => self.storage.upsert_memory_entry(id, scope, scope_id, key, content, None, pinned);
+        self.upsert_memory_entry(id: Option<String>, scope: String, scope_id: String, key: String, content: String, pinned: bool) -> MemoryEntryRecord => {
+            let scope = bistre_protocol::MemoryScopeKind::try_parse(&scope)
+                .ok_or_else(|| crate::tool_spill::err_invalid("invalid_memory_scope"))?;
+            self.storage.upsert_memory_entry(id, scope, scope_id, key, content, None, pinned)
+        };
         self.list_thread_grounding(thread_id: String) -> Vec<crate::engine_grounding::NodeGrounding> => self.list_thread_grounding_inner(thread_id).await;
         self.upsert_cron_job(job: CronJobRecord) -> CronJobRecord => upsert_cron_job_impl(&self.storage, job);
         self.delete_cron_job(job_id: String) -> () => delete_cron_job_impl(&self.storage, job_id);

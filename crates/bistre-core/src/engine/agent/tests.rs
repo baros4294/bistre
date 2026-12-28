@@ -1360,3 +1360,70 @@ async fn network_restored_skips_live_worker_threads_for_backoff_and_sleep_paused
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn memory_rpc_boundaries_reject_invalid_scope_strings()
+-> Result<(), Box<dyn std::error::Error>> {
+    let data = tempfile::tempdir()?;
+    let engine =
+        InProcessEngine::open_for_test(data.path(), crate::http_clients::provider_client()?)?;
+
+    for invalid in ["", "  ", "project", "team", "Global"] {
+        let list_err = engine
+            .list_memory_entries(Some(invalid.to_owned()))
+            .await
+            .err()
+            .map(|e| (e.key, e.detail_code));
+        assert_eq!(
+            list_err,
+            Some((
+                bistre_protocol::DiagnosticKey::InvalidInput,
+                Some("invalid_memory_scope".to_owned()),
+            )),
+            "list_memory_entries must reject {invalid:?}"
+        );
+
+        let upsert_err = engine
+            .upsert_memory_entry(
+                None,
+                invalid.to_owned(),
+                "default".to_owned(),
+                "k".to_owned(),
+                "v".to_owned(),
+                false,
+            )
+            .await
+            .err()
+            .map(|e| (e.key, e.detail_code));
+        assert_eq!(
+            upsert_err,
+            Some((
+                bistre_protocol::DiagnosticKey::InvalidInput,
+                Some("invalid_memory_scope".to_owned()),
+            )),
+            "upsert_memory_entry must reject {invalid:?}"
+        );
+    }
+
+    let saved = engine
+        .upsert_memory_entry(
+            None,
+            " workspace ".to_owned(),
+            "ws-1".to_owned(),
+            "rule".to_owned(),
+            "typed scope".to_owned(),
+            true,
+        )
+        .await?;
+    assert_eq!(saved.scope, bistre_protocol::MemoryScopeKind::Workspace);
+
+    let listed = engine
+        .list_memory_entries(Some("workspace".to_owned()))
+        .await?;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        listed.first().map(|m| m.id.as_str()),
+        Some(saved.id.as_str())
+    );
+    Ok(())
+}

@@ -247,7 +247,7 @@ fn history_search_unifies_dag_and_memory_with_untrusted_framing_and_cjk() -> Tes
     )?;
     let mem = storage.upsert_memory_entry(
         None,
-        "thread".to_owned(),
+        bistre_protocol::MemoryScopeKind::Thread,
         t.id.clone(),
         "設計メモ".to_owned(),
         "cobalt_note 設計の制約事項".to_owned(),
@@ -256,7 +256,7 @@ fn history_search_unifies_dag_and_memory_with_untrusted_framing_and_cjk() -> Tes
     )?;
     storage.upsert_memory_entry(
         None,
-        "global".to_owned(),
+        bistre_protocol::MemoryScopeKind::Global,
         "default".to_owned(),
         "foreign_mem".to_owned(),
         "cobalt_note 設計の他ワークスペース秘密".to_owned(),

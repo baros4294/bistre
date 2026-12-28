@@ -1,6 +1,6 @@
 //! Thread, workspace, and global scope isolation tests for `agent_memory` and prompt memory injection.
 
-use bistre_protocol::{DiagnosticKey, ThreadMode};
+use bistre_protocol::{DiagnosticKey, MemoryScopeKind, ThreadMode};
 use bistre_storage::StorageHandle;
 use serde_json::json;
 
@@ -13,7 +13,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn seed_mem(
     storage: &StorageHandle,
-    scope: &str,
+    scope: MemoryScopeKind,
     scope_id: &str,
     key: &str,
     content: &str,
@@ -21,7 +21,7 @@ fn seed_mem(
 ) -> Result<bistre_protocol::MemoryEntryRecord, Box<dyn std::error::Error>> {
     Ok(storage.upsert_memory_entry(
         None,
-        scope.to_owned(),
+        scope,
         scope_id.to_owned(),
         key.to_owned(),
         content.to_owned(),
@@ -40,7 +40,7 @@ fn seed_isolated_fixture(
     let thread_c = storage.create_thread(None, "C", ThreadMode::Act, None, None)?;
     let mem_ta = seed_mem(
         storage,
-        "thread",
+        MemoryScopeKind::Thread,
         &thread_a.id,
         "ta_key",
         "CANARY_THREAD_A_PRIVATE",
@@ -48,15 +48,15 @@ fn seed_isolated_fixture(
     )?;
     seed_mem(
         storage,
-        "project",
-        "default",
+        MemoryScopeKind::Workspace,
+        "other-workspace",
         "pdef_key",
         "CANARY_DEFAULT_BUCKET",
         false,
     )?;
     seed_mem(
         storage,
-        "global",
+        MemoryScopeKind::Global,
         "default",
         "g_key",
         "CANARY_GLOBAL_OK",
@@ -167,10 +167,12 @@ fn agent_memory_workspace_scope_roundtrip_and_isolation() -> TestResult {
         &a1.id,
         &json!({"action": "save", "scope": "workspace", "key": "ws_note", "content": "ALPHA_WORKSPACE_SECRET"}),
     )?;
-    let stored = storage.list_memory_entries(Some("workspace"))?;
+    let stored = storage.list_memory_entries(Some(MemoryScopeKind::Workspace))?;
     let saved_id = stored
         .iter()
-        .find(|m| m.scope == "workspace" && m.scope_id == "ws-alpha" && m.key == "ws_note")
+        .find(|m| {
+            m.scope == MemoryScopeKind::Workspace && m.scope_id == "ws-alpha" && m.key == "ws_note"
+        })
         .map(|m| m.id.clone())
         .ok_or("expected workspace memory row for ws-alpha")?;
 
@@ -262,7 +264,7 @@ fn prompt_context_and_prefix_delta_isolate_thread_memories() -> TestResult {
 
     seed_mem(
         &storage,
-        "thread",
+        MemoryScopeKind::Thread,
         &thread_a.id,
         "pin_ta",
         "PINNED_THREAD_A_SECRET",
@@ -270,7 +272,7 @@ fn prompt_context_and_prefix_delta_isolate_thread_memories() -> TestResult {
     )?;
     seed_mem(
         &storage,
-        "thread",
+        MemoryScopeKind::Thread,
         &thread_b.id,
         "own_tb",
         "OWN_THREAD_B_VISIBLE",
@@ -278,7 +280,7 @@ fn prompt_context_and_prefix_delta_isolate_thread_memories() -> TestResult {
     )?;
     seed_mem(
         &storage,
-        "global",
+        MemoryScopeKind::Global,
         "default",
         "g_vis",
         "GLOBAL_VISIBLE",
@@ -295,7 +297,7 @@ fn prompt_context_and_prefix_delta_isolate_thread_memories() -> TestResult {
     let baseline_b = snapshot_saved_memory_entries(&storage, &thread_b.id);
     seed_mem(
         &storage,
-        "thread",
+        MemoryScopeKind::Thread,
         &thread_b.id,
         "delta_tb",
         "DELTA_THREAD_B_NEW",

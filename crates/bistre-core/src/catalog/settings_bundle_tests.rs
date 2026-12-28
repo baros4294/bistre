@@ -43,7 +43,7 @@ fn seed_full_source_storage(
     }
     let _mem = src.upsert_memory_entry(
         None,
-        "global".to_owned(),
+        bistre_protocol::MemoryScopeKind::Global,
         String::new(),
         "style".to_owned(),
         "Plain prose".to_owned(),
@@ -417,7 +417,7 @@ fn v2_import_guards_schedule_memory_fields() -> Result<(), Box<dyn std::error::E
     })?;
     let _mem = storage.upsert_memory_entry(
         Some("mem_guard".to_owned()),
-        "project".to_owned(),
+        bistre_protocol::MemoryScopeKind::Workspace,
         "proj-alpha".to_owned(),
         "notes".to_owned(),
         "Keep isolated".to_owned(),

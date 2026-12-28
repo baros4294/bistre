@@ -358,7 +358,7 @@ pub(crate) async fn agent_prompt_injects_claude_md_skills_and_memory_in_chat_mod
     )?;
     storage.upsert_memory_entry(
         None,
-        "global".to_owned(),
+        bistre_protocol::MemoryScopeKind::Global,
         "default".to_owned(),
         "preferred_style".to_owned(),
         "Prefer concise Rust functions.".to_owned(),
@@ -414,7 +414,7 @@ pub(crate) async fn agent_catalog_exposes_skill_load_and_agent_memory_tools() ->
     )?;
     storage.upsert_memory_entry(
         None,
-        "global".to_owned(),
+        bistre_protocol::MemoryScopeKind::Global,
         "default".to_owned(),
         "pref".to_owned(),
         "concise".to_owned(),

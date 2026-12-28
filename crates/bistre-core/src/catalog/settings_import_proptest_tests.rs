@@ -243,7 +243,7 @@ fn memories_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Erro
     let storage = StorageHandle::open_test_ephemeral(dir.path().join("memories_guard.sqlite"))?;
     let base = storage.upsert_memory_entry(
         None,
-        "global".to_owned(),
+        bistre_protocol::MemoryScopeKind::Global,
         String::new(),
         "tone".to_owned(),
         "Plain prose".to_owned(),
@@ -263,7 +263,7 @@ fn memories_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Erro
     assert!(memories_changed(&storage, &[content_changed]));
 
     let mut scope_changed = base.clone();
-    scope_changed.scope = "workspace".to_owned();
+    scope_changed.scope = bistre_protocol::MemoryScopeKind::Workspace;
     assert!(memories_changed(&storage, &[scope_changed]));
 
     let mut scope_id_changed = base.clone();
@@ -276,7 +276,7 @@ fn memories_changed_detects_field_edits() -> Result<(), Box<dyn std::error::Erro
 
     let mut padded_same = base.clone();
     padded_same.id = format!(" {} ", base.id);
-    padded_same.scope = " global ".to_owned();
+    padded_same.scope = bistre_protocol::MemoryScopeKind::Global;
     padded_same.scope_id = "  ".to_owned();
     padded_same.key = " tone ".to_owned();
     assert!(!memories_changed(&storage, &[padded_same]));

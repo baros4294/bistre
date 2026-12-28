@@ -188,7 +188,7 @@ impl StepTestHarness {
         )?;
         storage.upsert_memory_entry(
             None,
-            "global".to_owned(),
+            bistre_protocol::MemoryScopeKind::Global,
             String::new(),
             "preferred_style".to_owned(),
             "Keep responses concise.".to_owned(),
