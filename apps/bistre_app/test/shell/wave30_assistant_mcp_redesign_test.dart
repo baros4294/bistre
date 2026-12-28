@@ -192,6 +192,13 @@ void main() {
 
         expect(find.byType(McpDirectoryWorkspace), findsOneWidget);
         expect(find.byKey(const Key('mcp_master_detail_split')), findsNothing);
+        final firstRow = find.byKey(
+          const ValueKey<String>('mcp_list_row_srv_0'),
+        );
+        await tester.ensureVisible(firstRow);
+        await tester.pumpAndSettle();
+        await tester.tap(firstRow);
+        await tester.pumpAndSettle();
         expect(
           find.descendant(
             of: find.byType(McpServerRow),
@@ -224,6 +231,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('query_wal_metrics'), findsOneWidget);
 
+        await tester.tap(find.text(s.t(L10nKey.settingsBack)));
+        await tester.pumpAndSettle();
         final srvSearch = find.descendant(
           of: find.byKey(const Key('mcp_server_search_input')),
           matching: find.byType(EditableText),
@@ -231,7 +240,10 @@ void main() {
         await tester.enterText(srvSearch, 'sql insp');
         await tester.pumpAndSettle();
         expect(find.text('1 / 40'), findsOneWidget);
-        expect(find.byKey(const ValueKey('mcp_row_srv_17')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('mcp_list_row_srv_17')),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
       });
     },

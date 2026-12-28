@@ -13,6 +13,7 @@ import 'package:bistre_app/features/chat/feed/folio_message_cards.dart';
 import 'package:bistre_app/features/chat/timeline/turn_timeline.dart';
 import 'package:bistre_app/features/chat/timeline/unified_thinking_tool_drawer.dart';
 import 'package:bistre_app/features/settings/providers/provider_diagnostics_ledger.dart';
+import 'package:bistre_app/features/settings/providers/providers_settings_rows.dart';
 import 'package:bistre_app/features/settings/shared/settings_ledger_widgets.dart';
 import 'package:bistre_app/features/settings/shared/settings_rows.dart';
 import 'package:bistre_app/features/settings/shell/storage_footprint_ledger.dart';
@@ -128,6 +129,8 @@ void main() {
       // 5. Settings > Providers: diagnostics ledger right edge aligns with Enabled switch
       //    and Copy report + disclosure chevron share vertical center.
       ctrl.openSettingsAt(SettingsTab.providers);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(ProviderListRow).first);
       await tester.pumpAndSettle();
 
       final diag = find.byType(ProviderDiagnosticsLedger).first;

@@ -460,6 +460,8 @@ Revealed body inside details.
         size: const Size(1280, 900),
         settle: true,
       );
+      await tester.tap(find.byType(ProviderListRow).first);
+      await tester.pumpAndSettle();
       final name = ctrl.providers.first.name;
       expect(
         isHdr(
