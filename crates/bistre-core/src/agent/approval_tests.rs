@@ -71,7 +71,11 @@ fn try_new_produces_distinct_signing_keys_across_instances()
     let broker_a = ToolApprovalBroker::try_new()?;
     let broker_b = ToolApprovalBroker::try_new()?;
     let catalog = ActiveToolCatalog {
-        canonical_schemas: vec![json!({"name": "read"})],
+        canonical_schemas: vec![crate::WireFunctionDef::new(
+            "read",
+            "",
+            crate::WireSchema::default_object(),
+        )],
         trust_preset: TrustPreset::GuidedCraft,
         ..ActiveToolCatalog::default()
     };
@@ -101,7 +105,14 @@ fn capability_tokens_are_revoked_with_broker_invalidation_and_reject_missing_tok
     let ws = dir.path().join("ws");
     std::fs::create_dir_all(&ws)?;
     let mut catalog = ActiveToolCatalog {
-        canonical_schemas: vec![json!({"name": "read"}), json!({"name": "speculative_edit"})],
+        canonical_schemas: vec![
+            crate::WireFunctionDef::new("read", "", crate::WireSchema::default_object()),
+            crate::WireFunctionDef::new(
+                "speculative_edit",
+                "",
+                crate::WireSchema::default_object(),
+            ),
+        ],
         trust_preset: TrustPreset::GuidedCraft,
         workspace_root: Some(ws.clone()),
         workspace_roots: vec![ws],
@@ -226,7 +237,11 @@ fn verify_tool_network_rejects_default_web_search_under_deny_all_and_restricted_
 
     for backend in ["auto", "duckduckgo"] {
         let mut catalog = ActiveToolCatalog {
-            canonical_schemas: vec![json!({"name": "web_search"})],
+            canonical_schemas: vec![crate::WireFunctionDef::new(
+                "web_search",
+                "",
+                crate::WireSchema::default_object(),
+            )],
             trust_preset: TrustPreset::GuidedCraft,
             web_search_endpoint: Some(backend.to_owned()),
             ..ActiveToolCatalog::default()

@@ -136,15 +136,17 @@ pub(crate) fn parse_subagent_request(args: &Value) -> BistreResult<SubagentReque
     })
 }
 
-static SPAWN_SUBAGENT_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    crate::tools::parse_schema(
-        r#"{"name":"spawn_subagent","description":"Spawn a stateless bounded subagent to inspect files or perform a focused task, returning a structured result to this turn.","parameters":{"type":"object","properties":{"task":{"type":"string","description":"Clear, self-contained task prompt for the subagent."},"mode":{"type":"string","enum":["explore","verifier","worker"],"description":"Capability mode: explore (read-only), verifier (read-only), or worker (read/write if parent allows)."},"max_steps":{"type":"integer","description":"Optional step budget (1..=12, default 6)."}},"required":["task"]}}"#,
+static SPAWN_SUBAGENT_SCHEMA: LazyLock<crate::agent_tools::WireFunctionDef> = LazyLock::new(|| {
+    crate::tools::parse_tool_def(
+        "spawn_subagent",
+        "Spawn a stateless bounded subagent to inspect files or perform a focused task, returning a structured result to this turn.",
+        r#"{"type":"object","properties":{"task":{"type":"string","description":"Clear, self-contained task prompt for the subagent."},"mode":{"type":"string","enum":["explore","verifier","worker"],"description":"Capability mode: explore (read-only), verifier (read-only), or worker (read/write if parent allows)."},"max_steps":{"type":"integer","description":"Optional step budget (1..=12, default 6)."}},"required":["task"]}"#,
     )
 });
 
-/// Canonical tool schema for `spawn_subagent`.
+/// Canonical tool definition for `spawn_subagent`.
 #[must_use]
-pub(crate) fn spawn_subagent_schema() -> Value {
+pub(crate) fn spawn_subagent_schema() -> crate::agent_tools::WireFunctionDef {
     SPAWN_SUBAGENT_SCHEMA.clone()
 }
 
@@ -182,15 +184,10 @@ pub(crate) fn build_subagent_catalog(
     allowed: &[String],
     child_token: CapabilityToken,
 ) -> ActiveToolCatalog {
-    let child_schemas: Vec<Value> = parent_catalog
+    let child_schemas: Vec<crate::agent_tools::WireFunctionDef> = parent_catalog
         .canonical_schemas
         .iter()
-        .filter(|schema| {
-            schema
-                .get("name")
-                .and_then(Value::as_str)
-                .is_some_and(|n| allowed.iter().any(|a| a == n))
-        })
+        .filter(|schema| allowed.iter().any(|a| a == schema.name.as_ref()))
         .cloned()
         .collect();
     let child_roots = child_token.claims().workspace_roots.clone();

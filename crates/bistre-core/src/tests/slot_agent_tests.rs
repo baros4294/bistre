@@ -311,7 +311,7 @@ pub(crate) async fn agent_web_search_setting_controls_tool_exposure() -> TestRes
             Ok(cat
                 .canonical_schemas
                 .iter()
-                .any(|v| v.get("name").and_then(serde_json::Value::as_str) == Some("web_search")))
+                .any(|v| v.name.as_ref() == "web_search"))
         };
 
     // With no workspace and `agent.web_search = "duckduckgo"`, web_search must be exposed.
@@ -402,7 +402,7 @@ pub(crate) async fn agent_catalog_exposes_skill_load_and_agent_memory_tools() ->
     let empty_names: Vec<&str> = empty_cat
         .canonical_schemas
         .iter()
-        .filter_map(|v| v.get("name").and_then(serde_json::Value::as_str))
+        .map(|v| v.name.as_ref())
         .collect();
     assert!(!empty_names.contains(&"agent_memory"), "{empty_names:?}");
     assert!(!empty_names.contains(&"skill_load"), "{empty_names:?}");
@@ -425,7 +425,7 @@ pub(crate) async fn agent_catalog_exposes_skill_load_and_agent_memory_tools() ->
     let names: Vec<&str> = cat
         .canonical_schemas
         .iter()
-        .filter_map(|v| v.get("name").and_then(serde_json::Value::as_str))
+        .map(|v| v.name.as_ref())
         .collect();
     assert!(names.contains(&"agent_memory"), "{names:?}");
     assert!(names.contains(&"skill_load"), "{names:?}");
@@ -445,7 +445,7 @@ pub(crate) async fn computer_use_is_off_by_default_and_never_exposed_in_plan_or_
         Ok(cat
             .canonical_schemas
             .iter()
-            .any(|v| v.get("name").and_then(serde_json::Value::as_str) == Some("computer_use")))
+            .any(|v| v.name.as_ref() == "computer_use"))
     };
     assert!(!has_cu(ThreadMode::Act)?, "must be off by default");
 

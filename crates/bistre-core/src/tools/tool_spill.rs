@@ -334,14 +334,16 @@ fn stream_blob_line_window(
     Ok((body, display_to, reached_eof, stopped_at))
 }
 
-static BLOB_GREP_SCHEMA: LazyLock<serde_json::Value> = LazyLock::new(|| {
-    crate::tools::parse_schema(
-        r#"{"name":"blob_grep","description":"Search a thread-owned spilled tool output blob (blob:<filename>) using a linear-time regular expression.","parameters":{"type":"object","properties":{"blob_id":{"type":"string","description":"Spilled blob filename (with or without leading 'blob:')."},"pattern":{"type":"string","description":"Regular expression pattern to search for."},"max_matches":{"type":"integer","minimum":1,"maximum":200}},"required":["blob_id","pattern"]}}"#,
+static BLOB_GREP_SCHEMA: LazyLock<crate::agent_tools::WireFunctionDef> = LazyLock::new(|| {
+    crate::tools::parse_tool_def(
+        "blob_grep",
+        "Search a thread-owned spilled tool output blob (blob:<filename>) using a linear-time regular expression.",
+        r#"{"type":"object","properties":{"blob_id":{"type":"string","description":"Spilled blob filename (with or without leading 'blob:')."},"pattern":{"type":"string","description":"Regular expression pattern to search for."},"max_matches":{"type":"integer","minimum":1,"maximum":200}},"required":["blob_id","pattern"]}"#,
     )
 });
 
-/// JSON schema for linear-time `blob_grep` over a thread-owned spilled tool blob.
-pub(crate) fn blob_grep_schema() -> serde_json::Value {
+/// Tool definition for linear-time `blob_grep` over a thread-owned spilled tool blob.
+pub(crate) fn blob_grep_schema() -> crate::agent_tools::WireFunctionDef {
     BLOB_GREP_SCHEMA.clone()
 }
 

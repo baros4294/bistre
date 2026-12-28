@@ -77,11 +77,7 @@ impl DurableRun<'_> {
         let key: Vec<String> = tool_catalog
             .canonical_schemas
             .iter()
-            .filter_map(|s| {
-                s.get("name")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned)
-            })
+            .map(|s| s.name.as_ref().to_owned())
             .collect();
         if let Some(snap) = self.turn_snapshot.as_mut() {
             if snap.cached_tools_key == key && !snap.cached_tools_canonical.is_empty() {

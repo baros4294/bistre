@@ -7,7 +7,7 @@ mod session;
 mod verify;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
 use bistre_protocol::{BistreResult, SpeculativeEditRequest, validate_speculative_request};
@@ -15,6 +15,7 @@ use bistre_storage::StorageHandle;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::agent_tools::WireFunctionDef;
 use crate::mcp::mcp_cancel::CancellationToken;
 use crate::tool_spill::{err_invalid, err_not_found, err_tier};
 use crate::tools::secret_paths::{
@@ -41,11 +42,17 @@ struct SpeculativeVerifyProbe {
     command: Option<String>,
 }
 
-/// Canonical JSON schema for the `speculative_edit` built-in tool.
-pub(crate) fn speculative_edit_schema() -> Value {
-    crate::tools::dispatch::parse_schema(
-        r#"{"name":"speculative_edit","description":"Apply multi-file edits with pre-edit checkpoints, run explicit verify commands, and auto-rollback on failure.","parameters":{"type":"object","properties":{"operations":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["edit","write","delete"]},"path":{"type":"string"},"target":{"type":"string"},"replacement":{"type":"string"},"replace_all":{"type":"boolean"},"content":{"type":"string"}},"required":["op","path"]}},"verify":{"type":"array","items":{"type":"object","properties":{"command":{"type":"string"},"label":{"type":"string"},"timeout_secs":{"type":"integer"}},"required":["command"]}}},"required":["operations","verify"]}}"#,
+static SPECULATIVE_EDIT_SCHEMA: LazyLock<WireFunctionDef> = LazyLock::new(|| {
+    crate::tools::dispatch::parse_tool_def(
+        "speculative_edit",
+        "Apply multi-file edits with pre-edit checkpoints, run explicit verify commands, and auto-rollback on failure.",
+        r#"{"type":"object","properties":{"operations":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["edit","write","delete"]},"path":{"type":"string"},"target":{"type":"string"},"replacement":{"type":"string"},"replace_all":{"type":"boolean"},"content":{"type":"string"}},"required":["op","path"]}},"verify":{"type":"array","items":{"type":"object","properties":{"command":{"type":"string"},"label":{"type":"string"},"timeout_secs":{"type":"integer"}},"required":["command"]}}},"required":["operations","verify"]}"#,
     )
+});
+
+/// Canonical tool definition for the `speculative_edit` built-in tool.
+pub(crate) fn speculative_edit_schema() -> WireFunctionDef {
+    SPECULATIVE_EDIT_SCHEMA.clone()
 }
 
 /// Returns `true` when any operation path or verification command targets a forbidden secret or

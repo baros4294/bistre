@@ -430,10 +430,7 @@ async fn workspace_symlink_to_env_blocked_all_tools() -> TestResult {
 #[test]
 fn cached_tool_schemas_are_deterministic_and_alphabetically_sorted() {
     let readonly = builtin_tool_schemas(false);
-    let readonly_names: Vec<&str> = readonly
-        .iter()
-        .filter_map(|v| v.get("name").and_then(Value::as_str))
-        .collect();
+    let readonly_names: Vec<&str> = readonly.iter().map(|v| v.name.as_ref()).collect();
     assert_eq!(
         readonly_names,
         vec!["glob", "grep", "read", "web_fetch", "web_search"]
@@ -441,10 +438,7 @@ fn cached_tool_schemas_are_deterministic_and_alphabetically_sorted() {
     assert_eq!(readonly, builtin_tool_schemas(false));
 
     let with_writes = builtin_tool_schemas(true);
-    let write_names: Vec<&str> = with_writes
-        .iter()
-        .filter_map(|v| v.get("name").and_then(Value::as_str))
-        .collect();
+    let write_names: Vec<&str> = with_writes.iter().map(|v| v.name.as_ref()).collect();
     assert_eq!(
         write_names,
         vec![
@@ -459,17 +453,15 @@ fn cached_tool_schemas_are_deterministic_and_alphabetically_sorted() {
         ]
     );
     assert_eq!(with_writes, builtin_tool_schemas(true));
+    assert_eq!(task_control_schema().name.as_ref(), "task_control");
     assert_eq!(
-        task_control_schema().get("name").and_then(Value::as_str),
-        Some("task_control")
+        crate::tool_spill::blob_grep_schema().name.as_ref(),
+        "blob_grep"
     );
     assert_eq!(
-        crate::tool_spill::blob_grep_schema()
-            .get("name")
-            .and_then(Value::as_str),
-        Some("blob_grep")
+        crate::fs_tools::schemas(false),
+        [] as [crate::WireFunctionDef; 0]
     );
-    assert_eq!(crate::fs_tools::schemas(false), Vec::<Value>::new());
     assert_eq!(crate::fs_tools::schemas(true).len(), 1);
     assert_eq!(crate::fs_tools::extra_manage_schemas().len(), 2);
 }

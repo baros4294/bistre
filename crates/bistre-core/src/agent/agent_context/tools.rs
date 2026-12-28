@@ -11,31 +11,36 @@ use serde_json::Value;
 
 #[cfg(feature = "desktop-host")]
 use super::resolve_workspace_path;
+use crate::agent_tools::WireFunctionDef;
 use crate::tools::ToolExecutionOutput;
 #[cfg(feature = "desktop-host")]
 use crate::tools::{ReadLedger, file_digest, tool_glob, tool_grep};
 
 #[cfg(feature = "desktop-host")]
-static SKILL_LOAD_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    crate::tools::parse_schema(
-        r#"{"name":"skill_load","description":"Load the full instructions of an indexed SKILL.md by opaque slug (preferred) or confined path.","parameters":{"type":"object","properties":{"slug":{"type":"string","description":"Opaque skill slug from the skills index (e.g. ws0:review, app:helper, user:audit)."},"path":{"type":"string","description":"Optional confined path or opaque slug."}}}}"#,
+static SKILL_LOAD_SCHEMA: LazyLock<WireFunctionDef> = LazyLock::new(|| {
+    crate::tools::parse_tool_def(
+        "skill_load",
+        "Load the full instructions of an indexed SKILL.md by opaque slug (preferred) or confined path.",
+        r#"{"type":"object","properties":{"slug":{"type":"string","description":"Opaque skill slug from the skills index (e.g. ws0:review, app:helper, user:audit)."},"path":{"type":"string","description":"Optional confined path or opaque slug."}}}"#,
     )
 });
 
-static AGENT_MEMORY_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    crate::tools::parse_schema(
-        r#"{"name":"agent_memory","description":"List, search, save, or delete persistent memory notes across thread, project, or global scope.","parameters":{"type":"object","properties":{"action":{"type":"string","enum":["list","search","save","delete"]},"query":{"type":"string","description":"Full-text search query for action='search'."},"scope":{"type":"string","enum":["thread","project","global"],"description":"Memory scope (default: global)."},"key":{"type":"string"},"content":{"type":"string"},"id":{"type":"string"},"pinned":{"type":"boolean"},"rejected_approach":{"type":"boolean","description":"Tag this memory entry as a rejected approach so future turns avoid repeating it."}},"required":["action"]}}"#,
+static AGENT_MEMORY_SCHEMA: LazyLock<WireFunctionDef> = LazyLock::new(|| {
+    crate::tools::parse_tool_def(
+        "agent_memory",
+        "List, search, save, or delete persistent memory notes across thread, project, or global scope.",
+        r#"{"type":"object","properties":{"action":{"type":"string","enum":["list","search","save","delete"]},"query":{"type":"string","description":"Full-text search query for action='search'."},"scope":{"type":"string","enum":["thread","project","global"],"description":"Memory scope (default: global)."},"key":{"type":"string"},"content":{"type":"string"},"id":{"type":"string"},"pinned":{"type":"boolean"},"rejected_approach":{"type":"boolean","description":"Tag this memory entry as a rejected approach so future turns avoid repeating it."}},"required":["action"]}"#,
     )
 });
 
-/// JSON schema for the `skill_load` built-in tool.
+/// Tool definition for the `skill_load` built-in tool.
 #[cfg(feature = "desktop-host")]
-pub(crate) fn skill_load_schema() -> Value {
+pub(crate) fn skill_load_schema() -> WireFunctionDef {
     SKILL_LOAD_SCHEMA.clone()
 }
 
-/// JSON schema for the `agent_memory` built-in tool.
-pub(crate) fn agent_memory_schema() -> Value {
+/// Tool definition for the `agent_memory` built-in tool.
+pub(crate) fn agent_memory_schema() -> WireFunctionDef {
     AGENT_MEMORY_SCHEMA.clone()
 }
 
