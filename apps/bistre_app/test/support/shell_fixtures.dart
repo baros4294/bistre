@@ -405,7 +405,7 @@ Future<void> pumpInteractiveSidebar(
     InteractiveSidebarHost(
       controller: ctrl,
       reduceMotionOverride: reduce,
-      sidebar: pane('sidebar-pane', th.bgSurface),
+      sidebarBuilder: (_) => pane('sidebar-pane', th.bgSurface),
       child: pane('chat-pane', th.bgCanvas),
     ),
     size: const Size(390, 844),

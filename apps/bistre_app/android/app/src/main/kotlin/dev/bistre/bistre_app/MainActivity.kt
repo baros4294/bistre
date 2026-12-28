@@ -21,6 +21,7 @@ import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import android.view.Choreographer
 import android.view.DragEvent
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -80,6 +81,8 @@ class MainActivity : FlutterActivity() {
     private val pendingDeferredMaintenanceResults = mutableListOf<MethodChannel.Result>()
     internal val mirrorSyncScheduleCountForTest = AtomicInteger(0)
     internal val hostMemoryTrimCountForTest = AtomicInteger(0)
+    internal var lowMemoryWarningHookForTest: (() -> Unit)? = null
+    internal var postTrimDrainHookForTest: ((Runnable) -> Unit)? = null
     internal val isAudioPlayerInitializedForTest: Boolean
         get() = audioPlayer != null
 
@@ -373,18 +376,37 @@ class MainActivity : FlutterActivity() {
     private fun performCoordinatedMemoryTrim(result: MethodChannel.Result) {
         hostMemoryTrimCountForTest.incrementAndGet()
         runCatching {
-            flutterEngine?.dartExecutor?.notifyLowMemoryWarning()
-        }
-        lifecycleCoordinator.executeIo(
-            onRejected = { lifecycleCoordinator.deliverSuccess(result, true) },
-        ) {
-            try {
-                runCatching {
-                    Runtime.getRuntime().gc()
-                }
-            } finally {
-                lifecycleCoordinator.postSuccess(result, true)
+            val hook = lowMemoryWarningHookForTest
+            if (hook != null) {
+                hook()
+            } else {
+                flutterEngine?.dartExecutor?.notifyLowMemoryWarning()
             }
+        }
+        val runGcAndReply = Runnable {
+            lifecycleCoordinator.executeIo(
+                onRejected = { lifecycleCoordinator.deliverSuccess(result, true) },
+            ) {
+                try {
+                    runCatching {
+                        Runtime.getRuntime().gc()
+                    }
+                } finally {
+                    lifecycleCoordinator.postSuccess(result, true)
+                }
+            }
+        }
+        val drainHook = postTrimDrainHookForTest
+        if (drainHook != null) {
+            drainHook(runGcAndReply)
+            return
+        }
+        val scheduledFrame = runCatching {
+            Choreographer.getInstance().postFrameCallback { runGcAndReply.run() }
+            true
+        }.getOrDefault(false)
+        if (!scheduledFrame) {
+            lifecycleCoordinator.postMain { runGcAndReply.run() }
         }
     }
 

@@ -207,7 +207,7 @@ void main() {
           InteractiveSidebarHost(
             controller: ctrl,
             reduceMotionOverride: true,
-            sidebar: Column(
+            sidebarBuilder: (_) => Column(
               children: [
                 _focusBtn(drawerA, 'Drawer A', () {}),
                 _focusBtn(drawerB, 'Drawer B', () {}),
