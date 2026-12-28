@@ -3989,10 +3989,16 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
 
         checked_jobs = 0
         violations: list[str] = []
+        matrix_expr_re = re.compile(r"\$\{\{([^}]*)\}\}")
+        simple_matrix_ref_re = re.compile(r"^matrix\.[A-Za-z0-9_]+$")
+
         for wf in workflow_files:
             in_jobs = False
+            jobs: dict[str, dict[str, object]] = {}
             current_job: str | None = None
             collecting_name_block = False
+            in_strategy = False
+            in_matrix = False
             for lineno, raw in enumerate(wf.read_text(encoding="utf-8").splitlines(), start=1):
                 stripped = raw.strip()
                 if not stripped or stripped.startswith("#"):
@@ -4000,32 +4006,86 @@ class CiWorkflowCacheOwnershipTests(unittest.TestCase):
                 indent = len(raw) - len(raw.lstrip(" "))
                 if collecting_name_block:
                     if indent > 4:
-                        if "${{" in stripped:
-                            violations.append(f"{wf.name}:{lineno} ({current_job}): {stripped}")
+                        job_info = jobs[current_job]  # type: ignore[index]
+                        job_info["name_lines"].append((lineno, stripped))  # type: ignore[attr-defined]
                         continue
                     collecting_name_block = False
                 if indent == 0:
                     in_jobs = stripped == "jobs:" or stripped.startswith("jobs: #")
                     current_job = None
+                    in_strategy = False
+                    in_matrix = False
                     continue
                 if not in_jobs:
                     continue
                 if indent == 2 and stripped.endswith(":"):
                     current_job = stripped[:-1]
+                    in_strategy = False
+                    in_matrix = False
+                    jobs[current_job] = {
+                        "name_lines": [],
+                        "has_if": False,
+                        "has_matrix": False,
+                        "has_static_matrix_include": False,
+                    }
                     continue
-                if indent == 4 and current_job is not None and stripped.startswith("name:"):
-                    checked_jobs += 1
-                    val = stripped[len("name:") :].strip()
-                    if val in {">", ">-", "|", "|-"}:
-                        collecting_name_block = True
-                    elif "${{" in val:
-                        violations.append(f"{wf.name}:{lineno} ({current_job}): {stripped}")
+                if current_job is None:
+                    continue
+                job_info = jobs[current_job]
+                if indent == 4:
+                    in_strategy = stripped == "strategy:" or stripped.startswith("strategy: #")
+                    in_matrix = False
+                    if stripped.startswith("if:"):
+                        job_info["has_if"] = True
+                    elif stripped.startswith("name:"):
+                        checked_jobs += 1
+                        val = stripped[len("name:") :].strip()
+                        if val in {">", ">-", "|", "|-"}:
+                            collecting_name_block = True
+                        else:
+                            job_info["name_lines"].append((lineno, val))  # type: ignore[attr-defined]
+                elif in_strategy and indent == 6:
+                    in_matrix = stripped == "matrix:" or stripped.startswith("matrix: #")
+                    if in_matrix:
+                        job_info["has_matrix"] = True
+                elif in_matrix and indent == 8 and stripped == "include:":
+                    job_info["has_static_matrix_include"] = True
+
+            for job_id, info in jobs.items():
+                name_lines: list[tuple[int, str]] = info["name_lines"]  # type: ignore[assignment]
+                has_if = bool(info["has_if"])
+                has_matrix = bool(info["has_matrix"])
+                has_static_include = bool(info["has_static_matrix_include"])
+                has_matrix_expr = False
+                for lineno, text in name_lines:
+                    if "${{" not in text:
+                        continue
+                    if has_if or not has_matrix:
+                        violations.append(
+                            f"{wf.name}:{lineno} ({job_id}): expression in conditional/non-matrix job name: {text}"
+                        )
+                        continue
+                    exprs = matrix_expr_re.findall(text)
+                    if not exprs:
+                        violations.append(f"{wf.name}:{lineno} ({job_id}): malformed expression in job name: {text}")
+                        continue
+                    for expr in exprs:
+                        if not simple_matrix_ref_re.fullmatch(expr.strip()):
+                            violations.append(
+                                f"{wf.name}:{lineno} ({job_id}): non-matrix expression in job name: {text}"
+                            )
+                        else:
+                            has_matrix_expr = True
+                if has_static_include and not has_matrix_expr:
+                    violations.append(
+                        f"{wf.name} ({job_id}): static matrix.include job must interpolate ${{{{ matrix.* }}}} in name to avoid verbose auto-generated job titles"
+                    )
 
         self.assertGreater(checked_jobs, 0, "Expected to inspect at least one workflow job name")
         self.assertEqual(
             violations,
             [],
-            "Workflow job names must be static (no ${{ ... }} expressions left unexpanded when skipped):\n"
+            "Workflow job names must avoid unexpanded expressions when skipped and verbose auto-generated matrix titles:\n"
             + "\n".join(violations),
         )
 
@@ -4798,8 +4858,11 @@ class InstallRustScriptTests(unittest.TestCase):
             wf_text,
         )
         self.assertIn('python3 tools/assemble_demo_mp4.py --preset "$DEMO_PRESET"', wf_text)
-        self.assertIn("preset: desktop", wf_text)
-        self.assertIn("preset: mobile", wf_text)
+        capture_job = wf_text.split("  capture-and-encode:\n", 1)[1].split("  publish:\n", 1)[0]
+        self.assertIn("    name: Capture Demo (${{ matrix.preset }})\n", capture_job)
+        self.assertIn("        preset: [desktop, mobile]\n", capture_job)
+        self.assertNotIn("        include:\n", capture_job)
+        self.assertNotIn("test_name:", capture_job)
         self.assertIn("bistre-demo-desktop.png", wf_text)
         self.assertIn("bistre-demo-mobile.png", wf_text)
         self.assertIn("bistre-demo-60fps.mp4", wf_text)
