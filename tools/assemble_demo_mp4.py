@@ -85,6 +85,7 @@ OUTDATED_CAPTION_TERMS: tuple[str, ...] = (
     "warm sepia",
     "warm dark",
     "warm paper",
+    "warm charcoal",
     "runs, tools",
 )
 
