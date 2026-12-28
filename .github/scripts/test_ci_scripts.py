@@ -4901,6 +4901,25 @@ class InstallRustScriptTests(unittest.TestCase):
             "ci.yml flutter-desktop and release.yml build-desktop-and-attest drifted on RUSTFLAGS",
         )
 
+    def test_release_desktop_job_title_excludes_container_digest(self) -> None:
+        release_text = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        desktop_rel = release_text.split("  build-desktop-and-attest:\n", 1)[1].split(
+            "  build-android:\n", 1
+        )[0]
+        pinned_image = "ubuntu:20.04@sha256:8feb4d8ca5354def3d8fce243717141ce31e2c428701f6682bd2fafe15388214"
+        self.assertIn("    name: Build & Attest Desktop\n", desktop_rel)
+        matrix_block = desktop_rel.split("    runs-on:", 1)[0]
+        self.assertNotIn(
+            pinned_image,
+            matrix_block,
+            "build-desktop-and-attest must keep the pinned container digest out of matrix keys so GitHub Actions job titles stay concise",
+        )
+        self.assertIn(
+            f"container: ${{{{ matrix.target == 'linux-x64' && '{pinned_image}' || '' }}}}",
+            desktop_rel,
+            "build-desktop-and-attest must preserve the SHA-256 pinned ubuntu:20.04 container for linux-x64",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
