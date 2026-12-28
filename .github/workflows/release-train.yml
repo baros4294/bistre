@@ -1,13 +1,12 @@
 name: Release Train
 
-# Automated release train: inspects conventional commits since the latest v*.*.* tag on main,
-# bumps versions atomically and updates CHANGELOG.md via `bistre-tool release-prepare`, pushes
-# to a single idempotent `chore/release-train` branch, and opens or updates one PR against main.
-# Once ci-gate passes, automerge.yml squash-merges the PR, main CI runs, and release-tag.yml
-# tags and dispatches release.yml with zero manual gates.
+# Manual-start release train: triggered only via workflow_dispatch (no cron schedule). Inspects
+# conventional commits since the latest v*.*.* tag on main, bumps versions atomically and updates
+# CHANGELOG.md via `bistre-tool release-prepare`, pushes to a single idempotent
+# `chore/release-train` branch, and opens or updates one PR against main. Once ci-gate passes,
+# automerge.yml squash-merges the PR, main CI runs, and release-tag.yml tags and dispatches
+# release.yml.
 on:
-  schedule:
-    - cron: "0 6 * * 1" # Weekly on Mondays at 06:00 UTC
   workflow_dispatch:
     inputs:
       dry_run:
