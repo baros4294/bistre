@@ -397,6 +397,7 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
         widget.onOpenProviders,
         showChevron: true,
         flushStart: compact,
+        flushEnd: !compact,
       ),
     ],
     spacing: BistreSpacing.s16,
@@ -426,7 +427,15 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
     ),
     const SizedBox(height: 8),
     bistreRow([
-      BistreUiIcon.shield.glyph(13, theme.accentBrass),
+      BistreUiIcon.shield.glyph(
+        13,
+        BistreAccentOption.readableInk(
+          theme.accentBrass,
+          <Color>[theme.bgSurface],
+          theme.inkPrimary,
+          minRatio: theme.reducedEffects ? 7.0 : 4.5,
+        ),
+      ),
       InkText.caption(
         l10n.t(L10nKey.providerSetupBody),
         color: theme.inkSecondary,
@@ -479,31 +488,40 @@ class _ProviderQuickSetupCardState extends State<ProviderQuickSetupCard> {
       );
     }
 
-    return bistreRow(
-      [
-        SizedBox(width: 22, height: 22, child: Center(child: icon)),
-        InkText(
-          title,
-          role: InkTextRole.titleMedium,
-          color: theme.inkPrimary,
-          singleLine: true,
-        ).exp,
-        if (hostTag != null && hostTag.isNotEmpty)
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: InkText(
-              hostTag,
-              key: const Key('onboarding_active_host_tag'),
-              role: InkTextRole.sectionEyebrow,
-              color: theme.inkMuted,
-              tabularFigures: true,
-              singleLine: true,
+    return Builder(
+      builder: (context) {
+        final iconSlot = 22.0 * iconScaleOf(context);
+        return bistreRow(
+          [
+            SizedBox(
+              width: iconSlot,
+              height: iconSlot,
+              child: Center(child: icon),
             ),
-          ),
-        ?indicator,
-      ],
-      spacing: 10,
-      max: true,
+            InkText(
+              title,
+              role: InkTextRole.titleMedium,
+              color: theme.inkPrimary,
+              singleLine: true,
+            ).exp,
+            if (hostTag != null && hostTag.isNotEmpty)
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: InkText(
+                  hostTag,
+                  key: const Key('onboarding_active_host_tag'),
+                  role: InkTextRole.sectionEyebrow,
+                  color: theme.inkMuted,
+                  tabularFigures: true,
+                  singleLine: true,
+                ),
+              ),
+            ?indicator,
+          ],
+          spacing: 10,
+          max: true,
+        );
+      },
     );
   }
 

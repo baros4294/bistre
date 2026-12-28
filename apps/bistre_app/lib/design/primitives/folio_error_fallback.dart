@@ -149,20 +149,26 @@ class FolioErrorFallback extends StatelessWidget {
                 bistreRow(
                   [
                     BistreUiIcon.shield.glyph(14, accent),
-                    Semantics(
-                      liveRegion: true,
-                      child: InkText.label(title, color: theme.inkPrimary),
-                    ).exp,
-                    Directionality(
-                      textDirection: TextDirection.ltr,
-                      child: InkText.caption(
-                        stamp,
-                        key: const Key('folio_error_fallback_timestamp'),
-                        color: theme.inkMuted,
-                        tabularFigures: true,
-                        singleLine: true,
+                    LabelControlLayout(
+                      gap: BistreSpacing.s8,
+                      stackGap: BistreSpacing.s4,
+                      minLabelWidth: 80,
+                      scaleMinLabelWidth: false,
+                      label: Semantics(
+                        liveRegion: true,
+                        child: InkText.label(title, color: theme.inkPrimary),
                       ),
-                    ),
+                      control: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: InkText.caption(
+                          stamp,
+                          key: const Key('folio_error_fallback_timestamp'),
+                          color: theme.inkMuted,
+                          tabularFigures: true,
+                          singleLine: true,
+                        ),
+                      ),
+                    ).exp,
                     BistreCopyIconButton(
                       key: const Key('folio_error_fallback_copy'),
                       semanticsLabel: copyLabel,
