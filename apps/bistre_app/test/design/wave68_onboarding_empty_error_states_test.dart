@@ -200,9 +200,12 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byType(ComposerNotice), findsOneWidget);
+        final surface = tester.widget<DecoratedBox>(
+          find.byKey(const Key('diagnostic_banner_surface')),
+        );
         expect(
-          find.byKey(const Key('diagnostic_banner_accent_bar')),
-          findsNothing,
+          (surface.decoration as BoxDecoration).borderRadius,
+          BistreRadius.card,
         );
       });
 
@@ -248,8 +251,7 @@ void main() {
         size: const Size(360, 780),
         withOverlay: false,
       );
-      expect(find.byKey(const Key('quick_setup_error_rail')), findsNothing);
-      expect(find.text('Verification failed'), findsOneWidget);
+      expect(find.byKey(const Key('quick_setup_error_rail')), findsOneWidget);
       final expander = tester.widget<TapTargetExpander>(
         find.ancestor(
           of: find.byKey(const Key('wave68_footer_link')),

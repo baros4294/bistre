@@ -141,14 +141,15 @@ void main() {
   testWidgets(
     'Wave 77 Model Selector groups multi-provider models with 2px rail, FuzzySearchIndex, VSyncDisclosureChevron, and ModelPickerField ledger at 200% scale',
     (tester) async {
-      // Verify activeRailDecoration uses rounded-rectangle chip framing in normal + High Contrast.
+      // Verify rounded-rectangle activeRailDecoration in normal + High Contrast.
       final hcTheme = _presetTheme('day', highContrast: true);
       final normalDeco = activeRailDecoration(
         BistreThemeData.warmSepia,
         selected: true,
       );
       final hcDeco = activeRailDecoration(hcTheme, selected: true);
-      expect(normalDeco.borderRadius, BistreRadius.chip);
+      expect(normalDeco.borderRadius, equals(BistreRadius.control));
+      expect((normalDeco.border as Border).top.width, equals(1.0));
       expect(
         (normalDeco.border as Border).top.color,
         equals(BistreThemeData.warmSepia.borderHairline),

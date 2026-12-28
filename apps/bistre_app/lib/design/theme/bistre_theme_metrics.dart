@@ -409,7 +409,7 @@ class BistreMotion {
   }) => _dur(context, reduceMotionOverride, panelSlide);
 
   /// Deterministic zero-overshoot decelerate/accelerate curves for 60/120 Hz settle.
-  static const Curve easeOut = Cubic(0.16, 1.0, 0.3, 1.0),
+  static const Curve easeOut = Cubic(0.0, 0.0, 0.2, 1.0),
       easeIn = Cubic(0.4, 0.0, 1.0, 1.0);
 }
 

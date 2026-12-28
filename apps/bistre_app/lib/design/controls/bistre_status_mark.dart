@@ -224,12 +224,7 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
       reduceMotionOverride: widget.reduceMotionOverride,
     );
     final alwaysShowCopy = isTouchPlatform || isPhoneWidth(context);
-    final bg = theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            widget.dotColor.withValues(alpha: theme.isDark ? 0.075 : 0.042),
-            theme.bgCanvas,
-          );
+    final bg = theme.reducedEffects ? theme.bgElevated : theme.bgSurface;
     final minRatio = theme.reducedEffects ? 7.0 : 4.5;
     final readableAccent = BistreAccentOption.readableInk(
       widget.dotColor,
@@ -310,6 +305,7 @@ class _DiagnosticBannerSurfaceState extends State<_DiagnosticBannerSurface> {
       onEnter: (_) => _hovered ? null : setState(() => _hovered = true),
       onExit: (_) => !_hovered ? null : setState(() => _hovered = false),
       child: DecoratedBox(
+        key: const Key('diagnostic_banner_surface'),
         decoration: BoxDecoration(
           color: bg,
           borderRadius: BistreRadius.card,

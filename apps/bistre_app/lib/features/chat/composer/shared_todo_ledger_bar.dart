@@ -68,19 +68,18 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
     );
     final listMaxHeight = (availHeight * 0.34).clamp(96.0, 320.0);
 
-    return ClipRRect(
-      borderRadius: BistreRadius.card,
-      child: DecoratedBox(
-        key: const Key('shared_todo_ledger_bar'),
-        decoration: BoxDecoration(
-          color: theme.bgElevated,
-          borderRadius: BistreRadius.card,
-          border: Border.all(
-            color: theme.reducedEffects
-                ? theme.borderControl
-                : theme.borderHairline,
-          ),
-        ),
+    final hairline = theme.reducedEffects
+        ? theme.borderControl
+        : theme.borderHairline;
+    return DecoratedBox(
+      key: const Key('shared_todo_ledger_bar'),
+      decoration: BoxDecoration(
+        color: theme.bgElevated,
+        borderRadius: BistreRadius.card,
+        border: Border.all(color: hairline),
+      ),
+      child: ClipRRect(
+        borderRadius: BistreRadius.card,
         child: bistreColumn([
           BistreInteractive(
             key: const Key('shared_todo_ledger_toggle'),
@@ -251,13 +250,15 @@ class _SharedTodoLedgerBarState extends State<SharedTodoLedgerBar> {
       max: true,
     );
     if (!active) return BistreSpacing.xy(12, 9).pad(row);
-    final activeBg = theme.reducedEffects
-        ? theme.bgSurface
-        : BistreHsv.blendOver(
-            theme.accentBrass.withValues(alpha: theme.isDark ? 0.12 : 0.065),
-            theme.bgElevated,
-          );
-    return ColoredBox(color: activeBg, child: BistreSpacing.xy(12, 9).pad(row));
+    return BistreSpacing.xy(6, 2).pad(
+      DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.bgSurface,
+          borderRadius: BistreRadius.control,
+        ),
+        child: BistreSpacing.xy(8, 7).pad(row),
+      ),
+    );
   }
 }
 

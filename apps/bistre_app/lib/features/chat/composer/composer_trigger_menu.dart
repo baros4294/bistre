@@ -402,13 +402,14 @@ Widget _triggerRow(
   required VoidCallback onHover,
   required VoidCallback onTap,
 }) {
-  final selectedFill = theme.reducedEffects
-      ? theme.hoverTint
-      : theme.accentBrass.withValues(alpha: theme.isDark ? 0.14 : 0.08);
+  final hairline = theme.reducedEffects
+      ? theme.borderControl
+      : theme.borderHairline;
+  final selectedFill = theme.reducedEffects ? theme.hoverTint : theme.bgSurface;
   final row = BistreInteractive(
     onTap: onTap,
     selected: selected,
-    focusBorderRadius: BistreRadius.r6,
+    focusBorderRadius: 6,
     semanticsLabel: item.semanticLabel,
     onHoverChanged: (inside) {
       if (inside) onHover();
@@ -420,16 +421,12 @@ Widget _triggerRow(
           : (hovered || focused ? theme.hoverTint : null);
       final rowBox = BoxDecoration(
         color: fill,
-        borderRadius: BistreRadius.chip,
-        border: selected
-            ? Border.all(
-                color: theme.reducedEffects
-                    ? theme.borderControl
-                    : theme.borderHairline,
-              )
-            : null,
+        borderRadius: BistreRadius.control,
+        border: Border.all(
+          color: selected ? hairline : const Color(0x00000000),
+        ),
       );
-      final rowBody = BistreSpacing.steb(11.5, 8, 14, 8)
+      final rowBody = BistreSpacing.xy(12, 8)
           .pad(
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -474,7 +471,7 @@ Widget _triggerRow(
             ),
           )
           .constrain(minHeight: phone ? 48.0 : 0.0);
-      return reduceMotionOverride
+      final decorated = reduceMotionOverride
           ? DecoratedBox(
               key: showActive
                   ? const ValueKey<String>('composer_trigger_active_rail')
@@ -489,6 +486,7 @@ Widget _triggerRow(
               decoration: rowBox,
               child: rowBody,
             );
+      return BistreSpacing.xy(6, 2).pad(decorated);
     },
   );
   return bistreColumn([

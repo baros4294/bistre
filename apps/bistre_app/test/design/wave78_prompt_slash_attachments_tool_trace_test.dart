@@ -214,10 +214,12 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(
-          find.byKey(ValueKey<String>('composer_att_rail_$firstId')),
-          findsOneWidget,
+        final rowBox = tester.widget<DecoratedBox>(
+          find.byKey(ValueKey<String>('composer_att_row_$firstId')),
         );
+        final rowDeco = rowBox.decoration as BoxDecoration;
+        expect(rowDeco.borderRadius, BistreRadius.control);
+        expect((rowDeco.border as Border).top.width, 1.0);
         await tester.enterText(
           find.byKey(const Key('composer_att_search')),
           'zzzz_nonexistent_file',

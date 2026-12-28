@@ -25,20 +25,20 @@ Widget bistreComposerSheet(
   bool reduceMotionOverride = false,
   required Widget child,
 }) {
-  const outerRadius = BistreRadius.sheet;
+  const outerRadius = BistreRadius.modal;
   final idleBorder = theme.reducedEffects
       ? theme.borderControl
       : theme.borderHairline;
   final decoration = BoxDecoration(
-    color: theme.bgElevated,
+    color: theme.bgSurface,
     borderRadius: outerRadius,
     border: Border.all(color: focused ? theme.accentBrass : idleBorder),
     boxShadow: const <BoxShadow>[],
   );
-  if (theme.reducedEffects || reduceMotionOverride) {
-    return DecoratedBox(key: key, decoration: decoration, child: child);
-  }
-  return EaseDecoration(key: key, decoration: decoration, child: child);
+  final Widget sheet = (theme.reducedEffects || reduceMotionOverride)
+      ? DecoratedBox(key: key, decoration: decoration, child: child)
+      : EaseDecoration(key: key, decoration: decoration, child: child);
+  return RepaintBoundary(child: sheet);
 }
 
 /// Below this window width the composer is the phone form: one row (+, ring, field, action).
@@ -225,7 +225,7 @@ class _ComposerGhostChipState extends State<ComposerGhostChip> {
         expanded: widget.expanded,
         pressScale: 0.96,
         hoverScale: 1.012,
-        focusBorderRadius: 10,
+        focusBorderRadius: BistreRadius.r6,
         builder: (_, hovered, _) {
           final openFill = theme.reducedEffects
               ? theme.hoverTint
@@ -260,7 +260,7 @@ class _ComposerGhostChipState extends State<ComposerGhostChip> {
             child: EaseDecoration(
               decoration: BoxDecoration(
                 color: bg,
-                borderRadius: const BorderRadius.all(Radius.circular(10)),
+                borderRadius: BistreRadius.chip,
                 border: border,
               ),
               child: BistreSpacing.xy(hasText ? 7 : 6, 4).pad(
@@ -340,6 +340,7 @@ Widget composerVoiceIconButton(
   icon: icon,
   size: 15,
   dimension: compact ? 28 : 32,
+  borderRadius: BistreRadius.chip,
   active: active,
   color: active
       ? BistreTheme.of(context).accentWax

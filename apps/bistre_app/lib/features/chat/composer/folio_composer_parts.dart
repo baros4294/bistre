@@ -42,6 +42,7 @@ class ComposerToolbar extends StatefulWidget {
     required this.leading,
     required this.trailing,
     required this.gauge,
+    this.minHeight = 36,
   });
 
   /// Anything that changes the controls' widths (text size, locale, streaming, which
@@ -50,6 +51,7 @@ class ComposerToolbar extends StatefulWidget {
   final List<Widget> Function(bool compact) leading;
   final List<Widget> Function(bool compact) trailing;
   final Widget Function(bool compact) gauge;
+  final double minHeight;
 
   @override
   State<ComposerToolbar> createState() => _ComposerToolbarState();
@@ -128,6 +130,7 @@ class _ComposerToolbarState extends State<ComposerToolbar> {
     }
     return FocusTraversalGroup(
       child: ComposerToolbarLayout(
+        minHeight: widget.minHeight,
         onMeasured: _onMeasured,
         leading: _cachedLeading!,
         gauge: widget.gauge(form >= 1),
@@ -210,12 +213,7 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
         : rawDur;
     final detail = widget.reasonDetail?.trim() ?? '';
     final progress = (_seconds / _totalSeconds).clamp(0.0, 1.0);
-    final bg = theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            theme.statusWarn.withValues(alpha: theme.isDark ? 0.08 : 0.045),
-            theme.bgCanvas,
-          );
+    final bg = theme.reducedEffects ? theme.bgElevated : theme.bgSurface;
     final accent = BistreAccentOption.readableInk(
       theme.statusWarn,
       <Color>[bg, theme.bgCanvas],
@@ -225,16 +223,17 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
-    return ClipRRect(
-      borderRadius: BistreRadius.card,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BistreRadius.card,
-          border: Border.all(color: hairline),
-        ),
+    return DecoratedBox(
+      key: const Key('backoff_notice_surface'),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BistreRadius.card,
+        border: Border.all(color: hairline),
+      ),
+      child: ClipRRect(
+        borderRadius: BistreRadius.card,
         child: bistreColumn([
-          BistreSpacing.steb(12, 7, 10, 7).pad(
+          BistreSpacing.steb(12, 8, 10, 8).pad(
             bistreRow(
               [
                 buildBannerIconBadge(
