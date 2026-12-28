@@ -48,6 +48,7 @@ Widget _railTile(
   bool highlighted = false,
   bool? expanded,
   double vPad = 7,
+  double minHeight = 0,
   ValueChanged<bool>? onHoverChanged,
 }) => BistreInteractive(
   key: key,
@@ -63,9 +64,16 @@ Widget _railTile(
       hovered: hovered,
       highlighted: highlighted || focused,
     ),
-    child: Padding(
-      padding: BistreSpacing.only(s: 10, e: 8, t: vPad, b: vPad),
-      child: child,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(minHeight: minHeight),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        heightFactor: 1,
+        child: Padding(
+          padding: BistreSpacing.only(s: 10, e: 8, t: vPad, b: vPad),
+          child: child,
+        ),
+      ),
     ),
   ),
 );
@@ -235,6 +243,7 @@ Widget buildModelPickerOptionRow(
   EngineModelCatalogInfo? catalog,
   bool highlighted = false,
   bool isFavorite = false,
+  double minHeight = 36,
   VoidCallback? onToggleFavorite,
   ValueChanged<bool>? onHoverChanged,
 }) {
@@ -326,6 +335,7 @@ Widget buildModelPickerOptionRow(
     selected: selected,
     highlighted: highlighted,
     onHoverChanged: onHoverChanged,
-    vPad: 7,
+    vPad: 6,
+    minHeight: minHeight,
   );
 }

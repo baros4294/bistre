@@ -221,9 +221,10 @@ void main() {
                   )
                   .decoration
               as BoxDecoration;
-      final rail = selectedBox.border! as BorderDirectional;
-      expect(rail.start.width, 2.5);
-      expect(rail.start.color, BistreThemeData.warmSepia.accentBrass);
+      final border = selectedBox.border! as Border;
+      expect(selectedBox.borderRadius, BistreRadius.control);
+      expect(border.top.width, 1.0);
+      expect(border.top.color, BistreThemeData.warmSepia.borderHairline);
 
       setLocal(() => selected = 59);
       await tester.pumpAndSettle();

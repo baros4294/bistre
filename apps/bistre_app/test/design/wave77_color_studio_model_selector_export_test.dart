@@ -141,21 +141,22 @@ void main() {
   testWidgets(
     'Wave 77 Model Selector groups multi-provider models with 2px rail, FuzzySearchIndex, VSyncDisclosureChevron, and ModelPickerField ledger at 200% scale',
     (tester) async {
-      // Verify 2px activeRailDecoration in normal + High Contrast.
+      // Verify rounded-rectangle activeRailDecoration in normal + High Contrast.
       final hcTheme = _presetTheme('day', highContrast: true);
       final normalDeco = activeRailDecoration(
         BistreThemeData.warmSepia,
         selected: true,
       );
       final hcDeco = activeRailDecoration(hcTheme, selected: true);
-      expect((normalDeco.border as BorderDirectional).start.width, equals(2.5));
+      expect(normalDeco.borderRadius, equals(BistreRadius.control));
+      expect((normalDeco.border as Border).top.width, equals(1.0));
       expect(
-        (normalDeco.border as BorderDirectional).start.color,
-        equals(BistreThemeData.warmSepia.accentBrass),
+        (normalDeco.border as Border).top.color,
+        equals(BistreThemeData.warmSepia.borderHairline),
       );
       expect(
-        (hcDeco.border as BorderDirectional).start.color,
-        equals(hcTheme.accentBrass),
+        (hcDeco.border as Border).top.color,
+        equals(hcTheme.borderControl),
       );
 
       final gw = RecordingStubGateway();

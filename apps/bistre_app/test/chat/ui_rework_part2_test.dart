@@ -1,15 +1,18 @@
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
 import 'package:bistre_app/design/controls/bistre_dropdown.dart';
+import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/chat/composer/composer_model_pill.dart';
 import 'package:bistre_app/features/chat/composer/composer_trigger_menu.dart';
 import 'package:bistre_app/features/chat/composer/context_gauge_ring.dart';
+import 'package:bistre_app/features/chat/composer/folio_composer.dart';
 import 'package:bistre_app/features/chat/composer/thinking_control.dart';
 import 'package:bistre_app/features/chat/model_picker/model_picker_popover.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_parts.dart';
 import 'package:bistre_app/l10n/l10n_keys.g.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -193,7 +196,10 @@ void main() {
           expect(
             find.descendant(
               of: find.byKey(const Key('composer_model_switcher')),
-              matching: find.byType(ThinkingDepthBars),
+              matching: find.textContaining(
+                '\u00B7 ${s.t(L10nKey.chatEffortMax)}',
+                findRichText: true,
+              ),
             ),
             findsOneWidget,
           );
@@ -229,7 +235,10 @@ void main() {
           find.byKey(const Key('model_picker_reasoning_row')),
         );
         final pickerRect = t.getRect(
-          find.descendant(of: picker, matching: find.byType(CustomScrollView)),
+          find.descendant(
+            of: picker,
+            matching: find.byKey(const Key('model_picker_list')),
+          ),
         );
         expect(reasoningRect.left, greaterThanOrEqualTo(pickerRect.left));
         expect(reasoningRect.right, lessThanOrEqualTo(pickerRect.right));
@@ -264,6 +273,153 @@ void main() {
         expect(find.byKey(const Key('composer_add_attach_file')), findsNothing);
         expect(find.byKey(const Key('composer_tools_back')), findsOneWidget);
         expect(t.takeException(), isNull);
+      });
+    },
+  );
+
+  testWidgets(
+    'FolioComposer enforces 720dp max-width, 14dp radius, RepaintBoundary, 36/44dp action bar, and maxLines 8/5',
+    (t) async {
+      final gw = seedTripGateway();
+      await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
+        final composer = find.byType(FolioComposer);
+        final sheetBox = find.descendant(
+          of: composer,
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is DecoratedBox &&
+                w.decoration is BoxDecoration &&
+                (w.decoration as BoxDecoration).borderRadius ==
+                    BistreRadius.modal,
+          ),
+        );
+        expect(sheetBox, findsOneWidget);
+        expect(t.getSize(sheetBox).width, lessThanOrEqualTo(720.0));
+        expect(
+          find.ancestor(of: sheetBox, matching: find.byType(RepaintBoundary)),
+          findsWidgets,
+        );
+        final editable = t.widget<EditableText>(
+          find.descendant(
+            of: find.byKey(const Key('composer_input')),
+            matching: find.byType(EditableText),
+          ),
+        );
+        expect(editable.minLines, 1);
+        expect(editable.maxLines, 8);
+        final barRect = t.getRect(find.byKey(const Key('composer_action_bar')));
+        expect(barRect.height, greaterThanOrEqualTo(36.0));
+        final addY = t
+            .getRect(find.byKey(const Key('composer_add_button')))
+            .center
+            .dy;
+        final modelY = t
+            .getRect(find.byKey(const Key('composer_model_switcher')))
+            .center
+            .dy;
+        expect((addY - modelY).abs(), lessThanOrEqualTo(1.5));
+      });
+
+      await openChatShell(t, gw, (s) async {
+        final editable = t.widget<EditableText>(
+          find.descendant(
+            of: find.byKey(const Key('composer_input')),
+            matching: find.byType(EditableText),
+          ),
+        );
+        expect(editable.minLines, 1);
+        expect(editable.maxLines, 5);
+        final barRect = t.getRect(find.byKey(const Key('composer_action_bar')));
+        expect(barRect.height, greaterThanOrEqualTo(44.0));
+      });
+    },
+  );
+
+  testWidgets(
+    '+ menu popover enforces 200-260dp width, 10dp radius, monospace hints, and keyboard open/Escape contract',
+    (t) async {
+      final gw = seedTripGateway();
+      await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
+        final trigger = find.byKey(const Key('composer_add_button'));
+        final triggerChild = find
+            .descendant(of: trigger, matching: find.byType(GestureDetector))
+            .first;
+        Focus.of(t.element(triggerChild)).requestFocus();
+        await t.pump();
+        await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await t.pumpAndSettle();
+
+        final attachRow = find.byKey(const Key('composer_add_attach_file'));
+        expect(attachRow, findsOneWidget);
+        final popoverBox = find
+            .ancestor(
+              of: attachRow,
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is DecoratedBox &&
+                    w.decoration is BoxDecoration &&
+                    (w.decoration as BoxDecoration).borderRadius ==
+                        BistreRadius.card,
+              ),
+            )
+            .first;
+        final popWidth = t.getSize(popoverBox).width;
+        expect(popWidth, inInclusiveRange(200.0, 260.0));
+        final slashHint = t.widget<Text>(find.text('/'));
+        expect(slashHint.style?.fontSize, inInclusiveRange(11.0, 12.0));
+        expect(slashHint.style?.fontFamily, isNotNull);
+
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        expect(attachRow, findsNothing);
+      });
+    },
+  );
+
+  testWidgets(
+    'ModelPickerPopover enforces pinned search, <=320dp list bounds, inline Thinking effort, and keyboard flow',
+    (t) async {
+      final gw = seedTripGateway();
+      await openChatShell(t, gw, layout: ShellLayout.desktop, (s) async {
+        final trigger = find.byKey(const Key('composer_model_switcher'));
+        final triggerChild = find
+            .descendant(of: trigger, matching: find.byType(GestureDetector))
+            .first;
+        Focus.of(t.element(triggerChild)).requestFocus();
+        await t.pump();
+        await t.sendKeyEvent(LogicalKeyboardKey.enter);
+        await t.pumpAndSettle();
+
+        expect(find.byType(ModelPickerPopover), findsOneWidget);
+        final searchField = find.byKey(const Key('model_picker_search'));
+        expect(searchField, findsOneWidget);
+        final searchEditable = find.descendant(
+          of: searchField,
+          matching: find.byType(EditableText),
+        );
+        expect(
+          t.widget<EditableText>(searchEditable).focusNode.hasFocus,
+          isTrue,
+        );
+        final listBounds = find.byKey(const Key('model_picker_list_bounds'));
+        expect(t.getSize(listBounds).height, lessThanOrEqualTo(320.0));
+        expect(
+          find.byKey(const Key('model_picker_reasoning_row')),
+          findsOneWidget,
+        );
+
+        await t.enterText(searchField, 'gpt');
+        await t.pumpAndSettle();
+        expect(
+          t.widget<EditableText>(searchEditable).focusNode.hasFocus,
+          isTrue,
+        );
+
+        await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await t.pump();
+        await t.sendKeyEvent(LogicalKeyboardKey.escape);
+        await t.pumpAndSettle();
+        expect(find.byType(ModelPickerPopover), findsNothing);
       });
     },
   );

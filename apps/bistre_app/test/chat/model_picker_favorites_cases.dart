@@ -239,8 +239,10 @@ void registerModelPickerCatalogFavoritesTests() {
         120,
         scrollable: find
             .descendant(
-              of: find.byType(CustomScrollView),
-              matching: find.byType(Scrollable),
+              of: find.byType(ModelPickerPopover),
+              matching: find.byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              ),
             )
             .first,
       );

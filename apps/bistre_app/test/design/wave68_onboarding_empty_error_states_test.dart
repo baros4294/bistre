@@ -200,9 +200,12 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byType(ComposerNotice), findsOneWidget);
+        final surface = tester.widget<DecoratedBox>(
+          find.byKey(const Key('diagnostic_banner_surface')),
+        );
         expect(
-          find.byKey(const Key('diagnostic_banner_accent_bar')),
-          findsOneWidget,
+          (surface.decoration as BoxDecoration).borderRadius,
+          BistreRadius.card,
         );
       });
 

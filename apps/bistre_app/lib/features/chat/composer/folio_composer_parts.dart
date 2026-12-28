@@ -42,6 +42,7 @@ class ComposerToolbar extends StatefulWidget {
     required this.leading,
     required this.trailing,
     required this.gauge,
+    this.minHeight = 36,
   });
 
   /// Anything that changes the controls' widths (text size, locale, streaming, which
@@ -50,6 +51,7 @@ class ComposerToolbar extends StatefulWidget {
   final List<Widget> Function(bool compact) leading;
   final List<Widget> Function(bool compact) trailing;
   final Widget Function(bool compact) gauge;
+  final double minHeight;
 
   @override
   State<ComposerToolbar> createState() => _ComposerToolbarState();
@@ -128,6 +130,7 @@ class _ComposerToolbarState extends State<ComposerToolbar> {
     }
     return FocusTraversalGroup(
       child: ComposerToolbarLayout(
+        minHeight: widget.minHeight,
         onMeasured: _onMeasured,
         leading: _cachedLeading!,
         gauge: widget.gauge(form >= 1),
@@ -210,97 +213,78 @@ class _ComposerBackoffNoticeState extends State<ComposerBackoffNotice> {
         : rawDur;
     final detail = widget.reasonDetail?.trim() ?? '';
     final progress = (_seconds / _totalSeconds).clamp(0.0, 1.0);
-    final bg = theme.reducedEffects
-        ? theme.bgElevated
-        : BistreHsv.blendOver(
-            theme.statusWarn.withValues(alpha: theme.isDark ? 0.08 : 0.045),
-            theme.bgCanvas,
-          );
+    final bg = theme.reducedEffects ? theme.bgElevated : theme.bgSurface;
     final accent = BistreAccentOption.readableInk(
       theme.statusWarn,
       <Color>[bg, theme.bgCanvas],
       theme.inkPrimary,
       minRatio: theme.reducedEffects ? 7.0 : 4.5,
     );
-    final railColor = theme.reducedEffects ? theme.borderControl : accent;
     final hairline = theme.reducedEffects
         ? theme.borderControl
         : theme.borderHairline;
     return DecoratedBox(
+      key: const Key('backoff_notice_surface'),
       decoration: BoxDecoration(
         color: bg,
-        border: BorderDirectional(
-          top: BorderSide(color: hairline),
-          bottom: BorderSide(color: hairline),
-          end: BorderSide(color: hairline),
-        ),
+        borderRadius: BistreRadius.card,
+        border: Border.all(color: hairline),
       ),
-      child: Stack(
-        children: [
-          PositionedDirectional(
-            start: 0,
-            top: 0,
-            bottom: 0,
-            width: 2,
-            child: ColoredBox(
-              key: const Key('backoff_notice_accent_bar'),
-              color: railColor,
+      child: ClipRRect(
+        borderRadius: BistreRadius.card,
+        child: bistreColumn([
+          BistreSpacing.steb(12, 8, 10, 8).pad(
+            bistreRow(
+              [
+                buildBannerIconBadge(
+                  theme,
+                  icon: BistreUiIcon.refresh,
+                  color: accent,
+                ),
+                LabelControlLayout(
+                  gap: BistreSpacing.s8,
+                  label: Semantics(
+                    liveRegion: true,
+                    child: bistreColumn([
+                      InkText.caption(
+                        l10n.t(
+                          widget.attempt == null
+                              ? L10nKey.chatBackoffNotice
+                              : L10nKey.chatBackoffNoticeAttempt,
+                          {'duration': dur, 'attempt': ?widget.attempt},
+                        ),
+                        color: theme.inkPrimary,
+                        fontWeight: FontWeight.w500,
+                        tabularFigures: true,
+                      ),
+                      if (detail.isNotEmpty)
+                        InkText.caption(
+                          l10n.tRawKey(detail),
+                          color: theme.inkSecondary,
+                          singleLine: true,
+                        ),
+                    ], start: true),
+                  ),
+                  control: EngravedButton(
+                    label: l10n.t(L10nKey.chatActionRetryNow),
+                    primary: true,
+                    compact: true,
+                    onPressed: widget.onRetryNow,
+                  ),
+                ).exp,
+              ],
+              spacing: 10,
+              max: true,
             ),
           ),
-          bistreColumn([
-            BistreSpacing.steb(14, 7, 8, 7).pad(
-              bistreRow(
-                [
-                  buildBannerIconBadge(
-                    theme,
-                    icon: BistreUiIcon.refresh,
-                    color: accent,
-                  ),
-                  LabelControlLayout(
-                    gap: BistreSpacing.s8,
-                    label: Semantics(
-                      liveRegion: true,
-                      child: bistreColumn([
-                        InkText.caption(
-                          l10n.t(
-                            widget.attempt == null
-                                ? L10nKey.chatBackoffNotice
-                                : L10nKey.chatBackoffNoticeAttempt,
-                            {'duration': dur, 'attempt': ?widget.attempt},
-                          ),
-                          color: theme.inkPrimary,
-                          fontWeight: FontWeight.w500,
-                          tabularFigures: true,
-                        ),
-                        if (detail.isNotEmpty)
-                          InkText.caption(
-                            l10n.tRawKey(detail),
-                            color: theme.inkSecondary,
-                            singleLine: true,
-                          ),
-                      ], start: true),
-                    ),
-                    control: EngravedButton(
-                      label: l10n.t(L10nKey.chatActionRetryNow),
-                      primary: true,
-                      compact: true,
-                      onPressed: widget.onRetryNow,
-                    ),
-                  ).exp,
-                ],
-                spacing: 10,
-                max: true,
-              ),
-            ),
-            FolioProgressBar(
-              progress: progress,
-              color: accent,
-              height: 2,
-              borderless: true,
-              reduceMotionOverride: widget.reduceMotionOverride,
-            ),
-          ]),
-        ],
+          FolioProgressBar(
+            progress: progress,
+            color: accent,
+            height: 2,
+            borderless: true,
+            reduceMotionOverride: widget.reduceMotionOverride,
+          ),
+        ]),
       ),
     );
   }

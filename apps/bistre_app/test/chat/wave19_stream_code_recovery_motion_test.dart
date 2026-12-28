@@ -211,13 +211,19 @@ void main() {
           ),
         );
         await tester.pump();
-        expect(
-          find.byKey(const Key('diagnostic_banner_accent_bar')),
-          findsOneWidget,
+        final diagSurface = tester.widget<DecoratedBox>(
+          find.byKey(const Key('diagnostic_banner_surface')),
         );
         expect(
-          find.byKey(const Key('backoff_notice_accent_bar')),
-          findsOneWidget,
+          (diagSurface.decoration as BoxDecoration).borderRadius,
+          BistreRadius.card,
+        );
+        final backoffSurface = tester.widget<DecoratedBox>(
+          find.byKey(const Key('backoff_notice_surface')),
+        );
+        expect(
+          (backoffSurface.decoration as BoxDecoration).borderRadius,
+          BistreRadius.card,
         );
         final secondaryBtn = tester.widget<EngravedButton>(
           find.byKey(const ValueKey('wallet_bump_preset_5')),

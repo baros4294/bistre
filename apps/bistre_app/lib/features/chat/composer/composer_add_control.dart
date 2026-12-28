@@ -19,6 +19,12 @@ import '../../shell/controller/folio_controller.dart';
 import 'composer_popover_anchor.dart';
 import 'composer_tools_control.dart';
 
+const Map<ShortcutActivator, Intent> _kAddMenuTriggerShortcuts = {
+  SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+  SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+  SingleActivator(LogicalKeyboardKey.arrowDown): ActivateIntent(),
+};
+
 /// Picks a workspace folder via the native OS folder picker and activates it.
 Future<void> chooseChatFolder(FolioController ctrl, String title) async {
   final picked = await BistreHostBridge.pickLocalFolder(title: title);
@@ -102,9 +108,10 @@ class _ComposerAddControlState extends State<ComposerAddControl> {
               onTap: _popover.toggle,
               semanticsLabel: semanticsLabel,
               expanded: isOpen,
+              shortcuts: _kAddMenuTriggerShortcuts,
               pressScale: 0.96,
               hoverScale: 1.012,
-              focusBorderRadius: 8,
+              focusBorderRadius: BistreRadius.r6,
               builder: (_, hovered, _) {
                 final bg = isOpen
                     ? openFill
@@ -130,9 +137,7 @@ class _ComposerAddControlState extends State<ComposerAddControl> {
                         child: EaseDecoration(
                           decoration: BoxDecoration(
                             color: bg,
-                            borderRadius: const BorderRadius.all(
-                              Radius.circular(8),
-                            ),
+                            borderRadius: BistreRadius.chip,
                             border: border,
                           ),
                           child: BistreUiIcon.plus
@@ -229,6 +234,16 @@ class _ComposerAddPopoverState extends State<_ComposerAddPopover> {
       _runItem(_highlightedIndex, l10n);
       return KeyEventResult.handled;
     }
+    if (_highlightedIndex < 0 &&
+        event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      setState(() => _highlightedIndex = 0);
+      return KeyEventResult.handled;
+    }
+    if (_highlightedIndex < 0 &&
+        event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      setState(() => _highlightedIndex = _menuItemCount - 1);
+      return KeyEventResult.handled;
+    }
     final next = BistreListboxStep.nextIndex(
       event,
       currentIndex: _highlightedIndex < 0 ? 0 : _highlightedIndex,
@@ -257,7 +272,7 @@ class _ComposerAddPopoverState extends State<_ComposerAddPopover> {
       onTap: onTap,
       semanticsLabel: label,
       selected: highlighted,
-      focusBorderRadius: 8,
+      focusBorderRadius: BistreRadius.r6,
       onHoverChanged: (inside) {
         if (inside && _highlightedIndex != index) {
           setState(() => _highlightedIndex = index);
@@ -268,7 +283,7 @@ class _ComposerAddPopoverState extends State<_ComposerAddPopover> {
       builder: (_, hovered, _) => DecoratedBox(
         decoration: BoxDecoration(
           color: (hovered || highlighted) ? theme.hoverTint : null,
-          borderRadius: const BorderRadius.all(Radius.circular(8)),
+          borderRadius: BistreRadius.chip,
         ),
         child: BistreSpacing.xy(10, 7).pad(
           bistreRow(
@@ -294,8 +309,18 @@ class _ComposerAddPopoverState extends State<_ComposerAddPopover> {
         l10n = BistreLocalizations.of(context),
         ctrl = widget.controller,
         hasFolder = ctrl.workspaceRootPath.isNotEmpty,
-        toolsActive = isComposerToolsActive(ctrl),
-        reduce = ctrl.reduceMotionOverride;
+        toolsActive = isComposerToolsActive(ctrl);
+    Widget shortcutHint(String symbol) => Text(
+      symbol,
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+      softWrap: false,
+      style: BistreTypography.codeBlock(
+        theme.inkMuted,
+        config: theme.typography,
+        tabularFigures: true,
+      ).copyWith(fontSize: 11.5, height: 1.2),
+    );
 
     return Focus(
       canRequestFocus: false,
@@ -329,7 +354,7 @@ class _ComposerAddPopoverState extends State<_ComposerAddPopover> {
           icon: BistreUiIcon.code,
           iconColor: theme.inkSecondary,
           label: l10n.t(L10nKey.composerSlashTitle),
-          trailing: BistreKeycap(label: '/', reduceMotionOverride: reduce),
+          trailing: shortcutHint('/'),
           onTap: () => _runItem(2, l10n),
         ),
         _menuRow(
@@ -339,7 +364,7 @@ class _ComposerAddPopoverState extends State<_ComposerAddPopover> {
           icon: BistreUiIcon.document,
           iconColor: theme.inkSecondary,
           label: l10n.t(L10nKey.composerMentionTitle),
-          trailing: BistreKeycap(label: '@', reduceMotionOverride: reduce),
+          trailing: shortcutHint('@'),
           onTap: () => _runItem(3, l10n),
         ),
         _menuRow(
@@ -375,12 +400,13 @@ class _ComposerAddPopoverState extends State<_ComposerAddPopover> {
         ),
         link: widget.link,
         onDismiss: widget.onDismiss,
-        preferredWidth: _showTools ? 320 : 252,
-        minWidth: _showTools ? 280 : 220,
+        preferredWidth: _showTools ? 320 : 240,
+        minWidth: _showTools ? 280 : 200,
+        borderRadius: BistreRadius.r10,
         preferredMaxHeight: maxH,
         padding: _showTools
             ? const EdgeInsetsDirectional.all(14)
-            : const EdgeInsetsDirectional.all(6),
+            : const EdgeInsetsDirectional.all(4),
         reduceMotionOverride: widget.controller.reduceMotionOverride,
         scrollable: true,
         child: _showTools

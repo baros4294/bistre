@@ -340,13 +340,14 @@ void main() {
         expect(t.takeException(), isNull);
       }
 
-      // Verify activeRailDecoration uses 2.5px start-edge rail.
-      final rail = activeRailDecoration(
+      // Verify activeRailDecoration uses a clean rounded-rectangle hairline frame.
+      final deco = activeRailDecoration(
         BistreThemeData.warmSepia,
         selected: true,
       );
-      final border = rail.border as BorderDirectional;
-      expect(border.start.width, 2.5);
+      final border = deco.border as Border;
+      expect(border.top.width, 1.0);
+      expect(deco.borderRadius, BistreRadius.control);
     },
   );
 }

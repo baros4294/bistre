@@ -241,28 +241,18 @@ void main() {
         );
         await tester.pump();
 
-        final bannerRect = tester.getRect(
+        final draftBox = tester.widget<DecoratedBox>(
           find.byKey(const Key('composer_draft_recovery_banner')),
         );
-        final railRect = tester.getRect(
-          find.byKey(const Key('composer_draft_recovery_rail')),
+        final draftDeco = draftBox.decoration as BoxDecoration;
+        expect(draftDeco.borderRadius, BistreRadius.card);
+        expect((draftDeco.border as Border).top.width, 1.0);
+        final quoteBox = tester.widget<DecoratedBox>(
+          find.byKey(const Key('composer_quote_banner')),
         );
-        expect(railRect.width, closeTo(2.0, 0.2));
-        if (locale == 'ar') {
-          expect(
-            (railRect.right - bannerRect.right).abs(),
-            lessThanOrEqualTo(0.5),
-          );
-        } else {
-          expect(
-            (railRect.left - bannerRect.left).abs(),
-            lessThanOrEqualTo(0.5),
-          );
-        }
-        final quoteRail = tester.getRect(
-          find.byKey(const Key('composer_quote_rail')),
-        );
-        expect(quoteRail.width, closeTo(2.0, 0.2));
+        final quoteDeco = quoteBox.decoration as BoxDecoration;
+        expect(quoteDeco.borderRadius, BistreRadius.card);
+        expect((quoteDeco.border as Border).top.width, 1.0);
         expect(tester.takeException(), isNull);
       }
 

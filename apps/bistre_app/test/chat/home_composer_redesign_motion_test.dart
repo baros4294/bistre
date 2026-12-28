@@ -79,7 +79,10 @@ void main() {
         expect(
           find.descendant(
             of: find.byType(ComposerModelPill),
-            matching: find.byType(ThinkingDepthBars),
+            matching: find.textContaining(
+              '\u00B7 ${s.t(L10nKey.chatEffortHigh)}',
+              findRichText: true,
+            ),
           ),
           findsOneWidget,
         );

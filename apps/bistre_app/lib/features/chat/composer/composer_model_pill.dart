@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../design/controls/bistre_interactive.dart';
@@ -6,6 +7,7 @@ import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
+import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
@@ -14,8 +16,14 @@ import '../model_picker/model_picker_popover.dart';
 import 'composer_popover_anchor.dart';
 import 'thinking_control.dart';
 
+const Map<ShortcutActivator, Intent> _kModelTriggerShortcuts = {
+  SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+  SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+  SingleActivator(LogicalKeyboardKey.arrowDown): ActivateIntent(),
+};
+
 /// Quiet borderless model switcher placed directly on the composer dock surface.
-/// Shows the provider mark, clean model name, concise active thinking depth cue,
+/// Shows the provider mark, inline `Model · Effort` label (no colored pills),
 /// and subtle chevron at rest, revealing soft tonal feedback on hover, press,
 /// keyboard focus, or while [ModelPickerPopover] is open.
 class ComposerModelPill extends StatefulWidget {
@@ -55,13 +63,11 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
     final label = modelName.isEmpty ? activeProv.name : modelName;
     final supportsThinking = supportsThinkingForModel(ctrl.activeModelInfo);
     final effort = ctrl.settings.reasoningEffort;
-    final explicitThinking =
-        supportsThinking && isExplicitThinkingValue(effort);
-    final isOff = normalizeThinkingValue(effort).toLowerCase() == 'off';
+    final effortLabel = supportsThinking
+        ? thinkingDisplayLabel(l10n, effort)
+        : '';
     final thinkingLabel = supportsThinking
-        ? l10n.t(L10nKey.chatThinkingChip, {
-            'level': thinkingDisplayLabel(l10n, effort),
-          })
+        ? l10n.t(L10nKey.chatThinkingChip, {'level': effortLabel})
         : '';
     final switchLabel = l10n.t(L10nKey.chatFixSwitchModel);
     final tooltip = supportsThinking
@@ -70,7 +76,9 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
     final semantics = supportsThinking
         ? '$switchLabel: $label, $thinkingLabel'
         : '$switchLabel: $label';
-    final maxW = widget.compact ? 148.0 : 164.0;
+    final maxW = widget.compact
+        ? 96.0
+        : (textScaleOf(context) >= 1.5 ? 164.0 : 220.0);
     return anchoredPopoverTrigger(
       targetKey: _anchorKey,
       controller: _popoverCtrl,
@@ -91,9 +99,10 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
             key: const Key('composer_model_switcher'),
             semanticsLabel: semantics,
             expanded: open,
+            shortcuts: _kModelTriggerShortcuts,
             pressScale: 0.97,
             hoverScale: 1.012,
-            focusBorderRadius: 10,
+            focusBorderRadius: BistreRadius.r6,
             onTap: _popoverCtrl.toggle,
             builder: (_, hovered, _) {
               final openFill = theme.reducedEffects
@@ -124,9 +133,6 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                   : (hovered || _pressed) && theme.reducedEffects
                   ? Border.all(color: theme.borderControl)
                   : null;
-              final hairline = theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.borderHairline;
               return Listener(
                 onPointerDown: (_) => _setPressed(true),
                 onPointerUp: (_) => _setPressed(false),
@@ -134,7 +140,7 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                 child: EaseDecoration(
                   decoration: BoxDecoration(
                     color: bg,
-                    borderRadius: const BorderRadius.all(Radius.circular(10)),
+                    borderRadius: BistreRadius.chip,
                     border: border,
                   ),
                   child: BistreSpacing.steb(6, 5, 6, 5).pad(
@@ -147,32 +153,30 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                         modelId: modelName,
                         size: 14,
                       ),
-                      InkText.compact(
-                        label,
-                        color: theme.inkPrimary,
-                        fontWeight: FontWeight.w600,
-                        textDirection: TextDirection.ltr,
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: label,
+                              style: BistreTypography.bodyCompact(
+                                theme.inkPrimary,
+                                config: theme.typography,
+                              ).copyWith(fontWeight: FontWeight.w600),
+                            ),
+                            if (supportsThinking)
+                              TextSpan(
+                                text: ' \u00B7 $effortLabel',
+                                style: BistreTypography.bodyCompact(
+                                  theme.inkMuted,
+                                  config: theme.typography,
+                                ).copyWith(fontWeight: FontWeight.w500),
+                              ),
+                          ],
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        textDirection: TextDirection.ltr,
                       ).constrain(maxWidth: maxW).flexible,
-                      if (explicitThinking) ...[
-                        ColoredBox(
-                          color: hairline,
-                          child: const SizedBox(width: 1, height: 12),
-                        ),
-                        ThinkingDepthBars(
-                          value: effort,
-                          width: 14,
-                          height: 11,
-                          activeColor: isOff
-                              ? theme.inkMuted
-                              : theme.accentBrass,
-                          mutedColor: theme.inkMuted.withValues(
-                            alpha: theme.reducedEffects ? 0.55 : 0.34,
-                          ),
-                          reduceMotionOverride: ctrl.reduceMotionOverride,
-                        ),
-                      ],
                       (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
                           .glyph(11, theme.inkMuted),
                     ], spacing: 6),
