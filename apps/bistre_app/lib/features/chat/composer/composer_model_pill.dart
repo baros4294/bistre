@@ -12,10 +12,12 @@ import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../model_picker/model_picker_popover.dart';
 import 'composer_popover_anchor.dart';
+import 'thinking_control.dart';
 
 /// Quiet borderless model switcher placed directly on the composer dock surface.
-/// Shows the provider mark, clean model name, and subtle chevron at rest, revealing
-/// soft tonal feedback on hover, press, keyboard focus, or while [ModelPickerPopover] is open.
+/// Shows the provider mark, clean model name, concise active thinking depth cue,
+/// and subtle chevron at rest, revealing soft tonal feedback on hover, press,
+/// keyboard focus, or while [ModelPickerPopover] is open.
 class ComposerModelPill extends StatefulWidget {
   const ComposerModelPill({
     super.key,
@@ -51,6 +53,23 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
     final l10n = BistreLocalizations.of(context);
     final modelName = ctrl.activeProviderModelDisplay.trim();
     final label = modelName.isEmpty ? activeProv.name : modelName;
+    final supportsThinking = supportsThinkingForModel(ctrl.activeModelInfo);
+    final effort = ctrl.settings.reasoningEffort;
+    final explicitThinking =
+        supportsThinking && isExplicitThinkingValue(effort);
+    final isOff = normalizeThinkingValue(effort).toLowerCase() == 'off';
+    final thinkingLabel = supportsThinking
+        ? l10n.t(L10nKey.chatThinkingChip, {
+            'level': thinkingDisplayLabel(l10n, effort),
+          })
+        : '';
+    final switchLabel = l10n.t(L10nKey.chatFixSwitchModel);
+    final tooltip = supportsThinking
+        ? '$switchLabel ($thinkingLabel)'
+        : switchLabel;
+    final semantics = supportsThinking
+        ? '$switchLabel: $label, $thinkingLabel'
+        : '$switchLabel: $label';
     final maxW = widget.compact ? 188.0 : 164.0;
     return anchoredPopoverTrigger(
       targetKey: _anchorKey,
@@ -67,10 +86,10 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
       builder: (_, open) => TapTargetExpander(
         minSize: minTapTarget,
         child: HoverHint(
-          message: l10n.t(L10nKey.chatFixSwitchModel),
+          message: tooltip,
           child: BistreInteractive(
             key: const Key('composer_model_switcher'),
-            semanticsLabel: '${l10n.t(L10nKey.chatFixSwitchModel)}: $label',
+            semanticsLabel: semantics,
             expanded: open,
             pressScale: 0.97,
             hoverScale: 1.012,
@@ -105,6 +124,9 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                   : (hovered || _pressed) && theme.reducedEffects
                   ? Border.all(color: theme.borderControl)
                   : null;
+              final hairline = theme.reducedEffects
+                  ? theme.borderControl
+                  : theme.borderHairline;
               return Listener(
                 onPointerDown: (_) => _setPressed(true),
                 onPointerUp: (_) => _setPressed(false),
@@ -133,6 +155,24 @@ class _ComposerModelPillState extends State<ComposerModelPill> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ).constrain(maxWidth: maxW).flexible,
+                      if (explicitThinking) ...[
+                        ColoredBox(
+                          color: hairline,
+                          child: const SizedBox(width: 1, height: 12),
+                        ),
+                        ThinkingDepthBars(
+                          value: effort,
+                          width: 14,
+                          height: 11,
+                          activeColor: isOff
+                              ? theme.inkMuted
+                              : theme.accentBrass,
+                          mutedColor: theme.inkMuted.withValues(
+                            alpha: theme.reducedEffects ? 0.55 : 0.34,
+                          ),
+                          reduceMotionOverride: ctrl.reduceMotionOverride,
+                        ),
+                      ],
                       (open ? BistreUiIcon.chevronUp : BistreUiIcon.chevronDown)
                           .glyph(11, theme.inkMuted),
                     ], spacing: 6),

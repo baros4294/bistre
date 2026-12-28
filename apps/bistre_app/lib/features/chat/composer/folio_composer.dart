@@ -708,11 +708,6 @@ class _FolioComposerState extends State<FolioComposer> {
     );
 
     final hPad = shortCompact ? 10.0 : (compact ? 14.0 : 20.0);
-    final thinkingCompact = buildComposerThinkingControl(
-      ctrl,
-      info,
-      compact: true,
-    );
     final mediaCompact = buildComposerMediaControl(ctrl, info, compact: true);
     final sheetBody = bistreColumn([
       if (_restoredDraftBannerVisible)
@@ -804,7 +799,6 @@ class _FolioComposerState extends State<FolioComposer> {
                   [
                     ..._baseLeadingButtons(l10n),
                     ComposerToolsControl(controller: ctrl, compact: true),
-                    ?thinkingCompact,
                   ],
                   runSpacing: 4,
                   center: true,
@@ -823,7 +817,7 @@ class _FolioComposerState extends State<FolioComposer> {
       else
         BistreSpacing.steb(12, 2, 12, 10).pad(
           ComposerToolbar(
-            // The model decides which chips show (Model pill, Thinking, Format). Streaming
+            // The model decides which chips show (Model pill, Format). Streaming
             // stays out of the key so starting a reply never bounces the toolbar
             // back through form 0 -> 1 -> 2 across the first streaming frames.
             measureKey: (
@@ -831,6 +825,7 @@ class _FolioComposerState extends State<FolioComposer> {
               l10n.activeLocale,
               ctrl.activeProviderModelDisplay,
               ctrl.activeThreadMode == 'plan',
+              isExplicitThinkingValue(ctrl.settings.reasoningEffort),
               info?.writesText,
               info?.reasoning,
               info?.hasMediaChoices,

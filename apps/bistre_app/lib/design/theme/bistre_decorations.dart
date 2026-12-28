@@ -194,7 +194,6 @@ enum ViewportLayoutAspect {
   isCompactHeight,
   isCompactViewport,
   keyboardOpen,
-  tallEnoughToCenterEmpty,
   canShowNavRail,
   isCompactCodeWrap,
 }
@@ -213,7 +212,6 @@ class ViewportLayoutData {
     required this.isCompactHeight,
     required this.isCompactViewport,
     required this.keyboardOpen,
-    required this.tallEnoughToCenterEmpty,
     required this.canShowNavRail,
     required this.isCompactCodeWrap,
   });
@@ -227,7 +225,6 @@ class ViewportLayoutData {
   final bool isCompactHeight;
   final bool isCompactViewport;
   final bool keyboardOpen;
-  final bool tallEnoughToCenterEmpty;
   final bool canShowNavRail;
   final bool isCompactCodeWrap;
 
@@ -244,7 +241,6 @@ class ViewportLayoutData {
           other.isCompactHeight == isCompactHeight &&
           other.isCompactViewport == isCompactViewport &&
           other.keyboardOpen == keyboardOpen &&
-          other.tallEnoughToCenterEmpty == tallEnoughToCenterEmpty &&
           other.canShowNavRail == canShowNavRail &&
           other.isCompactCodeWrap == isCompactCodeWrap);
 
@@ -259,7 +255,6 @@ class ViewportLayoutData {
     isCompactHeight,
     isCompactViewport,
     keyboardOpen,
-    tallEnoughToCenterEmpty,
     canShowNavRail,
     isCompactCodeWrap,
   );
@@ -297,8 +292,6 @@ class _ViewportLayoutModel extends InheritedModel<ViewportLayoutAspect> {
           data.isCompactViewport != prev.isCompactViewport,
         ViewportLayoutAspect.keyboardOpen =>
           data.keyboardOpen != prev.keyboardOpen,
-        ViewportLayoutAspect.tallEnoughToCenterEmpty =>
-          data.tallEnoughToCenterEmpty != prev.tallEnoughToCenterEmpty,
         ViewportLayoutAspect.canShowNavRail =>
           data.canShowNavRail != prev.canShowNavRail,
         ViewportLayoutAspect.isCompactCodeWrap =>
@@ -383,15 +376,6 @@ class ViewportLayoutScope extends StatefulWidget {
     return MediaQuery.viewInsetsOf(context).bottom > 0;
   }
 
-  static bool tallEnoughToCenterEmptyOf(BuildContext context) {
-    final scoped = maybeOf(
-      context,
-      aspect: ViewportLayoutAspect.tallEnoughToCenterEmpty,
-    );
-    if (scoped != null) return scoped.tallEnoughToCenterEmpty;
-    return MediaQuery.sizeOf(context).height >= 520.0;
-  }
-
   static bool canShowNavRailOf(BuildContext context) {
     final scoped = maybeOf(
       context,
@@ -458,10 +442,6 @@ class _ViewportLayoutScopeState extends State<ViewportLayoutScope> {
         isCompactHeight: compactHeight,
         isCompactViewport: compactViewport,
         keyboardOpen: insetBottom > 0,
-        tallEnoughToCenterEmpty:
-            !compactViewport &&
-            size.height >= 520.0 &&
-            textScale < kHeaderStackTextScale,
         canShowNavRail: !isPhone && size.width >= readingWidthPx + 88,
         isCompactCodeWrap:
             size.width / textScale < BistreBreakpoints.compactPane,

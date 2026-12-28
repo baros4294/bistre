@@ -1,15 +1,12 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../bridge/bistre_engine.dart' show EngineModelCatalogInfo;
 import '../../../design/controls/bistre_controls.dart';
-import '../../../design/overlays/popover_placement.dart';
-import '../../../design/primitives/bistre_icons.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/theme/bistre_decorations.dart';
 import '../../../design/theme/bistre_theme.dart';
 import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
-import 'composer_phone_controls.dart';
-import 'composer_popover_anchor.dart';
 
 /// All slider thinking levels in ascending order (stored keys parsed by `ReasoningEffort::parse`).
 const List<(String, L10nKey)> kThinkingSliderStops = <(String, L10nKey)>[
@@ -46,6 +43,10 @@ String thinkingDisplayLabel(BistreLocalizationController l10n, String raw) {
 bool isExplicitThinkingValue(String raw) =>
     normalizeThinkingValue(raw) != 'adaptive';
 
+/// True when [info] supports text reasoning (or when catalog metadata is unknown).
+bool supportsThinkingForModel(EngineModelCatalogInfo? info) =>
+    info == null || (info.writesText && info.reasoning != false);
+
 /// Cleans a user-typed custom thinking level or numeric token budget (max 64 chars, no control chars).
 String sanitizeCustomThinkingInput(String raw) {
   final buf = StringBuffer();
@@ -57,8 +58,8 @@ String sanitizeCustomThinkingInput(String raw) {
   return buf.toString().trim();
 }
 
-/// The one Thinking control (composer, chat inspector, provider settings): Adaptive chip,
-/// slider over enabled fixed levels (`Off` to `Max`), and an inline custom level/budget input.
+/// Shared thinking effort control (model selector popover and provider settings):
+/// Adaptive toggle, slider over enabled fixed levels (`Off` to `Max`), and custom level/budget input.
 class ThinkingEffortPicker extends StatefulWidget {
   const ThinkingEffortPicker({
     super.key,
@@ -66,11 +67,15 @@ class ThinkingEffortPicker extends StatefulWidget {
     required this.onChanged,
     this.reduceMotionOverride = false,
     this.disabledLevels = const {},
+    this.compact = false,
   });
 
   final String value;
   final ValueChanged<String> onChanged;
   final bool reduceMotionOverride;
+
+  /// Compact inline layout for the model selector popover.
+  final bool compact;
 
   /// Slider stop keys hidden by the user in Settings > Default Models (`off` .. `max`).
   final Set<String> disabledLevels;
@@ -120,8 +125,105 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
     widget.onChanged(clean.isEmpty ? 'adaptive' : clean);
   }
 
+  Widget _buildCompactHeader(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    List<(String, L10nKey)> levels,
+    int at,
+    bool isAdaptive,
+  ) {
+    final explicit = !isAdaptive;
+    final isOff = normalizeThinkingValue(widget.value).toLowerCase() == 'off';
+    final depthColor = explicit
+        ? (isOff ? theme.inkMuted : theme.accentBrass)
+        : theme.inkSecondary;
+    return bistreRow(
+      [
+        bistreRow([
+          InkText.caption(
+            l10n.t(L10nKey.chatReasoningEffort),
+            color: theme.inkSecondary,
+            fontWeight: FontWeight.w600,
+            singleLine: true,
+          ).flexible,
+          ThinkingDepthBars(
+            value: widget.value,
+            width: 15,
+            height: 11,
+            activeColor: depthColor,
+            mutedColor: theme.inkMuted.withValues(
+              alpha: theme.reducedEffects ? 0.55 : 0.34,
+            ),
+            reduceMotionOverride: widget.reduceMotionOverride,
+          ),
+          if (explicit)
+            InkText.caption(
+              thinkingDisplayLabel(l10n, widget.value),
+              color: isOff ? theme.inkMuted : theme.accentBrass,
+              fontWeight: FontWeight.w600,
+              singleLine: true,
+            ).flexible,
+        ], spacing: 6).exp,
+        bistreWrap([
+          InkChip(
+            label: l10n.t(L10nKey.chatEffortAdaptive),
+            tooltip: l10n.t(L10nKey.chatEffortAdaptiveHint),
+            selected: isAdaptive,
+            onSelected: () => widget.onChanged('adaptive'),
+          ),
+          if (levels.length == 1)
+            InkChip(
+              label: l10n.t(levels.single.$2),
+              selected: at == 0,
+              onSelected: () => widget.onChanged(levels.single.$1),
+            ),
+        ], spacing: 4),
+      ],
+      spacing: 8,
+      max: true,
+    );
+  }
+
+  Widget _buildSliderBlock(
+    BistreLocalizationController l10n,
+    List<(String, L10nKey)> levels,
+    int at,
+  ) => bistreColumn([
+    BistreSlider(
+      value: at < 0 ? (levels.length - 1) / 2 : at.toDouble(),
+      min: 0,
+      max: (levels.length - 1).toDouble(),
+      unset: at < 0,
+      valueLabel: at < 0
+          ? thinkingDisplayLabel(l10n, widget.value)
+          : l10n.t(levels[at].$2),
+      reduceMotionOverride: widget.reduceMotionOverride,
+      semanticsLabel: l10n.t(L10nKey.chatReasoningEffort),
+      onChanged: (v) {
+        final i = v.round().clamp(0, levels.length - 1);
+        if (i != at) widget.onChanged(levels[i].$1);
+      },
+    ),
+    bistreRow(
+      [
+        InkText.caption(
+          l10n.t(L10nKey.chatThinkingFaster),
+          singleLine: true,
+        ).exp,
+        InkText.caption(
+          l10n.t(L10nKey.chatThinkingThorough),
+          textAlign: TextAlign.end,
+          singleLine: true,
+        ).exp,
+      ],
+      spacing: 8,
+      max: true,
+    ),
+  ]);
+
   @override
   Widget build(BuildContext context) {
+    final theme = BistreTheme.of(context);
     final l10n = BistreLocalizations.of(context);
     final norm = normalizeThinkingValue(widget.value);
     final lower = norm.toLowerCase();
@@ -131,58 +233,32 @@ class _ThinkingEffortPickerState extends State<ThinkingEffortPicker> {
     final at = levels.indexWhere((s) => s.$1 == lower);
     final isAdaptive = norm == 'adaptive';
     return bistreColumn([
-      bistreWrap([
-        InkChip(
-          label: l10n.t(L10nKey.chatEffortAdaptive),
-          tooltip: l10n.t(L10nKey.chatEffortAdaptiveHint),
-          selected: isAdaptive,
-          onSelected: () => widget.onChanged('adaptive'),
-        ),
-        if (levels.length == 1)
+      if (widget.compact)
+        _buildCompactHeader(theme, l10n, levels, at, isAdaptive)
+      else
+        bistreWrap([
           InkChip(
-            label: l10n.t(levels.single.$2),
-            selected: at == 0,
-            onSelected: () => widget.onChanged(levels.single.$1),
+            label: l10n.t(L10nKey.chatEffortAdaptive),
+            tooltip: l10n.t(L10nKey.chatEffortAdaptiveHint),
+            selected: isAdaptive,
+            onSelected: () => widget.onChanged('adaptive'),
           ),
-      ], spacing: 6),
+          if (levels.length == 1)
+            InkChip(
+              label: l10n.t(levels.single.$2),
+              selected: at == 0,
+              onSelected: () => widget.onChanged(levels.single.$1),
+            ),
+        ], spacing: 6),
       if (levels.length > 1) ...[
-        const SizedBox(height: BistreSpacing.s8),
-        bistreColumn([
-          BistreSlider(
-            value: at < 0 ? (levels.length - 1) / 2 : at.toDouble(),
-            min: 0,
-            max: (levels.length - 1).toDouble(),
-            unset: at < 0,
-            valueLabel: at < 0
-                ? thinkingDisplayLabel(l10n, widget.value)
-                : l10n.t(levels[at].$2),
-            reduceMotionOverride: widget.reduceMotionOverride,
-            semanticsLabel: l10n.t(L10nKey.chatReasoningEffort),
-            onChanged: (v) {
-              final i = v.round().clamp(0, levels.length - 1);
-              if (i != at) widget.onChanged(levels[i].$1);
-            },
-          ),
-          bistreRow(
-            [
-              InkText.caption(
-                l10n.t(L10nKey.chatThinkingFaster),
-                singleLine: true,
-              ).exp,
-              InkText.caption(
-                l10n.t(L10nKey.chatThinkingThorough),
-                textAlign: TextAlign.end,
-                singleLine: true,
-              ).exp,
-            ],
-            spacing: 8,
-            max: true,
-          ),
-        ]),
+        SizedBox(height: widget.compact ? BistreSpacing.s4 : BistreSpacing.s8),
+        _buildSliderBlock(l10n, levels, at),
       ],
-      const SizedBox(height: BistreSpacing.s12),
-      InkText.caption(l10n.t(L10nKey.chatThinkingCustomLabel)),
-      const SizedBox(height: BistreSpacing.s4),
+      SizedBox(height: widget.compact ? BistreSpacing.s8 : BistreSpacing.s12),
+      if (!widget.compact) ...[
+        InkText.caption(l10n.t(L10nKey.chatThinkingCustomLabel)),
+        const SizedBox(height: BistreSpacing.s4),
+      ],
       bistreRow(
         [
           QuillInput(
@@ -233,24 +309,28 @@ int _thinkingLitCount(String raw) {
   };
 }
 
-/// GPU-composited VSYNC micro-bar depth indicator for [ThinkingControl] (zero `saveLayer`).
-class _ThinkingDepthBars extends StatefulWidget {
-  const _ThinkingDepthBars({
+/// GPU-composited VSYNC micro-bar depth indicator for active thinking effort (zero `saveLayer`).
+class ThinkingDepthBars extends StatefulWidget {
+  const ThinkingDepthBars({
+    super.key,
     required this.value,
     required this.activeColor,
     required this.mutedColor,
     required this.reduceMotionOverride,
+    this.width = 18.0,
+    this.height = 13.0,
   });
 
   final String value;
   final Color activeColor, mutedColor;
   final bool reduceMotionOverride;
+  final double width, height;
 
   @override
-  State<_ThinkingDepthBars> createState() => _ThinkingDepthBarsState();
+  State<ThinkingDepthBars> createState() => _ThinkingDepthBarsState();
 }
 
-class _ThinkingDepthBarsState extends State<_ThinkingDepthBars>
+class _ThinkingDepthBarsState extends State<ThinkingDepthBars>
     with SingleTickerProviderStateMixin {
   late final AnimationController _anim = AnimationController(
     vsync: this,
@@ -276,7 +356,7 @@ class _ThinkingDepthBarsState extends State<_ThinkingDepthBars>
   }
 
   @override
-  void didUpdateWidget(covariant _ThinkingDepthBars oldWidget) {
+  void didUpdateWidget(covariant ThinkingDepthBars oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (normalizeThinkingValue(oldWidget.value) ==
         normalizeThinkingValue(widget.value)) {
@@ -311,15 +391,17 @@ class _ThinkingDepthBarsState extends State<_ThinkingDepthBars>
   Widget build(BuildContext context) {
     final scale = iconScaleOf(context);
     final lit = _thinkingLitCount(widget.value);
-    return CustomPaint(
-      size: Size(18 * scale, 13 * scale),
-      painter: _ThinkingDepthBarsPainter(
-        animation: _anim,
-        from: _from,
-        to: _to,
-        litCount: lit,
-        activeColor: widget.activeColor,
-        mutedColor: widget.mutedColor,
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: Size(widget.width * scale, widget.height * scale),
+        painter: _ThinkingDepthBarsPainter(
+          animation: _anim,
+          from: _from,
+          to: _to,
+          litCount: lit,
+          activeColor: widget.activeColor,
+          mutedColor: widget.mutedColor,
+        ),
       ),
     );
   }
@@ -370,113 +452,4 @@ class _ThinkingDepthBarsPainter extends CustomPainter {
       old.activeColor != activeColor ||
       old.mutedColor != mutedColor ||
       old.to != to;
-}
-
-/// Iconic composer Thinking / Reasoning Depth control with animated micro-bar level
-/// indicator that opens a [ThinkingEffortPicker] popover above itself.
-class ThinkingControl extends StatefulWidget {
-  const ThinkingControl({
-    super.key,
-    required this.value,
-    required this.onChanged,
-    this.reduceMotionOverride = false,
-    this.compact = false,
-    this.disabledLevels = const {},
-  });
-
-  /// Slider stop keys disabled by the user in Settings > Default Models.
-  final Set<String> disabledLevels;
-
-  /// Compact layout flag; the trigger always renders the icon and depth micro-bars.
-  final bool compact, reduceMotionOverride;
-  final String value;
-  final ValueChanged<String> onChanged;
-
-  @override
-  State<ThinkingControl> createState() => _ThinkingControlState();
-}
-
-class _ThinkingControlState extends State<ThinkingControl> {
-  final FolioOverlayController _popover = FolioOverlayController();
-  final LayerLink _link = LayerLink();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final level = thinkingDisplayLabel(l10n, widget.value);
-    final full = l10n.t(L10nKey.chatThinkingChip, {'level': level});
-    final active = isExplicitThinkingValue(widget.value);
-    final isOff = normalizeThinkingValue(widget.value).toLowerCase() == 'off';
-    return anchoredPopoverTrigger(
-      controller: _popover,
-      link: _link,
-      overlayBuilder: _buildPopover,
-      builder: (_, isOpen) => ComposerGhostChip(
-        label: '',
-        semanticsLabel: full,
-        tooltip: full,
-        active: active || isOpen,
-        expanded: isOpen,
-        leading: bistreRow([
-          BistreUiIcon.think.glyph(
-            15,
-            active || isOpen
-                ? theme.accentBrass
-                : (isOff ? theme.inkMuted : theme.inkSecondary),
-          ),
-          _ThinkingDepthBars(
-            value: widget.value,
-            activeColor: active || isOpen
-                ? theme.accentBrass
-                : theme.inkSecondary,
-            mutedColor: theme.inkMuted.withValues(
-              alpha: theme.reducedEffects ? 0.55 : 0.34,
-            ),
-            reduceMotionOverride: widget.reduceMotionOverride,
-          ),
-        ], spacing: 5),
-        onPressed: _popover.toggle,
-      ),
-    );
-  }
-
-  Widget _buildPopover(BuildContext context) {
-    final theme = BistreTheme.of(context);
-    final l10n = BistreLocalizations.of(context);
-    final explicit = isExplicitThinkingValue(widget.value);
-    final label = thinkingDisplayLabel(l10n, widget.value);
-    return BistreAnchoredPopover(
-      anchorContext: this.context,
-      verticalAnchorContext: ComposerPopoverAnchorScope.maybeOf(this.context),
-      link: _link,
-      onDismiss: _popover.hide,
-      preferredWidth: 332,
-      preferredMaxHeight: 340,
-      minAboveBeforeFlip: 280,
-      reduceMotionOverride: widget.reduceMotionOverride,
-      scrollable: true,
-      child: bistreColumn([
-        BistrePanelHeader(
-          title: l10n.t(L10nKey.chatReasoningEffort),
-          singleLine: true,
-          badgeGap: 8,
-          badge: explicit
-              ? InkText.caption(
-                  label,
-                  color: theme.accentBrass,
-                  textAlign: TextAlign.end,
-                  singleLine: true,
-                ).flexible
-              : null,
-        ),
-        ThinkingEffortPicker(
-          value: widget.value,
-          onChanged: widget.onChanged,
-          reduceMotionOverride: widget.reduceMotionOverride,
-          disabledLevels: widget.disabledLevels,
-        ),
-      ], spacing: BistreSpacing.s8),
-    );
-  }
 }

@@ -124,7 +124,13 @@ void registerModelPickerCatalogFavoritesTests() {
       expect(find.text('\$0.15 / \$0.60'), findsOneWidget);
       expect(find.text('Vision'), findsOneWidget);
       expect(find.text('PDF'), findsOneWidget);
-      expect(find.text('Thinking'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ListView),
+          matching: find.text('Thinking'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Image'), findsOneWidget);
       expect(find.textContaining('\$0 / \$0'), findsNothing);
     },
@@ -228,6 +234,14 @@ void registerModelPickerCatalogFavoritesTests() {
         findsOneWidget,
       );
       expect(find.text('test-model-7'), findsOneWidget);
+      await t.scrollUntilVisible(
+        find.text('test-model-3'),
+        120,
+        scrollable: find.descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        ),
+      );
       expect(find.text('test-model-3'), findsOneWidget);
     },
   );
@@ -262,10 +276,12 @@ void registerModelPickerCatalogFavoritesTests() {
 
       await pumpThemed(t, _popoverHost(c), settle: true);
 
-      final searchField = find.descendant(
-        of: find.byType(ModelPickerPopover),
-        matching: find.byType(EditableText),
-      );
+      final searchField = find
+          .descendant(
+            of: find.byType(ModelPickerPopover),
+            matching: find.byType(EditableText),
+          )
+          .first;
       await t.enterText(searchField, 'vision');
       await t.pumpAndSettle();
       expect(find.text('test-alpha-model'), findsOneWidget);
