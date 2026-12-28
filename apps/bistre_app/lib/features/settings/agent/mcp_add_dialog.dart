@@ -40,6 +40,9 @@ enum _McpTransport {
 
   const _McpTransport(this.wireValue);
   final String wireValue;
+
+  static _McpTransport fromWireValue(String value) =>
+      value == stdio.wireValue ? stdio : http;
 }
 
 enum _McpAddField { name, endpoint }
@@ -182,20 +185,20 @@ class _AddMcpServerDialogState extends State<_AddMcpServerDialog> {
       ),
       child: SingleChildScrollView(
         child: bistreColumn([
-          BistreSegmentedControl<_McpTransport>(
+          BistreSegmentedControl<String>(
             semanticsLabel: l10n.t(L10nKey.settingsAgentMcpTransport),
-            selected: _transport,
+            selected: _transport.wireValue,
             onSelected: (v) => setState(() {
-              _transport = v;
+              _transport = _McpTransport.fromWireValue(v);
               _errors[0] = _errors[1] = null;
             }),
             options: [
               BistreSegmentedOption(
-                value: _McpTransport.http,
+                value: _McpTransport.http.wireValue,
                 label: l10n.t(L10nKey.settingsAgentTransportHttp),
               ),
               BistreSegmentedOption(
-                value: _McpTransport.stdio,
+                value: _McpTransport.stdio.wireValue,
                 label: l10n.t(L10nKey.settingsAgentTransportStdio),
               ),
             ],

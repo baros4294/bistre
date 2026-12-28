@@ -60,13 +60,13 @@ Widget buildAgentRemovableListRow(
               child: InkText(s, role: r, color: c, singleLine: true),
             ),
         ], start: true).exp,
-        RestAccessibleActions(
-          visible: hovered || focused || isTouchViewport(ctx),
-          collapseWhenHidden: false,
-          reduceMotionOverride: reduceMotionOverride,
-          child: bistreRow([
-            if (onCopy != null && copyLabel != null)
-              AdaptiveTapTarget(
+        bistreRow([
+          if (onCopy != null && copyLabel != null)
+            RestAccessibleActions(
+              visible: hovered || focused || isTouchViewport(ctx),
+              collapseWhenHidden: false,
+              reduceMotionOverride: reduceMotionOverride,
+              child: AdaptiveTapTarget(
                 compact: true,
                 child: BistreCopyIconButton(
                   size: 12,
@@ -76,12 +76,12 @@ Widget buildAgentRemovableListRow(
                   onCopy: onCopy,
                 ),
               ),
-            AdaptiveTapTarget(
-              compact: true,
-              child: bistreCloseButton(removeLabel, onRemove, size: 12),
             ),
-          ], spacing: 4),
-        ),
+          AdaptiveTapTarget(
+            compact: true,
+            child: bistreCloseButton(removeLabel, onRemove, size: 12),
+          ),
+        ], spacing: 4),
       ], max: true),
     ),
   );

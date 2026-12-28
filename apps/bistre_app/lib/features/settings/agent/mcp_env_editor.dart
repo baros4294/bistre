@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/label_control_layout.dart';
-import '../../../design/motion/disclosure_reveal.dart';
+import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
 import '../../../design/primitives/ink_primitives.dart';
 import '../../../design/primitives/tap_target_expander.dart';
@@ -212,60 +212,61 @@ class _McpEnvEditorState extends State<McpEnvEditor> {
         runSpacing: 6,
         center: true,
       ),
-      DisclosureReveal(
-        open: _editing,
-        reduceMotionOverride: reduceMotion,
-        childBuilder: (_) => BistreSpacing.only(t: 8).pad(
-          bistreColumn([
-            InkText.caption(
-              l10n.t(L10nKey.settingsAgentMcpEnvHint),
-              color: theme.inkMuted,
-            ),
-            if (keys.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              const FolioDivider(),
-              for (var i = 0; i < keys.length; i++) ...[
-                if (i > 0) const FolioDivider(),
-                _buildKeyRow(theme, l10n, keys[i]),
+      if (_editing)
+        FolioFadeSlide(
+          duration: BistreMotion.micro,
+          reduceMotionOverride: reduceMotion,
+          child: BistreSpacing.only(t: 8).pad(
+            bistreColumn([
+              InkText.caption(
+                l10n.t(L10nKey.settingsAgentMcpEnvHint),
+                color: theme.inkMuted,
+              ),
+              if (keys.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                const FolioDivider(),
+                for (var i = 0; i < keys.length; i++) ...[
+                  if (i > 0) const FolioDivider(),
+                  _buildKeyRow(theme, l10n, keys[i]),
+                ],
+                const FolioDivider(),
               ],
-              const FolioDivider(),
-            ],
-            const SizedBox(height: 8),
-            _buildInputs(l10n),
-            const SizedBox(height: 8),
-            bistreWrap(
-              [
-                AdaptiveTapTarget(
-                  compact: true,
-                  child: EngravedButton(
-                    label: l10n.t(L10nKey.settingsAgentMcpEnvAdd),
-                    primary: true,
+              const SizedBox(height: 8),
+              _buildInputs(l10n),
+              const SizedBox(height: 8),
+              bistreWrap(
+                [
+                  AdaptiveTapTarget(
                     compact: true,
-                    onPressed: () => unawaited(_addVariable()),
+                    child: EngravedButton(
+                      label: l10n.t(L10nKey.settingsAgentMcpEnvAdd),
+                      primary: true,
+                      compact: true,
+                      onPressed: () => unawaited(_addVariable()),
+                    ),
                   ),
-                ),
-                AdaptiveTapTarget(
-                  compact: true,
-                  child: EngravedButton(
-                    label: l10n.t(L10nKey.settingsAgentMcpEnvDone),
+                  AdaptiveTapTarget(
                     compact: true,
-                    borderless: true,
-                    quiet: true,
-                    onPressed: () {
-                      _fields.clear();
-                      setState(
-                        () => _editing = _keyInvalid = _valInvalid = false,
-                      );
-                    },
+                    child: EngravedButton(
+                      label: l10n.t(L10nKey.settingsAgentMcpEnvDone),
+                      compact: true,
+                      borderless: true,
+                      quiet: true,
+                      onPressed: () {
+                        _fields.clear();
+                        setState(
+                          () => _editing = _keyInvalid = _valInvalid = false,
+                        );
+                      },
+                    ),
                   ),
-                ),
-              ],
-              spacing: 8,
-              runSpacing: 6,
-            ),
-          ]),
+                ],
+                spacing: 8,
+                runSpacing: 6,
+              ),
+            ]),
+          ),
         ),
-      ),
     ]);
   }
 }
