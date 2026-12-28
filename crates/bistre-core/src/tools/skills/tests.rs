@@ -364,5 +364,15 @@ fn dispatch_skill_load_accepts_slug_and_enforces_global_and_thread_disabled() ->
     .err()
     .ok_or("globally disabled skill must fail")?;
     assert_eq!(blocked_global.key, DiagnosticKey::ToolTierBlocked);
+
+    let malformed = dispatch_skill_load(
+        &storage,
+        &roots,
+        Some("thread-2"),
+        &serde_json::json!({ "slug": 42 }),
+    )
+    .err()
+    .ok_or("malformed skill_load args must fail")?;
+    assert_eq!(malformed.key, DiagnosticKey::InvalidInput);
     Ok(())
 }

@@ -1021,3 +1021,53 @@ fn prod_hardened_core_modules_have_zero_serde_json_value_dom() -> TestResult {
     );
     Ok(())
 }
+
+fn contains_forbidden_tool_json_dom(line: &str) -> bool {
+    let code = line.split("//").next().unwrap_or_default();
+    code.contains("serde_json::json!")
+        || code.contains("json!(")
+        || code.contains("Value::as_")
+        || code.contains("args.get(")
+        || code.contains(".get(\"")
+}
+
+#[test]
+fn prod_hardened_tool_modules_have_zero_ad_hoc_json_dom_probing() -> TestResult {
+    let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let guarded_files = [
+        "src/tools/todo_tools.rs",
+        "src/tools/fs_tools/mod.rs",
+        "src/tools/fs_tools/ops.rs",
+        "src/tools/speculative_edit/mod.rs",
+        "src/tools/skills/dispatch.rs",
+        "src/tools/secret_paths.rs",
+    ];
+    let mut violations = Vec::new();
+    for rel in guarded_files {
+        let path = crate_root.join(rel);
+        let source = std::fs::read_to_string(&path)?;
+        let lines: Vec<&str> = source.lines().collect();
+        for (idx, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            let is_test_cfg = trimmed == "#[cfg(test)]"
+                || (trimmed.starts_with("#[cfg(all(test") && trimmed.ends_with("))]"));
+            if is_test_cfg
+                && lines.get(idx + 1).is_some_and(|next| {
+                    let n = next.trim_start();
+                    (n.starts_with("mod ") && n.contains('{')) || n.starts_with("#[path =")
+                })
+            {
+                break;
+            }
+            if contains_forbidden_tool_json_dom(trimmed) {
+                violations.push(format!("{rel}:{}: {trimmed}", idx + 1));
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "found forbidden ad-hoc JSON DOM probing or json! in hardened tool production files:\n{}",
+        violations.join("\n")
+    );
+    Ok(())
+}
