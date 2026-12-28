@@ -134,10 +134,17 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
 
   void _maybeScrollToPendingSection({bool fromBuildPhase = false}) {
     if (widget.controller.pendingSettingsSectionKey != 'provider') return;
-    if (_creating || _subpage != 'main') {
+    final providers = widget.controller.providers;
+    final needSelect = _selectedId == null && providers.isNotEmpty;
+    if (_creating || _subpage != 'main' || needSelect) {
       void apply() {
         _creating = false;
         _subpage = 'main';
+        if (needSelect) {
+          _loadProviderIntoForm(
+            widget.controller.activeProvider ?? providers.first,
+          );
+        }
       }
 
       if (fromBuildPhase) {
@@ -160,7 +167,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     _scrollToTop();
   }
 
-  void _closeProviderDetail() {
+  void _returnToProviderList() {
     _flushIfDirty();
     setState(() {
       _selectedId = null;
@@ -187,7 +194,7 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       return true;
     }
     if (_selectedId != null) {
-      _closeProviderDetail();
+      _returnToProviderList();
       return true;
     }
     return false;
@@ -477,6 +484,17 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
 
     final List<Widget> bodyChildren;
     if (ctrl.providers.isEmpty || _creating || selected != null) {
+      final subpageContent =
+          !_creating && selected != null && _subpage == 'main'
+          ? bistreColumn([
+              SettingsSubpageHeader(
+                onBack: _returnToProviderList,
+                backLabel: l10n.t(L10nKey.settingsTabProviders),
+              ),
+              _buildProviderHeader(theme, l10n, ctrl, selected),
+              buildRightPane(),
+            ], spacing: BistreSpacing.s16)
+          : buildRightPane();
       bodyChildren = <Widget>[
         RepaintBoundary(
           child: FolioFadeSlide(
@@ -490,17 +508,13 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
             fade: true,
             duration: BistreMotion.travelling,
             reduceMotionOverride: ctrl.reduceMotionOverride,
-            child: buildRightPane(),
+            child: subpageContent,
           ),
         ),
       ];
     } else {
       bodyChildren = <Widget>[
-        InkText(
-          l10n.t(L10nKey.settingsTabProviders),
-          role: InkTextRole.sectionEyebrow,
-          color: theme.inkMuted,
-        ),
+        SettingsPageHeader(title: l10n.t(L10nKey.settingsTabProviders)),
         bistreWrap(
           [
             EngravedButton(
@@ -539,13 +553,13 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
         else
           BistreSettingsSection(
             children: [
-              for (final provider in shown)
+              for (final p in shown)
                 ProviderListRow(
-                  provider: provider,
+                  provider: p,
                   selected: false,
                   cardRow: true,
-                  isActiveGlobal: activeId == provider.id && provider.isReady,
-                  onTap: () => _openProviderDetail(provider),
+                  isActiveGlobal: activeId == p.id && p.isReady,
+                  onTap: () => _openProviderDetail(p),
                 ),
             ],
           ),
@@ -565,13 +579,132 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
     );
   }
 
-  Widget _buildDetailPanel(
+  Widget _buildProviderHeader(
     BistreThemeData theme,
     BistreLocalizationController l10n,
     FolioController ctrl,
     EngineProvider p,
   ) {
     final isActiveGlobal = ctrl.activeProvider?.id == p.id && p.isReady;
+    final loadingModels = ctrl.loadingModelsProviderId == p.id;
+    final subtitle = p.defaultModel.isNotEmpty
+        ? '${p.defaultModel} · ${p.baseUrl}'
+        : p.baseUrl;
+
+    return bistrePanel(
+      theme.bgElevated,
+      radius: BistreRadius.card,
+      border: theme.reducedEffects ? theme.borderControl : theme.borderHairline,
+      padding: BistreSpacing.xy(14, 12),
+      child: LayoutBuilder(
+        builder: (context, cardBox) {
+          final identityHeader = bistreRow(
+            [
+              SizedBox.square(
+                dimension: 40,
+                child: bistrePanel(
+                  theme.bgSurface,
+                  radius: BistreRadius.card,
+                  border: theme.reducedEffects ? theme.borderControl : null,
+                  child: providerLabIcon(p, size: 22).centered,
+                ),
+              ),
+              bistreColumn(
+                [
+                  bistreWrap(
+                    [
+                      SettingsPageHeader(
+                        title: p.name,
+                        role: InkTextRole.titleMedium,
+                        fontWeight: FontWeight.w600,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      SettingsStatusIndicator(
+                        label: l10n.t(
+                          BistreStatusMark.providerStatusKey(
+                            isActiveGlobal: isActiveGlobal,
+                            isReady: p.isReady,
+                          ),
+                        ),
+                        tone: p.isReady
+                            ? SettingsStatusTone.ok
+                            : SettingsStatusTone.warn,
+                      ),
+                    ],
+                    spacing: 8,
+                    runSpacing: 4,
+                    center: true,
+                  ),
+                  InkText.caption(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+                spacing: 2,
+                start: true,
+              ).exp,
+            ],
+            spacing: 14,
+            max: true,
+          );
+          final actions = <Widget>[
+            // Local keyless endpoints can be tested without an API key; keyed providers need a key first.
+            EngravedButton(
+              label: l10n.t(L10nKey.settingsProviderTestAction),
+              compact: true,
+              onPressed: loadingModels || (p.requiresApiKey && !p.hasApiKey)
+                  ? null
+                  : () async {
+                      await _flushUnsavedConfig(p);
+                      await ctrl.providerCatalogController
+                          .testProviderConnection(p.id);
+                    },
+            ),
+            EngravedButton(
+              label: l10n.t(L10nKey.settingsProviderAdvancedTitle),
+              compact: true,
+              onPressed: () {
+                _flushIfDirty();
+                setState(() => _subpage = 'advanced');
+              },
+            ),
+            if (p.isReady && !isActiveGlobal)
+              EngravedButton(
+                label: l10n.t(L10nKey.providerActionUseProvider),
+                compact: true,
+                onPressed: () => unawaited(
+                  ctrl.providerCatalogController.setActiveProviderAndModel(
+                    p.id,
+                    _ctrl(_ProviderField.model).text,
+                  ),
+                ),
+              ),
+          ];
+          if (cardBox.maxWidth < BistreBreakpoints.compactPane) {
+            return bistreColumn([
+              identityHeader,
+              bistreWrap(actions, spacing: 6, runSpacing: 6, center: true),
+            ], spacing: BistreSpacing.s12);
+          }
+          return LabelControlLayout(
+            minLabelWidth: 220,
+            stackGap: BistreSpacing.s12,
+            label: identityHeader,
+            control: bistreWrap(actions, spacing: 6, center: true),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildDetailPanel(
+    BistreThemeData theme,
+    BistreLocalizationController l10n,
+    FolioController ctrl,
+    EngineProvider p,
+  ) {
     final loadedModels = ctrl.modelsForProvider(p.id);
     final loadingModels = ctrl.loadingModelsProviderId == p.id;
     final filteredModels = fuzzyFilter<EngineProviderModel>(
@@ -580,133 +713,12 @@ class _ProvidersSettingsViewState extends State<ProvidersSettingsView>
       (m) => [m.displayName, m.id, ...capabilitySearchTokens(m.catalog)],
     );
 
-    final breadcrumb = '${l10n.t(L10nKey.settingsTabProviders)} > ${p.name}';
     return bistreColumn([
-      SettingsSubpageHeader(
-        key: const ValueKey<String>('provider_detail_subpage_header'),
-        onBack: _closeProviderDetail,
-        title: breadcrumb,
-      ),
-      const SizedBox(height: BistreSpacing.s16),
       if (_isConfigDirty(p))
         SettingsDirtyBar(
           onSave: () => unawaited(_flushUnsavedConfig(p)),
           onDiscard: () => setState(() => _applyProviderFields(p)),
         ),
-      // Top Identity Header (architectural bottom-hairline separation, zero nested boxes)
-      DecoratedBox(
-        decoration: BoxDecoration(
-          border: BorderDirectional(
-            bottom: BorderSide(
-              color: theme.reducedEffects
-                  ? theme.borderControl
-                  : theme.borderHairline,
-            ),
-          ),
-        ),
-        child: BistreSpacing.only(b: BistreSpacing.s16).pad(
-          LayoutBuilder(
-            builder: (context, cardBox) {
-              final identityHeader = bistreRow(
-                [
-                  SizedBox.square(
-                    dimension: 40,
-                    child: bistrePanel(
-                      theme.bgSurface,
-                      radius: BistreRadius.card,
-                      border: theme.reducedEffects ? theme.borderControl : null,
-                      child: providerLabIcon(p, size: 22).centered,
-                    ),
-                  ),
-                  bistreColumn(
-                    [
-                      bistreWrap(
-                        [
-                          SettingsPageHeader(
-                            title: p.name,
-                            role: InkTextRole.titleMedium,
-                            fontWeight: FontWeight.w600,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          SettingsStatusIndicator(
-                            label: l10n.t(
-                              BistreStatusMark.providerStatusKey(
-                                isActiveGlobal: isActiveGlobal,
-                                isReady: p.isReady,
-                              ),
-                            ),
-                            tone: p.isReady
-                                ? SettingsStatusTone.ok
-                                : SettingsStatusTone.warn,
-                          ),
-                        ],
-                        spacing: 8,
-                        runSpacing: 4,
-                        center: true,
-                      ),
-                      InkText.caption(
-                        p.baseUrl,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                    spacing: 2,
-                    start: true,
-                  ).exp,
-                ],
-                spacing: 14,
-                max: true,
-              );
-              final actions = <Widget>[
-                // Local keyless endpoints can be tested without an API key; keyed providers need a key first.
-                EngravedButton(
-                  label: l10n.t(L10nKey.settingsProviderTestAction),
-                  compact: true,
-                  onPressed: loadingModels || (p.requiresApiKey && !p.hasApiKey)
-                      ? null
-                      : () async {
-                          await _flushUnsavedConfig(p);
-                          await ctrl.providerCatalogController
-                              .testProviderConnection(p.id);
-                        },
-                ),
-                EngravedButton(
-                  label: l10n.t(L10nKey.settingsProviderAdvancedTitle),
-                  compact: true,
-                  onPressed: () {
-                    _flushIfDirty();
-                    setState(() => _subpage = 'advanced');
-                  },
-                ),
-                if (p.isReady && !isActiveGlobal)
-                  EngravedButton(
-                    label: l10n.t(L10nKey.providerActionUseProvider),
-                    compact: true,
-                    onPressed: () => unawaited(
-                      ctrl.providerCatalogController.setActiveProviderAndModel(
-                        p.id,
-                        _ctrl(_ProviderField.model).text,
-                      ),
-                    ),
-                  ),
-              ];
-              if (cardBox.maxWidth < BistreBreakpoints.compactPane) {
-                return bistreColumn([
-                  identityHeader,
-                  bistreWrap(actions, spacing: 6, runSpacing: 6, center: true),
-                ], spacing: BistreSpacing.s12);
-              }
-              return LabelControlLayout(
-                minLabelWidth: 220,
-                stackGap: BistreSpacing.s12,
-                label: identityHeader,
-                control: bistreWrap(actions, spacing: 6, center: true),
-              );
-            },
-          ),
-        ),
-      ),
       ProviderDiagnosticsLedger(
         controller: ctrl,
         provider: p,

@@ -62,8 +62,7 @@ void main() {
       );
       c.openSettings();
       await t.pumpAndSettle();
-      expect(find.byType(SettingsSubpageHeader), findsNothing);
-      await _openProviderDetail(t, 'OpenAI');
+      await _tap(t, find.text('OpenAI').first);
       expect(find.text(s.t(L10nKey.providerHeadersLabel)), findsNothing);
       expect(find.text(s.t(L10nKey.providerExtraBodyLabel)), findsNothing);
       await _tap(t, adv);
@@ -203,7 +202,7 @@ void main() {
 
         c.openSettings();
         await t.pumpAndSettle();
-        await _openProviderDetail(t, 'OpenAI');
+        await _tap(t, find.text('OpenAI').first);
         await _tap(
           t,
           find.widgetWithText(
@@ -244,7 +243,7 @@ void main() {
         await s.controller.fetchModelsForProvider('openai');
         s.controller.openSettings();
         await t.pumpAndSettle();
-        await _openProviderDetail(t, 'OpenAI');
+        await _tap(t, find.text('OpenAI').first);
         expect(
           iconButtonByLabel(s.t(L10nKey.providerModelSettings)),
           findsOneWidget,
@@ -286,7 +285,13 @@ void main() {
           allOf(contains(kTestChatModel), isNot(contains(kTestReasoningModel))),
         );
 
-        await _tap(t, find.text(s.t(L10nKey.settingsBack)));
+        await _tap(
+          t,
+          find.descendant(
+            of: find.byType(SettingsSubpageHeader),
+            matching: find.text(s.t(L10nKey.settingsTabProviders)),
+          ),
+        );
         await _tap(t, find.text(s.t(L10nKey.providerAddButton)).first);
         expect(
           find.byKey(const ValueKey<String>('provider_add_format_dropdown')),
@@ -596,8 +601,8 @@ void main() {
         final c = s.controller;
         c.openSettings(SettingsTab.providers);
         await t.pumpAndSettle(const Duration(milliseconds: 250));
+        await _tap(t, find.text('OpenAI').first);
         expect(find.byType(DefaultModelsSettingsView), findsNothing);
-        await _openProviderDetail(t, 'OpenAI');
         expect(find.text(s.t(L10nKey.providerActionClearKey)), findsNothing);
         expect(
           find.bySemanticsLabel(
@@ -725,10 +730,16 @@ void main() {
       await tapScrolled(t, saveAnyway);
       expect(c.providers.any((p) => p.name == 'Ollama'), isTrue);
       expect(panel, findsNothing);
-      await _tap(t, find.text(l.t(L10nKey.settingsBack)));
 
       reachable = true;
       gw.gate('fetchProviderModels');
+      await _tap(
+        t,
+        find.descendant(
+          of: find.byType(SettingsSubpageHeader),
+          matching: find.text(l.t(L10nKey.settingsTabProviders)),
+        ),
+      );
       await _tap(t, find.text(l.t(L10nKey.providerAddButton)).first);
       await t.enterText(editableFor(L10nKey.providerFieldName), 'Local vLLM');
       await t.enterText(
@@ -751,18 +762,22 @@ void main() {
   );
 
   testWidgets(
-    'provider detail subpage renders a single consolidated header without repeating icon and title',
+    'Providers drills down into single-column Provider settings subpage with single header and Back navigation',
     (t) async {
       final (c, l) = await _pumpProviders(t);
       final active = c.activeProvider!;
-      await _openProviderDetail(t, active.name);
+      expect(find.byType(SettingsSubpageHeader), findsNothing);
       expect(
         find.descendant(
           of: find.byType(ProviderListRow),
           matching: find.text(active.name),
         ),
-        findsNothing,
+        findsOneWidget,
       );
+
+      await _tap(t, find.text(active.name).first);
+      expect(find.byType(SettingsSubpageHeader), findsOneWidget);
+      expect(find.byType(ProviderListRow), findsNothing);
       expect(
         find.descendant(
           of: find.byType(SettingsPageHeader),
@@ -777,15 +792,24 @@ void main() {
         ),
         findsOneWidget,
       );
+
+      await _tap(
+        t,
+        find.descendant(
+          of: find.byType(SettingsSubpageHeader),
+          matching: find.text(l.t(L10nKey.settingsTabProviders)),
+        ),
+      );
+      expect(find.byType(SettingsSubpageHeader), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(ProviderListRow),
+          matching: find.text(active.name),
+        ),
+        findsOneWidget,
+      );
     },
   );
-}
-
-Future<void> _openProviderDetail(WidgetTester t, String name) async {
-  final row = find.widgetWithText(ProviderListRow, name);
-  await _tap(t, row);
-  expect(find.byType(SettingsSubpageHeader), findsOneWidget);
-  expect(find.byType(ProviderListRow), findsNothing);
 }
 
 Future<void> _openProviderAdvanced(
@@ -799,10 +823,28 @@ Future<void> _openProviderAdvanced(
   );
   s.controller.openSettings();
   await t.pumpAndSettle(const Duration(milliseconds: 250));
-  while (find.byType(SettingsSubpageHeader).evaluate().isNotEmpty) {
-    await _tap(t, find.text(s.t(L10nKey.settingsBack)));
+  if (find.byType(SettingsSubpageHeader).evaluate().isNotEmpty) {
+    final backBtn = find.descendant(
+      of: find.byType(SettingsSubpageHeader),
+      matching: find.byType(EngravedButton),
+    );
+    await _tap(t, backBtn.first);
+    if (find.byType(SettingsSubpageHeader).evaluate().isNotEmpty) {
+      await _tap(
+        t,
+        find
+            .descendant(
+              of: find.byType(SettingsSubpageHeader),
+              matching: find.byType(EngravedButton),
+            )
+            .first,
+      );
+    }
   }
-  await _openProviderDetail(t, name);
+  final item = find.text(name).first;
+  await t.ensureVisible(item);
+  await t.pumpAndSettle(const Duration(milliseconds: 250));
+  await _tap(t, item);
   await t.ensureVisible(adv);
   await t.pumpAndSettle(const Duration(milliseconds: 250));
   await _tap(t, adv);

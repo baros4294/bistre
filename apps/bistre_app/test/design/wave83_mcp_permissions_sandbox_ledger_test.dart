@@ -162,6 +162,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey<String>('mcp_row_srv_fs')));
+        await tester.pumpAndSettle();
 
         expect(
           find.byKey(const ValueKey<String>('mcp_server_rail_srv_fs')),
@@ -175,18 +177,6 @@ void main() {
           find.descendant(
             of: find.byKey(const ValueKey<String>('mcp_checked_at_srv_fs')),
             matching: find.text('14:35'),
-          ),
-          findsOneWidget,
-        );
-
-        // Tap server list row to drill into single-column server detail subpage.
-        await tester.tap(
-          find.byKey(const ValueKey<String>('mcp_list_row_srv_fs')),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          find.byKey(
-            const ValueKey<String>('mcp_server_subpage_header_srv_fs'),
           ),
           findsOneWidget,
         );
@@ -319,9 +309,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey<String>('mcp_list_row_srv_fs')),
-        );
+        await tester.tap(find.byKey(const ValueKey<String>('mcp_row_srv_fs')));
         await tester.pumpAndSettle();
 
         final rowScope = find.byKey(const ValueKey<String>('mcp_row_srv_fs'));
@@ -729,7 +717,7 @@ Future<void> _assertMcpDropdownAndHeaderAlignment(
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey<String>('mcp_list_row_srv_fs')));
+    await tester.tap(find.byKey(const ValueKey<String>('mcp_row_srv_fs')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('mcp_tools_toggle_srv_fs')));
     await tester.pumpAndSettle();

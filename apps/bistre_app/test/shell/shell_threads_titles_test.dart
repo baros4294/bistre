@@ -191,7 +191,7 @@ void main() {
           ),
         );
         await pumpAct(t, c.dismissToast);
-        await tapVisible(t, find.text('Back'));
+        await tapVisible(t, find.text('Providers').last);
         await tapVisible(t, find.text('Anthropic').first);
         await tapAll(const ['Delete provider', 'Click again to delete']);
         expect(find.text('Anthropic'), findsNothing);

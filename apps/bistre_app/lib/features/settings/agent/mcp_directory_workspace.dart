@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import '../../../bridge/bistre_engine.dart';
 import '../../../design/controls/bistre_controls.dart';
 import '../../../design/layout/fuzzy_search.dart';
-import '../../../design/layout/label_control_layout.dart';
 import '../../../design/motion/bistre_motion_widgets.dart';
 import '../../../design/motion/disclosure_reveal.dart';
 import '../../../design/motion/sliding_rubric_rail.dart';
@@ -16,19 +15,18 @@ import '../../../l10n/bistre_localizations.dart';
 import '../../../l10n/l10n_keys.g.dart';
 import '../../shell/controller/folio_controller.dart';
 import '../../shell/controller/mcp_permission_helpers.dart';
-import '../shared/settings_helpers.dart' show buildSettingsHoverTile;
-import '../shared/settings_ledger_widgets.dart'
-    show SettingsLedgerSearchField, SettingsLtrMetricText, SettingsRubricRow;
+import '../shared/settings_helpers.dart' show SettingsEntityTile;
+import '../shared/settings_ledger_widgets.dart' show SettingsLedgerSearchField;
 import '../shared/settings_rows.dart' show SettingsSubpageHeader;
 import 'mcp_import_dialog.dart';
 import 'mcp_registry_browser.dart';
 import 'mcp_server_row.dart';
 
-/// Full-width single-column MCP server directory and drill-down inspector.
+/// Full-width single-column MCP server directory and tool inspector workspace.
 ///
-/// Renders configured servers as a hairline-separated vertical list with fuzzy
-/// search, and drills into a single-column `Agent > MCP > <Server name>`
-/// subpage with a borderless `< Back` header for per-server settings.
+/// Renders a clean single-column list of configured MCP servers with built-in
+/// fuzzy search; tapping any server drills down into a full-width single-column
+/// server configuration subpage (`Agent > MCP > <Server name>`) with a Back header.
 class McpDirectoryWorkspace extends StatefulWidget {
   const McpDirectoryWorkspace({
     super.key,
@@ -68,7 +66,7 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
   @override
   void initState() {
     super.initState();
-    widget.onRegisterBackHandler?.call(_handleBack);
+    widget.onRegisterBackHandler?.call(_handleSubpageBack);
   }
 
   @override
@@ -76,7 +74,7 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.onRegisterBackHandler != widget.onRegisterBackHandler) {
       oldWidget.onRegisterBackHandler?.call(null);
-      widget.onRegisterBackHandler?.call(_handleBack);
+      widget.onRegisterBackHandler?.call(_handleSubpageBack);
     }
   }
 
@@ -88,19 +86,10 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
     super.dispose();
   }
 
-  bool _handleBack() {
+  bool _handleSubpageBack() {
     if (!mounted || _selectedServerId == null) return false;
     setState(() => _selectedServerId = null);
     return true;
-  }
-
-  void _openServerDetail(String serverId) {
-    setState(() => _selectedServerId = serverId);
-  }
-
-  void _closeServerDetail() {
-    if (_selectedServerId == null) return;
-    setState(() => _selectedServerId = null);
   }
 
   List<EngineMcpServerConfig> _filterServers(
@@ -138,126 +127,48 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
   Widget _buildServerListRow(
     BistreThemeData theme,
     BistreLocalizationController l10n,
-    EngineMcpServerConfig s,
+    EngineMcpServerConfig server,
   ) {
     final ctrl = widget.controller;
-    final outcome = widget.outcomes[s.id];
-    final report = outcome?.report;
-    final failure = outcome?.failure;
-    final toolsCount =
-        report?.toolNames.length ?? cachedMcpToolsFor(ctrl, s.id).length;
-    final rawStatus = failure != null
+    final outcome = widget.outcomes[server.id];
+    final rawStatus = outcome?.failure != null
         ? theme.statusErr
-        : (s.enabled ? theme.statusOk : theme.inkMuted);
+        : (server.enabled ? theme.statusOk : theme.inkMuted);
     final statusInk = BistreAccentOption.readableInk(
       rawStatus,
-      <Color>[theme.bgCanvas],
+      <Color>[theme.bgElevated, theme.bgCanvas],
       theme.inkPrimary,
       minRatio: theme.reducedEffects ? 7.0 : 4.5,
     );
-    final railColor = theme.reducedEffects ? theme.borderControl : rawStatus;
-    final endpoint = s.transport == 'http'
-        ? s.url.trim()
+    final endpoint = server.transport == 'http'
+        ? server.url.trim()
         : <String>[
-            s.command.trim(),
-            ...s.args,
+            server.command.trim(),
+            ...server.args,
           ].where((p) => p.isNotEmpty).join(' ');
-    final checkedMs = widget.checkedAtMs[s.id];
-    final checkedClock = checkedMs == null
-        ? null
-        : l10n.formatClockTime(DateTime.fromMillisecondsSinceEpoch(checkedMs));
-    return buildSettingsHoverTile(
-      key: ValueKey<String>('mcp_list_row_${s.id}'),
-      label: s.name,
-      borderRadius: BorderRadius.zero,
-      repaintBoundary: true,
-      onTap: () => _openServerDetail(s.id),
-      builder: (_, hovered) => bistrePanel(
-        hovered ? theme.hoverTint : null,
-        padding: BistreSpacing.xy(0, BistreSpacing.s12),
-        child: SettingsRubricRow(
-          rubricKey: ValueKey<String>('mcp_server_rail_${s.id}'),
-          rubricColor: railColor,
-          rubricInset: 4,
-          padding: const EdgeInsetsDirectional.fromSTEB(12, 2, 4, 2),
-          child: LabelControlLayout(
-            label: bistreColumn(
-              [
-                bistreRow(
-                  [
-                    bistreDot(statusInk, 6),
-                    InkText(s.name, role: InkTextRole.labelStrong).exp,
-                  ],
-                  spacing: 8,
-                  max: true,
-                ),
-                bistreWrap(
-                  [
-                    SettingsLtrMetricText(
-                      s.transport.toUpperCase(),
-                      color: statusInk,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    if (report != null)
-                      SettingsLtrMetricText(
-                        'MCP ${report.negotiatedProtocol}',
-                        color: theme.inkMuted,
-                      ),
-                    if (report != null || toolsCount > 0)
-                      InkText.caption(
-                        l10n.t(L10nKey.settingsAgentMcpToolsCount, {
-                          'count': toolsCount,
-                        }),
-                        color: theme.inkMuted,
-                        singleLine: true,
-                        tabularFigures: true,
-                      ),
-                    if (checkedClock != null)
-                      SettingsLtrMetricText(
-                        checkedClock,
-                        key: ValueKey<String>('mcp_checked_at_${s.id}'),
-                        color: theme.inkMuted,
-                      ),
-                  ],
-                  spacing: 10,
-                  runSpacing: 2,
-                  center: true,
-                ),
-                if (endpoint.isNotEmpty)
-                  Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: InkText(
-                      endpoint,
-                      key: ValueKey<String>('mcp_endpoint_readout_${s.id}'),
-                      role: InkTextRole.codeBlock,
-                      color: theme.inkMuted,
-                      singleLine: true,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
-              spacing: 3,
-              start: true,
-            ),
-            control: bistreRow([
-              BistreSwitch(
-                key: ValueKey('mcp_enabled_${s.id}'),
-                value: s.enabled,
-                semanticsLabel: s.name,
-                reduceMotionOverride: ctrl.reduceMotionOverride,
-                onChanged: (v) => unawaited(
-                  updateMcpServerConfig(
-                    ctrl,
-                    s.copyWith(enabled: v),
-                    quiet: true,
-                  ),
-                ),
-              ),
-              BistreUiIcon.chevronEnd.glyph(13, theme.inkMuted),
-            ], spacing: 10),
-          ),
-        ),
-      ),
+    final subtitle = endpoint.isNotEmpty
+        ? '${server.transport.toUpperCase()} · $endpoint'
+        : server.transport.toUpperCase();
+    final toolCount =
+        outcome?.report?.toolNames.length ??
+        cachedMcpToolsFor(ctrl, server.id).length;
+    return SettingsEntityTile(
+      key: ValueKey<String>('mcp_row_${server.id}'),
+      label: server.name,
+      subtitle: subtitle,
+      muted: !server.enabled,
+      selected: false,
+      cardRow: true,
+      leading: bistreDot(statusInk, 7),
+      trailing: (outcome?.report != null || toolCount > 0)
+          ? InkText.caption(
+              l10n.t(L10nKey.settingsAgentMcpToolsCount, {'count': toolCount}),
+              color: theme.inkMuted,
+              singleLine: true,
+              tabularFigures: true,
+            )
+          : null,
+      onTap: () => setState(() => _selectedServerId = server.id),
     );
   }
 
@@ -265,53 +176,41 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
     BistreThemeData theme,
     BistreLocalizationController l10n,
     List<EngineMcpServerConfig> filtered,
-  ) {
-    return bistreColumn([
-      const FolioDivider(),
-      for (var i = 0; i < filtered.length; i++) ...[
-        if (i > 0) const FolioDivider(),
-        _buildServerListRow(theme, l10n, filtered[i]),
-      ],
-      const FolioDivider(),
-    ]);
-  }
+  ) => BistreSettingsSection(
+    children: [
+      for (final server in filtered) _buildServerListRow(theme, l10n, server),
+    ],
+  );
 
-  Widget _buildServerDetailSubpage(
+  Widget _buildServerSubpage(
     BistreLocalizationController l10n,
-    EngineMcpServerConfig selected,
+    EngineMcpServerConfig server,
   ) {
     final ctrl = widget.controller;
-    final tr = l10n.t;
-    final breadcrumb =
-        '${tr(L10nKey.settingsTabAgent)} > '
-        '${tr(L10nKey.settingsSubtabAgentMcp)} > ${selected.name}';
     return RepaintBoundary(
       child: FolioFadeSlide(
-        key: ValueKey<String>('mcp_detail_${selected.id}'),
+        key: ValueKey<String>('mcp_subpage_${server.id}'),
         beginOffset: const Offset(0, 0.014),
         fade: true,
         duration: BistreMotion.travelling,
         reduceMotionOverride: ctrl.reduceMotionOverride,
         child: bistreColumn([
           SettingsSubpageHeader(
-            key: ValueKey<String>('mcp_server_subpage_header_${selected.id}'),
-            onBack: _closeServerDetail,
-            title: breadcrumb,
+            onBack: () => setState(() => _selectedServerId = null),
+            backLabel: l10n.t(L10nKey.settingsSubtabAgentMcp),
           ),
-          const FolioDivider(),
           McpServerRow(
-            key: ValueKey<String>('mcp_row_${selected.id}'),
+            key: ValueKey<String>('mcp_row_${server.id}'),
             controller: ctrl,
-            server: selected,
-            report: widget.outcomes[selected.id]?.report,
-            failure: widget.outcomes[selected.id]?.failure,
-            checkedAtMs: widget.checkedAtMs[selected.id],
+            server: server,
+            report: widget.outcomes[server.id]?.report,
+            failure: widget.outcomes[server.id]?.failure,
+            checkedAtMs: widget.checkedAtMs[server.id],
             onDiscover: widget.discoveringBusy
                 ? null
-                : () => widget.onDiscoverServer(selected),
+                : () => widget.onDiscoverServer(server),
           ),
-          const FolioDivider(),
-        ], spacing: BistreSpacing.s12),
+        ], spacing: BistreSpacing.s16),
       ),
     );
   }
@@ -343,7 +242,7 @@ class _McpDirectoryWorkspaceState extends State<McpDirectoryWorkspace> {
       return BistreSettingAnchor(
         anchorKey: 'agent.mcp',
         borderRadius: BistreRadius.surface,
-        child: _buildServerDetailSubpage(l10n, selected),
+        child: _buildServerSubpage(l10n, selected),
       );
     }
     final filtered = _filterServers(ctrl, servers);

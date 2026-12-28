@@ -126,8 +126,8 @@ void main() {
         closeTo(tester.getRect(sidebar).right - 12.0, 1.5),
       );
 
-      // 5. Settings > Providers: list rows align horizontally, subpage < Back + title
-      //    share vertical center, and diagnostics ledger aligns with Enabled switch.
+      // 5. Settings > Providers: list rows align horizontally, and diagnostics
+      //    ledger right edge aligns with Enabled switch with aligned header controls.
       ctrl.openSettingsAt(SettingsTab.providers);
       await tester.pumpAndSettle();
       final providerRows = find.byType(ProviderListRow);
@@ -136,23 +136,8 @@ void main() {
       final secondRowRect = tester.getRect(providerRows.at(1));
       expect(secondRowRect.left, closeTo(firstRowRect.left, 1.5));
       expect(secondRowRect.right, closeTo(firstRowRect.right, 1.5));
-
-      await tester.tap(providerRows.first);
+      await tester.tap(find.text(ctrl.providers.first.name).first);
       await tester.pumpAndSettle();
-
-      final subpageHeader = find.byType(SettingsSubpageHeader).first;
-      final backBtn = find.descendant(
-        of: subpageHeader,
-        matching: find.byType(EngravedButton),
-      );
-      final headerTitle = find.descendant(
-        of: subpageHeader,
-        matching: find.byType(SettingsPageHeader),
-      );
-      _expectAlignedCenterY([
-        tester.getRect(backBtn),
-        tester.getRect(headerTitle),
-      ]);
 
       final diag = find.byType(ProviderDiagnosticsLedger).first;
       final diagCopy = find.byKey(const Key('provider_diagnostics_copy'));

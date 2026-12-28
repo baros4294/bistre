@@ -83,7 +83,7 @@ void main() {
       );
       expect(isControlStacked(t, rRow), isFalse);
       await openSettingsTab(t, c, SettingsTab.agent, sectionKey: 'mcp');
-      await tapScrolled(t, _k('mcp_list_row_mcp_stdio_1'));
+      await tapScrolled(t, _k('mcp_row_mcp_stdio_1'));
       await scrollSettingsTo(t, f(L10nKey.settingsAgentMcpDiscover));
       expect(f(L10nKey.settingsAgentMcpDiscover), findsOneWidget);
       expect(f(L10nKey.providerActionLoadModels), findsNothing);
@@ -451,7 +451,7 @@ void main() {
           SettingsTab.agent,
           sectionKey: 'mcp',
         );
-        await tapScrolled(t, _k('mcp_list_row_mcp_stdio_1'));
+        await tapScrolled(t, _k('mcp_row_mcp_stdio_1'));
         final editBtn = find.text(s.t(L10nKey.settingsAgentMcpEnvEdit));
         await scrollSettingsTo(t, editBtn);
         await tapSettled(t, editBtn);

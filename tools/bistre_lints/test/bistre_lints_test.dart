@@ -950,8 +950,10 @@ Widget buildBad() {
     final good = _analyze('''
 Widget buildGood() {
   return bistreColumn([
-    SettingsSubpageHeader(onBack: () {}, title: 'Providers > OpenAI'),
+    SettingsSubpageHeader(onBack: () {}, title: 'Provider settings'),
     BistreSettingsSection(children: [
+      SettingsDrilldownRow(label: 'OpenAI', onTap: () {}),
+      SettingsDrilldownRow(label: 'Anthropic', onTap: () {}),
       Row(children: [Text('Label'), Button()]),
     ]),
     SchemaSettingsSheet(sectionIds: const ['a', 'b']),

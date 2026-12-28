@@ -2,11 +2,15 @@ import 'dart:convert';
 
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/controls/bistre_controls.dart';
+import 'package:bistre_app/design/primitives/ink_primitives.dart'
+    show EngravedButton;
 import 'package:bistre_app/design/theme/bistre_theme.dart';
 import 'package:bistre_app/features/chat/composer/composer_add_control.dart';
 import 'package:bistre_app/features/settings/agent/mcp_directory_workspace.dart';
 import 'package:bistre_app/features/settings/agent/mcp_server_row.dart';
 import 'package:bistre_app/features/settings/shared/settings_layout_surface.dart';
+import 'package:bistre_app/features/settings/shared/settings_rows.dart'
+    show SettingsSubpageHeader;
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/sidebar/assistant_directory_pane.dart';
 import 'package:bistre_app/features/sidebar/assistant_editor_dialog.dart';
@@ -167,7 +171,7 @@ void main() {
   );
 
   testWidgets(
-    'McpDirectoryWorkspace uses single-column drill-down subpages, fuzzy-searches 40 servers and 60 tools, and uses zero nested card boxes',
+    'McpDirectoryWorkspace splits master-detail on desktop, fuzzy-searches 40 servers and 60 tools, and uses zero nested card boxes',
     (tester) async {
       final gw = RecordingStubGateway(seedConnectedOpenAi: true);
       final servers = _manyServers(40);
@@ -192,12 +196,7 @@ void main() {
 
         expect(find.byType(McpDirectoryWorkspace), findsOneWidget);
         expect(find.byKey(const Key('mcp_master_detail_split')), findsNothing);
-        final firstRow = find.byKey(
-          const ValueKey<String>('mcp_list_row_srv_0'),
-        );
-        await tester.ensureVisible(firstRow);
-        await tester.pumpAndSettle();
-        await tester.tap(firstRow);
+        await tester.tap(find.byKey(const ValueKey('mcp_row_srv_0')));
         await tester.pumpAndSettle();
         expect(
           find.descendant(
@@ -231,7 +230,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('query_wal_metrics'), findsOneWidget);
 
-        await tester.tap(find.text(s.t(L10nKey.settingsBack)));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(SettingsSubpageHeader),
+            matching: find.byType(EngravedButton),
+          ),
+        );
         await tester.pumpAndSettle();
         final srvSearch = find.descendant(
           of: find.byKey(const Key('mcp_server_search_input')),
@@ -240,10 +244,7 @@ void main() {
         await tester.enterText(srvSearch, 'sql insp');
         await tester.pumpAndSettle();
         expect(find.text('1 / 40'), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey<String>('mcp_list_row_srv_17')),
-          findsOneWidget,
-        );
+        expect(find.byKey(const ValueKey('mcp_row_srv_17')), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     },
