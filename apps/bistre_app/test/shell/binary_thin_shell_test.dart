@@ -344,4 +344,192 @@ void main() {
       expect(MarkdownFolioView.debugParseCacheEntries, 0);
     },
   );
+
+  test('EngineSettingsProjection.fromBin decodes all 5 sealed control variants and rejects unknown tags', () {
+    void writeRowHeader(BinWriter w, String id, int platformTag) {
+      w
+        ..writeString(id)
+        ..writeString('anchor.$id')
+        ..writeU8(0)
+        ..writeString('sec.controls')
+        ..writeString('label.$id')
+        ..writeOptString(null)
+        ..writeU8(platformTag);
+    }
+
+    final w = BinWriter()
+      ..writeU8(1)
+      ..writeU32(1)
+      ..writeU32(1)
+      ..writeString('sec.controls')
+      ..writeU8(0)
+      ..writeString('sec.title')
+      ..writeU32(5);
+
+    writeRowHeader(w, 'r_toggle', 5);
+    w
+      ..writeU8(0)
+      ..writeBool(true)
+      ..writeOptString(null);
+
+    writeRowHeader(w, 'r_choice', 5);
+    w
+      ..writeU8(1)
+      ..writeString('opt_a')
+      ..writeU8(1)
+      ..writeU32(1)
+      ..writeString('opt_a')
+      ..writeString('lbl.a')
+      ..writeOptString('Option A')
+      ..writeOptString('sun')
+      ..writeStrings(const ['alpha'])
+      ..writeOptString(null);
+
+    writeRowHeader(w, 'r_slider', 5);
+    w
+      ..writeU8(2)
+      ..writeI64(18)
+      ..writeI64(12)
+      ..writeI64(24)
+      ..writeI64(2)
+      ..writeI64(16)
+      ..writeOptString('unit.px')
+      ..writeOptI64(10)
+      ..writeOptString(null);
+
+    writeRowHeader(w, 'r_text', 5);
+    w
+      ..writeU8(3)
+      ..writeString('ada')
+      ..writeOptString('ph.name')
+      ..writeBool(true)
+      ..writeBool(true)
+      ..writeOptString(null);
+
+    writeRowHeader(w, 'r_action', 5);
+    w
+      ..writeU8(4)
+      ..writeString('act.reset')
+      ..writeString('lbl.reset')
+      ..writeBool(true)
+      ..writeOptString(null);
+
+    final rows = EngineSettingsProjection.fromBin(w.takeBytes())
+        .sections
+        .single
+        .rows;
+    expect(rows.length, 5);
+    expect(
+      rows[0].control,
+      isA<EngineToggleControlSpec>().having((c) => c.value, 'value', isTrue),
+    );
+    expect(
+      rows[1].control,
+      isA<EngineChoiceControlSpec>()
+          .having((c) => c.value, 'value', 'opt_a')
+          .having(
+            (c) => c.presentation,
+            'presentation',
+            EngineChoicePresentation.optionList,
+          )
+          .having((c) => c.choices.single.searchTerms, 'terms', ['alpha']),
+    );
+    expect(
+      rows[2].control,
+      isA<EngineSliderControlSpec>()
+          .having((c) => c.value, 'value', 18)
+          .having((c) => c.min, 'min', 12)
+          .having((c) => c.max, 'max', 24)
+          .having((c) => c.step, 'step', 2)
+          .having((c) => c.defaultValue, 'defaultValue', 16)
+          .having((c) => c.unitKey, 'unitKey', 'unit.px')
+          .having((c) => c.scaleDivisor, 'scaleDivisor', 10),
+    );
+    expect(
+      rows[3].control,
+      isA<EngineTextControlSpec>()
+          .having((c) => c.value, 'value', 'ada')
+          .having((c) => c.placeholderKey, 'placeholderKey', 'ph.name')
+          .having((c) => c.secret, 'secret', isTrue)
+          .having((c) => c.technicalLtr, 'technicalLtr', isTrue),
+    );
+    expect(
+      rows[4].control,
+      isA<EngineActionControlSpec>()
+          .having((c) => c.actionId, 'actionId', 'act.reset')
+          .having((c) => c.labelKey, 'labelKey', 'lbl.reset')
+          .having((c) => c.destructive, 'destructive', isTrue),
+    );
+
+    final bad = BinWriter()
+      ..writeU8(1)
+      ..writeU32(1)
+      ..writeU32(1)
+      ..writeString('sec.bad')
+      ..writeU8(0)
+      ..writeString('sec.title')
+      ..writeU32(1);
+    writeRowHeader(bad, 'r_bad', 5);
+    bad.writeU8(99);
+    expect(
+      () => EngineSettingsProjection.fromBin(bad.takeBytes()),
+      throwsFormatException,
+    );
+  });
+
+  test('EngineSettingsProjection.fromBin decodes all 4 choice presentations and all 6 platform tags', () {
+    const platformTags = <int>[0, 1, 2, 3, 4, 5, 99];
+    const presTags = <int>[0, 1, 2, 3, 99, 2, 0];
+    final w = BinWriter()
+      ..writeU8(1)
+      ..writeU32(1)
+      ..writeU32(1)
+      ..writeString('sec.tags')
+      ..writeU8(0)
+      ..writeString('sec.title')
+      ..writeU32(platformTags.length);
+    for (var i = 0; i < platformTags.length; i++) {
+      w
+        ..writeString('row_$i')
+        ..writeString('anchor_$i')
+        ..writeU8(0)
+        ..writeString('sec.tags')
+        ..writeString('label_$i')
+        ..writeOptString(null)
+        ..writeU8(platformTags[i])
+        ..writeU8(1)
+        ..writeString('v')
+        ..writeU8(presTags[i])
+        ..writeU32(0)
+        ..writeOptString(null);
+    }
+
+    final rows = EngineSettingsProjection.fromBin(w.takeBytes())
+        .sections
+        .single
+        .rows;
+    expect(rows.map((r) => r.platform).toList(), const [
+      EngineSettingPlatform.desktop,
+      EngineSettingPlatform.desktopNonWayland,
+      EngineSettingPlatform.windows,
+      EngineSettingPlatform.android,
+      EngineSettingPlatform.desktopOrAndroid,
+      EngineSettingPlatform.all,
+      EngineSettingPlatform.all,
+    ]);
+    expect(
+      rows
+          .map((r) => (r.control as EngineChoiceControlSpec).presentation)
+          .toList(),
+      const [
+        EngineChoicePresentation.segmented,
+        EngineChoicePresentation.optionList,
+        EngineChoicePresentation.dropdown,
+        EngineChoicePresentation.searchableDropdown,
+        EngineChoicePresentation.dropdown,
+        EngineChoicePresentation.dropdown,
+        EngineChoicePresentation.segmented,
+      ],
+    );
+  });
 }

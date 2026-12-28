@@ -832,4 +832,30 @@ void main() {
       });
     },
   );
+
+  test('settingsPlatformMatches evaluates all 6 EngineSettingPlatform targets exhaustively', () {
+    const linuxX11 = SettingsPlatformEnv(isLinux: true);
+    const linuxWayland = SettingsPlatformEnv(isLinux: true, isWayland: true);
+    const windows = SettingsPlatformEnv(isWindows: true);
+    const android = SettingsPlatformEnv(isAndroid: true);
+    const unknown = SettingsPlatformEnv();
+
+    List<bool> matches(SettingsPlatformEnv env) => [
+      for (final p in EngineSettingPlatform.values)
+        settingsPlatformMatches(p, env: env),
+    ];
+
+    expect(matches(linuxX11), const [true, true, true, false, false, true]);
+    expect(matches(linuxWayland), const [
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+    ]);
+    expect(matches(windows), const [true, true, true, true, false, true]);
+    expect(matches(android), const [true, false, false, false, true, true]);
+    expect(matches(unknown), const [true, false, false, false, false, false]);
+  });
 }
