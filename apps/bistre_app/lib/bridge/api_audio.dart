@@ -24,7 +24,7 @@ extension BistreNativeAudioBridge on BistreNativeBridge {
   }
 
   Future<void> audioStopPlayback() => _expectVoid(
-    _invokeAsync(_desktopAudioAsync0('bistre_audio_stop_playback')),
+    _invokeAsync(_desktopAudioAsync0(BistreNativeBridge._symAudioStopPlayback)),
   );
 
   Future<DesktopAudioVolume> audioSetVolume({
@@ -48,7 +48,9 @@ extension BistreNativeAudioBridge on BistreNativeBridge {
 
   Future<List<DesktopAudioDevice>> audioListDevices() async {
     final raw = await _expectString(
-      _invokeAsync(_desktopAudioAsync0('bistre_audio_list_devices')),
+      _invokeAsync(
+        _desktopAudioAsync0(BistreNativeBridge._symAudioListDevices),
+      ),
     );
     final decoded = jsonDecode(raw);
     if (decoded is! List<Object?>) {
@@ -113,7 +115,7 @@ extension BistreNativeAudioBridge on BistreNativeBridge {
   }
 
   Future<void> audioStopMicCapture() async {
-    final fn = _desktopAudioAsync0('bistre_audio_stop_mic_capture');
+    final fn = _desktopAudioAsync0(BistreNativeBridge._symAudioStopMicCapture);
     try {
       await _expectVoid(_invokeAsync(fn));
     } finally {
@@ -124,7 +126,7 @@ extension BistreNativeAudioBridge on BistreNativeBridge {
 
   Future<DesktopAudioProbeReport> audioProbe() async {
     final raw = await _expectString(
-      _invokeAsync(_desktopAudioAsync0('bistre_audio_probe')),
+      _invokeAsync(_desktopAudioAsync0(BistreNativeBridge._symAudioProbe)),
     );
     final decoded = jsonDecode(raw);
     if (decoded is! Map<String, Object?>) {

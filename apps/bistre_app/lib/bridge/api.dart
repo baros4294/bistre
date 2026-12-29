@@ -125,6 +125,10 @@ class BistreNativeBridge {
           'bistre_audio_start_mic_capture',
         )
       : null;
+  static const String _symAudioStopPlayback = 'bistre_audio_stop_playback';
+  static const String _symAudioListDevices = 'bistre_audio_list_devices';
+  static const String _symAudioStopMicCapture = 'bistre_audio_stop_mic_capture';
+  static const String _symAudioProbe = 'bistre_audio_probe';
   NativeCallable<_EventCbNative>? _micCallable;
 
   late final NativeCallable<_AsyncCbNative> _asyncCallable =
