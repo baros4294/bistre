@@ -177,7 +177,10 @@ impl StreamState {
             "interaction.failed"
             | "interaction.incomplete"
             | "interaction.requires_continuation"
-            | "error" => out.mark_hard(),
+            | "error" => {
+                self.clear_server_tools();
+                out.mark_hard();
+            }
             _ => {}
         }
         self.decode_gemini_summary_and_classic(&frame, event_type, &mut out);

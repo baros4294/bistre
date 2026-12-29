@@ -36,6 +36,18 @@ pub enum AuthMode {
     Query,
 }
 
+impl AuthMode {
+    /// Parses persisted `authHeaderMode` text into a closed [`AuthMode`].
+    #[must_use]
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim() {
+            "bearer_only" => Self::Bearer,
+            "query_param" => Self::Query,
+            _ => Self::Native,
+        }
+    }
+}
+
 /// Outbound request JSON body: pre-serialized UTF-8 bytes on the hot path (zero intermediate
 /// `serde_json::Value` DOM), lazily promoted to `Value` only for cold-path mutations
 /// (`extra_body_fields` or HTTP 400 heals).

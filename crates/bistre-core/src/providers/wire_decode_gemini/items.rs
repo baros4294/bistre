@@ -246,7 +246,7 @@ impl StreamState {
                     if let Some(sig) = first_non_empty([
                         item.signature.as_deref(),
                         item.thought_signature.as_deref(),
-                        None,
+                        item.thought_signature_camel.as_deref(),
                     ]) {
                         self.dialect.gemini_mut().latest_thought_sig = Some(sig.to_owned());
                         if !self.out.reasoning_blocks.iter().any(|b| {
@@ -290,7 +290,7 @@ impl StreamState {
         let mut sig = first_non_empty([
             out_item.thought_signature.as_deref(),
             out_item.thought_signature_camel.as_deref(),
-            None,
+            out_item.signature.as_deref(),
         ])
         .map(ToOwned::to_owned);
         let (thought_sig, latest_thought_sig) = {

@@ -35,7 +35,8 @@ impl StreamState {
             && !matches!(self.out.finish, Some(FinishKind::Error { .. }))
             && (!self.out.full_text.is_empty()
                 || !self.out.thinking_text.is_empty()
-                || !self.out.tool_calls.is_empty())
+                || !self.out.tool_calls.is_empty()
+                || acc.has_pending_content())
         {
             self.out.disposition = StreamDisposition::Interrupted;
         }

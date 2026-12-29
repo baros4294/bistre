@@ -21,6 +21,29 @@ pub(super) struct StreamCallbacks<'a> {
     pub(super) on_thinking: &'a mut (dyn FnMut(&str) + Send),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StreamFailureKind {
+    IdleTimeout,
+    ResumeStall,
+    StreamIo,
+}
+
+impl StreamFailureKind {
+    const fn detail_code(self) -> &'static str {
+        match self {
+            Self::IdleTimeout => "idle_timeout",
+            Self::ResumeStall => "resume_stall",
+            Self::StreamIo => "stream_io",
+        }
+    }
+}
+
+enum StreamWaitOutcome {
+    Cancelled,
+    Chunk(Option<bytes::Bytes>),
+    Failure(StreamFailureKind),
+}
+
 pub(super) async fn read_sse_stream(
     req: &StreamCompletionRequest<'_, '_>,
     mut resp: HttpResponse,
@@ -38,26 +61,27 @@ pub(super) async fn read_sse_stream(
             state.out.disposition = StreamDisposition::Cancelled;
             break;
         }
-        let waited = tokio::select! {
+        let outcome = tokio::select! {
             biased;
-            () = until_cancelled(req.cancel_flag) => None,
-            () = stalled_across_resume(epoch, last_byte) => Some(Ok(Err(None))),
-            r = idle_tracker.next_chunk(resp.chunk()) => Some(r.map(|c| c.map_err(Some))),
+            () = until_cancelled(req.cancel_flag) => StreamWaitOutcome::Cancelled,
+            () = stalled_across_resume(epoch, last_byte) => {
+                StreamWaitOutcome::Failure(StreamFailureKind::ResumeStall)
+            }
+            r = idle_tracker.next_chunk(resp.chunk()) => match r {
+                Ok(Ok(chunk)) => StreamWaitOutcome::Chunk(chunk),
+                Ok(Err(_)) => StreamWaitOutcome::Failure(StreamFailureKind::StreamIo),
+                Err(_) => StreamWaitOutcome::Failure(StreamFailureKind::IdleTimeout),
+            },
         };
-        let Some(waited) = waited else {
-            state.out.disposition = StreamDisposition::Cancelled;
-            break;
-        };
-        let next_chunk = match waited {
-            Ok(Ok(chunk)) => chunk,
-            failure => {
-                let detail = match failure {
-                    Err(_) => "idle_timeout",
-                    Ok(Err(None)) => "resume_stall",
-                    _ => "stream_io",
-                };
+        let next_chunk = match outcome {
+            StreamWaitOutcome::Cancelled => {
+                state.out.disposition = StreamDisposition::Cancelled;
+                break;
+            }
+            StreamWaitOutcome::Chunk(chunk) => chunk,
+            StreamWaitOutcome::Failure(kind) => {
                 if state.can_safely_retry() {
-                    let err = err_stream(detail);
+                    let err = err_stream(kind.detail_code());
                     #[cfg(any(test, feature = "replay-harness"))]
                     wire_tap.finish_stream_error(&err, true);
                     return Err(err);
