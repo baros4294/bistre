@@ -18,8 +18,8 @@ use crate::agent_tools::WireFunctionDef;
 use crate::mcp::mcp_cancel::CancellationToken;
 use crate::tool_spill::{err_invalid, err_not_found, err_tier};
 use crate::tools::secret_paths::{
-    is_forbidden_secret_path, normalize_rel_display, shell_command_targets_secret_path,
-    verify_no_reparse_ancestors,
+    is_forbidden_secret_path, normalize_rel_display, optional_str_field,
+    shell_command_targets_secret_path, verify_no_reparse_ancestors,
 };
 use crate::tools::{ReadLedger, ToolExecutionOutput};
 
@@ -36,6 +36,17 @@ pub(crate) fn speculative_edit_schema() -> WireFunctionDef {
     SPECULATIVE_EDIT_SCHEMA.clone()
 }
 
+fn optional_array_field<'a>(
+    obj: &'a serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<&'a [Value], ()> {
+    match obj.get(key) {
+        None => Ok(&[]),
+        Some(Value::Array(arr)) => Ok(arr.as_slice()),
+        Some(_) => Err(()),
+    }
+}
+
 /// Returns `true` when any operation path or verification command targets a forbidden secret or
 /// traversal path, or when the arguments fail typed deserialization (fail closed with `Tier3Blocked`).
 #[must_use]
@@ -43,34 +54,30 @@ pub(crate) fn has_forbidden_speculative_args(args: &Value) -> bool {
     let Some(obj) = args.as_object() else {
         return true;
     };
-    let ops = match obj.get("operations") {
-        None => [].as_slice(),
-        Some(Value::Array(arr)) => arr.as_slice(),
-        Some(_) => return true,
+    let Ok(ops) = optional_array_field(obj, "operations") else {
+        return true;
     };
     for item in ops {
         let Some(entry) = item.as_object() else {
             return true;
         };
-        match entry.get("path") {
-            Some(Value::String(path)) if is_forbidden_secret_path(path) => return true,
-            None | Some(Value::Null | Value::String(_)) => {}
-            Some(_) => return true,
+        match optional_str_field(entry, "path") {
+            Ok(Some(path)) if is_forbidden_secret_path(path) => return true,
+            Ok(_) => {}
+            Err(()) => return true,
         }
     }
-    let checks = match obj.get("verify") {
-        None => [].as_slice(),
-        Some(Value::Array(arr)) => arr.as_slice(),
-        Some(_) => return true,
+    let Ok(checks) = optional_array_field(obj, "verify") else {
+        return true;
     };
     for item in checks {
         let Some(entry) = item.as_object() else {
             return true;
         };
-        match entry.get("command") {
-            Some(Value::String(cmd)) if shell_command_targets_secret_path(cmd) => return true,
-            None | Some(Value::Null | Value::String(_)) => {}
-            Some(_) => return true,
+        match optional_str_field(entry, "command") {
+            Ok(Some(cmd)) if shell_command_targets_secret_path(cmd) => return true,
+            Ok(_) => {}
+            Err(()) => return true,
         }
     }
     false

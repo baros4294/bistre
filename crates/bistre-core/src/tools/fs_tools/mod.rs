@@ -66,9 +66,21 @@ fn req_str_arg<'a>(
     key: &str,
     detail: &'static str,
 ) -> BistreResult<&'a str> {
-    obj.get(key)
-        .and_then(Value::as_str)
-        .ok_or_else(|| crate::tool_spill::err_invalid(detail))
+    match obj.get(key) {
+        Some(Value::String(s)) => Ok(s.as_str()),
+        _ => Err(crate::tool_spill::err_invalid(detail)),
+    }
+}
+
+fn req_array_arg<'a>(
+    obj: &'a serde_json::Map<String, Value>,
+    key: &str,
+    detail: &'static str,
+) -> BistreResult<&'a [Value]> {
+    match obj.get(key) {
+        Some(Value::Array(arr)) => Ok(arr.as_slice()),
+        _ => Err(crate::tool_spill::err_invalid(detail)),
+    }
 }
 
 /// Exposes `write` when writes are enabled.
@@ -154,10 +166,7 @@ fn run_multi_edit(
         .as_object()
         .ok_or_else(|| crate::tool_spill::err_invalid("edit_shape"))?;
     let path = req_str_arg(obj, "path", "edit_shape")?;
-    let raw_edits = obj
-        .get("edits")
-        .and_then(Value::as_array)
-        .ok_or_else(|| crate::tool_spill::err_invalid("edit_shape"))?;
+    let raw_edits = req_array_arg(obj, "edits", "edit_shape")?;
     let mut edits = Vec::with_capacity(raw_edits.len().min(MAX_MULTI_EDITS));
     for item in raw_edits {
         let entry = item

@@ -134,7 +134,7 @@ pub fn is_forbidden_secret_path(raw: &str) -> bool {
     false
 }
 
-fn optional_str_field<'a>(
+pub(crate) fn optional_str_field<'a>(
     obj: &'a serde_json::Map<String, serde_json::Value>,
     key: &str,
 ) -> Result<Option<&'a str>, ()> {
