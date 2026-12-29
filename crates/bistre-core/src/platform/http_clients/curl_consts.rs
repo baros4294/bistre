@@ -1,9 +1,62 @@
 //! Safe `libcurl.so.4` C ABI constants, socket wrapper, and callback sink traits.
 
-use std::ffi::{c_int, c_long};
+use std::ffi::{c_char, c_int, c_long, c_void};
 use std::os::fd::{AsRawFd, RawFd};
 
 pub(super) type CurlSocket = c_int;
+pub(super) type CurlEasy = c_void;
+pub(super) type CurlMulti = c_void;
+pub(super) type CurlSlist = c_void;
+
+#[repr(C)]
+pub(super) union CurlMsgData {
+    pub(super) _whatever: *mut c_void,
+    pub(super) result: c_int,
+}
+
+#[repr(C)]
+pub(super) struct CurlMsg {
+    pub(super) msg: c_int,
+    pub(super) easy_handle: *mut CurlEasy,
+    pub(super) data: CurlMsgData,
+}
+
+pub(super) type WriteCb = unsafe extern "C" fn(*const c_char, usize, usize, *mut c_void) -> usize;
+pub(super) type SocketCb =
+    unsafe extern "C" fn(*mut CurlEasy, CurlSocket, c_int, *mut c_void, *mut c_void) -> c_int;
+pub(super) type TimerCb = unsafe extern "C" fn(*mut CurlMulti, c_long, *mut c_void) -> c_int;
+
+pub(super) struct CurlLib {
+    pub(super) easy_init: unsafe extern "C" fn() -> *mut CurlEasy,
+    pub(super) easy_cleanup: unsafe extern "C" fn(*mut CurlEasy),
+    pub(super) easy_setopt_ptr: unsafe extern "C" fn(*mut CurlEasy, c_int, *const c_void) -> c_int,
+    pub(super) easy_setopt_long: unsafe extern "C" fn(*mut CurlEasy, c_int, c_long) -> c_int,
+    pub(super) easy_setopt_i64: unsafe extern "C" fn(*mut CurlEasy, c_int, i64) -> c_int,
+    pub(super) easy_setopt_write_cb: unsafe extern "C" fn(*mut CurlEasy, c_int, WriteCb) -> c_int,
+    pub(super) easy_perform: unsafe extern "C" fn(*mut CurlEasy) -> c_int,
+    pub(super) easy_pause: unsafe extern "C" fn(*mut CurlEasy, c_int) -> c_int,
+    pub(super) easy_getinfo_socket:
+        unsafe extern "C" fn(*mut CurlEasy, c_int, *mut CurlSocket) -> c_int,
+    pub(super) easy_recv:
+        unsafe extern "C" fn(*mut CurlEasy, *mut c_void, usize, *mut usize) -> c_int,
+    pub(super) easy_send:
+        unsafe extern "C" fn(*mut CurlEasy, *const c_void, usize, *mut usize) -> c_int,
+    pub(super) easy_strerror: unsafe extern "C" fn(c_int) -> *const c_char,
+    pub(super) slist_append: unsafe extern "C" fn(*mut CurlSlist, *const c_char) -> *mut CurlSlist,
+    pub(super) slist_free_all: unsafe extern "C" fn(*mut CurlSlist),
+    pub(super) multi_init: unsafe extern "C" fn() -> *mut CurlMulti,
+    pub(super) multi_cleanup: unsafe extern "C" fn(*mut CurlMulti) -> c_int,
+    pub(super) multi_add_handle: unsafe extern "C" fn(*mut CurlMulti, *mut CurlEasy) -> c_int,
+    pub(super) multi_remove_handle: unsafe extern "C" fn(*mut CurlMulti, *mut CurlEasy) -> c_int,
+    pub(super) multi_setopt_ptr:
+        unsafe extern "C" fn(*mut CurlMulti, c_int, *const c_void) -> c_int,
+    pub(super) multi_setopt_socket_cb:
+        unsafe extern "C" fn(*mut CurlMulti, c_int, SocketCb) -> c_int,
+    pub(super) multi_setopt_timer_cb: unsafe extern "C" fn(*mut CurlMulti, c_int, TimerCb) -> c_int,
+    pub(super) multi_socket_action:
+        unsafe extern "C" fn(*mut CurlMulti, CurlSocket, c_int, *mut c_int) -> c_int,
+    pub(super) multi_info_read: unsafe extern "C" fn(*mut CurlMulti, *mut c_int) -> *mut CurlMsg,
+}
 
 pub(super) struct BorrowedSocket(pub(super) RawFd);
 
@@ -14,7 +67,8 @@ impl AsRawFd for BorrowedSocket {
 }
 
 pub(super) trait CurlTransferSink {
-    fn on_header(&mut self, line: &[u8]);
+    /// Processes one HTTP header line. Returns `false` to abort the transfer.
+    fn on_header(&mut self, line: &[u8]) -> bool;
     fn on_write(&mut self, chunk: &[u8]) -> usize;
 }
 
@@ -23,8 +77,12 @@ pub(super) trait CurlMultiSink {
     fn on_timer(&mut self, timeout_ms: c_long);
 }
 
+pub(super) const MAX_RESPONSE_HEADER_BYTES: usize = 256 * 1024;
+pub(super) const MAX_RESPONSE_HEADERS: usize = 512;
+
 pub(super) const CURL_GLOBAL_DEFAULT: c_long = 3;
 pub(super) const CURLE_OK: c_int = 0;
+pub(super) const CURLM_OK: c_int = 0;
 pub(super) const CURLE_OPERATION_TIMEDOUT: c_int = 28;
 pub(super) const CURLE_AGAIN: c_int = 81;
 pub(super) const CURL_WRITEFUNC_PAUSE: usize = 0x1000_0001;
@@ -72,3 +130,49 @@ pub(super) const CURL_CSELECT_IN: c_int = 0x01;
 pub(super) const CURL_CSELECT_OUT: c_int = 0x02;
 pub(super) const CURL_SOCKET_TIMEOUT: CurlSocket = -1;
 pub(super) const CURLMSG_DONE: c_int = 1;
+
+/// Maps `libc::pollfd::revents` into the libcurl `CURL_CSELECT_*` readiness bitmask.
+pub(super) const fn decode_poll_revents(
+    revents: libc::c_short,
+    readable: bool,
+    writable: bool,
+) -> c_int {
+    let in_mask = if (revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR)) != 0 && readable {
+        CURL_CSELECT_IN
+    } else {
+        0
+    };
+    let out_mask = if (revents & (libc::POLLOUT | libc::POLLERR)) != 0 && writable {
+        CURL_CSELECT_OUT
+    } else {
+        0
+    };
+    in_mask | out_mask
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CURL_CSELECT_IN, CURL_CSELECT_OUT, decode_poll_revents};
+
+    #[test]
+    fn decode_poll_revents_respects_interest_and_error_flags() {
+        assert_eq!(
+            decode_poll_revents(libc::POLLIN, true, false),
+            CURL_CSELECT_IN
+        );
+        assert_eq!(decode_poll_revents(libc::POLLIN, false, true), 0);
+        assert_eq!(
+            decode_poll_revents(libc::POLLHUP, true, true),
+            CURL_CSELECT_IN
+        );
+        assert_eq!(
+            decode_poll_revents(libc::POLLERR, true, true),
+            CURL_CSELECT_IN | CURL_CSELECT_OUT
+        );
+        assert_eq!(
+            decode_poll_revents(libc::POLLOUT, false, true),
+            CURL_CSELECT_OUT
+        );
+        assert_eq!(decode_poll_revents(0, true, true), 0);
+    }
+}

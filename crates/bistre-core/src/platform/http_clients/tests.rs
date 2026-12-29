@@ -543,7 +543,7 @@ async fn linux_curl_suppresses_proxy_connect_headers_and_returns_upstream_respon
     let mut active =
         curl_easy::build_easy_handle(lib, &cfg, 1, req, cmd_tx.downgrade(), unpause_notify)?;
     active.ctx.resp_tx = Some(resp_tx);
-    active.easy.setopt_long(CURLOPT_HTTPPROXYTUNNEL, 1);
+    assert!(active.easy.setopt_long(CURLOPT_HTTPPROXYTUNNEL, 1).is_ok());
 
     let driver = crate::task_spawn::spawn_blocking_erased(move || {
         let rc = active.easy.perform();

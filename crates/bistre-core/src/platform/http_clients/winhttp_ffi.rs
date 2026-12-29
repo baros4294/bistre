@@ -274,7 +274,11 @@ pub(super) fn query_raw_headers_raw(raw_handle: *mut c_void) -> Result<String, H
             ptr::null_mut(),
         );
     }
-    let mut buf = vec![0_u16; usize::try_from(byte_len).unwrap_or(0) / 2 + 1];
+    let raw_bytes = usize::try_from(byte_len).unwrap_or(0);
+    if raw_bytes > super::winhttp_async_state::MAX_RESPONSE_HEADER_BYTES {
+        return Err(HttpError::msg("winhttp_headers_too_large"));
+    }
+    let mut buf = vec![0_u16; raw_bytes / 2 + 1];
     // SAFETY: `buf` has space for `byte_len` bytes.
     let ok = unsafe {
         WinHttpQueryHeaders(

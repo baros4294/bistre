@@ -421,3 +421,79 @@ fn method_dispatch_and_object_array_roundtrip() {
         assert_eq!(res, Ok(200));
     });
 }
+
+#[test]
+fn null_pointers_and_negative_indices_fail_closed() {
+    with_fake_vm(|vm| {
+        let res = vm.attach_current_thread(|env| {
+            assert_eq!(
+                env.new_global_ref(vm, ptr::null_mut()).err(),
+                Some(JniError::NullResult("new_global_ref"))
+            );
+            assert_eq!(
+                env.get_object_class(ptr::null_mut()).err(),
+                Some(JniError::NullResult("get_object_class"))
+            );
+            assert_eq!(
+                env.is_instance_of(ptr::null_mut(), c"java/lang/Object"),
+                Ok(false)
+            );
+            assert_eq!(
+                env.call_static_object_method(ptr::null_mut(), c"m", c"()V", &[])
+                    .err(),
+                Some(JniError::NullResult("call_static_object_method"))
+            );
+            assert_eq!(
+                env.new_object_array(-1, ptr::dangling_mut(), ptr::null_mut())
+                    .err(),
+                Some(JniError::LengthOverflow)
+            );
+            assert_eq!(
+                env.new_object_array(1, ptr::null_mut(), ptr::null_mut())
+                    .err(),
+                Some(JniError::NullResult("new_object_array"))
+            );
+            assert_eq!(
+                env.set_object_array_element(ptr::null_mut(), 0, ptr::null_mut())
+                    .err(),
+                Some(JniError::NullResult("set_object_array_element"))
+            );
+            assert_eq!(
+                env.set_object_array_element(ptr::dangling_mut(), -1, ptr::null_mut())
+                    .err(),
+                Some(JniError::LengthOverflow)
+            );
+            assert_eq!(
+                env.get_object_array_element(ptr::null_mut(), 0).err(),
+                Some(JniError::NullResult("get_object_array_element"))
+            );
+            assert_eq!(
+                env.get_object_array_element(ptr::dangling_mut(), -1).err(),
+                Some(JniError::LengthOverflow)
+            );
+            Ok(())
+        });
+        assert_eq!(res, Ok(()));
+    });
+}
+
+#[test]
+fn checked_jni_len_rejects_negative_and_oversized_counts() {
+    use super::super::jni_raw_types::{
+        MAX_JNI_BYTE_ARRAY_LEN, MAX_JNI_STRING_UNITS, checked_jni_len,
+    };
+
+    assert_eq!(checked_jni_len(0, MAX_JNI_STRING_UNITS), Ok(0));
+    assert_eq!(
+        checked_jni_len(-1, MAX_JNI_STRING_UNITS),
+        Err(JniError::LengthOverflow)
+    );
+    assert_eq!(
+        checked_jni_len(i32::MAX, MAX_JNI_STRING_UNITS),
+        Err(JniError::LengthOverflow)
+    );
+    assert_eq!(
+        checked_jni_len(i32::MAX, MAX_JNI_BYTE_ARRAY_LEN),
+        Err(JniError::LengthOverflow)
+    );
+}

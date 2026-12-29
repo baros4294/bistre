@@ -3,10 +3,9 @@
 
 use std::ffi::c_void;
 use std::future::poll_fn;
-use std::net::IpAddr;
 use std::ptr;
 use std::sync::{Arc, Mutex};
-use std::task::{Poll, Waker};
+use std::task::Poll;
 
 use bistre_protocol::lock_or_recover;
 use bytes::Bytes;
@@ -21,28 +20,17 @@ use windows_sys::Win32::Networking::WinHttp::{
 };
 
 use super::client::HttpError;
+use super::winhttp_async_state::{
+    AsyncEvent, AsyncStateCore, READ_BUF_CAP, bound_read_len, is_public_peer_utf16,
+};
 use super::winhttp_ffi::{
     WinHttpHandle, error_from_win32, query_raw_headers_raw, query_status_code_raw,
     winhttp_last_error,
 };
 
-const READ_BUF_CAP: usize = 16 * 1024;
-
-#[derive(Debug, Clone, Copy)]
-enum AsyncEvent {
-    SendComplete,
-    HeadersAvailable,
-    DataAvailable(u32),
-    ReadComplete(usize),
-    Error(u32),
-}
-
 struct AsyncOpState {
     handle: *mut c_void,
-    event: Option<AsyncEvent>,
-    waker: Option<Waker>,
-    ssrf_blocked: bool,
-    closed: bool,
+    core: AsyncStateCore,
 }
 
 #[expect(
@@ -79,13 +67,8 @@ impl AsyncOpContext {
 
     fn prepare_op(&self) -> Result<*mut c_void, HttpError> {
         let mut state = lock_or_recover(&self.state, "winhttp_async_state");
-        if state.ssrf_blocked {
-            return Err(HttpError::msg("ssrf_non_public_peer_blocked"));
-        }
-        if state.handle.is_null() || state.closed {
-            return Err(HttpError::msg("winhttp_handle_closed"));
-        }
-        state.event = None;
+        let handle_null = state.handle.is_null();
+        state.core.prepare_op(handle_null)?;
         Ok(state.handle)
     }
 
@@ -93,18 +76,7 @@ impl AsyncOpContext {
         state: &mut AsyncOpState,
         context: &'static str,
     ) -> Option<Result<AsyncEvent, HttpError>> {
-        if state.ssrf_blocked {
-            return Some(Err(HttpError::msg("ssrf_non_public_peer_blocked")));
-        }
-        if let Some(ev) = state.event.take() {
-            return Some(match ev {
-                AsyncEvent::Error(code) => Err(error_from_win32(context, code)),
-                other => Ok(other),
-            });
-        }
-        state
-            .closed
-            .then(|| Err(HttpError::msg("winhttp_handle_closed")))
+        state.core.take_ready(context, error_from_win32)
     }
 
     async fn wait_event_raw(&self, context: &'static str) -> Result<AsyncEvent, HttpError> {
@@ -113,7 +85,7 @@ impl AsyncOpContext {
             if let Some(res) = Self::take_ready(&mut state, context) {
                 return Poll::Ready(res);
             }
-            state.waker = Some(cx.waker().clone());
+            state.core.waker = Some(cx.waker().clone());
             Poll::Pending
         })
         .await
@@ -174,13 +146,7 @@ fn check_connected_peer_is_public(info: *mut c_void, info_len: u32) -> bool {
     let len = usize::try_from(info_len).unwrap_or(0);
     // SAFETY: WinHTTP passes a valid UTF-16 buffer of `info_len` `u16` units for CONNECTED_TO_SERVER.
     let wide = unsafe { std::slice::from_raw_parts(info.cast::<u16>(), len) };
-    let trimmed = wide.split(|&c| c == 0).next().unwrap_or(&[]);
-    let ip_str = String::from_utf16_lossy(trimmed);
-    ip_str
-        .trim()
-        .trim_matches(['[', ']'])
-        .parse::<IpAddr>()
-        .is_ok_and(crate::ssrf::is_public_ip)
+    is_public_peer_utf16(wide)
 }
 
 #[expect(
@@ -188,11 +154,12 @@ fn check_connected_peer_is_public(info: *mut c_void, info_len: u32) -> bool {
     reason = "Reads typed WinHTTP status info pointers supplied by the OS callback."
 )]
 fn decode_callback_event(status: u32, info: *mut c_void, info_len: u32) -> Option<AsyncEvent> {
+    let info_bytes = usize::try_from(info_len).unwrap_or(0);
     match status {
         WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE => Some(AsyncEvent::SendComplete),
         WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE => Some(AsyncEvent::HeadersAvailable),
         WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE => {
-            let avail = if info.is_null() {
+            let avail = if info.is_null() || info_bytes < size_of::<u32>() {
                 0
             } else {
                 // SAFETY: WinHTTP passes a valid pointer to `u32` available byte count.
@@ -200,11 +167,9 @@ fn decode_callback_event(status: u32, info: *mut c_void, info_len: u32) -> Optio
             };
             Some(AsyncEvent::DataAvailable(avail))
         }
-        WINHTTP_CALLBACK_STATUS_READ_COMPLETE => Some(AsyncEvent::ReadComplete(
-            usize::try_from(info_len).unwrap_or(0),
-        )),
+        WINHTTP_CALLBACK_STATUS_READ_COMPLETE => Some(AsyncEvent::ReadComplete(info_bytes)),
         WINHTTP_CALLBACK_STATUS_REQUEST_ERROR => {
-            let code = if info.is_null() {
+            let code = if info.is_null() || info_bytes < size_of::<WINHTTP_ASYNC_RESULT>() {
                 0
             } else {
                 // SAFETY: WinHTTP passes a valid pointer to `WINHTTP_ASYNC_RESULT`.
@@ -226,11 +191,8 @@ fn handle_connected_status(ctx: &AsyncOpContext, info: *mut c_void, info_len: u3
     }
     let (raw, waker) = {
         let mut state = lock_or_recover(&ctx.state, "winhttp_async_state");
-        state.ssrf_blocked = true;
-        (
-            std::mem::replace(&mut state.handle, ptr::null_mut()),
-            state.waker.take(),
-        )
+        let waker = state.core.mark_ssrf_blocked();
+        (std::mem::replace(&mut state.handle, ptr::null_mut()), waker)
     };
     if !raw.is_null() {
         // SAFETY: Fail-closed abort before request bytes are transmitted.
@@ -263,9 +225,8 @@ unsafe extern "system" fn async_status_callback(
         if dw_internet_status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING {
             let waker = {
                 let mut state = lock_or_recover(&ctx.state, "winhttp_async_state");
-                state.closed = true;
                 state.handle = ptr::null_mut();
-                state.waker.take()
+                state.core.mark_closed()
             };
             if let Some(w) = waker {
                 w.wake();
@@ -285,8 +246,7 @@ unsafe extern "system" fn async_status_callback(
         ) {
             let waker = {
                 let mut state = lock_or_recover(&ctx.state, "winhttp_async_state");
-                state.event = Some(ev);
-                state.waker.take()
+                state.core.push_event(ev)
             };
             if let Some(w) = waker {
                 w.wake();
@@ -334,10 +294,7 @@ impl AsyncWinHttpRequest {
             require_public_ip,
             state: Mutex::new(AsyncOpState {
                 handle: raw_handle,
-                event: None,
-                waker: None,
-                ssrf_blocked: false,
-                closed: false,
+                core: AsyncStateCore::new(),
             }),
         });
         let ctx_ptr = Arc::into_raw(Arc::clone(&ctx)) as usize;
@@ -409,13 +366,18 @@ impl AsyncWinHttpRequest {
             )
         };
         if ok == 0 {
-            if lock_or_recover(&self.ctx.state, "winhttp_async_state").ssrf_blocked {
+            if lock_or_recover(&self.ctx.state, "winhttp_async_state")
+                .core
+                .ssrf_blocked
+            {
                 return Err(HttpError::msg("ssrf_non_public_peer_blocked"));
             }
             return Err(winhttp_last_error("winhttp_send_failed"));
         }
-        self.ctx.wait_event("winhttp_send_failed").await?;
-        Ok(())
+        match self.ctx.wait_event("winhttp_send_failed").await? {
+            AsyncEvent::SendComplete => Ok(()),
+            _ => Err(HttpError::msg("winhttp_unexpected_send_event")),
+        }
     }
 
     #[expect(
@@ -429,24 +391,24 @@ impl AsyncWinHttpRequest {
         if ok == 0 {
             return Err(winhttp_last_error("winhttp_receive_failed"));
         }
-        self.ctx.wait_event("winhttp_receive_failed").await?;
-        Ok(())
+        match self.ctx.wait_event("winhttp_receive_failed").await? {
+            AsyncEvent::HeadersAvailable => Ok(()),
+            _ => Err(HttpError::msg("winhttp_unexpected_headers_event")),
+        }
+    }
+
+    fn active_handle(&self) -> Result<*mut c_void, HttpError> {
+        let state = lock_or_recover(&self.ctx.state, "winhttp_async_state");
+        state.core.check_open(state.handle.is_null())?;
+        Ok(state.handle)
     }
 
     pub(super) fn query_status_code(&self) -> Result<u16, HttpError> {
-        let handle = lock_or_recover(&self.ctx.state, "winhttp_async_state").handle;
-        if handle.is_null() {
-            return Err(HttpError::msg("winhttp_handle_closed"));
-        }
-        query_status_code_raw(handle)
+        query_status_code_raw(self.active_handle()?)
     }
 
     pub(super) fn query_raw_headers(&self) -> Result<String, HttpError> {
-        let handle = lock_or_recover(&self.ctx.state, "winhttp_async_state").handle;
-        if handle.is_null() {
-            return Err(HttpError::msg("winhttp_handle_closed"));
-        }
-        query_raw_headers_raw(handle)
+        query_raw_headers_raw(self.active_handle()?)
     }
 
     #[expect(
@@ -491,7 +453,7 @@ impl AsyncWinHttpRequest {
         match self.ctx.wait_event("winhttp_read_failed").await? {
             AsyncEvent::ReadComplete(n) => {
                 let guard = lock_or_recover(&self.ctx.read_buf, "winhttp_read_buf");
-                let actual = n.min(cap).min(guard.len());
+                let actual = bound_read_len(cap, n, guard.len());
                 Ok(Bytes::copy_from_slice(guard.get(..actual).unwrap_or(&[])))
             }
             _ => Err(HttpError::msg("winhttp_unexpected_read_event")),

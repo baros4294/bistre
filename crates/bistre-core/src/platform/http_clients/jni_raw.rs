@@ -10,36 +10,18 @@
 )]
 
 use std::ffi::{CStr, c_void};
-use std::fmt;
 use std::marker::PhantomData;
 use std::ptr;
 
 use jni_sys::{
-    JNI_EDETACHED, JNI_OK, JNI_VERSION_1_6, JNIEnv, JavaVM, jarray, jbyte, jbyteArray, jclass,
-    jint, jmethodID, jobject, jobjectArray, jsize, jstring, jvalue,
+    JNI_EDETACHED, JNI_OK, JNI_VERSION_1_6, JNIEnv, JavaVM, jarray, jbyte, jbyteArray, jchar,
+    jclass, jmethodID, jobject, jobjectArray, jsize, jstring, jvalue,
 };
 
-/// Errors returned by raw JNI bridge operations.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum JniError {
-    NullVm,
-    AttachFailed(jint),
-    JavaException,
-    NullResult(&'static str),
-    LengthOverflow,
-}
-
-impl fmt::Display for JniError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NullVm => f.write_str("null_vm"),
-            Self::AttachFailed(code) => write!(f, "attach_failed:{code}"),
-            Self::JavaException => f.write_str("java_exception"),
-            Self::NullResult(op) => write!(f, "null_result:{op}"),
-            Self::LengthOverflow => f.write_str("length_overflow"),
-        }
-    }
-}
+pub(super) use super::jni_raw_types::{JniError, jval_int, jval_obj};
+use super::jni_raw_types::{
+    MAX_JNI_BYTE_ARRAY_LEN, MAX_JNI_STRING_UNITS, checked_jni_len, checked_non_negative_i32,
+};
 
 /// Non-null, process-lifetime handle to the Android `JavaVM`.
 #[derive(Clone, Copy)]
@@ -104,7 +86,10 @@ impl Drop for DetachGuard {
         unsafe {
             let vtable = *self.vm;
             if !vtable.is_null() {
-                let _rc = ((*vtable).v1_1.DetachCurrentThread)(self.vm);
+                let rc = ((*vtable).v1_1.DetachCurrentThread)(self.vm);
+                if rc != JNI_OK {
+                    tracing::trace!(rc, "JNI DetachCurrentThread returned non-OK");
+                }
             }
         }
     }
@@ -130,7 +115,10 @@ impl GlobalRef {
 
 impl Drop for GlobalRef {
     fn drop(&mut self) {
-        let raw = self.raw;
+        let raw = std::mem::replace(&mut self.raw, ptr::null_mut());
+        if raw.is_null() {
+            return;
+        }
         if self
             .vm
             .attach_current_thread(|env| {
@@ -268,6 +256,9 @@ impl<'a> JniEnv<'a> {
         vm: RawJavaVm,
         obj: jobject,
     ) -> Result<GlobalRef, JniError> {
+        if obj.is_null() {
+            return Err(JniError::NullResult("new_global_ref"));
+        }
         // SAFETY: `obj` is a valid JNI reference; `NewGlobalRef` promotes it to a global ref.
         let gref = unsafe { ((*self.vtable()).v1_1.NewGlobalRef)(self.raw, obj) };
         self.check_exc()?;
@@ -278,6 +269,9 @@ impl<'a> JniEnv<'a> {
     }
 
     pub(super) fn get_object_class(&self, obj: jobject) -> Result<LocalRef<'a>, JniError> {
+        if obj.is_null() {
+            return Err(JniError::NullResult("get_object_class"));
+        }
         // SAFETY: `obj` is a non-null Java object reference.
         let cls = unsafe { ((*self.vtable()).v1_1.GetObjectClass)(self.raw, obj) };
         self.check_exc()?;
@@ -288,6 +282,9 @@ impl<'a> JniEnv<'a> {
     }
 
     pub(super) fn is_instance_of(&self, obj: jobject, class_name: &CStr) -> Result<bool, JniError> {
+        if obj.is_null() {
+            return Ok(false);
+        }
         let cls = self.find_class(class_name)?;
         // SAFETY: `obj` and `cls` are valid JNI references.
         let res = unsafe { ((*self.vtable()).v1_1.IsInstanceOf)(self.raw, obj, cls.as_raw()) };
@@ -302,6 +299,9 @@ impl<'a> JniEnv<'a> {
         sig: &CStr,
         args: &[jvalue],
     ) -> Result<LocalRef<'a>, JniError> {
+        if cls.is_null() {
+            return Err(JniError::NullResult("call_static_object_method"));
+        }
         // SAFETY: `cls` is a valid class ref; `name`/`sig` are NUL-terminated descriptors.
         let mid = unsafe {
             ((*self.vtable()).v1_1.GetStaticMethodID)(self.raw, cls, name.as_ptr(), sig.as_ptr())
@@ -383,7 +383,7 @@ impl<'a> JniEnv<'a> {
         // SAFETY: `jstr` is a non-null `jstring`.
         let len = unsafe { ((*self.vtable()).v1_1.GetStringLength)(self.raw, jstr) };
         self.check_exc()?;
-        let len_usize = usize::try_from(len).map_err(|_| JniError::LengthOverflow)?;
+        let len_usize = checked_jni_len(len, MAX_JNI_STRING_UNITS)?;
         if len_usize == 0 {
             return Ok(String::new());
         }
@@ -394,10 +394,15 @@ impl<'a> JniEnv<'a> {
             self.check_exc()?;
             return Err(JniError::NullResult("get_string_chars"));
         }
-        // SAFETY: `chars` is valid for `len_usize` `u16` elements until `ReleaseStringChars`.
-        let out = unsafe { String::from_utf16_lossy(std::slice::from_raw_parts(chars, len_usize)) };
-        // SAFETY: Matches `GetStringChars` on the same `jstr` and `chars` pointer.
-        unsafe { ((*self.vtable()).v1_1.ReleaseStringChars)(self.raw, jstr, chars) };
+        let guard = StringCharsGuard {
+            env: self.raw,
+            jstr,
+            chars,
+        };
+        // SAFETY: `guard.chars` is valid for `len_usize` `u16` elements until `guard` drops.
+        let out =
+            unsafe { String::from_utf16_lossy(std::slice::from_raw_parts(guard.chars, len_usize)) };
+        drop(guard);
         self.check_exc()?;
         Ok(out)
     }
@@ -429,7 +434,7 @@ impl<'a> JniEnv<'a> {
 
     pub(super) fn byte_array_to_vec(&self, arr: jbyteArray) -> Result<Vec<u8>, JniError> {
         let len = self.get_array_length(arr)?;
-        let len_usize = usize::try_from(len).map_err(|_| JniError::LengthOverflow)?;
+        let len_usize = checked_jni_len(len, MAX_JNI_BYTE_ARRAY_LEN)?;
         let mut buf = vec![0_u8; len_usize];
         if len > 0 {
             // SAFETY: `buf` has `len` bytes; `GetByteArrayRegion` writes `len` `jbyte`s into `buf`.
@@ -453,6 +458,10 @@ impl<'a> JniEnv<'a> {
         cls: jclass,
         init: jobject,
     ) -> Result<LocalRef<'a>, JniError> {
+        let len = checked_non_negative_i32(len)?;
+        if cls.is_null() {
+            return Err(JniError::NullResult("new_object_array"));
+        }
         // SAFETY: `cls` is a valid class reference and `init` is null or an instance of `cls`.
         let arr = unsafe { ((*self.vtable()).v1_1.NewObjectArray)(self.raw, len, cls, init) };
         let local = self.wrap_local(arr);
@@ -469,6 +478,10 @@ impl<'a> JniEnv<'a> {
         idx: i32,
         val: jobject,
     ) -> Result<(), JniError> {
+        if arr.is_null() {
+            return Err(JniError::NullResult("set_object_array_element"));
+        }
+        let idx = checked_non_negative_i32(idx)?;
         // SAFETY: `arr` is a valid object array and `val` is a compatible object reference.
         unsafe { ((*self.vtable()).v1_1.SetObjectArrayElement)(self.raw, arr, idx, val) };
         self.check_exc()
@@ -489,6 +502,10 @@ impl<'a> JniEnv<'a> {
         arr: jobjectArray,
         idx: i32,
     ) -> Result<LocalRef<'a>, JniError> {
+        if arr.is_null() {
+            return Err(JniError::NullResult("get_object_array_element"));
+        }
+        let idx = checked_non_negative_i32(idx)?;
         // SAFETY: `arr` is a valid object array and `idx` is checked by ART.
         let elem = unsafe { ((*self.vtable()).v1_1.GetObjectArrayElement)(self.raw, arr, idx) };
         let local = self.wrap_local(elem);
@@ -497,14 +514,22 @@ impl<'a> JniEnv<'a> {
     }
 }
 
-#[must_use]
-pub(super) const fn jval_obj(obj: jobject) -> jvalue {
-    jvalue { l: obj }
+struct StringCharsGuard {
+    env: *mut JNIEnv,
+    jstr: jstring,
+    chars: *const jchar,
 }
 
-#[must_use]
-pub(super) const fn jval_int(v: i32) -> jvalue {
-    jvalue { i: v }
+impl Drop for StringCharsGuard {
+    fn drop(&mut self) {
+        // SAFETY: Matches `GetStringChars` on the same `jstr` and `chars` pointer.
+        unsafe {
+            let vtable = *self.env;
+            if !vtable.is_null() {
+                ((*vtable).v1_1.ReleaseStringChars)(self.env, self.jstr, self.chars);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

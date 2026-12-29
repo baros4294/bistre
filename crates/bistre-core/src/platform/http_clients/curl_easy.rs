@@ -17,7 +17,8 @@ use super::curl_ffi::{
     CURLOPT_NOBODY, CURLOPT_NOSIGNAL, CURLOPT_PROXY, CURLOPT_PROXYUSERPWD, CURLOPT_RESOLVE,
     CURLOPT_SSL_VERIFYHOST, CURLOPT_SSL_VERIFYPEER, CURLOPT_SUPPRESS_CONNECT_HEADERS,
     CURLOPT_TCP_KEEPALIVE, CURLOPT_TCP_KEEPIDLE, CURLOPT_TCP_KEEPINTVL, CURLOPT_TCP_NODELAY,
-    CURLOPT_URL, CurlLib, CurlTransferSink, OwnedSlist, SafeEasy,
+    CURLOPT_URL, CurlLib, CurlTransferSink, MAX_RESPONSE_HEADER_BYTES, MAX_RESPONSE_HEADERS,
+    OwnedSlist, SafeEasy,
 };
 use super::transport_linux::{DriverCmd, send_cancel};
 
@@ -27,6 +28,7 @@ pub(super) struct TransferCtx {
     pub(super) id: usize,
     pub(super) status: Option<StatusCode>,
     pub(super) headers: HeaderMap,
+    pub(super) header_bytes: usize,
     pub(super) resp_tx: Option<oneshot::Sender<Result<TransportResponse, HttpError>>>,
     pub(super) body_tx: mpsc::Sender<Result<Bytes, HttpError>>,
     pub(super) body_rx: Option<mpsc::Receiver<Result<Bytes, HttpError>>>,
@@ -38,8 +40,8 @@ pub(super) struct TransferCtx {
 }
 
 impl CurlTransferSink for TransferCtx {
-    fn on_header(&mut self, line: &[u8]) {
-        process_header_line(self, line);
+    fn on_header(&mut self, line: &[u8]) -> bool {
+        process_header_line(self, line)
     }
 
     fn on_write(&mut self, chunk: &[u8]) -> usize {
@@ -73,7 +75,16 @@ pub(super) struct ActiveTransfer {
     _body: Bytes,
 }
 
-fn process_header_line(ctx: &mut TransferCtx, raw: &[u8]) {
+fn process_header_line(ctx: &mut TransferCtx, raw: &[u8]) -> bool {
+    ctx.header_bytes = ctx.header_bytes.saturating_add(raw.len());
+    if ctx.header_bytes > MAX_RESPONSE_HEADER_BYTES {
+        tracing::warn!(
+            id = ctx.id,
+            bytes = ctx.header_bytes,
+            "response headers exceeded byte budget"
+        );
+        return false;
+    }
     let line = std::str::from_utf8(raw)
         .unwrap_or("")
         .trim_end_matches(['\r', '\n']);
@@ -82,7 +93,8 @@ fn process_header_line(ctx: &mut TransferCtx, raw: &[u8]) {
             if status.is_informational() {
                 ctx.status = None;
                 ctx.headers.clear();
-                return;
+                ctx.header_bytes = 0;
+                return true;
             }
             if let (Some(tx), Some(body_rx)) = (ctx.resp_tx.take(), ctx.body_rx.take()) {
                 let id = ctx.id;
@@ -110,7 +122,7 @@ fn process_header_line(ctx: &mut TransferCtx, raw: &[u8]) {
                 }
             }
         }
-        return;
+        return true;
     }
     if line.starts_with("HTTP/") {
         if let Some(code_str) = line.split_ascii_whitespace().nth(1)
@@ -119,8 +131,17 @@ fn process_header_line(ctx: &mut TransferCtx, raw: &[u8]) {
         {
             ctx.status = Some(status);
             ctx.headers.clear();
+            ctx.header_bytes = raw.len();
         }
-        return;
+        return true;
+    }
+    if ctx.headers.len() >= MAX_RESPONSE_HEADERS {
+        tracing::warn!(
+            id = ctx.id,
+            count = ctx.headers.len(),
+            "response header count exceeded budget"
+        );
+        return false;
     }
     if let Some((k, v)) = line.split_once(':')
         && let Ok(name) = HeaderName::from_bytes(k.trim().as_bytes())
@@ -128,6 +149,7 @@ fn process_header_line(ctx: &mut TransferCtx, raw: &[u8]) {
     {
         ctx.headers.append(name, val);
     }
+    true
 }
 
 fn format_resolve_entry(host: &str, port: u16, addrs: &[SocketAddr]) -> String {
@@ -156,6 +178,7 @@ pub(super) fn build_easy_handle(
         id,
         status: None,
         headers: HeaderMap::new(),
+        header_bytes: 0,
         resp_tx: None,
         body_tx,
         body_rx: Some(body_rx),
@@ -204,23 +227,30 @@ fn configure_easy(
         Some(u) => Some(CString::new(u).map_err(|_| HttpError::msg("invalid_proxy_auth_nul"))?),
         None => None,
     };
-    easy.setopt_cstr(CURLOPT_URL, &url_c);
-    easy.setopt_cstr(CURLOPT_CUSTOMREQUEST, &method_c);
+    easy.setopt_cstr(CURLOPT_URL, &url_c)
+        .map_err(HttpError::msg)?;
+    easy.setopt_cstr(CURLOPT_CUSTOMREQUEST, &method_c)
+        .map_err(HttpError::msg)?;
     if req.method == Method::HEAD {
-        easy.setopt_long(CURLOPT_NOBODY, 1);
+        easy.setopt_long(CURLOPT_NOBODY, 1)
+            .map_err(HttpError::msg)?;
     }
     if !req.body.is_empty() {
-        easy.setopt_postfields(&req.body);
+        easy.setopt_postfields(&req.body).map_err(HttpError::msg)?;
     }
-    easy.setopt_slist(CURLOPT_HTTPHEADER, &headers_slist);
-    easy.setopt_cstr(CURLOPT_PROXY, &proxy_c);
+    easy.setopt_slist(CURLOPT_HTTPHEADER, &headers_slist)
+        .map_err(HttpError::msg)?;
+    easy.setopt_cstr(CURLOPT_PROXY, &proxy_c)
+        .map_err(HttpError::msg)?;
     if let Some(auth) = &proxy_auth_c {
-        easy.setopt_cstr(CURLOPT_PROXYUSERPWD, auth);
+        easy.setopt_cstr(CURLOPT_PROXYUSERPWD, auth)
+            .map_err(HttpError::msg)?;
     }
     if let Some(slist) = &resolve_slist {
-        easy.setopt_slist(CURLOPT_RESOLVE, slist);
+        easy.setopt_slist(CURLOPT_RESOLVE, slist)
+            .map_err(HttpError::msg)?;
     }
-    apply_easy_policy_opts(easy, cfg, ctx);
+    apply_easy_policy_opts(easy, cfg, ctx)?;
     Ok((Some(headers_slist), resolve_slist))
 }
 
@@ -248,25 +278,90 @@ fn build_resolve_slist(
     Ok(Some(slist))
 }
 
-fn apply_easy_policy_opts(easy: &SafeEasy, cfg: &TransportConfig, ctx: &mut TransferCtx) {
-    easy.setopt_long(CURLOPT_FOLLOWLOCATION, 0);
-    easy.setopt_long(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
-    easy.setopt_long(CURLOPT_NOSIGNAL, 1);
-    easy.setopt_long(CURLOPT_SUPPRESS_CONNECT_HEADERS, 1);
-    easy.setopt_long(CURLOPT_TCP_NODELAY, 1);
-    easy.setopt_long(CURLOPT_SSL_VERIFYPEER, 1);
-    easy.setopt_long(CURLOPT_SSL_VERIFYHOST, 2);
+fn apply_easy_policy_opts(
+    easy: &SafeEasy,
+    cfg: &TransportConfig,
+    ctx: &mut TransferCtx,
+) -> Result<(), HttpError> {
+    easy.setopt_long(CURLOPT_FOLLOWLOCATION, 0)
+        .map_err(HttpError::msg)?;
+    easy.setopt_long(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1)
+        .map_err(HttpError::msg)?;
+    easy.setopt_long(CURLOPT_NOSIGNAL, 1)
+        .map_err(HttpError::msg)?;
+    easy.setopt_long(CURLOPT_SUPPRESS_CONNECT_HEADERS, 1)
+        .map_err(HttpError::msg)?;
+    easy.setopt_long(CURLOPT_TCP_NODELAY, 1)
+        .map_err(HttpError::msg)?;
+    easy.setopt_long(CURLOPT_SSL_VERIFYPEER, 1)
+        .map_err(HttpError::msg)?;
+    easy.setopt_long(CURLOPT_SSL_VERIFYHOST, 2)
+        .map_err(HttpError::msg)?;
     let connect_ms = c_long::try_from(cfg.connect_timeout.as_millis()).unwrap_or(15_000);
-    easy.setopt_long(CURLOPT_CONNECTTIMEOUT_MS, connect_ms);
+    easy.setopt_long(CURLOPT_CONNECTTIMEOUT_MS, connect_ms)
+        .map_err(HttpError::msg)?;
     if let Some(ka) = cfg.tcp_keepalive {
         let secs = c_long::try_from(ka.as_secs().max(1)).unwrap_or(15);
-        easy.setopt_long(CURLOPT_TCP_KEEPALIVE, 1);
-        easy.setopt_long(CURLOPT_TCP_KEEPIDLE, secs);
-        easy.setopt_long(CURLOPT_TCP_KEEPINTVL, secs);
+        easy.setopt_long(CURLOPT_TCP_KEEPALIVE, 1)
+            .map_err(HttpError::msg)?;
+        easy.setopt_long(CURLOPT_TCP_KEEPIDLE, secs)
+            .map_err(HttpError::msg)?;
+        easy.setopt_long(CURLOPT_TCP_KEEPINTVL, secs)
+            .map_err(HttpError::msg)?;
     }
     if let Some(idle) = cfg.pool_idle_timeout {
         let secs = c_long::try_from(idle.as_secs().max(1)).unwrap_or(60);
-        easy.setopt_long(CURLOPT_MAXAGE_CONN, secs);
+        easy.setopt_long(CURLOPT_MAXAGE_CONN, secs)
+            .map_err(HttpError::msg)?;
     }
-    easy.set_transfer_sink(ctx);
+    easy.set_transfer_sink(ctx).map_err(HttpError::msg)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    use tokio::sync::{Notify, mpsc, oneshot};
+
+    use super::{
+        MAX_RESPONSE_HEADER_BYTES, MAX_RESPONSE_HEADERS, TransferCtx, process_header_line,
+    };
+    use crate::http_types::HeaderMap;
+
+    fn test_ctx() -> TransferCtx {
+        let (body_tx, body_rx) = mpsc::channel(4);
+        let (terminal_err_tx, terminal_err_rx) = oneshot::channel();
+        let (cmd_tx, _cmd_rx) = mpsc::channel(1);
+        TransferCtx {
+            id: 1,
+            status: None,
+            headers: HeaderMap::new(),
+            header_bytes: 0,
+            resp_tx: None,
+            body_tx,
+            body_rx: Some(body_rx),
+            terminal_err_tx: Some(terminal_err_tx),
+            terminal_err_rx: Some(terminal_err_rx),
+            cancel_tx: cmd_tx.downgrade(),
+            unpause_notify: Arc::new(Notify::new()),
+            paused: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    #[test]
+    fn process_header_line_enforces_byte_and_count_budgets() {
+        let mut ctx = test_ctx();
+        assert!(process_header_line(&mut ctx, b"HTTP/1.1 200 OK\r\n"));
+        for i in 0..MAX_RESPONSE_HEADERS {
+            let line = format!("X-Test-{i}: ok\r\n");
+            assert!(process_header_line(&mut ctx, line.as_bytes()));
+        }
+        assert!(!process_header_line(&mut ctx, b"X-Overflow: 1\r\n"));
+
+        let mut ctx_bytes = test_ctx();
+        assert!(process_header_line(&mut ctx_bytes, b"HTTP/1.1 200 OK\r\n"));
+        let huge = format!("X-Big: {}\r\n", "a".repeat(MAX_RESPONSE_HEADER_BYTES + 1));
+        assert!(!process_header_line(&mut ctx_bytes, huge.as_bytes()));
+    }
 }
