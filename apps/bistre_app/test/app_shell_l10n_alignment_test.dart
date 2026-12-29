@@ -5,6 +5,7 @@ import 'package:bistre_app/app/bistre_root_app_shell.dart';
 import 'package:bistre_app/app/shell_notifiers.dart';
 import 'package:bistre_app/bridge/bistre_engine.dart';
 import 'package:bistre_app/design/overlays/bistre_modal_dialog.dart';
+import 'package:bistre_app/design/theme/lazy_font_gate.dart';
 import 'package:bistre_app/features/shell/controller/folio_controller.dart';
 import 'package:bistre_app/features/shell/screen/folio_shell_screen.dart';
 import 'package:bistre_app/l10n/bistre_localizations.dart';
@@ -12,7 +13,6 @@ import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'support/gallery_harness.dart' show loadBundledFonts;
 import 'support/shell_harness.dart';
 
 const int _kMinProdSloc = 30;
@@ -35,7 +35,10 @@ Directory _resolveLibDir(String subDir) {
 }
 
 void main() {
-  setUpAll(loadBundledFonts);
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await LazyFontGate.arabic.ensureLoaded();
+  });
 
   group('App shell bootstrap, locale switching, motion, and SLOC alignment', () {
     testWidgets(
