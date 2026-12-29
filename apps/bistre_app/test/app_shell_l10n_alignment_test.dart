@@ -12,6 +12,7 @@ import 'package:bistre_app/l10n/l10n_keys.g.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/gallery_harness.dart' show loadBundledFonts;
 import 'support/shell_harness.dart';
 
 const int _kMinProdSloc = 30;
@@ -34,6 +35,8 @@ Directory _resolveLibDir(String subDir) {
 }
 
 void main() {
+  setUpAll(loadBundledFonts);
+
   group('App shell bootstrap, locale switching, motion, and SLOC alignment', () {
     testWidgets(
       'root shell honors two-phase boot gate and mounts WidgetsApp on ready',
