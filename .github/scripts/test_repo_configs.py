@@ -1018,7 +1018,20 @@ class InstallRustScriptTests(unittest.TestCase):
 
         ci_text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         flutter_goldens_job = ci_text.split("  flutter-goldens:\n", 1)[1].split("  flutter-desktop:\n", 1)[0]
-        self.assertIn("flutter test --no-pub test/demo_capture.dart", flutter_goldens_job)
+        self.assertIn(
+            "env BISTRE_CAPTURE_GALLERY=1 BISTRE_GOLDENS=compare flutter test --no-pub --run-skipped -j 2 test/gallery_test.dart test/demo_capture.dart",
+            flutter_goldens_job,
+        )
+        self.assertEqual(
+            flutter_goldens_job.count("flutter test "),
+            1,
+            "flutter-goldens must run gallery_test.dart and demo_capture.dart in a single flutter test process to avoid impellerc shader-compilation races",
+        )
+        self.assertNotIn("flutter test --no-pub -P gallery test/gallery_test.dart", flutter_goldens_job)
+        self.assertNotIn("flutter test --no-pub test/demo_capture.dart", flutter_goldens_job)
+        self.assertNotIn("pid_gallery", flutter_goldens_job)
+        self.assertNotIn("pid_demo", flutter_goldens_job)
+        self.assertNotIn("wait ", flutter_goldens_job)
         self.assertNotIn("BISTRE_CAPTURE_DEMO", flutter_goldens_job)
 
     def test_sync_goldens_workflow_enforces_ffi_and_cache_invariants(self) -> None:
