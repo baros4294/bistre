@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import '../../../design/controls/bistre_interactive.dart';
 import '../../../design/controls/bistre_keyboard_listbox.dart';
 import '../../../design/controls/press_feedback.dart';
+import '../../../design/motion/bistre_motion_widgets.dart'
+    show FolioSwitchTransition;
 import '../../../design/overlays/hover_hint.dart';
 import '../../../design/overlays/popover_placement.dart';
 import '../../../design/primitives/bistre_icons.dart';
@@ -53,21 +55,19 @@ class ComposerAddControl extends StatefulWidget {
 class _ComposerAddControlState extends State<ComposerAddControl> {
   final FolioOverlayController _popover = FolioOverlayController();
   final LayerLink _link = LayerLink();
-  bool _pressed = false;
-
-  void _setPressed(bool v) {
-    if (_pressed != v) setState(() => _pressed = v);
-  }
 
   @override
   Widget build(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context),
-        ctrl = widget.controller,
-        isPlan = ctrl.activeThreadMode == 'plan',
-        hasFolder = ctrl.workspaceRootPath.isNotEmpty,
-        toolsActive = isComposerToolsActive(ctrl),
-        marked = hasFolder || toolsActive;
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller;
+    final isPlan = ctrl.activeThreadMode == 'plan';
+    final marked =
+        ctrl.workspaceRootPath.isNotEmpty || isComposerToolsActive(ctrl);
+    final reducedMotion = BistreMotion.shouldReduceMotion(
+      context,
+      reduceMotionOverride: ctrl.reduceMotionOverride,
+    );
 
     return anchoredPopoverTrigger(
       controller: _popover,
@@ -113,51 +113,42 @@ class _ComposerAddControlState extends State<ComposerAddControl> {
               hoverScale: 1.012,
               focusBorderRadius: BistreRadius.r6,
               builder: (_, hovered, _) {
-                final bg = isOpen
-                    ? openFill
-                    : (_pressed || hovered)
-                    ? theme.hoverTint
-                    : restFill;
-                final border = Border.all(
+                final dec = BoxDecoration(
                   color: isOpen
-                      ? theme.accentBrass
-                      : (_pressed || hovered)
-                      ? theme.borderControl
-                      : outline,
+                      ? openFill
+                      : hovered
+                      ? theme.hoverTint
+                      : restFill,
+                  borderRadius: BistreRadius.chip,
+                  border: Border.all(
+                    color: isOpen
+                        ? theme.accentBrass
+                        : hovered
+                        ? theme.borderControl
+                        : outline,
+                  ),
                 );
-                return Listener(
-                  onPointerDown: (_) => _setPressed(true),
-                  onPointerUp: (_) => _setPressed(false),
-                  onPointerCancel: (_) => _setPressed(false),
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      SizedBox.square(
-                        dimension: dim,
-                        child: EaseDecoration(
-                          decoration: BoxDecoration(
-                            color: bg,
-                            borderRadius: BistreRadius.chip,
-                            border: border,
-                          ),
-                          child: BistreUiIcon.plus
-                              .glyph(
-                                15,
-                                isOpen ? theme.accentBrass : theme.inkSecondary,
-                              )
-                              .centered,
+                final glyph = BistreUiIcon.plus
+                    .glyph(15, isOpen ? theme.accentBrass : theme.inkSecondary)
+                    .centered;
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    SizedBox.square(
+                      dimension: dim,
+                      child: reducedMotion
+                          ? DecoratedBox(decoration: dec, child: glyph)
+                          : EaseDecoration(decoration: dec, child: glyph),
+                    ),
+                    if (marked && !isOpen)
+                      PositionedDirectional(
+                        top: 3,
+                        end: 3,
+                        child: IgnorePointer(
+                          child: bistreDot(theme.accentBrass, 5),
                         ),
                       ),
-                      if (marked && !isOpen)
-                        PositionedDirectional(
-                          top: 3,
-                          end: 3,
-                          child: IgnorePointer(
-                            child: bistreDot(theme.accentBrass, 5),
-                          ),
-                        ),
-                    ],
-                  ),
+                  ],
                 );
               },
             ),
@@ -188,10 +179,16 @@ class _ComposerAddPopover extends StatefulWidget {
 }
 
 class _ComposerAddPopoverState extends State<_ComposerAddPopover> {
+  final ValueNotifier<int> _highlightedIndex = ValueNotifier<int>(-1);
   bool _showTools = false;
-  int _highlightedIndex = -1;
 
   static const int _menuItemCount = 5;
+
+  @override
+  void dispose() {
+    _highlightedIndex.dispose();
+    super.dispose();
+  }
 
   void _runItem(int index, BistreLocalizationController l10n) {
     final ctrl = widget.controller;
@@ -206,9 +203,10 @@ class _ComposerAddPopoverState extends State<_ComposerAddPopover> {
           ),
         );
       case 1:
-        final title = l10n.t(L10nKey.settingsAgentWorkspaceDir);
         widget.onDismiss();
-        unawaited(chooseChatFolder(ctrl, title));
+        unawaited(
+          chooseChatFolder(ctrl, l10n.t(L10nKey.settingsAgentWorkspaceDir)),
+        );
       case 2:
         widget.onDismiss();
         widget.onInsertTrigger('/');
@@ -227,158 +225,148 @@ class _ComposerAddPopoverState extends State<_ComposerAddPopover> {
     if (_showTools || (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
       return KeyEventResult.ignored;
     }
+    final cur = _highlightedIndex.value;
+    final key = event.logicalKey;
     if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.enter &&
-        _highlightedIndex >= 0 &&
-        _highlightedIndex < _menuItemCount) {
-      _runItem(_highlightedIndex, l10n);
+        (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.space) &&
+        cur >= 0 &&
+        cur < _menuItemCount) {
+      _runItem(cur, l10n);
       return KeyEventResult.handled;
     }
-    if (_highlightedIndex < 0 &&
-        event.logicalKey == LogicalKeyboardKey.arrowDown) {
-      setState(() => _highlightedIndex = 0);
-      return KeyEventResult.handled;
-    }
-    if (_highlightedIndex < 0 &&
-        event.logicalKey == LogicalKeyboardKey.arrowUp) {
-      setState(() => _highlightedIndex = _menuItemCount - 1);
+    if (cur < 0 &&
+        (key == LogicalKeyboardKey.arrowDown ||
+            key == LogicalKeyboardKey.arrowUp)) {
+      _highlightedIndex.value = key == LogicalKeyboardKey.arrowDown
+          ? 0
+          : _menuItemCount - 1;
       return KeyEventResult.handled;
     }
     final next = BistreListboxStep.nextIndex(
       event,
-      currentIndex: _highlightedIndex < 0 ? 0 : _highlightedIndex,
+      currentIndex: cur < 0 ? 0 : cur,
       itemCount: _menuItemCount,
       allowHomeEnd: true,
       allowRepeat: true,
     );
     if (next == null) return KeyEventResult.ignored;
-    setState(() => _highlightedIndex = next);
+    _highlightedIndex.value = next;
     return KeyEventResult.handled;
   }
 
-  Widget _menuRow({
-    required Key key,
-    required int index,
-    required BistreThemeData theme,
-    required BistreUiIcon icon,
-    required Color iconColor,
-    required String label,
-    required VoidCallback onTap,
-    Widget? trailing,
-  }) {
-    final highlighted = _highlightedIndex == index;
-    return BistreInteractive(
-      key: key,
-      onTap: onTap,
-      semanticsLabel: label,
-      selected: highlighted,
-      focusBorderRadius: BistreRadius.r6,
-      onHoverChanged: (inside) {
-        if (inside && _highlightedIndex != index) {
-          setState(() => _highlightedIndex = index);
-        } else if (!inside && _highlightedIndex == index) {
-          setState(() => _highlightedIndex = -1);
-        }
-      },
-      builder: (_, hovered, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: (hovered || highlighted) ? theme.hoverTint : null,
-          borderRadius: BistreRadius.chip,
-        ),
-        child: BistreSpacing.xy(10, 7).pad(
-          bistreRow(
-            [
-              icon.glyph(15, iconColor),
-              InkText.compact(
-                label,
-                color: theme.inkPrimary,
-                singleLine: true,
-              ).exp,
-              ?trailing,
-            ],
-            spacing: 10,
-            max: true,
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildMenu(BuildContext context) {
-    final theme = BistreTheme.of(context),
-        l10n = BistreLocalizations.of(context),
-        ctrl = widget.controller,
-        hasFolder = ctrl.workspaceRootPath.isNotEmpty,
-        toolsActive = isComposerToolsActive(ctrl);
-    Widget shortcutHint(String symbol) => Text(
+    final theme = BistreTheme.of(context);
+    final l10n = BistreLocalizations.of(context);
+    final ctrl = widget.controller;
+    final hasFolder = ctrl.workspaceRootPath.isNotEmpty;
+    final toolsActive = isComposerToolsActive(ctrl);
+    Widget hint(String symbol) => InkText(
       symbol,
+      role: InkTextRole.codeBlock,
+      color: theme.inkMuted,
       textDirection: TextDirection.ltr,
-      maxLines: 1,
-      softWrap: false,
-      style: BistreTypography.codeBlock(
-        theme.inkMuted,
-        config: theme.typography,
-        tabularFigures: true,
-      ).copyWith(fontSize: 11.5, height: 1.2),
+      singleLine: true,
+      tabularFigures: true,
     );
+    Widget row(
+      String keyName,
+      int index,
+      BistreUiIcon icon,
+      L10nKey labelKey, {
+      bool accented = false,
+      Widget? trailing,
+    }) {
+      final label = l10n.t(labelKey);
+      return ValueListenableBuilder<int>(
+        valueListenable: _highlightedIndex,
+        builder: (_, activeIndex, _) {
+          final highlighted = activeIndex == index;
+          return BistreInteractive(
+            key: Key(keyName),
+            onTap: () => _runItem(index, l10n),
+            semanticsLabel: label,
+            selected: highlighted,
+            focusBorderRadius: BistreRadius.r6,
+            onHoverChanged: (inside) {
+              if (inside && _highlightedIndex.value != index) {
+                _highlightedIndex.value = index;
+              } else if (!inside && _highlightedIndex.value == index) {
+                _highlightedIndex.value = -1;
+              }
+            },
+            builder: (_, hovered, _) => DecoratedBox(
+              decoration: BoxDecoration(
+                color: (hovered || highlighted) ? theme.hoverTint : null,
+                borderRadius: BistreRadius.chip,
+              ),
+              child: BistreSpacing.xy(10, 7).pad(
+                bistreRow(
+                  [
+                    icon.glyph(
+                      15,
+                      accented ? theme.accentBrass : theme.inkSecondary,
+                    ),
+                    InkText.compact(
+                      label,
+                      color: theme.inkPrimary,
+                      singleLine: true,
+                    ).exp,
+                    ?trailing,
+                  ],
+                  spacing: 10,
+                  max: true,
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
 
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
       onKeyEvent: (_, event) => _handleMenuKey(event, l10n),
       child: bistreColumn([
-        _menuRow(
-          key: const Key('composer_add_attach_file'),
-          index: 0,
-          theme: theme,
-          icon: BistreUiIcon.paperclip,
-          iconColor: theme.inkSecondary,
-          label: l10n.t(L10nKey.composerAttachFile),
-          onTap: () => _runItem(0, l10n),
+        row(
+          'composer_add_attach_file',
+          0,
+          BistreUiIcon.paperclip,
+          L10nKey.composerAttachFile,
         ),
-        _menuRow(
-          key: const Key('composer_add_folder'),
-          index: 1,
-          theme: theme,
-          icon: BistreUiIcon.folder,
-          iconColor: hasFolder ? theme.accentBrass : theme.inkSecondary,
-          label: l10n.t(L10nKey.settingsAgentAddFolder),
+        row(
+          'composer_add_folder',
+          1,
+          BistreUiIcon.folder,
+          L10nKey.settingsAgentAddFolder,
+          accented: hasFolder,
           trailing: hasFolder ? bistreDot(theme.accentBrass, 6) : null,
-          onTap: () => _runItem(1, l10n),
         ),
         BistreSpacing.sym(6, 4).pad(const FolioDivider()),
-        _menuRow(
-          key: const Key('composer_add_slash'),
-          index: 2,
-          theme: theme,
-          icon: BistreUiIcon.code,
-          iconColor: theme.inkSecondary,
-          label: l10n.t(L10nKey.composerSlashTitle),
-          trailing: shortcutHint('/'),
-          onTap: () => _runItem(2, l10n),
+        row(
+          'composer_add_slash',
+          2,
+          BistreUiIcon.code,
+          L10nKey.composerSlashTitle,
+          trailing: hint('/'),
         ),
-        _menuRow(
-          key: const Key('composer_add_mention'),
-          index: 3,
-          theme: theme,
-          icon: BistreUiIcon.document,
-          iconColor: theme.inkSecondary,
-          label: l10n.t(L10nKey.composerMentionTitle),
-          trailing: shortcutHint('@'),
-          onTap: () => _runItem(3, l10n),
+        row(
+          'composer_add_mention',
+          3,
+          BistreUiIcon.document,
+          L10nKey.composerMentionTitle,
+          trailing: hint('@'),
         ),
-        _menuRow(
-          key: const Key('composer_add_tools'),
-          index: 4,
-          theme: theme,
-          icon: BistreUiIcon.terminal,
-          iconColor: toolsActive ? theme.accentBrass : theme.inkSecondary,
-          label: l10n.t(L10nKey.chatToolsButton),
+        row(
+          'composer_add_tools',
+          4,
+          BistreUiIcon.terminal,
+          L10nKey.chatToolsButton,
+          accented: toolsActive,
           trailing: bistreRow([
             if (toolsActive) bistreDot(theme.accentBrass, 6),
             BistreUiIcon.chevronEnd.glyph(12, theme.inkMuted),
           ], spacing: 6),
-          onTap: () => _runItem(4, l10n),
         ),
       ], spacing: 2),
     );
@@ -409,13 +397,18 @@ class _ComposerAddPopoverState extends State<_ComposerAddPopover> {
             : const EdgeInsetsDirectional.all(4),
         reduceMotionOverride: widget.controller.reduceMotionOverride,
         scrollable: true,
-        child: _showTools
-            ? ComposerToolsPanel(
-                controller: widget.controller,
-                onBack: () => setState(() => _showTools = false),
-                onDismiss: widget.onDismiss,
-              )
-            : _buildMenu(context),
+        child: FolioSwitchTransition(
+          transitionKey: _showTools,
+          beginOffset: Offset(_showTools ? 0.03 : -0.03, 0),
+          reduceMotionOverride: widget.controller.reduceMotionOverride,
+          child: _showTools
+              ? ComposerToolsPanel(
+                  controller: widget.controller,
+                  onBack: () => setState(() => _showTools = false),
+                  onDismiss: widget.onDismiss,
+                )
+              : _buildMenu(context),
+        ),
       ),
     );
   }
