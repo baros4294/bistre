@@ -57,7 +57,7 @@ void clearLastHostAudioError() {
 /// True when [method] is a native audio I/O channel method whose failures should be surfaced.
 bool isAudioHostMethod(String method) => _kAudioHostMethods.contains(method);
 
-/// Records a structured native audio error from a [PlatformException] or FFI exception.
+/// Records a structured native audio error from a [PlatformException], [MissingPluginException], or FFI error.
 void recordHostAudioError(String method, Object error) {
   if (error is PlatformException) {
     String? hex;
@@ -73,11 +73,28 @@ void recordHostAudioError(String method, Object error) {
     );
     return;
   }
+  if (error is MissingPluginException) {
+    _lastHostAudioError = HostAudioError(
+      method: method,
+      code: '${method}_missing_plugin',
+      message: error.message ?? 'native host channel unavailable',
+    );
+    return;
+  }
   final text = '$error'.replaceAll(RegExp(r'\s+'), ' ').trim();
   _lastHostAudioError = HostAudioError(
     method: method,
     code: '${method}_failed',
     message: text.isEmpty ? null : text,
+  );
+}
+
+/// Records an explicit audio failure code when a call returns `false` without throwing.
+void recordHostAudioFailure(String method, String code, {String? message}) {
+  _lastHostAudioError = HostAudioError(
+    method: method,
+    code: code,
+    message: message,
   );
 }
 
@@ -88,13 +105,15 @@ Future<T> invokeHostChannel<T>(
   T fallback, {
   Object? args,
   void Function(PlatformException e)? onPlatformError,
+  void Function(MissingPluginException e)? onMissingPlugin,
 }) async {
   try {
     return await channel.invokeMethod<T>(method, args) ?? fallback;
   } on PlatformException catch (e) {
     onPlatformError?.call(e);
     return fallback;
-  } on MissingPluginException {
+  } on MissingPluginException catch (e) {
+    onMissingPlugin?.call(e);
     return fallback;
   }
 }

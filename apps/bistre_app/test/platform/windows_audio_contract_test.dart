@@ -91,6 +91,8 @@ void main() {
       await waitForPlayAttempt();
       expect(ctrl.toast.value?.key, L10nKey.toastNotificationSoundFailed);
       expect(ctrl.toast.value?.tone, ToastTone.error);
+      expect(ctrl.toast.value?.detail, isNotNull);
+      expect(ctrl.toast.value?.detail, isNotEmpty);
 
       allowPlayback = true;
       ctrl.dismissToast();
@@ -183,6 +185,40 @@ void main() {
           contains('linux_wav_play_failed'),
         );
       }
+
+      // MissingPluginException and silent false returns must still record structured audio errors.
+      clearLastHostAudioError();
+      mockHostChannel(tester, (call) {
+        if (call.method == 'playWavBytes') {
+          throw MissingPluginException(
+            'No implementation found for playWavBytes',
+          );
+        }
+        return false;
+      });
+      expect(
+        await invokeChannelBool(
+          const MethodChannel('bistre/desktop_host'),
+          'playWavBytes',
+          const <String, Object?>{},
+        ),
+        isFalse,
+      );
+      expect(lastHostAudioError?.code, 'playWavBytes_missing_plugin');
+      expect(
+        lastHostAudioError?.compactSummary,
+        contains('playWavBytes_missing_plugin'),
+      );
+
+      clearLastHostAudioError();
+      expect(
+        await invokeChannelBool(
+          const MethodChannel('bistre/desktop_host'),
+          'startMicCapture',
+        ),
+        isFalse,
+      );
+      expect(lastHostAudioError?.code, 'startMicCapture_returned_false');
     },
   );
 
@@ -223,6 +259,9 @@ void main() {
     expect(hostAudio, contains('GetMixFormat'));
     expect(hostAudio, contains('EnumAudioEndpoints'));
     expect(hostAudio, contains('GetDevicePeriod'));
+    expect(hostAudio, contains('CollectCandidateEndpoints'));
+    expect(hostAudio, contains('wasapi_render_get_buffer'));
+    expect(audioChannel, contains('OutputDebugStringA'));
     expect(winCmake, contains('host_audio_pcm.cpp'));
   });
 

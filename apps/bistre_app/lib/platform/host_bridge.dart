@@ -18,7 +18,11 @@ import 'target_platform.dart';
 export 'calm_chime.dart' show NotificationCue;
 export 'desktop_window_bounds.dart';
 export 'host_channel.dart'
-    show HostAudioError, clearLastHostAudioError, lastHostAudioError;
+    show
+        HostAudioError,
+        clearLastHostAudioError,
+        lastHostAudioError,
+        recordHostAudioFailure;
 
 /// Largest pasted picture taken from the clipboard (bytes of PNG).
 const int kMaxPastedImageBytes = 32 * 1024 * 1024;
@@ -154,10 +158,19 @@ class BistreHostBridge {
             'code=${e.code} message=${e.message} details=${e.details}',
           );
         },
+        onMissingPlugin: (e) {
+          if (isAudioHostMethod(method)) recordHostAudioError(method, e);
+          _logNonFatal(method, 'missing_plugin=${e.message}');
+        },
       );
 
-  static Future<bool> invokeBool(String method, [Object? args]) =>
-      invoke<bool>(method, false, args);
+  static Future<bool> invokeBool(String method, [Object? args]) async {
+    final ok = await invoke<bool>(method, false, args);
+    if (!ok && isAudioHostMethod(method) && lastHostAudioError == null) {
+      recordHostAudioFailure(method, '${method}_returned_false');
+    }
+    return ok;
+  }
 
   static Future<bool> invokeHostOrLinux(
     String method,

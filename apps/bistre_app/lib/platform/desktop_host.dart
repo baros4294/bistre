@@ -13,7 +13,6 @@ import 'calm_chime.dart';
 import 'crash_recorder.dart';
 import 'desktop_host_helpers.dart';
 import 'host_bridge.dart';
-import 'host_channel.dart';
 import 'target_platform.dart';
 
 export 'calm_chime.dart' show NotificationCue;
@@ -277,19 +276,10 @@ class BistreDesktopHost {
       _hostPasteListeners.remove(callback);
 
   static Future<T> _invoke<T>(String method, T fallback, [Object? args]) =>
-      invokeHostChannel<T>(
-        _channel,
-        method,
-        fallback,
-        args: args,
-        onPlatformError: (e) => _logNonFatal(
-          method,
-          'code=${e.code} message=${e.message} details=${e.details}',
-        ),
-      );
+      BistreHostBridge.invoke<T>(method, fallback, args);
 
   static Future<bool> _invokeBool(String method, [Object? args]) =>
-      _invoke<bool>(method, false, args);
+      BistreHostBridge.invokeBool(method, args);
 
   /// Plays a local sound or video file in Bistre's player: Media Foundation on Windows,
   /// GStreamer on Linux (when installed), `MediaPlayer` and a video screen on Android.

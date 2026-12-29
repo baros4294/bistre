@@ -128,9 +128,10 @@ class HostAudio {
   };
 
   HRESULT CreateEnumerator(IMMDeviceEnumerator** out_enumerator) const;
-  AudioResult SelectAudioEndpoint(IMMDeviceEnumerator* enumerator,
-                                  EDataFlow flow,
-                                  IMMDevice** out_device) const;
+  AudioResult CollectCandidateEndpoints(
+      IMMDeviceEnumerator* enumerator,
+      EDataFlow flow,
+      std::vector<IMMDevice*>* out_devices) const;
   AudioResult InitializeSharedClient(IMMDevice* device,
                                      const PcmFormat& fallback_format,
                                      HANDLE audio_event,

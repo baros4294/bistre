@@ -136,7 +136,11 @@ class _FolioMobileShellScreenState extends State<FolioMobileShellScreen> {
       final stack = ctrl.toast.stack;
       if (stack.isEmpty) return const SizedBox.shrink();
       final toast = stack.last;
-      final text = l10n.t(toast.key, toast.args ?? const <String, Object?>{});
+      final base = l10n.t(toast.key, toast.args ?? const <String, Object?>{});
+      final detail = toast.detail?.trim();
+      final text = detail != null && detail.isNotEmpty
+          ? '$base ($detail)'
+          : base;
       if (text.isEmpty) return const SizedBox.shrink();
       return PositionedDirectional(
         start: 16,
