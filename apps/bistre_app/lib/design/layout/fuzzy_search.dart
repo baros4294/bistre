@@ -6,29 +6,28 @@ export 'vertical_fuzzy_picker.dart'
         buildFuzzyHighlightedLabel,
         fuzzyMatchHighlightColors;
 
+bool _isIgnoredDiacritic(int cu) =>
+    (cu >= 0x0300 && cu <= 0x036F) ||
+    (cu >= 0x064B && cu <= 0x065F) ||
+    cu == 0x0670 ||
+    cu == 0x0640;
+
+int? _foldCodeUnit(int cu) {
+  if (cu >= 0x41 && cu <= 0x5A) return cu + 32;
+  if (cu < 0x80) return cu;
+  return _kFoldMap[cu];
+}
+
 /// Fast case + Latin/Vietnamese/Arabic diacritic folding for interactive search.
 String normalizeFuzzyText(String input) {
   if (input.isEmpty) return '';
   final buf = StringBuffer();
   for (var i = 0; i < input.length; i++) {
     final cu = input.codeUnitAt(i);
-    if (cu >= 0x41 && cu <= 0x5A) {
-      buf.writeCharCode(cu + 32);
-      continue;
-    }
-    if (cu < 0x80) {
-      buf.writeCharCode(cu);
-      continue;
-    }
-    if ((cu >= 0x0300 && cu <= 0x036F) ||
-        (cu >= 0x064B && cu <= 0x065F) ||
-        cu == 0x0670 ||
-        cu == 0x0640) {
-      continue;
-    }
-    final mapped = _kFoldMap[cu];
-    if (mapped != null) {
-      buf.writeCharCode(mapped);
+    if (_isIgnoredDiacritic(cu)) continue;
+    final folded = _foldCodeUnit(cu);
+    if (folded != null) {
+      buf.writeCharCode(folded);
     } else {
       buf.write(String.fromCharCode(cu).toLowerCase());
     }
@@ -255,35 +254,23 @@ List<T> fuzzyFilter<T>(
   final ends = <int>[];
   for (var i = 0; i < text.length; i++) {
     final cu = text.codeUnitAt(i);
-    if ((cu >= 0x0300 && cu <= 0x036F) ||
-        (cu >= 0x064B && cu <= 0x065F) ||
-        cu == 0x0670 ||
-        cu == 0x0640) {
+    if (_isIgnoredDiacritic(cu)) {
       if (ends.isNotEmpty) ends[ends.length - 1] = i + 1;
       continue;
     }
-    final int outCu;
-    if (cu >= 0x41 && cu <= 0x5A) {
-      outCu = cu + 32;
-    } else if (cu < 0x80) {
-      outCu = cu;
-    } else {
-      final mapped = _kFoldMap[cu];
-      if (mapped != null) {
-        outCu = mapped;
-      } else {
-        final lower = String.fromCharCode(cu).toLowerCase();
-        buf.write(lower);
-        for (var j = 0; j < lower.length; j++) {
-          starts.add(i);
-          ends.add(i + 1);
-        }
-        continue;
-      }
+    final outCu = _foldCodeUnit(cu);
+    if (outCu != null) {
+      buf.writeCharCode(outCu);
+      starts.add(i);
+      ends.add(i + 1);
+      continue;
     }
-    buf.writeCharCode(outCu);
-    starts.add(i);
-    ends.add(i + 1);
+    final lower = String.fromCharCode(cu).toLowerCase();
+    buf.write(lower);
+    for (var j = 0; j < lower.length; j++) {
+      starts.add(i);
+      ends.add(i + 1);
+    }
   }
   return (folded: buf.toString(), starts: starts, ends: ends);
 }
