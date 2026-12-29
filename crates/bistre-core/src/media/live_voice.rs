@@ -400,6 +400,16 @@ async fn send_close_gracefully(transport: &mut dyn LiveFrameTransport, session_i
     }
 }
 
+async fn finish_local_close(
+    transport: &mut dyn LiveFrameTransport,
+    state: &mut LiveStreamState,
+    session_id: &str,
+    events_tx: &broadcast::Sender<EngineEvent>,
+) {
+    state.on_barge_in(session_id, false, events_tx);
+    send_close_gracefully(transport, session_id).await;
+}
+
 async fn dispatch_inbound_action(
     transport: &mut dyn LiveFrameTransport,
     action: InboundAction,
@@ -414,13 +424,15 @@ async fn dispatch_inbound_action(
 
 async fn dispatch_outbound_msg(
     transport: &mut dyn LiveFrameTransport,
-    dialect: ProviderDialect,
+    params: &LiveSessionParams<'_>,
     msg: LiveOutbound,
+    state: &mut LiveStreamState,
+    events_tx: &broadcast::Sender<EngineEvent>,
     billing: Option<&mut LiveVoiceBilling>,
 ) -> BistreResult<bool> {
     match msg {
         LiveOutbound::PcmChunk(b64) => {
-            let (payload, raw_len) = build_live_audio_payload(dialect, &b64)?;
+            let (payload, raw_len) = build_live_audio_payload(params.dialect, &b64)?;
             if let Some(b) = billing {
                 b.record_input_pcm(raw_len);
             }
@@ -428,7 +440,7 @@ async fn dispatch_outbound_msg(
             Ok(true)
         }
         LiveOutbound::Close => {
-            send_close_gracefully(transport, "").await;
+            finish_local_close(transport, state, params.session_id, events_tx).await;
             Ok(false)
         }
     }
@@ -462,14 +474,12 @@ pub(crate) async fn drive_live_protocol(
 
     let result = loop {
         if *close_rx.borrow() {
-            state.on_barge_in(params.session_id, false, events_tx);
-            send_close_gracefully(&mut *transport, params.session_id).await;
+            finish_local_close(&mut *transport, &mut state, params.session_id, events_tx).await;
             break Ok(());
         }
         tokio::select! {
             () = wait_for_close(close_rx) => {
-                state.on_barge_in(params.session_id, false, events_tx);
-                send_close_gracefully(&mut *transport, params.session_id).await;
+                finish_local_close(&mut *transport, &mut state, params.session_id, events_tx).await;
                 break Ok(());
             }
             inbound = inbound_rx.recv() => {
@@ -489,7 +499,14 @@ pub(crate) async fn drive_live_protocol(
             outbound = rx.recv() => {
                 idle_deadline = tokio::time::Instant::now() + LIVE_IDLE_TIMEOUT;
                 let msg = outbound.unwrap_or(LiveOutbound::Close);
-                match dispatch_outbound_msg(&mut *transport, params.dialect, msg, billing.as_deref_mut()).await {
+                match dispatch_outbound_msg(
+                    &mut *transport,
+                    params,
+                    msg,
+                    &mut state,
+                    events_tx,
+                    billing.as_deref_mut(),
+                ).await {
                     Ok(true) => {}
                     Ok(false) => break Ok(()),
                     Err(err) => break Err(err),
