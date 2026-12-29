@@ -46,11 +46,11 @@ import '../shell/sidebar_chat_layout_sync_test.dart' as s46;
 import '../shell/thread_snapshot_and_cache_test.dart' as s42;
 import '../shell/wave30_assistant_mcp_redesign_test.dart' as s43;
 import '../shell/wave54_mobile_tablet_ergonomics_test.dart' as s44;
-import '../shell_layout_alignment_test.dart' as s49;
+import '../shell_layout_alignment_test.dart' as s50;
 import '../studio/studio_subagents_editorial_test.dart' as s45;
 import 'shard_harness.dart';
 
-/// Balanced Flutter test shard 1 (49 suites).
+/// Balanced Flutter test shard 1 (50 suites).
 const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('chrome_keyboard_navigation_test.dart', s48.main),
   ShardSuite('assistants/wave48_assistant_editor_redesign_test.dart', s01.main),
@@ -109,7 +109,7 @@ const List<ShardSuite> shard1Suites = <ShardSuite>[
   ShardSuite('shell/thread_snapshot_and_cache_test.dart', s42.main),
   ShardSuite('shell/wave30_assistant_mcp_redesign_test.dart', s43.main),
   ShardSuite('shell/wave54_mobile_tablet_ergonomics_test.dart', s44.main),
-  ShardSuite('shell_layout_alignment_test.dart', s49.main),
+  ShardSuite('shell_layout_alignment_test.dart', s50.main),
   ShardSuite('studio/studio_subagents_editorial_test.dart', s45.main),
 ];
 

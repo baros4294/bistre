@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import 'popover_geometry.dart';
+
 /// Viewport edge-clamping layout delegate for [HoverHint] tooltips in LTR and Arabic RTL.
 class HoverHintPositionDelegate extends SingleChildLayoutDelegate {
   const HoverHintPositionDelegate({
@@ -26,28 +28,15 @@ class HoverHintPositionDelegate extends SingleChildLayoutDelegate {
       );
 
   @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    final maxX = math.max(
-      edgeMargin,
-      size.width - edgeMargin - childSize.width,
-    );
-    final dx = (targetRect.center.dx - childSize.width / 2).clamp(
-      edgeMargin,
-      maxX,
-    );
-    final belowY = targetRect.bottom + clearance;
-    final aboveY = targetRect.top - clearance - childSize.height;
-    final fitsBelow = belowY + childSize.height <= size.height - edgeMargin;
-    final fitsAbove = aboveY >= edgeMargin;
-    final rawY = preferAbove
-        ? (fitsAbove ? aboveY : belowY)
-        : (fitsBelow ? belowY : aboveY);
-    final maxY = math.max(
-      edgeMargin,
-      size.height - edgeMargin - childSize.height,
-    );
-    return Offset(dx, rawY.clamp(edgeMargin, maxY));
-  }
+  Offset getPositionForChild(Size size, Size childSize) =>
+      PopoverGeometry.hoverHintPosition(
+        targetRect: targetRect,
+        viewportSize: size,
+        hintSize: childSize,
+        preferAbove: preferAbove,
+        clearance: clearance,
+        edgeMargin: edgeMargin,
+      );
 
   @override
   bool shouldRelayout(HoverHintPositionDelegate oldDelegate) =>
