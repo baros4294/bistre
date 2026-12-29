@@ -14,6 +14,7 @@ import '../theme/bistre_theme.dart';
 import 'bistre_haptics.dart';
 import 'bistre_interactive.dart';
 import 'bistre_keyboard_listbox.dart';
+import 'press_feedback.dart';
 
 /// Compact segmented control strictly for 2-3 short mutually exclusive choices.
 class BistreSegmentedOption<T> {
@@ -32,6 +33,8 @@ class BistreSegmentedOption<T> {
   final bool enabled;
 }
 
+const double _kTilePadH = 9.0, _kCompactPadH = 5.0, _kTileGap = 2.0;
+
 class BistreSegmentedControl<T> extends StatefulWidget {
   const BistreSegmentedControl({
     super.key,
@@ -49,7 +52,6 @@ class BistreSegmentedControl<T> extends StatefulWidget {
   final bool expand, reduceMotionOverride;
   final String? semanticsLabel;
 
-  static const double _tilePadH = 9.0, _compactPadH = 5.0, _tileGap = 2.0;
   static final Map<Object, double> _widthCache = <Object, double>{};
 
   static void debugClearWidthCache() => _widthCache.clear();
@@ -68,6 +70,12 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
   AnimationController? _pillAnim;
   Rect? _fromRect, _toRect;
   bool _gliding = false;
+  int? _pressedIndex;
+
+  void _setPressed(int? index) {
+    if (_pressedIndex != index && mounted)
+      setState(() => _pressedIndex = index);
+  }
 
   KeyEventResult _handleSegmentKey(BuildContext context, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
@@ -110,14 +118,9 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
     if (index < 0 || index >= _focus.length) return null;
     final rowObj = _rowKey.currentContext?.findRenderObject();
     final tileObj = _focus.keyFor(index).currentContext?.findRenderObject();
-    if (rowObj is! RenderBox ||
-        tileObj is! RenderBox ||
-        !rowObj.hasSize ||
-        !tileObj.hasSize ||
-        !rowObj.attached ||
-        !tileObj.attached) {
-      return null;
-    }
+    if (rowObj is! RenderBox || tileObj is! RenderBox) return null;
+    if (!rowObj.hasSize || !tileObj.hasSize) return null;
+    if (!rowObj.attached || !tileObj.attached) return null;
     return tileObj.localToGlobal(Offset.zero, ancestor: rowObj) & tileObj.size;
   }
 
@@ -128,11 +131,13 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
 
   void _stopGlide() {
     _pillAnim?.stop();
-    if (_gliding) {
-      _gliding = false;
-      _fromRect = _toRect = null;
-    }
+    if (_gliding) _gliding = (_fromRect = _toRect = null) != null;
   }
+
+  bool _isReduced(BuildContext context) => BistreMotion.shouldReduceMotion(
+    context,
+    reduceMotionOverride: widget.reduceMotionOverride,
+  );
 
   @override
   void initState() {
@@ -143,13 +148,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_gliding &&
-        BistreMotion.shouldReduceMotion(
-          context,
-          reduceMotionOverride: widget.reduceMotionOverride,
-        )) {
-      setState(_stopGlide);
-    }
+    if (_gliding && _isReduced(context)) setState(_stopGlide);
   }
 
   @override
@@ -157,13 +156,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
     super.didUpdateWidget(oldWidget);
     _focus.syncCount(widget.options.length);
     if (oldWidget.selected == widget.selected) return;
-    if (BistreMotion.shouldReduceMotion(
-      context,
-      reduceMotionOverride: widget.reduceMotionOverride,
-    )) {
-      _stopGlide();
-      return;
-    }
+    if (_isReduced(context)) return _stopGlide();
     final oldIdx = oldWidget.options.indexWhere(
       (o) => o.value == oldWidget.selected,
     );
@@ -171,8 +164,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
     final startRect = _gliding ? _currentPillRect() : _measureRect(oldIdx);
     final endRect = _measureRect(newIdx);
     if (startRect == null || endRect == null || startRect == endRect) {
-      _stopGlide();
-      return;
+      return _stopGlide();
     }
     final ctrl = _pillAnim ??= AnimationController.unbounded(vsync: this);
     _fromRect = startRect;
@@ -226,17 +218,14 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
           textScaler: scaler,
         ) +
         (hasLeading ? 20.0 : 0.0);
-    if (BistreSegmentedControl._widthCache.length >= 64) {
-      BistreSegmentedControl._widthCache.remove(
-        BistreSegmentedControl._widthCache.keys.first,
-      );
-    }
-    return BistreSegmentedControl._widthCache[key] = width;
+    final cache = BistreSegmentedControl._widthCache;
+    if (cache.length >= 64) cache.remove(cache.keys.first);
+    return cache[key] = width;
   }
 
   double _chromeFor(double padH, double extra) =>
       widget.options.length * (padH * 2 + extra) +
-      math.max(0, widget.options.length - 1) * BistreSegmentedControl._tileGap +
+      math.max(0, widget.options.length - 1) * _kTileGap +
       8.0;
 
   static Color _pillBorder(BistreThemeData theme, {required bool active}) =>
@@ -310,7 +299,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
                     )
                   : _tile(theme, widget.options[i], padH, i),
           ],
-          spacing: BistreSegmentedControl._tileGap,
+          spacing: _kTileGap,
           max: useExpand,
         ),
       ),
@@ -331,17 +320,13 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
     double totalContentW,
     double avail,
   ) {
-    final fitsFull =
-        totalContentW + _chromeFor(BistreSegmentedControl._tilePadH, 4.0) <=
-        avail;
-    final compactChrome = _chromeFor(BistreSegmentedControl._compactPadH, 2.0);
+    final fitsFull = totalContentW + _chromeFor(_kTilePadH, 4.0) <= avail;
+    final compactChrome = _chromeFor(_kCompactPadH, 2.0);
     final fitScale =
         !fitsFull && totalContentW + compactChrome > avail && totalContentW > 0
         ? (widget.expand ? (avail - compactChrome) / totalContentW : 0.0)
         : 1.0;
-    final padH = fitsFull
-        ? BistreSegmentedControl._tilePadH
-        : BistreSegmentedControl._compactPadH;
+    final padH = fitsFull ? _kTilePadH : _kCompactPadH;
     if (fitScale < 0.70) {
       return ScrollEdgeFade.singleChild(
         axis: Axis.horizontal,
@@ -355,19 +340,16 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
       fitsFull,
       widget.expand,
     );
-    return fitScale >= 1.0
-        ? inner
-        : MediaQuery(
-            data:
-                (context.getInheritedWidgetOfExactType<MediaQuery>()?.data ??
-                        const MediaQueryData())
-                    .copyWith(
-                      textScaler: TextScaler.linear(
-                        textScaleOf(context) * fitScale,
-                      ),
-                    ),
-            child: inner,
-          );
+    if (fitScale >= 1.0) return inner;
+    final mq =
+        context.getInheritedWidgetOfExactType<MediaQuery>()?.data ??
+        const MediaQueryData();
+    return MediaQuery(
+      data: mq.copyWith(
+        textScaler: TextScaler.linear(textScaleOf(context) * fitScale),
+      ),
+      child: inner,
+    );
   }
 
   @override
@@ -389,10 +371,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
       container: true,
       label: widget.semanticsLabel,
       child: BistreIntrinsicHintBox(
-        intrinsicSize: Size(
-          totalContentW + _chromeFor(BistreSegmentedControl._tilePadH, 4.0),
-          33.0,
-        ),
+        intrinsicSize: Size(totalContentW + _chromeFor(_kTilePadH, 4.0), 33.0),
         child: LayoutBuilder(
           builder: (context, constraints) => bistrePanel(
             theme.reducedEffects
@@ -437,6 +416,7 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
           key: option.key,
           focusNode: _focus.focusNodeFor(index),
           enabled: option.enabled,
+          insetFocusRing: true,
           onTap: option.enabled
               ? () {
                   BistreHaptics.selection();
@@ -447,29 +427,52 @@ class _BistreSegmentedControlState<T> extends State<BistreSegmentedControl<T>>
           inMutuallyExclusiveGroup: true,
           semanticsLabel: option.label,
           pressScale: 1.0,
-          builder: (context, hovered, _) => bistrePanel(
-            showRestingPill
-                ? theme.bgElevated
-                : (hovered && !isSelected ? theme.hoverTint : null),
-            radius: BistreRadius.control,
-            border: _pillBorder(theme, active: showRestingPill),
-            boxShadow: showRestingPill ? theme.cardShadow : null,
-            padding: BistreSpacing.xy(padH, 4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              spacing: 5,
-              children: [
-                if (option.leading != null) option.leading!,
-                InkText.caption(
-                  option.label,
-                  color: labelColor,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                  singleLine: true,
-                ).flexible,
-              ],
-            ),
-          ).constrain(minHeight: 28),
+          builder: (context, hovered, _) {
+            final pressed = _pressedIndex == index;
+            final bg = showRestingPill
+                ? oklchSurfaceState(
+                    theme.bgElevated,
+                    theme,
+                    hovered: hovered,
+                    pressed: pressed,
+                  )
+                : (hovered || pressed
+                      ? hoverPressTint(theme, pressed: pressed)
+                      : null);
+            return Listener(
+              onPointerDown: option.enabled ? (_) => _setPressed(index) : null,
+              onPointerUp: (_) => _setPressed(null),
+              onPointerCancel: (_) => _setPressed(null),
+              child: EaseDecoration(
+                decoration: bistreBox(
+                  color: bg,
+                  radius: BistreRadius.control,
+                  borderColor: _pillBorder(theme, active: showRestingPill),
+                  boxShadow: showRestingPill && !pressed
+                      ? theme.cardShadow
+                      : null,
+                ),
+                child: BistreSpacing.xy(padH, 4).pad(
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    spacing: 5,
+                    children: [
+                      ?option.leading,
+                      InkText.caption(
+                        option.label,
+                        color: labelColor,
+                        fontWeight: isSelected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        singleLine: true,
+                      ).flexible,
+                    ],
+                  ),
+                ),
+              ).constrain(minHeight: 28),
+            );
+          },
         ),
       ),
     );
