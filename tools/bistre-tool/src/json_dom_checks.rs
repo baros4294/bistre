@@ -20,8 +20,6 @@ pub(crate) const GUARDED_HOT_PATH_PREFIXES: &[&str] = &[
     "crates/bistre-core/src/providers/wire_decode_gemini/",
     "crates/bistre-core/src/providers/wire_decode_openai/",
     "crates/bistre-core/src/providers/wire_decode_anthropic/",
-    "crates/bistre-protocol/src/stage_handoff/",
-    "crates/bistre-protocol/src/export/",
 ];
 
 pub(crate) const GUARDED_HOT_PATH_FILES: &[&str] = &[
@@ -63,7 +61,13 @@ fn is_guarded_file(rel: &str) -> bool {
     GUARDED_HOT_PATH_PREFIXES
         .iter()
         .any(|prefix| rel.starts_with(prefix))
-        || GUARDED_HOT_PATH_FILES.contains(&rel)
+        || GUARDED_HOT_PATH_FILES.iter().any(|&entry| {
+            rel == entry
+                || entry.strip_suffix(".rs").is_some_and(|stem| {
+                    rel.strip_prefix(stem)
+                        .is_some_and(|rest| rest.starts_with('/'))
+                })
+        })
 }
 
 fn is_serde_json_parse_callee(callee: &str) -> bool {

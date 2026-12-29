@@ -209,7 +209,7 @@ fn retired_ref_fix_hint(matched: &str) -> &'static str {
             "Search-snippet Markdown stripping is owned by Rust (`bistre_protocol::strip_markdown_snippet` via `build_search_snippet`); remove retired Dart `stripMarkdownSnippet` references (see `docs/ARCHITECTURE.md`)."
         }
         "wire_stream_blocks" | "wire_stream_gemini" => {
-            "Provider SSE decoding was consolidated into `crates/bistre-core/src/providers/wire_stream.rs` and `wire_decode_*.rs`; update or remove the reference (see `docs/PROVIDERS_AND_AGENT.md`)."
+            "Provider SSE decoding was consolidated into `crates/bistre-core/src/providers/wire_stream/` and `wire_decode_*.rs`; update or remove the reference (see `docs/PROVIDERS_AND_AGENT.md`)."
         }
         "mutants.yml" | "nightly-fuzz.yml" => {
             "Workflows `mutants.yml` and `nightly-fuzz.yml` were retired and removed; update or remove the stale workflow reference (see `docs/CI_AND_RELEASE.md`)."

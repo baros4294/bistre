@@ -753,6 +753,43 @@ pub fn parse_dom(raw: &str, bytes: &[u8]) {
 }
 
 #[test]
+fn guarded_hot_path_files_cover_sibling_submodules_without_stem_prefix_false_positives() {
+    let bad = r"
+use serde_json::Value;
+
+pub fn parse_dom(raw: &str, bytes: &[u8]) {
+    let _a = serde_json::from_str::<Value>(raw);
+    let _b = serde_json::from_slice::<serde_json::Value>(bytes);
+    let _c: Value = serde_json::from_str(raw).unwrap_or_default();
+}
+";
+    for path in [
+        "crates/bistre-core/src/tools/web_search/parse.rs",
+        "crates/bistre-protocol/src/stage_handoff/parse.rs",
+        "crates/bistre-protocol/src/export/import.rs",
+        "crates/bistre-core/src/ota/ota_manifest/parse.rs",
+    ] {
+        let findings = lint_one(path, bad);
+        let hits: Vec<&Finding> = findings
+            .iter()
+            .filter(|f| f.rule == "no-hot-path-json-dom")
+            .collect();
+        assert_eq!(hits.len(), 3, "{path}: expected 3 hits, got: {hits:?}");
+    }
+
+    for unguarded_path in [
+        "crates/bistre-core/src/tools/web_search_extra.rs",
+        "crates/bistre-core/src/steering_extra.rs",
+    ] {
+        let findings = lint_one(unguarded_path, bad);
+        assert!(
+            !findings.iter().any(|f| f.rule == "no-hot-path-json-dom"),
+            "{unguarded_path}: expected stem-prefix sibling not to match, got: {findings:?}"
+        );
+    }
+}
+
+#[test]
 fn strip_inline_cfg_test_preserves_early_decls_and_slices_inline_mod_blocks() {
     let src = concat!(
         "#[cfg(test)]\nmod tests;\n",
