@@ -6,6 +6,7 @@
 
 use core::ffi::c_void;
 use core::fmt;
+use core::mem::size_of;
 use core::ptr;
 use std::io;
 use std::os::windows::ffi::OsStrExt as _;
@@ -29,6 +30,9 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
+const MAX_TOKEN_USER_BYTES: u32 = 4096;
+const MAX_SID_WIDE_LEN: usize = 256;
+
 /// Owned Win32 `HANDLE`, closed exactly once on drop.
 struct OwnedHandle(HANDLE);
 
@@ -40,6 +44,22 @@ impl Drop for OwnedHandle {
     fn drop(&mut self) {
         // SAFETY: the handle was returned open by CreateFileW/OpenProcessToken and is owned here.
         unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// Owned `LocalAlloc` pointer, freed exactly once on drop.
+struct OwnedLocalPtr(*mut c_void);
+
+#[expect(
+    unsafe_code,
+    reason = "Audited: frees a LocalAlloc Win32 buffer exactly once."
+)]
+impl Drop for OwnedLocalPtr {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: pointer was returned by a Win32 API backed by LocalAlloc and is owned here.
+            unsafe { LocalFree(self.0) };
+        }
     }
 }
 
@@ -77,6 +97,12 @@ impl OwnerOnlySecurityDescriptor {
 
     /// Builds `D:P(A;{ace_flags};GA;;;<current user SID>)(A;{ace_flags};GA;;;SY)`.
     pub fn from_sddl_flags(ace_flags: &str) -> io::Result<Self> {
+        if !ace_flags.bytes().all(|b| b.is_ascii_uppercase()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "acl_invalid_ace_flags",
+            ));
+        }
         let sid = current_user_sid_string()?;
         Self::from_sddl(&format!(
             "D:P(A;{ace_flags};GA;;;{sid})(A;{ace_flags};GA;;;SY)"
@@ -89,6 +115,12 @@ impl OwnerOnlySecurityDescriptor {
         reason = "Audited Win32 SDDL conversion FFI for owner-only protected DACLs (A-049, R2-E2)."
     )]
     pub fn from_sddl(sddl: &str) -> io::Result<Self> {
+        if sddl.is_empty() || sddl.contains('\0') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "acl_invalid_sddl",
+            ));
+        }
         let wide: Vec<u16> = sddl.encode_utf16().chain(core::iter::once(0)).collect();
         let mut descriptor: *mut c_void = ptr::null_mut();
         // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call; the
@@ -121,9 +153,11 @@ impl OwnerOnlySecurityDescriptor {
 )]
 impl Drop for OwnerOnlySecurityDescriptor {
     fn drop(&mut self) {
-        // SAFETY: `descriptor` came from ConvertStringSecurityDescriptorToSecurityDescriptorW
-        // (LocalAlloc) and is freed only here.
-        unsafe { LocalFree(self.descriptor as *mut c_void) };
+        if self.descriptor != 0 {
+            // SAFETY: `descriptor` came from ConvertStringSecurityDescriptorToSecurityDescriptorW
+            // (LocalAlloc) and is freed only here.
+            unsafe { LocalFree(self.descriptor as *mut c_void) };
+        }
     }
 }
 
@@ -144,7 +178,8 @@ fn current_process_token_user() -> io::Result<Vec<u64>> {
     let mut needed = 0_u32;
     // SAFETY: a null buffer with length 0 queries only the required byte size.
     unsafe { GetTokenInformation(token.0, TokenUser, ptr::null_mut(), 0, &raw mut needed) };
-    if needed == 0 || needed > 4096 {
+    let min_bytes = u32::try_from(size_of::<TOKEN_USER>()).unwrap_or(MAX_TOKEN_USER_BYTES);
+    if needed < min_bytes || needed > MAX_TOKEN_USER_BYTES {
         return Err(io::Error::other("acl_token_size"));
     }
     let words = (needed as usize).div_ceil(8);
@@ -160,10 +195,37 @@ fn current_process_token_user() -> io::Result<Vec<u64>> {
             &raw mut needed,
         )
     };
-    if ok == 0 {
+    if ok == 0 || needed < min_bytes {
         return Err(io::Error::last_os_error());
     }
     Ok(buf)
+}
+
+#[expect(
+    unsafe_code,
+    reason = "Audited Win32 NUL-terminated UTF-16 read for LocalAlloc buffers."
+)]
+fn read_bounded_wide_string(
+    wide: *const u16,
+    max_units: usize,
+    err_tag: &'static str,
+) -> io::Result<String> {
+    let mut len = 0_usize;
+    let mut found_nul = false;
+    while len < max_units {
+        // SAFETY: `wide` points to a NUL-terminated UTF-16 string returned by Win32.
+        if unsafe { *wide.add(len) } == 0 {
+            found_nul = true;
+            break;
+        }
+        len += 1;
+    }
+    if !found_nul || len == 0 {
+        return Err(io::Error::other(err_tag));
+    }
+    // SAFETY: `len` UTF-16 units starting at `wide` were just walked and are initialized.
+    String::from_utf16(unsafe { core::slice::from_raw_parts(wide, len) })
+        .map_err(|_| io::Error::other(err_tag))
 }
 
 /// Returns the current user's SID in string form (`S-1-5-21-...`).
@@ -175,22 +237,20 @@ pub fn current_user_sid_string() -> io::Result<String> {
     let aligned = current_process_token_user()?;
     // SAFETY: `aligned` holds a valid, 8-byte-aligned `TOKEN_USER` written by `GetTokenInformation`.
     let user = unsafe { &*aligned.as_ptr().cast::<TOKEN_USER>() };
+    if user.User.Sid.is_null() {
+        return Err(io::Error::other("acl_sid_null"));
+    }
     let mut wide: *mut u16 = ptr::null_mut();
     // SAFETY: `user.User.Sid` points into `aligned`, which stays alive; `wide` is a valid out-pointer.
     if unsafe { ConvertSidToStringSidW(user.User.Sid, &raw mut wide) } == 0 || wide.is_null() {
         return Err(io::Error::last_os_error());
     }
-    let mut len = 0_usize;
-    // SAFETY: `ConvertSidToStringSidW` returns a NUL-terminated UTF-16 string.
-    while unsafe { *wide.add(len) } != 0 && len < 256 {
-        len += 1;
+    let _guard = OwnedLocalPtr(wide.cast());
+    let text = read_bounded_wide_string(wide, MAX_SID_WIDE_LEN, "acl_sid_string")?;
+    if !text.starts_with("S-1-") || text.contains([';', '(', ')', '\0']) {
+        return Err(io::Error::other("acl_sid_format"));
     }
-    // SAFETY: `len` UTF-16 units starting at `wide` were just walked and are initialized.
-    let text = String::from_utf16(unsafe { core::slice::from_raw_parts(wide, len) })
-        .map_err(|_| io::Error::other("acl_sid_string"));
-    // SAFETY: `wide` was allocated by `ConvertSidToStringSidW` with `LocalAlloc`.
-    unsafe { LocalFree(wide.cast()) };
-    text
+    Ok(text)
 }
 
 /// Applies an owner-only protected DACL to an already-open Windows file or directory handle.
@@ -251,10 +311,10 @@ pub fn restrict_handle_owner_only(handle: BorrowedHandle<'_>, is_dir: bool) -> i
 )]
 pub fn restrict_path_owner_only(path: &Path) -> io::Result<()> {
     let mut wide_path: Vec<u16> = path.as_os_str().encode_wide().collect();
-    if wide_path.contains(&0) {
+    if wide_path.is_empty() || wide_path.contains(&0) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "acl_path_contains_nul",
+            "acl_path_invalid",
         ));
     }
     wide_path.push(0);
@@ -298,244 +358,85 @@ pub fn restrict_path_owner_only(path: &Path) -> io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::atomic_io::{
-        atomic_write_bytes, atomic_write_bytes_private, ensure_private_dir,
-        restrict_file_permissions,
-    };
+#[expect(
+    unsafe_code,
+    reason = "Audited Win32 SDDL readback in unit test to assert protected owner-only DACLs."
+)]
+fn read_dacl_sddl(path: &Path) -> io::Result<String> {
     use windows_sys::Win32::Security::Authorization::{
-        ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertStringSidToSidW,
-        GetNamedSecurityInfoW,
+        ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
     };
 
-    type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-    #[expect(
-        unsafe_code,
-        reason = "Audited Win32 SDDL readback in unit test to assert protected owner-only DACLs."
-    )]
-    fn read_dacl_sddl(path: &Path) -> io::Result<String> {
-        let wide_path: Vec<u16> = path
-            .as_os_str()
-            .encode_wide()
-            .chain(core::iter::once(0))
-            .collect();
-        let mut sd: *mut c_void = ptr::null_mut();
-        // SAFETY: `wide_path` is NUL-terminated UTF-16 and `sd` receives a LocalAlloc'd descriptor.
-        let status = unsafe {
-            GetNamedSecurityInfoW(
-                wide_path.as_ptr(),
-                SE_FILE_OBJECT,
-                DACL_SECURITY_INFORMATION,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &raw mut sd,
-            )
-        };
-        if status != 0 || sd.is_null() {
-            return Err(io::Error::other("read_dacl_sddl_get"));
-        }
-        let mut sddl_wide: *mut u16 = ptr::null_mut();
-        let mut sddl_len = 0_u32;
-        // SAFETY: `sd` is valid until `LocalFree` below; out-pointers are valid.
-        let ok = unsafe {
-            ConvertSecurityDescriptorToStringSecurityDescriptorW(
-                sd,
-                SDDL_REVISION_1,
-                DACL_SECURITY_INFORMATION,
-                &raw mut sddl_wide,
-                &raw mut sddl_len,
-            )
-        };
-        // SAFETY: `sd` was allocated by `GetNamedSecurityInfoW` with `LocalAlloc`.
-        unsafe { LocalFree(sd) };
-        if ok == 0 || sddl_wide.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        let mut len = 0_usize;
-        // SAFETY: `sddl_wide` is NUL-terminated UTF-16.
-        while unsafe { *sddl_wide.add(len) } != 0 && len < 4096 {
-            len += 1;
-        }
-        // SAFETY: `len` UTF-16 units starting at `sddl_wide` were just walked.
-        let text = String::from_utf16(unsafe { core::slice::from_raw_parts(sddl_wide, len) })
-            .map_err(|_| io::Error::other("read_dacl_sddl_utf16"));
-        // SAFETY: `sddl_wide` was allocated with `LocalAlloc`.
-        unsafe { LocalFree(sddl_wide.cast()) };
-        text
+    let wide_path: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(core::iter::once(0))
+        .collect();
+    let mut sd: *mut c_void = ptr::null_mut();
+    // SAFETY: `wide_path` is NUL-terminated UTF-16 and `sd` receives a LocalAlloc'd descriptor.
+    let status = unsafe {
+        GetNamedSecurityInfoW(
+            wide_path.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &raw mut sd,
+        )
+    };
+    if status != 0 || sd.is_null() {
+        return Err(io::Error::other("read_dacl_sddl_get"));
     }
-
-    #[expect(
-        unsafe_code,
-        reason = "Audited Win32 SDDL trustee SID canonicalization in unit test."
-    )]
-    fn canonicalize_sddl_trustee(trustee: &str) -> io::Result<String> {
-        let wide_trustee: Vec<u16> = trustee.encode_utf16().chain(core::iter::once(0)).collect();
-        let mut sid: *mut c_void = ptr::null_mut();
-        // SAFETY: `wide_trustee` is NUL-terminated UTF-16 and `sid` receives a LocalAlloc'd SID.
-        if unsafe { ConvertStringSidToSidW(wide_trustee.as_ptr(), &raw mut sid) } == 0
-            || sid.is_null()
-        {
-            return Err(io::Error::last_os_error());
-        }
-        let mut wide_sid: *mut u16 = ptr::null_mut();
-        // SAFETY: `sid` is valid until `LocalFree` below and `wide_sid` is a valid out-pointer.
-        let ok = unsafe { ConvertSidToStringSidW(sid, &raw mut wide_sid) };
-        // SAFETY: `sid` was allocated by `ConvertStringSidToSidW` with `LocalAlloc`.
-        unsafe { LocalFree(sid) };
-        if ok == 0 || wide_sid.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        let mut len = 0_usize;
-        // SAFETY: `ConvertSidToStringSidW` returns a NUL-terminated UTF-16 string.
-        while unsafe { *wide_sid.add(len) } != 0 && len < 256 {
-            len += 1;
-        }
-        // SAFETY: `len` UTF-16 units starting at `wide_sid` were just walked and are initialized.
-        let text = String::from_utf16(unsafe { core::slice::from_raw_parts(wide_sid, len) })
-            .map_err(|_| io::Error::other("canonicalize_sddl_trustee_utf16"));
-        // SAFETY: `wide_sid` was allocated by `ConvertSidToStringSidW` with `LocalAlloc`.
-        unsafe { LocalFree(wide_sid.cast()) };
-        text
+    let _sd_guard = OwnedLocalPtr(sd);
+    let mut sddl_wide: *mut u16 = ptr::null_mut();
+    let mut sddl_len = 0_u32;
+    // SAFETY: `sd` is valid until `_sd_guard` drops; out-pointers are valid.
+    let ok = unsafe {
+        ConvertSecurityDescriptorToStringSecurityDescriptorW(
+            sd,
+            SDDL_REVISION_1,
+            DACL_SECURITY_INFORMATION,
+            &raw mut sddl_wide,
+            &raw mut sddl_len,
+        )
+    };
+    if ok == 0 || sddl_wide.is_null() {
+        return Err(io::Error::last_os_error());
     }
-
-    fn assert_owner_only_protected_dacl(
-        sddl: &str,
-        user_sid: &str,
-        expect_oici: bool,
-    ) -> io::Result<()> {
-        assert!(
-            sddl.starts_with("D:P"),
-            "expected protected DACL (D:P), got: {sddl}"
-        );
-        let aces: Vec<&str> = sddl
-            .split('(')
-            .skip(1)
-            .filter_map(|part| part.strip_suffix(')'))
-            .collect();
-        if expect_oici {
-            // NTFS may store `(A;OICI;GA;;;SID)` as a single `(A;OICI;FA;;;SID)` ACE or split it
-            // into `(A;;FA;;;SID)` + `(A;OICIIO;GA;;;SID)`, yielding 2 or 4 ACEs for 2 trustees.
-            assert!(
-                aces.len() == 2 || aces.len() == 4,
-                "expected 2 or 4 directory ACEs, got {}: {sddl}",
-                aces.len()
-            );
-        } else {
-            assert_eq!(aces.len(), 2, "expected exactly 2 file ACEs, got: {sddl}");
-        }
-        let mut saw_user = false;
-        let mut saw_system = false;
-        let mut saw_user_oici = false;
-        let mut saw_system_oici = false;
-        for ace in aces {
-            let fields: Vec<&str> = ace.split(';').collect();
-            assert_eq!(fields.len(), 6, "unexpected ACE format: {ace}");
-            assert_eq!(
-                fields.first().copied(),
-                Some("A"),
-                "expected allow ACE: {ace}"
-            );
-            let flags = fields.get(1).copied().unwrap_or("");
-            let has_oici = flags.contains("OI") && flags.contains("CI");
-            let trustee = fields.get(5).copied();
-            let is_system = trustee == Some("SY");
-            let canonical_trustee = match trustee {
-                Some(raw) if !is_system && raw != user_sid => Some(canonicalize_sddl_trustee(raw)?),
-                _ => None,
-            };
-            let is_user =
-                trustee == Some(user_sid) || canonical_trustee.as_deref() == Some(user_sid);
-            assert!(
-                is_user || is_system,
-                "unexpected trustee SID {trustee:?} (resolved {canonical_trustee:?}, expected {user_sid} or SY) in {sddl}"
-            );
-            if is_user {
-                saw_user = true;
-                saw_user_oici |= has_oici;
-            } else {
-                saw_system = true;
-                saw_system_oici |= has_oici;
-            }
-        }
-        assert!(saw_user, "missing current user SID {user_sid} in {sddl}");
-        assert!(saw_system, "missing SYSTEM (SY) ACE in {sddl}");
-        if expect_oici {
-            assert!(
-                saw_user_oici,
-                "missing OICI inheritance flags for user SID {user_sid} in {sddl}"
-            );
-            assert!(
-                saw_system_oici,
-                "missing OICI inheritance flags for SYSTEM (SY) in {sddl}"
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn ensure_private_dir_and_file_helpers_apply_protected_owner_only_dacl() -> TestResult {
-        let tmp = tempfile::tempdir()?;
-        let sid = current_user_sid_string()?;
-
-        let priv_dir = tmp.path().join("private_dir");
-        ensure_private_dir(&priv_dir)?;
-        let dir_sddl = read_dacl_sddl(&priv_dir)?;
-        assert_owner_only_protected_dacl(&dir_sddl, &sid, true)?;
-
-        let plain_file = priv_dir.join("plain.dat");
-        atomic_write_bytes(&plain_file, b"hello")?;
-        restrict_file_permissions(&plain_file)?;
-        let file_sddl = read_dacl_sddl(&plain_file)?;
-        assert_owner_only_protected_dacl(&file_sddl, &sid, false)?;
-
-        let atomic_priv = priv_dir.join("secret.dat");
-        atomic_write_bytes_private(&atomic_priv, b"secret")?;
-        let atomic_sddl = read_dacl_sddl(&atomic_priv)?;
-        assert_owner_only_protected_dacl(&atomic_sddl, &sid, false)?;
-        Ok(())
-    }
-
-    #[test]
-    fn acl_helpers_reject_reparse_points_without_following() -> TestResult {
-        let tmp = tempfile::tempdir()?;
-        let real_dir = tmp.path().join("real_dir");
-        std::fs::create_dir_all(&real_dir)?;
-        let real_file = tmp.path().join("real_file.txt");
-        atomic_write_bytes(&real_file, b"target")?;
-
-        let dir_link = tmp.path().join("dir_link");
-        match std::os::windows::fs::symlink_dir(&real_dir, &dir_link) {
-            Ok(()) => {
-                let err = ensure_private_dir(&dir_link).err();
-                assert_eq!(
-                    err.as_ref().map(io::Error::kind),
-                    Some(io::ErrorKind::PermissionDenied)
-                );
-            }
-            Err(err)
-                if err.kind() == io::ErrorKind::PermissionDenied
-                    || err.raw_os_error() == Some(1314) => {}
-            Err(err) => return Err(err.into()),
-        }
-
-        let file_link = tmp.path().join("file_link.txt");
-        match std::os::windows::fs::symlink_file(&real_file, &file_link) {
-            Ok(()) => {
-                let err = restrict_file_permissions(&file_link).err();
-                assert_eq!(
-                    err.as_ref().map(io::Error::kind),
-                    Some(io::ErrorKind::PermissionDenied)
-                );
-            }
-            Err(err)
-                if err.kind() == io::ErrorKind::PermissionDenied
-                    || err.raw_os_error() == Some(1314) => {}
-            Err(err) => return Err(err.into()),
-        }
-        Ok(())
-    }
+    let _sddl_guard = OwnedLocalPtr(sddl_wide.cast());
+    read_bounded_wide_string(sddl_wide, 4096, "read_dacl_sddl_utf16")
 }
+
+#[cfg(test)]
+#[expect(
+    unsafe_code,
+    reason = "Audited Win32 SDDL trustee SID canonicalization in unit test."
+)]
+fn canonicalize_sddl_trustee(trustee: &str) -> io::Result<String> {
+    use windows_sys::Win32::Security::Authorization::ConvertStringSidToSidW;
+
+    let wide_trustee: Vec<u16> = trustee.encode_utf16().chain(core::iter::once(0)).collect();
+    let mut sid: *mut c_void = ptr::null_mut();
+    // SAFETY: `wide_trustee` is NUL-terminated UTF-16 and `sid` receives a LocalAlloc'd SID.
+    if unsafe { ConvertStringSidToSidW(wide_trustee.as_ptr(), &raw mut sid) } == 0 || sid.is_null()
+    {
+        return Err(io::Error::last_os_error());
+    }
+    let _sid_guard = OwnedLocalPtr(sid);
+    let mut wide_sid: *mut u16 = ptr::null_mut();
+    // SAFETY: `sid` is valid until `_sid_guard` drops and `wide_sid` is a valid out-pointer.
+    if unsafe { ConvertSidToStringSidW(sid, &raw mut wide_sid) } == 0 || wide_sid.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let _wide_guard = OwnedLocalPtr(wide_sid.cast());
+    read_bounded_wide_string(
+        wide_sid,
+        MAX_SID_WIDE_LEN,
+        "canonicalize_sddl_trustee_utf16",
+    )
+}
+
+#[cfg(test)]
+mod tests;
