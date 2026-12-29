@@ -378,7 +378,8 @@ fn bistre_tool_prod_files_stay_within_sloc_budget() -> Result<(), String> {
     for required in [
         "doc_checks/mod.rs",
         "doc_checks/links.rs",
-        "doc_checks/refs.rs",
+        "doc_checks/refs/mod.rs",
+        "doc_checks/refs/stale_refs.rs",
         "doc_checks/minimal_markdown.rs",
         "doc_checks/parity.rs",
     ] {
