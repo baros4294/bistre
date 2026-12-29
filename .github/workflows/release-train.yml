@@ -83,7 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           bash .github/scripts/install-rust.sh
-          cargo build --locked --release -p bistre-tool
+          RUSTUP_TOOLCHAIN="$RUST_VERSION" cargo build --locked --release -p bistre-tool
       - name: Evaluate commits and open or update release train PR
         shell: bash
         env:
