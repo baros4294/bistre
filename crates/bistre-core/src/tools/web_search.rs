@@ -171,15 +171,26 @@ fn validate_search_url(raw: &str) -> BistreResult<Url> {
 
 /// Percent-encodes a query string for URL query parameters (`+` for spaces).
 pub(crate) fn encode_query_component(raw: &str) -> String {
-    raw.bytes()
-        .map(|b| match b {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(raw.len());
+    for b in raw.bytes() {
+        match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                char::from(b).to_string()
+                out.push(char::from(b));
             }
-            b' ' => "+".to_owned(),
-            other => format!("%{other:02X}"),
-        })
-        .collect()
+            b' ' => out.push('+'),
+            other => {
+                out.push('%');
+                out.push(char::from(
+                    HEX.get(usize::from(other >> 4)).copied().unwrap_or(b'0'),
+                ));
+                out.push(char::from(
+                    HEX.get(usize::from(other & 0x0f)).copied().unwrap_or(b'0'),
+                ));
+            }
+        }
+    }
+    out
 }
 
 /// Builds a `SearXNG` JSON query URL from an instance base URL or template.

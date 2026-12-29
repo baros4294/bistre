@@ -39,7 +39,7 @@ struct GitignoreScope {
     rules: Vec<GitignoreRule>,
 }
 
-struct WalkState<'a, F> {
+struct WalkState<'a> {
     canon_root: &'a Path,
     workspace_root: &'a Path,
     started: Instant,
@@ -47,7 +47,7 @@ struct WalkState<'a, F> {
     visited_entries: usize,
     capped: bool,
     scopes: Vec<GitignoreScope>,
-    on_file: F,
+    on_file: &'a mut dyn FnMut(String) -> ControlFlow<()>,
 }
 
 /// Recursively walks `search_root` under `canon_root`, skipping hidden entries, symlinks/reparse
@@ -60,7 +60,25 @@ pub(crate) fn walk_workspace_files_with_limits(
     workspace_root: &Path,
     started: Instant,
     limits: WalkLimits,
-    on_file: impl FnMut(String) -> ControlFlow<()>,
+    mut on_file: impl FnMut(String) -> ControlFlow<()>,
+) -> bool {
+    walk_workspace_files_dyn(
+        search_root,
+        canon_root,
+        workspace_root,
+        started,
+        limits,
+        &mut on_file,
+    )
+}
+
+fn walk_workspace_files_dyn(
+    search_root: &Path,
+    canon_root: &Path,
+    workspace_root: &Path,
+    started: Instant,
+    limits: WalkLimits,
+    on_file: &mut dyn FnMut(String) -> ControlFlow<()>,
 ) -> bool {
     let scopes = load_ancestor_gitignores(canon_root, search_root);
     let mut state = WalkState {
@@ -79,11 +97,7 @@ pub(crate) fn walk_workspace_files_with_limits(
     state.capped
 }
 
-fn walk_dir<F: FnMut(String) -> ControlFlow<()>>(
-    state: &mut WalkState<'_, F>,
-    dir: &Path,
-    depth: usize,
-) -> ControlFlow<()> {
+fn walk_dir(state: &mut WalkState<'_>, dir: &Path, depth: usize) -> ControlFlow<()> {
     if depth > MAX_WALK_DEPTH {
         return ControlFlow::Continue(());
     }
@@ -108,11 +122,7 @@ fn walk_dir<F: FnMut(String) -> ControlFlow<()>>(
     flow
 }
 
-fn walk_dir_entries<F: FnMut(String) -> ControlFlow<()>>(
-    state: &mut WalkState<'_, F>,
-    dir: &Path,
-    depth: usize,
-) -> ControlFlow<()> {
+fn walk_dir_entries(state: &mut WalkState<'_>, dir: &Path, depth: usize) -> ControlFlow<()> {
     let Ok(read_dir) = std::fs::read_dir(dir) else {
         return ControlFlow::Continue(());
     };

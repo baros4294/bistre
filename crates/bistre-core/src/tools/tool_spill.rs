@@ -173,19 +173,19 @@ fn spill_preview(text: &str, saved_as: Option<&str>) -> String {
 }
 
 impl ToolExecutionOutput {
-    pub(crate) fn simple(
-        tool_name: impl Into<String>,
+    fn simple_owned(
+        tool_name: String,
         risk_tier: ToolRiskTier,
         ok: bool,
-        summary: impl Into<String>,
-        output_text: impl Into<String>,
+        summary: String,
+        output_text: String,
     ) -> Self {
         Self {
-            tool_name: tool_name.into(),
+            tool_name,
             risk_tier,
             ok,
-            summary: summary.into(),
-            output_text: output_text.into(),
+            summary,
+            output_text,
             diff_text: None,
             checkpoint_id: None,
             duration_ms: 0,
@@ -194,17 +194,35 @@ impl ToolExecutionOutput {
         }
     }
 
+    #[inline]
+    pub(crate) fn simple(
+        tool_name: impl Into<String>,
+        risk_tier: ToolRiskTier,
+        ok: bool,
+        summary: impl Into<String>,
+        output_text: impl Into<String>,
+    ) -> Self {
+        Self::simple_owned(
+            tool_name.into(),
+            risk_tier,
+            ok,
+            summary.into(),
+            output_text.into(),
+        )
+    }
+
+    #[inline]
     pub(crate) fn readonly(
         tool_name: impl Into<String>,
         summary: impl Into<String>,
         output_text: impl Into<String>,
     ) -> Self {
-        Self::simple(
-            tool_name,
+        Self::simple_owned(
+            tool_name.into(),
             ToolRiskTier::Tier0ReadOnly,
             true,
-            summary,
-            output_text,
+            summary.into(),
+            output_text.into(),
         )
     }
 
@@ -213,16 +231,18 @@ impl ToolExecutionOutput {
         self
     }
 
+    fn untrusted_source_owned(mut self, source: String, max_bytes: Option<usize>) -> Self {
+        self.trust_policy = OutputTrustPolicy::Untrusted { source, max_bytes };
+        self
+    }
+
+    #[inline]
     pub(crate) fn untrusted_source(
-        mut self,
+        self,
         source: impl Into<String>,
         max_bytes: Option<usize>,
     ) -> Self {
-        self.trust_policy = OutputTrustPolicy::Untrusted {
-            source: source.into(),
-            max_bytes,
-        };
-        self
+        self.untrusted_source_owned(source.into(), max_bytes)
     }
 
     /// Enforces truncate-before-wrap framing on unframed untrusted outputs once, transitioning
@@ -244,10 +264,15 @@ impl ToolExecutionOutput {
     }
 }
 
+fn err_with_detail_owned(key: DiagnosticKey, detail: String) -> BistreError {
+    BistreError::with_detail(key, detail)
+}
+
 macro_rules! def_err {
     ($($name:ident => $key:ident),+ $(,)?) => {
-        $(pub(crate) fn $name(detail: impl Into<String>) -> BistreError {
-            BistreError::with_detail(DiagnosticKey::$key, detail)
+        $(#[inline]
+        pub(crate) fn $name(detail: impl Into<String>) -> BistreError {
+            err_with_detail_owned(DiagnosticKey::$key, detail.into())
         })+
     };
 }

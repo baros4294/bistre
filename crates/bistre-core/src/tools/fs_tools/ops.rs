@@ -99,10 +99,10 @@ fn list(root: &Path, dir: &Dir, rel: &str) -> BistreResult<ToolExecutionOutput> 
 }
 
 /// Applies every edit in order to an in-memory copy; any failed edit fails them all.
-pub(super) fn apply_edits(before: &str, edits: &[EditHunkArg]) -> BistreResult<String> {
+pub(super) fn apply_edits(before: &str, edits: &[EditHunkArg<'_>]) -> BistreResult<String> {
     let mut text = before.to_owned();
     for (index, edit) in edits.iter().enumerate() {
-        text = apply_replacement_with_mode(&text, &edit.target, &edit.replacement, false).map_err(
+        text = apply_replacement_with_mode(&text, edit.target, edit.replacement, false).map_err(
             |err| {
                 let detail = err.detail_code.unwrap_or_default();
                 BistreError::with_detail(err.key, format!("edit={index};{detail}"))

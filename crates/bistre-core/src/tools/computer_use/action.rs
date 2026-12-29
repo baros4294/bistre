@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use bistre_protocol::BistreResult;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 
 /// Maximum characters accepted by the `type` action.
@@ -286,96 +286,72 @@ impl ComputerUseAction {
     }
 }
 
-enum RawComputerUseAction {
-    Screenshot,
-    Click {
-        x: i64,
-        y: i64,
-    },
-    DoubleClick {
-        x: i64,
-        y: i64,
-    },
-    RightClick {
-        x: i64,
-        y: i64,
-    },
-    Move {
-        x: i64,
-        y: i64,
-    },
-    Type {
-        text: String,
-    },
-    Key {
-        key: String,
-    },
-    Scroll {
-        x: i64,
-        y: i64,
-        delta_x: i64,
-        delta_y: i64,
-    },
+fn req_i64(obj: &serde_json::Map<String, Value>, key: &str) -> BistreResult<i64> {
+    obj.get(key)
+        .and_then(Value::as_i64)
+        .ok_or_else(|| crate::tool_spill::err_invalid("invalid_computer_action"))
 }
 
-bistre_protocol::impl_tagged_deserialize!(
-    RawComputerUseAction,
-    tag = "action",
-    variants = {
-        Screenshot => "screenshot",
-        Click => "click" { x: i64, y: i64 },
-        DoubleClick => "double_click" { x: i64, y: i64 },
-        RightClick => "right_click" { x: i64, y: i64 },
-        Move => "move" { x: i64, y: i64 },
-        Type => "type" { text: String },
-        Key => "key" { key: String },
-        Scroll => "scroll" { x: i64, y: i64, #[default] delta_x: i64, #[default] delta_y: i64 },
+fn opt_i64_or_zero(obj: &serde_json::Map<String, Value>, key: &str) -> BistreResult<i64> {
+    match obj.get(key) {
+        None => Ok(0),
+        Some(v) => v
+            .as_i64()
+            .ok_or_else(|| crate::tool_spill::err_invalid("invalid_computer_action")),
     }
-);
+}
+
+fn req_str<'a>(obj: &'a serde_json::Map<String, Value>, key: &str) -> BistreResult<&'a str> {
+    obj.get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| crate::tool_spill::err_invalid("invalid_computer_action"))
+}
+
+fn parse_point_fields(obj: &serde_json::Map<String, Value>) -> BistreResult<ScreenPoint> {
+    ScreenPoint::try_new(req_i64(obj, "x")?, req_i64(obj, "y")?)
+}
 
 /// Parses untrusted JSON tool arguments into a validated [`ComputerUseAction`].
 pub(crate) fn parse_action(args: &Value) -> BistreResult<ComputerUseAction> {
     let display = DisplayBounds::parse_optional(args)?;
-    let raw = RawComputerUseAction::deserialize(args)
-        .map_err(|_| crate::tool_spill::err_invalid("invalid_computer_action"))?;
-    let action = match raw {
-        RawComputerUseAction::Screenshot => ComputerUseAction::Screenshot,
-        RawComputerUseAction::Click { x, y } => {
-            let p = ScreenPoint::try_new(x, y)?;
+    let obj = args
+        .as_object()
+        .ok_or_else(|| crate::tool_spill::err_invalid("invalid_computer_action"))?;
+    let action_name = req_str(obj, "action")?;
+    let action = match action_name {
+        "screenshot" => ComputerUseAction::Screenshot,
+        "click" => {
+            let p = parse_point_fields(obj)?;
             ComputerUseAction::Click { x: p.x, y: p.y }
         }
-        RawComputerUseAction::DoubleClick { x, y } => {
-            let p = ScreenPoint::try_new(x, y)?;
+        "double_click" => {
+            let p = parse_point_fields(obj)?;
             ComputerUseAction::DoubleClick { x: p.x, y: p.y }
         }
-        RawComputerUseAction::RightClick { x, y } => {
-            let p = ScreenPoint::try_new(x, y)?;
+        "right_click" => {
+            let p = parse_point_fields(obj)?;
             ComputerUseAction::RightClick { x: p.x, y: p.y }
         }
-        RawComputerUseAction::Move { x, y } => {
-            let p = ScreenPoint::try_new(x, y)?;
+        "move" => {
+            let p = parse_point_fields(obj)?;
             ComputerUseAction::Move { x: p.x, y: p.y }
         }
-        RawComputerUseAction::Type { text } => ComputerUseAction::Type {
-            text: TypeText::try_new(text)?,
+        "type" => ComputerUseAction::Type {
+            text: TypeText::try_new(req_str(obj, "text")?.to_owned())?,
         },
-        RawComputerUseAction::Key { key } => ComputerUseAction::Key {
-            key: KeyChord::try_new(&key)?,
+        "key" => ComputerUseAction::Key {
+            key: KeyChord::try_new(req_str(obj, "key")?)?,
         },
-        RawComputerUseAction::Scroll {
-            x,
-            y,
-            delta_x,
-            delta_y,
-        } => {
-            let p = ScreenPoint::try_new(x, y)?;
+        "scroll" => {
+            let p = parse_point_fields(obj)?;
             ComputerUseAction::Scroll {
                 x: p.x,
                 y: p.y,
-                delta_x: ScrollDelta::try_new(delta_x)?,
-                delta_y: ScrollDelta::try_new(delta_y)?,
+                delta_x: ScrollDelta::try_new(opt_i64_or_zero(obj, "delta_x")?)?,
+                delta_y: ScrollDelta::try_new(opt_i64_or_zero(obj, "delta_y")?)?,
             }
         }
+        _ => return Err(crate::tool_spill::err_invalid("invalid_computer_action")),
     };
     if let (Some(bounds), Some(point)) = (display, action.point()) {
         let _physical = bounds.scale_to_physical(point)?;

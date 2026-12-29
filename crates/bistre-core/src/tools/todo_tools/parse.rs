@@ -4,27 +4,75 @@ use bistre_protocol::{
     BistreError, BistreResult, DiagnosticKey, TodoItemRecord, TodoProofKind, TodoProofLink,
     TodoStatus,
 };
-use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 const MAX_TODO_ID_BYTES: usize = 128;
 
-#[derive(Debug, Default, Deserialize)]
-struct TodoToolArgs {
-    action: Option<String>,
-    id: Option<String>,
-    title: Option<String>,
-    details: Option<String>,
-    status: Option<String>,
+struct TodoToolArgs<'a> {
+    action: Option<&'a str>,
+    id: Option<&'a str>,
+    title: Option<&'a str>,
+    details: Option<&'a str>,
+    status: Option<&'a str>,
     priority: Option<u64>,
-    proof_links: Option<Vec<TodoProofLinkArg>>,
+    proof_links: Option<&'a [Value]>,
 }
 
-#[derive(Debug, Default, Deserialize)]
-struct TodoProofLinkArg {
-    kind: Option<String>,
-    target: Option<String>,
-    label: Option<String>,
+fn opt_str<'a>(obj: &'a Map<String, Value>, key: &str) -> BistreResult<Option<&'a str>> {
+    match obj.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "invalid_todo_args",
+        )),
+    }
+}
+
+fn opt_u64(obj: &Map<String, Value>, key: &str) -> BistreResult<Option<u64>> {
+    match obj.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v.as_u64().map(Some).ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_todo_args")
+        }),
+    }
+}
+
+fn opt_array<'a>(obj: &'a Map<String, Value>, key: &str) -> BistreResult<Option<&'a [Value]>> {
+    match obj.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(arr)) => Ok(Some(arr.as_slice())),
+        Some(_) => Err(BistreError::with_detail(
+            DiagnosticKey::InvalidInput,
+            "invalid_todo_args",
+        )),
+    }
+}
+
+fn parse_raw_args(args: &Value) -> BistreResult<TodoToolArgs<'_>> {
+    let obj = args.as_object().ok_or_else(|| {
+        BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_todo_args")
+    })?;
+    let parsed = TodoToolArgs {
+        action: opt_str(obj, "action")?,
+        id: opt_str(obj, "id")?,
+        title: opt_str(obj, "title")?,
+        details: opt_str(obj, "details")?,
+        status: opt_str(obj, "status")?,
+        priority: opt_u64(obj, "priority")?,
+        proof_links: opt_array(obj, "proof_links")?,
+    };
+    if let Some(items) = parsed.proof_links {
+        for item in items {
+            let entry = item.as_object().ok_or_else(|| {
+                BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_todo_args")
+            })?;
+            let _kind = opt_str(entry, "kind")?;
+            let _target = opt_str(entry, "target")?;
+            let _label = opt_str(entry, "label")?;
+        }
+    }
+    Ok(parsed)
 }
 
 /// Validated non-empty todo identifier (bounded length, no control characters).
@@ -32,7 +80,7 @@ struct TodoProofLinkArg {
 pub(super) struct TodoId(String);
 
 impl TodoId {
-    pub(super) fn parse(raw: Option<String>) -> BistreResult<Self> {
+    pub(super) fn parse(raw: Option<&str>) -> BistreResult<Self> {
         let value = required_field(raw, "id")?;
         if value.len() > MAX_TODO_ID_BYTES || value.chars().any(char::is_control) {
             return Err(BistreError::with_detail(
@@ -110,19 +158,18 @@ impl TodoAction {
 
 /// Parses raw JSON tool arguments into a validated, exhaustive [`TodoCommand`].
 pub(super) fn parse_todo_command(args: &Value) -> BistreResult<TodoCommand> {
-    let parsed: TodoToolArgs = bistre_protocol::from_json_value(args)
-        .map_err(|_| BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_todo_args"))?;
-    let action = TodoAction::parse(parsed.action.as_deref())?;
+    let parsed = parse_raw_args(args)?;
+    let action = TodoAction::parse(parsed.action)?;
     match action {
         TodoAction::List => Ok(TodoCommand::List),
-        TodoAction::Create => parse_create_command(parsed).map(TodoCommand::Create),
-        TodoAction::Update => parse_update_command(parsed, false).map(TodoCommand::Update),
-        TodoAction::Complete => parse_update_command(parsed, true).map(TodoCommand::Update),
+        TodoAction::Create => parse_create_command(&parsed).map(TodoCommand::Create),
+        TodoAction::Update => parse_update_command(&parsed, false).map(TodoCommand::Update),
+        TodoAction::Complete => parse_update_command(&parsed, true).map(TodoCommand::Update),
         TodoAction::Delete => TodoId::parse(parsed.id).map(TodoCommand::Delete),
     }
 }
 
-fn parse_create_command(parsed: TodoToolArgs) -> BistreResult<CreateTodoCommand> {
+fn parse_create_command(parsed: &TodoToolArgs<'_>) -> BistreResult<CreateTodoCommand> {
     let title = required_field(parsed.title, "title")?;
     let details = trim_opt(parsed.details).unwrap_or_default();
     let status = parse_optional_status(parsed.status)?.unwrap_or(TodoStatus::Pending);
@@ -141,7 +188,7 @@ fn parse_create_command(parsed: TodoToolArgs) -> BistreResult<CreateTodoCommand>
 }
 
 fn parse_update_command(
-    parsed: TodoToolArgs,
+    parsed: &TodoToolArgs<'_>,
     force_complete: bool,
 ) -> BistreResult<UpdateTodoCommand> {
     let id = TodoId::parse(parsed.id)?;
@@ -192,8 +239,8 @@ fn parse_update_command(
     })
 }
 
-fn parse_optional_status(raw: Option<String>) -> BistreResult<Option<TodoStatus>> {
-    trim_opt(raw).map(|s| parse_status(&s)).transpose()
+fn parse_optional_status(raw: Option<&str>) -> BistreResult<Option<TodoStatus>> {
+    raw.map(|s| parse_status(s.trim())).transpose()
 }
 
 fn parse_status(raw: &str) -> BistreResult<TodoStatus> {
@@ -206,11 +253,11 @@ fn parse_status(raw: &str) -> BistreResult<TodoStatus> {
     }
 }
 
-fn trim_opt(raw: Option<String>) -> Option<String> {
+fn trim_opt(raw: Option<&str>) -> Option<String> {
     raw.map(|s| s.trim().to_owned())
 }
 
-fn required_field(raw: Option<String>, key: &str) -> BistreResult<String> {
+fn required_field(raw: Option<&str>, key: &str) -> BistreResult<String> {
     trim_opt(raw).filter(|s| !s.is_empty()).ok_or_else(|| {
         BistreError::with_detail(DiagnosticKey::InvalidInput, format!("missing_{key}"))
     })
@@ -226,17 +273,18 @@ fn parse_priority(raw: Option<u64>) -> BistreResult<Option<u8>> {
     Ok(Some(parsed))
 }
 
-fn parse_proof_links(items: Vec<TodoProofLinkArg>) -> BistreResult<Vec<TodoProofLink>> {
+fn parse_proof_links(items: &[Value]) -> BistreResult<Vec<TodoProofLink>> {
     let mut out = Vec::with_capacity(items.len());
-    for entry in items {
-        let target = trim_opt(entry.target)
+    for item in items {
+        let entry = item.as_object().ok_or_else(|| {
+            BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_todo_args")
+        })?;
+        let target = trim_opt(opt_str(entry, "target")?)
             .filter(|s| !s.is_empty())
             .ok_or_else(|| {
                 BistreError::with_detail(DiagnosticKey::InvalidInput, "invalid_proof_link_target")
             })?;
-        let kind_str = entry
-            .kind
-            .as_deref()
+        let kind_str = opt_str(entry, "kind")?
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .ok_or_else(|| {
@@ -255,7 +303,7 @@ fn parse_proof_links(items: Vec<TodoProofLinkArg>) -> BistreResult<Vec<TodoProof
                 ));
             }
         };
-        let label = trim_opt(entry.label).filter(|s| !s.is_empty());
+        let label = trim_opt(opt_str(entry, "label")?).filter(|s| !s.is_empty());
         out.push(TodoProofLink {
             kind,
             target,
@@ -267,7 +315,7 @@ fn parse_proof_links(items: Vec<TodoProofLinkArg>) -> BistreResult<Vec<TodoProof
 
 /// Orders todo items deterministically by `(position, created_at_ms, id)`.
 pub(super) fn sort_todos_deterministically(items: &mut [TodoItemRecord]) {
-    items.sort_by(|a, b| {
+    bistre_protocol::sort_by_thin(items, &mut |a, b| {
         a.position
             .cmp(&b.position)
             .then_with(|| a.created_at_ms.cmp(&b.created_at_ms))

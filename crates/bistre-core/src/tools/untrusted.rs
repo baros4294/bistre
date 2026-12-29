@@ -26,21 +26,43 @@ pub(crate) fn boundary_nonce_hex() -> String {
     }
 }
 
+fn wrap_untrusted_parts(source: &str, content: &str, suffix: &str) -> String {
+    let clean_source = sanitize_source(source);
+    let nonce = boundary_nonce_hex();
+    let close_tag = format!("</untrusted_data_{nonce}>");
+    let escaped_body = content
+        .contains(&close_tag)
+        .then(|| content.replace(&close_tag, "[escaped_boundary]"));
+    let body = escaped_body.as_deref().unwrap_or(content);
+    let cap = 16
+        + nonce.len()
+        + 9
+        + clean_source.len()
+        + 3
+        + body.len()
+        + suffix.len()
+        + 1
+        + close_tag.len();
+    let mut out = String::with_capacity(cap);
+    out.push_str("<untrusted_data_");
+    out.push_str(&nonce);
+    out.push_str(" source=\"");
+    out.push_str(&clean_source);
+    out.push_str("\">\n");
+    out.push_str(body);
+    out.push_str(suffix);
+    out.push('\n');
+    out.push_str(&close_tag);
+    out
+}
+
 /// Wraps untrusted `content` from `source` in a randomized-nonce XML-like boundary.
 ///
 /// The nonce is freshly generated from the OS CSPRNG on every call. Any literal
 /// occurrence of the generated closing tag inside `content` is neutralized.
 #[must_use]
 pub(crate) fn wrap_untrusted(source: &str, content: &str) -> String {
-    let clean_source = sanitize_source(source);
-    let nonce = boundary_nonce_hex();
-    let close_tag = format!("</untrusted_data_{nonce}>");
-    let safe_body = if content.contains(&close_tag) {
-        content.replace(&close_tag, "[escaped_boundary]")
-    } else {
-        content.to_owned()
-    };
-    format!("<untrusted_data_{nonce} source=\"{clean_source}\">\n{safe_body}\n{close_tag}")
+    wrap_untrusted_parts(source, content, "")
 }
 
 /// Truncates `content` on a UTF-8 char boundary to at most `max_bytes` (appending a
@@ -51,14 +73,11 @@ pub(crate) fn wrap_untrusted(source: &str, content: &str) -> String {
 #[must_use]
 pub(crate) fn wrap_untrusted_bounded(source: &str, content: &str, max_bytes: usize) -> String {
     if content.len() <= max_bytes {
-        return wrap_untrusted(source, content);
+        return wrap_untrusted_parts(source, content, "");
     }
     let cut = content.floor_char_boundary(max_bytes);
     let prefix = content.get(..cut).unwrap_or("");
-    let mut bounded = String::with_capacity(cut.saturating_add(TRUNCATION_MARKER.len()));
-    bounded.push_str(prefix);
-    bounded.push_str(TRUNCATION_MARKER);
-    wrap_untrusted(source, &bounded)
+    wrap_untrusted_parts(source, prefix, TRUNCATION_MARKER)
 }
 
 fn sanitize_source(source: &str) -> String {

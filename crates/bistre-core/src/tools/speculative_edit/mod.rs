@@ -12,35 +12,16 @@ use std::time::Instant;
 
 use bistre_protocol::{BistreResult, SpeculativeEditRequest, validate_speculative_request};
 use bistre_storage::StorageHandle;
-use serde::Deserialize;
 use serde_json::Value;
 
 use crate::agent_tools::WireFunctionDef;
 use crate::mcp::mcp_cancel::CancellationToken;
 use crate::tool_spill::{err_invalid, err_not_found, err_tier};
 use crate::tools::secret_paths::{
-    is_forbidden_secret_path, normalize_rel_display, shell_command_targets_secret_path,
-    verify_no_reparse_ancestors,
+    is_forbidden_secret_path, normalize_rel_display, optional_str_field,
+    shell_command_targets_secret_path, verify_no_reparse_ancestors,
 };
 use crate::tools::{ReadLedger, ToolExecutionOutput};
-
-#[derive(Debug, Default, Deserialize)]
-struct SpeculativeArgsProbe {
-    #[serde(default)]
-    operations: Vec<SpeculativeOpPathProbe>,
-    #[serde(default)]
-    verify: Vec<SpeculativeVerifyProbe>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct SpeculativeOpPathProbe {
-    path: Option<String>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct SpeculativeVerifyProbe {
-    command: Option<String>,
-}
 
 static SPECULATIVE_EDIT_SCHEMA: LazyLock<WireFunctionDef> = LazyLock::new(|| {
     crate::tools::dispatch::parse_tool_def(
@@ -55,24 +36,51 @@ pub(crate) fn speculative_edit_schema() -> WireFunctionDef {
     SPECULATIVE_EDIT_SCHEMA.clone()
 }
 
+fn optional_array_field<'a>(
+    obj: &'a serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<&'a [Value], ()> {
+    match obj.get(key) {
+        None => Ok(&[]),
+        Some(Value::Array(arr)) => Ok(arr.as_slice()),
+        Some(_) => Err(()),
+    }
+}
+
 /// Returns `true` when any operation path or verification command targets a forbidden secret or
 /// traversal path, or when the arguments fail typed deserialization (fail closed with `Tier3Blocked`).
 #[must_use]
 pub(crate) fn has_forbidden_speculative_args(args: &Value) -> bool {
-    let Ok(probe) = bistre_protocol::from_json_value::<SpeculativeArgsProbe>(args) else {
+    let Some(obj) = args.as_object() else {
         return true;
     };
-    let bad_path = probe
-        .operations
-        .iter()
-        .filter_map(|op| op.path.as_deref())
-        .any(is_forbidden_secret_path);
-    let bad_cmd = probe
-        .verify
-        .iter()
-        .filter_map(|check| check.command.as_deref())
-        .any(shell_command_targets_secret_path);
-    bad_path || bad_cmd
+    let Ok(ops) = optional_array_field(obj, "operations") else {
+        return true;
+    };
+    for item in ops {
+        let Some(entry) = item.as_object() else {
+            return true;
+        };
+        match optional_str_field(entry, "path") {
+            Ok(Some(path)) if is_forbidden_secret_path(path) => return true,
+            Ok(_) => {}
+            Err(()) => return true,
+        }
+    }
+    let Ok(checks) = optional_array_field(obj, "verify") else {
+        return true;
+    };
+    for item in checks {
+        let Some(entry) = item.as_object() else {
+            return true;
+        };
+        match optional_str_field(entry, "command") {
+            Ok(Some(cmd)) if shell_command_targets_secret_path(cmd) => return true,
+            Ok(_) => {}
+            Err(()) => return true,
+        }
+    }
+    false
 }
 
 /// Executes a checkpoint-verified speculative edit batch:

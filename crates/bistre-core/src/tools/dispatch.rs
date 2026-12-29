@@ -245,7 +245,9 @@ pub(crate) fn bytes_blake3(bytes: &[u8]) -> String {
 /// Appends one formatted line; formatting into a `String` cannot fail.
 #[cfg(feature = "desktop-host")]
 pub(crate) fn push_line(out: &mut String, line: std::fmt::Arguments<'_>) {
-    out.push_str(&line.to_string());
+    match std::fmt::Write::write_fmt(out, line) {
+        Ok(()) | Err(_) => {}
+    }
     out.push('\n');
 }
 
